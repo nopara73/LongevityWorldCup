@@ -6265,7 +6265,7 @@ function getCompletedChronologicalAge(fullAthleteData, athleteData) {
     const dob = fullAthleteData && fullAthleteData.DateOfBirth;
     if (dob && typeof window.calculateCompletedYearsAtDate === 'function') {
         return window.calculateCompletedYearsAtDate(
-            new Date(dob.Year, dob.Month - 1, dob.Day),
+            new Date(Date.UTC(dob.Year, dob.Month - 1, dob.Day)),
             new Date()
         );
     }
