@@ -908,13 +908,15 @@
                             </div>
                             <div class="biomarker-card-content">
                                 <div class="input-group">
-                                    <input type="text" id="crp" name="crp" required aria-required="true" aria-label="C-reactive protein (CRP)" inputmode="decimal" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
+                                    <input type="text" id="crp" name="crp" required aria-required="true" aria-label="C-reactive protein (CRP)" aria-describedby="crp-entry-help crp-score-note" inputmode="text" autocapitalize="none" spellcheck="false" onchange="calculateResultIfResultAlreadyCalculated()">
                                     <label for="crpUnit" class="visually-hidden">CRP unit</label>
                                     <select id="crpUnit" name="crpUnit" aria-label="CRP unit" onchange="calculateResultIfResultAlreadyCalculated()">
                                         <option value="10">mg/L</option>
                                         <option value="1">mg/dL</option>
                                     </select>
                                 </div>
+                                <p id="crp-entry-help" class="crp-entry-note">You can also enter a lab limit such as &lt;1, or “negative”.</p>
+                                <p id="crp-score-note" class="crp-entry-note" role="status"></p>
                             </div>
                         </div>
                     </fieldset>
@@ -2228,6 +2230,7 @@
                         expandFieldCard(id);
                     }
                 });
+                bioageFlow.restoreReportedCrp(stored.CrpReports?.[entry.Date]);
             }
             // Explicit links take precedence over an older result handoff.
             overwritePhenoFormFromUrlParams();
@@ -2291,46 +2294,21 @@
             const month = monthInput ? parseInt(monthInput) - 1 : 11; // Convert to 0-based index
             const day = dayInput ? parseInt(dayInput) : 31; // Default to last day
 
-            // Result submissions append a new dated record, so store the full calculated panel.
+            // Store the complete panel at the precision used for the preview.
+            const read = id => bioageFlow.readBiomarkerSubmissionValue(id, 'pheno');
+            const crp = bioageFlow.readCrpEntry();
             const entry = {
-                Date: bloodDrawDate
+                Date: bloodDrawDate,
+                Wbc1000cellsuL: read('wbc'),
+                LymPc: read('lymphocyte'),
+                McvFL: read('mcv'),
+                RdwPc: read('rcdw'),
+                AlbGL: read('albumin'),
+                AlpUL: read('ap'),
+                CreatUmolL: read('creatinine'),
+                GluMmolL: read('glucose'),
+                CrpMgL: crp.mgL
             };
-            entry.Wbc1000cellsuL = parseFloat((parseBiomarkerInput(document.getElementById('wbc').value) / parseFloat(document.getElementById('wbcUnit').value)).toFixed(2));
-            {
-                const lymphRawValue = parseBiomarkerInput(document.getElementById('lymphocyte').value);
-                const lymphUnitElement = document.getElementById('lymphocyteUnit');
-                const lymphUnitText = lymphUnitElement.options[lymphUnitElement.selectedIndex].text;
-                const isPercentageUnit = lymphUnitText === '%';
-                
-                let lymphValueToStore = lymphRawValue;
-                
-                if (!isPercentageUnit) {
-                    const wbcValueElement = document.getElementById('wbc');
-                    const wbcUnitElement = document.getElementById('wbcUnit');
-                    const wbcRawValue = parseBiomarkerInput(wbcValueElement.value);
-                    const wbcUnitConversion = parseFloat(wbcUnitElement.value);
-                    
-                    if (!isNaN(wbcRawValue)) {
-                        const wbcAdjustedValue = wbcRawValue / wbcUnitConversion;
-                        const lymphAdjustedValue = lymphRawValue / parseFloat(lymphUnitElement.value);
-                        lymphValueToStore = (lymphAdjustedValue / wbcAdjustedValue) * 100;
-                    }
-                }
-                
-                entry.LymPc = parseFloat(lymphValueToStore.toFixed(2));
-            }
-            entry.McvFL = parseBiomarkerInput(document.getElementById('mcv').value);
-            entry.RdwPc = parseBiomarkerInput(document.getElementById('rcdw').value);
-            entry.AlbGL = parseFloat((parseBiomarkerInput(document.getElementById('albumin').value)
-                / parseFloat(document.getElementById('albuminUnit').value)).toFixed(2));
-            entry.AlpUL = parseFloat((parseBiomarkerInput(document.getElementById('ap').value) / parseFloat(document.getElementById('apUnit').value)).toFixed(2));
-            entry.CreatUmolL = parseFloat((parseBiomarkerInput(document.getElementById('creatinine').value)
-                / parseFloat(document.getElementById('creatinineUnit').value)).toFixed(2));
-            entry.GluMmolL = parseFloat((parseBiomarkerInput(document.getElementById('glucose').value)
-                / parseFloat(document.getElementById('glucoseUnit').value)).toFixed(2));
-            entry.CrpMgL = parseFloat(((parseBiomarkerInput(document.getElementById('crp').value)
-                / parseFloat(document.getElementById('crpUnit').value)) * 10).toFixed(2)); // Multiply by 10 because we assigned 10x multiplier for mg/L as the base unit
-
 
             const biomarkerData = {
                 DateOfBirth: {
@@ -2340,6 +2318,7 @@
                 },
                 Biomarkers: [entry]
             };
+            if (crp.report) biomarkerData.CrpReports = { [entry.Date]: crp.report };
 
             // Store the data in sessionStorage
             const chronoAgeAtTimeOfTest = window.calculateAgeAtDate(new Date(year, month, day), new Date(`${bloodDrawDate}T00:00:00`));
