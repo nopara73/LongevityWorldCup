@@ -124,15 +124,18 @@ main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr[data
 .lb-rail.is-scrubbing .lb-rail-thumb{ scale:1.08; }
 @media (min-width:769px){ .lb-rail{ display:none; } }
 
-/* Phones: rank anchors land under the column heads, not behind them. */
+/* Native fragments work on the first server paint. Hydration measures the
+   exact header and preceding row, including when either wraps. */
+main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr[id^="rank-"]{
+    scroll-margin-top:calc(var(--board-head-height) + var(--rank-anchor-context, 4.5rem));
+}
+
 @media (max-width:768px){
+    main[data-leaderboard-page="full"] #athleteLeaderboard{ --rank-anchor-context:calc(var(--portrait-size) + 1.25rem); }
     /* The table fills the board; its last column clears the fixed scrubber. */
     #athleteLeaderboard.has-rank-rail > table > thead th[data-order-key="metric"],
     #athleteLeaderboard.has-rank-rail > table > tbody td.age-reduction-td {
         padding-right: var(--rail-clearance, 48px);
-    }
-    main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr[data-athlete-name]{
-        scroll-margin-top:calc(var(--board-sticky-top, 52px) + var(--board-head-height, 52px) + 8px);
     }
 }
 

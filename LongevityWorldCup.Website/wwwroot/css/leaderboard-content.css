@@ -827,7 +827,8 @@
  .media-contact-handle{ display:inline-block; max-width:100%; overflow-wrap:anywhere; }
 
  .leaderboard table tbody tr{ scroll-margin-top:0; }
- .leaderboard table tbody tr:target{ background:var(--lwc-accent-soft, rgba(8,118,133,.16)); transition:background-color var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease); }
+ #athleteLeaderboard > table > tbody[data-server-rendered] > tr:target,
+ #athleteLeaderboard > table > tbody > tr[aria-current="location"]{ background-color:var(--lwc-accent-soft, rgba(8,118,133,.16)); transition:background-color var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease); }
 
  /* =========================
     10) Modal
