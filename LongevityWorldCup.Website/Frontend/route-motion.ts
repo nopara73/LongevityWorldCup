@@ -11,10 +11,11 @@
 // Nothing is inferred from a route list or from URL depth: the relationship is
 // recorded when the athlete is opened and checked when the visitor leaves it.
 //
-// The handover only plays when its target portrait is ready. The arriving page
-// waits at most holdCapMs past its site header for it; a late portrait (a slow
-// page, or a list that draws its portraits after load) lets the page arrive
-// with its usual motion and no portrait flight. Seeing the page comes first.
+// The handover only plays when both portraits are ready: the leaving one when
+// the page is left, the arriving one on the first frame the page can draw.
+// Nothing waits for a portrait. A late one (a slow page, or a list that draws
+// its portraits after load) lets the page arrive with its usual motion and no
+// portrait flight. Seeing the page comes first.
 //
 // This classic script loads from the shared head, so it is listening before
 // the first frame of the arriving page. route-motion.css owns the look.
@@ -26,11 +27,8 @@
     const storeKey = "lwc-route-handover";
     const handoverName = "lwc-athlete-handover";
     const maxAgeMs = 30 * 60 * 1000;
-    // The longest the arriving page's first frame waits for the portrait,
-    // counted from its site header (when the page could first be drawn anyway).
-    const holdCapMs = 150;
 
-    type Record = { readonly origin: string; readonly slug: string; readonly at: number; readonly scrollY?: number; readonly vw?: number };
+    type Record = { readonly origin: string; readonly slug: string; readonly at: number; readonly scrollY?: number; readonly vw?: number; readonly handover?: boolean };
     type Activation = { readonly entry?: { readonly url?: string } | null; readonly from?: { readonly url?: string } | null; readonly navigationType?: string };
     type SwapEvent = Event & { readonly viewTransition?: ViewTransition | null; readonly activation?: Activation | null };
 
@@ -124,8 +122,9 @@
         if (opening && !current) {
             // Into an athlete: remember where they were opened from, and the
             // scroll there, for the way back.
-            write({ origin: pageKey(here), slug: opening, at: Date.now(), scrollY, vw: innerWidth });
-            if (claim(transition, "lwc-athlete-into")) name(listPortrait(opening), transition);
+            const portrait = claim(transition, "lwc-athlete-into") ? listPortrait(opening) : null;
+            write({ origin: pageKey(here), slug: opening, at: Date.now(), scrollY, vw: innerWidth, handover: !!portrait });
+            name(portrait, transition);
             return;
         }
 
@@ -135,7 +134,9 @@
         if (current && record && record.slug === current && pageKey(destination) === record.origin && document.readyState === "complete") {
             // Back to the page this athlete was opened from. The type also tells
             // site-header.js to keep this transition from a journey-styled page.
-            if (claim(transition, "lwc-athlete-return")) name(profilePortrait(), transition);
+            const portrait = claim(transition, "lwc-athlete-return") ? profilePortrait() : null;
+            write({ ...record, handover: !!portrait });
+            name(portrait, transition);
         }
     });
 
@@ -155,7 +156,7 @@
         const leaving = slugOf(from);
 
         if (current && current === record.slug && pageKey(from) === record.origin) {
-            const portrait = profilePortrait();
+            const portrait = record.handover ? profilePortrait() : null;
             if (portrait && claim(transition, "lwc-athlete-into")) name(portrait, transition);
             else drop(transition, "lwc-athlete-into");
             return;
@@ -171,49 +172,9 @@
             // On back or forward, land only once the page is at that scroll, so
             // the portrait never lands on a spot that is about to scroll away.
             const settled = !traverse || (typeof record.scrollY === "number" && Math.abs(scrollY - record.scrollY) <= 4);
-            const portrait = settled ? listPortrait(record.slug) : null;
+            const portrait = settled && record.handover ? listPortrait(record.slug) : null;
             if (portrait && claim(transition, "lwc-athlete-return")) name(portrait, transition);
             else drop(transition, "lwc-athlete-return");
         }
     });
-
-    // Pages are revealed before they finish loading. For a handover, hold the
-    // first frame for somewhere to land: the profile's portrait (just before
-    // #athleteName) on the way in, the page's content (up to its footer) on the
-    // way back. The hold ends holdCapMs after the site header at the latest.
-    (() => {
-        const activation = (window as Window & { navigation?: { activation?: Activation } }).navigation?.activation;
-        const fromUrl = activation?.from?.url;
-        if (!fromUrl || !("onpagereveal" in window) || reducedMotion() || activation?.navigationType === "reload") return;
-        // No transition is coming (the leaving page let it go): nothing to wait for.
-        if ("activeViewTransition" in document && !document.activeViewTransition) return;
-        const record = read();
-        if (!record) return;
-        const from = new URL(fromUrl);
-        if (from.origin !== location.origin) return;
-        const here = new URL(location.href);
-        const current = slugOf(here);
-        let until = "";
-        if (current && current === record.slug && pageKey(from) === record.origin) until = "#athleteName";
-        else if (!current && slugOf(from) === record.slug && pageKey(here) === record.origin) until = "#lwc-site-footer";
-        if (!until) return;
-        const expect = document.createElement("link");
-        expect.rel = "expect";
-        expect.href = until;
-        expect.setAttribute("blocking", "render");
-        document.head.appendChild(expect);
-
-        const release = (): void => expect.remove();
-        window.addEventListener("pagereveal", release, { once: true });
-        const startCap = (): void => { window.setTimeout(release, holdCapMs); };
-        if (typeof MutationObserver !== "function") { startCap(); return; }
-        const header = new MutationObserver(() => {
-            if (!document.getElementById("lwc-site-header")) return;
-            header.disconnect();
-            startCap();
-        });
-        header.observe(document.documentElement, { childList: true, subtree: true });
-        // A page without the site header is released when parsing ends.
-        document.addEventListener("DOMContentLoaded", () => { header.disconnect(); release(); }, { once: true });
-    })();
 })();
