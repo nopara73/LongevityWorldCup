@@ -21,6 +21,14 @@
     pointer-events: none;
 }
 @keyframes alert-bar-draw { from { transform: scaleX(0); } }
+/* Short screens keep the panel's own compact padding. */
+@media (max-height: 400px) {
+    #custom-alert[data-feel] .custom-alert-panel { padding-top: calc(min(.75rem, 3dvh) + 4px); }
+}
+/* Forced colours drop the bar's background, so the panel's outline closes the top edge. */
+@media (forced-colors: active) {
+    #custom-alert[data-feel] .custom-alert-panel { border-top-width: 1px; }
+}
 
 /* ------------------------------------------------------------ tone voices */
 /* Danger shakes its head. */

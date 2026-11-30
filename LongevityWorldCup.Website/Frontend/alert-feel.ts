@@ -68,17 +68,26 @@ declare const customAlertQueue: readonly unknown[] | undefined;
 
     // ---- The hand-over: dealt off the deck, the medallion turns over ----
     const markIcon = (): HTMLElement | null => panel.querySelector<HTMLElement>(".custom-alert-mark i");
-    // The alert really on screen; the flip only borrows the icon briefly.
-    let shown = { tone: "", mark: "" };
+    // What the medallion wears: its icon and, for a stamped card, its portrait.
+    interface Face { tone: string; mark: string; portrait: Element | null }
+    function wear(face: Face): void {
+        const icon = markIcon();
+        if (!icon || !face.mark) return;
+        icon.className = face.mark;
+        for (const portrait of panel!.querySelectorAll(".custom-alert-portrait"))
+            if (portrait !== face.portrait) portrait.remove();
+        if (face.portrait && !face.portrait.isConnected) icon.before(face.portrait);
+    }
+    // The alert really on screen; the flip only borrows the previous face briefly.
+    let shown: Face = { tone: "", mark: "", portrait: null };
     let running: Animation[] = [];
-    function stopHandOver(restoreIcon: boolean): void {
+    function stopHandOver(restoreFace: boolean): void {
         for (const animation of running) animation.cancel();
         running = [];
         delete panel!.dataset.flipTone;
-        const icon = markIcon();
-        if (restoreIcon && icon && shown.mark) icon.className = shown.mark;
+        if (restoreFace) wear(shown);
     }
-    function handOver(previous: { tone: string; mark: string }): void {
+    function handOver(previous: Face): void {
         if (!moving()) return;
         running.push(panel!.animate(
             [{ opacity: .6, transform: "translateY(-12px) scale(.94)" }, { opacity: 1, transform: "none" }],
@@ -87,13 +96,13 @@ declare const customAlertQueue: readonly unknown[] | undefined;
         const icon = markIcon();
         const next = shown;
         if (!mark || !icon || !previous.tone || previous.tone === next.tone) return;
-        icon.className = previous.mark;
+        wear(previous);
         panel!.dataset.flipTone = previous.tone;
         const half = mark.animate([{ transform: "rotateY(0)" }, { transform: "rotateY(90deg)" }],
             { duration: 160, delay: 60, easing: "cubic-bezier(.3,0,1,1)", fill: "forwards" });
         half.onfinish = () => {
             delete panel!.dataset.flipTone;
-            icon.className = next.mark;
+            wear(next);
             half.cancel();
             running.push(mark.animate([{ transform: "rotateY(-90deg)" }, { transform: "rotateY(0)" }],
                 { duration: 300, easing: "cubic-bezier(.34,1.4,.64,1)" }));
@@ -117,7 +126,7 @@ declare const customAlertQueue: readonly unknown[] | undefined;
         }
         stopHandOver(false);
         const previous = shown;
-        shown = { tone: dialog.dataset.tone || "info", mark: markIcon()?.className || "" };
+        shown = { tone: dialog.dataset.tone || "info", mark: markIcon()?.className || "", portrait: panel.querySelector(".custom-alert-portrait") };
         if (!paintedSinceHide && previous.tone) {
             quiet();
             handOver(previous);
