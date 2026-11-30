@@ -19,11 +19,25 @@ public enum SocialEventSkipReason
     DeliveryRetriesExhausted,
     PermanentDeliveryFailure,
     RoutineConversationUpdate,
-    SupersededBadgeAward
+    SupersededBadgeAward,
+    SupersededUltimateRank,
+    RoutineInstagramUpdate
 }
 
 public static class SocialEventSkipPolicy
 {
+    internal static SocialEventSkipReason? InstagramSkipReason(EventItem item, SocialHeadline headline, DateTimeOffset now)
+    {
+        if (item.Type == EventType.CustomEvent) return null;
+        if (item.Type == EventType.DonationReceived)
+            return DonationReceivedPost.TryGetAmountSatoshis(item.Text, out _) ? null : SocialEventSkipReason.UnsupportedEventPayload;
+        if (item.Type == EventType.AthleteCountMilestone)
+            return EventHelpers.TryExtractAthleteCount(item.Text, out var count) && count > 0 ? null : SocialEventSkipReason.UnsupportedEventPayload;
+        if (headline.Tier != SocialHeadlineTier.Ultimate || headline.Place is < 1 or > 3)
+            return SocialEventSkipReason.RoutineInstagramUpdate;
+        return item.OccurredAtUtc < now.UtcDateTime.AddDays(-7) ? SocialEventSkipReason.StalePrimaryEvent : null;
+    }
+
     internal static SocialEventSkipReason? ConversationSkipReason(EventType type, string text, DateTime occurredAtUtc, DateTime freshCutoffUtc)
     {
         if (type == EventType.CustomEvent) return null;
@@ -36,9 +50,6 @@ public static class SocialEventSkipPolicy
         return occurredAtUtc < freshCutoffUtc ? SocialEventSkipReason.StalePrimaryEvent : null;
     }
 
-    internal static bool IsSupersededBadgeAward(EventType type, string text, Func<string, bool> isCurrentBadgeAward) =>
-        type == EventType.BadgeAward && !isCurrentBadgeAward(text);
-
     internal static bool TryGetBroadcastSkipReason(
         EventType type,
         string text,
@@ -47,7 +58,7 @@ public static class SocialEventSkipPolicy
         DateTime freshCutoffUtc,
         Func<string, bool> hasSingleGlobalPlaceOneBadgeHolder,
         out SocialEventSkipReason reason,
-        Func<string, bool>? isCurrentBadgeAward = null)
+        Func<EventType, string, SocialEventSkipReason?>? supersededReason = null)
     {
         if (type == EventType.CustomEvent)
         {
@@ -83,7 +94,8 @@ public static class SocialEventSkipPolicy
 
         if (type is EventType.NewRank or EventType.PhenoAgeTop10Change or EventType.CrowdAgeTop10Change or EventType.AgeImprovementTop10Change)
         {
-            reason = headline.Tier == SocialHeadlineTier.Other ? SocialEventSkipReason.UnsupportedEventPayload : default;
+            reason = headline.Tier == SocialHeadlineTier.Other
+                ? SocialEventSkipReason.UnsupportedEventPayload : supersededReason?.Invoke(type, text) ?? default;
             return reason != default;
         }
 
@@ -131,14 +143,8 @@ public static class SocialEventSkipPolicy
             return true;
         }
 
-        if (isCurrentBadgeAward is not null && !isCurrentBadgeAward(text))
-        {
-            reason = SocialEventSkipReason.SupersededBadgeAward;
-            return true;
-        }
-
-        reason = default;
-        return false;
+        reason = supersededReason?.Invoke(type, text) ?? default;
+        return reason != default;
     }
 
     private static bool IsBestImprovementBadge(string norm)

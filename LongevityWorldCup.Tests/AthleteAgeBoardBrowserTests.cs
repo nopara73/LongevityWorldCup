@@ -16,6 +16,35 @@ public sealed class AthleteAgeBoardBrowserTests(
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
+    [InlineData(1440, "Pacific/Kiritimati", 6, 10, "2026-06-09T23:55:00Z", "45")]
+    [InlineData(390, "America/Los_Angeles", 6, 10, "2026-06-10T00:05:00Z", "46")]
+    [InlineData(390, "UTC", 2, 29, "2026-02-28T00:05:00Z", "46")]
+    [InlineData(1440, "UTC", 2, 29, "2028-02-28T23:55:00Z", "47")]
+    public async Task ChronologicalAge_UsesTheUtcBirthdayLikeTheInitialProfile(
+        int width, string timeZone, int birthMonth, int birthDay, string instant, string expectedAge)
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 },
+            TimezoneId = timeZone,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        await context.AddInitScriptAsync("localStorage.setItem('gmaSkipAll', 'true')");
+        await RouteAthleteFixtureAsync(context, athletes =>
+        {
+            var athlete = athletes.OfType<JsonObject>()
+                .Single(candidate => candidate["AthleteSlug"]?.GetValue<string>() == "michael_lustgarten");
+            athlete["DateOfBirth"] = new JsonObject { ["Year"] = 1980, ["Month"] = birthMonth, ["Day"] = birthDay };
+        });
+
+        var page = await context.NewPageAsync();
+        await page.Clock.SetFixedTimeAsync(instant);
+        await page.GotoAsync("/athlete/michael-lustgarten", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.Locator("#proofsGallery[data-proof-count]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        await Assertions.Expect(page.Locator("#chronologicalAge")).ToHaveTextAsync(expectedAge);
+    }
+
+    [Theory]
     [InlineData(1440, true, true)]
     [InlineData(390, false, true)]
     [InlineData(390, true, false)]
