@@ -284,6 +284,8 @@ public sealed class SocialContactPreviewBrowserTests(
         await page.GotoAsync("/events");
         var link = page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Follow Longevity World Cup on Nostr", Exact = true });
         await link.ScrollIntoViewIfNeededAsync();
+        // The icons pop in as the footer arrives; measure them once they rest.
+        await page.Locator(".footer:is(.is-dealt, .is-settled)").WaitForAsync();
         var labels = await page.Locator(".footer-follow-links .footer-link").AllTextContentsAsync();
         Assert.Equal(["Instagram", "YouTube", "X", "Nostr", "Reddit", "Threads", "Mastodon", "Telegram"], labels.Select(label => label.Trim()));
         Assert.Equal(0, await page.Locator(".footer a[href*='bsky.app']").CountAsync());

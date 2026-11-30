@@ -1,6 +1,6 @@
 /* The site footer's arrival and touch. Frontend/footer-feel.ts sets
-   [data-feel] on footer.footer, --follow-i / --rail-i per link (and
-   --glide-i / --sub-i on the footer), .is-waiting while an off-screen footer
+   [data-feel] on footer.footer, --follow-i / --rail-i per link (with --glide-i
+   on the rail and --sub-i on the subscriptions), .is-waiting while the footer
    is still to arrive, .is-arrived once it has (with .is-settled when it shows
    at once), .is-dealt once its deal is over, [data-pulsed] once the crest's
    pulse is spent and .is-launching on the crest when pressed. Without
@@ -67,7 +67,6 @@
 @keyframes footer-crest-launch {
     30% { translate: 0 -14px; }
     60% { translate: 0 3px; }
-    100% { translate: 0 0; }
 }
 
 /* ------------------------------------------------------------ dealing in */
@@ -105,9 +104,13 @@
 @keyframes footer-glide-in { from { opacity: 0; } }
 
 /* ------------------------------------------------------------ touch */
+/* Keyboard focus keeps the site's own transition, so its ring still settles. */
+.footer[data-feel] .footer-column--explore .footer-link:not(:focus-visible) {
+    transition: color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), scale var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+}
 /* Follow icons: the ring fills with the accent, the icon lifts. */
-.footer[data-feel] :is(.footer-follow-links, .footer-subscriptions) .footer-link {
-    transition: color 160ms ease, background-color 200ms ease, box-shadow 200ms ease, translate 220ms cubic-bezier(.34, 1.4, .64, 1);
+.footer[data-feel] :is(.footer-follow-links, .footer-subscriptions) .footer-link:not(:focus-visible) {
+    transition: color 160ms ease, background-color 200ms ease, border-color 200ms ease, box-shadow 200ms ease, scale var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), translate 220ms cubic-bezier(.34, 1.4, .64, 1);
 }
 @media (hover: hover) {
     .footer[data-feel] :is(.footer-follow-links, .footer-subscriptions) .footer-link:hover {
@@ -120,11 +123,14 @@
     .footer[data-feel] .footer-column--explore .footer-link :is(i, svg) { transition: translate 220ms cubic-bezier(.34, 1.4, .64, 1), color 160ms ease; }
     .footer[data-feel] .footer-column--explore .footer-link:hover :is(i, svg) { translate: 3px 0; color: var(--footer-accent); }
 }
-.footer[data-feel] .footer-link:active { scale: .95; }
+@media (prefers-reduced-motion: no-preference) {
+    .footer[data-feel] .footer-link:active { scale: .95; }
+}
 
 @media (prefers-reduced-motion: reduce) {
     .footer[data-feel]::before,
     .footer[data-feel]::after { transition: none; }
     .footer[data-feel] .footer-crest.is-launching { animation: none; }
-    .footer[data-feel] :is(.footer-follow-links, .footer-subscriptions) .footer-link:hover { translate: none; }
+    .footer[data-feel] :is(.footer-follow-links, .footer-subscriptions) .footer-link:hover,
+    .footer[data-feel] .footer-column--explore .footer-link:hover :is(i, svg) { translate: none; }
 }
