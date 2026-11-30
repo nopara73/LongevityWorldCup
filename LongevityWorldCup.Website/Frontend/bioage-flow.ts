@@ -124,6 +124,7 @@ interface LwcBioageFlowApi {
     bindLiveInstrument: (options: BioageLiveInstrumentOptions) => void;
     isLiveInstrumentBound: () => boolean;
     readBiomarkerModelValue: (inputId: string, clock: BioageClock, useReference?: boolean) => number;
+    readBiomarkerSubmissionValue: (inputId: string, clock: BioageClock) => number;
     hasValidDates: (form: HTMLFormElement) => boolean;
     announceBioageResult: (
         resultElement: HTMLElement | null,
@@ -278,6 +279,19 @@ interface Window {
     };
 
     function readBiomarkerModelValue(inputId: string, clock: BioageClock, useReference = false): number {
+        return readConvertedBiomarkerValue(inputId, clock, 'model', useReference);
+    }
+
+    function readBiomarkerSubmissionValue(inputId: string, clock: BioageClock): number {
+        return readConvertedBiomarkerValue(inputId, clock, 'submission');
+    }
+
+    function readConvertedBiomarkerValue(
+        inputId: string,
+        clock: BioageClock,
+        representation: 'model' | 'submission',
+        useReference = false
+    ): number {
         const input = document.getElementById(inputId);
         const unit = document.getElementById(`${inputId}Unit`);
         if (!(input instanceof HTMLInputElement) || !(unit instanceof HTMLSelectElement)) return NaN;
@@ -288,7 +302,7 @@ interface Window {
         }
         if (inputId === 'crp') {
             const { mgL } = readCrpEntry();
-            return clock === 'pheno' ? Math.log(mgL / 10) : mgL;
+            return representation === 'model' && clock === 'pheno' ? Math.log(mgL / 10) : mgL;
         }
         const raw = toFiniteBiomarkerNumber(input.value);
         const conversion = Number(unit.value);
@@ -302,11 +316,16 @@ interface Window {
             }
         }
         const value = raw / conversion;
-        if ((inputId === 'lymphocyte' || inputId === 'lymphocyte_percentage') && unitText !== '%') {
+        // The application stores every differential as a percentage. The Bortz
+        // model uses absolute counts for monocytes and neutrophils.
+        const modelUsesCount = inputId === 'monocyte_percentage' || inputId === 'neutrophil_percentage';
+        const usePercentage = inputId === 'lymphocyte' || inputId === 'lymphocyte_percentage'
+            || (modelUsesCount && representation === 'submission');
+        if (usePercentage && unitText !== '%') {
             const wbc = readBiomarkerModelValue('wbc', clock, useReference);
             return wbc > 0 ? value / wbc * 100 : NaN;
         }
-        if ((inputId === 'monocyte_percentage' || inputId === 'neutrophil_percentage') && unitText === '%') {
+        if (modelUsesCount && !usePercentage && unitText === '%') {
             const wbc = readBiomarkerModelValue('wbc', clock, useReference);
             return wbc > 0 ? wbc * raw / 100 : NaN;
         }
@@ -2779,6 +2798,7 @@ interface Window {
         bindLiveInstrument,
         isLiveInstrumentBound,
         readBiomarkerModelValue,
+        readBiomarkerSubmissionValue,
         readCrpEntry,
         restoreReportedCrp,
         hasValidDates,

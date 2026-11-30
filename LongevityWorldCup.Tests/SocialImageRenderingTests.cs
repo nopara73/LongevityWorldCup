@@ -130,19 +130,25 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
     }
 
     [Fact]
-    public async Task InstagramAthleteImage_KeepsTheEventAndAthleteTogether()
+    public async Task InstagramPlacementImage_FeaturesThePortraitAndUsesTheRecordedRank()
     {
         var images = sharedFactory.Services.GetRequiredService<InstagramImageService>();
-        var visual = LongevityWorldCup.Website.Tools.InstagramVisual.ForEvent(EventType.NewRank,
-            "slug[ron_lugbill] rank[1] prev[alice_smith]", "Ron Lugbill is now 1st in the Ultimate League.");
+        const string raw = "slug[zhivko_gichev] rank[3] prev[siim_land]";
+        var item = new EventItem("podium", EventType.NewRank, raw, DateTime.UtcNow, 1, true);
+        var caption = InstagramPost.HighlightText(item, _ => "@zhivkogichev");
+        Assert.StartsWith("@zhivkogichev is now #3 overall in the Longevity World Cup.", caption);
+        var visual = InstagramVisual.ForEvent(EventType.NewRank, raw, caption, _ => "Zhivko Gichev");
         var url = await images.RenderAsync(visual, null);
-        CaptureInstagram(InstagramImagePath(url), "athlete");
+        CaptureInstagram(InstagramImagePath(url), "zhivko-overall-podium");
         using var image = Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(InstagramImagePath(url));
+        Assert.Equal(1080, image.Width);
         Assert.Equal(1350, image.Height);
         var portraitColors = new HashSet<SixLabors.ImageSharp.PixelFormats.Rgba32>();
         for (var y = 240; y < 580; y += 10)
-            for (var x = 370; x < 710; x += 10) portraitColors.Add(image[x, y]);
-        Assert.True(portraitColors.Count > 100, "The athlete's actual photo must be present.");
+            for (var x = 390; x < 690; x += 10) portraitColors.Add(image[x, y]);
+        Assert.True(portraitColors.Count > 100, "The athlete portrait must show through the foil frame.");
+        var changed = visual with { Placement = visual.Placement! with { Place = 10 } };
+        Assert.NotEqual(url, await images.RenderAsync(changed, null));
     }
 
     private string InstagramImagePath(string url) => Path.Combine(
@@ -167,15 +173,21 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
     [Fact]
     public async Task InstagramMilestoneImage_RetainsTheMemeAndAddsItsAnnouncementContext()
     {
+        var announcements = sharedFactory.Services.GetRequiredService<InstagramAnnouncementService>();
         var images = sharedFactory.Services.GetRequiredService<InstagramImageService>();
         var memes = sharedFactory.Services.GetRequiredService<AthleteCountMilestoneMemeService>();
         Assert.True(memes.TryGetMeme(777, out var meme));
-        var first = await images.RenderAsync("777 athletes now compete in LWC", null, meme.FullPath);
+        var milestone = new EventItem("milestone", EventType.AthleteCountMilestone, "athletes[777]", DateTime.UtcNow, 1, true);
+        var post = await announcements.BuildRequestAsync(milestone, slug => slug, slug => slug, default);
+        Assert.NotNull(post);
+        Assert.Contains("777 athletes are now on the leaderboard. Lucky sevens.", post.Caption);
+        var visual = InstagramVisual.ForEvent(milestone.Type, milestone.Text, post.Caption, slug => slug);
+        Assert.Equal(await images.RenderAsync(visual, meme.FullPath), post.ImageUrl);
         var second = await images.RenderAsync("888 athletes now compete in LWC", null, meme.FullPath);
-        Assert.NotEqual(first, second); // A meme alone loses which milestone happened.
-        using var image = Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(InstagramImagePath(first));
+        Assert.NotEqual(post.ImageUrl, second); // A meme alone loses which milestone happened.
+        using var image = Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(InstagramImagePath(post.ImageUrl));
         Assert.True(HeroColorCount(image) > 100);
-        CaptureInstagram(InstagramImagePath(first), "milestone");
+        CaptureInstagram(InstagramImagePath(post.ImageUrl), "milestone");
     }
 
     [Fact]

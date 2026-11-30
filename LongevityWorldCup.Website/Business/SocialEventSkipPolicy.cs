@@ -20,11 +20,24 @@ public enum SocialEventSkipReason
     PermanentDeliveryFailure,
     RoutineConversationUpdate,
     SupersededBadgeAward,
-    SupersededUltimateRank
+    SupersededUltimateRank,
+    RoutineInstagramUpdate
 }
 
 public static class SocialEventSkipPolicy
 {
+    internal static SocialEventSkipReason? InstagramSkipReason(EventItem item, SocialHeadline headline, DateTimeOffset now)
+    {
+        if (item.Type == EventType.CustomEvent) return null;
+        if (item.Type == EventType.DonationReceived)
+            return DonationReceivedPost.TryGetAmountSatoshis(item.Text, out _) ? null : SocialEventSkipReason.UnsupportedEventPayload;
+        if (item.Type == EventType.AthleteCountMilestone)
+            return EventHelpers.TryExtractAthleteCount(item.Text, out var count) && count > 0 ? null : SocialEventSkipReason.UnsupportedEventPayload;
+        if (headline.Tier != SocialHeadlineTier.Ultimate || headline.Place is < 1 or > 3)
+            return SocialEventSkipReason.RoutineInstagramUpdate;
+        return item.OccurredAtUtc < now.UtcDateTime.AddDays(-7) ? SocialEventSkipReason.StalePrimaryEvent : null;
+    }
+
     internal static SocialEventSkipReason? ConversationSkipReason(EventType type, string text, DateTime occurredAtUtc, DateTime freshCutoffUtc)
     {
         if (type == EventType.CustomEvent) return null;
