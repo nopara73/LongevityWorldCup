@@ -124,6 +124,8 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_LEADERBOARD_ROW_PREVIEW_JS}}"] = "/js/leaderboard-row-preview.js",
         ["{{ASSET_LEADERBOARD_FILTERS_CSS}}"] = "/css/leaderboard-filters.css",
         ["{{ASSET_LEADERBOARD_FEEL_CSS}}"] = "/css/leaderboard-feel.css",
+        ["{{ASSET_LEADERBOARD_DOCK_CSS}}"] = "/css/leaderboard-dock.css",
+        ["{{ASSET_LEADERBOARD_DOCK_JS}}"] = "/js/leaderboard-dock.js",
         ["{{ASSET_LEADERBOARD_PODIUM_JS}}"] = "/js/leaderboard-podium.js",
         ["{{ASSET_LEADERBOARD_PODIUM_CSS}}"] = "/css/leaderboard-podium.css",
         ["{{ASSET_ATHLETE_STORY_JS}}"] = "/js/athlete-story.js",

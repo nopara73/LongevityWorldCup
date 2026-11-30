@@ -289,12 +289,14 @@ public sealed class FlagNationsTableBrowserTests(PlaywrightBrowserFixture browse
                 document.documentElement.style.scrollBehavior = 'auto';
                 scrollTo(0, next.getBoundingClientRect().top + scrollY - 20);
                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                const stickyTop = parseFloat(getComputedStyle(document.querySelector('main[data-leaderboard-page="full"]')).getPropertyValue('--board-sticky-top'));
+                // The band sits under the docked tools where they are showing, or under the site header.
+                const bar = document.querySelector('.leaderboard-toolbar.is-docked:not(.is-away)') || document.getElementById('site-sticky-header');
+                const stickyTop = bar.getBoundingClientRect().bottom;
                 return [band.getBoundingClientRect().top, stickyTop, getComputedStyle(band).position === 'sticky' ? 1 : 0];
             }
             """);
         Assert.Equal(1, result[2]);
-        Assert.True(result[0] >= 0 && Math.Abs(result[0] - result[1]) <= 2, $"The Amateur band sits at {result[0]}px, under a header ending at {result[1]}px.");
+        Assert.True(result[0] >= 0 && Math.Abs(result[0] - result[1]) <= 2, $"The Amateur band sits at {result[0]}px, under a bar ending at {result[1]}px.");
         if (width > 768)
         {
             // A stuck band must stay beneath the filter panel that opens over the results.

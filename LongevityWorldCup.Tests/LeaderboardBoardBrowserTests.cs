@@ -124,7 +124,7 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
     [InlineData(480, 900, true, 200)]
     [InlineData(390, 844, false, 100)]
     [InlineData(390, 844, true, 200)]
-    public async Task ColumnHeads_StayUnderTheSiteHeaderWhileRowsScroll(int width, int height, bool dark, int textPercent)
+    public async Task ColumnHeads_StayUnderTheDockedToolsWhileRowsScroll(int width, int height, bool dark, int textPercent)
     {
         var (context, page) = await OpenAsync(width, height, dark);
         await using var _ = context;
@@ -141,11 +141,9 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
                 return header.classList.contains('visible') && height > 0 && Math.abs(offset - height) < 0.1;
             }
             """);
-        var edges = await page.EvaluateAsync<double[]>("""
-            () => [document.querySelectorAll('#athleteLeaderboard thead th')[1].getBoundingClientRect().top,
-                document.getElementById('site-sticky-header').getBoundingClientRect().bottom]
-            """);
-        Assert.InRange(edges[0] - edges[1], -1, 1);
+        // The tools dock under the site header and the column heads hold under
+        // them; with text too large for a dock, the heads hold under the header.
+        await page.WaitForFunctionAsync(DockedToolsAndHeadsAreStacked, textPercent == 100);
         var covered = await page.EvaluateAsync<bool>(
             "() => { const th = document.querySelectorAll('#athleteLeaderboard thead th')[1]; const box = th.getBoundingClientRect(); const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2); return !th.contains(hit); }");
         Assert.False(covered, "Rows must pass under the held column heads.");
@@ -202,10 +200,23 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
             """);
         await page.WaitForFunctionAsync(
             "() => window.__heldHeaderResizes.length > 0 && document.querySelector('#site-sticky-header').classList.contains('visible')");
-        var gap = await page.EvaluateAsync<double>(
-            "() => document.querySelectorAll('#athleteLeaderboard thead th')[1].getBoundingClientRect().top - document.querySelector('#site-sticky-header').getBoundingClientRect().bottom");
-        Assert.InRange(gap, -1, 1);
+        // With the header's own observers still held, the docked tools (or, with
+        // text too large for a dock, the column heads) sit on the header's new edge.
+        await page.WaitForFunctionAsync(DockedToolsAndHeadsAreStacked, false);
     }
+
+    private const string DockedToolsAndHeadsAreStacked = """
+        requireDock => {
+            const header = document.getElementById('site-sticky-header');
+            const dock = document.querySelector('.leaderboard-toolbar.is-docked:not(.is-away)');
+            const head = document.querySelectorAll('#athleteLeaderboard thead th')[1];
+            if (!header.classList.contains('visible') || !head) return false;
+            const headerBottom = header.getBoundingClientRect().bottom;
+            if (!dock) return !requireDock && Math.abs(head.getBoundingClientRect().top - headerBottom) <= 1;
+            const box = dock.getBoundingClientRect();
+            return Math.abs(box.top - headerBottom) <= 1 && Math.abs(head.getBoundingClientRect().top - box.bottom) <= 1;
+        }
+        """;
 
     [Fact]
     public async Task WideRows_ShowMoreAthletesPerScreen()
