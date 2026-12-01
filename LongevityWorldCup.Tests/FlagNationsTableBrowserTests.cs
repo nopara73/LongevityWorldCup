@@ -281,16 +281,21 @@ public sealed class FlagNationsTableBrowserTests(PlaywrightBrowserFixture browse
     {
         var (context, page) = await OpenAsync(width, height, dark);
         await using var _ = context;
-        var result = await page.EvaluateAsync<double[]>(
+        await page.EvaluateAsync(
             """
-            async () => {
+            () => {
                 const band = document.querySelector('.flag-section-heading.tier-separator');
                 const next = band.nextElementSibling.nextElementSibling.nextElementSibling;
                 document.documentElement.style.scrollBehavior = 'auto';
                 scrollTo(0, next.getBoundingClientRect().top + scrollY - 20);
-                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                // The band sits under the docked tools where they are showing, or under the site header.
-                const bar = document.querySelector('.leaderboard-toolbar.is-docked:not(.is-away)') || document.getElementById('site-sticky-header');
+            }
+            """);
+        var dockedTools = page.Locator(".leaderboard-toolbar.is-docked:not(.is-away)");
+        await Assertions.Expect(dockedTools).ToBeVisibleAsync();
+        var result = await dockedTools.EvaluateAsync<double[]>(
+            """
+            bar => {
+                const band = document.querySelector('.flag-section-heading.tier-separator');
                 const stickyTop = bar.getBoundingClientRect().bottom;
                 return [band.getBoundingClientRect().top, stickyTop, getComputedStyle(band).position === 'sticky' ? 1 : 0];
             }
