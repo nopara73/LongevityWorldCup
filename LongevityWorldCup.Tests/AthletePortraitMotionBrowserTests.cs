@@ -554,9 +554,14 @@ public sealed class AthletePortraitMotionBrowserTests(
         foreach (var slug in new[] { "anna-buky", "martin-helstab", "wen-z", "tibor-konkoly", "charlotte-wong", "slamovits-tibor", "qolars", "markus-mattiasson", "inka-land", "tamas-toth" })
         {
             var image = page.Locator($".leaderboard a[href='/athlete/{slug}'] img.portrait").First;
-            // This checks the rendered gesture; delayed-photo hover has its own tests.
-            await image.ScrollIntoViewIfNeededAsync();
-            await image.EvaluateAsync("img => img.decode()");
+            // Enter each visible portrait from outside the table, clear of the sticky header.
+            await page.Mouse.MoveAsync(1, 1);
+            await image.EvaluateAsync("""
+                async img => {
+                    img.scrollIntoView({ block: 'center', behavior: 'instant' });
+                    await img.decode();
+                }
+                """);
             await image.HoverAsync();
             var overlay = image.Locator("..").Locator("video.athlete-portrait-motion");
             await ExpectPortraitPlayingAsync(overlay);
