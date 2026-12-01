@@ -205,6 +205,115 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
         await page.WaitForFunctionAsync(DockedToolsAndHeadsAreStacked, false);
     }
 
+    [Theory]
+    [InlineData(1440, false)]
+    [InlineData(1440, true)]
+    [InlineData(390, false)]
+    public async Task DockedFilters_KeepTheCurrentRowUntilASelectionChanges(int width, bool rail)
+    {
+        var (context, page) = await OpenAsync(width, width == 390 ? 844 : 900, dark: rail);
+        await using var _ = context;
+        var row = page.Locator(".leaderboard > table tbody tr[data-athlete-name]:visible").Nth(44);
+        await row.EvaluateAsync("e => scrollTo({top: scrollY + e.getBoundingClientRect().top - innerHeight / 2, behavior: 'instant'})");
+        await page.WaitForFunctionAsync(DockedToolsAndHeadsAreStacked, true);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        var rowTop = (await row.BoundingBoxAsync())!.Y;
+        var scroll = await page.EvaluateAsync<double>("scrollY");
+        var toggle = page.Locator(".sidebar-toggle");
+        var close = page.Locator(".sidebar-close");
+        if (rail)
+        {
+            // The rail spans the long table. Activate its visible portion.
+            var box = (await page.Locator(".sidebar-rail").BoundingBoxAsync())!;
+            await page.Mouse.ClickAsync(box.X + box.Width / 2, 440);
+        }
+        else await toggle.ClickAsync();
+        await Assertions.Expect(toggle).ToHaveAttributeAsync("aria-expanded", "true");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        Assert.True(await close.EvaluateAsync<bool>("e => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }"));
+        Assert.InRange(Math.Abs((await row.BoundingBoxAsync())!.Y - rowTop), 0, 2);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(toggle).ToHaveAttributeAsync("aria-expanded", "false");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        Assert.InRange(Math.Abs(await page.EvaluateAsync<double>("scrollY") - scroll), 0, 1);
+        Assert.InRange(Math.Abs((await row.BoundingBoxAsync())!.Y - rowTop), 0, 2);
+
+        await toggle.PressAsync("Enter");
+        var track = page.Locator("input[name=leagueTrack][value=Amateur i]");
+        await track.CheckAsync();
+        if (width == 390)
+        {
+            await Assertions.Expect(toggle).ToHaveAttributeAsync("aria-expanded", "true");
+            await page.Locator("#showLeaderboardResults").ClickAsync();
+        }
+        await Assertions.Expect(toggle).ToHaveAttributeAsync("aria-expanded", "false");
+        await page.WaitForFunctionAsync("""
+            () => {
+                const row = [...document.querySelectorAll('.leaderboard > table tbody tr[data-athlete-name]')].find(e => e.offsetHeight);
+                const top = row?.getBoundingClientRect().top;
+                return top >= document.querySelector('.leaderboard-toolbar').getBoundingClientRect().bottom - 1 && top < innerHeight * .75;
+            }
+            """);
+        await Assertions.Expect(track).ToBeCheckedAsync();
+    }
+
+    [Theory]
+    [InlineData(1440)]
+    [InlineData(390)]
+    public async Task RepeatedDocking_HoldsTheToolbarsSpaceAndKeepsSearchFocus(int width)
+    {
+        var (context, page) = await OpenAsync(width, 844, dark: false);
+        await using var _ = context;
+        var toolbar = page.Locator(".leaderboard-toolbar");
+        var search = page.Locator("#athleteSearch");
+        var restHeight = (await toolbar.BoundingBoxAsync())!.Height;
+        await search.FocusAsync();
+        for (var i = 0; i < 2; i++)
+        {
+            await page.EvaluateAsync("scrollTo({top: 3200, behavior: 'instant'})");
+            await page.WaitForFunctionAsync(DockedToolsAndHeadsAreStacked, true);
+            Assert.InRange(Math.Abs((await page.Locator(".lb-dock-spacer").BoundingBoxAsync())!.Height - restHeight), 0, 1);
+            if (i == 0)
+            {
+                await page.EvaluateAsync("scrollTo({top: 0, behavior: 'instant'})");
+                await Assertions.Expect(page.Locator(".lb-dock-spacer")).ToBeHiddenAsync();
+            }
+            await Assertions.Expect(search).ToBeFocusedAsync();
+        }
+        await page.Keyboard.TypeAsync("lust", new() { Delay = 40 });
+        await Assertions.Expect(search).ToHaveValueAsync("lust");
+        await Assertions.Expect(search).ToBeFocusedAsync();
+        await page.WaitForFunctionAsync("""
+            () => {
+                const row = document.querySelector('tr[data-athlete-name="Michael Lustgarten"]');
+                const top = row.getBoundingClientRect().top;
+                return top >= document.querySelector('.leaderboard-toolbar').getBoundingClientRect().bottom - 1 && top < innerHeight;
+            }
+            """);
+    }
+
+    [Fact]
+    public async Task DockedOrdering_StartsAtTheFirstAthleteAfterTheOrderChanges()
+    {
+        var (context, page) = await OpenAsync(1440, 900, dark: false);
+        await using var _ = context;
+        var row = page.Locator(".leaderboard > table tbody tr[data-athlete-name]:visible").Nth(44);
+        await row.EvaluateAsync("e => scrollTo({top:scrollY + e.getBoundingClientRect().top - 380, behavior:'instant'})");
+        await page.WaitForFunctionAsync(DockedToolsAndHeadsAreStacked, true);
+        var top = (await row.BoundingBoxAsync())!.Y;
+        await page.Locator("#leaderboardOrderToggle").ClickAsync();
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        Assert.InRange(Math.Abs((await row.BoundingBoxAsync())!.Y - top), 0, 2);
+        await page.Locator("#leaderboardOrderPrimary").SelectOptionAsync("name");
+        await page.WaitForFunctionAsync("""
+            () => {
+                const row = [...document.querySelectorAll('.leaderboard > table tbody tr[data-athlete-name]')].find(e => e.offsetHeight);
+                const top = row.getBoundingClientRect().top;
+                return top >= document.querySelector('.leaderboard-toolbar').getBoundingClientRect().bottom - 1 && top < innerHeight * .75;
+            }
+            """);
+    }
+
     private const string DockedToolsAndHeadsAreStacked = """
         requireDock => {
             const header = document.getElementById('site-sticky-header');

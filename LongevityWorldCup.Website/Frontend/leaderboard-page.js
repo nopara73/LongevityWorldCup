@@ -4209,7 +4209,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         updateLeaderboardTitles(selectedState, animateLeague);
         runtimeRoot.querySelector('.podium')?.style.setProperty('display', 'none');
         updateLeaderboardStructuredData(matchingTeams.slice(0, maxAthletesGlobal));
-        finishLeaderboardFilter(selectedState, query, updateUrl);
+        finishLeaderboardFilter(selectedState, query, { updateUrl, orderingOnly });
         return;
     }
 
@@ -4374,10 +4374,10 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         AOS.refresh();
     }
 
-    finishLeaderboardFilter(selectedState, query, updateUrl);
+    finishLeaderboardFilter(selectedState, query, { updateUrl, orderingOnly });
 }
 
-function finishLeaderboardFilter(selectedState, query, updateUrl) {
+function finishLeaderboardFilter(selectedState, query, { updateUrl, orderingOnly }) {
     const currentLeaderboardView = selectedState.view;
     const selectedDivisions = selectedState.divisions.map(value => value.toLowerCase());
     const selectedGenerations = selectedState.generations.map(value => value.toLowerCase());
@@ -4393,7 +4393,9 @@ function finishLeaderboardFilter(selectedState, query, updateUrl) {
     // All row cues compare the same committed selection. Reading every filter
     // again for each athlete turns a single input into thousands of DOM queries.
     renderedStandingsComparable = !hasActiveLeaderboardState();
-    document.dispatchEvent(new CustomEvent('lwc:standings-ready', { detail: { selectionChanged } }));
+    const fromControls = updateUrl || orderingOnly;
+    if (fromControls && selectionChanged && sidebar?.classList.contains('docked-deck')) closeSidebar();
+    document.dispatchEvent(new CustomEvent('lwc:standings-ready', { detail: { selection, selectionChanged, fromControls } }));
 
     // Initial hydration must preserve direct rank/profile fragments and unrelated URL state.
     if (!updateUrl) {
@@ -7853,8 +7855,10 @@ function openSidebar(options = {}) {
     const isMobileDrawer = isMobileDrawerViewport();
     const drawerScrollX = window.scrollX;
     const drawerScrollY = window.scrollY;
+    const dockedDeck = !isMobileDrawer && !!sidebarToggle.closest('.leaderboard-toolbar.is-docked:not(.is-away)');
 
     scheduleLeaderboardTableHeightSync();
+    sidebar.classList.toggle('docked-deck', dockedDeck);
     sidebar.classList.remove('button-collapsed', 'collapsed');
 
     if (!sidebar.classList.contains('expanded')) {
@@ -7874,10 +7878,12 @@ function openSidebar(options = {}) {
     if (!isMobileDrawer) {
         // A rail can be opened far down the results. Bring the deck back into
         // reach without moving an already visible toolbar.
-        const top = sidebarToggle.getBoundingClientRect().top;
-        const stickyHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--site-sticky-height')) || 52;
-        if (top < stickyHeight || top >= innerHeight) {
-            window.scrollTo({ top: scrollY + sidebar.getBoundingClientRect().top - stickyHeight, behavior: 'instant' });
+        if (!dockedDeck) {
+            const top = sidebarToggle.getBoundingClientRect().top;
+            const stickyHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--site-sticky-height')) || 52;
+            if (top < stickyHeight || top >= innerHeight) {
+                window.scrollTo({ top: scrollY + sidebar.getBoundingClientRect().top - stickyHeight, behavior: 'instant' });
+            }
         }
         if (options.focusDrawerClose) focusSidebarControl(sidebarClose, options.focusVisible);
     }
@@ -7899,18 +7905,18 @@ function closeSidebar(options = {}) {
     const collapse = () => {
         // Preserve the visible result when the in-flow deck disappears. If the
         // reader is still inside the deck, return to its controlling button.
-        const desktop = !isMobileDrawerViewport();
-        const stickyHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--site-sticky-height')) || 52;
-        const result = desktop && [...runtimeRoot.querySelectorAll('.leaderboard > table tbody tr, .flag-leaderboard .flag-team')]
+        const inFlow = !isMobileDrawerViewport() && !sidebar.classList.contains('docked-deck');
+        const stickyHeight = inFlow && (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--site-sticky-height')) || 52);
+        const result = inFlow && [...runtimeRoot.querySelectorAll('.leaderboard > table tbody tr, .flag-leaderboard .flag-team')]
             .find(row => { const r = row.getBoundingClientRect(); return r.height > 0 && r.bottom > stickyHeight && r.top < innerHeight; });
         const anchor = result || sidebarToggle;
-        const before = anchor.getBoundingClientRect().top;
-        sidebar.classList.remove('expanded', 'is-closing');
+        const before = inFlow && anchor.getBoundingClientRect().top;
+        sidebar.classList.remove('expanded', 'is-closing', 'docked-deck');
         sidebar.classList.add('button-collapsed');
         sidebar.setAttribute('aria-hidden', 'true');
         syncSidebarDrawerBackdrop();
         syncLeaderboardTableHeight();
-        if (desktop) {
+        if (inFlow) {
             const desired = result ? before : Math.max(stickyHeight + 12, before);
             window.scrollTo({ top: scrollY + anchor.getBoundingClientRect().top - desired, behavior: 'instant' });
         }

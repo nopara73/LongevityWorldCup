@@ -17,7 +17,6 @@
     background: var(--lwc-surface);
     border-radius: 0 0 var(--lwc-radius-lg) var(--lwc-radius-lg);
     box-shadow: 0 0 0 1px var(--lwc-border), var(--lwc-shadow-md);
-    animation: lb-dock-settle 220ms var(--lwc-ease-standard, ease) both;
     transition: translate 220ms var(--lwc-ease-standard, ease), opacity 160ms ease, visibility 0s;
 }
 
@@ -49,20 +48,33 @@
     transition: translate 220ms var(--lwc-ease-exit, ease-in), opacity 160ms ease, visibility 0s linear 220ms;
 }
 
-@keyframes lb-dock-settle {
-    from {
-        border-radius: 0;
-        box-shadow: 0 0 0 1px var(--lwc-border), 0 0 0 transparent;
-    }
-}
-
 /* What else is held under the header moves below the dock. */
-:root[data-lb-docked] #athleteLeaderboard > .sidebar.expanded .sidebar-heading {
-    top: var(--board-sticky-top, var(--site-sticky-height, 52px));
+:root .lb-rail {
+    top: calc(var(--site-sticky-height, 52px) + 88px + var(--lb-dock-height, 0px));
 }
 
-:root[data-lb-docked] .lb-rail {
-    top: calc(var(--site-sticky-height, 52px) + 88px + var(--lb-dock-height, 0px));
+@media (min-width: 933px), (min-width: 769px) and (min-height: 481px) {
+    :root #athleteLeaderboard > .sidebar.expanded .sidebar-heading {
+        top: var(--board-sticky-top, var(--site-sticky-height, 52px));
+    }
+
+    /* Keep the rail's footprint. The same filter panel can then stick over
+       the current results without displacing a row or changing table width. */
+    :root #athleteLeaderboard > .docked-deck.expanded ~ :is(table, .flag-leaderboard) { flex-basis: 0; }
+    :root #athleteLeaderboard > .docked-deck.expanded .sidebar-panel {
+        position: sticky;
+        top: var(--board-sticky-top, var(--site-sticky-height, 52px));
+        width: 100cqi;
+        max-height: calc(100dvh - var(--board-sticky-top, var(--site-sticky-height, 52px)) - .5rem);
+        border-radius: 0 0 var(--lwc-radius-lg) var(--lwc-radius-lg);
+        box-shadow: var(--lwc-shadow-md);
+    }
+    :root #athleteLeaderboard > .docked-deck.expanded .sidebar-heading { position: static; }
+    :root #athleteLeaderboard > .docked-deck.expanded .sidebar-filter-list {
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {
