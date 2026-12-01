@@ -65,6 +65,9 @@ public sealed class RejuvenationOlympicsBrowserTests(
             .ToHaveAttributeAsync("href", "/leaderboard");
         await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "entry rules" }))
             .ToHaveAttributeAsync("href", "/ruleset");
+        var facts = await page.Locator(".ro-body").AriaSnapshotAsync();
+        Assert.DoesNotContain("\uf11e", facts);
+        Assert.DoesNotContain("\uf071", facts);
         Assert.True(await page.EvaluateAsync<bool>(
             "Array.from(document.querySelectorAll('.ro-guide .ro-button'))" +
             ".every(el => getComputedStyle(el).transitionProperty === 'none')"),
@@ -133,6 +136,39 @@ public sealed class RejuvenationOlympicsBrowserTests(
         Assert.Empty(overlaps);
     }
 
+    [Fact]
+    public async Task ReadingLane_RetainsAlignedWaypointsAfterResizingInForcedColors()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/rejuvenation-olympics");
+        var finish = page.Locator(".ro-lane-mark.is-finish");
+        await Assertions.Expect(finish).ToBeVisibleAsync();
+        await using var originalFinish = await finish.ElementHandleAsync();
+        await page.EmulateMediaAsync(new() { ForcedColors = ForcedColors.Active });
+        await Assertions.Expect(page.Locator(".ro-lane")).ToBeHiddenAsync();
+        await page.SetViewportSizeAsync(390, 844);
+        await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        await page.EmulateMediaAsync(new() { ForcedColors = ForcedColors.None });
+        await Assertions.Expect(finish).ToBeVisibleAsync();
+        Assert.True(await originalFinish!.EvaluateAsync<bool>("e => e.isConnected"));
+        await page.EvaluateAsync("window.scrollTo(0, document.documentElement.scrollHeight)");
+        await Assertions.Expect(page.Locator(".ro-lane")).ToHaveClassAsync(new System.Text.RegularExpressions.Regex(@"\bis-finished\b"));
+        Assert.True(await finish.EvaluateAsync<bool>("""
+            e => {
+                const strip = document.querySelector('.ro-standings');
+                const flag = e.getBoundingClientRect();
+                const centre = flag.top + flag.height / 2;
+                const stripCentre = strip.getBoundingClientRect().top + parseFloat(getComputedStyle(strip, '::before').height) / 2;
+                const runner = document.querySelector('.ro-lane-runner').getBoundingClientRect();
+                return Math.abs(centre - stripCentre) <= 1 && Math.abs(centre - runner.top) <= 1;
+            }
+            """));
+    }
+
     [Theory]
     [InlineData(390)]
     [InlineData(320)]
@@ -152,6 +188,17 @@ public sealed class RejuvenationOlympicsBrowserTests(
         await page.WaitForFunctionAsync(
             "size => parseFloat(getComputedStyle(document.querySelector('.ro-guide h1')).fontSize) >= size * 1.99",
             originalSize, new() { Timeout = 5000 });
+        Assert.True(await page.Locator(".ro-body p").First.EvaluateAsync<bool>("""
+            card => {
+                const text = card.firstChild;
+                const word = 'bloodwork';
+                const start = text.textContent.indexOf(word);
+                const range = document.createRange();
+                range.setStart(text, start);
+                range.setEnd(text, start + word.length);
+                return range.getClientRects().length === 1;
+            }
+            """), "The fact badge must leave room for ordinary words at enlarged text sizes.");
         var overflowing = await page.EvaluateAsync<string[]>(
             """
             () => [...document.querySelectorAll('.ro-intro, .ro-intro h1, .ro-actions, .ro-actions a')]

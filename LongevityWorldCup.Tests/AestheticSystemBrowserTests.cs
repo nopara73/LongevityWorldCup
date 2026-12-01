@@ -1236,7 +1236,10 @@ public sealed class AestheticSystemBrowserTests(
             switch (source.Key)
             {
                 case "css/longevitymaxxing.css":
-                    await AssertChallengeContainerBoundariesAsync(page, source.ToArray());
+                    await AssertChallengeContainerBoundariesAsync(page,
+                        source.Where(condition => condition.Name != "lmx-board").ToArray());
+                    await LongevitymaxxingChallengeBrowserTests.AssertBoardContainerBoundariesAsync(page,
+                        source.Where(condition => condition.Name == "lmx-board").ToArray());
                     break;
                 case "css/bioageform.css":
                 case "css/bioage-dates.css":
@@ -1313,6 +1316,12 @@ public sealed class AestheticSystemBrowserTests(
                     break;
                 case "css/documentation-reading.css":
                     await AssertDocumentationReadingContainerBoundariesAsync(page, source.ToArray());
+                    break;
+                case "event-board-embed.html":
+                    await HighlightsEventAnatomyBrowserTests.AssertProfileHistoryContainerBoundariesAsync(page, source.ToArray());
+                    break;
+                case "css/ruleset-figures.css":
+                    await RulesetFiguresBrowserTests.AssertContainerBoundariesAsync(page, source.ToArray());
                     break;
                 default:
                     Assert.Fail($"Add a rendered container-boundary probe for {source.Key}.");
@@ -1429,6 +1438,7 @@ public sealed class AestheticSystemBrowserTests(
                     Assert.Equal("max", condition.Bound);
                     Assert.Equal("rem", condition.Unit);
                     if (condition.Name == "ro-timeline") Assert.Equal(36, condition.Value);
+                    else if (condition.Name == "ro-body") Assert.Equal(13, condition.Value);
                     else
                     {
                         Assert.Null(condition.Name);
@@ -1440,13 +1450,19 @@ public sealed class AestheticSystemBrowserTests(
                         var width = threshold + delta;
                         var diagnostics = await page.EvaluateAsync<double[]>("""
                             async ({ Width, Name, Boundary }) => {
-                                const timeline = Name === 'ro-timeline';
-                                const container = document.querySelector(timeline ? '.ro-timeline' : '.ro-standings');
+                                const container = document.querySelector(Name ? '.' + Name : '.ro-standings');
                                 Object.assign(container.style, { boxSizing: 'content-box', width: `${Width}px`, maxWidth: 'none', maxInlineSize: 'none' });
                                 await document.fonts.ready;
                                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                                 let compact, companion;
-                                if (timeline) {
+                                if (Name === 'ro-body') {
+                                    const cards = [...container.querySelectorAll('p')];
+                                    compact = cards.every(card => getComputedStyle(card, '::before').position === 'static');
+                                    companion = cards.every(card => {
+                                        const style = getComputedStyle(card);
+                                        return style.paddingInlineStart === style.paddingInlineEnd;
+                                    });
+                                } else if (Name === 'ro-timeline') {
                                     const [first, second] = [...container.querySelectorAll('.ro-milestones li')].map(e => e.getBoundingClientRect());
                                     compact = second.top >= first.bottom - 1;
                                     companion = getComputedStyle(container.querySelector('.ro-milestones')).gridTemplateColumns.split(' ').length === 1;
@@ -1458,7 +1474,7 @@ public sealed class AestheticSystemBrowserTests(
                                     compact = getComputedStyle(container.querySelector('.ro-step-link')).display === 'flex';
                                     companion = getComputedStyle(container.querySelector('.ro-row-link')).gridTemplateColumns.split(' ').length === 2;
                                 }
-                                const text = [...container.querySelectorAll('.ro-step-name,.ro-step-score,.ro-row-name,.ro-row-score,.ro-clock')];
+                                const text = [...container.querySelectorAll('p,.ro-step-name,.ro-step-score,.ro-row-name,.ro-row-score,.ro-clock')];
                                 return [parseFloat(getComputedStyle(container).width), compact ? 1 : 0, companion ? 1 : 0,
                                     Math.max(0, container.scrollWidth - container.clientWidth),
                                     Math.max(0, ...text.map(e => Math.max(e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight)))];
@@ -1468,7 +1484,7 @@ public sealed class AestheticSystemBrowserTests(
                         Assert.Equal(width <= threshold ? 1 : 0, diagnostics[1]);
                         Assert.Equal(width <= threshold ? 1 : 0, diagnostics[2]);
                         Assert.True(diagnostics[3] <= 1, $"Rejuvenation {condition.Name ?? "standings"} overflowed at {width}px with {fontSize}px text.");
-                        Assert.True(diagnostics[4] <= 1, $"Rejuvenation names, scores or countdown clipped at {width}px with {fontSize}px text.");
+                        Assert.True(diagnostics[4] <= 1, $"Rejuvenation text clipped at {width}px with {fontSize}px text.");
                     }
                 }
             }
@@ -2277,18 +2293,24 @@ public sealed class AestheticSystemBrowserTests(
             }
             // Clone the rendered component in its existing scope. Hydration and
             // scrolling keep ownership of the original while this probe resizes.
+            var precisionLayout = condition.Name == "athlete-results" && (condition.Value == 38 || condition.Bound == "min");
             var fontSize = await page.EvaluateAsync<double>("""
-                name => {
+                ({ name, precisionLayout }) => {
                     const source = [...document.querySelectorAll('body *')].find(e => getComputedStyle(e).containerName.split(' ').includes(name));
                     if (!source) throw new Error('Missing query container: ' + name);
                     const probe = source.cloneNode(true);
                     if (name === 'athlete-proofs') probe.querySelector('.proofs-gallery').dataset.proofCount = '2';
+                    if (name === 'athlete-results') {
+                        // Cross the ordinary zoom boundary and the two full-precision boundaries independently.
+                        probe.style.setProperty('--result-long-readings', precisionLayout ? 'yes' : 'no');
+                        if (precisionLayout) probe.querySelector('.biomarker-overview-table').setAttribute('data-result-changes', '');
+                    }
                     probe.dataset.responsiveEmProbe = 'true';
                     probe.style.cssText += ';box-sizing:content-box;max-inline-size:none;min-inline-size:0;font-size:20px;flex:none;overflow:visible;scrollbar-gutter:auto;';
                     source.parentElement.append(probe);
                     return parseFloat(getComputedStyle(probe).fontSize);
                 }
-                """, condition.Name);
+                """, new { name = condition.Name, precisionLayout });
             var threshold = condition.Value * fontSize;
             foreach (var delta in new[] { -1, 0, 1, 0, -1 })
             {
@@ -2314,7 +2336,9 @@ public sealed class AestheticSystemBrowserTests(
                             ? getComputedStyle(probe.querySelector('.athlete-info-basics')).gridTemplateColumns.split(' ').length === 1
                             : parseFloat(getComputedStyle(probe.querySelector('.athlete-age-board > tr')).paddingLeft) < 15.5;
                         else if (arg.Name === 'athlete-proofs') applied = getComputedStyle(probe.querySelector('.proofs-gallery')).gridTemplateColumns.split(' ').length === 1;
-                        else if (arg.Name === 'athlete-results') applied = getComputedStyle(probe.querySelector('.result-summary')).display === 'grid';
+                        else if (arg.Name === 'athlete-results') applied = arg.Bound === 'min'
+                            ? getComputedStyle(probe.querySelector('.biomarker-overview-trend')).gridTemplateColumns.split(' ').length === 2
+                            : getComputedStyle(probe.querySelector('.result-summary')).display === 'grid';
                         else if (arg.Name === 'athlete-header') {
                             const identity = probe.querySelector('.sticky-header-left').getBoundingClientRect();
                             const close = probe.querySelector('.sticky-close-btn').getBoundingClientRect();
@@ -2334,7 +2358,7 @@ public sealed class AestheticSystemBrowserTests(
                         }
                         return [parseFloat(getComputedStyle(probe).width), applied ? 1 : 0];
                     }
-                    """, new { Width = width, condition.Name, condition.Value });
+                    """, new { Width = width, condition.Name, condition.Value, condition.Bound });
                 Assert.True(Math.Abs(width - diagnostics[0]) <= .1,
                     $"{condition.Name} probe width was {diagnostics[0]}px; expected {width}px.");
                 var expected = condition.Bound == "min" ? width >= threshold : width <= threshold;

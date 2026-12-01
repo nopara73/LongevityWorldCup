@@ -154,10 +154,11 @@ public sealed class DocumentationReadingSystemBrowserTests(
         }
         Assert.Single(tiles.Distinct());
 
-        foreach (var path in new[] { "/history", "/ruleset" })
+        // Pictures stand in their plate; the Ruleset's drawn figures fill theirs.
+        foreach (var (path, selector, inset) in new[] { ("/history", ".documentation-document p:has(> img)", true), ("/ruleset", ".documentation-document .ruleset-figure", false) })
         {
             await NavigateAndSettleAsync(page, path);
-            var plates = await page.Locator(".documentation-document p:has(> img)").EvaluateAllAsync<string[]>(
+            var plates = await page.Locator(selector).EvaluateAllAsync<string[]>(
                 """
                 plates => plates.map(plate => {
                     const style = getComputedStyle(plate);
@@ -165,7 +166,7 @@ public sealed class DocumentationReadingSystemBrowserTests(
                 })
                 """);
             Assert.NotEmpty(plates);
-            Assert.All(plates, plate => Assert.Equal("True|True|True|True", plate, ignoreCase: true));
+            Assert.All(plates, plate => Assert.Equal($"True|True|{inset}|True", plate, ignoreCase: true));
         }
     }
 

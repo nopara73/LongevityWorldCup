@@ -16,8 +16,6 @@
     width: 1.75rem;
     height: 1.3125rem;
     border-radius: 4px;
-    background-position: center;
-    background-size: cover;
     box-shadow:
         0 0 0 1px color-mix(in srgb, var(--lwc-ink, #17212b) 14%, transparent),
         0 1px 2px rgb(0 0 0 / 0.12);

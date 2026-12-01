@@ -1053,45 +1053,32 @@ function normalizeLeaderboardUrl() {
 }
 
 
-if (!isAthleteDialogOnlyRuntime) {
-    /* ------- ScrollGuard: block untrusted scrolls during anchor jump ------- */
-    (function () {
-        if (window.__scrollGuardInstalled) return;
-        window.__scrollGuardInstalled = true;
+let currentRankRow = null;
+function syncLeaderboardRankTarget({ scroll = false } = {}) {
+    const hash = window.location.hash;
+    const row = /^#rank-[1-9]\d*$/.test(hash) ? runtimeRoot.querySelector(hash) : null;
+    // Native :target can stay on the old element when hydration or filtering
+    // assigns its rank to a different athlete without navigating.
+    if (row !== currentRankRow) {
+        currentRankRow?.removeAttribute('aria-current');
+        row?.setAttribute('aria-current', 'location');
+        currentRankRow = row;
+    }
+    if (!scroll || !row?.getClientRects().length) return;
 
-        const ORIG = {
-            scrollTo: window.scrollTo.bind(window),
-            scrollBy: window.scrollBy.bind(window),
-            elSIV: Element.prototype.scrollIntoView,
-        };
-        let guardUntil = 0;
-        let anchorTarget = null;
-
-        function blocked() { return Date.now() <= guardUntil; }
-
-        // Public API
-        window.ScrollGuard = {
-            block(ms = 1600) { guardUntil = Date.now() + ms; },
-            trustedScrollTo(opts) { ORIG.scrollTo(opts); },
-            trustedScrollIntoView(el, opts) { ORIG.elSIV.call(el, opts); },
-            setAnchorTarget(el) { anchorTarget = el || null; }
-        };
-
-        // Patch global scroll fns (no-op while blocked)
-        window.scrollTo = function (...args) { if (blocked()) return; return ORIG.scrollTo(...args); };
-        window.scrollBy = function (...args) { if (blocked()) return; return ORIG.scrollBy(...args); };
-        Element.prototype.scrollIntoView = function (...args) {
-            if (blocked()) return;
-            return ORIG.elSIV.apply(this, args);
-        };
-
-        // If *anything* flips the hash during the guard, re-center the intended target
-        window.addEventListener('hashchange', () => {
-            if (blocked() && anchorTarget) {
-                ORIG.elSIV.call(anchorTarget, { behavior: 'auto', block: 'start' });
-            }
-        }, true);
-    })();
+    // The fragment identifies the athlete. Leave the preceding visible athlete
+    // in view too, including any intervening track separator or wrapped names.
+    let previous = row.previousElementSibling;
+    while (previous && !previous.matches('tr[id^="rank-"]')) previous = previous.previousElementSibling;
+    const headHeight = row.closest('main[data-leaderboard-page="full"]') ? row.closest('table').tHead.getBoundingClientRect().height : 0;
+    // The document's scroll-padding already accounts for the sticky site header.
+    const sitePadding = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+    const toolsHeight = parseFloat(getComputedStyle(row).getPropertyValue('--lb-result-clearance')) || 0;
+    const box = row.getBoundingClientRect();
+    const roomAbove = Math.max(0, document.documentElement.clientHeight - sitePadding - toolsHeight - headHeight - box.height);
+    const contextHeight = previous ? Math.min(box.top - previous.getBoundingClientRect().top, roomAbove) : 0;
+    row.style.scrollMarginTop = `${toolsHeight + headHeight + contextHeight}px`;
+    row.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
 }
 
 /* ------- Scroll Performance Optimization ------- */
@@ -1140,7 +1127,7 @@ if (!isAthleteDialogOnlyRuntime) {
 })();
 
 function canAutoScroll() {
-    if (window.ScrollGuard?.isBlocked?.()) return false;
+    if (window.location.hash) return false;
     if (document.body.classList.contains('no-scroll')) return false;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
     return true;
@@ -2024,14 +2011,8 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 // Apply the complete incoming selection before locating its athlete.
                 // Hydration must not remove the rank fragment or rewrite the shared URL.
                 performFilter({ updateUrl: false });
-                const hash = window.location.hash;
-                if (hash && /^#rank-\d+$/.test(hash)) {
-                    const target = runtimeRoot.querySelector(hash);
-                    if (target?.getClientRects().length) {
-                        ScrollGuard.setAnchorTarget(target);
-                        ScrollGuard.trustedScrollIntoView(target, { behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
-                        ScrollGuard.block(1600);
-                    }
+                if (!refresh && performance.getEntriesByType('navigation')[0]?.type !== 'back_forward') {
+                    syncLeaderboardRankTarget({ scroll: true });
                 }
             }
             setLeaderboardStatus('Leaderboard loaded.');
@@ -2094,9 +2075,6 @@ function createLeaderboardRow(athlete, serverRow) {
 
     setProfileProBadge(row.querySelector('.pro-badge'), isPro);
     row.setAttribute('data-tier', tier);
-    row.setAttribute('data-rank', athlete.rank);
-
-    setDisplayedRank(row.querySelector('.rank'), athlete.rank);
     const athleteCell = row.querySelector('.athlete-td');
     const portraitImg = athleteCell.querySelector('img.portrait');
     const portraitUrl = getAthletePortraitUrl(athlete);
@@ -2139,7 +2117,6 @@ function createLeaderboardRow(athlete, serverRow) {
         row.style.display = 'none';
         row.classList.add('podium-athlete');
     }
-    row.id = `rank-${athlete.rank}`;
     attachAthleteContainerClickListener(row);
     attachAthleteNameClickListeners(row);
     return row;
@@ -2506,7 +2483,7 @@ let athleteDialogSnapshotRequest = null;
 let athleteDialogSnapshot = null;
 let athleteShareState = null;
 let athleteShareLayoutCleanup = null;
-const chartJsSrc = 'https://cdn.jsdelivr.net/npm/chart.js@4.6.1';
+const chartJsSrc = 'https://cdn.jsdelivr.net/npm/chart.js@4.6.2';
 const athleteModalIsolation = new Map();
 const athleteModalFrames = new WeakSet();
 const athleteModalIsolationObserver = new MutationObserver(isolateAthleteModalBackground);
@@ -2525,6 +2502,9 @@ function revealAthleteModalFrameFocus(frame) {
             if (!frame.isConnected || modal.style.display !== 'block' || document.activeElement !== frame) return;
             const focused = frame.contentDocument?.activeElement;
             if (!focused || focused === frame.contentDocument.body) return;
+            // The badge sheet already sits at the visible profile's lower
+            // edge. Its controls scroll inside the sheet, independently.
+            if (focused.closest('.badge-tip[data-side="sheet"]')) return;
             focused.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
             const scroller = frame.closest('.modal-content');
             if (!scroller) return;
@@ -2974,94 +2954,44 @@ function restoreBodyScroll() {
 // Initialize scroll progress indicator and sticky header
 // Store the scroll listener function reference on the element to allow proper removal
 function initializeScrollProgress(modalContent) {
+    if (!modalContent) return;
     const progressBar = getRuntimeElementById('modalScrollProgress');
     const stickyHeader = getRuntimeElementById('modalStickyHeader');
-    if (!modalContent) return;
+    const name = getRuntimeElementById('athleteName');
+    const portrait = modalContent.querySelector('#athlete-profile .portrait-wrapper');
 
-    // Remove previous listener if it exists (using stored reference)
     if (modalContent._scrollProgressListener) {
         modalContent.removeEventListener('scroll', modalContent._scrollProgressListener);
-        modalContent._scrollProgressListener = null;
     }
 
-    // Create the update function
-    const updateProgress = window.ModalScrollOptimizer?.throttleRAF(function() {
+    let lastStage;
+    const render = () => {
         const scrollTop = modalContent.scrollTop;
         const scrollHeight = modalContent.scrollHeight - modalContent.clientHeight;
-        const progress = scrollHeight > 0 ? (scrollTop / scrollHeight) * 100 : 0;
+        const guessing = modalContent.classList.contains('guess-mode');
+        const nameTop = name && !guessing ? name.offsetTop : 0;
+        const progress = scrollHeight > 0 ? Math.min(Math.max(scrollTop / scrollHeight, 0), 1) : 0;
 
         if (progressBar) {
-            progressBar.style.setProperty('--modal-scroll-progress', String(Math.min(Math.max(progress / 100, 0), 1)));
-            progressBar.setAttribute('aria-valuenow', Math.round(progress));
-
-            // Show/hide progress bar
-            if (scrollHeight > 50) {
-                progressBar.classList.add('visible');
-            } else {
-                progressBar.classList.remove('visible');
-            }
+            progressBar.style.setProperty('--modal-scroll-progress', String(progress));
+            progressBar.setAttribute('aria-valuenow', Math.round(progress * 100));
+            progressBar.classList.toggle('visible', scrollHeight > 50);
         }
+        stickyHeader?.classList.toggle('visible', !!name && !guessing && scrollTop > nameTop - 30);
 
-        // Show/hide sticky header (show when athlete name starts scrolling out of view)
-        // Don't show in guess-mode
-        if (stickyHeader && !modalContent.classList.contains('guess-mode')) {
-            const athleteName = getRuntimeElementById('athleteName');
-            if (athleteName) {
-                // Get the athlete name's position relative to modal content
-                const nameOffsetTop = athleteName.offsetTop;
-                // Show sticky header when scrolled past the name (with small offset for smooth transition)
-                if (scrollTop > nameOffsetTop - 30) {
-                    stickyHeader.classList.add('visible');
-                } else {
-                    stickyHeader.classList.remove('visible');
-                }
-            }
-        } else if (stickyHeader && modalContent.classList.contains('guess-mode')) {
-            // Always hide sticky header in guess-mode
-            stickyHeader.classList.remove('visible');
-        }
-    }) || function() {
-        // Fallback if optimizer not available
-        const scrollTop = modalContent.scrollTop;
-        const scrollHeight = modalContent.scrollHeight - modalContent.clientHeight;
-        const progress = scrollHeight > 0 ? (scrollTop / scrollHeight) * 100 : 0;
-
-        if (progressBar) {
-            progressBar.style.setProperty('--modal-scroll-progress', String(Math.min(Math.max(progress / 100, 0), 1)));
-            progressBar.setAttribute('aria-valuenow', Math.round(progress));
-            if (scrollHeight > 50) {
-                progressBar.classList.add('visible');
-            } else {
-                progressBar.classList.remove('visible');
-            }
-        }
-
-        // Don't show in guess-mode
-        if (stickyHeader && !modalContent.classList.contains('guess-mode')) {
-            const athleteName = getRuntimeElementById('athleteName');
-            if (athleteName) {
-                // Get the athlete name's position relative to modal content
-                const nameOffsetTop = athleteName.offsetTop;
-                // Show sticky header when scrolled past the name (with small offset for smooth transition)
-                if (scrollTop > nameOffsetTop - 30) {
-                    stickyHeader.classList.add('visible');
-                } else {
-                    stickyHeader.classList.remove('visible');
-                }
-            }
-        } else if (stickyHeader && modalContent.classList.contains('guess-mode')) {
-            // Always hide sticky header in guess-mode
-            stickyHeader.classList.remove('visible');
+        // Only these two elements move. Keep the rest of the profile outside
+        // their per-frame style changes, including all scrolling below the name.
+        const stage = guessing || scrollTop <= 0 ? '' : Math.min(1, Math.max(0, scrollTop / Math.max(120, nameTop - 24))).toFixed(3);
+        if (stage !== lastStage) {
+            portrait?.style.setProperty('--stage-p', stage);
+            name?.style.setProperty('--stage-p', stage);
+            lastStage = stage;
         }
     };
 
-    // Store the listener reference on the element for future removal
+    const updateProgress = window.ModalScrollOptimizer?.throttleRAF(render) ?? render;
     modalContent._scrollProgressListener = updateProgress;
-
-    // Add new listener (passive for performance)
     modalContent.addEventListener('scroll', updateProgress, { passive: true });
-
-    // Initial update
     updateProgress();
 }
 
@@ -4207,9 +4137,19 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
             const key = JSON.stringify(state);
             if (!matchingTeamsByState.has(key)) {
                 const teams = buildFlagTeams(getMatchingEntries(state, false), state.view);
-                const matching = teams.filter(team => uniqueSearchTerms.every(term =>
-                    window.normalizeString(team.flag.toLowerCase()).includes(term) ||
-                    team.entries.some(entry => searchTextByAthlete.get(entry.athlete).includes(term))));
+                const matching = showAll ? teams : teams.filter(team => {
+                    const flag = normalizeSearchText(team.flag);
+                    const athleteTerms = uniqueSearchTerms.filter(term => !flag.includes(term));
+                    if (!athleteTerms.length) return true;
+
+                    // A flag can cover some terms. The rest must describe one athlete.
+                    const member = team.entries.find(({ athlete }) =>
+                        athleteTerms.every(term => searchTextByAthlete.get(athlete).includes(term)));
+                    if (!member) return false;
+
+                    team.searchMatch = { athlete: member.athlete, terms: athleteTerms };
+                    return true;
+                });
                 matchingTeamsByState.set(key, { cohort: teams, matching });
             }
             return matchingTeamsByState.get(key);
@@ -4223,7 +4163,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         updateLeaderboardTitles(selectedState, animateLeague);
         runtimeRoot.querySelector('.podium')?.style.setProperty('display', 'none');
         updateLeaderboardStructuredData(matchingTeams.slice(0, maxAthletesGlobal));
-        finishLeaderboardFilter(selectedState, query, updateUrl);
+        finishLeaderboardFilter(selectedState, query, { updateUrl, orderingOnly });
         return;
     }
 
@@ -4265,11 +4205,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         const athleteName = athlete.name;
         const row = rowsByName.get(athleteName);
         if (row) {
-            // Update the rank cell
-            const rankCell = row.querySelector('td[data-label="Rank"] .rank');
-            if (rankCell) {
-                setDisplayedRank(rankCell, entriesByAthlete.get(athlete).rank);
-            }
+            setDisplayedRank(row, entriesByAthlete.get(athlete).rank);
 
             const metricCell = row.querySelector('.age-reduction-td');
             if (metricCell.dataset.label !== metricLabel) metricCell.dataset.label = metricLabel;
@@ -4326,6 +4262,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         rowsByName.forEach(row => {
             const display = visibleRows.has(row) ? '' : 'none';
             if (row.style.display !== display) row.style.display = display;
+            if (display === 'none' && row.id) row.removeAttribute('id');
         });
         const separator = allRows.find(r => r.classList.contains('tier-separator'));
         const hiddenRows = allRows.filter(r => r !== separator && !visibleRows.has(r));
@@ -4391,10 +4328,10 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         AOS.refresh();
     }
 
-    finishLeaderboardFilter(selectedState, query, updateUrl);
+    finishLeaderboardFilter(selectedState, query, { updateUrl, orderingOnly });
 }
 
-function finishLeaderboardFilter(selectedState, query, updateUrl) {
+function finishLeaderboardFilter(selectedState, query, { updateUrl, orderingOnly }) {
     const currentLeaderboardView = selectedState.view;
     const selectedDivisions = selectedState.divisions.map(value => value.toLowerCase());
     const selectedGenerations = selectedState.generations.map(value => value.toLowerCase());
@@ -4406,10 +4343,17 @@ function finishLeaderboardFilter(selectedState, query, updateUrl) {
     const selection = getLeaderboardSelectionKey();
     const selectionChanged = Boolean(renderedLeaderboardSelection && renderedLeaderboardSelection !== selection);
     renderedLeaderboardSelection = selection;
+    syncLeaderboardRankTarget();
     // All row cues compare the same committed selection. Reading every filter
     // again for each athlete turns a single input into thousands of DOM queries.
     renderedStandingsComparable = !hasActiveLeaderboardState();
-    document.dispatchEvent(new CustomEvent('lwc:standings-ready', { detail: { selectionChanged } }));
+    const fromControls = updateUrl || orderingOnly;
+    const fromDockedFilters = fromControls && selectionChanged && sidebar?.classList.contains('docked-deck');
+    if (fromControls && selectionChanged && sidebar?.classList.contains('expanded') && !isMobileDrawerViewport()
+        && (fromDockedFilters || sidebarToggle.closest('.leaderboard-toolbar.is-docked:not(.is-away)'))) {
+        closeSidebar({ applied: true });
+    }
+    document.dispatchEvent(new CustomEvent('lwc:standings-ready', { detail: { selection, selectionChanged, fromControls, fromDockedFilters } }));
 
     // Initial hydration must preserve direct rank/profile fragments and unrelated URL state.
     if (!updateUrl) {
@@ -5053,7 +4997,11 @@ function escapeHtml(text) {
 }
 
 // Shows a rank and marks the top three places of the current view for their medal styling.
-function setDisplayedRank(rankElement, rank) {
+function setDisplayedRank(row, rank) {
+    const id = `rank-${rank}`;
+    if (row.id !== id) row.id = id;
+    if (row.dataset.rank !== String(rank)) row.dataset.rank = rank;
+    const rankElement = row.querySelector('.rank');
     if (rankElement.textContent !== String(rank)) rankElement.textContent = rank;
     const place = Number(rank);
     if (place >= 1 && place <= 3) {
@@ -5109,10 +5057,8 @@ function renderProfileRankings(athleteData, ultimateRank) {
         { leagueType: 'ultimate', leagueName: 'Ultimate League', rank: ultimateRank, href: '/leaderboard' },
         bestView
     ].filter(candidate => candidate?.href && getModalRankText(candidate.rank));
-    // Every ranking view retains the athlete's canonical row anchor.
-    const anchor = ultimateRankText ? `#rank-${ultimateRank}` : '';
     rankings.innerHTML = candidates.map(candidate =>
-        `<a class="league-link" data-competition="${candidate.leagueType}" href="${escapeHtml(candidate.href + anchor)}" aria-label="${escapeHtml(candidate.leagueName)}${candidate.leagueType === 'ultimate' ? '' : ' League'} rank ${candidate.rank}"><span>${escapeHtml(candidate.leagueName)}</span><strong>${getModalRankText(candidate.rank)}</strong></a>`
+        `<a class="league-link" data-competition="${candidate.leagueType}" href="${escapeHtml(candidate.href)}#rank-${candidate.rank}" aria-label="${escapeHtml(candidate.leagueName)}${candidate.leagueType === 'ultimate' ? '' : ' League'} rank ${candidate.rank}"><span>${escapeHtml(candidate.leagueName)}</span><strong>${getModalRankText(candidate.rank)}</strong></a>`
     ).join('');
     rankings.hidden = candidates.length === 0;
 }
@@ -6325,7 +6271,7 @@ function getCompletedChronologicalAge(fullAthleteData, athleteData) {
     const dob = fullAthleteData && fullAthleteData.DateOfBirth;
     if (dob && typeof window.calculateCompletedYearsAtDate === 'function') {
         return window.calculateCompletedYearsAtDate(
-            new Date(dob.Year, dob.Month - 1, dob.Day),
+            new Date(Date.UTC(dob.Year, dob.Month - 1, dob.Day)),
             new Date()
         );
     }
@@ -6574,6 +6520,11 @@ function setModalBadgeExplainer(shelf, item) {
     panel.className = 'modal-badge-explainer';
     panel.id = 'modalBadgeExplainer';
     panel.setAttribute('role', 'region');
+    const medal = item.querySelector('.badge-class');
+    if (medal) {
+        panel.appendChild(window.LwcBadges.makeMedal(medal, 'badge-explainer-medal'));
+        panel.classList.add('has-badge-replica');
+    }
     const heading = document.createElement('strong');
     heading.className = 'modal-badge-explainer-title';
     heading.id = 'modalBadgeExplainerTitle';
@@ -6588,21 +6539,30 @@ function setModalBadgeExplainer(shelf, item) {
     }
     toggle.setAttribute('aria-controls', panel.id);
 
+    const items = Array.from(shelf.querySelectorAll('.modal-badge-item'));
+    const selectedIndex = items.indexOf(item);
     const placePanel = () => {
         if (!shelf.isConnected || !item.isConnected || !shelf.getClientRects().length) {
             setModalBadgeExplainer(shelf, null);
             return;
         }
-        // Measure natural rows without the old panel reserving a grid row.
-        panel.remove();
-        const items = Array.from(shelf.querySelectorAll('.modal-badge-item'));
-        // Hover/mint transforms move painted bounds, not the shelf's grid row.
-        const top = item.offsetTop;
-        const rowEnd = items.filter(other => Math.abs(other.offsetTop - top) < 1).pop() || item;
-        rowEnd.after(panel);
-        const panelRect = panel.getBoundingClientRect();
-        const badgeRect = (item.querySelector('.badge-class') || item).getBoundingClientRect();
-        panel.style.setProperty('--explainer-caret', `${Math.round(badgeRect.left + badgeRect.width / 2 - panelRect.left)}px`);
+        const style = getComputedStyle(shelf);
+        let columns;
+        if (style.display === 'flex') {
+            // Short shelves wrap equal-width cells, centered on each line.
+            const contentWidth = parseFloat(style.width) - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
+                - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+            const gap = parseFloat(style.columnGap);
+            columns = Math.max(1, Math.floor((contentWidth + gap) / (parseFloat(getComputedStyle(item).width) + gap)));
+        } else {
+            columns = style.gridTemplateColumns.split(' ').length;
+        }
+        const nextRow = (Math.floor(selectedIndex / columns) + 1) * columns;
+        const rowEnd = items[Math.min(nextRow, items.length) - 1];
+        if (rowEnd.nextElementSibling !== panel) rowEnd.after(panel);
+        // Layout coordinates keep the caret on target during medal and card animations.
+        const caret = Math.round(item.offsetLeft + item.offsetWidth / 2 - panel.offsetLeft) + 'px';
+        if (panel.style.getPropertyValue('--explainer-caret') !== caret) panel.style.setProperty('--explainer-caret', caret);
     };
     placePanel();
     // Container and font changes can alter row placement without window resize.
@@ -6611,7 +6571,7 @@ function setModalBadgeExplainer(shelf, item) {
         modalBadgeExplainerFrame = requestAnimationFrame(placePanel);
     });
     modalBadgeExplainerObserver.observe(shelf);
-    shelf.querySelectorAll('.modal-badge-item').forEach(badge => modalBadgeExplainerObserver.observe(badge));
+    modalBadgeExplainerObserver.observe(item);
 }
 
 function getBiomarkerTestDate(value) {
@@ -6827,6 +6787,8 @@ function renderBiomarkerHistory(history, athletes) {
     ].filter(measure => measure.values.some(isBiomarkerHistoryValue));
     const firstBiomarkerIndex = measures.findIndex(measure => !measure.clock);
     const rows = document.createDocumentFragment();
+    let changeChars = 0;
+    let readingChars = 0;
     measures.forEach((measure, measureIndex) => {
         const measuredIndices = measure.values.flatMap((value, index) => isBiomarkerHistoryValue(value) ? [index] : []);
         const latestIndex = measuredIndices.at(-1);
@@ -6877,25 +6839,41 @@ function renderBiomarkerHistory(history, athletes) {
         if (measure.clock) {
             sparkline.appendChild(createClockHistory(history, measure, measuredIndices));
         } else {
-            sparkline.setAttribute('aria-hidden', 'true');
-            sparkline.appendChild(createBiomarkerSparkline(history.labels, measure.values));
+            // A biomarker's trend lane: the drawn trend, then its change since the first reading.
+            const lane = document.createElement('div');
+            lane.className = 'biomarker-overview-trend';
+            const trend = createBiomarkerSparkline(history.labels, measure.values);
+            trend.setAttribute('aria-hidden', 'true');
+            lane.appendChild(trend);
+            sparkline.appendChild(lane);
         }
         const result = document.createElement('td');
         result.className = 'biomarker-overview-result';
         const current = document.createElement('span');
         current.className = 'biomarker-overview-current';
         current.textContent = formatResultValue(latest, measure);
+        readingChars = Math.max(readingChars, current.textContent.length);
         const arrow = document.createElement('span');
         arrow.className = 'biomarker-overview-arrow';
         arrow.setAttribute('aria-hidden', 'true');
         result.append(current);
+        // A clock's change sits under its headline figure; a biomarker's ends its trend,
+        // so every latest value stands alone on one line.
         const change = createResultChange(measure, measuredIndices);
-        if (change) result.appendChild(change);
+        if (change) {
+            (measure.clock ? result : sparkline.firstElementChild).appendChild(change);
+            if (!measure.clock) changeChars = Math.max(changeChars, change.textContent.length);
+        }
         result.appendChild(arrow);
         row.append(heading, sparkline, result);
         rows.append(row, detail);
     });
     table.tBodies[0].replaceChildren(rows);
+    // The change tags share one column, as wide as the longest of them.
+    table.style.setProperty('--result-change-width', changeChars ? `calc(${changeChars}ch + 1.6rem)` : '0px');
+    table.toggleAttribute('data-result-changes', changeChars > 0);
+    // Give full-precision figures the existing two-line layout on small screens.
+    section.style.setProperty('--result-long-readings', Math.max(readingChars, changeChars) > 10 ? 'yes' : 'no');
     const strips = table.querySelectorAll('.clock-history-scroll');
     if (strips.length) {
         history.clockHistoryObserver = new ResizeObserver(entries => entries.forEach(({ target }) =>
@@ -6964,6 +6942,9 @@ function createClockHistory(history, measure, indices) {
 
 function toggleResultDetail(history, measure, row, detail, button) {
     const previous = history.expanded;
+    // Closing a detail above the pressed row takes its height out of the table.
+    const closesAbove = previous && (previous.detail.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const pressedTop = closesAbove ? row.getBoundingClientRect().top : null;
     if (previous) {
         previous.chart?.destroy();
         previous.detail.hidden = true;
@@ -7012,6 +6993,13 @@ function toggleResultDetail(history, measure, row, detail, button) {
     const state = { history, measure, row, detail, button, plot, points, chart: null };
     history.expanded = state;
     drawResultPlot(state);
+    if (pressedTop != null) requestAnimationFrame(() => {
+        if (history.expanded !== state || !row.isConnected) return;
+        const scroller = row.closest('#detailsModal .modal-content');
+        const drift = row.getBoundingClientRect().top - pressedTop;
+        if (scroller && Math.abs(drift) >= .5)
+            scroller.scrollTo({ top: scroller.scrollTop + drift, behavior: 'instant' });
+    });
     body.onkeydown = event => {
         if (event.key !== 'Escape') return;
         event.stopPropagation();
@@ -7078,7 +7066,7 @@ function historySvgNode(parent, tag, attributes, text) {
 
 function createBiomarkerSparkline(labels, values) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', '0 0 120 40');
+    svg.setAttribute('viewBox', '0 0 160 40');
     const dates = labels.map((date, index) => ({ index, timestamp: biomarkerHistoryTimestamp(date) }))
         .filter(date => Number.isFinite(date.timestamp)).sort((a, b) => a.timestamp - b.timestamp);
     const measured = dates.filter(date => isBiomarkerHistoryValue(values[date.index]));
@@ -7088,10 +7076,10 @@ function createBiomarkerSparkline(labels, values) {
     const valueScale = Math.max(Math.abs(min), Math.abs(max), 1);
     const start = dates[0]?.timestamp ?? 0;
     const duration = (dates.at(-1)?.timestamp ?? start) - start;
-    const xAt = date => duration ? 8 + (date.timestamp - start) / duration * 104 : 60;
+    const xAt = date => duration ? 8 + (date.timestamp - start) / duration * 144 : 80;
     const latest = measured.at(-1)?.index;
     // The whole test timeline sits under every trend, so a short series reads as recent, not misplaced.
-    historySvgNode(svg, 'line', { class: 'sparkline-track', x1: 8, y1: 36, x2: 112, y2: 36 });
+    historySvgNode(svg, 'line', { class: 'sparkline-track', x1: 8, y1: 36, x2: 152, y2: 36 });
     dates.forEach(date => {
         const x = xAt(date);
         historySvgNode(svg, 'line', { class: 'sparkline-tick', x1: x, y1: 34, x2: x, y2: 38 });
@@ -7142,6 +7130,7 @@ function drawResultPlot(state) {
             plot.replaceChildren(retry);
             return;
         }
+        plot.classList.add('is-drawn');
         const style = getComputedStyle(plot);
         const color = token => style.getPropertyValue(token).trim();
         const accent = color(measure.clock === 'bortz' ? '--athlete-modal-chart-bortz' : '--athlete-modal-chart-pheno');
@@ -7381,7 +7370,7 @@ function populateProofsGallery(fullAthleteData) {
 // History navigation restores native form values after popstate. Reconcile
 // the rows afterward instead of relying on a later prize request to do it.
 let leaderboardHistoryRestoreTimer = 0;
-function reconcileRestoredLeaderboard() {
+function reconcileRestoredLeaderboard(event) {
     if (isAthleteDialogOnlyRuntime) return;
     window.clearTimeout(leaderboardHistoryRestoreTimer);
     leaderboardHistoryRestoreTimer = window.setTimeout(() => {
@@ -7393,6 +7382,7 @@ function reconcileRestoredLeaderboard() {
             // without changing any filters or requiring new rows.
             updateFullLeaderboardLink();
         }
+        if (athleteResultsReady) syncLeaderboardRankTarget({ scroll: event.type === 'hashchange' });
     }, 0);
 }
 window.addEventListener('pageshow', reconcileRestoredLeaderboard);
@@ -7463,6 +7453,7 @@ let leaderboardTableHeightFrame = 0;
 let leaderboardTableResizeObserver = null;
 let sidebarDrawerCloseTimer = 0;
 let sidebarDeckCloseAnimation = null;
+let flowDeckOpenY = null;
 
 function isMobileDrawerViewport() {
     return mobileDrawerMediaQuery.matches;
@@ -7470,9 +7461,9 @@ function isMobileDrawerViewport() {
 
 function syncSidebarPanelInteractivity() {
     if (!sidebarPanel) return;
-    const open = sidebar.classList.contains('expanded') && !sidebar.classList.contains('is-closing');
-    sidebarPanel.inert = !open;
-    sidebarPanel.setAttribute('aria-hidden', open ? 'false' : 'true');
+    const hidden = !sidebar.classList.contains('expanded') || sidebar.classList.contains('is-closing');
+    if (sidebarPanel.inert !== hidden) sidebarPanel.inert = hidden;
+    if (sidebarPanel.getAttribute('aria-hidden') !== String(hidden)) sidebarPanel.setAttribute('aria-hidden', String(hidden));
 }
 
 function scheduleLeaderboardTableHeightSync() {
@@ -7494,7 +7485,6 @@ function syncLeaderboardTableHeight() {
         leaderboard.style.removeProperty('min-height');
         sidebar?.style.removeProperty('--leaderboard-table-height');
         sidebar?.style.removeProperty('--leaderboard-title-height');
-        sidebar?.style.removeProperty('--leaderboard-sidebar-viewport-top');
         sidebar?.style.removeProperty('--leaderboard-head-height');
         return;
     }
@@ -7504,7 +7494,6 @@ function syncLeaderboardTableHeight() {
     // footprint so opening the overlay cannot shorten the board beneath it.
     const titleHeight = fullLeaderboard?.hasAttribute('data-league') ? 0 : measureCollapsedTitleHeight()
         ?? (parseFloat(sidebar.style.getPropertyValue('--leaderboard-title-height')) || 0);
-    const sidebarTop = Math.max(0, Math.ceil(sidebar.getBoundingClientRect().top));
     if (headHeight > 0) sidebar.style.setProperty('--leaderboard-head-height', `${Math.ceil(headHeight)}px`);
     else sidebar.style.removeProperty('--leaderboard-head-height');
     if (tableHeight > 0) {
@@ -7512,9 +7501,6 @@ function syncLeaderboardTableHeight() {
         sidebar.style.setProperty('--leaderboard-title-height', `${titleHeight}px`);
         leaderboard.style.minHeight = `${Math.max(Math.ceil(tableHeight), titleHeight)}px`;
     }
-    // A newly opened panel may start below its sticky position. Size its scroll
-    // area to the space actually on screen, then refit as the page scrolls.
-    sidebar.style.setProperty('--leaderboard-sidebar-viewport-top', `${sidebarTop}px`);
 }
 
 function installLeaderboardTableHeightObserver() {
@@ -7897,20 +7883,26 @@ function markFlagSearchReasons(terms, teams, badgeTextByName) {
             window.highlightText(label, matches);
             name._flagHighlights = key;
         }
-        const pending = terms.filter(term => !normalized.includes(term));
-        const evidence = new Set();
-        pending.forEach(term => {
-            for (const entry of team.entries) {
-                const sources = [entry.athlete.displayName, ...SEARCH_REASON_SOURCES.map(source => source.read(entry.athlete)), badgeTextByName.get(entry.athlete.name)];
+        if (team.searchMatch) {
+            const { athlete, terms: athleteTerms } = team.searchMatch;
+            const sources = [
+                athlete.displayName,
+                ...SEARCH_REASON_SOURCES.map(source => source.read(athlete)),
+                badgeTextByName.get(athlete.name)
+            ];
+            const evidence = new Set();
+            for (const term of athleteTerms) {
                 const source = sources.find(text => normalizeSearchText(text).includes(term));
                 if (source) {
-                    evidence.add(`${entry.athlete.displayName}: ${getSearchSnippet(source, term)}`);
-                    break;
+                    evidence.add(`${athlete.displayName}: ${getSearchSnippet(source, term)}`);
                 }
             }
-        });
-        if (evidence.size) appendSearchReason(name, { kind: 'member', icon: 'fa-magnifying-glass', label: 'Athlete match' }, [...evidence].join('\n'), pending);
-        else name.querySelector(':scope > .search-reason')?.remove();
+            if (evidence.size) {
+                appendSearchReason(name, { kind: 'member', icon: 'fa-magnifying-glass', label: 'Athlete match' }, [...evidence].join('\n'), athleteTerms);
+                return;
+            }
+        }
+        name.querySelector(':scope > .search-reason')?.remove();
     });
 }
 
@@ -7932,11 +7924,22 @@ function openSidebar(options = {}) {
     const isMobileDrawer = isMobileDrawerViewport();
     const drawerScrollX = window.scrollX;
     const drawerScrollY = window.scrollY;
+    const fullDesktopBoard = !isMobileDrawer && sidebar.closest('main[data-leaderboard-page="full"]');
+    // Keep an overlay over rows the visitor is already reading. Above the
+    // results the panel belongs in the document, ahead of its column labels.
+    let dockedDeck = false;
+    if (fullDesktopBoard && fullDesktopBoard.classList.contains('has-dock-layout')) {
+        const tools = sidebarToggle.closest('.leaderboard-toolbar.is-docked:not(.is-away)');
+        const edge = tools?.getBoundingClientRect().bottom ?? (document.getElementById('site-sticky-header')?.getBoundingClientRect().bottom || 0);
+        dockedDeck = sidebar.parentElement.getBoundingClientRect().top <= edge;
+    }
 
     scheduleLeaderboardTableHeightSync();
+    sidebar.classList.toggle('docked-deck', dockedDeck);
     sidebar.classList.remove('button-collapsed', 'collapsed');
 
     if (!sidebar.classList.contains('expanded')) {
+        flowDeckOpenY = fullDesktopBoard && !dockedDeck ? drawerScrollY : null;
         sidebar.classList.add('expanded');
     }
     sidebar.setAttribute('aria-hidden', 'false');
@@ -7953,10 +7956,12 @@ function openSidebar(options = {}) {
     if (!isMobileDrawer) {
         // A rail can be opened far down the results. Bring the deck back into
         // reach without moving an already visible toolbar.
-        const top = sidebarToggle.getBoundingClientRect().top;
-        const stickyHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--site-sticky-height')) || 52;
-        if (top < stickyHeight || top >= innerHeight) {
-            ScrollGuard.trustedScrollTo({ top: scrollY + sidebar.getBoundingClientRect().top - stickyHeight, behavior: 'instant' });
+        if (!dockedDeck) {
+            const top = sidebarToggle.getBoundingClientRect().top;
+            const stickyHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--site-sticky-height')) || 52;
+            if (top < stickyHeight || top >= innerHeight) {
+                window.scrollTo({ top: scrollY + sidebar.getBoundingClientRect().top - stickyHeight, behavior: 'instant' });
+            }
         }
         if (options.focusDrawerClose) focusSidebarControl(sidebarClose, options.focusVisible);
     }
@@ -7978,21 +7983,25 @@ function closeSidebar(options = {}) {
     const collapse = () => {
         // Preserve the visible result when the in-flow deck disappears. If the
         // reader is still inside the deck, return to its controlling button.
-        const desktop = !isMobileDrawerViewport();
-        const stickyHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--site-sticky-height')) || 52;
-        const result = desktop && [...runtimeRoot.querySelectorAll('.leaderboard > table tbody tr, .flag-leaderboard .flag-team')]
+        const openedHere = flowDeckOpenY !== null && Math.abs(scrollY - flowDeckOpenY) <= 1;
+        const inFlow = !openedHere && !options.applied && !isMobileDrawerViewport() && !sidebar.classList.contains('docked-deck');
+        const stickyHeight = inFlow && (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--site-sticky-height')) || 52);
+        const result = inFlow && [...runtimeRoot.querySelectorAll('.leaderboard > table tbody tr, .flag-leaderboard .flag-team')]
             .find(row => { const r = row.getBoundingClientRect(); return r.height > 0 && r.bottom > stickyHeight && r.top < innerHeight; });
         const anchor = result || sidebarToggle;
-        const before = anchor.getBoundingClientRect().top;
-        sidebar.classList.remove('expanded', 'is-closing');
+        const before = inFlow && anchor.getBoundingClientRect().top;
+        sidebar.classList.remove('expanded', 'is-closing', 'docked-deck');
         sidebar.classList.add('button-collapsed');
         sidebar.setAttribute('aria-hidden', 'true');
         syncSidebarDrawerBackdrop();
         syncLeaderboardTableHeight();
-        if (desktop) {
+        if (openedHere && !options.applied && scrollY !== flowDeckOpenY) {
+            window.scrollTo({ top: flowDeckOpenY, behavior: 'instant' });
+        } else if (inFlow) {
             const desired = result ? before : Math.max(stickyHeight + 12, before);
-            ScrollGuard.trustedScrollTo({ top: scrollY + anchor.getBoundingClientRect().top - desired, behavior: 'instant' });
+            window.scrollTo({ top: scrollY + anchor.getBoundingClientRect().top - desired, behavior: 'instant' });
         }
+        flowDeckOpenY = null;
     };
     sidebarToggle.classList.remove('active');
     sidebarToggle.title = "Show league filters";
@@ -8000,7 +8009,7 @@ function closeSidebar(options = {}) {
     sidebarToggle.setAttribute('aria-expanded', 'false');
     sidebarRail?.setAttribute('aria-expanded', 'false');
 
-    if (!isMobileDrawerViewport() && sidebar.classList.contains('expanded') && !leaderboardReducedMotion.matches) {
+    if (!options.applied && !isMobileDrawerViewport() && sidebar.classList.contains('expanded') && !leaderboardReducedMotion.matches) {
         sidebar.classList.add('is-closing');
         syncSidebarPanelInteractivity();
         const animation = sidebarPanel.animate([
@@ -8033,7 +8042,6 @@ if (hasLeaderboardSidebar) {
         syncSidebarPanelInteractivity();
         scheduleLeaderboardTableHeightSync();
     });
-    window.addEventListener('scroll', scheduleLeaderboardTableHeightSync, { passive: true });
     window.addEventListener('resize', () => {
         syncSidebarDrawerBackdrop();
         scheduleLeaderboardTableHeightSync();
