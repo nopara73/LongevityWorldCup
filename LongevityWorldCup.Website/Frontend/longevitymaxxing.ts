@@ -2193,6 +2193,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 if (!link.dataset.readLabel) link.dataset.readLabel = link.textContent || "";
                 if (!link.dataset.readHref) link.dataset.readHref = `${discussionPermalink(note)}/replies`;
                 link.textContent = cue?.label || link.dataset.readLabel;
+                link.parentElement?.toggleAttribute("data-empty", !cue && link.dataset.readLabel.startsWith("0 "));
                 link.href = cue?.href || link.dataset.readHref;
                 link.classList.toggle("lmx-unread-link", !!cue);
                 link.setAttribute("aria-label", cue ? `Unread: ${cue.label}` : `View ${link.dataset.readLabel}`);
@@ -5044,12 +5045,13 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const when = discussionTimeHtml(note.updatedAtUtc, permalink, note.kind === "participant-joined" ? "Joined" : "Post updated");
         const day = note.systemPostId ? ""
             : `<span class="lmx-day-chip" title="${escAttr(formatDateLabel(note.date))}">Day ${note.challengeDay}</span>`;
-        const replies = discussionNeedsAdvice(note) && !replyCount && !unreadLink ? "" : replyCount || canReply || unreadLink
+        const separator = '<span aria-hidden="true"> · </span>';
+        const replies = discussionNeedsAdvice(note) && !replyCount && !unreadLink ? "" : `<span class="lmx-discussion-count-item"${replyCount || unreadLink ? "" : " data-empty"}>${separator}${replyCount || canReply || unreadLink
             ? `<a class="lmx-discussion-count${unreadLink ? " lmx-unread-link" : ""}" data-discussion-link
                 data-read-label="${escAttr(replyLabel)}" data-read-href="${escAttr(`${permalink}/replies`)}" href="${escAttr(unreadLink?.href || `${permalink}/replies`)}"
                 aria-label="${escAttr(unreadLink ? `Unread: ${unreadLink.label}` : replyCount ? `View ${replyLabel} to ${note.displayName}` : `Reply to ${note.displayName}`)}">${esc(unreadLink?.label || replyLabel)}</a>`
-            : `<span>${replyLabel}</span>`;
-        const context = [when, day, replies].filter(Boolean).join('<span aria-hidden="true"> · </span>');
+            : `<span>${replyLabel}</span>`}</span>`;
+        const context = [when, day].filter(Boolean).join(separator) + replies;
         const reply = canReply
             ? `<button class="lmx-discussion-reply" type="button"
                 data-discussion-reply
@@ -5069,9 +5071,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 ${note.kind === "announcement"
                     ? `<span class="lmx-discussion-author-identity"><span class="lmx-discussion-author-avatar lmx-announcement-icon"><i class="fas fa-bullhorn" aria-hidden="true"></i></span><strong role="heading" aria-level="3">${esc(note.announcement?.title || "")}</strong></span>`
                     : discussionAuthorHtml(note.participantId, note.displayName)}
-                <small>${advice?.withdrawn || discussionNeedsAdvice(note) ? `<span class="lmx-advice-badge">${advice?.withdrawn ? "Request withdrawn" : "Needs advice"}</span>` : ""}${context}${edit}</small>
+                ${note.kind === "participant-joined" ? '<span class="lmx-joined-mark" aria-hidden="true"><i class="fas fa-user-plus"></i></span>' : ""}
+                <small>${advice?.withdrawn || discussionNeedsAdvice(note) ? `<span class="lmx-advice-badge">${advice?.withdrawn ? "Request withdrawn" : "Needs advice"}</span>` : ""}${context}</small>
             </span>
-            <span class="lmx-discussion-post-actions">${discussionCopyLinkHtml(permalink, "post")}${reply}</span>
+            <span class="lmx-discussion-post-actions">${edit}${discussionCopyLinkHtml(permalink, "post")}${reply}</span>
         </div>`;
     }
 
@@ -5441,7 +5444,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const actions = `<div class="lmx-discussion-reply-footer">${replyAction}${discussionCopyLinkHtml(permalink, "reply")}${ownerActions}</div>`;
         const actionsBelow = window.matchMedia(MOBILE_DISCUSSION_ACTIONS_QUERY).matches && !!(replyAction || ownerActions);
         // Keep DOM and keyboard order aligned with the actions' responsive placement.
-        return `<article class="lmx-discussion-reply-item" tabindex="-1" data-discussion-reply-id="${escAttr(reply.id)}">
+        return `<article class="lmx-discussion-reply-item${ownsReply ? " is-own" : ""}" tabindex="-1" data-discussion-reply-id="${escAttr(reply.id)}">
             <div class="lmx-discussion-reply-meta">
                 <div class="lmx-discussion-reply-byline">
                     ${discussionAuthorHtml(reply.participantId, reply.displayName)}
@@ -5455,7 +5458,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 </div>
                 ${actionsBelow ? "" : actions}
             </div>
-            <p data-discussion-reply-body>${participantMentionTextHtml(reply.body)}</p>
+            <p data-discussion-reply-body${isEmojiRemark(reply.body) ? ' class="lmx-emoji-remark"' : ""}>${participantMentionTextHtml(reply.body)}</p>
             ${(reply.images || []).length ? `<div class="lmx-note-photo-grid lmx-reply-photos">${reply.images!.map((image, index) => notePhotoHtml(image, `reply:${reply.id}:${index}`)).join("")}</div>` : ""}
             ${actionsBelow ? actions : ""}
             <div class="lmx-discussion-reply-editor-slot" data-discussion-reply-editor-slot hidden></div>
@@ -5602,7 +5605,23 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (note.kind === "participant-joined")
             return `<p>Joined the Longevitymaxxing Challenge.</p>`;
         const noteText = String(note.note || "").trim();
-        return noteText ? `<p>${participantMentionTextHtml(noteText)}</p>` : "";
+        const size = isEmojiRemark(noteText) ? ' class="lmx-emoji-remark"'
+            : noteText.length <= 80 && !note.images?.length && !/\n|https?:|www\./i.test(noteText) ? ' class="lmx-short-remark"' : "";
+        return noteText ? `<p${size}>${participantMentionTextHtml(noteText)}</p>` : "";
+    }
+
+    /** Up to six emoji, with or without the people they are for. */
+    function isEmojiRemark(text: string): boolean {
+        if (!/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(text)) return false;
+        let remark = "";
+        let cursor = 0;
+        for (const mention of findParticipantMentions(text, challengeParticipants())) {
+            remark += text.slice(cursor, mention.start);
+            cursor = mention.end;
+        }
+        remark = (remark + text.slice(cursor)).replace(/\s+/g, "");
+        const emoji = remark.match(/(?:\p{Extended_Pictographic}(?:\ufe0f|\p{Emoji_Modifier})?(?:\u200d\p{Extended_Pictographic}(?:\ufe0f|\p{Emoji_Modifier})?)*|\p{Regional_Indicator}{2})/gu);
+        return !!emoji && emoji.length <= 6 && emoji.join("") === remark;
     }
 
     function photoName(image: CheckInImage): string {
@@ -5687,7 +5706,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (!url) return "";
         const width = Number(image.width) || "";
         const height = Number(image.height) || "";
-        return `<button class="lmx-note-photo" type="button" data-photo-src="${escAttr(url)}" data-photo-key="${escAttr(key)}" aria-label="Open discussion photo">
+        const ratio = width && height ? ` style="--photo-ratio: ${(width / height).toFixed(4)}"` : "";
+        return `<button class="lmx-note-photo" type="button"${ratio} data-photo-src="${escAttr(url)}" data-photo-key="${escAttr(key)}" aria-label="Open discussion photo">
             <img src="${escAttr(url)}" alt="" loading="lazy" decoding="async" width="${escAttr(width)}" height="${escAttr(height)}" data-photo-key="${escAttr(key)}">
         </button>`;
     }
@@ -7004,10 +7024,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             if (!article || renderedDiscussionNotes.get(article) !== signature) {
                 const images = Array.isArray(note.images) ? note.images : [];
                 const imageHtml = images.length
-                    ? `<div class="lmx-note-photo-grid">${images.map((image, index) => notePhotoHtml(image, `${note.participantId}-${note.challengeDay}-${index}`)).join("")}</div>`
+                    ? `<div class="lmx-note-photo-grid" data-photos="${images.length}">${images.map((image, index) => notePhotoHtml(image, `${note.participantId}-${note.challengeDay}-${index}`)).join("")}</div>`
                     : "";
                 const template = document.createElement("template");
-                template.innerHTML = `<article class="lmx-note${note.kind === "announcement" ? " lmx-announcement" : ""}${note.advice ? " lmx-advice-post" : ""}${discussionNeedsAdvice(note) ? " lmx-needs-advice" : ""}" tabindex="-1" data-feed-key="${escAttr(key)}"
+                template.innerHTML = `<article class="lmx-note${note.kind === "announcement" ? " lmx-announcement" : ""}${note.kind === "participant-joined" ? " lmx-joined" : ""}${note.advice ? " lmx-advice-post" : ""}${discussionNeedsAdvice(note) ? " lmx-needs-advice" : ""}" tabindex="-1" data-feed-key="${escAttr(key)}"
                 data-discussion-post-participant-id="${escAttr(note.participantId)}"
                 data-discussion-post-challenge-day="${escAttr(note.challengeDay)}"
                 data-discussion-system-post-id="${escAttr(note.systemPostId || "")}">
