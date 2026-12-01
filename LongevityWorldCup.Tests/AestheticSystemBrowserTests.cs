@@ -1317,6 +1317,9 @@ public sealed class AestheticSystemBrowserTests(
                 case "css/documentation-reading.css":
                     await AssertDocumentationReadingContainerBoundariesAsync(page, source.ToArray());
                     break;
+                case "event-board-embed.html":
+                    await HighlightsEventAnatomyBrowserTests.AssertProfileHistoryContainerBoundariesAsync(page, source.ToArray());
+                    break;
                 case "css/ruleset-figures.css":
                     await RulesetFiguresBrowserTests.AssertContainerBoundariesAsync(page, source.ToArray());
                     break;

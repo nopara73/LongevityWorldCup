@@ -13,6 +13,7 @@ public sealed class CustomAlertDialogBrowserTests(
 {
     [Theory]
     [InlineData(320, 640, false)]
+    [InlineData(320, 568, true)]
     [InlineData(640, 320, true)]
     public async Task Alert_ShortErrorFitsAtEnlargedTextWithoutInternalScrolling(int width, int height, bool dark)
     {
@@ -387,6 +388,58 @@ public sealed class CustomAlertDialogBrowserTests(
         Assert.Equal(["first", "second", "third"], await page.EvaluateAsync<string[]>("window.alertReceipts"));
         await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
         Assert.False(await page.Locator("body").EvaluateAsync<bool>("e => e.classList.contains('no-scroll')"));
+    }
+
+    [Fact]
+    public async Task Alert_WaitingMessagesDoNotScheduleAFramePerEntry()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/apply");
+        await page.EvaluateAsync("() => { void customAlert('Verification error'); }");
+        await Assertions.Expect(page.Locator("#custom-alert-close")).ToBeFocusedAsync();
+        var scheduled = await page.EvaluateAsync<int>("""
+            () => {
+                const requestFrame = window.requestAnimationFrame;
+                let frames = 0;
+                window.requestAnimationFrame = callback => {
+                    frames++;
+                    return requestFrame.call(window, callback);
+                };
+                try {
+                    for (let i = 0; i < 32; i++) void customAlert('Proof files must be images or PDFs.');
+                    return frames;
+                } finally {
+                    window.requestAnimationFrame = requestFrame;
+                }
+            }
+            """);
+        Assert.InRange(scheduled, 0, 1);
+    }
+
+    [Fact]
+    public async Task Alert_QueuedHandoverKeepsTheRailDrawnAndTheNewMessageReadable()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.NoPreference });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/apply");
+        await page.EvaluateAsync("() => { void customAlert('Verification error'); void customAlert('Proof files must be images or PDFs.'); }");
+        await Assertions.Expect(page.Locator("#custom-alert-close")).ToBeFocusedAsync();
+        var stable = await page.EvaluateAsync<bool>("""
+            async () => {
+                const panel = document.querySelector('.custom-alert-panel');
+                const message = document.getElementById('custom-alert-message');
+                document.getElementById('custom-alert-close').click();
+                for (let i = 0; i < 8; i++) {
+                    await new Promise(requestAnimationFrame);
+                    const bar = getComputedStyle(panel, '::before');
+                    if (bar.height !== '4px' || new DOMMatrixReadOnly(bar.transform === 'none' ? undefined : bar.transform).a < .999
+                        || getComputedStyle(message).opacity !== '1') return false;
+                }
+                return message.textContent === 'Proof files must be images or PDFs.';
+            }
+            """);
+        Assert.True(stable, "A queued alert must keep its tone rail and new message visible throughout the deal.");
     }
 
     [Fact]

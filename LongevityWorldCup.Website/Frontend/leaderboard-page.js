@@ -2502,6 +2502,9 @@ function revealAthleteModalFrameFocus(frame) {
             if (!frame.isConnected || modal.style.display !== 'block' || document.activeElement !== frame) return;
             const focused = frame.contentDocument?.activeElement;
             if (!focused || focused === frame.contentDocument.body) return;
+            // The badge sheet already sits at the visible profile's lower
+            // edge. Its controls scroll inside the sheet, independently.
+            if (focused.closest('.badge-tip[data-side="sheet"]')) return;
             focused.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
             const scroller = frame.closest('.modal-content');
             if (!scroller) return;
@@ -7903,7 +7906,7 @@ function openSidebar(options = {}) {
     // Keep an overlay over rows the visitor is already reading. Above the
     // results the panel belongs in the document, ahead of its column labels.
     let dockedDeck = false;
-    if (fullDesktopBoard) {
+    if (fullDesktopBoard && fullDesktopBoard.classList.contains('has-dock-layout')) {
         const tools = sidebarToggle.closest('.leaderboard-toolbar.is-docked:not(.is-away)');
         const edge = tools?.getBoundingClientRect().bottom ?? (document.getElementById('site-sticky-header')?.getBoundingClientRect().bottom || 0);
         dockedDeck = sidebar.parentElement.getBoundingClientRect().top <= edge;
