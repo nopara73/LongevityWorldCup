@@ -475,6 +475,37 @@ public sealed class HighlightsEventAnatomyBrowserTests(
         Assert.Equal("grid", await mark.EvaluateAsync<string>("e => getComputedStyle(e).display"));
     }
 
+    [Fact]
+    public async Task ProfileHistoryShowsDatesAndSentencesFromTheirFirstFrame()
+    {
+        await using var context = await NewContextAsync(390, "dark");
+        var page = await context.NewPageAsync();
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+        await page.AddInitScriptAsync("""
+            window.arrivalOpacity = new Promise(resolve => {
+                let first, frames = 0, minimum = 1;
+                function sample(now) {
+                    const row = document.querySelector('#events-embed-root tr.main-row.day-start');
+                    if (row) {
+                        first ??= now;
+                        frames++;
+                        for (const node of row.querySelectorAll('time, .event-message-cell')) {
+                            let opacity = 1;
+                            for (let el = node; el; el = el.parentElement) opacity *= Number(getComputedStyle(el).opacity);
+                            minimum = Math.min(minimum, opacity);
+                        }
+                        if (frames >= 8 && now - first >= 600) { resolve(minimum); return; }
+                    }
+                    requestAnimationFrame(sample);
+                }
+                requestAnimationFrame(sample);
+            });
+            """);
+        await page.GotoAsync("/event-board-embed.html?embed=1&athlete=ada-aging&rows=all&theme=dark");
+        await page.Locator("tr.day-start time").First.WaitForAsync();
+        Assert.Equal(1, await page.EvaluateAsync<double>("window.arrivalOpacity"));
+    }
+
     [Theory]
     [InlineData("UTC")]
     [InlineData("Asia/Tokyo")]

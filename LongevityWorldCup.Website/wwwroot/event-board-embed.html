@@ -309,6 +309,22 @@
             --events-border:rgba(246,244,237,.34);
         }
         :root[data-embed-theme="dark"] .event-athlete-preview-name{color:#7bdde3}
+        .event-athlete-preview.is-compact{
+            grid-template-columns:36px minmax(0,1fr);
+            align-items:center;
+            column-gap:.6rem;
+            padding:.5rem .75rem;
+        }
+        .event-athlete-preview.is-compact .event-athlete-preview-band{display:none}
+        .event-athlete-preview.is-compact .event-athlete-preview-portrait{
+            grid-column:1;
+            grid-row:1 / span 2;
+            width:36px;
+            height:36px;
+            margin:0;
+        }
+        .event-athlete-preview.is-compact :is(.event-athlete-preview-name,.event-athlete-preview-meta){grid-column:2}
+        .event-athlete-preview.is-compact .event-athlete-preview-badges{grid-column:1 / -1;margin-top:2px}
 
         /* Waiting, empty and failed histories. */
         :root[data-embed-theme="dark"] #events-embed-root .skeleton-shimmer{

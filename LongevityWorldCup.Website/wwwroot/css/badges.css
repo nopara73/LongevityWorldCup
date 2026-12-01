@@ -154,6 +154,11 @@ a.badge-class,.badge-class.badge-clickable,.badge-class[data-clickable="true"],.
     transform:translateX(-50%) rotate(45deg)
 }
 :is(.badge-tip,.badge-tip-exit)[data-side="below"]::after{bottom:auto;top:-6px;border-width:1px 0 0 1px}
+:is(.badge-tip,.badge-tip-exit):is([data-side="left"],[data-side="right"])::after{
+    top:var(--badge-tip-arrow-y);bottom:auto;transform:translateY(-50%) rotate(45deg)
+}
+:is(.badge-tip,.badge-tip-exit)[data-side="right"]::after{left:-6px;border-width:0 0 1px 1px}
+:is(.badge-tip,.badge-tip-exit)[data-side="left"]::after{left:auto;right:-6px;border-width:1px 1px 0 0}
 .badge-tip-row{display:block}
 .badge-tip-row+.badge-tip-row{margin-top:.4rem;padding-top:.4rem;border-top:1px solid rgba(255,255,255,.12)}
 .badge-tip-title{display:block;font-weight:700;color:#fff}
@@ -413,9 +418,10 @@ html .badge-class.badge-family-domain.is-badge-tip-owner{filter:drop-shadow(0 0 
     position:absolute;
     left:50%;
     top:50%;
-    width:168px;
-    height:168px;
-    margin:-84px 0 0 -84px;
+    /* Even the diagonal of the rotating square fits a zoomed phone sheet. */
+    width:min(168px,70%);
+    aspect-ratio:1;
+    translate:-50% -50%;
     border-radius:50%;
     background:repeating-conic-gradient(from 0deg,rgba(255,255,255,.2) 0 5deg,rgba(255,255,255,0) 5deg 15deg);
     -webkit-mask:radial-gradient(circle,#000 20%,transparent 64%);
@@ -500,8 +506,8 @@ html .badge-class.badge-tip-medal[data-badge-rarity="rare"]:not(.badge-family-do
 /* --- Phone: the card is a bottom sheet ------------------------------------ */
 :is(.badge-tip,.badge-tip-exit)[data-side="sheet"]{
     top:auto!important;
-    left:0!important;
-    right:0;
+    left:var(--badge-sheet-left,0px)!important;
+    right:var(--badge-sheet-right,0px);
     bottom:0;
     width:auto;
     max-width:none;

@@ -285,20 +285,30 @@ public sealed class EventBoardBrowserTests(
         };
         page.PageError += (_, error) => errors.Add(error);
 
-        await page.GotoAsync(
-            "/event-board-embed.html?athlete=majoros_gabor&rows=all&viewAll=false&linkNames=false&theme=dark&embed=1",
-            new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await page.WaitForSelectorAsync("#eventsTable tbody tr.main-row .event-message-cell");
+        const string embedUrl = "/event-board-embed.html?athlete=majoros_gabor&rows=all&viewAll=false&linkNames=false&theme=dark&embed=1";
+        await page.GotoAsync(embedUrl, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var standalone = page.Locator(".event-message-cell .name-and-rank.is-self").First;
+        await Assertions.Expect(standalone).ToBeVisibleAsync();
+        await Assertions.Expect(standalone.Locator("a.placement-link")).ToBeVisibleAsync();
 
-        var text = (await page.Locator(".event-message-cell").First.TextContentAsync())!.Replace('\u00A0', ' ');
+        await page.RouteAsync("**/test-profile", route => route.FulfillAsync(new() {
+            ContentType = "text/html",
+            Body = $"<div id='detailsModal'><iframe title='Highlights' style='width:635px;height:160px' src='{embedUrl}'></iframe></div>"
+        }));
+        await page.GotoAsync("/test-profile");
+        var frame = page.FrameLocator("iframe");
+        var cell = frame.Locator(".event-message-cell").First;
+        await cell.WaitForAsync();
+
+        var text = (await cell.TextContentAsync())!.Replace('\u00A0', ' ');
         Assert.Contains("Majoros Gábor (#99) took 1st place in Pheno Improvement", text);
 
         // The dialog shows the name. The sentence keeps it for assistive technology
         // only, without a link to land on, and starts where the message starts.
-        var subject = page.Locator(".event-message-cell .event-subject").First;
+        var subject = cell.Locator(".event-subject");
         await Assertions.Expect(subject).ToHaveTextAsync(new System.Text.RegularExpressions.Regex(@"Majoros Gábor\s\(#99\)"));
         Assert.Equal(0, await subject.Locator("a").CountAsync());
-        var layout = await page.Locator(".event-message-cell").First.EvaluateAsync<double[]>("""
+        var layout = await cell.EvaluateAsync<double[]>("""
             cell => {
                 const subject = cell.querySelector('.event-subject');
                 let node = subject.nextSibling;

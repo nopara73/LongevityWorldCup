@@ -774,7 +774,6 @@ function describeServerBadge(b: ServerBadge, athlete: BadgeAthlete): RenderedBad
     };
 }
 
-interface StashedBadge { readonly text: string; readonly html: string; }
 const overflowStash = new WeakMap<HTMLElement, readonly StashedBadge[]>();
 
 /* =========================
@@ -1041,24 +1040,35 @@ function fillBadgeTip(tip: HTMLElement, text: string, owner: HTMLElement, mode: 
     tip.replaceChildren(...parts);
 }
 
-// A profile's Highlights ride in a frame as tall as the list. Its screen is the
-// part of that frame the dialog shows; everywhere else it is the window.
+function visibleProfileBounds(frame: Element | null | undefined): { top: number; bottom: number } | null {
+    const dialog = frame?.closest('.modal-content');
+    const viewport = dialog?.ownerDocument.defaultView;
+    if (!dialog || !viewport) return null;
+    const bounds = dialog.getBoundingClientRect();
+    const header = dialog.querySelector('.modal-sticky-header.visible')?.getBoundingClientRect();
+    return { top: Math.max(0, bounds.top, header?.bottom ?? 0), bottom: Math.min(bounds.bottom, viewport.innerHeight) };
+}
+
+// A preview in the history frame uses only the slice visible in the profile.
 window.lwcVisibleFrame = () => {
     const view = { top: 0, bottom: window.innerHeight };
-    try {
-        const frame = window.frameElement;
-        const dialog = frame?.closest('.modal-content');
-        if (!frame || !dialog) return view;
-        const box = frame.getBoundingClientRect();
-        const shown = dialog.getBoundingClientRect();
-        const header = dialog.ownerDocument.querySelector('#modalStickyHeader.visible')?.getBoundingClientRect();
-        const top = Math.max(0, Math.max(shown.top, header?.bottom ?? 0) - box.top);
-        const bottom = Math.min(view.bottom, Math.min(shown.bottom, window.parent.innerHeight) - box.top);
-        return bottom > top ? { top, bottom } : view;
-    } catch {
-        return view;
-    }
+    const frame = window.frameElement;
+    const shown = visibleProfileBounds(frame);
+    if (!frame || !shown) return view;
+    const offset = frame.getBoundingClientRect().top;
+    const top = Math.max(0, shown.top - offset);
+    const bottom = Math.min(view.bottom, shown.bottom - offset);
+    return bottom > top ? { top, bottom } : view;
 };
+
+function ownerFrame(badge: HTMLElement): Element | null {
+    return badge.ownerDocument === document ? null : badge.ownerDocument.defaultView?.frameElement ?? null;
+}
+
+function ownerBounds(badge: HTMLElement, frameBounds = ownerFrame(badge)?.getBoundingClientRect()): DOMRect {
+    const rect = badge.getBoundingClientRect();
+    return frameBounds ? new DOMRect(frameBounds.left + rect.left, frameBounds.top + rect.top, rect.width, rect.height) : rect;
+}
 
 function isBadgeSheet(): boolean {
     // A sheet at the foot of a frame can be a thousand pixels from the badge.
@@ -1076,8 +1086,13 @@ function setBadgeScrollLock(locked: boolean): void {
 }
 
 function placeBadgeTip(tip: HTMLElement, badge: HTMLElement): void {
+    const frame = ownerFrame(badge);
+    const bounds = frame?.getBoundingClientRect();
     if (isBadgeSheet()) {
-        // On a phone the card is a bottom sheet: the thumb that tapped stays near it.
+        // A history sheet shares the visible profile's width, even when the
+        // embedded history itself is many screens tall or only one row high.
+        tip.style.setProperty('--badge-sheet-left', bounds ? `${Math.max(0, bounds.left)}px` : '');
+        tip.style.setProperty('--badge-sheet-right', bounds ? `${Math.max(0, document.documentElement.clientWidth - bounds.right)}px` : '');
         tip.dataset['side'] = 'sheet';
         tip.style.left = '';
         tip.style.top = '';
@@ -1090,14 +1105,15 @@ function placeBadgeTip(tip: HTMLElement, badge: HTMLElement): void {
     const edge = 8;
     // Page explanations share the viewport with its persistent navigation.
     // A child of the athlete dialog belongs to that modal's own portal instead.
-    const header = badge.closest('#detailsModal, dialog[open], [aria-modal="true"]') ? null
+    const header = frame || badge.closest('#detailsModal, dialog[open], [aria-modal="true"]') ? null
         : document.querySelector<HTMLElement>('#site-sticky-header.visible');
-    const view = window.lwcVisibleFrame();
+    const view = visibleProfileBounds(frame) ?? window.lwcVisibleFrame();
     const topEdge = Math.max(view.top + edge, (header?.getBoundingClientRect().bottom || 0) + edge);
-    const viewportWidth = document.documentElement.clientWidth;
+    const leftEdge = Math.max(edge, bounds?.left ?? edge);
+    const rightEdge = Math.min(document.documentElement.clientWidth - edge, bounds?.right ?? Infinity);
     const preferredWidth = tip.classList.contains('has-tray') ? '22rem' : tip.classList.contains('is-card') ? '17.5rem' : '20rem';
-    tip.style.maxWidth = `min(${preferredWidth}, ${Math.max(0, viewportWidth - edge * 2)}px)`;
-    const rect = badge.getBoundingClientRect();
+    tip.style.maxWidth = `min(${preferredWidth}, ${Math.max(0, rightEdge - leftEdge)}px)`;
+    const rect = ownerBounds(badge, bounds);
     tip.style.maxHeight = '';
     // Entrance transforms change painted bounds, never the layout box we fit.
     let tipRect = { width: tip.offsetWidth, height: tip.offsetHeight };
@@ -1105,12 +1121,32 @@ function placeBadgeTip(tip: HTMLElement, badge: HTMLElement): void {
     const aboveRoom = rect.top - gap - topEdge - overhang;
     const belowRoom = view.bottom - belowTop - edge;
     const below = tipRect.height > aboveRoom && belowRoom > aboveRoom;
+    const room = below ? belowRoom : aboveRoom;
+    // In a short profile viewport a desktop card can fit in full to one
+    // side of its badge even when neither vertical slot is tall enough.
+    if (frame && badgeTipMode === 'card' && tipRect.height > room) {
+        const right = rect.right + gap;
+        const left = rect.left - gap - tipRect.width;
+        const onRight = right + tipRect.width <= rightEdge;
+        if (onRight || left >= leftEdge) {
+            tip.style.maxHeight = `${Math.max(32, view.bottom - edge - topEdge - overhang)}px`;
+            const center = rect.top + rect.height / 2;
+            const height = tip.offsetHeight;
+            const top = Math.max(topEdge + overhang, Math.min(center - height / 2, view.bottom - edge - height));
+            tip.dataset['side'] = onRight ? 'right' : 'left';
+            tip.style.left = `${Math.round(onRight ? right : left)}px`;
+            tip.style.top = `${Math.round(top)}px`;
+            tip.style.setProperty('--badge-tip-arrow-y', `${Math.max(12, Math.min(height - 12, center - top))}px`);
+            tip.style.setProperty('--badge-tip-origin', onRight ? '0 50%' : '100% 50%');
+            return;
+        }
+    }
     // A long overflow list scrolls beside its owner instead of covering the
     // badge during touch activation or growing the document under the pointer.
-    tip.style.maxHeight = `${Math.max(32, below ? belowRoom : aboveRoom)}px`;
+    tip.style.maxHeight = `${Math.max(32, room)}px`;
     tipRect = { width: tip.offsetWidth, height: tip.offsetHeight };
     const center = rect.left + rect.width / 2;
-    const left = Math.min(Math.max(center - tipRect.width / 2, edge), viewportWidth - tipRect.width - edge);
+    const left = Math.min(Math.max(center - tipRect.width / 2, leftEdge), rightEdge - tipRect.width);
     const top = Math.max(topEdge + overhang, Math.min(below ? belowTop : rect.top - tipRect.height - gap,
         view.bottom - tipRect.height - edge));
     tip.dataset['side'] = below ? 'below' : 'above';
@@ -1130,7 +1166,7 @@ function openBadgeCard(tip: HTMLElement, badge: HTMLElement, text: string): void
     tip.setAttribute('aria-label', overflowStash.has(badge) ? text.split('\n')[0] || text : text.split(':')[0] || text);
     tip.setAttribute('aria-modal', String(isBadgeSheet()));
     badge.setAttribute('aria-expanded', 'true');
-    badge.setAttribute('aria-controls', tip.id);
+    if (badge.ownerDocument === document) badge.setAttribute('aria-controls', tip.id);
     badge.removeAttribute('aria-describedby');
     const dialog = tip as HTMLDialogElement;
     // Place before native dialog focus can scroll an unpositioned control.
@@ -1166,6 +1202,14 @@ function leaveBadgeTip(tip: HTMLElement): void {
 }
 
 function showBadgeTip(badge: HTMLElement, mode: BadgeTipMode = 'peek'): void {
+    // The profile owns the card. A short history can clip a desktop card and
+    // the bottom of a long history can be several screens below a phone tap.
+    if (mode === 'card' && window.frameElement?.closest('#detailsModal') && window.parent.LwcBadges) {
+        hideBadgeTip();
+        window.parent.LwcBadges.openProfileBadgeCard(badge, overflowStash.get(badge));
+        badgeTipDismissedOwner = badge;
+        return;
+    }
     if (mode === 'peek' && badge === badgeTipDismissedOwner) return;
     if (mode === 'card') badgeTipDismissedOwner = null;
     if (badgeTipChanging || (mode === 'peek' && badgeTipMode === 'card')) return;
@@ -1193,16 +1237,19 @@ function showBadgeTip(badge: HTMLElement, mode: BadgeTipMode = 'peek'): void {
     badgeTipOwner = badge;
     badgeTipHadOwnerFocus = badge.contains(document.activeElement);
     // Tooltips in an embedded athlete dialog must share its non-inert portal.
-    const host = badge.closest('#detailsModal') || badge.closest('#athleteDialogRuntime') || document.body;
+    const frame = ownerFrame(badge);
+    const host = frame?.closest('#detailsModal') || badge.closest('#detailsModal, #athleteDialogRuntime') || document.body;
     if (tip.parentElement !== host) host.appendChild(tip);
     badgeTipMode = 'peek';
     tip.setAttribute('role', 'tooltip');
     tip.removeAttribute('aria-modal');
     tip.removeAttribute('aria-label');
-    fillBadgeTip(tip, text, badge, 'peek');
     tip.hidden = false;
     if (mode === 'card') openBadgeCard(tip, badge, text);
-    else placeBadgeTip(tip, badge);
+    else {
+        fillBadgeTip(tip, text, badge, 'peek');
+        placeBadgeTip(tip, badge);
+    }
     // Most badge names already include the explanation. Repeating it as an
     // accessible description makes screen readers announce the same text twice.
     const alreadyNamed = (badge.getAttribute('aria-label') || '').toLowerCase().includes(text.toLowerCase());
@@ -1212,17 +1259,20 @@ function showBadgeTip(badge: HTMLElement, mode: BadgeTipMode = 'peek'): void {
     }
     badgeTipOwner = badge;
     badgeTipHadOwnerFocus = badge.contains(document.activeElement);
-    const ownerBounds = badgeTipOwnerBounds = badge.getBoundingClientRect();
+    const shownBounds = badgeTipOwnerBounds = ownerBounds(badge);
     badgeTipObserver = new MutationObserver(() => {
-        const bounds = badge.getBoundingClientRect();
+        const bounds = badgeTipMode === 'peek' ? ownerBounds(badge) : null;
         if (!badge.isConnected || !badge.getClientRects().length || badge.closest('[hidden], [inert]')
             || badge.getAttribute('title') !== null || getBadgeTipText(badge) !== text
-            || (badgeTipMode === 'peek' && (Math.abs(bounds.left - ownerBounds.left) > 0.5 || Math.abs(bounds.top - ownerBounds.top) > 0.5
-            || Math.abs(bounds.width - ownerBounds.width) > 0.5 || Math.abs(bounds.height - ownerBounds.height) > 0.5))) hideBadgeTip();
+            || (bounds && (Math.abs(bounds.left - shownBounds.left) > 0.5 || Math.abs(bounds.top - shownBounds.top) > 0.5
+            || Math.abs(bounds.width - shownBounds.width) > 0.5 || Math.abs(bounds.height - shownBounds.height) > 0.5))) hideBadgeTip();
     });
-    badgeTipObserver.observe(document.body, { childList: true, subtree: true, attributes: true,
+    badgeTipObserver.observe(badge.ownerDocument.body, { childList: true, subtree: true, attributes: true,
         attributeFilter: ['title', 'data-badge-tip', 'hidden', 'inert', 'class', 'style'] });
+    if (frame) badge.ownerDocument.defaultView?.addEventListener('pagehide', dismissProfileCard);
 }
+
+function dismissProfileCard(): void { hideBadgeTip(); }
 
 function hideBadgeTip(restoreFocus = false): void {
     if (badgeTipChanging) return;
@@ -1231,6 +1281,7 @@ function hideBadgeTip(restoreFocus = false): void {
     badgeTipObserver?.disconnect();
     badgeTipObserver = null;
     const owner = badgeTipOwner;
+    if (owner && owner.ownerDocument !== document) owner.ownerDocument.defaultView?.removeEventListener('pagehide', dismissProfileCard);
     if (restoreFocus) badgeTipDismissedOwner = owner?.matches(':hover') ? owner : null;
     const active = document.activeElement;
     const wasCard = badgeTipMode === 'card';
@@ -1374,7 +1425,7 @@ if (!window.__lwcBadgeTipBound) {
         if (!badgeTipOwner || isBadgeSheet() || (event.target instanceof Node && badgeTip?.contains(event.target))) return;
         // A scroll queued before pointerover can arrive after the card opens.
         // Dismiss only when its anchor has actually moved from the shown position.
-        const bounds = badgeTipOwner.getBoundingClientRect();
+        const bounds = ownerBounds(badgeTipOwner);
         if (!badgeTipOwnerBounds || Math.abs(bounds.left - badgeTipOwnerBounds.left) > 0.5
             || Math.abs(bounds.top - badgeTipOwnerBounds.top) > 0.5) hideBadgeTip();
     }, { capture: true, passive: true });
@@ -1484,6 +1535,10 @@ if (!window.LwcBadges) {
         searchText: badgeSearchText,
         celebrate: celebrateBadges,
         rarity: getBadgeRarity,
+        openProfileBadgeCard(owner, badges) {
+            if (badges) overflowStash.set(owner, badges);
+            showBadgeTip(owner, 'card');
+        },
         makeMedal: makeBadgeMedal,
         stashOverflow(owner, html) {
             const template = document.createElement('template');

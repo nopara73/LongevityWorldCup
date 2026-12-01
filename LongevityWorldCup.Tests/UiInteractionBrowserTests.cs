@@ -162,7 +162,8 @@ public sealed class UiInteractionBrowserTests(
     [Theory]
     [InlineData(1440)]
     [InlineData(390)]
-    public async Task Profile_HighlightsBadgeOpensBesideItselfAndLeavesTheReaderInPlace(int width)
+    [InlineData(195)] // 390 physical pixels at 200% page zoom.
+    public async Task Profile_HighlightsBadgeKeepsItsEventInViewAndReturnsFocus(int width)
     {
         await using var context = await NewContextAsync(width, 844);
         await context.RouteAsync("**/api/events**", route => route.FulfillAsync(new()
@@ -200,18 +201,88 @@ public sealed class UiInteractionBrowserTests(
                 """, day);
             var spot = (await badge.BoundingBoxAsync())!;
             await page.Mouse.ClickAsync(spot.X + spot.Width / 2, spot.Y + spot.Height / 2);
-            var tip = frame.Locator(".badge-tip[role='dialog']");
+            var phone = width <= 390;
+            var tip = page.Locator("#detailsModal .badge-tip[role='dialog']");
             await Assertions.Expect(tip).ToBeVisibleAsync();
             var box = (await tip.BoundingBoxAsync())!;
             var owner = (await badge.BoundingBoxAsync())!;
             Assert.InRange(box.Y, 0, 844 - box.Height);
-            Assert.True(Math.Min(Math.Abs(owner.Y - box.Y - box.Height), Math.Abs(box.Y - owner.Y - owner.Height)) < 80,
-                $"The explanation belongs beside its badge: badge {owner.Y}, card {box.Y}-{box.Y + box.Height}.");
+            if (phone)
+            {
+                await Assertions.Expect(tip).ToHaveAttributeAsync("aria-modal", "true");
+                Assert.InRange(box.Y + box.Height, 843, 845);
+            }
+            else
+            {
+                Assert.True(Math.Min(Math.Abs(owner.Y - box.Y - box.Height), Math.Abs(box.Y - owner.Y - owner.Height)) < 80,
+                    $"The desktop explanation belongs beside its badge: badge {owner.Y}, card {box.Y}-{box.Y + box.Height}.");
+            }
+            Assert.InRange(owner.Y - spot.Y, -1, 1);
+            var overflow = await tip.Locator(".badge-tip-content").EvaluateAsync<int[]>(
+                "e => [e.scrollHeight - e.clientHeight, e.scrollWidth - e.clientWidth]");
+            Assert.All(overflow, delta => Assert.InRange(delta, 0, 1));
+            Assert.InRange(await tip.EvaluateAsync<int>("e => e.scrollWidth - e.clientWidth"), 0, 1);
             Assert.InRange(await page.Locator("#detailsModal .modal-content").EvaluateAsync<double>("e => e.scrollTop") - before, -1, 1);
-            await page.Keyboard.PressAsync("Escape");
+            if (day == 15) await tip.GetByRole(AriaRole.Button, new() { Name = "Close badge details" }).ClickAsync();
+            else await page.Keyboard.PressAsync("Escape");
             await Assertions.Expect(tip).ToBeHiddenAsync();
+            await Assertions.Expect(badge).ToBeFocusedAsync();
+            Assert.InRange((await badge.BoundingBoxAsync())!.Y - spot.Y, -1, 1);
+            Assert.InRange(await page.Locator("#detailsModal .modal-content").EvaluateAsync<double>("e => e.scrollTop") - before, -1, 1);
             await Assertions.Expect(page.Locator("#detailsModal")).ToBeVisibleAsync();
         }
+    }
+
+    [Theory]
+    [InlineData(390)]
+    [InlineData(1440)]
+    public async Task Profile_ShortHistoryFitsTheRivalPreviewAndKeepsItsBadgeUntilFocusReturns(int width)
+    {
+        await using var context = await NewContextAsync(width);
+        await context.RouteAsync("**/api/events**", route => route.FulfillAsync(new() {
+            ContentType = "application/json",
+            Body = """
+                [
+                  {"Id":"test","Type":13,"Text":"slug[michael_lustgarten] date[2026-10-01]","OccurredAt":"2026-10-03T12:00:00Z"},
+                  {"Id":"rival","Type":2,"Text":"slug[michael_lustgarten] rank[3] prev[siim_land]","OccurredAt":"2026-10-02T12:00:00Z"},
+                  {"Id":"badge","Type":5,"Text":"slug[michael_lustgarten] badge[Podcast]","OccurredAt":"2026-10-01T12:00:00Z"},
+                  {"Id":"joined","Type":1,"Text":"slug[michael_lustgarten]","OccurredAt":"2026-09-30T12:00:00Z"}
+                ]
+                """
+        }));
+        await context.RouteAsync("**/api/data/athletes", async route =>
+        {
+            var response = await route.FetchAsync();
+            var athletes = System.Text.Json.Nodes.JsonNode.Parse(await response.TextAsync())!.AsArray();
+            var siim = athletes.Single(athlete => (string?)athlete?["Name"] == "Siim Land")!;
+            siim["Badges"] = System.Text.Json.Nodes.JsonNode.Parse("""[{"Label":"Podcast"}]""");
+            await route.FulfillAsync(new() { Json = athletes });
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/michael-lustgarten", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await Assertions.Expect(page.Locator("#detailsModal .modal-content")).Not.ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-loading"));
+        var frame = page.FrameLocator("#events-frame");
+        var rival = frame.Locator(".event-message a[href*='/athlete/siim-land']").First;
+        await rival.ScrollIntoViewIfNeededAsync();
+        await page.Keyboard.PressAsync("Shift");
+        await rival.FocusAsync();
+        var preview = frame.Locator("#eventAthletePreview");
+        await Assertions.Expect(preview).ToBeVisibleAsync();
+        Assert.InRange(await preview.EvaluateAsync<int>("e => e.scrollHeight - e.clientHeight"), 0, 1);
+        var badge = preview.Locator(".badge-class[role=button]").First;
+        await badge.FocusAsync();
+        await page.Clock.InstallAsync();
+        await page.Keyboard.PressAsync("Enter");
+        var sheet = page.Locator("#detailsModal .badge-tip[role=dialog]");
+        await Assertions.Expect(sheet).ToBeVisibleAsync();
+        Assert.InRange(await sheet.Locator(".badge-tip-content").EvaluateAsync<int>("e => e.scrollHeight - e.clientHeight"), 0, 1);
+        // Let the preview's pending focusout dismissal run while reading the sheet.
+        await page.Clock.RunForAsync(500);
+        await Assertions.Expect(preview).ToBeVisibleAsync();
+        await Assertions.Expect(sheet).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(badge).ToBeFocusedAsync();
+        await Assertions.Expect(preview).ToBeVisibleAsync();
     }
 
     [Theory]

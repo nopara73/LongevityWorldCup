@@ -746,27 +746,26 @@ const eventsPageAssets = document.currentScript.dataset;
         }));
     }
 
-    // A profile's history sits in a frame as tall as itself, so only an observer
-    // can tell which rows the reader has reached. Each row arrives once: the line
-    // reaches down to its mark, the mark lands and the words follow.
+    // The line and its words are already drawn. Only the medal moves as it
+    // first enters the visible part of the profile.
     let profileObserver=null;
     function watchProfileArrivals(table){
         profileObserver?.disconnect();
         const rows=[...table.querySelectorAll('tr.main-row:not(.is-visible)')];
         rows.forEach(row => row.classList.add('is-visible'));
         if (prefersReducedMotion() || typeof IntersectionObserver !== 'function' || typeof table.animate !== 'function') return;
-        const play = (element, from, duration, delay, easing=FEED_EASE) => element?.animate([from, {}], { duration, delay, easing, fill: 'backwards' });
-        profileObserver=new IntersectionObserver(entries => {
-            entries.filter(entry => entry.isIntersecting).forEach(({ target }, index) => {
-                profileObserver.unobserve(target);
-                const delay = Math.min(index, 6) * 28;
-                play(target, { backgroundSize: '2px 0, 0 1px' }, 320, delay);
-                play(target.querySelector('.event-avatar-frame'), { opacity: 0, transform: 'scale(.3)' }, 300, delay + 60, 'cubic-bezier(0.34, 1.4, 0.64, 1)');
-                for (const words of target.querySelectorAll('.event-message-cell, td.col-date time'))
-                    play(words, { opacity: 0, transform: 'translateX(-8px)' }, 240, delay + 110);
-            });
+        profileObserver=new IntersectionObserver((entries, observer) => {
+            for (const {target, isIntersecting} of entries) {
+                if (!isIntersecting) continue;
+                observer.unobserve(target);
+                target.animate([{transform:'scale(.65)'}, {transform:'scale(1)'}],
+                    {duration:240, easing:'cubic-bezier(0.34, 1.4, 0.64, 1)'});
+            }
         });
-        rows.forEach(row => profileObserver.observe(row));
+        for (const row of rows) {
+            const medal = row.querySelector('.event-avatar-frame');
+            if (medal) profileObserver.observe(medal);
+        }
     }
 
     function applyArrivalOrderEpsilon(rows, stepMs=1){
@@ -1440,7 +1439,7 @@ const eventsPageAssets = document.currentScript.dataset;
         monthRevealObserver?.disconnect();
         document.querySelectorAll('.events-board .row-appear').forEach(row => row.classList.add('is-visible'));
         document.querySelectorAll('.events-month-row').forEach(row => row.classList.add('is-revealed', 'is-settled'));
-        document.querySelectorAll('.events-board .main-row, #events-embed-root :is(.event-avatar-frame, .event-message-cell, td.col-date time), .events-day-chip > span, .event-athlete-preview, .event-portrait-flight, .events-exit-ghost').forEach(el => {
+        document.querySelectorAll('.events-board .main-row, #events-embed-root .event-avatar-frame, .events-day-chip > span, .event-athlete-preview, .event-portrait-flight, .events-exit-ghost').forEach(el => {
             el.getAnimations().forEach(animation => animation.cancel());
             el.classList.remove('is-arriving', 'is-launching');
             if (el.matches('.event-portrait-flight, .events-exit-ghost')) el.remove();
@@ -1540,6 +1539,12 @@ const eventsPageAssets = document.currentScript.dataset;
             const view = window.lwcVisibleFrame?.() || { top: 0, bottom: window.innerHeight };
             card.style.maxHeight = '';
             const belowRoom = view.bottom - r.bottom - 18, aboveRoom = r.top - view.top - 18;
+            // A short history can leave room for all the facts beside the
+            // portrait, but not for the full portrait band above them.
+            if (window.frameElement?.closest('#detailsModal')) {
+                card.classList.remove('is-compact');
+                if (card.offsetHeight > Math.max(belowRoom, aboveRoom)) card.classList.add('is-compact');
+            }
             const below = card.offsetHeight <= belowRoom || belowRoom >= aboveRoom;
             card.style.maxHeight = `${Math.max(48, Math.min(view.bottom - view.top - 16, below ? belowRoom : aboveRoom))}px`;
             const cw = card.offsetWidth, ch = card.offsetHeight;
@@ -1612,6 +1617,9 @@ const eventsPageAssets = document.currentScript.dataset;
             pendingPreview = null;
             window.clearTimeout(hideTimer);
             hideTimer = window.setTimeout(() => {
+                // The profile can own this badge's open dialog in its parent
+                // document. Keep the preview and its return-focus target alive.
+                if (card?.querySelector('.badge-class[aria-expanded="true"]')) return;
                 if (!card?.contains(document.activeElement) && !card?.matches(':hover') && !document.querySelector('.badge-tip:not([hidden]):hover')) hide();
             }, 160);
         }
@@ -1811,7 +1819,7 @@ const eventsPageAssets = document.currentScript.dataset;
         const chapters=!!tbody.closest('.event-board-page');
         const homepage=!!tbody.closest('#events-root-index');
         const profile=!!tbody.closest('#events-embed-root');
-        const inDialog=profile && document.documentElement.dataset.embedTheme === 'dark';
+        const inDialog=profile && window.frameElement?.closest('#detailsModal');
         const timelineRows = [...table.querySelectorAll('tr.main-row')];
         const restoredFeed = !timelineRows.length && performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
             ? history.state?.lwcEventFeeds?.[historyFeedKey(table)] : null;
