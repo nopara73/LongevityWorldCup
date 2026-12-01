@@ -234,10 +234,10 @@ interface Window {
         });
     });
 
-    // Native checkboxes and radios, or the visible face drawn next to a hidden one.
+    // Controls with their own selection feedback can skip the shared face measurement and pop.
     document.addEventListener("change", event => {
         const input = event.target;
-        if (!enabled() || !(input instanceof HTMLInputElement) || !input.checked
+        if (!enabled() || !(input instanceof HTMLInputElement) || !input.checked || input.hasAttribute("data-lwc-pop-skip")
             || (input.type !== "checkbox" && input.type !== "radio")) return;
         const box = input.getBoundingClientRect();
         const visibleInput = box.width > 4 && box.height > 4 && getComputedStyle(input).opacity !== "0";

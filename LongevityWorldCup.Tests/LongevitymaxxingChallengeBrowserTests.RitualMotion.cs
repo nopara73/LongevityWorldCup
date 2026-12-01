@@ -66,8 +66,18 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await page.Mouse.DownAsync();
         await page.WaitForFunctionAsync("e => getComputedStyle(e).scale === '0.9'", await face.ElementHandleAsync());
         var pressed = await face.EvaluateAsync<string>("e => getComputedStyle(e).scale");
+        // The check-in draws the face itself. Its hidden radio never needs measuring for a second tap effect.
+        var radio = option.Locator("input");
+        await radio.EvaluateAsync("""
+            input => {
+                const measure = input.getBoundingClientRect.bind(input);
+                input.geometryReads = 0;
+                input.getBoundingClientRect = () => { input.geometryReads++; return measure(); };
+            }
+            """);
         await page.Mouse.UpAsync();
         Assert.True(pressed == "0.9", $"Pressed face scale was {pressed}");
+        Assert.Equal(0, await radio.EvaluateAsync<int>("input => input.geometryReads"));
 
         // Fill: the chosen face washes in, its icon pops, and the rail segment grows in its habit colour.
         await page.WaitForFunctionAsync("() => window.__lmxMotion.includes('--lmx-fill-exercise')");

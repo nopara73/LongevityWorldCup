@@ -321,6 +321,7 @@ namespace LongevityWorldCup.Website.Middleware
                 : string.Empty;
             return html
                 .Replace("{{EARLY_ATHLETE_ARRIVAL}}", earlyAthleteArrival)
+                .Replace("{{KEYBOARD_VIEWPORT}}", config.ResizeForKeyboard ? ", interactive-widget=resizes-content" : string.Empty)
                 .Replace("{{OPTIONAL_HEAD_SCRIPTS}}", optionalHeadScripts)
                 .Replace("{{SHARED_PAGE_DATA_ENABLED}}", usesSharedPageData ? "true" : "false")
                 .Replace("{{PAGE_DATA_PREFETCH}}", pageDataPrefetch)
@@ -947,7 +948,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         "/js/misc.js",
                         "/js/pheno-age.js",
                         "/js/bortz-age.js"
-                    ]),
+                    ],
+                    ResizeForKeyboard: true),
                 _ => HeadAssetConfig.Empty
             };
         }
@@ -1952,7 +1954,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             bool IncludeValidator,
             IReadOnlyList<string> ModulePaths,
             IReadOnlyList<string>? BlockingScriptPaths = null,
-            bool IncludeSiteStatisticsTracking = false)
+            bool IncludeSiteStatisticsTracking = false,
+            bool ResizeForKeyboard = false)
         {
             public static readonly HeadAssetConfig Empty = new(false, Array.Empty<string>());
         }
