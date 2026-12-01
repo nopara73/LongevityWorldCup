@@ -1236,7 +1236,10 @@ public sealed class AestheticSystemBrowserTests(
             switch (source.Key)
             {
                 case "css/longevitymaxxing.css":
-                    await AssertChallengeContainerBoundariesAsync(page, source.ToArray());
+                    await AssertChallengeContainerBoundariesAsync(page,
+                        source.Where(condition => condition.Name != "lmx-board").ToArray());
+                    await LongevitymaxxingChallengeBrowserTests.AssertBoardContainerBoundariesAsync(page,
+                        source.Where(condition => condition.Name == "lmx-board").ToArray());
                     break;
                 case "css/bioageform.css":
                 case "css/bioage-dates.css":
