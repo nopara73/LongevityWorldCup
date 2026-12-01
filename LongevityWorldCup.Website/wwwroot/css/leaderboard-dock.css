@@ -84,7 +84,8 @@
     main[data-leaderboard-page="full"] #athleteLeaderboard > .sidebar.expanded .sidebar-filter-list {
         min-height: 0;
         overflow-y: auto;
-        overscroll-behavior: contain;
+        /* Continue scrolling the standings when the open desktop filters reach an edge. */
+        overscroll-behavior-y: auto;
     }
 }
 
