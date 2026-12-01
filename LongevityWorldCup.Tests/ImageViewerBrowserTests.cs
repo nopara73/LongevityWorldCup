@@ -9,7 +9,7 @@ public sealed class ImageViewerBrowserTests(
     PlaywrightBrowserFixture browserFixture,
     BrowserTestAppFixture appFixture) : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    private async Task<IPage> OpenDocumentAsync(IBrowserContext context, string path = "/ruleset")
+    private async Task<IPage> OpenDocumentAsync(IBrowserContext context, string path = "/history")
     {
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var baseline = Environment.GetEnvironmentVariable("LWC_VIEWER_BASELINE_DIR");
@@ -181,10 +181,6 @@ public sealed class ImageViewerBrowserTests(
     }
 
     [Theory]
-    [InlineData("/ruleset", 1440, 900, ColorScheme.Light)]
-    [InlineData("/ruleset", 1440, 900, ColorScheme.Dark)]
-    [InlineData("/ruleset", 390, 844, ColorScheme.Light)]
-    [InlineData("/ruleset", 390, 844, ColorScheme.Dark)]
     [InlineData("/about", 1440, 900, ColorScheme.Light)]
     [InlineData("/about", 1440, 900, ColorScheme.Dark)]
     [InlineData("/about", 390, 844, ColorScheme.Light)]
@@ -304,7 +300,7 @@ public sealed class ImageViewerBrowserTests(
         await Touch("touchStart", (300, 400, 0));
         await Touch("touchMove", (80, 400, 0));
         await Touch("touchEnd");
-        await Assertions.Expect(viewer.Locator(".lwc-viewer-position")).ToHaveTextAsync("Image 2 of 3");
+        await Assertions.Expect(viewer.Locator(".lwc-viewer-position")).ToHaveTextAsync("Image 2 of 6");
         await Touch("touchStart", (190, 400, 0));
         await Touch("touchMove", (190, 600, 0));
         await Touch("touchCancel");

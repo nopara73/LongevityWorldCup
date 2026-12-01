@@ -215,69 +215,6 @@
     z-index:2
 }
 
-.events-board.athlete-scroll #eventsTable thead,
-.events-board.athlete-scroll #eventsTable tbody tr{
-    display:table;
-    width:100%;
-    table-layout:fixed;
-}
-
-.events-board.athlete-scroll #eventsTable{
-    display:block;
-    width:100%;
-    min-width:0;
-    box-sizing:border-box;
-}
-
-.events-board.athlete-scroll #eventsTable tbody,
-.events-board.athlete-scroll #eventsTable tbody tr.main-row,
-.events-board.athlete-scroll #eventsTable tbody tr.events-skeleton-row{
-    width:100%;
-    min-width:0;
-    box-sizing:border-box;
-}
-
-.events-board.athlete-scroll #eventsTable tbody{
-    display:block;
-    max-height:420px;
-    overflow-y:auto;
-    overflow-x:hidden;
-    background:var(--card-bg);
-    border-radius:0 0 20px 20px;
-}
-
-.events-board.athlete-scroll #eventsTable td.col-date{width:76px}
-.events-board.athlete-scroll td.event-message{
-    min-width:0;
-    width:auto;
-}
-.events-board.athlete-scroll td.event-message .event-message-cell{
-    width:100%;
-    flex:1 1 auto;
-}
-
-.events-board.athlete-scroll td.event-message .event-message-cell > *{min-width:0}
-.events-board.athlete-scroll td.event-message .event-message-cell{
-    display:block;
-    line-height:1.35;
-    white-space:normal;
-    overflow:visible;
-    flex-wrap:wrap;
-    row-gap:.15rem;
-}
-.events-board.athlete-scroll td.event-message .event-message-cell *{
-    white-space:normal;
-}
-.events-board.athlete-scroll td.event-message .event-message-cell .rank-badge,
-.events-board.athlete-scroll td.event-message .event-message-cell .badge-class,
-.events-board.athlete-scroll td.event-message .event-message-cell .badge-chip,
-.events-board.athlete-scroll td.event-message .event-message-cell .more-link{
-    white-space:nowrap;
-}
-
-.events-board.athlete-scroll tbody tr.custom-event-details{display:none}
-.events-board.athlete-scroll tbody tr.custom-event-row.is-open + tr.custom-event-details{display:table}
-
 .header-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:1rem}
 .header-bar span{line-height:1.15}
 .view-all{
@@ -858,27 +795,6 @@
     .events-board:not(.athlete-scroll) .event-inline-text{
         line-height:1.5;
     }
-
-    /* Mobile athlete profile: avoid per-row horizontal scrolling/overlap in highlights. */
-    .events-board.athlete-scroll td.event-message .event-message-cell{
-        white-space:normal;
-        overflow:visible;
-        flex-wrap:wrap;
-        column-gap:.22rem;
-        row-gap:.15rem;
-    }
-    .events-board.athlete-scroll td.event-message{
-        padding-left:2px;
-    }
-    .events-board.athlete-scroll td.event-message .event-message-cell *{
-        white-space:normal;
-    }
-    .events-board.athlete-scroll td.event-message .event-message-cell .rank-badge,
-    .events-board.athlete-scroll td.event-message .event-message-cell .badge-class,
-    .events-board.athlete-scroll td.event-message .event-message-cell .badge-chip,
-    .events-board.athlete-scroll td.event-message .event-message-cell .more-link{
-        white-space:nowrap;
-    }
 }
 
 /* Ranks are atomic in every layout, including non-link labels in embeds. */
@@ -900,13 +816,6 @@
 
     .events-board:not(.athlete-scroll) table{
         table-layout:fixed;
-    }
-
-    .events-board.athlete-scroll td.col-date{
-        display:none;
-    }
-    .events-board.athlete-scroll col.events-col-date{
-        width:0;
     }
 }
 
@@ -1063,11 +972,6 @@
 .event-kind[data-lost="true"] {
     background: var(--events-muted);
     color: var(--card-bg, #fff);
-}
-
-/* Embedded histories keep their smaller, unmarked portraits. */
-.events-board:not(.event-board-page .events-board, #events-root-index .events-board) .event-kind {
-    display: none;
 }
 
 .event-message .name-and-rank > a {
@@ -1411,19 +1315,19 @@
     }
 }
 
-/* Shared timeline anatomy for the full feed and homepage Highlights. */
+/* Shared timeline anatomy for the full feed, homepage Highlights and profiles. */
 /* One quiet surface: days group events, not alternating stripes. */
-:is(.event-board-page, [id="events-root-index"]) .events-board table tbody tr,
-:is(.event-board-page, [id="events-root-index"]) .events-board table tbody tr.zebra-even,
-:is(.event-board-page, [id="events-root-index"]) .events-board table tbody tr.zebra-odd {
+:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board table tbody tr,
+:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board table tbody tr.zebra-even,
+:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board table tbody tr.zebra-odd {
     background-color: transparent;
     box-shadow: none;
     transform: none;
 }
 
-:is(.event-board-page, [id="events-root-index"]) .events-board table tbody tr.main-row,
-:is(.event-board-page, [id="events-root-index"]) .events-board table tbody tr.events-skeleton-row,
-:is(.event-board-page, [id="events-root-index"]) .events-board table tbody tr.custom-event-details {
+:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board table tbody tr.main-row,
+:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board table tbody tr.events-skeleton-row,
+:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board table tbody tr.custom-event-details {
     /* Two layers: the month's rail, and the hairline that opens a new day. */
     background-image: var(--event-rail-image, var(--event-rail)), var(--event-day-rule, none);
     background-repeat: no-repeat;
@@ -1432,35 +1336,35 @@
 }
 
 /* Portraits sit on the rail with a ring of the card around them. */
-:is(.event-board-page, [id="events-root-index"]) .events-board .avatar,
-:is(.event-board-page, [id="events-root-index"]) .events-board .avatar-fallback,
-:is(.event-board-page, [id="events-root-index"]) .events-board .avatar-link:is(:hover, :focus) .avatar,
-:is(.event-board-page, [id="events-root-index"]) .events-board .avatar-link:is(:hover, :focus) .avatar-fallback,
-:is(.event-board-page, [id="events-root-index"]) .events-board .donation-gift-avatar,
-:is(.event-board-page, [id="events-root-index"]) .events-board .milestone-people-avatar {
+:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board .avatar,
+:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board .avatar-fallback,
+:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board .avatar-link:is(:hover, :focus) .avatar,
+:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board .avatar-link:is(:hover, :focus) .avatar-fallback,
+:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board .donation-gift-avatar,
+:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board .milestone-people-avatar {
     width: var(--event-avatar-size);
     height: var(--event-avatar-size);
     box-sizing: border-box;
     box-shadow: 0 0 0 4px var(--card-bg);
 }
 
-:is(.event-board-page, [id="events-root-index"]) .events-board .avatar-fallback {
+:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board .avatar-fallback {
     font-size: min(.7rem, 14px);
     line-height: 1;
     white-space: nowrap;
 }
 
-:is(.event-board-page, [id="events-root-index"]) .events-board .donation-gift-avatar i,
-:is(.event-board-page, [id="events-root-index"]) .events-board .milestone-people-avatar i {
+:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board .donation-gift-avatar i,
+:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board .milestone-people-avatar i {
     font-size: min(1rem, 16px);
 }
 
 /* Fresh: events from the last day breathe on the rail. */
-:is(.event-board-page, [id="events-root-index"]) .events-board tr.main-row.is-fresh .event-avatar-frame {
+:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board tr.main-row.is-fresh .event-avatar-frame {
     position: relative;
 }
 
-:is(.event-board-page, [id="events-root-index"]) .events-board tr.main-row.is-fresh .event-avatar-frame::before {
+:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board tr.main-row.is-fresh .event-avatar-frame::before {
     content: "";
     position: absolute;
     inset: -4px;
@@ -1471,7 +1375,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    :is(.event-board-page, [id="events-root-index"]) .events-board tr.main-row.is-fresh .event-avatar-frame::before {
+    :is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board tr.main-row.is-fresh .event-avatar-frame::before {
         animation: events-fresh 2.4s ease-out 2;
     }
 }

@@ -92,6 +92,49 @@
     attach(document.querySelector('.footer .footer-column--explore'));
 })();
 
+// Only the light and crest animate on arrival. The links are always ready to use.
+(() => {
+    const footer = document.querySelector('footer.footer');
+    const crest = footer?.querySelector('.footer-crest');
+    const motion = window.matchMedia?.('(prefers-reduced-motion: no-preference)');
+    if (!crest || !motion) return;
+
+    if (typeof IntersectionObserver === 'function') {
+        let wasOffscreen = false;
+        const arrival = new IntersectionObserver(entries => {
+            for (const entry of entries) {
+                if (!entry.isIntersecting) {
+                    wasOffscreen = true;
+                    continue;
+                }
+                arrival.disconnect();
+                if (wasOffscreen && motion.matches && !footer.matches(':focus-within')) {
+                    footer.classList.add('is-arriving');
+                }
+                break;
+            }
+        });
+        arrival.observe(footer);
+    }
+
+    const retirePulse = event => {
+        if (event.animationName === 'footer-crest-pulse') footer.classList.remove('is-arriving');
+    };
+    crest.addEventListener('animationend', retirePulse);
+    crest.addEventListener('animationcancel', retirePulse);
+
+    let hop;
+    crest.addEventListener('pointerdown', event => {
+        if (event.button !== 0 || !motion.matches || !crest.animate) return;
+        footer.classList.remove('is-arriving');
+        hop?.cancel();
+        hop = crest.animate([
+            { translate: '0 -14px', offset: 0.3 },
+            { translate: '0 3px', offset: 0.6 }
+        ], { duration: 620, easing: 'cubic-bezier(.34, 1.4, .64, 1)' });
+    });
+})();
+
 // The crest returns to the top of the page and hands focus to the band.
 document.querySelector('.footer a.footer-crest')?.addEventListener('click', event => {
     event.preventDefault();

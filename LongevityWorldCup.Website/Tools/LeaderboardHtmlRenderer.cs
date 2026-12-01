@@ -105,7 +105,7 @@ public static class LeaderboardHtmlRenderer
             : null;
 
         sb.Append("<tr id=\"rank-")
-            .Append(row.AnchorRank ?? row.Rank)
+            .Append(rank)
             .Append("\" class=\"tier-")
             .Append(tier)
             .Append(" server-rendered-leaderboard-row\" data-tier=\"")

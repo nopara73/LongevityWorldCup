@@ -11,7 +11,7 @@ public sealed class PublicLeaderboardSnapshotTests
     private static readonly DateTime Today = new(2026, 9, 16, 0, 0, 0, DateTimeKind.Utc);
 
     [Fact]
-    public void CrowdView_UsesEligibilityTieBreakersPrecisionAndCanonicalAnchors()
+    public void CrowdView_UsesEligibilityTieBreakersAndPrecision()
     {
         var snapshot = new PublicLeaderboardSnapshot(new JsonArray(
             Athlete("older", 1970, -10, 120),
@@ -22,7 +22,6 @@ public sealed class PublicLeaderboardSnapshotTests
         Assert.Equal(["younger", "more_guesses", "older"], selection.Snapshot.Rows.Select(r => r.Slug));
         Assert.Equal([1, 2, 3], selection.Snapshot.Rows.Select(r => r.Rank));
         Assert.All(selection.Snapshot.Rows, row => Assert.Equal(2, row.MetricDecimals));
-        Assert.Equal([3, 4, 2], selection.Snapshot.Rows.Select(r => r.AnchorRank));
     }
 
     [Fact]
@@ -38,7 +37,6 @@ public sealed class PublicLeaderboardSnapshotTests
         Assert.Equal(2, snapshot.Select("/flag/united-states", QueryCollection.Empty).Snapshot.Rows.Count);
         var selected = snapshot.Select("/flag/united-states", QueryString.Create("filters", "hungary").ToQuery());
         Assert.Equal("third", Assert.Single(selected.Snapshot.Rows).Slug);
-        Assert.Equal(3, selected.Snapshot.Rows[0].AnchorRank);
         Assert.Equal(1, selected.Snapshot.Rows[0].Rank);
     }
 

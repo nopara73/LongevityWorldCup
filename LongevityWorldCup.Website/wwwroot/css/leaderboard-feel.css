@@ -124,15 +124,18 @@ main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr[data
 .lb-rail.is-scrubbing .lb-rail-thumb{ scale:1.08; }
 @media (min-width:769px){ .lb-rail{ display:none; } }
 
-/* Phones: rank anchors land under the column heads, not behind them. */
+/* Native fragments work on the first server paint. Hydration measures the
+   exact header and preceding row, including when either wraps. */
+main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr[id^="rank-"]{
+    scroll-margin-top:calc(var(--board-head-height) + var(--rank-anchor-context, 4.5rem));
+}
+
 @media (max-width:768px){
+    main[data-leaderboard-page="full"] #athleteLeaderboard{ --rank-anchor-context:calc(var(--portrait-size) + 1.25rem); }
     /* The table fills the board; its last column clears the fixed scrubber. */
     #athleteLeaderboard.has-rank-rail > table > thead th[data-order-key="metric"],
     #athleteLeaderboard.has-rank-rail > table > tbody td.age-reduction-td {
         padding-right: var(--rail-clearance, 48px);
-    }
-    main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr[data-athlete-name]{
-        scroll-margin-top:calc(var(--board-sticky-top, 52px) + var(--board-head-height, 52px) + 8px);
     }
 }
 
@@ -239,8 +242,9 @@ main[data-leaderboard-page="full"][data-league] .leaderboard-identity{
 }
 main[data-leaderboard-page="full"] .league-emblem{ display:none; }
 main[data-leaderboard-page="full"][data-league] .league-emblem:not([hidden]){
+    --emblem-size:max(56px, 2.25rem);
     grid-area:emblem; position:relative; display:grid; place-items:center; align-self:start;
-    width:max(56px, 2.25rem); height:max(56px, 2.25rem); margin-block:4px; box-sizing:border-box;
+    width:var(--emblem-size); height:var(--emblem-size); margin-block:4px; box-sizing:border-box;
     border-radius:var(--lwc-radius-md, 10px); background:var(--lwc-accent); color:var(--lwc-on-accent, #fff);
     box-shadow:0 12px 24px -16px color-mix(in srgb, var(--lwc-accent) 85%, transparent);
 }
@@ -248,12 +252,13 @@ main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-ma
     display:block; width:auto; margin:0; color:inherit; font-size:1.65rem; line-height:1;
 }
 main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-mark svg{ display:block; width:1.65rem; height:1.65rem; }
-/* A flag is its own colour: it fills the tile. */
+/* Give each flag a 4:3 frame and keep a second mark clear of its artwork. */
 main[data-leaderboard-page="full"][data-league] .league-emblem:has(> .league-emblem-mark.lwc-flag-icon){
-    overflow:visible; background:var(--lwc-surface); box-shadow:0 0 0 1px var(--lwc-border), 0 12px 24px -16px color-mix(in srgb, var(--lwc-ink) 70%, transparent);
+    width:auto; grid-auto-flow:column; gap:var(--lwc-space-1, 4px); background:transparent; box-shadow:none;
 }
-main[data-leaderboard-page="full"][data-league] .league-emblem:has(> .league-emblem-mark.lwc-flag-icon) .league-emblem-mark{
-    width:100%; height:100%; border-radius:inherit; background-size:cover; background-position:center; box-shadow:none;
+main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-mark.lwc-flag-icon{
+    height:var(--emblem-size); aspect-ratio:4 / 3; border-radius:var(--lwc-radius-sm, 4px);
+    background-color:var(--lwc-surface); box-shadow:0 0 0 1px var(--lwc-border), 0 12px 24px -16px color-mix(in srgb, var(--lwc-ink) 70%, transparent);
 }
 main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-badge{
     position:absolute; right:-9px; bottom:-9px; display:grid; place-items:center; box-sizing:border-box;
@@ -261,7 +266,10 @@ main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-ba
     box-shadow:0 0 0 2px var(--lwc-surface-muted), inset 0 0 0 1.5px var(--lwc-accent); font-size:.85rem; line-height:1;
 }
 main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-badge svg{ width:.9rem; height:.9rem; }
-main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-badge.lwc-flag-icon{ background-size:cover; background-position:center; }
+main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-badge.lwc-flag-icon{
+    height:auto; aspect-ratio:4 / 3; border-radius:2px; box-shadow:0 0 0 1px var(--lwc-border), 0 0 0 3px var(--lwc-surface-muted);
+}
+main[data-leaderboard-page="full"][data-league] .league-emblem-mark.lwc-flag-icon + .league-emblem-badge{ position:static; align-self:end; }
 main[data-leaderboard-page="full"][data-league] .leaderboard-league-title{
     grid-area:title; align-self:end; margin:0;
     font-size:clamp(1.35rem, 1.1rem + 1vw, 1.85rem); font-weight:800; line-height:1.15; letter-spacing:-.01em;
@@ -270,7 +278,7 @@ main[data-leaderboard-page="full"][data-league] .leaderboard-identity > .ranking
 main[data-leaderboard-page="full"][data-league] #athleteLeaderboard .collapsed-title{ display:none; }
 @media (max-width:600px){
     main[data-leaderboard-page="full"][data-league] .leaderboard-identity{ column-gap:var(--lwc-space-3, 12px); }
-    main[data-leaderboard-page="full"][data-league] .league-emblem:not([hidden]){ width:max(46px, 1.875rem); height:max(46px, 1.875rem); }
+    main[data-leaderboard-page="full"][data-league] .league-emblem:not([hidden]){ --emblem-size:max(46px, 1.875rem); }
     main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-mark{ font-size:1.35rem; }
     main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-mark svg{ width:1.35rem; height:1.35rem; }
     main[data-leaderboard-page="full"][data-league] .league-emblem .league-emblem-badge{ width:max(24px, 1.25rem); height:max(24px, 1.25rem); right:-7px; bottom:-7px; }

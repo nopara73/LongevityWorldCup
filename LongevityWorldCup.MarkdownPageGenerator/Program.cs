@@ -64,7 +64,7 @@ foreach (var page in pages)
     documentHtml = BuildTimeline(documentHtml);
     if (page.Reference)
     {
-        documentHtml = ReferencePage.BuildDocument(documentHtml);
+        documentHtml = ReferencePage.BuildDocument(RulesetFigures.Draw(documentHtml));
         contentsHtml = ReferencePage.BuildContents(contentsHtml, documentHtml);
     }
     else if (page.CanonicalPath is "/about" or "/privacy")
@@ -378,6 +378,10 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
     // Pages with a dated timeline load the living-timeline layer.
     var hasTimeline = documentHtml.Contains("class=\"documentation-timeline\"", StringComparison.Ordinal);
     var timelineStyle = hasTimeline ? "\n    <link rel=\"stylesheet\" href=\"{{ASSET_HISTORY_TIMELINE_CSS}}\">" : string.Empty;
+    // Drawn diagrams bring their own look and motion.
+    var hasFigures = documentHtml.Contains("class=\"ruleset-figure ", StringComparison.Ordinal);
+    var figureStyle = hasFigures ? "\n    <link rel=\"stylesheet\" href=\"{{ASSET_RULESET_FIGURES_CSS}}\">" : string.Empty;
+    var figureScript = hasFigures ? "\n    <script src=\"{{ASSET_RULESET_FIGURES_JS}}\" defer></script>" : string.Empty;
     var timelineScript = hasTimeline ? "\n    <script src=\"{{ASSET_HISTORY_TIMELINE_JS}}\" defer></script>" : string.Empty;
 
     return $$"""
@@ -1492,7 +1496,7 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
             }
         }
     </style>{{(page.Reference ? ReferencePage.Style : string.Empty)}}
-    <link rel="stylesheet" href="{{"{{ASSET_DOCUMENTATION_READING_CSS}}"}}">{{timelineStyle}}
+    <link rel="stylesheet" href="{{"{{ASSET_DOCUMENTATION_READING_CSS}}"}}">{{timelineStyle}}{{figureStyle}}
 </head>
 <body>
     <!--HEADER-->
@@ -1503,7 +1507,7 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
         </article>
     </main>
     <!--FOOTER-->
-    <script src="{{"{{ASSET_DOCUMENTATION_JS}}"}}" data-canonical-path="{{canonicalPath}}"></script>{{(page.Reference ? ReferencePage.Script : string.Empty)}}{{timelineScript}}
+    <script src="{{"{{ASSET_DOCUMENTATION_JS}}"}}" data-canonical-path="{{canonicalPath}}"></script>{{(page.Reference ? ReferencePage.Script : string.Empty)}}{{timelineScript}}{{figureScript}}
 </body>
 </html>
 """;
