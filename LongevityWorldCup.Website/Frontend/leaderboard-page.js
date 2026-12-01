@@ -2981,7 +2981,7 @@ function initializeScrollProgress(modalContent) {
 
         // Only these two elements move. Keep the rest of the profile outside
         // their per-frame style changes, including all scrolling below the name.
-        const stage = guessing ? '0' : Math.min(1, Math.max(0, scrollTop / Math.max(120, nameTop - 24))).toFixed(3);
+        const stage = guessing || scrollTop <= 0 ? '' : Math.min(1, Math.max(0, scrollTop / Math.max(120, nameTop - 24))).toFixed(3);
         if (stage !== lastStage) {
             portrait?.style.setProperty('--stage-p', stage);
             name?.style.setProperty('--stage-p', stage);
