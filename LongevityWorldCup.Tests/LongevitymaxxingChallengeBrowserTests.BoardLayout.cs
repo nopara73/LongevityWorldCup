@@ -8,6 +8,92 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
+    /// <summary>Crosses every lmx-board container boundary in both directions on the rendered phone board.</summary>
+    internal static async Task AssertBoardContainerBoundariesAsync(IPage page, ResponsiveContainerCondition[] conditions)
+    {
+        Assert.Equal(new[] { 18d, 22d }, conditions.Select(condition => condition.Value).Order());
+        var state = JsonSerializer.SerializeToNode(BuildPublicState(includeMentionParticipants: true))!.AsObject();
+        // Three-digit days and two open days make the widest pager label and both halves of the strip.
+        state["days"] = new JsonArray(Enumerable.Range(1, 128).Select(day => (JsonNode)new JsonObject
+        {
+            ["challengeDay"] = day, ["date"] = DateOnly.Parse("2026-06-08").AddDays(day - 1).ToString("yyyy-MM-dd")
+        }).ToArray());
+        state["scoringWindow"] = new JsonObject
+        {
+            ["startDay"] = 113, ["endDay"] = 126, ["nextClosesAtUtc"] = "2026-10-14T12:00:00Z"
+        };
+        foreach (var row in state["leaderboard"]!.AsArray())
+            row!["cells"] = new JsonArray(Enumerable.Range(1, 128).Select(day => (JsonNode)new JsonObject
+            {
+                ["challengeDay"] = day, ["checkedIn"] = true, ["countsForScore"] = day != 1,
+                ["score"] = day == 1 ? null : 11, ["sleep"] = 2, ["exercise"] = 2, ["nutrition"] = 2, ["vices"] = 2
+            }).ToArray());
+        Task Fulfill(IRoute route) => FulfillJsonAsync(route, state.ToJsonString());
+        await page.RouteAsync("**/api/longevitymaxxing/state", Fulfill);
+        try
+        {
+            // The board is this container only while it is a phone board.
+            await page.SetViewportSizeAsync(760, 900);
+            await NavigateAndSettleAsync(page, "/longevitymaxxing");
+            await Assertions.Expect(page.Locator("#lmxBoard .lmx-open-divider").First).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("#lmxWeekLabel")).ToHaveTextAsync("Days 115–128");
+            foreach (var fontSize in new[] { 16, 32 })
+            {
+                await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", fontSize);
+                foreach (var condition in conditions)
+                {
+                    Assert.Equal("max", condition.Bound);
+                    Assert.Equal("rem", condition.Unit);
+                    var threshold = condition.Value * fontSize;
+                    foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                    {
+                        var width = threshold + delta;
+                        var scenario = $"{condition.Value}rem at {width}px, {fontSize}px text";
+                        var result = await page.EvaluateAsync<JsonElement>("""
+                            async width => {
+                                const board = document.getElementById('lmxBoardSection');
+                                Object.assign(board.style, { boxSizing: 'content-box', inlineSize: `${width}px`, maxInlineSize: 'none' });
+                                await document.fonts.ready;
+                                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                                const strip = board.querySelector('.lmx-board-row:not(.header) .lmx-cell-strip');
+                                const box = selector => board.querySelector(selector).getBoundingClientRect();
+                                const older = box('#lmxWeekOlder'), label = box('#lmxWeekLabel'), newer = box('#lmxWeekNewer');
+                                const closed = strip.querySelector('[data-day="126"]').getBoundingClientRect();
+                                const open = [...strip.querySelectorAll('[data-day="127"], [data-day="128"]')].map(cell => cell.getBoundingClientRect());
+                                const divider = strip.querySelector('.lmx-open-divider').getBoundingClientRect();
+                                return {
+                                    width: parseFloat(getComputedStyle(board).width),
+                                    columns: getComputedStyle(strip).gridTemplateColumns.split(' ').length,
+                                    labelAbove: label.bottom <= Math.min(older.top, newer.top) + 1,
+                                    pagerOnOneLine: Math.abs(older.top - newer.top) <= 1 && label.left >= older.right - 1 && label.right <= newer.left + 1,
+                                    buttonsOnOneLine: Math.abs(older.top - newer.top) <= 1,
+                                    openBelow: open.every(cell => cell.top >= closed.bottom - 1),
+                                    openTogether: Math.abs(open[0].top - open[1].top) <= 1 && open.every(cell => cell.left >= divider.right - 1),
+                                    avatar: box('.lmx-participant-avatar').width,
+                                    overflow: Math.max(0, board.scrollWidth - board.clientWidth, strip.scrollWidth - strip.clientWidth)
+                                };
+                            }
+                            """, width);
+                        Assert.Equal(width, result.GetProperty("width").GetDouble(), 1);
+                        var weeks = width <= 18 * fontSize;
+                        Assert.True(result.GetProperty("columns").GetInt32() == (weeks ? 7 : 14), $"{scenario}: wrong number of day columns.");
+                        Assert.True(result.GetProperty("labelAbove").GetBoolean() == weeks, $"{scenario}: the day range is on the wrong line.");
+                        Assert.True(weeks || result.GetProperty("pagerOnOneLine").GetBoolean(), $"{scenario}: the pager wraps.");
+                        Assert.True(result.GetProperty("buttonsOnOneLine").GetBoolean(), $"{scenario}: the pager buttons part.");
+                        Assert.True(result.GetProperty("openBelow").GetBoolean(), $"{scenario}: the open days are not under the scored days.");
+                        Assert.True(result.GetProperty("openTogether").GetBoolean(), $"{scenario}: the open days part from their divider.");
+                        Assert.Equal((width <= 22 * fontSize ? 1.75 : 2.25) * fontSize, result.GetProperty("avatar").GetDouble(), 1);
+                        Assert.True(result.GetProperty("overflow").GetDouble() <= 1, $"{scenario}: the board overflows.");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            await page.UnrouteAsync("**/api/longevitymaxxing/state", Fulfill);
+        }
+    }
+
     [Theory]
     [InlineData(1280, ColorScheme.Light)]
     [InlineData(1280, ColorScheme.Dark)]

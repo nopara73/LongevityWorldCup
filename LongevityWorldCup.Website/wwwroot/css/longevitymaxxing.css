@@ -5322,7 +5322,7 @@ a.lmx-note-mention:focus-visible {
     }
 
     .lmx-board-wrap {
-        container-type: inline-size;
+        container: lmx-board / inline-size;
     }
 
     .lmx-board-scroll {
@@ -5391,21 +5391,8 @@ a.lmx-note-mention:focus-visible {
         row-gap: 0.4rem;
     }
 
-    @container (max-width: 18rem) {
-        .lmx-cell-strip {
-            grid-template-columns: repeat(7, minmax(0, 1fr));
-        }
-
-        .lmx-week-label {
-            order: -1;
-            flex-basis: 100%;
-            min-width: 0;
-            padding-top: 0.5rem;
-        }
-    }
-
     /* The narrowest phones keep a full name and its score on one line. */
-    @container (max-width: 22rem) {
+    @container lmx-board (max-width: 22rem) {
         .lmx-participant-name {
             grid-template-columns: 2.25rem 1.75rem minmax(0, 1fr);
             gap: 0.4rem;
@@ -5462,9 +5449,20 @@ a.lmx-note-mention:focus-visible {
         border-top: 1px dashed var(--lmx-border-strong);
     }
 
-    @container (max-width: 18rem) {
+    @container lmx-board (max-width: 18rem) {
+        .lmx-cell-strip {
+            grid-template-columns: repeat(7, minmax(0, 1fr));
+        }
+
         .lmx-open-divider {
             grid-column: 1 / span 5;
+        }
+
+        .lmx-week-label {
+            order: -1;
+            flex-basis: 100%;
+            min-width: 0;
+            padding-top: 0.5rem;
         }
     }
 }
