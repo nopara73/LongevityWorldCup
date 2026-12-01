@@ -1432,6 +1432,7 @@ public sealed class AestheticSystemBrowserTests(
                     Assert.Equal("max", condition.Bound);
                     Assert.Equal("rem", condition.Unit);
                     if (condition.Name == "ro-timeline") Assert.Equal(36, condition.Value);
+                    else if (condition.Name == "ro-body") Assert.Equal(13, condition.Value);
                     else
                     {
                         Assert.Null(condition.Name);
@@ -1443,13 +1444,19 @@ public sealed class AestheticSystemBrowserTests(
                         var width = threshold + delta;
                         var diagnostics = await page.EvaluateAsync<double[]>("""
                             async ({ Width, Name, Boundary }) => {
-                                const timeline = Name === 'ro-timeline';
-                                const container = document.querySelector(timeline ? '.ro-timeline' : '.ro-standings');
+                                const container = document.querySelector(Name ? '.' + Name : '.ro-standings');
                                 Object.assign(container.style, { boxSizing: 'content-box', width: `${Width}px`, maxWidth: 'none', maxInlineSize: 'none' });
                                 await document.fonts.ready;
                                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                                 let compact, companion;
-                                if (timeline) {
+                                if (Name === 'ro-body') {
+                                    const cards = [...container.querySelectorAll('p')];
+                                    compact = cards.every(card => getComputedStyle(card, '::before').position === 'static');
+                                    companion = cards.every(card => {
+                                        const style = getComputedStyle(card);
+                                        return style.paddingInlineStart === style.paddingInlineEnd;
+                                    });
+                                } else if (Name === 'ro-timeline') {
                                     const [first, second] = [...container.querySelectorAll('.ro-milestones li')].map(e => e.getBoundingClientRect());
                                     compact = second.top >= first.bottom - 1;
                                     companion = getComputedStyle(container.querySelector('.ro-milestones')).gridTemplateColumns.split(' ').length === 1;
@@ -1461,7 +1468,7 @@ public sealed class AestheticSystemBrowserTests(
                                     compact = getComputedStyle(container.querySelector('.ro-step-link')).display === 'flex';
                                     companion = getComputedStyle(container.querySelector('.ro-row-link')).gridTemplateColumns.split(' ').length === 2;
                                 }
-                                const text = [...container.querySelectorAll('.ro-step-name,.ro-step-score,.ro-row-name,.ro-row-score,.ro-clock')];
+                                const text = [...container.querySelectorAll('p,.ro-step-name,.ro-step-score,.ro-row-name,.ro-row-score,.ro-clock')];
                                 return [parseFloat(getComputedStyle(container).width), compact ? 1 : 0, companion ? 1 : 0,
                                     Math.max(0, container.scrollWidth - container.clientWidth),
                                     Math.max(0, ...text.map(e => Math.max(e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight)))];
@@ -1471,7 +1478,7 @@ public sealed class AestheticSystemBrowserTests(
                         Assert.Equal(width <= threshold ? 1 : 0, diagnostics[1]);
                         Assert.Equal(width <= threshold ? 1 : 0, diagnostics[2]);
                         Assert.True(diagnostics[3] <= 1, $"Rejuvenation {condition.Name ?? "standings"} overflowed at {width}px with {fontSize}px text.");
-                        Assert.True(diagnostics[4] <= 1, $"Rejuvenation names, scores or countdown clipped at {width}px with {fontSize}px text.");
+                        Assert.True(diagnostics[4] <= 1, $"Rejuvenation text clipped at {width}px with {fontSize}px text.");
                     }
                 }
             }
