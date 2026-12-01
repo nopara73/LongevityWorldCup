@@ -216,11 +216,14 @@ const eventsPageAssets = document.currentScript.dataset;
         return `<time datetime="${esc(iso)}" aria-label="${esc(full)}">${html}</time>`;
     }
     // A profile's history stamps each day once: its number over the month.
+    let stampFormats=null;
     function formatDayStampHtml(iso){
         const date=new Date(iso); if(!iso||isNaN(date)) return '';
-        const format=options=>esc(date.toLocaleDateString(undefined,{calendar:'gregory',...options}));
-        const day=new Intl.DateTimeFormat(undefined,{calendar:'gregory',month:'short',day:'numeric'}).formatToParts(date).find(part=>part.type==='day')?.value || String(date.getDate());
-        return `<time datetime="${esc(iso)}" aria-label="${format({year:'numeric',month:'long',day:'numeric'})}"><span class="event-date-day">${esc(day)}</span> <span class="event-date-rest">${format({month:'short'})}</span></time>`;
+        stampFormats??=[{month:'short',day:'numeric'},{month:'short'},{year:'numeric',month:'long',day:'numeric'}]
+            .map(options=>new Intl.DateTimeFormat(undefined,{calendar:'gregory',...options}));
+        const [parts,month,full]=stampFormats;
+        const day=parts.formatToParts(date).find(part=>part.type==='day')?.value || String(date.getDate());
+        return `<time datetime="${esc(iso)}" aria-label="${esc(full.format(date))}"><span class="event-date-day">${esc(day)}</span> <span class="event-date-rest">${esc(month.format(date))}</span></time>`;
     }
     function ordinal(n){const s=["th","st","nd","rd"],v=n%100;return `${n}${s[(v-20)%10]||s[v]||s[0]}`;}
     function podiumIcon(n){
@@ -1433,10 +1436,11 @@ const eventsPageAssets = document.currentScript.dataset;
     window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', event => {
         if (!event.matches) return;
         rowObserver?.disconnect();
+        profileObserver?.disconnect();
         monthRevealObserver?.disconnect();
         document.querySelectorAll('.events-board .row-appear').forEach(row => row.classList.add('is-visible'));
         document.querySelectorAll('.events-month-row').forEach(row => row.classList.add('is-revealed', 'is-settled'));
-        document.querySelectorAll('.events-board .main-row, .events-day-chip > span, .event-athlete-preview, .event-portrait-flight, .events-exit-ghost').forEach(el => {
+        document.querySelectorAll('.events-board .main-row, #events-embed-root :is(.event-avatar-frame, .event-message-cell, td.col-date time), .events-day-chip > span, .event-athlete-preview, .event-portrait-flight, .events-exit-ghost').forEach(el => {
             el.getAnimations().forEach(animation => animation.cancel());
             el.classList.remove('is-arriving', 'is-launching');
             if (el.matches('.event-portrait-flight, .events-exit-ghost')) el.remove();
