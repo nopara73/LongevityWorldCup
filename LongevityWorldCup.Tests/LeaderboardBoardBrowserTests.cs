@@ -264,19 +264,20 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
     {
         var (context, page) = await OpenAsync(width, 844, dark: false);
         await using var _ = context;
-        var toolbar = page.Locator(".leaderboard-toolbar");
         var search = page.Locator("#athleteSearch");
-        var restHeight = (await toolbar.BoundingBoxAsync())!.Height;
+        var board = page.Locator("#athleteLeaderboard");
+        var boardStart = await board.EvaluateAsync<double>("e => scrollY + e.getBoundingClientRect().top");
         await search.FocusAsync();
         for (var i = 0; i < 2; i++)
         {
             await page.EvaluateAsync("scrollTo({top: 3200, behavior: 'instant'})");
             await page.WaitForFunctionAsync(DockedToolsAndHeadsAreStacked, true);
-            Assert.InRange(Math.Abs((await page.Locator(".lb-dock-spacer").BoundingBoxAsync())!.Height - restHeight), 0, 1);
+            Assert.InRange(Math.Abs(await board.EvaluateAsync<double>("e => scrollY + e.getBoundingClientRect().top") - boardStart), 0, 1);
             if (i == 0)
             {
                 await page.EvaluateAsync("scrollTo({top: 0, behavior: 'instant'})");
-                await Assertions.Expect(page.Locator(".lb-dock-spacer")).ToBeHiddenAsync();
+                await page.WaitForFunctionAsync("() => !document.querySelector('.leaderboard-toolbar').classList.contains('is-docked')");
+                Assert.InRange(Math.Abs(await board.EvaluateAsync<double>("e => scrollY + e.getBoundingClientRect().top") - boardStart), 0, 1);
             }
             await Assertions.Expect(search).ToBeFocusedAsync();
         }
