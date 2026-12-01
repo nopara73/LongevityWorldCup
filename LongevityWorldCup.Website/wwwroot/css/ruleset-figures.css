@@ -1,0 +1,987 @@
+/* The Ruleset's diagrams, drawn by the page (LongevityWorldCup.MarkdownPageGenerator/RulesetFigures.cs).
+   One plate, one stroke and one set of colours for all of them: the colours of the pictures they
+   replace, mixed into the page's own ink and surface so that both themes read the same way. */
+
+.documentation-document .ruleset-figure {
+    container: ruleset-figure / inline-size;
+    margin: 1.75rem 0 2rem;
+    border: 1px solid var(--lwc-border);
+    border-radius: var(--lwc-radius-lg);
+    background: var(--lwc-surface);
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--lwc-ink) 6%, transparent), 0 18px 32px -26px color-mix(in srgb, var(--lwc-ink) 55%, transparent);
+    overflow: clip;
+    color: var(--lwc-ink);
+    font-size: 1rem;
+    line-height: 1.35;
+}
+
+.documentation-document .ruleset-faq-answer .ruleset-figure {
+    margin: 1rem 0 1.2rem;
+    /* Reclaim the answer's side padding when a diagram has less than 9rem for its labels. */
+    margin-inline: clamp(-0.8rem, calc(50% - 4.5rem), 0rem);
+}
+
+.ruleset-figure svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.ruleset-figure .rf-snow {
+    stroke-width: 2.5;
+}
+
+.rf-blue { --rf: #4a86e8; }
+.rf-green { --rf: #3cc583; --rf-mix: 50%; }
+.rf-red { --rf: #e8605c; }
+.rf-lime { --rf: #a5d63a; --rf-mix: 42%; }
+.rf-sky { --rf: #25b5e6; }
+.rf-orange { --rf: #f79a3e; }
+.rf-violet { --rf: #b65ee0; }
+.rf-yellow { --rf: #dcc81e; --rf-mix: 42%; }
+.rf-indigo { --rf: #7c6aea; }
+.rf-pink { --rf: #e157b0; }
+
+.rf-blue, .rf-green, .rf-red, .rf-lime, .rf-sky, .rf-orange, .rf-violet, .rf-yellow, .rf-indigo, .rf-pink {
+    --rf-ink: color-mix(in srgb, var(--rf) var(--rf-mix, 58%), var(--lwc-ink));
+    --rf-soft: color-mix(in srgb, var(--rf) 13%, var(--lwc-surface));
+}
+
+.rf-title {
+    padding: 0.85rem 1.15rem;
+    border-bottom: 1px solid var(--lwc-border);
+    background: var(--lwc-surface-muted);
+    font-weight: 700;
+    text-align: center;
+    text-wrap: balance;
+}
+
+/* --- Two contenders face each other across a slash ------------------------- */
+
+.rf-duel {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    padding: 1.75rem 0.75rem 1.6rem;
+    isolation: isolate;
+}
+
+/* Each contender paints its own half; the edge between them is a bolt. */
+.rf-side::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: color-mix(in srgb, var(--rf) 10%, transparent);
+}
+
+.rf-side--start::before {
+    clip-path: polygon(0 0, calc(50% + 3.2rem) 0, calc(50% + 0.6rem) 34%, calc(50% + 2.1rem) 34%, calc(50% - 2.1rem) 66%, calc(50% - 0.6rem) 66%, calc(50% - 3.2rem) 100%, 0 100%);
+}
+
+.rf-side--end::before {
+    clip-path: polygon(calc(50% + 3.5rem) 0, 100% 0, 100% 100%, calc(50% - 2.9rem) 100%, calc(50% - 0.3rem) calc(66% + 0.12rem), calc(50% - 1.75rem) calc(66% + 0.12rem), calc(50% + 2.45rem) calc(34% - 0.12rem), calc(50% + 0.95rem) calc(34% - 0.12rem));
+}
+
+.rf-side {
+    display: grid;
+    justify-items: center;
+    align-self: start;
+    gap: 0.3rem;
+    padding-inline: 0.5rem;
+    text-align: center;
+}
+
+.rf-medal {
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    width: 7rem;
+    height: 7rem;
+    margin-bottom: 0.5rem;
+    border: 2px solid var(--rf);
+    border-radius: 50%;
+    background: var(--rf-soft);
+    color: var(--rf-ink);
+    transition: transform var(--lwc-motion-move, 240ms) var(--lwc-ease-pop, ease);
+}
+
+.rf-medal svg {
+    width: 62%;
+    height: 62%;
+}
+
+.rf-name {
+    color: var(--rf-ink);
+    font-size: 1.2rem;
+    font-weight: 800;
+    line-height: 1.25;
+    text-wrap: balance;
+}
+
+.rf-note {
+    max-width: 17rem;
+    color: var(--lwc-muted);
+    text-wrap: balance;
+}
+
+.rf-versus {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 4.5rem;
+    height: 4.5rem;
+    border-radius: 50%;
+    background: var(--lwc-surface);
+    box-shadow: 0 0 0 1px var(--lwc-border), var(--lwc-shadow-sm);
+}
+
+.rf-versus span {
+    font-family: Orbitron, Roboto, sans-serif;
+    font-size: 1.25rem;
+    font-style: italic;
+    font-weight: 800;
+}
+
+/* --- Stops along an arrow ---------------------------------------------------- */
+
+.rf-line {
+    --rf-coin: 4rem;
+    --rf-stem: 1.1rem;
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(var(--rf-stops), minmax(0, 1fr));
+    grid-template-rows: auto 3px auto;
+    padding: 1.5rem 1.75rem 1.5rem 1rem;
+}
+
+.rf-axis {
+    position: relative;
+    grid-row: 2;
+    grid-column: 1 / -1;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--lwc-ink) 62%, var(--lwc-surface));
+}
+
+.rf-axis::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 0;
+    width: 0.6rem;
+    height: 0.6rem;
+    border: solid color-mix(in srgb, var(--lwc-ink) 62%, var(--lwc-surface));
+    border-width: 3px 3px 0 0;
+    border-radius: 2px;
+    transform: translateY(-50%) rotate(45deg);
+}
+
+.rf-stop {
+    position: relative;
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.5rem;
+    grid-row: 1;
+    padding-bottom: var(--rf-stem);
+    text-align: center;
+}
+
+.ruleset-figure--money .rf-stop:nth-of-type(even) {
+    flex-direction: column;
+    grid-row: 3;
+    padding: var(--rf-stem) 0 0;
+}
+
+.rf-stop:nth-child(2) { grid-column: 1; }
+.rf-stop:nth-child(3) { grid-column: 2; }
+.rf-stop:nth-child(4) { grid-column: 3; }
+.rf-stop:nth-child(5) { grid-column: 4; }
+.rf-stop:nth-child(6) { grid-column: 5; }
+.rf-stop:nth-child(7) { grid-column: 6; }
+
+/* The stem ends in a knot on the line. */
+.rf-stop::before {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    left: calc(50% - 1px);
+    width: 2px;
+    height: var(--rf-stem);
+    background: color-mix(in srgb, var(--rf) 60%, var(--lwc-ink));
+}
+
+.rf-stop::after {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    bottom: -6.5px;
+    left: calc(50% - 5px);
+    box-sizing: border-box;
+    width: 10px;
+    height: 10px;
+    border: 2px solid color-mix(in srgb, var(--rf) 60%, var(--lwc-ink));
+    border-radius: 50%;
+    background: var(--lwc-surface);
+}
+
+.ruleset-figure--money .rf-stop:nth-of-type(even)::before {
+    top: 0;
+    bottom: auto;
+}
+
+.ruleset-figure--money .rf-stop:nth-of-type(even)::after {
+    top: -6.5px;
+    bottom: auto;
+}
+
+.rf-coin {
+    box-sizing: border-box;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--rf-coin);
+    height: var(--rf-coin);
+    border: 2px solid color-mix(in srgb, var(--rf) 55%, #17212b);
+    border-radius: 50%;
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--rf) 72%, #fff), var(--rf));
+    color: #17212b;
+    transition: transform var(--lwc-motion-move, 240ms) var(--lwc-ease-pop, ease);
+}
+
+.rf-coin svg {
+    width: 62%;
+    height: 62%;
+}
+
+.rf-label {
+    min-width: 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+    overflow-wrap: break-word;
+    text-wrap: balance;
+}
+
+/* Rolls down the line once (ruleset-figures.ts). */
+.rf-token {
+    position: absolute;
+    z-index: 2;
+    top: calc(50% - 6px);
+    left: -6px;
+    box-sizing: border-box;
+    width: 12px;
+    height: 12px;
+    border: 2px solid color-mix(in srgb, #f79a3e 55%, #17212b);
+    border-radius: 50%;
+    background: #f79a3e;
+}
+
+.ruleset-figure--steps .rf-line {
+    max-width: 30rem;
+    margin-inline: auto;
+    padding-bottom: 2rem;
+}
+
+/* --- A hub with nine leaves ---------------------------------------------------- */
+
+.rf-map {
+    --rf-trunk: 2.5rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--rf-trunk) minmax(0, 1fr);
+    row-gap: 1rem;
+    padding: 1.5rem 1rem;
+}
+
+.rf-map::before {
+    content: "";
+    grid-row: 1 / 6;
+    grid-column: 2;
+    justify-self: center;
+    margin-block: 2rem -1rem;
+    border-left: 1.5px dashed color-mix(in srgb, var(--lwc-ink) 38%, var(--lwc-surface));
+}
+
+.rf-hub {
+    position: relative;
+    z-index: 1;
+    grid-row: 1;
+    grid-column: 1 / -1;
+    justify-self: center;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    max-width: 20rem;
+    padding: 0.75rem 1.1rem;
+    border: 2px solid color-mix(in srgb, var(--lwc-ink) 55%, var(--lwc-surface));
+    border-radius: var(--lwc-radius-lg);
+    background: var(--lwc-surface-muted);
+    font-weight: 700;
+    text-wrap: balance;
+}
+
+.rf-hub svg {
+    flex: none;
+    width: 2.75rem;
+    height: 2.75rem;
+}
+
+.rf-leaf {
+    --rf-alias-gap: 1.1rem;
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 100%);
+    justify-items: start;
+    align-content: start;
+    gap: 0.2rem;
+    grid-column: 3;
+    color: var(--lwc-muted);
+    font-size: 0.95rem;
+}
+
+.rf-leaf:nth-child(even) {
+    grid-column: 1;
+    justify-items: end;
+    text-align: end;
+}
+
+.rf-leaf:last-child {
+    grid-column: 1 / -1;
+    justify-items: center;
+    justify-self: center;
+    text-align: start;
+}
+
+.rf-chip {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    max-width: 100%;
+    padding: 0.35rem 0.75rem;
+    border: 2px solid var(--rf);
+    border-radius: 0.65rem;
+    background: var(--rf-soft);
+    color: var(--rf-ink);
+    font-weight: 700;
+    transition: transform var(--lwc-motion-move, 240ms) var(--lwc-ease-pop, ease), box-shadow var(--lwc-duration-fast, 140ms) ease;
+}
+
+.rf-leaf:nth-child(even) .rf-chip {
+    flex-direction: row-reverse;
+}
+
+.rf-chip svg {
+    flex: none;
+    width: 1.5rem;
+    height: 1.5rem;
+    stroke-width: 2.5;
+}
+
+/* A leaf hangs its laboratory names on one dashed line. */
+.rf-alias {
+    position: relative;
+    max-width: 100%;
+    padding-inline-start: calc(0.9rem + var(--rf-alias-gap));
+}
+
+.rf-alias::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0.9rem;
+    top: -0.2rem;
+    width: 0.8rem;
+    height: 0.85em;
+    border: dashed color-mix(in srgb, var(--rf) 55%, var(--lwc-border-strong));
+    border-width: 0 0 1.5px 1.5px;
+    border-end-start-radius: 0.4rem;
+}
+
+.rf-alias + .rf-alias::before {
+    top: -0.9em;
+    height: 1.6em;
+}
+
+.rf-leaf:nth-child(even):not(:last-child) .rf-alias {
+    padding-inline: 0 calc(0.9rem + var(--rf-alias-gap));
+}
+
+.rf-leaf:nth-child(even):not(:last-child) .rf-alias::before {
+    inset-inline: auto 0.9rem;
+    border-width: 0 1.5px 1.5px 0;
+    border-radius: 0 0 0.4rem;
+}
+
+/* The branch from the trunk to the chip. */
+.rf-leaf::before {
+    content: "";
+    position: absolute;
+    top: 1.25rem;
+    inset-inline-end: 100%;
+    width: calc(var(--rf-trunk) / 2);
+    border-top: 1.5px dashed color-mix(in srgb, var(--lwc-ink) 38%, var(--lwc-surface));
+}
+
+.rf-leaf:nth-child(even)::before {
+    inset-inline: 100% auto;
+}
+
+.rf-leaf:last-child::before {
+    content: none;
+}
+
+.rf-leaf.is-lit .rf-chip {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--rf) 32%, transparent);
+}
+
+.ruleset-term-list li {
+    transition: background-color var(--lwc-duration-fast, 140ms) ease;
+}
+
+.ruleset-term-list li.is-lit {
+    background: var(--lwc-accent-soft);
+}
+
+/* --- The tie-break as a line with two ways out ------------------------------------ */
+
+.rf-flow {
+    --rf-wire: color-mix(in srgb, var(--lwc-ink) 55%, var(--lwc-surface));
+    --rf-gap: 1.1rem;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-rows: 1.9rem auto;
+    column-gap: var(--rf-gap);
+    padding: 1.1rem 0.75rem 1.4rem;
+}
+
+.rf-node {
+    position: relative;
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    place-content: center;
+    gap: 0.25rem;
+    grid-row: 2;
+    min-height: 4rem;
+    padding: 0.5rem 0.25rem;
+    text-wrap: balance;
+    border: 1.5px solid var(--lwc-border-strong);
+    border-radius: var(--lwc-radius-md);
+    background: var(--lwc-surface);
+    font-size: 0.85rem;
+    font-weight: 600;
+    line-height: 1.25;
+    text-align: center;
+}
+
+.rf-node--tie {
+    border-color: var(--lwc-accent);
+    border-radius: 2rem;
+    background: var(--lwc-accent-soft);
+    color: var(--lwc-accent-hover);
+}
+
+.rf-node--winner {
+    border-color: var(--lwc-accent);
+    background: var(--lwc-accent);
+    color: var(--lwc-surface);
+}
+
+.rf-node svg {
+    width: 1.5rem;
+    height: 1.5rem;
+    stroke-width: 2.5;
+}
+
+/* The arrow into each next node. */
+.rf-node + .rf-node::before {
+    content: "";
+    position: absolute;
+    top: calc(50% - 1px);
+    right: calc(100% + 1.5px);
+    width: var(--rf-gap);
+    height: 2px;
+    background: var(--rf-wire);
+}
+
+.rf-node + .rf-node::after,
+.rf-flow-exit--first::after {
+    content: "";
+    position: absolute;
+    top: calc(50% - 0.25rem);
+    right: calc(100% + 3px);
+    box-sizing: border-box;
+    width: 0.5rem;
+    height: 0.5rem;
+    border: solid var(--rf-wire);
+    border-width: 2px 2px 0 0;
+    transform: rotate(45deg);
+}
+
+/* Both ways out share one rail to the winner. */
+.rf-flow-exit {
+    position: relative;
+    grid-row: 1;
+    grid-column: 2 / 7;
+    margin-inline: calc((100% - 4 * var(--rf-gap)) / 10);
+    border: solid var(--rf-wire);
+    border-width: 2px 2px 0;
+    border-radius: 0.6rem 0.6rem 0 0;
+}
+
+.rf-flow-exit--second {
+    grid-column: 4;
+    margin-inline: calc(50% - 1px);
+    border-width: 0 0 0 2px;
+    border-radius: 0;
+}
+
+.rf-flow-exit--first::after {
+    top: auto;
+    right: calc(-0.25rem - 1px);
+    bottom: 0;
+    transform: rotate(135deg);
+}
+
+.rf-node:nth-of-type(3) { grid-column: 1; }
+.rf-node:nth-of-type(4) { grid-column: 2; }
+.rf-node:nth-of-type(5) { grid-column: 3; }
+.rf-node:nth-of-type(6) { grid-column: 4; }
+.rf-node:nth-of-type(7) { grid-column: 5; }
+.rf-node:nth-of-type(8) { grid-column: 6; }
+
+/* --- Two forces on one portrait ------------------------------------------------------ */
+
+.rf-portrait {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: clamp(0.5rem, 3cqi, 1.5rem);
+    padding: 1.75rem 1rem;
+}
+
+.rf-force {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.75rem;
+    font-size: 1.1rem;
+    font-weight: 700;
+    line-height: 1.25;
+    text-align: end;
+}
+
+.rf-force--end {
+    flex-direction: row-reverse;
+    text-align: start;
+}
+
+.rf-force::after {
+    content: "";
+    flex: 0 1 3rem;
+    min-width: 1.25rem;
+    height: 1rem;
+    background: currentColor;
+    color: var(--lwc-accent);
+    clip-path: polygon(0 42%, calc(100% - 0.6rem) 42%, calc(100% - 0.6rem) 0, 100% 50%, calc(100% - 0.6rem) 100%, calc(100% - 0.6rem) 58%, 0 58%);
+}
+
+.rf-force--end::after {
+    transform: scaleX(-1);
+}
+
+.rf-frame {
+    position: relative;
+    width: 7rem;
+    height: 7rem;
+    color: var(--lwc-ink);
+}
+
+.rf-frame::before {
+    --rf-corner: 1.4rem;
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 3px solid var(--lwc-accent);
+    border-radius: 0.6rem;
+    mask:
+        linear-gradient(#000 0 0) 0 0 / var(--rf-corner) var(--rf-corner) no-repeat,
+        linear-gradient(#000 0 0) 100% 0 / var(--rf-corner) var(--rf-corner) no-repeat,
+        linear-gradient(#000 0 0) 0 100% / var(--rf-corner) var(--rf-corner) no-repeat,
+        linear-gradient(#000 0 0) 100% 100% / var(--rf-corner) var(--rf-corner) no-repeat;
+}
+
+.rf-frame svg {
+    stroke-width: 2;
+}
+
+/* --- Pointer feel ---------------------------------------------------------------------- */
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .rf-leaf.is-lit .rf-chip { transform: scale(1.05); }
+    .rf-side--start:hover .rf-medal { transform: translateX(6px) rotate(4deg); }
+    .rf-side--end:hover .rf-medal { transform: translateX(-6px) rotate(-4deg); }
+    .rf-stop:hover .rf-coin { transform: translateY(-4px) scale(1.06); }
+}
+
+/* --- Narrow plates --------------------------------------------------------------------- */
+
+/* Six columns need the room of a full plate. */
+@container ruleset-figure (max-width: 42rem) {
+    /* The line turns downwards and every stop reads beside its coin. */
+    .ruleset-figure .rf-line {
+        --rf-coin: 3.25rem;
+        --rf-inset: 1rem;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: none;
+        gap: 0.9rem;
+        max-width: none;
+        padding: 1.25rem var(--rf-inset) 1.9rem;
+    }
+
+    .rf-line .rf-axis {
+        position: absolute;
+        inset-block: 1.25rem 0.75rem;
+        inset-inline-start: calc(var(--rf-inset) + var(--rf-coin) / 2 - 1.5px);
+        width: 3px;
+        grid-area: auto;
+    }
+
+    .rf-line .rf-token {
+        top: -6px;
+        left: calc(50% - 6px);
+    }
+
+    .rf-line .rf-axis::after {
+        inset: auto auto 0 50%;
+        transform: translateX(-50%) rotate(135deg);
+    }
+
+    .ruleset-figure .rf-line .rf-stop:nth-child(n) {
+        flex-flow: row wrap;
+        grid-row: auto;
+        grid-column: 1;
+        gap: 0.4rem 0.85rem;
+        padding: 0;
+        text-align: start;
+    }
+
+    /* A word too long to stand beside its coin goes under it, over the line. */
+    .rf-line .rf-label {
+        flex: 1 1 min-content;
+        background: var(--lwc-surface);
+    }
+
+    .ruleset-figure .rf-line .rf-stop:nth-child(n)::before,
+    .ruleset-figure .rf-line .rf-stop:nth-child(n)::after {
+        content: none;
+    }
+
+    /* The flow turns downwards; the ways out run along its side. */
+    .rf-flow {
+        grid-template-columns: minmax(0, 1fr) 1.9rem;
+        grid-template-rows: none;
+        gap: var(--rf-gap) 0;
+    }
+
+    .rf-node:nth-of-type(n + 3) {
+        grid-column: 1;
+        grid-row: auto;
+        min-height: 2.75rem;
+        padding-inline: 0.75rem;
+        font-size: 1rem;
+    }
+
+    .rf-node:nth-of-type(3) { grid-row: 1; }
+    .rf-node:nth-of-type(4) { grid-row: 2; }
+    .rf-node:nth-of-type(5) { grid-row: 3; }
+    .rf-node:nth-of-type(6) { grid-row: 4; }
+    .rf-node:nth-of-type(7) { grid-row: 5; }
+    .rf-node:nth-of-type(8) { grid-row: 6; }
+
+    .rf-node--winner {
+        grid-auto-flow: column;
+    }
+
+    .rf-node + .rf-node::before {
+        top: auto;
+        right: auto;
+        bottom: calc(100% + 1.5px);
+        left: calc(50% - 1px);
+        width: 2px;
+        height: var(--rf-gap);
+    }
+
+    .rf-node + .rf-node::after {
+        top: auto;
+        right: auto;
+        bottom: calc(100% + 3px);
+        left: calc(50% - 0.25rem);
+        transform: rotate(135deg);
+    }
+
+    .rf-flow-exit--first {
+        grid-row: 2 / 7;
+        grid-column: 2;
+        margin: 1.4rem 0;
+        border-width: 2px 2px 2px 0;
+        border-radius: 0 0.6rem 0.6rem 0;
+    }
+
+    .rf-flow-exit--second {
+        grid-row: 4;
+        grid-column: 2;
+        align-self: center;
+        height: 0;
+        margin: 0;
+        border-width: 2px 0 0;
+    }
+
+    .rf-flow-exit--first::after {
+        right: auto;
+        bottom: calc(-0.25rem - 1px);
+        left: 2px;
+        transform: rotate(-135deg);
+    }
+}
+
+@container ruleset-figure (max-width: 26rem) {
+    .rf-duel {
+        padding-inline: 0.25rem;
+    }
+
+    .rf-medal {
+        width: 5rem;
+        height: 5rem;
+    }
+
+    .rf-name {
+        font-size: 1.05rem;
+    }
+
+    .rf-note {
+        font-size: 0.92rem;
+    }
+
+    .rf-versus {
+        width: 3rem;
+        height: 3rem;
+    }
+
+    .rf-versus span {
+        font-size: 0.85rem;
+    }
+
+    .rf-map {
+        --rf-trunk: 1.25rem;
+        padding-inline: 0.5rem;
+    }
+
+    .rf-leaf {
+        --rf-alias-gap: 0.75rem;
+        font-size: 0.88rem;
+    }
+
+    .rf-chip {
+        gap: 0.3rem;
+        padding: 0.3rem 0.4rem;
+        font-size: 0.9rem;
+        line-height: 1.2;
+    }
+
+    .rf-chip svg {
+        width: 1.25rem;
+        height: 1.25rem;
+    }
+
+    .rf-alias {
+        padding-inline-start: calc(0.35rem + var(--rf-alias-gap));
+        overflow-wrap: anywhere;
+    }
+
+    .rf-alias::before {
+        inset-inline-start: 0.35rem;
+        width: 0.55rem;
+    }
+
+    .rf-leaf:nth-child(even):not(:last-child) .rf-alias {
+        padding-inline: 0 calc(0.35rem + var(--rf-alias-gap));
+    }
+
+    .rf-leaf:nth-child(even):not(:last-child) .rf-alias::before {
+        inset-inline: auto 0.35rem;
+    }
+
+    .rf-portrait {
+        gap: 0.4rem;
+        padding-inline: 0.6rem;
+    }
+
+    .rf-force {
+        gap: 0.35rem;
+        font-size: 0.95rem;
+    }
+
+    .rf-force::after {
+        min-width: 0.9rem;
+    }
+
+    .rf-frame {
+        width: 5rem;
+        height: 5rem;
+    }
+}
+
+@container ruleset-figure (max-width: 18rem) {
+    .rf-title {
+        padding-inline: min(1.15rem, 4cqi);
+    }
+
+    .ruleset-figure :is(.rf-title, .rf-name, .rf-note, .rf-alias, .rf-force, .rf-node) {
+        overflow-wrap: break-word;
+    }
+
+    /* The contenders stack and the bolt lies down. */
+    .rf-duel {
+        grid-template-columns: minmax(0, 1fr);
+        justify-items: center;
+        gap: 0.9rem;
+        padding-block: 1.25rem;
+    }
+
+    .rf-side {
+        max-width: 100%;
+    }
+
+    .rf-side--start::before {
+        clip-path: polygon(0 0, 100% 0, 100% calc(50% - 1.2rem), 50% calc(50% + 0.6rem), 50% calc(50% - 0.6rem), 0 calc(50% + 1.2rem));
+    }
+
+    .rf-side--end::before {
+        clip-path: polygon(100% calc(50% - 1rem), 100% 100%, 0 100%, 0 calc(50% + 1.4rem), 50% calc(50% - 0.4rem), 50% calc(50% + 0.8rem));
+    }
+
+    .ruleset-figure .rf-line {
+        --rf-coin: 2.75rem;
+        --rf-inset: 0.75rem;
+    }
+
+    /* Every leaf hangs on the right of the trunk. */
+    .rf-map {
+        --rf-trunk: 1.4rem;
+        --rf-trunk-inset: 0.6rem;
+        grid-template-columns: var(--rf-trunk) minmax(0, 1fr);
+        row-gap: 0.75rem;
+        padding-inline: 0.5rem 0.4rem;
+    }
+
+    .rf-map::before {
+        grid-row: 1 / 11;
+        grid-column: 1;
+        justify-self: start;
+        margin-block: 2rem 2.65rem;
+        margin-inline-start: var(--rf-trunk-inset);
+    }
+
+    .rf-hub {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        max-width: none;
+        justify-self: stretch;
+        padding: 0.6rem;
+    }
+
+    .rf-hub svg {
+        width: 2rem;
+        height: 2rem;
+    }
+
+    .rf-hub > span,
+    .rf-chip > span {
+        flex: 1 1 min-content;
+        min-width: 0;
+        overflow-wrap: break-word;
+    }
+
+    .rf-leaf:nth-child(n) {
+        --rf-alias-gap: 0.55rem;
+        font-size: 0.85rem;
+        grid-column: 2;
+        justify-self: stretch;
+        justify-items: start;
+        text-align: start;
+    }
+
+    .rf-leaf:nth-child(n)::before {
+        content: "";
+        inset-inline: auto 100%;
+        width: calc(var(--rf-trunk) - var(--rf-trunk-inset));
+    }
+
+    .rf-leaf:nth-child(n) .rf-chip {
+        flex-flow: row wrap;
+        padding-inline: 0.4rem;
+        font-size: 0.88rem;
+    }
+
+    .rf-leaf:nth-child(n):not(:empty) .rf-alias {
+        padding-inline: calc(0.25rem + var(--rf-alias-gap)) 0;
+    }
+
+    .rf-leaf:nth-child(n):not(:empty) .rf-alias::before {
+        inset-inline: 0.25rem auto;
+        width: 0.45rem;
+        border-width: 0 0 1.5px 1.5px;
+        border-radius: 0 0 0 0.4rem;
+    }
+
+    .rf-flow {
+        grid-template-columns: minmax(0, 1fr) 1.1rem;
+        padding-inline: 0.5rem;
+    }
+
+    .rf-node:nth-of-type(n + 3) {
+        padding-inline: 0.25rem;
+        font-size: 0.9rem;
+    }
+
+    /* The forces press from above and below. */
+    .rf-portrait {
+        grid-template-columns: minmax(0, 1fr);
+        justify-items: center;
+        padding-block: 1.25rem;
+    }
+
+    .rf-force {
+        flex-direction: column;
+        text-align: center;
+    }
+
+    .rf-force--end {
+        flex-direction: column-reverse;
+    }
+
+    .rf-force::after {
+        flex: none;
+        width: 1.5rem;
+        transform: rotate(90deg);
+    }
+
+    .rf-force--end::after {
+        transform: rotate(-90deg);
+    }
+}
+
+@media print {
+    .documentation-document .ruleset-figure {
+        break-inside: avoid;
+        box-shadow: none;
+    }
+}

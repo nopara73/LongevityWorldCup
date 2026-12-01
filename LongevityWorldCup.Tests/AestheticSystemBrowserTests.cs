@@ -1317,6 +1317,9 @@ public sealed class AestheticSystemBrowserTests(
                 case "css/documentation-reading.css":
                     await AssertDocumentationReadingContainerBoundariesAsync(page, source.ToArray());
                     break;
+                case "css/ruleset-figures.css":
+                    await RulesetFiguresBrowserTests.AssertContainerBoundariesAsync(page, source.ToArray());
+                    break;
                 default:
                     Assert.Fail($"Add a rendered container-boundary probe for {source.Key}.");
                     break;
