@@ -3874,6 +3874,12 @@ main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-panel
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-direction{ grid-column:2; border-top:1px solid var(--lwc-border); }
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-clear{ grid-column:3; border-top:1px solid var(--lwc-border); }
 }
+/* At high magnification, keep the chevron beside whole words in the order field. */
+@container lwc-bar (max-width: 8rem){
+    main[data-leaderboard-page="full"] .leaderboard-controls .leaderboard-order-panel{ padding-inline:4px; }
+    main[data-leaderboard-page="full"] .order-selected-value{ padding-inline:4px calc(1rem + 6px); }
+    main[data-leaderboard-page="full"] .order-select-chevron{ right:3px; }
+}
 /* Column heads: the site's small uppercase titles, held under the header
    while the rows scroll, so every score keeps its name. */
 main[data-leaderboard-page="full"] .leaderboard{ --leaderboard-head-height:var(--board-head-height); }
