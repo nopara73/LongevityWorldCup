@@ -1195,6 +1195,9 @@ function placeBadgeTip(tip: HTMLElement, badge: HTMLElement): void {
 
 function openBadgeCard(tip: HTMLElement, badge: HTMLElement, text: string): void {
     badgeTipChanging = true;
+    // A pointer can activate the badge while focus still belongs to the parent profile.
+    // Give the native dialog its in-frame return target before it takes focus.
+    if (window.frameElement?.closest('#detailsModal') && document.activeElement !== badge) badge.focus({ preventScroll: true });
     badgeTipMode = 'card';
     fillBadgeTip(tip, text, badge, 'card');
     tip.setAttribute('role', 'dialog');

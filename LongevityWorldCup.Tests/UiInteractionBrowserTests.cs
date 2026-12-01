@@ -200,6 +200,19 @@ public sealed class UiInteractionBrowserTests(
                 }
                 """, day);
             var spot = (await badge.BoundingBoxAsync())!;
+            if (day == 15)
+            {
+                // Touch activation can leave focus in the outer profile until the dialog opens.
+                await badge.EvaluateAsync("""
+                    badge => {
+                        badge.addEventListener('pointerdown', event => event.preventDefault(), { once: true });
+                        badge.ownerDocument.addEventListener('beforetoggle', event => {
+                            if (event.target.matches('dialog.badge-tip') && event.newState === 'open')
+                                badge.dataset.focusedAtOpen = String(badge.ownerDocument.activeElement === badge);
+                        }, { capture: true, once: true });
+                    }
+                    """);
+            }
             await page.Mouse.ClickAsync(spot.X + spot.Width / 2, spot.Y + spot.Height / 2);
             var phone = width <= 390;
             // A badge in the middle of a long career can open entirely in the
@@ -208,6 +221,7 @@ public sealed class UiInteractionBrowserTests(
             var localCard = frame.Locator(card);
             var tip = day == 15 || await localCard.IsVisibleAsync() ? localCard : page.Locator(card);
             await Assertions.Expect(tip).ToBeVisibleAsync();
+            if (day == 15) await Assertions.Expect(badge).ToHaveAttributeAsync("data-focused-at-open", "true");
             var box = (await tip.BoundingBoxAsync())!;
             var owner = (await badge.BoundingBoxAsync())!;
             Assert.InRange(box.Y, 0, 844 - box.Height);
