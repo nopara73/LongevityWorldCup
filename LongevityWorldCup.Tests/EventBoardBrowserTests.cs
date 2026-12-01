@@ -264,7 +264,7 @@ public sealed class EventBoardBrowserTests(
     }
 
     [Fact]
-    public async Task AthleteEmbed_ImprovementLeaderEventStartsSentenceOnNameLine()
+    public async Task AthleteEmbed_LeavesItsSubjectToTheDialogAndStartsTheSentenceAtItsEdge()
     {
         var app = App;
         var browser = Browser;
@@ -285,56 +285,45 @@ public sealed class EventBoardBrowserTests(
         };
         page.PageError += (_, error) => errors.Add(error);
 
-        await page.GotoAsync(
-            "/event-board-embed.html?athlete=majoros_gabor&rows=all&viewAll=false&linkNames=false&theme=dark&embed=1",
-            new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await page.WaitForSelectorAsync("#eventsTable tbody tr.main-row .event-message-cell");
+        const string embedUrl = "/event-board-embed.html?athlete=majoros_gabor&rows=all&viewAll=false&linkNames=false&theme=dark&embed=1";
+        await page.GotoAsync(embedUrl, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var standalone = page.Locator(".event-message-cell .name-and-rank.is-self").First;
+        await Assertions.Expect(standalone).ToBeVisibleAsync();
+        await Assertions.Expect(standalone.Locator("a.placement-link")).ToBeVisibleAsync();
 
-        var text = (await page.Locator(".event-message-cell").First.InnerTextAsync()).Replace('\u00A0', ' ');
+        await page.RouteAsync("**/test-profile", route => route.FulfillAsync(new() {
+            ContentType = "text/html",
+            Body = $"<div id='detailsModal'><iframe title='Highlights' style='width:635px;height:160px' src='{embedUrl}'></iframe></div>"
+        }));
+        await page.GotoAsync("/test-profile");
+        var frame = page.FrameLocator("iframe");
+        var cell = frame.Locator(".event-message-cell").First;
+        await cell.WaitForAsync();
+
+        var text = (await cell.TextContentAsync())!.Replace('\u00A0', ' ');
         Assert.Contains("Majoros Gábor (#99) took 1st place in Pheno Improvement", text);
 
-        var diagnosticsJson = await page.EvaluateAsync<string>(
-            """
-            () => {
-                const cell = document.querySelector('.event-message-cell');
-                const name = cell?.querySelector('.name-and-rank');
-                let textNode = name?.nextSibling || null;
-                while (textNode && (textNode.nodeType !== Node.TEXT_NODE || !textNode.textContent.trim())) {
-                    textNode = textNode.nextSibling;
-                }
-
-                const start = textNode ? textNode.textContent.search(/\S/) : -1;
+        // The dialog shows the name. The sentence keeps it for assistive technology
+        // only, without a link to land on, and starts where the message starts.
+        var subject = cell.Locator(".event-subject");
+        await Assertions.Expect(subject).ToHaveTextAsync(new System.Text.RegularExpressions.Regex(@"Majoros Gábor\s\(#99\)"));
+        Assert.Equal(0, await subject.Locator("a").CountAsync());
+        var layout = await cell.EvaluateAsync<double[]>("""
+            cell => {
+                const subject = cell.querySelector('.event-subject');
+                let node = subject.nextSibling;
+                while (node.nodeType !== Node.TEXT_NODE || !node.textContent.trim()) node = node.nextSibling;
                 const range = document.createRange();
-                if (textNode && start >= 0) {
-                    range.setStart(textNode, start);
-                    range.setEnd(textNode, Math.min(textNode.textContent.length, start + 4));
-                }
-
-                const nameRect = name?.getBoundingClientRect();
-                const wordRect = textNode && start >= 0 ? range.getBoundingClientRect() : null;
-                const cellRect = cell?.getBoundingClientRect();
-                return JSON.stringify({
-                    text: cell?.innerText || '',
-                    display: cell ? getComputedStyle(cell).display : '',
-                    cellWidth: cellRect?.width || 0,
-                    nameTop: nameRect?.top || 0,
-                    wordTop: wordRect?.top || 0,
-                    nameRight: nameRect?.right || 0,
-                    wordLeft: wordRect?.left || 0
-                });
+                const start = node.textContent.search(/\S/);
+                range.setStart(node, start);
+                range.setEnd(node, start + 1);
+                const box = cell.getBoundingClientRect(), word = range.getBoundingClientRect();
+                return [subject.offsetWidth, word.left - box.left, word.top - box.top, parseFloat(getComputedStyle(cell).lineHeight)];
             }
             """);
-
-        using var diagnostics = JsonDocument.Parse(diagnosticsJson);
-        var root = diagnostics.RootElement;
-        var display = root.GetProperty("display").GetString();
-        var nameTop = root.GetProperty("nameTop").GetDouble();
-        var wordTop = root.GetProperty("wordTop").GetDouble();
-
-        Assert.Equal("block", display);
-        Assert.True(
-            Math.Abs(nameTop - wordTop) < 3,
-            $"Expected the sentence to continue on the athlete-name line. Diagnostics: {diagnosticsJson}");
+        Assert.InRange(layout[0], 0, 1);
+        Assert.InRange(layout[1], -1, 1);
+        Assert.InRange(layout[2], 0, layout[3]);
         Assert.Empty(errors);
     }
 
@@ -377,8 +366,8 @@ public sealed class EventBoardBrowserTests(
         {
             throw new Xunit.Sdk.XunitException(string.Join("\n", errors) + "\n" + await page.Locator("body").InnerTextAsync());
         }
-        Assert.Contains("Majoros Gábor (#99) submitted a new test (Aug 31", (await latest.InnerTextAsync()).Replace('\u00A0', ' '));
-        Assert.Contains("submitted a new test (Jan 1, 2024)", await page.Locator("tr[data-event-id='accepted-backfill']").InnerTextAsync());
+        Assert.Contains("Majoros Gábor (#99) submitted a new test (Aug 31", (await latest.TextContentAsync())!.Replace('\u00A0', ' '));
+        Assert.Contains("submitted a new test (Jan 1, 2024)", await page.Locator("tr[data-event-id='accepted-backfill']").TextContentAsync());
         Assert.Equal(3, await page.Locator("tr.main-row").CountAsync());
         Assert.Equal(0, await page.Locator("tr[data-event-id='accepted-other']").CountAsync());
         Assert.Equal(1, await latest.Locator(".avatar-disabled").CountAsync());

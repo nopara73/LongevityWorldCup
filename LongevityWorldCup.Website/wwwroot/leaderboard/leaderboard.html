@@ -4,6 +4,8 @@
     <title>Leaderboard | Longevity World Cup</title>
     <link rel="alternate" type="text/markdown" title="Machine-readable leaderboard facts" href="/ai/leaderboard.md" />
     <!--HEAD-->
+    <link rel="stylesheet" href="{{ASSET_LEADERBOARD_DOCK_CSS}}">
+    <script id="leaderboardDockScript" defer fetchpriority="high" src="{{ASSET_LEADERBOARD_DOCK_JS}}" onerror="this.dataset.failed = 'true'"></script>
     <link rel="stylesheet" href="{{ASSET_LEADERBOARD_FEEL_CSS}}">
     <link rel="stylesheet" href="{{ASSET_LEADERBOARD_LANE_CSS}}">
     <script>
@@ -48,7 +50,18 @@
         history.replaceState({}, '', '/leaderboard' + (window.location.search || '') + (window.location.hash || ''));
     }
 
-    document.addEventListener('DOMContentLoaded', function () {
+    document.addEventListener('DOMContentLoaded', async function () {
+        const dock = document.getElementById('leaderboardDockScript');
+        if (dock.dataset.failed) {
+            const retry = document.createElement('script');
+            retry.src = dock.src;
+            retry.fetchPriority = 'high';
+            const settled = new Promise(resolve => { retry.onload = retry.onerror = resolve; });
+            document.head.append(retry);
+            // Direct rank links use the measured tools when positioning their row.
+            // Other standings can hydrate while the single retry is in flight.
+            if (location.hash.startsWith('#rank-')) await settled;
+        }
         LoadLeaderboard(false, Infinity);
     });
 </script>

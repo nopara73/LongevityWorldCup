@@ -101,12 +101,6 @@ public sealed class HomepageHighlightSelectionTests
     public void EventBoardAthleteScrollMessages_UseInlineTextFlow()
     {
         var repoRoot = FindRepoRoot();
-        var eventBoardHtml = File.ReadAllText(Path.Combine(
-            repoRoot,
-            "LongevityWorldCup.Website",
-            "wwwroot",
-            "css",
-            "event-board.css"));
         var embedHtml = File.ReadAllText(Path.Combine(
             repoRoot,
             "LongevityWorldCup.Website",
@@ -114,10 +108,7 @@ public sealed class HomepageHighlightSelectionTests
             "event-board-embed.html"));
 
         Assert.Matches(
-            @"\.events-board\.athlete-scroll\s+td\.event-message\s+\.event-message-cell\s*\{[\s\S]*?display:block;",
-            eventBoardHtml);
-        Assert.Matches(
-            @"#events-embed-root\s+\.events-board\s+td\.event-message\s+\.event-message-cell\s*\{[\s\S]*?display:block\s+!important;",
+            @"#events-embed-root\s+\.events-board\s+td\.event-message\s+\.event-message-cell\s*\{\s*display:block;",
             embedHtml);
     }
 

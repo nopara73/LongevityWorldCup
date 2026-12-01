@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="340" height="252" viewBox="0 0 340 252" role="img" aria-labelledby="title">
+  <title id="title">Compare biological age reduction. If there is a tie, compare chronological age. The older athlete wins.</title>
+  <style>
+    svg { --ink: #17212b; --surface: #fff; --edge: #71808d; --accent: #087685; --tie-ink: #065d68; --soft: #dff5f7; }
+    @media (prefers-color-scheme: dark) {
+      svg { --ink: #e6edf3; --surface: #17212b; --edge: #6d7d8b; --accent: #5bd5dd; --tie-ink: #8be6eb; --soft: #173e44; }
+    }
+    rect { fill: var(--surface); stroke: var(--edge); stroke-width: 1.5; }
+    text { fill: var(--ink); font: 600 17px system-ui, sans-serif; text-anchor: middle; }
+    .tie { fill: var(--soft); stroke: var(--accent); }
+    .tie-label { fill: var(--tie-ink); }
+    .winner { fill: var(--accent); stroke: var(--accent); }
+    .winner-label { fill: var(--surface); }
+  </style>
+  <rect x="4" y="4" width="332" height="46" rx="8"/>
+  <rect class="tie" x="4" y="70" width="332" height="46" rx="23"/>
+  <rect x="4" y="136" width="332" height="46" rx="8"/>
+  <rect class="winner" x="4" y="202" width="332" height="46" rx="8"/>
+  <g fill="none" stroke="var(--edge)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M170 51v16m-5-5 5 5 5-5 M170 117v16m-5-5 5 5 5-5 M170 183v16m-5-5 5 5 5-5"/>
+  </g>
+  <text x="170" y="33">Compare biological age reduction</text>
+  <text class="tie-label" x="170" y="99">Is there a tie?</text>
+  <text x="170" y="165">Compare chronological age</text>
+  <path transform="translate(110 213) scale(.5)" fill="none" stroke="var(--surface)" stroke-width="2.5" stroke-linejoin="round" d="M14 6h20v13a10 10 0 0 1-20 0zM14 10H7v4a7 7 0 0 0 7 7M34 10h7v4a7 7 0 0 1-7 7M24 29v7M16 42c0-4 3-6 8-6s8 2 8 6z"/>
+  <text class="winner-label" x="179" y="231">Older wins</text>
+</svg>

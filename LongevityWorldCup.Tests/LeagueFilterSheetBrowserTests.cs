@@ -43,6 +43,9 @@ public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture brows
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(page.Locator(".sidebar-toggle")).ToBeFocusedAsync();
         Assert.True(await page.Locator(".sidebar-toggle").EvaluateAsync<bool>("e => e.matches(':focus-visible') && e.classList.contains('is-keyboard-focus')"));
+        // Exercise Clear in the open panel. Applying a docked desktop filter closes it.
+        await page.EvaluateAsync("scrollTo({ top: 0, behavior: 'instant' })");
+        await Assertions.Expect(page.Locator(".leaderboard-toolbar:not(.is-docked)")).ToBeVisibleAsync();
         await page.Keyboard.PressAsync("Enter");
         await page.Locator("input[name=leagueTrack][value=Amateur i]").CheckAsync();
         await page.Locator("#clearSidebarFiltersBtn").ClickAsync();
@@ -78,6 +81,32 @@ public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture brows
         await Assertions.Expect(amateur).ToHaveCSSAsync("appearance", "auto");
         await amateur.PressAsync("Space");
         await Assertions.Expect(amateur).Not.ToBeCheckedAsync();
+    }
+
+    [Fact]
+    public async Task NarrowSheetWithEnlargedType_LeavesTheLastFlagAndResultsReachable()
+    {
+        // The layout viewport of a 390 × 844 phone at 200% browser zoom.
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 195, Height = 422 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await page.Locator(".sidebar-toggle").ClickAsync();
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        Assert.True(await page.Locator(".sidebar-panel").EvaluateAsync<bool>("e => e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1"));
+        Assert.True(await page.Locator(".sidebar-filter-list").EvaluateAsync<bool>("e => e.scrollWidth <= e.clientWidth + 1"));
+        var last = page.Locator("#flag-filter-section label:visible").Last;
+        await last.ScrollIntoViewIfNeededAsync();
+        const string reachable = "e => { const r = e.getBoundingClientRect(); return r.bottom <= innerHeight + 1 && e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }";
+        Assert.True(await last.EvaluateAsync<bool>(reachable));
+        var results = page.Locator("#showLeaderboardResults");
+        Assert.True(await results.EvaluateAsync<bool>(reachable));
+        await results.ClickAsync();
+        await Assertions.Expect(page.Locator(".sidebar-toggle")).ToHaveAttributeAsync("aria-expanded", "false");
     }
 
     [Theory]

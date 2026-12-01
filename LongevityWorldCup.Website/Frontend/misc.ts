@@ -692,13 +692,12 @@ window.calculateCompletedYearsAtDate = function (birthDate, atDate) {
 
     if (birthDate > atDate) throw new Error("Date of birth cannot be in the future.");
 
-    let years = atDate.getFullYear() - birthDate.getFullYear();
-    const birthdayThisYear = new Date(atDate.getFullYear(), birthDate.getMonth(), birthDate.getDate());
-    if (atDate < birthdayThisYear) {
-        years -= 1;
-    }
-
-    return years;
+    // Match the UTC calendar and leap-day anniversary used by the initial profile.
+    const year = atDate.getUTCFullYear();
+    const month = birthDate.getUTCMonth();
+    const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    const birthdayThisYear = Date.UTC(year, month, Math.min(birthDate.getUTCDate(), lastDay));
+    return year - birthDate.getUTCFullYear() - (atDate.getTime() < birthdayThisYear ? 1 : 0);
 }
 
 function setAthleteNameHtml(element: Element, html: string): void {

@@ -284,11 +284,11 @@
                     <button id="lmxInactiveToggle" class="lmx-inactive-toggle lmx-hidden" type="button" aria-pressed="false">
                         Show resting
                     </button>
-                    <span class="lmx-habit-key" title="Cell dots follow sleep, exercise, nutrition, vices" aria-label="Sleep, exercise, nutrition, vices">
-                        <i class="fas fa-moon" data-key="sleep" aria-hidden="true"></i>
-                        <i class="fas fa-dumbbell" data-key="exercise" aria-hidden="true"></i>
-                        <i class="fas fa-bowl-food" data-key="nutrition" aria-hidden="true"></i>
-                        <i class="fas fa-shield-halved" data-key="vices" aria-hidden="true"></i>
+                    <span class="lmx-habit-key" role="group" aria-label="Sleep, exercise, nutrition, vices" data-lwc-icon-keep>
+                        <button type="button" data-key="sleep" aria-pressed="false" aria-controls="lmxBoard" aria-label="Sleep" title="Sleep"><i class="fas fa-moon" aria-hidden="true"></i></button>
+                        <button type="button" data-key="exercise" aria-pressed="false" aria-controls="lmxBoard" aria-label="Exercise" title="Exercise"><i class="fas fa-dumbbell" aria-hidden="true"></i></button>
+                        <button type="button" data-key="nutrition" aria-pressed="false" aria-controls="lmxBoard" aria-label="Nutrition" title="Nutrition"><i class="fas fa-bowl-food" aria-hidden="true"></i></button>
+                        <button type="button" data-key="vices" aria-pressed="false" aria-controls="lmxBoard" aria-label="Vices" title="Vices"><i class="fas fa-shield-halved" aria-hidden="true"></i></button>
                     </span>
                 </div>
             </div>

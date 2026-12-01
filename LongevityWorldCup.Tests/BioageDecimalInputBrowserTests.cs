@@ -1,3 +1,5 @@
+using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Tools;
 using Microsoft.Playwright;
 using System.Text.Json;
 using Xunit;
@@ -52,7 +54,7 @@ public sealed class BioageDecimalInputBrowserTests(PlaywrightBrowserFixture brow
             await page.WaitForSelectorAsync($"#{clock}AgeResult.show");
             var score = await page.EvaluateAsync<double>(clock == "pheno" ? "lastCalculatedPhenoAge" : "lastCalculatedBortzAge");
             await page.Locator("#continueButton").ClickAsync();
-            await page.WaitForURLAsync("**/apply");
+            await page.WaitForDocumentLoadedAsync("/apply");
             await page.WaitForFunctionAsync("() => typeof collectApplicantData === 'function'");
             var panel = await page.EvaluateAsync<JsonElement>("() => collectApplicantData().biomarkers[0]");
             Assert.Equal(0.15, panel.GetProperty("CrpMgL").GetDouble(), 8);
@@ -67,6 +69,61 @@ public sealed class BioageDecimalInputBrowserTests(PlaywrightBrowserFixture brow
             expected = panel;
             expectedScore = score;
         }
+    }
+
+    [Theory]
+    [InlineData("pheno", 1440, false)]
+    [InlineData("bortz", 390, false)]
+    [InlineData("bortz", 1440, true)]
+    public async Task CalculatorPreview_MatchesServerScoreFromTheApplicationPanel(string clock, int width, bool absoluteCounts)
+    {
+        await using var context = await NewContextAsync(width, "en-GB", hasTouch: width < 600);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync($"/{clock}-age");
+        await WaitForEntryAsync(page);
+        await FillBioageStepOneAsync(page, "2026-09-01");
+
+        if (clock == "pheno")
+        {
+            await FillPhenoBiomarkersAsync(page);
+        }
+        else
+        {
+            await FillBortzBiomarkersAsync(page);
+            await page.Locator("#cystatin_c").FillAsync("0.904");
+            if (absoluteCounts)
+            {
+                await page.Locator("#neutrophil_percentageUnit").SelectOptionAsync(new SelectOptionValue { Label = "10⁹/L" });
+                await page.Locator("#neutrophil_percentage").FillAsync("4.198");
+                await page.Locator("#monocyte_percentageUnit").SelectOptionAsync(new SelectOptionValue { Label = "10⁹/L" });
+                await page.Locator("#monocyte_percentage").FillAsync("0.473");
+            }
+        }
+
+        await page.Locator("#glucoseUnit").SelectOptionAsync("18.016");
+        await page.Locator("#glucose").FillAsync("97");
+        await page.Locator("#glucose").PressAsync("Tab");
+        await RevealBioageResultAsync(page);
+        var phenoAge = await page.EvaluateAsync<double>("lastCalculatedPhenoAge");
+        var bortzAge = clock == "bortz" ? await page.EvaluateAsync<double>("lastCalculatedBortzAge") : (double?)null;
+
+        await page.Locator("#continueButton").ClickAsync();
+        await page.WaitForDocumentLoadedAsync("/apply");
+        await page.WaitForFunctionAsync("() => typeof collectApplicantData === 'function'");
+        var payload = await page.EvaluateAsync<JsonElement>("() => collectApplicantData()");
+        var dateOfBirth = payload.GetProperty("dateOfBirth").Deserialize<DateOfBirthData>();
+        var panel = payload.GetProperty("biomarkers").Deserialize<BiomarkerData[]>();
+        var recalculated = SubmittedAgeDifferenceCalculator.Calculate(dateOfBirth, panel, includePheno: true, includeBortz: bortzAge.HasValue);
+        var chronologicalAge = (new DateOnly(2026, 9, 1).DayNumber - new DateOnly(1980, 5, 20).DayNumber) / 365.2425;
+
+        Assert.NotNull(recalculated.PhenoDifference);
+        Assert.Equal(phenoAge - chronologicalAge, recalculated.PhenoDifference.Value, 8);
+        if (bortzAge.HasValue)
+        {
+            Assert.NotNull(recalculated.BortzDifference);
+            Assert.Equal(bortzAge.Value - chronologicalAge, recalculated.BortzDifference.Value, 8);
+        }
+        Assert.Equal(97 / 18.016, Assert.Single(panel!).GluMmolL!.Value, 12);
     }
 
     [Theory]
@@ -99,7 +156,7 @@ public sealed class BioageDecimalInputBrowserTests(PlaywrightBrowserFixture brow
             Assert.Equal(firstScore.Value, score, 8);
         }
         await page.Locator("#continueButton").ClickAsync();
-        await page.WaitForURLAsync("**/apply");
+        await page.WaitForDocumentLoadedAsync("/apply");
         await page.WaitForFunctionAsync("() => typeof collectApplicantData === 'function'");
         var application = await page.EvaluateAsync<JsonElement>("() => JSON.parse(JSON.stringify(collectApplicantData()))");
         Assert.Equal(1, application.GetProperty("biomarkers")[0].GetProperty("CrpMgL").GetDouble());
@@ -190,7 +247,7 @@ public sealed class BioageDecimalInputBrowserTests(PlaywrightBrowserFixture brow
         await Assertions.Expect(page.Locator($"#{clock}AgeResult.show")).ToBeVisibleAsync();
         // The mobile result dock puts Next under the user's finger without a preparatory scroll.
         await page.Locator("#continueButton").TapAsync(new() { Scroll = ScrollMode.None });
-        await page.WaitForURLAsync("**/proofs");
+        await page.WaitForDocumentLoadedAsync("/proofs");
         await page.WaitForFunctionAsync("() => !document.documentElement.hasAttribute('data-initial-view')");
         // Only the unrelated proof-upload fixture is seeded; submission uses the actual button and HTTP serializer.
         await page.EvaluateAsync("""

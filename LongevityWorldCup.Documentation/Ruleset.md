@@ -104,7 +104,7 @@ Each season closes in mid-January, giving your lab enough time to process a test
 #### What if there's a tie?
 Ties break by older chronological age, then username alphabetically.
 
-![Ranking flow: compare pheno age, then break ties by older chronological age and, if still tied, username alphabetically](https://github.com/user-attachments/assets/a13ec2f2-346e-4024-aba5-dd32e807a34e)
+![Compare biological age reduction. If there is a tie, compare chronological age. The older athlete wins.](diagrams/ranking-tie-break.svg)
 
 #### How is my score calculated if I submit multiple results?
 If you submit multiple test results, the **best** result is used for your season standing for the relevant clock. This encourages incremental updates and fair comparisons between strategic and transparent participants.
