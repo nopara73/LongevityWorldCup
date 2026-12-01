@@ -3898,16 +3898,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             input.addEventListener("change", () => {
                 if (!input.checked) return;
                 const question = input.closest<HTMLElement>(".lmx-question");
-                if (question) {
-                    popHabitAnswer(question, input);
-                    const value = clampHabitValue(Number(input.value));
-                    syncGrowthControl(question, value);
-                    tendPlant(question, value);
-                }
-                const form = input.closest<HTMLFormElement>("form");
-                if (!form) return;
+                const form = input.form;
+                if (!question || !form) return;
+                const value = clampHabitValue(Number(input.value));
                 const wasComplete = form.dataset.lmxComplete === "true";
+                syncGrowthControl(question, value);
                 updateCheckInSaveState(form);
+                popHabitAnswer(question, input);
+                tendPlant(question, value);
                 // The fourth answer gets one short moment: the rail glows and Save springs ready.
                 if (!wasComplete && form.dataset.lmxComplete === "true") playCheckInMoment(form, "complete");
             });
@@ -4023,7 +4021,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             const evidence = lifetimeHabitEvidence(q.key);
             const answerName = `lmx-answer-${day.challengeDay}-${q.key}`;
             const answers = ANSWERS.map(answer => `<label class="lmx-answer-option" data-answer="${answer.tone}">
-                <input class="lmx-answer-input" type="radio" name="${answerName}" value="${answer.value}" aria-label="${escAttr(answer.label)}"${answer.value === current ? " checked" : ""} required>
+                <input class="lmx-answer-input" type="radio" name="${answerName}" value="${answer.value}" aria-label="${escAttr(answer.label)}"${answer.value === current ? " checked" : ""} data-lwc-pop-skip required>
                 <span class="lmx-answer-face" aria-hidden="true">${answerFaceIconHtml(answer.tone)}</span>
             </label>`).join("");
             return `<div class="lmx-question" data-key="${q.key}">
