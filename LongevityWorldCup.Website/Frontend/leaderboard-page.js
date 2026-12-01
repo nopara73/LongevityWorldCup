@@ -1053,45 +1053,31 @@ function normalizeLeaderboardUrl() {
 }
 
 
-if (!isAthleteDialogOnlyRuntime) {
-    /* ------- ScrollGuard: block untrusted scrolls during anchor jump ------- */
-    (function () {
-        if (window.__scrollGuardInstalled) return;
-        window.__scrollGuardInstalled = true;
+let currentRankRow = null;
+function syncLeaderboardRankTarget({ scroll = false } = {}) {
+    const hash = window.location.hash;
+    const row = /^#rank-[1-9]\d*$/.test(hash) ? runtimeRoot.querySelector(hash) : null;
+    // Native :target can stay on the old element when hydration or filtering
+    // assigns its rank to a different athlete without navigating.
+    if (row !== currentRankRow) {
+        currentRankRow?.removeAttribute('aria-current');
+        row?.setAttribute('aria-current', 'location');
+        currentRankRow = row;
+    }
+    if (!scroll || !row?.getClientRects().length) return;
 
-        const ORIG = {
-            scrollTo: window.scrollTo.bind(window),
-            scrollBy: window.scrollBy.bind(window),
-            elSIV: Element.prototype.scrollIntoView,
-        };
-        let guardUntil = 0;
-        let anchorTarget = null;
-
-        function blocked() { return Date.now() <= guardUntil; }
-
-        // Public API
-        window.ScrollGuard = {
-            block(ms = 1600) { guardUntil = Date.now() + ms; },
-            trustedScrollTo(opts) { ORIG.scrollTo(opts); },
-            trustedScrollIntoView(el, opts) { ORIG.elSIV.call(el, opts); },
-            setAnchorTarget(el) { anchorTarget = el || null; }
-        };
-
-        // Patch global scroll fns (no-op while blocked)
-        window.scrollTo = function (...args) { if (blocked()) return; return ORIG.scrollTo(...args); };
-        window.scrollBy = function (...args) { if (blocked()) return; return ORIG.scrollBy(...args); };
-        Element.prototype.scrollIntoView = function (...args) {
-            if (blocked()) return;
-            return ORIG.elSIV.apply(this, args);
-        };
-
-        // If *anything* flips the hash during the guard, re-center the intended target
-        window.addEventListener('hashchange', () => {
-            if (blocked() && anchorTarget) {
-                ORIG.elSIV.call(anchorTarget, { behavior: 'auto', block: 'start' });
-            }
-        }, true);
-    })();
+    // The fragment identifies the athlete. Leave the preceding visible athlete
+    // in view too, including any intervening track separator or wrapped names.
+    let previous = row.previousElementSibling;
+    while (previous && !previous.matches('tr[id^="rank-"]')) previous = previous.previousElementSibling;
+    const headHeight = row.closest('main[data-leaderboard-page="full"]') ? row.closest('table').tHead.getBoundingClientRect().height : 0;
+    // The document's scroll-padding already accounts for the sticky site header.
+    const sitePadding = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+    const box = row.getBoundingClientRect();
+    const roomAbove = Math.max(0, document.documentElement.clientHeight - sitePadding - headHeight - box.height);
+    const contextHeight = previous ? Math.min(box.top - previous.getBoundingClientRect().top, roomAbove) : 0;
+    row.style.scrollMarginTop = `${headHeight + contextHeight}px`;
+    row.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
 }
 
 /* ------- Scroll Performance Optimization ------- */
@@ -1140,7 +1126,7 @@ if (!isAthleteDialogOnlyRuntime) {
 })();
 
 function canAutoScroll() {
-    if (window.ScrollGuard?.isBlocked?.()) return false;
+    if (window.location.hash) return false;
     if (document.body.classList.contains('no-scroll')) return false;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
     return true;
@@ -2024,14 +2010,8 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 // Apply the complete incoming selection before locating its athlete.
                 // Hydration must not remove the rank fragment or rewrite the shared URL.
                 performFilter({ updateUrl: false });
-                const hash = window.location.hash;
-                if (hash && /^#rank-\d+$/.test(hash)) {
-                    const target = runtimeRoot.querySelector(hash);
-                    if (target?.getClientRects().length) {
-                        ScrollGuard.setAnchorTarget(target);
-                        ScrollGuard.trustedScrollIntoView(target, { behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
-                        ScrollGuard.block(1600);
-                    }
+                if (!refresh && performance.getEntriesByType('navigation')[0]?.type !== 'back_forward') {
+                    syncLeaderboardRankTarget({ scroll: true });
                 }
             }
             setLeaderboardStatus('Leaderboard loaded.');
@@ -2094,9 +2074,6 @@ function createLeaderboardRow(athlete, serverRow) {
 
     setProfileProBadge(row.querySelector('.pro-badge'), isPro);
     row.setAttribute('data-tier', tier);
-    row.setAttribute('data-rank', athlete.rank);
-
-    setDisplayedRank(row.querySelector('.rank'), athlete.rank);
     const athleteCell = row.querySelector('.athlete-td');
     const portraitImg = athleteCell.querySelector('img.portrait');
     const portraitUrl = getAthletePortraitUrl(athlete);
@@ -2139,7 +2116,6 @@ function createLeaderboardRow(athlete, serverRow) {
         row.style.display = 'none';
         row.classList.add('podium-athlete');
     }
-    row.id = `rank-${athlete.rank}`;
     attachAthleteContainerClickListener(row);
     attachAthleteNameClickListeners(row);
     return row;
@@ -2506,7 +2482,7 @@ let athleteDialogSnapshotRequest = null;
 let athleteDialogSnapshot = null;
 let athleteShareState = null;
 let athleteShareLayoutCleanup = null;
-const chartJsSrc = 'https://cdn.jsdelivr.net/npm/chart.js@4.6.1';
+const chartJsSrc = 'https://cdn.jsdelivr.net/npm/chart.js@4.6.2';
 const athleteModalIsolation = new Map();
 const athleteModalFrames = new WeakSet();
 const athleteModalIsolationObserver = new MutationObserver(isolateAthleteModalBackground);
@@ -4275,11 +4251,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         const athleteName = athlete.name;
         const row = rowsByName.get(athleteName);
         if (row) {
-            // Update the rank cell
-            const rankCell = row.querySelector('td[data-label="Rank"] .rank');
-            if (rankCell) {
-                setDisplayedRank(rankCell, entriesByAthlete.get(athlete).rank);
-            }
+            setDisplayedRank(row, entriesByAthlete.get(athlete).rank);
 
             const metricCell = row.querySelector('.age-reduction-td');
             if (metricCell.dataset.label !== metricLabel) metricCell.dataset.label = metricLabel;
@@ -4336,6 +4308,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         rowsByName.forEach(row => {
             const display = visibleRows.has(row) ? '' : 'none';
             if (row.style.display !== display) row.style.display = display;
+            if (display === 'none' && row.id) row.removeAttribute('id');
         });
         const separator = allRows.find(r => r.classList.contains('tier-separator'));
         const hiddenRows = allRows.filter(r => r !== separator && !visibleRows.has(r));
@@ -4416,6 +4389,7 @@ function finishLeaderboardFilter(selectedState, query, updateUrl) {
     const selection = getLeaderboardSelectionKey();
     const selectionChanged = Boolean(renderedLeaderboardSelection && renderedLeaderboardSelection !== selection);
     renderedLeaderboardSelection = selection;
+    syncLeaderboardRankTarget();
     // All row cues compare the same committed selection. Reading every filter
     // again for each athlete turns a single input into thousands of DOM queries.
     renderedStandingsComparable = !hasActiveLeaderboardState();
@@ -5063,7 +5037,11 @@ function escapeHtml(text) {
 }
 
 // Shows a rank and marks the top three places of the current view for their medal styling.
-function setDisplayedRank(rankElement, rank) {
+function setDisplayedRank(row, rank) {
+    const id = `rank-${rank}`;
+    if (row.id !== id) row.id = id;
+    if (row.dataset.rank !== String(rank)) row.dataset.rank = rank;
+    const rankElement = row.querySelector('.rank');
     if (rankElement.textContent !== String(rank)) rankElement.textContent = rank;
     const place = Number(rank);
     if (place >= 1 && place <= 3) {
@@ -5119,10 +5097,8 @@ function renderProfileRankings(athleteData, ultimateRank) {
         { leagueType: 'ultimate', leagueName: 'Ultimate League', rank: ultimateRank, href: '/leaderboard' },
         bestView
     ].filter(candidate => candidate?.href && getModalRankText(candidate.rank));
-    // Every ranking view retains the athlete's canonical row anchor.
-    const anchor = ultimateRankText ? `#rank-${ultimateRank}` : '';
     rankings.innerHTML = candidates.map(candidate =>
-        `<a class="league-link" data-competition="${candidate.leagueType}" href="${escapeHtml(candidate.href + anchor)}" aria-label="${escapeHtml(candidate.leagueName)}${candidate.leagueType === 'ultimate' ? '' : ' League'} rank ${candidate.rank}"><span>${escapeHtml(candidate.leagueName)}</span><strong>${getModalRankText(candidate.rank)}</strong></a>`
+        `<a class="league-link" data-competition="${candidate.leagueType}" href="${escapeHtml(candidate.href)}#rank-${candidate.rank}" aria-label="${escapeHtml(candidate.leagueName)}${candidate.leagueType === 'ultimate' ? '' : ' League'} rank ${candidate.rank}"><span>${escapeHtml(candidate.leagueName)}</span><strong>${getModalRankText(candidate.rank)}</strong></a>`
     ).join('');
     rankings.hidden = candidates.length === 0;
 }
@@ -7319,7 +7295,7 @@ function populateProofsGallery(fullAthleteData) {
 // History navigation restores native form values after popstate. Reconcile
 // the rows afterward instead of relying on a later prize request to do it.
 let leaderboardHistoryRestoreTimer = 0;
-function reconcileRestoredLeaderboard() {
+function reconcileRestoredLeaderboard(event) {
     if (isAthleteDialogOnlyRuntime) return;
     window.clearTimeout(leaderboardHistoryRestoreTimer);
     leaderboardHistoryRestoreTimer = window.setTimeout(() => {
@@ -7331,6 +7307,7 @@ function reconcileRestoredLeaderboard() {
             // without changing any filters or requiring new rows.
             updateFullLeaderboardLink();
         }
+        if (athleteResultsReady) syncLeaderboardRankTarget({ scroll: event.type === 'hashchange' });
     }, 0);
 }
 window.addEventListener('pageshow', reconcileRestoredLeaderboard);
@@ -7900,7 +7877,7 @@ function openSidebar(options = {}) {
         const top = sidebarToggle.getBoundingClientRect().top;
         const stickyHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--site-sticky-height')) || 52;
         if (top < stickyHeight || top >= innerHeight) {
-            ScrollGuard.trustedScrollTo({ top: scrollY + sidebar.getBoundingClientRect().top - stickyHeight, behavior: 'instant' });
+            window.scrollTo({ top: scrollY + sidebar.getBoundingClientRect().top - stickyHeight, behavior: 'instant' });
         }
         if (options.focusDrawerClose) focusSidebarControl(sidebarClose, options.focusVisible);
     }
@@ -7935,7 +7912,7 @@ function closeSidebar(options = {}) {
         syncLeaderboardTableHeight();
         if (desktop) {
             const desired = result ? before : Math.max(stickyHeight + 12, before);
-            ScrollGuard.trustedScrollTo({ top: scrollY + anchor.getBoundingClientRect().top - desired, behavior: 'instant' });
+            window.scrollTo({ top: scrollY + anchor.getBoundingClientRect().top - desired, behavior: 'instant' });
         }
     };
     sidebarToggle.classList.remove('active');
