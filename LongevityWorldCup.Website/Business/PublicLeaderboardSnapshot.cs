@@ -80,7 +80,6 @@ public sealed class PublicLeaderboardSnapshot
         var rows = cohort.Select((athlete, index) => athlete.Row with
         {
             Rank = index + 1,
-            AnchorRank = athlete.Row.Rank,
             AthleteName = athlete.Stats.Name,
             EffectiveAgeReductionYears = athlete.Metric(view!),
             MetricDecimals = MetricDecimals(cohort, index, view!)

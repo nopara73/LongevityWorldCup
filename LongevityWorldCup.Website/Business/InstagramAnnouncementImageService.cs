@@ -45,11 +45,10 @@ public sealed class InstagramAnnouncementImageService(
                 using var portrait = await ImageInput.LoadAsync<Rgba32>(IOPath.Combine(environment.WebRootPath, portraitAsset), ct);
                 if (portrait.Width != Width || portrait.Height != Height)
                     throw new InvalidOperationException("Prepared Instagram artwork must be 1080 by 1350 pixels.");
-                var prepared = new MemoryStream();
-                await portrait.SaveAsPngAsync(prepared, ct);
-                prepared.Position = 0;
-                return prepared;
+                return await EncodePngAsync(portrait, ct);
             }
+            if (visual.Placement is { } placement)
+                return await RenderPlacementAsync(placement, visual.Headline, visual.AthleteSlugs[0], ct);
             artworkPath ??= visual.Artwork?.FullPath(environment.WebRootPath);
             _bold ??= _fonts.Add(Asset("fonts", "Poppins-Bold.ttf"));
             _regular ??= _fonts.Add(Asset("fonts", "Poppins-Regular.ttf"));
@@ -115,12 +114,67 @@ public sealed class InstagramAnnouncementImageService(
                 qr.Mutate(x => x.Resize(164, 164, KnownResamplers.NearestNeighbor));
                 image.Mutate(x => x.DrawImage(qr, new Point(Width - 244, Height - 206), 1f));
             }
-            var stream = new MemoryStream();
-            await image.SaveAsPngAsync(stream, ct);
-            stream.Position = 0;
-            return stream;
+            return await EncodePngAsync(image, ct);
         }
         finally { _gate.Release(); }
+    }
+
+    private static async Task<MemoryStream> EncodePngAsync(Image<Rgba32> image, CancellationToken ct)
+    {
+        var stream = new MemoryStream();
+        await image.SaveAsPngAsync(stream, ct);
+        stream.Position = 0;
+        return stream;
+    }
+
+    private async Task<MemoryStream> RenderPlacementAsync(InstagramPlacement placement, string name, string slug, CancellationToken ct)
+    {
+        var fonts = ShareCardCanvas.GetFonts(environment.WebRootPath);
+        using var image = new Image<Rgba32>(Width, Height, Ink);
+        var athlete = FindAthlete(athletes.GetAthletesSnapshot().OfType<JsonObject>(), slug);
+        var portrait = ProfilePath(athlete?["ProfilePic"]?.GetValue<string>());
+        using var photo = portrait is null ? null : await LoadPlacementPhotoAsync(portrait, ct);
+        // The frame's transparent portrait window starts at (59, 195).
+        if (photo is null)
+            image.Mutate(x => ShareCardCanvas.DrawMonogramDisc(x, fonts, name, 600, 625, 230, Teal));
+        else
+        {
+            photo.Mutate(x => x.AutoOrient().Resize(new ResizeOptions { Size = new Size(960, 925), Mode = ResizeMode.Crop }));
+            image.Mutate(x => x.DrawImage(photo, new Point(59, 195), 1f));
+        }
+
+        using var frame = await ImageInput.LoadAsync<Rgba32>(Asset("social", "instagram-prism-frame.webp"), ct);
+        var rank = FormattableString.Invariant($"#{placement.Place}");
+        var rankFont = fonts.Display.CreateFont(154, FontStyle.Bold);
+        var silver = new LinearGradientBrush(new PointF(80, 220), new PointF(112, 364), GradientRepetitionMode.None,
+            new ColorStop(0, Color.ParseHex("9eb5ca")), new ColorStop(.38f, Color.ParseHex("f8efdb")),
+            new ColorStop(.50f, Color.ParseHex("d3c9e1")), new ColorStop(.52f, Color.ParseHex("8a9eaa")),
+            new ColorStop(1, Color.ParseHex("d7efe9")));
+        var (lines, nameFont) = ShareCardCanvas.FitHeadline(fonts, name, 108, 62, 940, 2, 46);
+        if (lines.Count > 1)
+            (lines, nameFont) = ShareCardCanvas.FitHeadline(fonts, name, 66, 62, 940, 2, 46);
+        var lineHeight = nameFont.Size * 1.09f;
+        var league = placement.Leaderboard.ToUpperInvariant();
+        var leagueFont = ImageTextLayout.FitFontToWidth(fonts.Display, league, 46, 30, 932);
+        image.Mutate(ctx =>
+        {
+            ctx.DrawImage(frame, Point.Empty, 1f);
+            ctx.DrawText(rank, rankFont, silver, Pens.Solid(Ink, 5), new PointF(69, 207));
+            ShareCardCanvas.DrawLines(ctx, fonts, lines, nameFont, Color.White, 70,
+                1122 - lines.Count * lineHeight / 2, lineHeight);
+            ctx.DrawText(league, leagueFont, Ink, new PointF(72, ShareCardCanvas.CenterTextY(league, leagueFont, 1267)));
+        });
+        return await EncodePngAsync(image, ct);
+    }
+
+    private async Task<Image<Rgba32>?> LoadPlacementPhotoAsync(string path, CancellationToken ct)
+    {
+        try { return await ImageInput.LoadAsync<Rgba32>(path, ct); }
+        catch (Exception ex) when (ex is IOException or UnknownImageFormatException or InvalidImageContentException)
+        {
+            log.LogWarning("Instagram placement portrait is unavailable ({ErrorType}).", ex.GetType().Name);
+            return null;
+        }
     }
 
     private (Font Font, string Text, float Height) Fit(string text, FontFamily family, float start, float min, float maxHeight, bool truncate)
@@ -196,7 +250,7 @@ public sealed class InstagramAnnouncementImageService(
     {
         var snapshot = athletes.GetAthletesSnapshot().OfType<JsonObject>().ToArray();
         var portraits = slugs.Distinct(StringComparer.OrdinalIgnoreCase).Take(2)
-            .Select(slug => snapshot.FirstOrDefault(x => AthleteSlug.Normalize(x["AthleteSlug"]?.GetValue<string>()) == AthleteSlug.Normalize(slug)))
+            .Select(slug => FindAthlete(snapshot, slug))
             .Select(x => new { Path = ProfilePath(x?["ProfilePic"]?.GetValue<string>()),
                 Name = new[] { x?["DisplayName"]?.GetValue<string>(), x?["Name"]?.GetValue<string>() }.FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)) ?? "" })
             .Where(x => x.Path is not null).ToArray();
@@ -211,6 +265,12 @@ public sealed class InstagramAnnouncementImageService(
             image.Mutate(ctx => ctx.DrawText(label, labelFont, Muted, new PointF(x, 605)));
         }
         return portraits.Length > 0;
+    }
+
+    private static JsonObject? FindAthlete(IEnumerable<JsonObject> snapshot, string slug)
+    {
+        var normalized = AthleteSlug.Normalize(slug);
+        return snapshot.FirstOrDefault(x => AthleteSlug.Normalize(x["AthleteSlug"]?.GetValue<string>()) == normalized);
     }
 
     private string? ProfilePath(string? url)
