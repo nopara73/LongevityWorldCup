@@ -271,9 +271,15 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
         var image = page.Locator(".ro-step-portrait img").First;
         await Assertions.Expect(image).ToHaveAttributeAsync("src", new System.Text.RegularExpressions.Regex("^/assets/HdLogo_thumb_sm\\.png\\?v=[0-9a-f]{16}$"));
         await PortraitSystemBrowserTests.AssertApprovedArtworkAsync(image, (await image.GetAttributeAsync("src"))!);
+        await Assertions.Expect(image).ToHaveAttributeAsync("data-lwc-image-role", "brand");
         await Assertions.Expect(image).ToHaveAttributeAsync("data-athlete-name", "Review Athlete");
         await Assertions.Expect(image).ToHaveAttributeAsync("alt", "");
         await Assertions.Expect(page.Locator(".ro-step-link").First).ToHaveAttributeAsync("aria-label", new System.Text.RegularExpressions.Regex("^Review Athlete, rank"));
         await Assertions.Expect(page.Locator(".ro-step-score").Nth(1)).ToHaveTextAsync("\u2014");
+
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+        await page.Locator(".ro-step-link").First.PressAsync("Enter");
+        await page.WaitForURLAsync("**/athlete/**", new() { WaitUntil = WaitUntilState.Commit });
+        Assert.False(await page.EvaluateAsync<bool?>("JSON.parse(sessionStorage.getItem('lwc-route-handover'))?.handover ?? null"));
     }
 }
