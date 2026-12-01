@@ -760,3 +760,10 @@ h1 {
     45% { rotate: 6deg; }
     70% { rotate: -3deg; }
 }
+
+@media (forced-colors: active) {
+    .visual::before {
+        forced-color-adjust: none;
+        background: conic-gradient(Highlight var(--outage-ring), CanvasText 0);
+    }
+}

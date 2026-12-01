@@ -62,6 +62,25 @@ public sealed class StandaloneRecoveryBrowserTests(
     }
 
     [Fact]
+    public async Task Outage_ForcedColorsKeepsTheCheckingRingVisible()
+    {
+        await using var context = await RecoveryContextAsync();
+        var page = await context.NewPageAsync();
+        await page.EmulateMediaAsync(new() { ForcedColors = ForcedColors.Active, ReducedMotion = ReducedMotion.Reduce });
+        await page.GotoAsync("/error/504.html");
+        await page.EvaluateAsync("window.probeMode = 'stall'");
+        await page.Locator("button[data-retry]").ClickAsync();
+        var ring = await page.Locator(".visual").EvaluateAsync<string[]>("""
+            visual => {
+                const style = getComputedStyle(visual, '::before');
+                return [style.backgroundImage, style.getPropertyValue('--outage-ring')];
+            }
+            """);
+        Assert.Contains("conic-gradient", ring[0]);
+        Assert.Equal("360deg", ring[1]);
+    }
+
+    [Fact]
     public async Task Outage_EnablingMotionShowsTimeAlreadySpentWaiting()
     {
         await using var context = await RecoveryContextAsync();
