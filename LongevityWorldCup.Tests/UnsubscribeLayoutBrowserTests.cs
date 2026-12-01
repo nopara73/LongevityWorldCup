@@ -11,6 +11,29 @@ public sealed class UnsubscribeLayoutBrowserTests(
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
+    [InlineData(640, 390, ColorScheme.Light)]
+    [InlineData(844, 390, ColorScheme.Dark)]
+    [InlineData(740, 360, ColorScheme.Light)]
+    public async Task Unsubscribe_ShortLandscapeKeepsTheEnvelopeAndTheActionOnTheFirstScreen(int width, int height, ColorScheme theme)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height }, ColorScheme = theme, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/unsubscribe");
+        await Assertions.Expect(page.Locator("#unsubscribe-button")).ToBeVisibleAsync();
+        await page.EvaluateAsync("async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }");
+        var envelope = Assert.IsType<LocatorBoundingBoxResult>(await page.Locator(".unsubscribe-mark").BoundingBoxAsync());
+        var title = Assert.IsType<LocatorBoundingBoxResult>(await page.Locator(".unsubscribe-panel h1").BoundingBoxAsync());
+        var button = Assert.IsType<LocatorBoundingBoxResult>(await page.Locator("#unsubscribe-button").BoundingBoxAsync());
+        var header = Assert.IsType<LocatorBoundingBoxResult>(await page.Locator("header").First.BoundingBoxAsync());
+        Assert.True(envelope.Width >= 90 && envelope.Height >= 90, $"{width}x{height}: the envelope collapsed to {envelope.Width}x{envelope.Height}px.");
+        Assert.True(envelope.Y >= header.Y + header.Height && envelope.Y + envelope.Height <= title.Y + 1, $"{width}x{height}: the envelope should sit between the header and the title.");
+        Assert.True(button.Y + button.Height <= height, $"{width}x{height}: Unsubscribe should be in the first screen ({button.Y + button.Height}px of {height}px).");
+    }
+
+    [Theory]
     [InlineData(1440, 900, 100)]
     [InlineData(1440, 900, 200)]
     [InlineData(820, 1180, 100)]
