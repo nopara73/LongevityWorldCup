@@ -25,6 +25,8 @@ public sealed partial class LeaderboardFeelBrowserTests
         {
             var cell = (await row.Locator(selector).BoundingBoxAsync())!;
             var photo = (await row.Locator(".portrait").BoundingBoxAsync())!;
+            var label = (await row.Locator(selector).Locator(".rank, .age-reduction").BoundingBoxAsync())!;
+            Assert.InRange(Math.Abs(label.Y + label.Height / 2 - photo.Y - photo.Height / 2), 0, 1);
             await page.Touchscreen.TapAsync(cell.X + cell.Width / 2, photo.Y + 4);
             await Assertions.Expect(page.Locator("#leaderboard-peek")).ToBeVisibleAsync();
             await Assertions.Expect(page.Locator(".lb-lane.is-on")).ToHaveCountAsync(0);
@@ -77,6 +79,45 @@ public sealed partial class LeaderboardFeelBrowserTests
     }
 
     [Fact]
+    public async Task TiedLeadersShareAFullBarAndSearchPreservesTheField()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 1440, Height = 900 } });
+        await RouteAthleteFixtureAsync(context, athletes =>
+        {
+            var template = athletes[0]!.DeepClone();
+            athletes.Clear();
+            foreach (var (name, age) in new[] { ("Twin A", 30), ("Twin B", 30), ("Runner", 40) })
+            {
+                var athlete = template.DeepClone();
+                athlete["Name"] = name;
+                athlete["DisplayName"] = name;
+                athlete["AthleteSlug"] = name.Replace(' ', '-').ToLowerInvariant();
+                athlete["DateOfBirth"] = new JsonObject { ["Year"] = 1970, ["Month"] = 1, ["Day"] = 1 };
+                athlete["CrowdAge"] = age;
+                athlete["CrowdCount"] = 100;
+                athletes.Add(athlete);
+            }
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/leaderboard?view=crowd&sort=age");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        async Task<double> ReachAsync(string name)
+        {
+            var row = page.Locator($"{Rows}[data-athlete-name='{name}']");
+            await row.Locator(".age-reduction").HoverAsync();
+            await Assertions.Expect(page.Locator(".is-laned")).ToHaveAttributeAsync("data-athlete-name", name);
+            return await page.Locator(".lb-lane-reach").EvaluateAsync<double>("el => el.getBoundingClientRect().width / el.offsetWidth");
+        }
+        Assert.InRange(await ReachAsync("Twin A"), .999, 1.001);
+        Assert.InRange(await ReachAsync("Twin B"), .999, 1.001);
+        var runner = await ReachAsync("Runner");
+        Assert.InRange(runner, .001, .999);
+        await page.Locator("#athleteSearch").FillAsync("Runner");
+        await Assertions.Expect(page.Locator(Rows + ":visible")).ToHaveCountAsync(1);
+        Assert.Equal(runner, await ReachAsync("Runner"), 3);
+    }
+
+    [Fact]
     public async Task ComparisonLeavesTheHeaderAndFollowsTheLatestFocus()
     {
         var (context, page) = await OpenAsync();
@@ -103,4 +144,3 @@ public sealed partial class LeaderboardFeelBrowserTests
             await page.Locator(".is-laned").GetAttributeAsync("data-athlete-name"));
     }
 }
-
