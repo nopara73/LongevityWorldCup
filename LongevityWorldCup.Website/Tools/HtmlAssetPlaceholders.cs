@@ -66,6 +66,8 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_MEDIA_KIT_FEEL_JS}}"] = "/js/media-kit-feel.js",
         ["{{ASSET_HISTORY_TIMELINE_CSS}}"] = "/css/history-timeline.css",
         ["{{ASSET_HISTORY_TIMELINE_JS}}"] = "/js/history-timeline.js",
+        ["{{ASSET_RULESET_FIGURES_CSS}}"] = "/css/ruleset-figures.css",
+        ["{{ASSET_RULESET_FIGURES_JS}}"] = "/js/ruleset-figures.js",
         ["{{ASSET_BIOAGE_DATES_CSS}}"] = "/css/bioage-dates.css",
         ["{{ASSET_BIOAGE_DATES_JS}}"] = "/js/bioage-dates.js",
         ["{{ASSET_MARTIN_HELSTAB_PROFILE_IMAGE}}"] = "/athletes/martin_helstab/martin_helstab.webp",
