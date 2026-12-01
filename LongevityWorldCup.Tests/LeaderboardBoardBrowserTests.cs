@@ -314,6 +314,29 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
             """);
     }
 
+    [Fact]
+    public async Task PhoneRankRail_WaitsUntilTheTablePassesTheSiteHeader()
+    {
+        var (context, page) = await OpenAsync(390, 844, dark: false);
+        await using var _ = context;
+        var rail = page.Locator(".lb-rail");
+        await page.EvaluateAsync("scrollTo({top:3000, behavior:'instant'})");
+        await page.WaitForFunctionAsync(DockedToolsAndHeadsAreStacked, true);
+        await page.WaitForFunctionAsync("() => !document.querySelector('.lb-rail').inert");
+        await page.EvaluateAsync("""
+            () => {
+                const header = document.querySelector('#site-sticky-header').getBoundingClientRect();
+                const dock = document.querySelector('.leaderboard-toolbar').getBoundingClientRect();
+                const table = document.querySelector('.leaderboard > table').getBoundingClientRect();
+                scrollTo({top:scrollY + table.top - (header.bottom + dock.bottom) / 2, behavior:'instant'});
+            }
+            """);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        Assert.True(await rail.EvaluateAsync<bool>("e => e.inert"));
+        await page.EvaluateAsync("scrollBy({top:110, behavior:'instant'})");
+        await page.WaitForFunctionAsync("() => !document.querySelector('.lb-rail').inert");
+    }
+
     private const string DockedToolsAndHeadsAreStacked = """
         requireDock => {
             const header = document.getElementById('site-sticky-header');

@@ -304,7 +304,7 @@ function initializeLeaderboardFeel(): void {
         return true;
     }
 
-    function railActive(): boolean {
+    function railActive(sticky: number, headHeight: number): boolean {
         if (!board!.classList.contains("has-rank-rail") || byFlag?.checked
             || document.querySelector("dialog[open], .modal[style*='display: block'], .sidebar-overlay.active")) return false;
         const box = table!.getBoundingClientRect();
@@ -312,17 +312,22 @@ function initializeLeaderboardFeel(): void {
         // The last jump can reach the document's scroll limit before its row
         // reaches the header. Keep engaged navigation available to return up.
         const engaged = activePointer !== null || rail.contains(document.activeElement);
-        const bottomLimit = engaged ? stickyTop() + head.getBoundingClientRect().height + 1 : window.innerHeight * 0.6;
-        return headTop <= stickyTop() + 2 && box.top <= stickyTop() + 2 && box.bottom > bottomLimit;
+        const bottomLimit = engaged ? sticky + headHeight + 1 : window.innerHeight * 0.6;
+        // Docking the tools raises the column-head inset. Keep the rank rail's
+        // original entry point so it doesn't wake up while crossing the toolbar.
+        const siteHeader = parseFloat(root.style.getPropertyValue("--site-sticky-height")) || 52;
+        return headTop <= sticky + 2 && box.top <= (engaged ? sticky : siteHeader) + 2 && box.bottom > bottomLimit;
     }
 
     function syncRail(): void {
         railFrame = 0;
-        const line = stickyTop() + head.getBoundingClientRect().height + 8;
+        const sticky = stickyTop();
+        const headHeight = head.getBoundingClientRect().height;
+        const line = sticky + headHeight + 8;
         // Measure ticks, thumb and pointer positions against the same geometry.
         rail.style.top = `${Math.round(line + 4)}px`;
         if (railDirty) buildRail();
-        if (!railActive() || !placeTicks()) {
+        if (!railActive(sticky, headHeight) || !placeTicks()) {
             hideRail();
             return;
         }

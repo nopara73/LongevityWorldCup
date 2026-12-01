@@ -42,7 +42,10 @@
     }
 
     function offsets(): void {
-        const held = state === "docked";
+        // Before the toolbar reaches the header the results are still below
+        // this inset. Keeping it ready avoids restyling the heads and focus
+        // clearance every time a reader crosses the edge of the card.
+        const held = Number.isFinite(dockAt) && state !== "away";
         const top = held ? (sticky + dockHeight) + "px" : "";
         for (const element of [head, panel, title]) put(element, "--board-sticky-top", top);
         for (const element of flagHeads ?? []) put(element, "--board-sticky-top", top);
@@ -53,13 +56,14 @@
 
     function setState(next: State): void {
         if (state === next) return;
+        const awayChanged = state === "away" || next === "away";
         state = next;
         const fixed = next !== "rest";
         spacer.hidden = !fixed;
         toolbar!.classList.toggle("is-tools-only", fixed && lead > 0);
         toolbar!.classList.toggle("is-docked", fixed);
         toolbar!.classList.toggle("is-away", next === "away");
-        offsets();
+        if (awayChanged) offsets();
     }
 
     function updateAt(y: number): void {
@@ -99,6 +103,7 @@
             // At a new size measure the wrapped rankings in their natural place.
             dockAt = Infinity;
             setState("rest");
+            offsets();
             scheduleLayout();
             return;
         }
@@ -148,7 +153,7 @@
         leaveAt = end + y - sticky - dockHeight - headHeight - 60;
         watchCard(card.bottom - start);
         watchBoard(sticky + dockHeight + headHeight + 60);
-        if (state === "docked") offsets();
+        offsets();
         updateAt(y);
     }
 
@@ -171,7 +176,7 @@
             const height = inlineHeader();
             if (!height || Math.abs(height - sticky) <= 0.5) return;
             sticky = height;
-            if (state === "docked") offsets();
+            offsets();
             scheduleLayout();
         }).observe(root, { attributes: true, attributeFilter: ["style"] });
     }
@@ -201,7 +206,7 @@
         const detail = (event as CustomEvent<{ selection: string; selectionChanged: boolean; fromControls: boolean }>).detail;
         if (board.classList.contains("leaderboard--flags")) flagHeads = board.querySelectorAll<HTMLElement>(".flag-section-heading");
         else flagHeads = undefined;
-        if (state === "docked") offsets();
+        offsets();
         if (typeof ResizeObserver !== "function") scheduleLayout();
         if (!detail) return;
         selection = detail.selection;
