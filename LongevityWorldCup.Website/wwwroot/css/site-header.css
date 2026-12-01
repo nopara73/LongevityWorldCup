@@ -464,6 +464,41 @@ button.option-button:disabled {
     z-index: 10051;
 }
 
+.custom-alert-stack {
+    position: relative;
+    isolation: isolate;
+    width: min(100%, 26rem);
+    --alert-peek: min(10px, 1.2dvh);
+}
+
+/* The waiting cards share the panel's containing block, including on a bottom sheet. */
+.custom-alert-stack::before,
+.custom-alert-stack::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0 6% auto;
+    height: 2.5rem;
+    border: 1px solid var(--lwc-border-strong, var(--lwc-border));
+    border-radius: var(--lwc-radius-lg);
+    background: var(--lwc-surface);
+    box-shadow: var(--lwc-shadow-sm);
+    opacity: 0;
+    pointer-events: none;
+}
+.custom-alert-stack::after {
+    z-index: -2;
+    inset-inline: 12%;
+}
+#custom-alert:is([data-queued="1"], [data-queued="2"]) .custom-alert-stack::before {
+    opacity: 1;
+    transform: translateY(calc(-1 * var(--alert-peek)));
+}
+#custom-alert[data-queued="2"] .custom-alert-stack::after {
+    opacity: 1;
+    transform: translateY(calc(-2 * var(--alert-peek)));
+}
+
 /* One alert for every flow: a tone medallion, the message, one full-width OK.
    The tone is inferred from the caller's own wording, so no copy changes. */
 .custom-alert-panel {
@@ -473,15 +508,15 @@ button.option-button:disabled {
     display: flex;
     flex-direction: column;
     align-items: center;
-    width: min(100%, 26rem);
+    width: 100%;
     max-height: calc(100dvh - 2.5rem);
     overflow: auto;
     box-sizing: border-box;
-    padding: clamp(1rem, 5dvh, 2rem) clamp(1.25rem, 5vw, 1.75rem) clamp(1.25rem, 5vw, 1.5rem);
+    padding: calc(clamp(1rem, 5dvh, 2rem) + 4px) clamp(1.25rem, 5vw, 1.75rem) clamp(1.25rem, 5vw, 1.5rem);
     padding-left: max(clamp(1.25rem, 5vw, 1.75rem), env(safe-area-inset-left));
     padding-right: max(clamp(1.25rem, 5vw, 1.75rem), env(safe-area-inset-right));
     border: 1px solid var(--lwc-border);
-    border-top: 4px solid var(--alert-tone);
+    border-top: 0 solid var(--alert-tone);
     border-radius: var(--lwc-radius-lg);
     background: var(--lwc-surface);
     color: var(--lwc-ink);
@@ -491,22 +526,43 @@ button.option-button:disabled {
     animation: customAlertIn var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
 }
 
-#custom-alert[data-tone="success"] .custom-alert-panel {
+.custom-alert-panel::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 4px;
+    background: var(--alert-tone);
+    pointer-events: none;
+}
+
+#custom-alert[data-tone="success"] .custom-alert-panel,
+.custom-alert-mark[data-tone="success"] {
     --alert-tone: var(--lwc-success);
     --alert-tone-soft: var(--lwc-success-soft);
 }
 
-#custom-alert[data-tone="warning"] .custom-alert-panel {
+#custom-alert[data-tone="warning"] .custom-alert-panel,
+.custom-alert-mark[data-tone="warning"] {
     --alert-tone: var(--lwc-warning);
     --alert-tone-soft: var(--lwc-warning-soft);
 }
 
-#custom-alert[data-tone="danger"] .custom-alert-panel {
+#custom-alert[data-tone="danger"] .custom-alert-panel,
+.custom-alert-mark[data-tone="danger"] {
     --alert-tone: var(--lwc-danger);
     --alert-tone-soft: var(--lwc-danger-soft);
 }
 
+.custom-alert-mark[data-tone="info"] {
+    --alert-tone: var(--lwc-accent);
+    --alert-tone-soft: var(--lwc-accent-soft);
+}
+.custom-alert-faces {
+    display: grid;
+    flex: none;
+}
 .custom-alert-mark {
+    grid-area: 1 / 1;
     position: relative;
     display: grid;
     flex: none;
@@ -523,6 +579,56 @@ button.option-button:disabled {
 }
 
 /* Success moments celebrate through the shared LwcCelebrate layer (celebration.css). */
+.custom-alert-mark.is-turning-out { display: none; }
+#custom-alert[data-handover] .custom-alert-panel { animation: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .custom-alert-stack::before, .custom-alert-stack::after {
+        transition: opacity 180ms ease, transform 220ms var(--lwc-ease, ease);
+    }
+    #custom-alert:not([data-handover]) .custom-alert-panel::before { animation: alertRailIn 480ms var(--lwc-ease, ease) both; }
+    #custom-alert:not([data-handover]) #custom-alert-message { animation: alertTextIn 320ms var(--lwc-ease, ease) both; }
+    .custom-alert-mark[data-tone="danger"] i { animation: alertShake 520ms ease 240ms; }
+    .custom-alert-mark[data-tone="warning"] i { transform-origin: top; animation: alertSwing 700ms ease 240ms; }
+    .custom-alert-mark:is([data-tone="danger"], [data-tone="warning"], [data-tone="info"])::after {
+        content: "";
+        position: absolute;
+        inset: -7px;
+        border: 2px solid var(--alert-tone);
+        border-radius: inherit;
+        opacity: 0;
+        pointer-events: none;
+        animation: alertRing 700ms ease-out 220ms;
+    }
+    .custom-alert-mark[data-tone="info"]::after { animation-name: alertBreathe; }
+    .custom-alert-mark.is-turning-in { animation: alertTurnIn 280ms ease-out 160ms backwards; }
+    .custom-alert-mark.is-turning-out {
+        display: grid;
+        animation: alertTurnOut 160ms ease-in both;
+    }
+    .custom-alert-mark.is-turning-out::after, .custom-alert-mark.is-turning-out i { animation: none; }
+    #custom-alert button:active { scale: .97; }
+}
+
+@keyframes alertRailIn { from { transform: scaleX(0); } }
+@keyframes alertTextIn { from { transform: translateY(4px); } }
+@keyframes alertShake {
+    15%, 55% { transform: translateX(-4px) rotate(-5deg); }
+    35%, 75% { transform: translateX(3px) rotate(4deg); }
+}
+@keyframes alertSwing {
+    20% { transform: rotate(16deg); }
+    45% { transform: rotate(-10deg); }
+    70% { transform: rotate(4deg); }
+}
+@keyframes alertRing { from { opacity: .65; transform: scale(.9); } to { opacity: 0; transform: scale(1.4); } }
+@keyframes alertBreathe { 50% { opacity: .45; transform: scale(1.12); } }
+@keyframes alertTurnIn { from { transform: perspective(450px) rotateY(-90deg); } }
+@keyframes alertTurnOut { to { transform: perspective(450px) rotateY(90deg); } }
+
+@media (forced-colors: active) {
+    .custom-alert-panel { border-top: 1px solid CanvasText; }
+}
 
     #custom-alert p {
         width: 100%;
@@ -650,6 +756,7 @@ button.option-button:disabled {
 
 /* Phones: the alert rises as a bottom sheet, with OK under the thumb. */
 @media (max-width: 600px) {
+    .custom-alert-stack { width: 100%; }
     #custom-alert {
         align-items: flex-end;
         padding: max(12px, env(safe-area-inset-top)) 0 0;
@@ -681,14 +788,29 @@ button.option-button:disabled {
     }
 }
 
+/* Leave room for enlarged text on small sheets. Only decoration and spacing are capped. */
+@media (max-width: 360px) and (max-height: 600px) {
+    .custom-alert-panel {
+        padding-left: max(min(1.25rem, 5vw), env(safe-area-inset-left));
+        padding-right: max(min(1.25rem, 5vw), env(safe-area-inset-right));
+    }
+    .custom-alert-mark {
+        width: min(3.5rem, 10dvh);
+        height: min(3.5rem, 10dvh);
+        margin-bottom: min(1rem, 2dvh);
+    }
+    #custom-alert p { margin-bottom: min(1.5rem, 3dvh); }
+}
+
 @media (max-height: 400px) {
     .custom-alert-panel {
         max-height: calc(100dvh - max(12px, env(safe-area-inset-top)));
         padding-block: min(0.75rem, 3dvh);
+        padding-top: calc(min(0.75rem, 3dvh) + 4px);
         padding-bottom: max(min(0.75rem, 3dvh), env(safe-area-inset-bottom));
     }
 
-    .custom-alert-mark {
+    .custom-alert-faces, .custom-alert-mark {
         display: none;
     }
 
