@@ -128,6 +128,9 @@ public sealed class AthleteDataAnalyticsBrowserTests(
         }
         var page = await OpenAsync(context);
         await page.WaitForFunctionAsync("() => window.Chart?.getChart(document.getElementById('ageRadarChart'))?.scales?.r?.drawingArea > 0");
+        var fixtureVersion = await page.EvaluateAsync<string>("() => window.Chart.version");
+        await Expect(page.Locator("head script[src^='https://cdn.jsdelivr.net/npm/chart.js@']"))
+            .ToHaveAttributeAsync("src", $"https://cdn.jsdelivr.net/npm/chart.js@{fixtureVersion}");
         var canvas = page.Locator("#detailsModal .modal-content:not(.is-loading) #ageRadarChart[tabindex]");
         await canvas.ScrollIntoViewIfNeededAsync();
 
@@ -923,7 +926,7 @@ public sealed class AthleteDataAnalyticsBrowserTests(
             });
         });
         var chartScript = Path.Combine(AppContext.BaseDirectory, "Fixtures", "chart.umd.js");
-        await context.RouteAsync("https://cdn.jsdelivr.net/npm/chart.js@4.6.1", route => route.FulfillAsync(new()
+        await context.RouteAsync("https://cdn.jsdelivr.net/npm/chart.js@*", route => route.FulfillAsync(new()
         {
             ContentType = "application/javascript", Path = chartScript
         }));

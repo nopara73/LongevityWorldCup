@@ -91,6 +91,34 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
     }
 
     [Theory]
+    [InlineData(1440, false)]
+    [InlineData(390, true)]
+    public async Task FlagLeagueEmblems_ShowBothCompleteFlags(int width, bool javaScript)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 900 }, JavaScriptEnabled = javaScript
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard?filters=cyberspace,hungary");
+        if (javaScript)
+            await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+
+        var mark = page.Locator(".league-emblem-mark.fi-cyberspace");
+        var badge = page.Locator(".league-emblem-badge.fi-hu");
+        foreach (var flag in new[] { mark, badge })
+            await Assertions.Expect(flag).ToHaveCSSAsync("background-size", "contain");
+
+        var first = await mark.BoundingBoxAsync();
+        var second = await badge.BoundingBoxAsync();
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+        foreach (var bounds in new[] { first, second })
+            Assert.InRange(Math.Abs(bounds.Width - bounds.Height * 4 / 3), 0, 1);
+        Assert.True(first.X + first.Width <= second.X || first.Y + first.Height <= second.Y, "The badge obscures the first flag.");
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task LeagueMasthead_ChangesOnlyForTheChosenLeague(bool reduced)
