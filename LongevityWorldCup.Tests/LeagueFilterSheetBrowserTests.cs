@@ -43,6 +43,9 @@ public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture brows
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(page.Locator(".sidebar-toggle")).ToBeFocusedAsync();
         Assert.True(await page.Locator(".sidebar-toggle").EvaluateAsync<bool>("e => e.matches(':focus-visible') && e.classList.contains('is-keyboard-focus')"));
+        // Exercise Clear in the open panel. Applying a docked desktop filter closes it.
+        await page.EvaluateAsync("scrollTo({ top: 0, behavior: 'instant' })");
+        await Assertions.Expect(page.Locator(".leaderboard-toolbar:not(.is-docked)")).ToBeVisibleAsync();
         await page.Keyboard.PressAsync("Enter");
         await page.Locator("input[name=leagueTrack][value=Amateur i]").CheckAsync();
         await page.Locator("#clearSidebarFiltersBtn").ClickAsync();
