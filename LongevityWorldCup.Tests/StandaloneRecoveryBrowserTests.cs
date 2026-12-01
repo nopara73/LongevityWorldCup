@@ -34,6 +34,59 @@ public sealed class StandaloneRecoveryBrowserTests(
         return context;
     }
 
+    [Fact]
+    public async Task Outage_LoadingThePortraitDoesNotPostponeTheFirstCheck()
+    {
+        await using var context = await RecoveryContextAsync();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/error/herold.png", async route =>
+        {
+            await release.Task;
+            await route.ContinueAsync();
+        });
+        var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
+        await page.Clock.PauseAtAsync(DateTime.UtcNow.AddHours(1));
+        try
+        {
+            await page.GotoAsync("/error/503.html", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await page.Clock.RunForAsync(12000);
+            release.TrySetResult();
+            await page.WaitForLoadStateAsync(LoadState.Load);
+            await page.Clock.RunForAsync(7999);
+            Assert.Equal(0, await page.EvaluateAsync<int>("probes.length"));
+            await page.Clock.RunForAsync(2);
+            Assert.Equal(1, await page.EvaluateAsync<int>("probes.length"));
+        }
+        finally { release.TrySetResult(); }
+    }
+
+    [Fact]
+    public async Task Outage_EnablingMotionShowsTimeAlreadySpentWaiting()
+    {
+        await using var context = await RecoveryContextAsync();
+        await context.AddInitScriptAsync("""
+            const nativeTimeout = window.setTimeout.bind(window);
+            window.setTimeout = function (callback, delay, ...args) {
+                if (delay === 20000) window.retryStart = performance.now();
+                return nativeTimeout(callback, delay, ...args);
+            };
+            """);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/error/502.html");
+        await page.WaitForFunctionAsync("() => performance.now() - window.retryStart > 800");
+        var start = await page.EvaluateAsync<double>("window.retryStart");
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+        await page.WaitForFunctionAsync("""
+            () => {
+                const ring = document.querySelector('.error-card').getAnimations({subtree: true})
+                    .find(animation => animation.animationName === 'fan-cam-countdown');
+                return ring && Math.abs(ring.currentTime - (performance.now() - window.retryStart)) < 150;
+            }
+            """, null, new() { Timeout = 3000 });
+        Assert.Equal(start, await page.EvaluateAsync<double>("window.retryStart"));
+    }
+
     [Theory]
     [InlineData(502)]
     [InlineData(503)]

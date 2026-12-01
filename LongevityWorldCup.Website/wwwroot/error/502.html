@@ -349,7 +349,7 @@
         if (!card.getAnimations || !window.requestAnimationFrame) return;
         var startedAt = scheduledAt;
         window.requestAnimationFrame(function () {
-          if (startedAt !== scheduledAt) return;
+          if (!timer || startedAt !== scheduledAt) return;
           card.getAnimations({ subtree: true }).forEach(function (animation) {
             if (animation.animationName === "fan-cam-countdown" || animation.animationName === "outage-meter")
               animation.currentTime = Math.min(20000, performance.now() - startedAt);
@@ -358,6 +358,7 @@
       }
       function stop() {
         clearTimeout(timer);
+        timer = 0;
         clearTimeout(deadline);
         var previous = probe;
         probe = null;
@@ -367,13 +368,8 @@
         if (meter) meter.classList.remove("is-running");
       }
       function schedule() {
-        clearTimeout(timer);
-        if (!active || document.visibilityState !== "visible" || probe) return;
-        if (meter) {
-          meter.classList.remove("is-running");
-          void meter.offsetWidth;
-          meter.classList.add("is-running");
-        }
+        if (timer || !active || document.visibilityState !== "visible" || probe) return;
+        if (meter) meter.classList.add("is-running");
         timer = setTimeout(check, 20000);
         scheduledAt = performance.now();
         syncClock();
@@ -383,6 +379,7 @@
         var controller = new AbortController();
         probe = controller;
         clearTimeout(timer);
+        timer = 0;
         if (meter) meter.classList.remove("is-running");
         card.setAttribute("data-retry", "checking");
         button.setAttribute("aria-busy", "true");
@@ -412,6 +409,12 @@
         }
       }
       button.addEventListener("click", check);
+      if (window.matchMedia) {
+        var motion = window.matchMedia("(prefers-reduced-motion: no-preference)");
+        if (motion.addEventListener) motion.addEventListener("change", function (event) {
+          if (event.matches && timer) syncClock();
+        });
+      }
       card.addEventListener("animationend", function (event) {
         if (event.animationName === "outage-still" && card.getAttribute("data-retry") === "still")
           card.removeAttribute("data-retry");
