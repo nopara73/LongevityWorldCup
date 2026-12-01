@@ -262,7 +262,6 @@
         max-height: 17rem;
         padding: 2px;
         overflow-y: auto;
-        overscroll-behavior: contain;
         scrollbar-width: thin;
     }
 
