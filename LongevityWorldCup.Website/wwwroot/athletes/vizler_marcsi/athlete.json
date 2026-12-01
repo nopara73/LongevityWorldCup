@@ -1,0 +1,28 @@
+{
+  "Name": "Vizler Marcsi",
+  "DisplayName": null,
+  "MediaContact": "vizlernemarcsi@gmail.com",
+  "DateOfBirth": {
+    "Year": 1968,
+    "Month": 11,
+    "Day": 17
+  },
+  "Biomarkers": [
+    {
+      "Date": "2026-11-18",
+      "AlbGL": 43,
+      "CreatUmolL": 92,
+      "GluMmolL": 4.6,
+      "CrpMgL": 1.5,
+      "LymPc": 41.1,
+      "McvFL": 96,
+      "RdwPc": 13.6,
+      "AlpUL": 56,
+      "Wbc1000cellsuL": 8
+    }
+  ],
+  "Division": "Women's",
+  "Flag": "Hungary",
+  "Why": "Az én belső motivációm az, h energikusan, egészségesen, gyógyszer mentesen éljem meg az idős kort. A gyerekeimmel, unokáimmal aktívan tölthessek időt, ne váljon nehezemre akár 70-80 évesen is leguggolni hozzájuk vagy felemelni őket.",
+  "PersonalLink": "https://movefit.hu/"
+}
