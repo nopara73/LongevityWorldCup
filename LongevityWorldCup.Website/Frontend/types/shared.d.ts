@@ -539,12 +539,12 @@ interface Window {
     styleWithBadgeVars?(style: string): string;
     __lwcBadgeTipBound?: boolean;
     __lwcBadgeLightBound?: boolean;
-    __lwcBadgeCabinetBound?: boolean;
     getBadgeRarity?(badge: ServerBadge): 'legendary' | 'rare' | '';
     LwcBadges?: {
         searchText(athlete: BadgeAthlete, guess: unknown): string;
         celebrate(scope: Element | null | undefined): void;
         rarity(badge: ServerBadge): 'legendary' | 'rare' | '';
+        makeMedal(source: Element, extraClass: string): HTMLElement;
         stashOverflow(owner: HTMLElement, html: string): void;
     };
     setBadges(athlete: BadgeAthlete, athleteCell: HTMLElement | null | undefined): void;

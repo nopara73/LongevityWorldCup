@@ -6488,6 +6488,11 @@ function setModalBadgeExplainer(shelf, item) {
     panel.className = 'modal-badge-explainer';
     panel.id = 'modalBadgeExplainer';
     panel.setAttribute('role', 'region');
+    const medal = item.querySelector('.badge-class');
+    if (medal) {
+        panel.appendChild(window.LwcBadges.makeMedal(medal, 'badge-explainer-medal'));
+        panel.classList.add('has-badge-replica');
+    }
     const heading = document.createElement('strong');
     heading.className = 'modal-badge-explainer-title';
     heading.id = 'modalBadgeExplainerTitle';
@@ -6502,21 +6507,30 @@ function setModalBadgeExplainer(shelf, item) {
     }
     toggle.setAttribute('aria-controls', panel.id);
 
+    const items = Array.from(shelf.querySelectorAll('.modal-badge-item'));
+    const selectedIndex = items.indexOf(item);
     const placePanel = () => {
         if (!shelf.isConnected || !item.isConnected || !shelf.getClientRects().length) {
             setModalBadgeExplainer(shelf, null);
             return;
         }
-        // Measure natural rows without the old panel reserving a grid row.
-        panel.remove();
-        const items = Array.from(shelf.querySelectorAll('.modal-badge-item'));
-        // Hover/mint transforms move painted bounds, not the shelf's grid row.
-        const top = item.offsetTop;
-        const rowEnd = items.filter(other => Math.abs(other.offsetTop - top) < 1).pop() || item;
-        rowEnd.after(panel);
-        const panelRect = panel.getBoundingClientRect();
-        const badgeRect = (item.querySelector('.badge-class') || item).getBoundingClientRect();
-        panel.style.setProperty('--explainer-caret', `${Math.round(badgeRect.left + badgeRect.width / 2 - panelRect.left)}px`);
+        const style = getComputedStyle(shelf);
+        let columns;
+        if (style.display === 'flex') {
+            // Short shelves wrap equal-width cells, centered on each line.
+            const contentWidth = parseFloat(style.width) - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
+                - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+            const gap = parseFloat(style.columnGap);
+            columns = Math.max(1, Math.floor((contentWidth + gap) / (parseFloat(getComputedStyle(item).width) + gap)));
+        } else {
+            columns = style.gridTemplateColumns.split(' ').length;
+        }
+        const nextRow = (Math.floor(selectedIndex / columns) + 1) * columns;
+        const rowEnd = items[Math.min(nextRow, items.length) - 1];
+        if (rowEnd.nextElementSibling !== panel) rowEnd.after(panel);
+        // Layout coordinates keep the caret on target during medal and card animations.
+        const caret = Math.round(item.offsetLeft + item.offsetWidth / 2 - panel.offsetLeft) + 'px';
+        if (panel.style.getPropertyValue('--explainer-caret') !== caret) panel.style.setProperty('--explainer-caret', caret);
     };
     placePanel();
     // Container and font changes can alter row placement without window resize.
@@ -6525,7 +6539,7 @@ function setModalBadgeExplainer(shelf, item) {
         modalBadgeExplainerFrame = requestAnimationFrame(placePanel);
     });
     modalBadgeExplainerObserver.observe(shelf);
-    shelf.querySelectorAll('.modal-badge-item').forEach(badge => modalBadgeExplainerObserver.observe(badge));
+    modalBadgeExplainerObserver.observe(item);
 }
 
 function getBiomarkerTestDate(value) {

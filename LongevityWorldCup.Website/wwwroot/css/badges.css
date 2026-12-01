@@ -627,10 +627,8 @@ html .badge-class.badge-earned:not(.badge-family-domain){
 
 /* ==========================================================================
    Trophy cabinet (profile shelf)
-   The shelf reads as a lit cabinet: each medal stands in a soft pool of
-   light, with no ruled ledges between the medals and their names. Choosing a badge lifts it off
-   its ledge under a spotlight instead of greying its cell, and its story opens
-   as a display card that carries a small replica of the medal (badges.ts).
+   Each medal stands in a soft pool of light. The chosen medal rises above
+   its name and appears again on its story card.
    ========================================================================== */
 #detailsModal .modal-badge-strip{
     --cabinet-light:rgba(246,244,237,.14);
@@ -685,7 +683,7 @@ html .badge-class.badge-earned:not(.badge-family-domain){
     display:flex;
     flex-wrap:wrap;
     justify-content:center;
-    column-gap:1rem;
+    column-gap:var(--cabinet-gap,1rem);
 }
 #detailsModal .modal-badge-strip:not(:has(> .modal-badge-item:nth-child(5 of .modal-badge-item)))>.modal-badge-item{flex:0 0 6.5rem}
 #detailsModal .modal-badge-strip:not(:has(> .modal-badge-item:nth-child(5 of .modal-badge-item)))>.modal-badge-explainer{flex:1 0 100%}
@@ -718,7 +716,7 @@ html .badge-class.badge-earned:not(.badge-family-domain){
 #detailsModal .modal-badge-explainer.has-badge-replica .modal-badge-explainer-detail{margin-top:.1rem}
 
 @media (max-width:768px){
-    #detailsModal .modal-badge-strip{--cabinet-medal:50px;row-gap:.2rem;padding-bottom:.45rem}
+    #detailsModal .modal-badge-strip{--cabinet-medal:50px;--cabinet-gap:.25rem;row-gap:.2rem;padding-bottom:.45rem}
     #detailsModal .modal-badge-explainer.has-badge-replica{padding:.7rem .85rem .75rem .7rem;column-gap:.7rem}
     #detailsModal .modal-badge-explainer .badge-explainer-medal{width:36px;height:36px;font-size:1rem}
 }
