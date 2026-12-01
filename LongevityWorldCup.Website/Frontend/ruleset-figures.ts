@@ -113,7 +113,8 @@
         for (const entry of entries) {
             if (!entry.isIntersecting) continue;
             observer.unobserve(entry.target);
-            const figure = entry.target as HTMLElement;
+            const figure = entry.target.closest<HTMLElement>(".ruleset-figure");
+            if (!figure) continue;
             const name = nameOf(figure);
             if (seen.includes(name)) continue;
             seen.push(name);
@@ -121,5 +122,10 @@
             moments[name.split("-")[0] ?? ""]?.(figure);
         }
     }, { threshold: 0.5 });
-    figures.forEach(figure => { if (!seen.includes(nameOf(figure))) observer.observe(figure); });
+    for (const figure of figures) {
+        if (seen.includes(nameOf(figure))) continue;
+        // The entire diagram can be taller than two viewports at large text sizes.
+        const firstMark = figure.querySelector(".rf-medal, .rf-coin, .rf-hub, .rf-node, .rf-frame");
+        observer.observe(firstMark ?? figure);
+    }
 })();

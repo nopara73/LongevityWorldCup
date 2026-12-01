@@ -135,13 +135,14 @@ public sealed class RulesetFiguresBrowserTests(
     }
 
     [Theory]
-    [InlineData(ReducedMotion.NoPreference)]
-    [InlineData(ReducedMotion.Reduce)]
-    public async Task PrizeMoneyToken_MeasuresBeforePlaybackAndRunsOnce(ReducedMotion motion)
+    [InlineData(ReducedMotion.NoPreference, 1440, 900, 100)]
+    [InlineData(ReducedMotion.NoPreference, 320, 640, 200)]
+    [InlineData(ReducedMotion.Reduce, 1440, 900, 100)]
+    public async Task PrizeMoneyToken_MeasuresBeforePlaybackAndRunsOnce(ReducedMotion motion, int width, int height, int textPercent)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = motion
+            ViewportSize = new() { Width = width, Height = height }, ReducedMotion = motion
         });
         await context.AddInitScriptAsync("""
             window.moneyPlayback = { tokens: 0, coins: 0, readsDuringPlayback: 0 };
@@ -165,8 +166,10 @@ public sealed class RulesetFiguresBrowserTests(
         {
             await NavigateAndSettleAsync(page, "/ruleset");
             var figure = page.Locator(".ruleset-figure--money");
-            await figure.EvaluateAsync("el => el.scrollIntoView({ block: 'center', behavior: 'instant' })");
-            await figure.EvaluateAsync("""
+            await page.EvaluateAsync("percent => document.documentElement.style.fontSize = percent + '%'", textPercent);
+            var firstCoin = figure.Locator(".rf-coin").First;
+            await firstCoin.EvaluateAsync("el => el.scrollIntoView({ block: 'center', behavior: 'instant' })");
+            await firstCoin.EvaluateAsync("""
                 el => new Promise(resolve => {
                     const observer = new IntersectionObserver(entries => {
                         if (entries.some(e => e.isIntersecting)) {
