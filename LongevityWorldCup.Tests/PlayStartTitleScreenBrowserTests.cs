@@ -208,6 +208,57 @@ public sealed class PlayStartTitleScreenBrowserTests(
         await Assertions.Expect(button).ToHaveCSSAsync("color", "rgb(255, 255, 255)");
     }
 
+    [Theory]
+    [InlineData(1440, 900, false)]
+    [InlineData(390, 844, true)]
+    public async Task DepartingArena_LeavesTrackChoicesInFrontFromTheFirstFrame(int width, int height, bool touch)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height },
+            HasTouch = touch,
+            IsMobile = touch,
+            ReducedMotion = ReducedMotion.NoPreference
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/play");
+        await page.Locator(".play-arena.is-lit").WaitForAsync();
+        await page.EvaluateAsync("""
+            () => {
+                // Sample in the click that opens the chooser, before another
+                // protocol round trip can let the camera finish on a slow runner.
+                document.addEventListener('click', () => {
+                    const issues = [];
+                    const arena = document.querySelector('.play-arena');
+                    const heading = document.querySelector('#joinTrackPanel h1');
+                    const choices = [...document.querySelectorAll(
+                        '#joinStartAmateurBtn, #joinGoProButton, #joinMobileStartAmateurBtn, #joinMobileGoProButton'
+                    )].filter(button => button.getClientRects().length);
+                    if (!arena.classList.contains('is-dollying')) issues.push('camera did not start');
+                    if (document.activeElement !== heading) issues.push('track heading did not receive focus');
+                    if (choices.length !== 2 || choices.some(button => button.disabled)) issues.push('track choices unavailable');
+
+                    // A pointer-transparent layer can still *paint* over the
+                    // choices. Include it in hit testing to check paint order.
+                    arena.style.pointerEvents = 'auto';
+                    for (const element of [heading, ...choices]) {
+                        const r = element.getBoundingClientRect();
+                        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                        if (!element.contains(hit)) issues.push('covered: ' + (element.id || element.textContent));
+                    }
+                    arena.style.removeProperty('pointer-events');
+                    window.trackHandoverIssues = issues;
+                }, { once: true });
+            }
+            """);
+
+        var door = page.Locator("#newGameBtn");
+        if (touch) await door.TapAsync();
+        else await door.PressAsync("Enter");
+
+        Assert.Empty(await page.EvaluateAsync<string[]>("() => window.trackHandoverIssues"));
+    }
+
     [Fact]
     public async Task StartIntro_RaisesTheTitleWordByWordThenTheCrestThenTheMenu()
     {
