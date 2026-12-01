@@ -1088,12 +1088,18 @@ function setBadgeScrollLock(locked: boolean): void {
             // Wheel and touch input on the backdrop can otherwise scroll the embedding profile.
             element.style.overscrollBehavior = 'contain';
         });
-        const profile = window.frameElement?.closest<HTMLElement>('#detailsModal');
-        if (profile) {
+        const scroller = window.frameElement?.closest<HTMLElement>('#detailsModal .modal-content');
+        const profile = scroller?.closest('#detailsModal');
+        if (profile && scroller) {
             // Events inside the frame belong to its native modal. Treat a tap
             // on the surrounding profile as a backdrop tap and keep it still.
             profileSheetListeners = new AbortController();
             const options = { capture: true, passive: false, signal: profileSheetListeners.signal };
+            // WebKit may reveal the dialog by scrolling its parent on a later frame.
+            const scrollTop = scroller.scrollTop;
+            scroller.addEventListener('scroll', () => {
+                if (Math.abs(scroller.scrollTop - scrollTop) > 1) scroller.scrollTo({ top: scrollTop, behavior: 'instant' });
+            }, { passive: true, signal: profileSheetListeners.signal });
             const prevent = (event: Event) => event.preventDefault();
             profile.addEventListener('wheel', prevent, options);
             profile.addEventListener('touchmove', prevent, options);
@@ -1199,20 +1205,21 @@ function openBadgeCard(tip: HTMLElement, badge: HTMLElement, text: string): void
     // Give the native dialog its in-frame return target before it takes focus.
     if (window.frameElement?.closest('#detailsModal') && document.activeElement !== badge) badge.focus({ preventScroll: true });
     badgeTipMode = 'card';
+    const sheet = isBadgeSheet();
     fillBadgeTip(tip, text, badge, 'card');
     tip.setAttribute('role', 'dialog');
     tip.setAttribute('aria-hidden', 'false');
     tip.setAttribute('aria-label', overflowStash.has(badge) ? text.split('\n')[0] || text : text.split(':')[0] || text);
-    tip.setAttribute('aria-modal', String(isBadgeSheet()));
+    tip.setAttribute('aria-modal', String(sheet));
     badge.setAttribute('aria-expanded', 'true');
     if (badge.ownerDocument === document) badge.setAttribute('aria-controls', tip.id);
     badge.removeAttribute('aria-describedby');
     const dialog = tip as HTMLDialogElement;
     // Place before native dialog focus can scroll an unpositioned control.
     placeBadgeTip(tip, badge);
-    if (isBadgeSheet()) dialog.showModal();
+    setBadgeScrollLock(sheet);
+    if (sheet) dialog.showModal();
     else dialog.show();
-    setBadgeScrollLock(isBadgeSheet());
     placeBadgeTip(tip, badge);
     badge.classList.add('is-badge-tip-owner');
     tip.querySelector<HTMLElement>('.badge-tip-content')?.focus({ preventScroll: true });

@@ -235,6 +235,13 @@ public sealed class UiInteractionBrowserTests(
                     await page.Mouse.MoveAsync(width / 2, 250);
                     await page.Mouse.WheelAsync(0, 200);
                     await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+                    // WebKit can scroll the embedding page after the native dialog has taken focus.
+                    await page.Locator("#detailsModal .modal-content").EvaluateAsync("""
+                        async scroller => {
+                            scroller.scrollBy({ top: 180, behavior: 'instant' });
+                            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                        }
+                        """);
                 }
             }
             else
