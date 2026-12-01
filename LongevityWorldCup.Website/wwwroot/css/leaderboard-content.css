@@ -4157,15 +4157,10 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     white-space:nowrap;
 }
 
-/* The row in hand lifts its trend: a firmer line, a fuller area and a larger
-   latest point; a press deepens the band. */
-#detailsModal .biomarker-overview-history :is(line, path){
-    transition:stroke-width var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), opacity var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
-}
+/* Emphasize the selected trend in one paint, regardless of how many readings it contains. */
 #detailsModal .biomarker-overview-history circle{
     transform-box:fill-box;
     transform-origin:center;
-    transition:transform 180ms var(--lwc-ease, ease);
 }
 #detailsModal .result-summary:is(:has(button:enabled):hover, :has(button:focus-visible), .is-expanded) .biomarker-overview-trend line:not(.sparkline-track):not(.sparkline-tick){
     stroke-width:2.4;
@@ -4236,7 +4231,6 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 #detailsModal .result-plot canvas{ opacity:0; transition:opacity 220ms var(--lwc-ease, ease); }
 #detailsModal .result-plot.is-drawn canvas{ opacity:1; }
 @media (prefers-reduced-motion: reduce){
-    #detailsModal .biomarker-overview-history :is(line, path, circle),
     #detailsModal .biomarker-overview-arrow,
     #detailsModal .result-plot canvas{ transition:none; }
 }

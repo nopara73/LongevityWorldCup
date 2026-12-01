@@ -129,7 +129,10 @@ public sealed class AthleteDataAnalyticsBrowserTests(
                         section.addEventListener('click', () => {
                             const panels = section.querySelectorAll('.result-detail-row:not([hidden])').length;
                             requestAnimationFrame(() => {
-                                window.resultSwitch = { panels, drift: Math.abs(row.getBoundingClientRect().top - top) };
+                                const segmentAnimations = [...section.querySelectorAll('.biomarker-overview-trend svg')]
+                                    .flatMap(svg => svg.getAnimations({ subtree: true }));
+                                window.resultSwitch = { panels, drift: Math.abs(row.getBoundingClientRect().top - top),
+                                    animatedSegments: segmentAnimations.filter(a => a.effect?.target?.ownerSVGElement).length };
                             });
                         }, { once: true });
                     }, { capture: true, once: true });
@@ -140,6 +143,7 @@ public sealed class AthleteDataAnalyticsBrowserTests(
             var result = await page.EvaluateAsync<JsonElement>("window.resultSwitch");
             Assert.Equal(1, result.GetProperty("panels").GetInt32());
             Assert.InRange(result.GetProperty("drift").GetDouble(), 0, 1);
+            Assert.Equal(0, result.GetProperty("animatedSegments").GetInt32());
             await Expect(button).ToBeFocusedAsync();
             await Expect(button).ToHaveAttributeAsync("aria-expanded", "true");
         }
