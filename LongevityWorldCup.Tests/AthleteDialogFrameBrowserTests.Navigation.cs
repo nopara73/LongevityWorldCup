@@ -100,6 +100,7 @@ public sealed partial class AthleteDialogFrameBrowserTests
     public async Task Paging_DoesNotRemeasureActionsAfterTheDialogHasClosed()
     {
         await using var context = await NewContextAsync(390, 844, dark: false);
+        await context.Clock.InstallAsync();
         var page = await OpenProfileAsync(context, Profile, "michael-lustgarten");
         await page.Locator(".modal-content > .athlete-steps [data-step=next]").ClickAsync();
         await WaitForProfileAsync(page);
@@ -108,19 +109,18 @@ public sealed partial class AthleteDialogFrameBrowserTests
 
         // A previous implementation polled each action at 450, 1100 and
         // 2400 ms after the identity changed, even after returning to the board.
-        var reads = await page.EvaluateAsync<int>("""
-            async () => {
-                let count = 0;
+        await page.EvaluateAsync("""
+            () => {
+                window.closedActionReads = 0;
                 const action = document.getElementById('shareAthleteProfile');
-                action.getClientRects = () => { count++; return Element.prototype.getClientRects.call(action); };
+                action.getClientRects = () => { window.closedActionReads++; return Element.prototype.getClientRects.call(action); };
                 const icon = action.querySelector('i');
                 const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth').get;
-                Object.defineProperty(icon, 'offsetWidth', { get() { count++; return width.call(this); } });
-                await new Promise(resolve => setTimeout(resolve, 2500));
-                return count;
+                Object.defineProperty(icon, 'offsetWidth', { get() { window.closedActionReads++; return width.call(this); } });
             }
             """);
-        Assert.Equal(0, reads);
+        await context.Clock.FastForwardAsync(2500);
+        Assert.Equal(0, await page.EvaluateAsync<int>("window.closedActionReads"));
     }
 
     [Fact]
