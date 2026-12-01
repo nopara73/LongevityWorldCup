@@ -3959,6 +3959,12 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     main[data-leaderboard-page="full"] .leaderboard table td.age-reduction-td{ width:8.5rem; min-width:0; }
     main[data-leaderboard-page="full"] .leaderboard{ --portrait-size:44px; }
 }
+@media (max-width: 480px) and (pointer: coarse) {
+    main[data-leaderboard-page="full"] #athleteLeaderboard tr[data-athlete-name] > :is(.rank-td, .age-reduction-td) {
+        align-self: stretch;
+        align-items: center;
+    }
+}
 /* Small phones: the flex head row stays in view above the rows. */
 @media (max-width: 480px){
     html body main[data-leaderboard-page="full"] .leaderboard table thead th{ position:static; height:auto; box-shadow:none; background:none; text-transform:none; letter-spacing:0; }

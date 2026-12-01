@@ -1,0 +1,106 @@
+using System.Text.Json.Nodes;
+using LongevityWorldCup.Website.Business;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Playwright;
+using Xunit;
+using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
+
+namespace LongevityWorldCup.Tests;
+
+public sealed partial class LeaderboardFeelBrowserTests
+{
+    [Fact]
+    public async Task PhoneScoreAndRank_OpenThePreviewAcrossTheHeightOfThePortrait()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true, IsMobile = true
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/leaderboard");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var row = page.Locator(Rows + ":visible").Nth(4);
+        await row.ScrollIntoViewIfNeededAsync();
+        foreach (var selector in new[] { ".rank-td", ".age-reduction-td" })
+        {
+            var cell = (await row.Locator(selector).BoundingBoxAsync())!;
+            var photo = (await row.Locator(".portrait").BoundingBoxAsync())!;
+            await page.Touchscreen.TapAsync(cell.X + cell.Width / 2, photo.Y + 4);
+            await Assertions.Expect(page.Locator("#leaderboard-peek")).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator(".lb-lane.is-on")).ToHaveCountAsync(0);
+            await page.Keyboard.PressAsync("Escape");
+            await Assertions.Expect(page.Locator("#leaderboard-peek")).ToBeHiddenAsync();
+        }
+    }
+
+    [Fact]
+    public async Task RankedRow_ComparesAgainstTheFieldBeforeAndAfterHydration()
+    {
+        using var client = App.CreateClient();
+        var source = JsonNode.Parse(await client.GetStringAsync("/api/data/athletes"))!.AsArray();
+        var athletes = new PublicLeaderboardSnapshot(source, DateTime.UtcNow.Date)
+            .Select("/league/bortz-improvement", QueryCollection.Empty).Snapshot.Rows;
+        var leader = athletes.Min(row => row.EffectiveAgeReductionYears)!.Value;
+        var athlete = athletes.First(row => row.EffectiveAgeReductionYears < 0 && row.EffectiveAgeReductionYears > leader);
+        var expected = athlete.EffectiveAgeReductionYears!.Value / leader;
+
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 1440, Height = 900 } });
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/api/data/athletes", async route =>
+        {
+            await release.Task;
+            await route.ContinueAsync();
+        });
+        var page = await context.NewPageAsync();
+        try
+        {
+            await page.GotoAsync("/league/bortz-improvement", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            var row = page.Locator(Rows).Filter(new() { Has = page.Locator($"a[href='{athlete.AthletePath}']") });
+            await row.Locator(".age-reduction").HoverAsync();
+            await Assertions.Expect(page.Locator(".lb-lane.is-on")).ToHaveCountAsync(1);
+            async Task CheckReachAsync()
+            {
+                var drawn = await page.Locator(".lb-lane-reach").EvaluateAsync<double>(
+                    "el => el.getBoundingClientRect().width / el.offsetWidth");
+                Assert.InRange(drawn, expected - .001, expected + .001);
+            }
+            await CheckReachAsync();
+            release.TrySetResult();
+            await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+            await row.Locator(".age-reduction").HoverAsync();
+            await CheckReachAsync();
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task ComparisonLeavesTheHeaderAndFollowsTheLatestFocus()
+    {
+        var (context, page) = await OpenAsync();
+        await using var _ = context;
+        var rows = page.Locator(Rows + ":visible");
+        var first = rows.Nth(4);
+        var next = rows.Nth(5);
+        await first.Locator(".age-reduction").HoverAsync();
+        await Assertions.Expect(page.Locator(".lb-lane.is-on")).ToHaveCountAsync(1);
+        await page.Locator("#athleteLeaderboard th").First.HoverAsync();
+        await Assertions.Expect(page.Locator(".is-laned")).ToHaveCountAsync(0);
+
+        await page.Keyboard.PressAsync("Tab");
+        // Deliver the two input intents in one paint opportunity.
+        await first.EvaluateAsync("""
+            from => {
+                from.dispatchEvent(new PointerEvent('pointerover', {bubbles: true, pointerType: 'mouse'}));
+                from.nextElementSibling.querySelector('.athlete-name').focus();
+                return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+            }
+            """);
+        await Assertions.Expect(next.Locator(".athlete-name")).ToBeFocusedAsync();
+        Assert.Equal(await next.GetAttributeAsync("data-athlete-name"),
+            await page.Locator(".is-laned").GetAttributeAsync("data-athlete-name"));
+    }
+}
+
