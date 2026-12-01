@@ -4394,7 +4394,10 @@ function finishLeaderboardFilter(selectedState, query, { updateUrl, orderingOnly
     // again for each athlete turns a single input into thousands of DOM queries.
     renderedStandingsComparable = !hasActiveLeaderboardState();
     const fromControls = updateUrl || orderingOnly;
-    if (fromControls && selectionChanged && sidebar?.classList.contains('docked-deck')) closeSidebar();
+    if (fromControls && selectionChanged && sidebar?.classList.contains('expanded') && !isMobileDrawerViewport()
+        && (sidebar.classList.contains('docked-deck') || sidebarToggle.closest('.leaderboard-toolbar.is-docked:not(.is-away)'))) {
+        closeSidebar({ applied: true });
+    }
     document.dispatchEvent(new CustomEvent('lwc:standings-ready', { detail: { selection, selectionChanged, fromControls } }));
 
     // Initial hydration must preserve direct rank/profile fragments and unrelated URL state.
@@ -7430,9 +7433,9 @@ function isMobileDrawerViewport() {
 
 function syncSidebarPanelInteractivity() {
     if (!sidebarPanel) return;
-    const open = sidebar.classList.contains('expanded') && !sidebar.classList.contains('is-closing');
-    sidebarPanel.inert = !open;
-    sidebarPanel.setAttribute('aria-hidden', open ? 'false' : 'true');
+    const hidden = !sidebar.classList.contains('expanded') || sidebar.classList.contains('is-closing');
+    if (sidebarPanel.inert !== hidden) sidebarPanel.inert = hidden;
+    if (sidebarPanel.getAttribute('aria-hidden') !== String(hidden)) sidebarPanel.setAttribute('aria-hidden', String(hidden));
 }
 
 function scheduleLeaderboardTableHeightSync() {
@@ -7454,7 +7457,6 @@ function syncLeaderboardTableHeight() {
         leaderboard.style.removeProperty('min-height');
         sidebar?.style.removeProperty('--leaderboard-table-height');
         sidebar?.style.removeProperty('--leaderboard-title-height');
-        sidebar?.style.removeProperty('--leaderboard-sidebar-viewport-top');
         sidebar?.style.removeProperty('--leaderboard-head-height');
         return;
     }
@@ -7464,7 +7466,6 @@ function syncLeaderboardTableHeight() {
     // footprint so opening the overlay cannot shorten the board beneath it.
     const titleHeight = fullLeaderboard?.hasAttribute('data-league') ? 0 : measureCollapsedTitleHeight()
         ?? (parseFloat(sidebar.style.getPropertyValue('--leaderboard-title-height')) || 0);
-    const sidebarTop = Math.max(0, Math.ceil(sidebar.getBoundingClientRect().top));
     if (headHeight > 0) sidebar.style.setProperty('--leaderboard-head-height', `${Math.ceil(headHeight)}px`);
     else sidebar.style.removeProperty('--leaderboard-head-height');
     if (tableHeight > 0) {
@@ -7472,9 +7473,6 @@ function syncLeaderboardTableHeight() {
         sidebar.style.setProperty('--leaderboard-title-height', `${titleHeight}px`);
         leaderboard.style.minHeight = `${Math.max(Math.ceil(tableHeight), titleHeight)}px`;
     }
-    // A newly opened panel may start below its sticky position. Size its scroll
-    // area to the space actually on screen, then refit as the page scrolls.
-    sidebar.style.setProperty('--leaderboard-sidebar-viewport-top', `${sidebarTop}px`);
 }
 
 function installLeaderboardTableHeightObserver() {
@@ -7948,7 +7946,7 @@ function closeSidebar(options = {}) {
     const collapse = () => {
         // Preserve the visible result when the in-flow deck disappears. If the
         // reader is still inside the deck, return to its controlling button.
-        const inFlow = !isMobileDrawerViewport() && !sidebar.classList.contains('docked-deck');
+        const inFlow = !options.applied && !isMobileDrawerViewport() && !sidebar.classList.contains('docked-deck');
         const stickyHeight = inFlow && (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--site-sticky-height')) || 52);
         const result = inFlow && [...runtimeRoot.querySelectorAll('.leaderboard > table tbody tr, .flag-leaderboard .flag-team')]
             .find(row => { const r = row.getBoundingClientRect(); return r.height > 0 && r.bottom > stickyHeight && r.top < innerHeight; });
@@ -7970,7 +7968,7 @@ function closeSidebar(options = {}) {
     sidebarToggle.setAttribute('aria-expanded', 'false');
     sidebarRail?.setAttribute('aria-expanded', 'false');
 
-    if (!isMobileDrawerViewport() && sidebar.classList.contains('expanded') && !leaderboardReducedMotion.matches) {
+    if (!options.applied && !isMobileDrawerViewport() && sidebar.classList.contains('expanded') && !leaderboardReducedMotion.matches) {
         sidebar.classList.add('is-closing');
         syncSidebarPanelInteractivity();
         const animation = sidebarPanel.animate([
@@ -8003,7 +8001,6 @@ if (hasLeaderboardSidebar) {
         syncSidebarPanelInteractivity();
         scheduleLeaderboardTableHeightSync();
     });
-    window.addEventListener('scroll', scheduleLeaderboardTableHeightSync, { passive: true });
     window.addEventListener('resize', () => {
         syncSidebarDrawerBackdrop();
         scheduleLeaderboardTableHeightSync();

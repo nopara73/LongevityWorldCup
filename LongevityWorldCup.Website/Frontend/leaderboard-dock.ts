@@ -9,10 +9,10 @@
     if (!main || !controls || !toolbar || !search || !board || typeof window.matchMedia !== "function") return;
 
     const root = document.documentElement;
-    const phone = window.matchMedia("(max-width: 768px)");
+    const compact = window.matchMedia("(max-width: 768px), (max-width: 932px) and (max-height: 480px) and (orientation: landscape)");
     const order = toolbar.querySelector<HTMLElement>("#leaderboardOrderPanel");
-    const panel = board.querySelector<HTMLElement>(".sidebar-panel");
-    const title = board.querySelector<HTMLElement>(".collapsed-title");
+    const sidebar = board.querySelector<HTMLElement>(":scope > .sidebar");
+    const panel = sidebar?.querySelector<HTMLElement>(".sidebar-panel");
     const head = board.querySelector<HTMLElement>(":scope > table > thead");
     const spacer = document.createElement("div");
     spacer.className = "lb-dock-spacer";
@@ -47,7 +47,7 @@
         // clearance every time a reader crosses the edge of the card.
         const held = Number.isFinite(dockAt) && state !== "away";
         const top = held ? (sticky + dockHeight) + "px" : "";
-        for (const element of [head, panel, title]) put(element, "--board-sticky-top", top);
+        for (const element of [head, sidebar]) put(element, "--board-sticky-top", top);
         for (const element of flagHeads ?? []) put(element, "--board-sticky-top", top);
         rail ??= document.querySelector<HTMLElement>(".lb-rail");
         put(rail, "--lb-dock-height", held ? dockHeight + "px" : "");
@@ -63,6 +63,7 @@
         toolbar!.classList.toggle("is-tools-only", fixed && lead > 0);
         toolbar!.classList.toggle("is-docked", fixed);
         toolbar!.classList.toggle("is-away", next === "away");
+        if (next === "rest") sidebar?.classList.remove("docked-deck");
         if (awayChanged) offsets();
     }
 
@@ -92,6 +93,7 @@
     const watchCard = crossing(controls);
     const watchBoard = crossing(board);
     if (typeof IntersectionObserver !== "function") window.addEventListener("scroll", update, { passive: true });
+    else window.addEventListener("scrollend", update, { passive: true });
     toolbar.addEventListener("focusout", () => { if (window.scrollY > leaveAt) requestAnimationFrame(update); });
 
     function measure(): void {
@@ -123,7 +125,7 @@
         sticky = inlineHeader() || px(getComputedStyle(root).getPropertyValue("--site-sticky-height")) || 52;
 
         if (resting) {
-            lead = phone.matches ? Math.max(0, search!.getBoundingClientRect().top - box.top) : 0;
+            lead = compact.matches ? Math.max(0, search!.getBoundingClientRect().top - box.top) : 0;
             pad = lead > 0 ? font / 2 : 0;
             const style = getComputedStyle(toolbar!);
             const start = Math.max(0, box.left + px(style.borderLeftWidth) + px(style.paddingLeft) - left);
@@ -133,6 +135,7 @@
             // open order strip also extends through that padding on each band.
             const stripMargin = order && strip?.height ? -pad - px(getComputedStyle(order).marginBottom) : 0;
             restHeight = box.height;
+            put(spacer, "height", restHeight + "px");
             dockHeight = lead > 0 ? box.height - lead - px(style.paddingBottom) + 2 * pad + stripMargin : box.height;
             put(spacer, "margin-top", margins[0]);
             put(spacer, "margin-bottom", margins[1]);
@@ -140,10 +143,10 @@
             put(toolbar!, "--lb-dock-pad-end", finish + "px");
             put(toolbar!, "--lb-dock-pad-block", pad + "px");
         } else {
+            // Remember the new natural height without displacing the row being read.
             restHeight += box.height - dockHeight;
             dockHeight = box.height;
         }
-        put(spacer, "height", restHeight + "px");
         put(toolbar!, "--lb-dock-left", left + "px");
         put(toolbar!, "--lb-dock-width", innerWidth + "px");
         const toolHeight = resting ? tools - lead + 2 * pad : tools;
@@ -188,7 +191,16 @@
         if (landing) return;
         landing = requestAnimationFrame(() => {
             landing = 0;
-            if (window.scrollY > dockAt) window.scrollTo({ top: Math.max(0, Math.floor(dockAt)), behavior: "instant" });
+            if (!Number.isFinite(dockAt)) return;
+            const y = window.scrollY;
+            // An order strip may have changed size while the reader was deep in the table.
+            // Commit that space when navigating so the first row clears the open controls.
+            const extra = spacer.hidden ? 0 : restHeight - px(spacer.style.height);
+            // The card ends at the results in both views and is outside the By Flag entrance animation.
+            const resultsTop = y + controls!.getBoundingClientRect().bottom + extra;
+            const target = Math.max(Math.ceil(dockAt) + 1, Math.floor(resultsTop - sticky - dockHeight - measuredFont / 2));
+            if (extra) put(spacer, "height", restHeight + "px");
+            if (Math.abs(y - target) > 1) window.scrollTo({ top: target, behavior: "instant" });
         });
     }
     if (panel && typeof MutationObserver === "function") {

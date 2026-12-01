@@ -187,10 +187,6 @@
      border-radius:15px; box-shadow:0 10px 30px rgba(0,0,0,.1); overflow:clip; flex-grow:1;
  }
 
- .leaderboard .sidebar{
-     --leaderboard-sidebar-viewport-height: max(0px, min(calc(100dvh - var(--leaderboard-sidebar-sticky-top) - 1rem), calc(100dvh - var(--leaderboard-sidebar-viewport-top, 0px) - 1rem)));
- }
-
  .leaderboard table tbody.loading-skeleton tr{
      cursor:default;
      pointer-events:none;
@@ -3843,6 +3839,9 @@ main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-panel
     html body main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-view-switcher .view-badge{ flex:1 1 0; min-height:52px; padding:0 var(--lwc-space-1); }
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-group-switcher .view-badge{ width:var(--bar-height); justify-content:center; padding:0; font-size:0; }
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-group-switcher .view-badge i{ font-size:1.05rem; }
+}
+/* A wide, short screen can fit both order fields on one line, leaving room for the results. */
+@media (max-width: 32rem), (max-width: 768px) and (min-height: 481px){
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-order-panel{ grid-template-columns:var(--bar-height) minmax(0, 1fr); align-items:center; row-gap:var(--lwc-space-3); }
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-order-swap{ grid-row:1 / span 2; grid-column:1; align-self:center; }
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-controls .leaderboard-order-swap svg{ transform:none; }

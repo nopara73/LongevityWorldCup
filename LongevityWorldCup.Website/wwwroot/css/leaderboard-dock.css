@@ -54,6 +54,18 @@
 }
 
 @media (min-width: 933px), (min-width: 769px) and (min-height: 481px) {
+    /* A deck opened above the table follows the tools when the reader scrolls.
+       It keeps its original space so the rows stay put when it starts sticking. */
+    main[data-leaderboard-page="full"] #athleteLeaderboard > .sidebar.expanded:not(.docked-deck):not(.button-collapsed):not([aria-hidden="true"]) {
+        position: sticky;
+        top: var(--board-sticky-top, var(--site-sticky-height, 52px));
+    }
+    main[data-leaderboard-page="full"] #athleteLeaderboard > .sidebar.expanded {
+        z-index: 4;
+    }
+    main[data-leaderboard-page="full"] #athleteLeaderboard > .sidebar.expanded .sidebar-panel {
+        max-height: calc(100dvh - var(--board-sticky-top, var(--site-sticky-height, 52px)) - .5rem);
+    }
     :root #athleteLeaderboard > .sidebar.expanded .sidebar-heading {
         top: var(--board-sticky-top, var(--site-sticky-height, 52px));
     }
@@ -65,12 +77,11 @@
         position: sticky;
         top: var(--board-sticky-top, var(--site-sticky-height, 52px));
         width: 100cqi;
-        max-height: calc(100dvh - var(--board-sticky-top, var(--site-sticky-height, 52px)) - .5rem);
         border-radius: 0 0 var(--lwc-radius-lg) var(--lwc-radius-lg);
         box-shadow: var(--lwc-shadow-md);
     }
     :root #athleteLeaderboard > .docked-deck.expanded .sidebar-heading { position: static; }
-    :root #athleteLeaderboard > .docked-deck.expanded .sidebar-filter-list {
+    main[data-leaderboard-page="full"] #athleteLeaderboard > .sidebar.expanded .sidebar-filter-list {
         min-height: 0;
         overflow-y: auto;
         overscroll-behavior: contain;
