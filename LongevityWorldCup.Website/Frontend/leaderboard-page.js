@@ -4094,7 +4094,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         }
     }
 
-    const getMatchingEntries = (state, applySearch = true) => {
+    const getFieldEntries = state => {
         const divisions = state.divisions.map(value => value.toLowerCase());
         const flags = state.flags.map(getFlagFilterKey);
         const generations = state.generations.map(value => value.toLowerCase());
@@ -4117,15 +4117,20 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
             rank: filtersUsed ? index + 1 : athlete.rank,
             metricValue: getMetricValueForView(athlete, state.view),
             metric: formatMetricForView(cohort, athlete, index, state.view)
-        })).filter(entry => {
-            if (showAll || !applySearch) return true;
-            const { athlete, rank } = entry;
-            const metricText = normalizeSearchText(getMetricSearchParts(entry, state.view).map(part => part.value).join(' '));
-            return uniqueSearchTerms.every(term => searchTextByAthlete.get(athlete).includes(term) || metricText.includes(term) || String(rank).includes(term));
-        });
+        }));
+    };
+    const searchEntries = (entries, state) => showAll ? entries : entries.filter(entry => {
+        const { athlete, rank } = entry;
+        const metricText = normalizeSearchText(getMetricSearchParts(entry, state.view).map(part => part.value).join(' '));
+        return uniqueSearchTerms.every(term => searchTextByAthlete.get(athlete).includes(term) || metricText.includes(term) || String(rank).includes(term));
+    });
+    const getMatchingEntries = (state, applySearch = true) => {
+        const field = getFieldEntries(state);
+        return applySearch ? searchEntries(field, state) : field;
     };
 
     if (selectedState.byFlag) {
+        leaderboardOrderingSnapshot = null;
         const matchingTeamsByState = new Map();
         const getMatchingFlagTeams = state => {
             const key = JSON.stringify(state);
@@ -4161,9 +4166,10 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         return;
     }
 
-    const cohortEntries = orderingSnapshot ? orderingSnapshot.entries : getMatchingEntries(selectedState);
+    const field = orderingSnapshot?.field ?? getFieldEntries(selectedState);
+    const cohortEntries = orderingSnapshot?.entries ?? searchEntries(field, selectedState);
     if (orderingSnapshot) closeSearchReason();
-    leaderboardOrderingSnapshot = { key: filterKey, athletes: athleteResults, entries: cohortEntries };
+    leaderboardOrderingSnapshot = orderingSnapshot ?? { key: filterKey, athletes: athleteResults, entries: cohortEntries, field };
     const matchingEntries = window.LwcLeaderboardOrder.sort(cohortEntries, selectedState.ordering);
     const tableBody = runtimeRoot.querySelector('.leaderboard table tbody');
     tableBody.querySelector('.leaderboard-load-error-row')?.remove();
@@ -8213,6 +8219,24 @@ window.getLeaderboardStanding = name => {
         comparable: athleteResultsReady && renderedStandingsComparable,
         flag: athlete.canonicalFlag || ''
     });
+};
+// The desktop row lane reads a row's figure and its field's leading figure.
+window.getLeaderboardFigure = name => {
+    const snapshot = leaderboardOrderingSnapshot;
+    if (!snapshot) return null;
+    // Build this only when someone compares rows. Sorting reuses the same
+    // snapshot, and searching still compares against the complete league field.
+    if (!snapshot.figures) {
+        const byName = new Map();
+        let leading = null;
+        for (const { athlete, metricValue } of snapshot.field) {
+            byName.set(athlete.name, metricValue);
+            if (Number.isFinite(metricValue) && (leading === null || metricValue < leading)) leading = metricValue;
+        }
+        snapshot.figures = { byName, leading };
+    }
+    const { byName, leading } = snapshot.figures;
+    return byName.has(name) ? Object.freeze({ figure: byName.get(name), leading }) : null;
 };
 window.openEnlargedView = openEnlargedView;
 window.closeEnlargedView = closeEnlargedView;

@@ -26,6 +26,7 @@ public sealed class FrontendTypeScriptBuildTests
         "icons",
         "leaderboard-dock",
         "leaderboard-feel",
+        "leaderboard-lane",
         "leaderboard-podium",
         "leaderboard-row-preview",
         "layout-system",

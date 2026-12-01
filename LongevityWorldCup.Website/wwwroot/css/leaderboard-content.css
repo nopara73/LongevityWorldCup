@@ -3955,6 +3955,13 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     main[data-leaderboard-page="full"] .leaderboard table td.age-reduction-td{ width:8.5rem; min-width:0; }
     main[data-leaderboard-page="full"] .leaderboard{ --portrait-size:44px; }
 }
+@media (max-width: 480px) and (pointer: coarse) {
+    main[data-leaderboard-page="full"] #athleteLeaderboard tr[data-athlete-name] > :is(.rank-td, .age-reduction-td) {
+        align-self: stretch;
+        justify-content: center;
+        min-inline-size: 24px;
+    }
+}
 /* Small phones: the flex head row stays in view above the rows. */
 @media (max-width: 480px){
     html body main[data-leaderboard-page="full"] .leaderboard table thead th{ position:static; height:auto; box-shadow:none; background:none; text-transform:none; letter-spacing:0; }
@@ -5812,7 +5819,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 
 /* Identify the athlete immediately as a mouse moves down either standings table. */
 @media (any-hover: hover) and (any-pointer: fine) {
-    :root:not([data-lwc-input="touch"]) #athleteLeaderboard > table > tbody > tr[data-athlete-name]:is(:hover, :has(.athlete-name:focus-visible)):not(:active) {
+    :root:not([data-lwc-input="touch"]) #athleteLeaderboard > table > tbody > tr[data-athlete-name]:where(:not(.is-laned)):is(:hover, :has(.athlete-name:focus-visible)):not(:active) {
         background-color:color-mix(in srgb, var(--lwc-accent) 13%, var(--lwc-surface));
     }
     :root:not([data-lwc-input="touch"]) #athleteLeaderboard tr[data-athlete-name]:is(:hover, :has(.athlete-name:focus-visible)) .athlete-name {
