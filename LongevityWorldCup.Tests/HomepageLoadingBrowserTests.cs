@@ -70,6 +70,54 @@ public sealed class HomepageLoadingBrowserTests(
     }
 
     [Fact]
+    public async Task Homepage_MerchThumbnailsKeepTheirAspectRatioBeforeResponsiveStylesArrive()
+    {
+        await using var context = await NewContextAsync(1440);
+        await context.AddInitScriptAsync("localStorage.setItem('lwcHomepageVisitCount:v1', '4')");
+        var page = await context.NewPageAsync();
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/css/mobile-roughness.css*", async route =>
+        {
+            requested.TrySetResult();
+            await release.Task;
+            await route.ContinueAsync();
+        });
+        var grid = page.Locator(".lwc-merch-grid");
+        var thumbnails = grid.Locator(".lwc-merch-thumb");
+        try
+        {
+            await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.Commit });
+            await requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            await Assertions.Expect(grid).ToHaveCSSAsync("display", "grid");
+            await Assertions.Expect(page.Locator("#events-root-index tr.main-row").First).ToBeVisibleAsync();
+            await AssertMerchThumbnailAspectRatiosAsync(thumbnails);
+        }
+        finally { release.TrySetResult(); }
+
+        await page.WaitForLoadStateAsync(LoadState.Load);
+        await Assertions.Expect(page.Locator("link[href*='/css/mobile-roughness.css']")).ToHaveAttributeAsync("media", "all");
+        await AssertMerchThumbnailAspectRatiosAsync(thumbnails);
+    }
+
+    private static async Task AssertMerchThumbnailAspectRatiosAsync(ILocator thumbnails)
+    {
+        var sizes = await thumbnails.EvaluateAllAsync<double[][]>("""
+            images => images.map(img => {
+                const { width, height } = img.getBoundingClientRect();
+                return [width, height];
+            })
+            """);
+        Assert.NotEmpty(sizes);
+        Assert.All(sizes, size =>
+        {
+            Assert.True(size[0] > 0);
+            var expectedHeight = size[0] * 418 / 428;
+            Assert.InRange(size[1], expectedHeight - 1, expectedHeight + 1);
+        });
+    }
+
+    [Fact]
     public async Task Homepage_PaintsItsTitleWhileIconsAndPodiumStylesArePending()
     {
         await using var context = await NewContextAsync(390);

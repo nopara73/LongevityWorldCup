@@ -1155,6 +1155,7 @@ button:hover {
 
 .lwc-merch-thumb {
     width: 100%;
+    height: auto;
     aspect-ratio: 428 / 418;
     object-fit: cover;
     object-position: top;
