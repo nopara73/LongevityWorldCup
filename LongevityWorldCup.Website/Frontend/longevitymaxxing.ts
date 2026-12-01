@@ -3900,8 +3900,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 const question = input.closest<HTMLElement>(".lmx-question");
                 if (question) {
                     popHabitAnswer(question, input);
-                    syncGrowthControl(question, clampHabitValue(Number(input.value)));
-                    tendPlant(question, clampHabitValue(Number(input.value)));
+                    const value = clampHabitValue(Number(input.value));
+                    syncGrowthControl(question, value);
+                    tendPlant(question, value);
                 }
                 const form = input.closest<HTMLFormElement>("form");
                 if (!form) return;
@@ -6593,11 +6594,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         form.querySelectorAll<HTMLElement>("[data-saved-photo]").forEach(photo =>
             setPhotoRemoved(photo, values.removedPhotoNames.includes(photo.dataset.savedPhoto!)));
         const before = collectCheckInDraft(form);
-        rewindHabitAnswers(form, QUESTIONS.map(question => question.key).filter(habit => before[habit] !== values[habit]));
-        for (const question of QUESTIONS) {
-            const control = form.querySelector<HTMLElement>(`.lmx-question[data-key='${question.key}']`);
-            control?.querySelectorAll<HTMLInputElement>(".lmx-answer-input").forEach(input => { input.checked = Number(input.value) === values[question.key]; });
-            if (control) syncGrowthControl(control, values[question.key]);
+        const changedHabits = QUESTIONS.map(question => question.key).filter(key => before[key] !== values[key]);
+        rewindHabitAnswers(form, changedHabits);
+        for (const key of changedHabits) {
+            const control = form.querySelector<HTMLElement>(`.lmx-question[data-key='${key}']`);
+            if (!control) continue;
+            const value = values[key];
+            control.querySelectorAll<HTMLInputElement>(".lmx-answer-input").forEach(input => { input.checked = Number(input.value) === value; });
+            syncGrowthControl(control, value);
         }
         renderSelectedNotePhotoPreviews(form);
         updateCheckInSaveState(form);

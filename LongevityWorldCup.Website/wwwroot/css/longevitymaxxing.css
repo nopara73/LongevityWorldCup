@@ -7616,10 +7616,37 @@ html body .lmx-page #lmxAccessTabs:has(> .lwc-segment-glide[data-ready]) .lmx-ta
     }
 }
 
+/* Give the heading, practice notice and Save their natural height. Only the
+   questions and remarks scroll when the keyboard or zoom reduces the space. */
+.lmx-checkin-dialog-panel .lmx-checkin-card {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 4rem - 2px);
+}
+
+.lmx-checkin-dialog-panel .lmx-checkin-card > :is(h3, .lmx-practice-note) {
+    flex: none;
+}
+
+.lmx-checkin-dialog-panel .lmx-checkin-card .lmx-checkin-entry {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+}
+
+@media (min-width: 621px) {
+    .lmx-checkin-dialog-panel .lmx-practice-note {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        column-gap: 0.4em;
+        padding-block: var(--lwc-space-2);
+    }
+}
+
 @media (min-height: 600px) {
     .lmx-checkin-dialog-panel .lmx-practice-note + .lmx-checkin-entry {
         --lmx-practice: 7rem;
-        max-height: max(264px, calc(100dvh - 8rem - 5.25rem));
     }
 
     /* The shelf takes what the questions, remarks and Save leave of the screen. */
@@ -7711,20 +7738,9 @@ html body .lmx-page #lmxAccessTabs:has(> .lwc-segment-glide[data-ready]) .lmx-ta
 
 /* A phone's check-in fills the sheet: remarks take the spare room and Save
    rests under the thumb instead of floating above a blank end. */
-@media (max-width: 620px) and (min-height: 600px) {
+@media (max-width: 620px) {
     .lmx-checkin-dialog-panel .lmx-checkin-card {
-        display: flex;
-        flex-direction: column;
         height: calc(100dvh - 2 * var(--lwc-space-2) - 4px);
-    }
-
-    .lmx-checkin-dialog-panel .lmx-checkin-card > :is(h3, .lmx-practice-note) {
-        flex: none;
-    }
-
-    .lmx-checkin-dialog-panel .lmx-checkin-card .lmx-checkin-entry {
-        flex: 1 1 auto;
-        min-height: 264px;
         max-height: none;
     }
 
