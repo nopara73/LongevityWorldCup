@@ -9,8 +9,7 @@ namespace LongevityWorldCup.Tests;
 public sealed class PageWeightTests(TestWebApplicationFactory factory)
 {
     [Theory]
-    // The shared footer links its own stylesheet and script (footer-feel), 139 bytes of references.
-    [InlineData("/", 110_500)]
+    [InlineData("/", 110_000)]
     [InlineData("/athlete/michael-lustgarten", 110_000)]
     [InlineData("/leaderboard", 430_000)]
     [InlineData("/events", 80_000)]

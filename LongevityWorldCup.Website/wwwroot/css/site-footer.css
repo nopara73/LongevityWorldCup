@@ -8,6 +8,7 @@
     --footer-accent: var(--primary-color-bright, #19c3d1);
     --footer-surface: var(--chrome-surface, #101820);
     position: relative;
+    isolation: isolate;
     width: 100%;
     clear: both;
     box-sizing: border-box;
@@ -17,6 +18,31 @@
     color: var(--light-text-color);
     border-top: 1px solid var(--footer-line);
     box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.18);
+}
+
+/* The horizon and its glow sit behind the crest and the navigation. */
+.footer::before,
+.footer::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    z-index: -1;
+}
+
+.footer::before {
+    inset: -1px 0 auto;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--footer-accent) 30%, var(--footer-accent) 70%, transparent);
+    opacity: 0.85;
+}
+
+.footer::after {
+    top: 0;
+    left: 50%;
+    width: min(70%, 46rem);
+    height: 9rem;
+    translate: -50% 0;
+    background: radial-gradient(50% 100% at 50% 0%, color-mix(in srgb, var(--footer-accent) 16%, transparent), transparent 70%);
 }
 
 /* The crest sits on the band's top edge like a seal. */
@@ -531,28 +557,46 @@ a.footer-crest:hover .footer-crest-mark {
     rotate: -8deg;
 }
 
-/* The footer's pieces rise in as it comes into view. */
-@media (prefers-reduced-motion: no-preference) {
-    @supports (animation-timeline: view()) {
-        .footer .footer-column--explore,
-        .footer .footer-follow-links,
-        .footer .footer-subscriptions {
-            animation: footer-rise linear both;
-            animation-timeline: view();
-            animation-range: entry 10% entry 90%;
-        }
+@media (hover: hover) {
+    .footer .footer-column--follow .footer-link:hover {
+        background: color-mix(in srgb, var(--footer-accent) 18%, transparent);
+        box-shadow: inset 0 0 0 1.5px var(--footer-accent), 0 10px 22px -12px color-mix(in srgb, var(--footer-accent) 70%, transparent);
+        color: #fff;
     }
 }
 
-@keyframes footer-rise {
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .footer .footer-column--follow .footer-link:hover { translate: 0 -3px; }
+    .footer .footer-column--explore .footer-link :is(i, svg) { transition: translate 220ms cubic-bezier(.34, 1.4, .64, 1); }
+    .footer .footer-column--explore .footer-link:hover :is(i, svg) { translate: 3px 0; }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+    .footer.is-arriving::before { animation: footer-horizon 1100ms cubic-bezier(.2, 0, 0, 1); }
+    .footer.is-arriving::after { animation: footer-glow 900ms ease 200ms backwards; }
+    .footer.is-arriving .footer-crest { animation: footer-crest-pulse 1100ms cubic-bezier(.2, 0, 0, 1) 300ms; }
+
+    .footer .footer-link:not(:focus-visible) {
+        transition-property: color, background-color, border-color, box-shadow, scale, translate;
+    }
+    .footer .footer-link:active { scale: .95; }
+}
+
+@keyframes footer-horizon {
+    from { transform: scaleX(0); }
+}
+
+@keyframes footer-glow {
+    from { opacity: 0; }
+}
+
+@keyframes footer-crest-pulse {
     from {
-        opacity: 0;
-        translate: 0 18px;
+        box-shadow: 0 6px 16px -8px rgba(2, 12, 18, .7), 0 0 0 0 color-mix(in srgb, var(--footer-accent) 60%, transparent);
     }
-}
-
-.footer:focus-within :is(.footer-column--explore, .footer-follow-links, .footer-subscriptions) {
-    animation: none;
+    to {
+        box-shadow: 0 6px 16px -8px rgba(2, 12, 18, .7), 0 0 0 22px transparent;
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {
