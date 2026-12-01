@@ -4224,6 +4224,7 @@ a.lmx-note-mention:focus-visible {
     inset-block: 0;
     left: 0;
     width: var(--lmx-day-width);
+    translate: calc(var(--lmx-sticky-name-width) + var(--lmx-sticky-score-width) + var(--lmx-cursor-column, 0) * var(--lmx-day-width)) 0;
     background: color-mix(in srgb, var(--lmx-accent) 9%, transparent);
     opacity: 0;
     pointer-events: none;
@@ -5335,7 +5336,8 @@ a.lmx-note-mention:focus-visible {
         min-width: 0;
     }
 
-    .lmx-board-row.header {
+    .lmx-board-row.header,
+    .lmx-day-cursor {
         display: none;
     }
 
@@ -5389,6 +5391,16 @@ a.lmx-note-mention:focus-visible {
         display: grid;
         grid-template-columns: repeat(14, minmax(0, 1fr));
         row-gap: 0.4rem;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .lmx-page-older,
+        .lmx-page-newer {
+            animation: lmx-page-arrive 140ms var(--lwc-ease-enter, ease-out);
+        }
+
+        .lmx-page-older { --lmx-page-offset: -0.45rem; }
+        .lmx-page-newer { --lmx-page-offset: 0.45rem; }
     }
 
     /* The narrowest phones keep a full name and its score on one line. */
@@ -5450,6 +5462,13 @@ a.lmx-note-mention:focus-visible {
     }
 
     @container lmx-board (max-width: 18rem) {
+        .lmx-board-legend .lmx-habit-key {
+            display: grid;
+            flex: none;
+            grid-template-columns: repeat(2, minmax(44px, 1fr));
+            border-radius: var(--lwc-radius-md);
+        }
+
         .lmx-cell-strip {
             grid-template-columns: repeat(7, minmax(0, 1fr));
         }
@@ -5465,6 +5484,11 @@ a.lmx-note-mention:focus-visible {
             padding-top: 0.5rem;
         }
     }
+}
+
+@keyframes lmx-page-arrive {
+    from { transform: translateX(var(--lmx-page-offset)); }
+    to { transform: none; }
 }
 
 @media (max-width: 620px) {

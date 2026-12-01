@@ -12,22 +12,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     internal static async Task AssertBoardContainerBoundariesAsync(IPage page, ResponsiveContainerCondition[] conditions)
     {
         Assert.Equal(new[] { 18d, 22d }, conditions.Select(condition => condition.Value).Order());
-        var state = JsonSerializer.SerializeToNode(BuildPublicState(includeMentionParticipants: true))!.AsObject();
-        // Three-digit days and two open days make the widest pager label and both halves of the strip.
-        state["days"] = new JsonArray(Enumerable.Range(1, 128).Select(day => (JsonNode)new JsonObject
-        {
-            ["challengeDay"] = day, ["date"] = DateOnly.Parse("2026-06-08").AddDays(day - 1).ToString("yyyy-MM-dd")
-        }).ToArray());
-        state["scoringWindow"] = new JsonObject
-        {
-            ["startDay"] = 113, ["endDay"] = 126, ["nextClosesAtUtc"] = "2026-10-14T12:00:00Z"
-        };
-        foreach (var row in state["leaderboard"]!.AsArray())
-            row!["cells"] = new JsonArray(Enumerable.Range(1, 128).Select(day => (JsonNode)new JsonObject
-            {
-                ["challengeDay"] = day, ["checkedIn"] = true, ["countsForScore"] = day != 1,
-                ["score"] = day == 1 ? null : 11, ["sleep"] = 2, ["exercise"] = 2, ["nutrition"] = 2, ["vices"] = 2
-            }).ToArray());
+        var state = BoardWithOpenDays();
         Task Fulfill(IRoute route) => FulfillJsonAsync(route, state.ToJsonString());
         await page.RouteAsync("**/api/longevitymaxxing/state", Fulfill);
         try
@@ -36,7 +21,8 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             await page.SetViewportSizeAsync(760, 900);
             await NavigateAndSettleAsync(page, "/longevitymaxxing");
             await Assertions.Expect(page.Locator("#lmxBoard .lmx-open-divider").First).ToBeVisibleAsync();
-            await Assertions.Expect(page.Locator("#lmxWeekLabel")).ToHaveTextAsync("Days 115–128");
+            await Assertions.Expect(page.Locator("#lmxWeekLabel")).ToHaveTextAsync("Days 113–126");
+            await Assertions.Expect(page.Locator("#lmxBoard [data-participant-id]").First.Locator(".lmx-day-counted")).ToHaveCountAsync(14);
             foreach (var fontSize in new[] { 16, 32 })
             {
                 await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", fontSize);
@@ -92,6 +78,127 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         {
             await page.UnrouteAsync("**/api/longevitymaxxing/state", Fulfill);
         }
+    }
+
+    private static JsonObject BoardWithOpenDays()
+    {
+        var state = JsonSerializer.SerializeToNode(BuildPublicState(includeMentionParticipants: true))!.AsObject();
+        // Three-digit days and two open days make the widest pager label and both halves of the strip.
+        state["days"] = new JsonArray(Enumerable.Range(1, 128).Select(day => (JsonNode)new JsonObject
+        {
+            ["challengeDay"] = day, ["date"] = DateOnly.Parse("2026-06-08").AddDays(day - 1).ToString("yyyy-MM-dd")
+        }).ToArray());
+        state["scoringWindow"] = new JsonObject
+        {
+            ["startDay"] = 113, ["endDay"] = 126, ["nextClosesAtUtc"] = "2026-10-14T12:00:00Z"
+        };
+        foreach (var row in state["leaderboard"]!.AsArray())
+            row!["cells"] = new JsonArray(Enumerable.Range(1, 128).Select(day => (JsonNode)new JsonObject
+            {
+                ["challengeDay"] = day, ["checkedIn"] = true, ["countsForScore"] = day != 1,
+                ["score"] = day == 1 ? null : 11, ["sleep"] = 2, ["exercise"] = 2, ["nutrition"] = 2, ["vices"] = 2
+            }).ToArray());
+        return state;
+    }
+
+    [Theory]
+    [InlineData(ReducedMotion.NoPreference)]
+    [InlineData(ReducedMotion.Reduce)]
+    public async Task PhoneBoard_PagesEveryHistoryTogetherWithNamesAndScoresInPlace(ReducedMotion motion)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true, HasTouch = true, ReducedMotion = motion
+        });
+        var state = BoardWithOpenDays().ToJsonString();
+        await context.RouteAsync("**/api/longevitymaxxing/state", route => FulfillJsonAsync(route, state));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/longevitymaxxing");
+        await Assertions.Expect(page.Locator("#lmxWeekLabel")).ToHaveTextAsync("Days 113–126");
+
+        var issues = await page.EvaluateAsync<string[]>("""
+            reduce => {
+                const errors = [];
+                const rows = [...document.querySelectorAll('#lmxBoard .lmx-board-row[data-participant-id]')];
+                const names = rows.map(row => row.querySelector('.lmx-name'));
+                const scores = rows.map(row => row.querySelector('.lmx-number'));
+                for (const [id, first, last, direction] of [
+                    ['lmxWeekOlder',99,112,-1], ['lmxWeekOlder',85,98,-1], ['lmxWeekNewer',99,112,1], ['lmxWeekNewer',113,126,1]
+                ]) {
+                    document.getElementById(id).click();
+                    const latest = last === 126;
+                    if (document.getElementById('lmxWeekLabel').textContent !== 'Days ' + first + '–' + last) errors.push('label');
+                    for (const [index, row] of rows.entries()) {
+                        if (!names[index].isConnected || !scores[index].isConnected) { errors.push('rebuilt standings'); continue; }
+                        const strip = row.querySelector('.lmx-cell-strip');
+                        const closed = [...strip.querySelectorAll('[data-day]:not(.lmx-reporting-open)')];
+                        if (closed.length !== 14 || closed.some((c,i) => +c.dataset.day !== first + i)) errors.push('wrong fortnight');
+                        if (new Set(closed.map(c => c.offsetTop)).size !== 1) errors.push('wrapped fortnight');
+                        if (strip.querySelectorAll('.lmx-reporting-open').length !== (latest ? 2 : 0)) errors.push('open days');
+                        const animations = strip.getAnimations();
+                        if (animations.length !== (reduce ? 0 : 1)) errors.push('missing or unexpected motion');
+                        for (const animation of animations) {
+                            const timing = animation.effect.getTiming();
+                            if (timing.delay !== 0 || timing.duration > 220) errors.push('staggered or long entrance');
+                            animation.pause();
+                            animation.currentTime = 0;
+                            const style = getComputedStyle(strip);
+                            if (style.opacity !== '1' || Math.sign(new DOMMatrixReadOnly(style.transform).m41) !== direction)
+                                errors.push('history hidden or arriving from the wrong side');
+                        }
+                    }
+                }
+                return errors;
+            }
+            """, motion == ReducedMotion.Reduce);
+        Assert.Empty(issues);
+    }
+
+    [Fact]
+    public async Task BoardHabitKeysAndRestingToggle_KeepActiveRowsWithoutMeasuringBeads()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 1440, Height = 900 } });
+        var state = BoardWithOpenDays();
+        state["leaderboard"]!.AsArray()[2]!["challengeInactive"] = true;
+        await context.RouteAsync("**/api/longevitymaxxing/state", route => FulfillJsonAsync(route, state.ToJsonString()));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/longevitymaxxing");
+        var keys = page.Locator("#lmxBoardSection .lmx-habit-key button");
+        await Assertions.Expect(keys.First).ToBeEnabledAsync();
+        await keys.First.FocusAsync();
+        await page.Keyboard.PressAsync("Space");
+        await Assertions.Expect(keys.First).ToBeFocusedAsync();
+        await Assertions.Expect(keys.First).ToHaveAttributeAsync("aria-pressed", "true");
+        var issues = await page.EvaluateAsync<string[]>("""
+            () => {
+                const errors = [];
+                const board = document.getElementById('lmxBoard');
+                const row = board.querySelector('[data-participant-id]');
+                const cell = row.querySelector('.lmx-day-counted .lmx-habit-marks');
+                const buttons = [...document.querySelectorAll('#lmxBoardSection .lmx-habit-key button')];
+                const rect = Element.prototype.getBoundingClientRect;
+                let measurements = 0;
+                try {
+                    Element.prototype.getBoundingClientRect = function () {
+                        if (this.closest('.lmx-cell[data-day]')) measurements++;
+                        return rect.call(this);
+                    };
+                    for (const key of [...buttons, ...buttons, buttons[3]]) {
+                        key.click();
+                        const lane = board.dataset.lane;
+                        const visible = [...cell.children].filter(mark => getComputedStyle(mark).display !== 'none');
+                        if (visible.length !== (lane ? 1 : 4) || lane && visible[0].dataset.key !== lane) errors.push('wrong habit');
+                        if (buttons.some(b => b.getAttribute('aria-pressed') !== String(b.dataset.key === lane))) errors.push('wrong key');
+                    }
+                    const toggle = document.getElementById('lmxInactiveToggle');
+                    for (let i = 0; i < 4; i++) toggle.click();
+                    if (!row.isConnected || !cell.isConnected || !buttons.every(b => b.isConnected)) errors.push('rebuilt active board');
+                } finally { Element.prototype.getBoundingClientRect = rect; }
+                if (measurements) errors.push(measurements + ' day geometry reads');
+                return errors;
+            }
+            """);
+        Assert.Empty(issues);
     }
 
     [Theory]
@@ -235,6 +342,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
 
     [Theory]
     [InlineData(1280, 100)]
+    [InlineData(195, 100)]
     [InlineData(320, 200)]
     [InlineData(390, 200)]
     public async Task LeaderboardHistoryControls_KeepLabelsSeparateAndTouchTargetsUsable(int width, int textPercent)
@@ -272,6 +380,13 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             """
             () => {
                 const issues = [];
+                const key = document.querySelector('#lmxBoardSection .lmx-habit-key');
+                const keyBox = key.getBoundingClientRect();
+                for (const button of key.querySelectorAll('button')) {
+                    const box = button.getBoundingClientRect();
+                    if (box.width < 44 || box.height < 44 || box.left < keyBox.left || box.right > keyBox.right)
+                        issues.push(button.getAttribute('aria-label') + ' is clipped or too small');
+                }
                 const label = document.querySelector('#lmxWeekLabel');
                 const labelRange = document.createRange();
                 labelRange.selectNodeContents(label);
