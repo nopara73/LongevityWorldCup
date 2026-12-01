@@ -7591,3 +7591,173 @@ html body .lmx-page #lmxAccessTabs:has(> .lwc-segment-glide[data-ready]) .lmx-ta
     #lmxSignupDonePanel .lmx-card-head::after,
     #lmxResendStatus.success::before { animation: none !important; }
 }
+
+/* ==========================================================================
+   Garden
+   A habit's plant sleeps until its question is answered, wakes in full colour
+   and lifts under the pointer or the keyboard. In the check-in dialog the four
+   plants stand together on one shelf above the questions, large enough to
+   read; the inline card and screens too short for a shelf keep each plant in
+   its own question, so every habit still fits above Save.
+   ========================================================================== */
+
+.lmx-question .lmx-plant-visual {
+    transform-origin: 50% 94%;
+}
+
+.lmx-question .lmx-plant[data-preview=""] .lmx-plant-visual {
+    opacity: 0.68;
+    filter: saturate(0.5);
+}
+
+@media (hover: hover) {
+    .lmx-question:is(:hover, :focus-within) .lmx-plant-visual {
+        scale: 1.06;
+    }
+}
+
+@media (min-height: 600px) {
+    .lmx-checkin-dialog-panel .lmx-practice-note + .lmx-checkin-entry {
+        --lmx-practice: 7rem;
+        max-height: max(264px, calc(100dvh - 8rem - 5.25rem));
+    }
+
+    /* The shelf takes what the questions, remarks and Save leave of the screen. */
+    .lmx-checkin-dialog-panel .lmx-checkin-fields {
+        --lmx-garden: clamp(48px, calc(100dvh - 39.25rem - var(--lmx-practice, 0px)), 116px);
+        position: relative;
+        padding-top: calc(var(--lmx-garden) + var(--lwc-space-2));
+    }
+
+    .lmx-checkin-dialog-panel .lmx-checkin-fields::before,
+    .lmx-checkin-dialog-panel .lmx-checkin-fields::after {
+        content: "";
+        position: absolute;
+        inset-inline: 0;
+        pointer-events: none;
+    }
+
+    .lmx-checkin-dialog-panel .lmx-checkin-fields::before {
+        top: 0;
+        height: var(--lmx-garden);
+        box-sizing: border-box;
+        border: 1px solid var(--lmx-border);
+        border-radius: var(--lwc-radius-lg);
+        background: linear-gradient(var(--lmx-surface-accent), var(--lmx-surface) 82%);
+    }
+
+    /* The ledge the pots stand on. */
+    .lmx-checkin-dialog-panel .lmx-checkin-fields::after {
+        top: calc(var(--lmx-garden) - 9px);
+        inset-inline: var(--lwc-space-3);
+        height: 4px;
+        border-radius: 2px;
+        background: color-mix(in srgb, var(--lmx-border-strong) 60%, var(--lmx-surface));
+    }
+
+    .lmx-checkin-dialog-panel .lmx-question[data-key="sleep"] { --lmx-bed: 0; }
+    .lmx-checkin-dialog-panel .lmx-question[data-key="exercise"] { --lmx-bed: 1; }
+    .lmx-checkin-dialog-panel .lmx-question[data-key="nutrition"] { --lmx-bed: 2; }
+    .lmx-checkin-dialog-panel .lmx-question[data-key="vices"] { --lmx-bed: 3; }
+
+    .lmx-checkin-dialog-panel .lmx-question {
+        grid-template-columns: minmax(0, 1fr) minmax(12.25rem, 46%);
+        grid-template-areas: "label answers";
+    }
+
+    .lmx-checkin-dialog-panel .lmx-question .lmx-plant {
+        position: absolute;
+        z-index: 1;
+        top: 0;
+        left: calc(25% * var(--lmx-bed));
+        width: 25%;
+        height: var(--lmx-garden);
+        box-sizing: border-box;
+        padding-bottom: 6px;
+        place-items: end center;
+        border-radius: var(--lwc-radius-lg);
+        background: none;
+    }
+
+    /* The bed warms up in its habit's colour once the question is answered. */
+    .lmx-checkin-dialog-panel .lmx-question .lmx-plant::before {
+        content: "";
+        position: absolute;
+        inset: 0 6% 5px;
+        z-index: -1;
+        background: radial-gradient(ellipse 50% 78% at 50% 100%, rgba(var(--lmx-habit-soft), 0.34), transparent 100%);
+        opacity: 0.35;
+        pointer-events: none;
+    }
+
+    .lmx-checkin-dialog-panel .lmx-question .lmx-plant:not([data-preview=""])::before {
+        opacity: 1;
+    }
+
+    .lmx-checkin-dialog-panel .lmx-question .lmx-plant-visual {
+        width: auto;
+        /* Headroom for a plant that lifts or hops. */
+        height: calc(var(--lmx-garden) * 0.9 - 6px);
+        max-width: 100%;
+    }
+
+    @container lmx-checkin (max-width: 28rem) {
+        .lmx-checkin-dialog-panel .lmx-question {
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-areas: "label" "answers";
+        }
+    }
+}
+
+/* A phone's check-in fills the sheet: remarks take the spare room and Save
+   rests under the thumb instead of floating above a blank end. */
+@media (max-width: 620px) and (min-height: 600px) {
+    .lmx-checkin-dialog-panel .lmx-checkin-card {
+        display: flex;
+        flex-direction: column;
+        height: calc(100dvh - 2 * var(--lwc-space-2) - 4px);
+    }
+
+    .lmx-checkin-dialog-panel .lmx-checkin-card > :is(h3, .lmx-practice-note) {
+        flex: none;
+    }
+
+    .lmx-checkin-dialog-panel .lmx-checkin-card .lmx-checkin-entry {
+        flex: 1 1 auto;
+        min-height: 264px;
+        max-height: none;
+    }
+
+    .lmx-checkin-dialog-panel .lmx-checkin-fields {
+        --lmx-garden: clamp(48px, calc(100dvh - 42.75rem - var(--lmx-practice, 0px)), 116px);
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+    }
+
+    .lmx-checkin-dialog-panel .lmx-question {
+        flex: none;
+    }
+
+    .lmx-checkin-dialog-panel .lmx-mention-field {
+        display: flex;
+        flex: 1 0 auto;
+        flex-direction: column;
+    }
+
+    .lmx-checkin-dialog-panel .lmx-checkin-note-editor {
+        flex: 1 0 auto;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .lmx-question .lmx-plant::before {
+        transition: opacity var(--lwc-motion-slow, 280ms) var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
+    }
+
+    .lmx-question .lmx-plant-visual {
+        transition:
+            opacity var(--lwc-motion-slow, 280ms) var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+            scale var(--lwc-motion-move, 260ms) var(--lwc-ease-pop, cubic-bezier(0.34, 1.4, 0.64, 1));
+    }
+}

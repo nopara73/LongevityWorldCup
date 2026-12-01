@@ -2386,6 +2386,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const moment = checkInMoments.get(key);
         form.dataset.lmxMoment = kind;
         form.style.setProperty("--lmx-moment-offset", `${-Math.round(elapsed)}ms`);
+        if (kind === "saved" && elapsed === 0) playGarden(form, "saved");
         const remaining = Math.max(0, CHECK_IN_MOMENT_MS[kind] - elapsed);
         // Board rendering and other frame callbacks can delay CSS animation
         // creation. Resolve the actual animation before arranging cleanup;
@@ -2433,6 +2434,29 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             { transform: "scale(1.14)", offset: 0.55 },
             { transform: "none" }
         ], { duration: 280, easing: LMX_EASE_STANDARD });
+    }
+
+    /** The plant answers its question: a hop for Yes, a sway for Somewhat, a droop for No. */
+    function tendPlant(question: HTMLElement, value: number): void {
+        const plant = question.querySelector(".lmx-plant-visual");
+        if (!plant) return;
+        // One transform on the drawing's own layer: its leaves are not repainted on the way.
+        const [frames, duration] = value === 2
+            ? [["translateY(0)", "translateY(-7%) rotate(-3deg)", "translateY(0) rotate(2deg)", "translateY(-2%) rotate(0)", "translateY(0)"], 480] as const
+            : value === 0
+                ? [["rotate(0)", "rotate(7deg)", "rotate(5deg)", "rotate(0)"], 600] as const
+                : [["rotate(0)", "rotate(-3deg)", "rotate(3deg)", "rotate(0)"], 480] as const;
+        lmxAnimate(plant, frames.map(transform => ({ transform, easing: "ease-in-out" })), { duration, easing: "linear" });
+    }
+
+    /** The garden rises behind its ledge as the check-in opens, and takes a bow once it is saved. */
+    function playGarden(scope: ParentNode, kind: "open" | "saved"): void {
+        scope.querySelectorAll(".lmx-question .lmx-plant-visual").forEach((pot, index) => {
+            lmxAnimate(pot, kind === "open"
+                ? [{ transform: "translateY(14%)", opacity: 0 }, { transform: "none" }]
+                : [{ transform: "none", easing: "ease-out" }, { transform: "translateY(-8%)", offset: 0.45, easing: "ease-in" }, { transform: "none" }],
+            { duration: kind === "open" ? 300 : 380, delay: index * 60, easing: kind === "open" ? LMX_EASE_STANDARD : "linear", fill: "backwards" });
+        });
     }
 
     /** Undo walks each changed answer back with a short counter-turn of its habit icon. */
@@ -2973,6 +2997,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         setCheckInDialogPageInert(panel, backdrop, true);
         panel.scrollTop = 0;
         closeButton.focus({ preventScroll: true });
+        playGarden(panel, "open");
     }
 
     function closeCheckInDialog(dismissed: boolean, restoreFocus = true): void {
@@ -3876,6 +3901,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 if (question) {
                     popHabitAnswer(question, input);
                     syncGrowthControl(question, clampHabitValue(Number(input.value)));
+                    tendPlant(question, clampHabitValue(Number(input.value)));
                 }
                 const form = input.closest<HTMLFormElement>("form");
                 if (!form) return;
