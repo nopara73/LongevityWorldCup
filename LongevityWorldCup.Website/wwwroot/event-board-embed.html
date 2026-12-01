@@ -29,6 +29,12 @@
             font-display: swap;
             src: url('{{ASSET_ROBOTO_BOLD}}') format('woff2');
         }
+        @font-face {
+            font-family: 'Orbitron';
+            font-weight: 700;
+            font-display: swap;
+            src: url('{{ASSET_ORBITRON_BOLD}}') format('woff2');
+        }
         html, body {
             margin: 0;
             padding: 0;
@@ -60,403 +66,320 @@
         }
     </style>
     <style>
-        #events-embed-root .events-board {
-            box-shadow: none !important
+        /* An athlete's history is one line: a stamp opens each day, the moments
+           are medallions on the line and the badge traffic between them dots.
+           A filled mark was won, a hollow one lost. */
+        #events-embed-root{container-type:inline-size}
+        #events-embed-root .events-board{
+            --history-date:3.5rem;
+            --history-node:48px;
+            --history-line:2.75rem;
+            --history-mark:30px;
+            --history-top:0px;
+            --history-ink:var(--events-text);
+            --history-rail:color-mix(in srgb,var(--event-gain) 34%,var(--events-border));
+            --event-gain:var(--events-header-action);
+            --event-gain-ink:var(--card-bg,#fff);
+            --event-avatar-size:30px;
+            --event-avatar-target:var(--history-node);
+            --event-message-start:calc(var(--history-date) + var(--history-node));
+            --event-rail-x:calc(var(--history-date) + var(--history-node) / 2 - 1px);
+            --feed-pad-x:1rem;
+            --badge-size:min(1.5rem,32px);
+            --badge-icon-size:min(.75rem,16px);
+            box-shadow:none;
         }
-
-            #events-embed-root .events-board table tbody tr:hover {
-                box-shadow: none !important;
-                transform: none !important
-            }
-
-            #events-embed-root .events-board thead th {
-                font-weight: 700 !important;
-            }
         :root[data-embed-theme="dark"] #events-embed-root .events-board{
-            --event-avatar-inset:5px;
-            background:transparent !important;
-            border:0 !important;
+            --history-ink:rgba(246,244,237,.92);
+            --history-rail:rgba(123,221,227,.3);
+            --history-rule:rgba(246,244,237,.12);
+            --event-gain:#7bdde3;
+            --event-gain-ink:#101820;
+            border:0;
+            background:transparent;
         }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board table{
-            padding-bottom:0 !important;
-            border-collapse:separate !important;
-            border-spacing:0 !important;
-        }
+        #events-embed-root .events-board :is(table,thead,tbody,thead tr,thead th,.events-empty-row,.events-empty-row td){display:block}
+        #events-embed-root .events-board table{width:100%;padding-bottom:0}
         /* The head strip Biomarkers and Proofs wear in the dialog. */
         :root[data-embed-theme="dark"] #events-embed-root .events-board thead th{
-            background:rgba(246,244,237,.06) !important;
-            border-bottom:1px solid rgba(246,244,237,.34) !important;
-            border-radius:0 !important;
-            padding:6px 1rem !important;
-            font-size:.85rem !important;
-            font-weight:800 !important;
-            letter-spacing:1px !important;
-            line-height:1.15 !important;
+            padding:6px 1rem;
+            border-bottom:1px solid rgba(246,244,237,.34);
+            background:rgba(246,244,237,.06);
+            color:rgba(246,244,237,.9);
+            font-size:.85rem;
+            font-weight:800;
+            letter-spacing:1px;
+            line-height:1.15;
         }
-        :root[data-embed-theme="dark"] #events-embed-root .header-bar{
-            align-items:center !important;
-            min-height:44px;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .header-bar > span{
-            display:inline-flex;
-            align-items:center;
-            gap:0;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board thead th,
-        :root[data-embed-theme="dark"] #events-embed-root .view-all{
-            color:rgba(246,244,237,.9) !important;
-            text-shadow:none !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll #eventsTable tbody{
-            max-height:none !important;
-            overflow:visible !important;
-            background:transparent !important;
-            border-radius:0 !important;
-            padding-top:0 !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board table tbody tr.main-row,
-        :root[data-embed-theme="dark"] #events-embed-root .events-board table tbody tr.events-skeleton-row{
-            /* One flat list divided by hairlines, not a stack of boxes. */
-            border-color:transparent !important;
-            background:transparent !important;
-            box-shadow:inset 0 -1px 0 rgba(246,244,237,.105) !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board table tbody tr.main-row:last-child,
-        :root[data-embed-theme="dark"] #events-embed-root .events-board table tbody tr.events-skeleton-row:last-child{
-            box-shadow:none !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll #eventsTable tbody tr.main-row{
-            display:grid !important;
-            grid-template-columns:var(--event-avatar-column) minmax(0,1fr) max-content;
-            align-items:center;
-            column-gap:0;
-            min-height:52px;
-            margin-bottom:0;
-            border-radius:0;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll #eventsTable tbody tr.events-skeleton-row{
-            display:grid !important;
-            grid-template-columns:var(--event-avatar-column) minmax(0,1fr) max-content;
-            align-items:center;
-            min-height:52px;
-            margin-bottom:0;
-            border-radius:0;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll #eventsTable tbody tr.main-row:last-child{
-            margin-bottom:0;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll #eventsTable tbody tr.events-skeleton-row:last-child{
-            margin-bottom:0;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll #eventsTable tbody tr.custom-event-row.is-open{
-            margin-bottom:0;
-            border-radius:0;
-            box-shadow:none !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll #eventsTable tbody tr.custom-event-row.is-open + tr.custom-event-details{
-            display:block !important;
-            margin-bottom:0;
-            border-radius:0;
-            background:transparent !important;
-            box-shadow:inset 0 -1px 0 rgba(246,244,237,.105) !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll #eventsTable tbody tr.custom-event-row.is-open + tr.custom-event-details .details-cell{
-            display:block !important;
-            padding:0 1rem 12px var(--event-avatar-column) !important;
-            border-radius:0;
-            background:transparent !important;
-            box-shadow:none;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll #eventsTable tbody tr.custom-event-row.is-open + tr.custom-event-details .custom-event-content{
-            padding:8px 0 0 !important;
-            color:rgba(246,244,237,.82);
-            font-size:.9rem;
-            line-height:1.45;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board table tbody tr.main-row.zebra-even,
-        :root[data-embed-theme="dark"] #events-embed-root .events-board table tbody tr.events-skeleton-row.zebra-even{
-            background:transparent !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board tbody tr.main-row > td{
-            display:flex !important;
-            align-items:center !important;
-            min-width:0 !important;
-            padding-top:7px !important;
-            padding-bottom:7px !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board tbody tr.events-skeleton-row > td{
-            display:flex !important;
-            align-items:center !important;
-            min-width:0 !important;
-            padding-top:7px !important;
-            padding-bottom:7px !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board tbody tr.main-row > td:first-child{
-            border-radius:0 !important;
-            padding-left:5px !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board tbody tr.events-skeleton-row > td:first-child{
-            border-radius:0 !important;
-            padding-left:5px !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board tbody tr.main-row > td:last-child{
-            border-radius:0 !important;
-            padding-right:1rem !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board tbody tr.events-skeleton-row > td:last-child{
-            border-radius:0 !important;
-            padding-right:1rem !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll td.col-avatar{
-            width:auto !important;
-            padding-right:8px !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll .athlete-td{
-            min-height:0 !important;
-            padding-top:0 !important;
-            padding-bottom:0 !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll #eventsTable td.col-date{
-            width:auto !important;
-            justify-content:flex-end !important;
-            /* Dates are a plain right-aligned column, so they line up down the list. */
-            align-self:center;
-            min-height:22px;
-            padding:2px 1rem 2px 0 !important;
-            margin-right:0;
-            border-radius:0 !important;
-            background:none;
-            box-shadow:none;
-            font-variant-numeric:tabular-nums;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board td.event-message{
-            overflow:hidden !important;
-            padding-right:1rem !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board td.event-message .event-message-cell{
-            display:block !important;
-            min-height:0 !important;
-            gap:.28rem !important;
-            font-size:.93rem !important;
-            line-height:1.36 !important;
-            color:rgba(246,244,237,.86);
-            font-weight:400;
-            flex-wrap:wrap !important;
-            overflow:visible !important;
-            white-space:normal !important;
-            row-gap:.12rem !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board td.event-message .event-message-cell *{
-            white-space:normal !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board td.event-message .event-message-cell .name-and-rank,
-        :root[data-embed-theme="dark"] #events-embed-root .events-board td.event-message .event-message-cell .placement-link,
-        :root[data-embed-theme="dark"] #events-embed-root .events-board td.event-message .event-message-cell .event-rocket-tail,
-        :root[data-embed-theme="dark"] #events-embed-root .events-board td.event-message .event-message-cell .rank-badge,
-        :root[data-embed-theme="dark"] #events-embed-root .events-board td.event-message .event-message-cell .badge-class,
-        :root[data-embed-theme="dark"] #events-embed-root .events-board td.event-message .event-message-cell .badge-chip,
-        :root[data-embed-theme="dark"] #events-embed-root .events-board td.event-message .event-message-cell .more-link{
-            white-space:nowrap !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board table tbody tr.main-row:hover{
-            background:rgba(255,255,255,.045) !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .col-date{
-            opacity:1 !important;
-            font-size:.75rem !important;
-            font-weight:400 !important;
-            letter-spacing:0;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll #eventsTable td.col-date{
-            color:var(--events-muted) !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll #eventsTable td.col-date{
+        :root[data-embed-theme="dark"] #events-embed-root .header-bar{min-height:44px}
+        :root[data-embed-theme="dark"] #events-embed-root .view-all{color:rgba(246,244,237,.9)}
+
+        #events-embed-root .events-board tbody{padding-block:.5rem}
+        #events-embed-root .events-board tbody tr:is(.main-row,.events-skeleton-row){
+            --history-mid:calc(var(--history-top) + var(--history-line) / 2);
+            --history-gap:calc(var(--history-mark) / 2 + 4px);
+            --event-rail:linear-gradient(var(--history-rail-above,var(--history-rail)) calc(var(--history-mid) - var(--history-gap)),transparent 0 calc(var(--history-mid) + var(--history-gap)),var(--history-rail-below,var(--history-rail)) 0);
             position:relative;
+            display:grid;
+            grid-template-columns:var(--history-date) var(--history-node) minmax(0,1fr);
+            align-items:start;
+            padding-top:var(--history-top);
         }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll #eventsTable td.col-date:empty{
-            background:transparent;
+        #events-embed-root .events-board tbody tr.custom-event-details{--event-rail:linear-gradient(var(--history-rail),var(--history-rail))}
+        #events-embed-root .events-board tbody tr[data-event-type-name="BadgeAward"]{
+            --history-line:2.375rem;
+            --history-mark:10px;
+        }
+        #events-embed-root .events-board tr:is(.main-row,.events-skeleton-row):first-child{--history-rail-above:transparent}
+        #events-embed-root .events-board tr:is(.main-row,.events-skeleton-row):not(:has(~ :is(.main-row,.events-skeleton-row))){--history-rail-below:transparent}
+        #events-embed-root .events-board tr.main-row:not(:has(~ tr.main-row)) + tr.custom-event-details{--event-rail-image:none}
+        /* Days stand apart, and a season gone by opens with its year. */
+        #events-embed-root .events-board tr.main-row.day-start:not(:first-child){
+            --history-top:.375rem;
+            --event-day-rule:linear-gradient(var(--history-rule,var(--events-border)),var(--history-rule,var(--events-border)));
+        }
+        #events-embed-root .events-board tr:has(+ tr.day-start){padding-bottom:.375rem}
+        #events-embed-root .events-board tbody tr.main-row.day-start[data-year]{--history-top:2.5rem}
+        #events-embed-root .events-board tr[data-year]::before{
+            content:attr(data-year);
+            position:absolute;
+            top:1rem;
+            left:0;
+            width:var(--history-date);
+            color:var(--event-gain);
+            font:700 .875rem/1 Orbitron,Roboto,sans-serif;
+            text-align:center;
+        }
+        #events-embed-root .events-board tbody tr > td{height:auto;padding:0}
+
+        #events-embed-root .events-board td.col-date{
+            display:flex;
+            grid-area:1 / 1;
+            align-items:center;
+            justify-content:center;
+            width:auto;
+            min-height:var(--history-line);
+            text-align:center;
+            white-space:normal;
+        }
+        #events-embed-root .events-board td.col-date time{
+            display:grid;
+            justify-items:center;
+            color:var(--events-muted);
+            line-height:1;
+        }
+        #events-embed-root .events-board td.col-date .event-date-day{
+            color:var(--history-ink);
+            font-size:1.25rem;
+            font-weight:700;
+            letter-spacing:-.01em;
+        }
+        #events-embed-root .events-board td.col-date .event-date-rest{
+            margin-top:.2rem;
+            font-size:.6875rem;
+            letter-spacing:.06em;
+            text-transform:uppercase;
+        }
+        #events-embed-root .events-board tr.is-fresh.day-start td.col-date .event-date-day{color:var(--event-gain)}
+        #events-embed-root .events-board tr.day-repeat td.col-date time,
+        #events-embed-root .event-subject{
+            position:absolute;
+            width:1px;
+            height:1px;
+            overflow:hidden;
+            clip-path:inset(50%);
+            white-space:nowrap!important;
+        }
+
+        #events-embed-root .events-board td.col-avatar{grid-area:1 / 2;width:auto}
+        #events-embed-root .events-board .athlete-td{justify-content:center;min-height:var(--history-line);padding:0}
+        #events-embed-root .events-board :is(.avatar-link,.avatar-disabled){min-height:var(--history-line)}
+        #events-embed-root .events-board .event-kind:only-child{
+            --event-kind-size:var(--history-mark);
+            position:static;
+            box-sizing:border-box;
+            border:2px solid var(--event-gain);
+            background:var(--event-gain);
+            color:var(--event-gain-ink);
             box-shadow:none;
         }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll #eventsTable td.col-date:not(:empty){
-            align-items:center !important;
+        #events-embed-root .events-board .event-kind:only-child:is([data-kind="younger"],[data-kind="improvement"]){border-color:#4caf50;background:#4caf50;color:#101820}
+        #events-embed-root .events-board .event-kind:only-child[data-place="1"]{border-color:#ffd700;background:#ffd700;color:#101820}
+        #events-embed-root .events-board .event-kind:only-child[data-place="2"]{border-color:#c0c0c0;background:#c0c0c0;color:#101820}
+        #events-embed-root .events-board .event-kind:only-child[data-place="3"]{border-color:#cd7f32;background:#cd7f32;color:#101820}
+        #events-embed-root .events-board .event-kind:only-child[data-lost]{border-color:var(--events-muted);background:transparent;color:var(--events-muted)}
+        #events-embed-root .events-board .event-kind[data-kind="badge"]:only-child i{display:none}
+
+        :root[data-embed-theme="dark"] #events-embed-root .events-board .event-kind:not(:only-child){background:var(--event-gain);color:var(--event-gain-ink);box-shadow:none}
+        :root[data-embed-theme="dark"] #events-embed-root .events-board :is(.avatar,.avatar-fallback){box-shadow:none}
+
+        #events-embed-root .events-board td.event-message{grid-area:1 / 3;min-width:0}
+        #events-embed-root .events-board td.event-message .event-message-cell{
+            display:block;
+            min-height:0;
+            padding:calc((var(--history-line) - 1.5rem) / 2) var(--feed-pad-x) calc((var(--history-line) - 1.5rem) / 2) 0;
+            color:var(--history-ink);
+            font-size:1rem;
+            font-weight:400;
+            line-height:1.5rem;
         }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll #eventsTable td.col-date:not(:empty){
-            text-shadow:none;
+        #events-embed-root .events-board tr[data-event-type-name="BadgeAward"] td.event-message .event-message-cell{
+            color:var(--events-muted);
+            font-size:.9375rem;
         }
-        :root[data-embed-theme="dark"] #events-embed-root .event-message a,
-        :root[data-embed-theme="dark"] #events-embed-root .event-message .athlete-name-text{
-            color:var(--event-link) !important;
-            text-decoration:none !important;
+        /* With its subject left to the dialog above, the sentence opens on its verb. */
+        #events-embed-root .event-message-cell:has(.event-subject)::first-letter{text-transform:uppercase}
+        #events-embed-root .events-board td.event-message .event-message-cell :is(.placement-link,.event-rocket-tail,.rank-badge,.badge-class,.badge-chip,.more-link,.event-rival){white-space:nowrap}
+        #events-embed-root .events-board td.event-message .event-message-cell .badge-class{top:-2px;margin-block:-2px}
+        #events-embed-root .events-board :is(.badge-with-from,.badge-with-from .badge-from){display:inline;max-width:none;margin-left:0;overflow:visible;opacity:1}
+        #events-embed-root .event-rival img{
+            width:22px;
+            height:22px;
+            margin:-3px .3rem -3px .1rem;
+            border-radius:50%;
+            object-fit:cover;
+            position:relative;
+            top:-1px;
+            vertical-align:middle;
+            box-shadow:0 0 0 1px var(--events-border);
+            transition:box-shadow var(--feed-fast) var(--feed-ease);
         }
-        :root[data-embed-theme="dark"] #events-embed-root .event-message a.event-league-link{
-            text-decoration:underline !important;
+        #events-embed-root a:is(:hover,:focus-visible) .event-rival img{box-shadow:0 0 0 2px var(--event-gain)}
+
+        :root[data-embed-theme="dark"] #events-embed-root .event-message :is(a,.athlete-name-text){color:var(--event-link)}
+        :root[data-embed-theme="dark"] #events-embed-root .event-message a:is(:hover,:focus-visible){color:#fff}
+        :root[data-embed-theme="dark"] #events-embed-root .events-board td.event-message .event-message-cell .placement-link{color:var(--events-muted)}
+        #events-embed-root :is(.event-rank-accent,.count-accent){color:var(--event-gain)}
+        :root[data-embed-theme="dark"] #events-embed-root :is(.event-rank-accent,.count-accent){color:#fff}
+        :root[data-embed-theme="dark"] #events-embed-root :is(a,.badge-clickable,.custom-event-expander):focus-visible{
+            outline:none!important;
+            box-shadow:0 0 0 3px rgba(246,244,237,.22),inset 0 0 0 1px rgba(246,244,237,.42)!important;
         }
-        :root[data-embed-theme="dark"] #events-embed-root .event-message a:hover,
-        :root[data-embed-theme="dark"] #events-embed-root .event-message a:focus{
-            color:#fff !important;
-            text-decoration:underline !important;
-            text-decoration-color:rgba(255,255,255,.5) !important;
+        :root[data-embed-theme="dark"] #events-embed-root .avatar-link:focus-visible{border-radius:999px}
+        :root[data-embed-theme="dark"] #events-embed-root .events-board .badge-class:not(.badge-family-domain,.badge-overflow-count){border-color:rgba(255,255,255,.86)!important}
+        :root[data-embed-theme="dark"] #events-embed-root .events-board .badge-class[data-badge-rarity="legendary"]:not(.badge-family-domain){box-shadow:0 0 0 1.5px var(--badge-foil),0 0 10px 1px var(--badge-foil-glow)}
+        :root[data-embed-theme="dark"] #events-embed-root .events-board .badge-class[data-badge-rarity="rare"]:not(.badge-family-domain){box-shadow:0 0 0 1.5px var(--badge-foil-rare)}
+        :root[data-embed-theme="dark"] #events-embed-root .events-board .badge-class[data-badge-rarity="rare"][style*="#cd7f32"]:not(.badge-family-domain){--badge-foil-rare:rgba(205,127,50,.75)}
+        :root[data-embed-theme="dark"] #events-embed-root .events-board :is(.badge-class.badge-overflow-count,.badge-chip){
+            border:1px solid rgba(255,255,255,.42)!important;
+            background:rgba(255,255,255,.12)!important;
+            color:var(--event-cream)!important;
         }
-        :root[data-embed-theme="dark"] #events-embed-root a:focus-visible,
-        :root[data-embed-theme="dark"] #events-embed-root .badge-clickable:focus-visible,
-        :root[data-embed-theme="dark"] #events-embed-root .custom-event-expander:focus-visible{
-            outline:none !important;
-            box-shadow:0 0 0 3px rgba(246,244,237,.22), inset 0 0 0 1px rgba(246,244,237,.42) !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .avatar-link:focus-visible{
-            border-radius:999px;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .event-message .name-and-rank{
-            font-weight:700;
-            letter-spacing:0;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .custom-event-title{
-            display:inline-flex;
+
+        /* Announcements keep their card from the Highlights page. */
+        #events-embed-root .events-board tr.custom-event-row td.event-message{padding-right:var(--feed-pad-x)}
+        #events-embed-root .events-board tr.custom-event-row td.event-message .event-message-cell{
+            display:flex;
             align-items:center;
-            min-width:0;
-            gap:.25rem;
+            min-height:var(--history-line);
+            padding:.5rem 1rem .5rem 1.25rem;
+            border-radius:8px;
+            background:var(--details-bg);
+            box-shadow:inset 3px 0 0 var(--custom-event-accent);
         }
-        :root[data-embed-theme="dark"] #events-embed-root .custom-event-expander{
-            width:20px;
-            height:20px;
-            margin-left:.15rem;
-            color:var(--event-cream);
-            border-radius:999px !important;
-            background:rgba(246,244,237,.1) !important;
-            box-shadow:inset 0 0 0 1px rgba(246,244,237,.22) !important;
+        #events-embed-root .events-board tr.custom-event-row:not(.custom-event-no-details) td.event-message .event-message-cell{padding-right:52px}
+        #events-embed-root .events-board tr.custom-event-row.is-open td.event-message .event-message-cell{border-radius:8px 8px 0 0}
+        #events-embed-root .events-board .custom-event-title{font-weight:700}
+        #events-embed-root .events-board .custom-event-expander{right:4px!important;background:transparent!important;box-shadow:none!important}
+        #events-embed-root .events-board .custom-event-expander::after{
+            content:"";
+            position:absolute;
+            inset:7px;
+            border:1px solid var(--events-border);
+            border-radius:50%;
+            transition:border-color var(--feed-fast) var(--feed-ease);
         }
-        :root[data-embed-theme="dark"] #events-embed-root .custom-event-expander::before{
-            font-size:10px;
+        #events-embed-root .events-board :is(.custom-event-expander:hover,tr.is-open .custom-event-expander)::after{border-color:var(--event-gain)}
+        #events-embed-root .events-board tbody tr.custom-event-details,
+        #events-embed-root .events-board tbody tr.custom-event-row.is-open + tr.custom-event-details{display:block}
+        #events-embed-root .events-board tbody tr.custom-event-details > td.details-cell{
+            display:block;
+            padding:0 var(--feed-pad-x) 0 var(--event-message-start);
+            border:0;
+            background:transparent;
         }
-        :root[data-embed-theme="dark"] #events-embed-root .event-message .rank-badge,
-        :root[data-embed-theme="dark"] #events-embed-root .event-message .rank-icon,
-        :root[data-embed-theme="dark"] #events-embed-root .event-message .rank-badge strong,
-        :root[data-embed-theme="dark"] #events-embed-root .count-accent,
-        :root[data-embed-theme="dark"] #events-embed-root .age-years-accent,
-        :root[data-embed-theme="dark"] #events-embed-root .milestone-count{
-            color:var(--event-cream) !important;
-            text-shadow:none !important;
+        #events-embed-root .events-board .custom-event-body{border-radius:0 0 8px 8px;background:var(--details-bg);box-shadow:inset 3px 0 0 var(--custom-event-accent)}
+        #events-embed-root .events-board tbody tr.custom-event-row.is-open + tr.custom-event-details .custom-event-content{padding:0 0 .75rem}
+        #events-embed-root .events-board tbody tr.custom-event-row.is-open + tr.custom-event-details .custom-event-body{padding:.25rem 1rem 1rem 1.25rem}
+        :root[data-embed-theme="dark"] #events-embed-root .custom-event-body a{color:var(--event-link)}
+
+        /* The dialog's tokens are see-through; a name's preview is not. */
+        :root[data-embed-theme="dark"] .event-athlete-preview{
+            --card-bg:#17212b;
+            --events-border:rgba(246,244,237,.34);
         }
-        :root[data-embed-theme="dark"] #events-embed-root .avatar,
-        :root[data-embed-theme="dark"] #events-embed-root .avatar-fallback{
-            width:22px !important;
-            height:22px !important;
-            border-color:rgba(255,255,255,.72) !important;
-            background:rgba(246,244,237,.12) !important;
-            box-shadow:0 4px 10px rgba(0,0,0,.22) !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board .badge-class{
-            width:22px !important;
-            height:22px !important;
-            border:1px solid rgba(255,255,255,.86) !important;
-            background:var(--badge-bg, rgba(246,244,237,.12)) !important;
-            color:var(--event-cream) !important;
-            box-shadow:0 3px 8px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.2) !important;
-            filter:none !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board .badge-class i{
-            font-size:.67rem !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board .badge-class[data-badge-rarity="legendary"]:not(.badge-family-domain){
-            box-shadow:0 0 0 1.5px var(--badge-foil),0 0 10px 1px var(--badge-foil-glow),0 3px 8px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.2) !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board .badge-class[data-badge-rarity="rare"]:not(.badge-family-domain){
-            box-shadow:0 0 0 1.5px var(--badge-foil-rare),0 3px 8px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.2) !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board .badge-class[data-badge-rarity="rare"][style*="#cd7f32"]:not(.badge-family-domain){
-            --badge-foil-rare:rgba(205,127,50,.75);
-        }
+        :root[data-embed-theme="dark"] .event-athlete-preview-name{color:#7bdde3}
+
+        /* Waiting, empty and failed histories. */
         :root[data-embed-theme="dark"] #events-embed-root .skeleton-shimmer{
-            background:linear-gradient(90deg, rgba(246,244,237,.08) 25%, rgba(246,244,237,.2) 50%, rgba(246,244,237,.08) 75%) !important;
-            background-size:200% 100% !important;
+            background:linear-gradient(90deg,rgba(246,244,237,.08) 25%,rgba(246,244,237,.2) 50%,rgba(246,244,237,.08) 75%);
+            background-size:200% 100%;
         }
-        :root[data-embed-theme="dark"] #events-embed-root .events-skeleton-avatar{
-            width:22px !important;
-            height:22px !important;
+        #events-embed-root .events-skeleton-avatar{width:var(--history-mark);height:var(--history-mark)}
+        #events-embed-root .events-skeleton-line{max-width:86%}
+        #events-embed-root .events-board tr.events-skeleton-row:nth-child(2n) .events-skeleton-line{max-width:58%}
+        #events-embed-root .events-board tr.events-skeleton-row:nth-child(3n) .events-skeleton-line{max-width:72%}
+        #events-embed-root .events-board tr.events-skeleton-row:first-child td.col-date::before{
+            content:"";
+            width:1.5rem;
+            height:1.75rem;
+            border-radius:6px;
+            background:var(--events-border);
+            opacity:.35;
         }
-        :root[data-embed-theme="dark"] #events-embed-root .events-skeleton-line{
-            height:11px !important;
-            max-width:86% !important;
+        #events-embed-root .events-board tr.events-skeleton-row .event-message-cell{display:flex;align-items:center;min-height:var(--history-line);padding-block:0}
+        #events-embed-root .events-board tr.events-empty-row td{padding:1rem;color:var(--events-muted);text-align:center;font-weight:700}
+        #events-embed-root .events-board tbody tr:has(.events-recovery),
+        #events-embed-root .events-board tbody tr > td:has(> .events-recovery){display:block}
+        #events-embed-root .events-board tbody tr > td:has(> .events-recovery){padding:1rem}
+        #events-embed-root .events-board .events-recovery{min-height:0;max-width:32rem;margin:0 auto}
+
+        /* The shared row edge belongs to a table's first cell; here the mark answers instead. */
+        #events-embed-root .events-board table tbody tr.main-row > td:first-child{box-shadow:none}
+        #events-embed-root .events-board table tbody tr.main-row:focus-within > td{background-color:transparent}
+        @media (hover:hover) and (prefers-reduced-motion:no-preference){
+            #events-embed-root .events-board .event-kind:only-child{transition:transform var(--feed-fast) var(--feed-ease)}
+            #events-embed-root .events-board tr.main-row:hover .event-kind:only-child{transform:scale(1.14)}
         }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board .badge-class.badge-family-domain{
-            background:linear-gradient(90deg, rgba(255,255,255,.78), rgba(246,244,237,.5) 18%, rgba(246,244,237,.42) 50%, rgba(246,244,237,.5) 82%, rgba(255,255,255,.78)) !important;
-            filter:drop-shadow(0 4px 8px rgba(0,0,0,.2)) !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board .badge-class.badge-family-domain::before{
-            background:var(--badge-bg, rgba(246,244,237,.2)) !important;
-            inset:1px !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board .badge-class.badge-family-domain::after{
-            background:linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,0)) !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-board .badge-class.badge-overflow-count,
-        :root[data-embed-theme="dark"] #events-embed-root .events-board .badge-chip{
-            background:rgba(255,255,255,.12) !important;
-            border:1px solid rgba(255,255,255,.42) !important;
-            color:var(--event-cream) !important;
-            box-shadow:0 3px 8px rgba(0,0,0,.2) !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .donation-gift-avatar,
-        :root[data-embed-theme="dark"] #events-embed-root .milestone-people-avatar{
-            background:rgba(246,244,237,.16) !important;
-            border-color:var(--event-cream-border) !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .donation-gift-avatar i,
-        :root[data-embed-theme="dark"] #events-embed-root .milestone-people-avatar i{
-            color:var(--event-cream) !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root td.event-message .event-message-cell{
-            scrollbar-width:none;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root td.event-message .event-message-cell::-webkit-scrollbar{
-            display:none;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-empty-row{
-            display:block !important;
-            margin-top:0;
-            border-radius:0;
-            background:transparent !important;
-            box-shadow:none !important;
-        }
-        :root[data-embed-theme="dark"] #events-embed-root .events-empty-row td{
-            display:block !important;
-            padding:1rem !important;
-            color:var(--events-muted) !important;
-            text-align:center !important;
-            font-weight:700;
+        @media (hover:hover){
+            #events-embed-root .events-board tr[data-event-type-name="BadgeAward"]:hover td.event-message .event-message-cell{color:var(--history-ink)}
         }
         @media (max-width:520px){
-            /* Narrow dialogs: the date sits under its message, so it is neither squeezed nor hidden. */
-            :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll #eventsTable tbody tr.main-row,
-            :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll #eventsTable tbody tr.events-skeleton-row{
-                grid-template-columns:var(--event-avatar-column) minmax(0,1fr);
-                padding-block:4px;
+            #events-embed-root .events-board{
+                --history-date:2.75rem;
+                --history-node:42px;
+                --history-mark:28px;
+                --feed-pad-x:.75rem;
             }
-            :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll #eventsTable tbody tr.main-row > td.col-avatar{
-                grid-row:1 / span 2;
-            }
-            :root[data-embed-theme="dark"] #events-embed-root .events-board tbody tr.main-row > td.event-message,
-            :root[data-embed-theme="dark"] #events-embed-root .events-board tbody tr.events-skeleton-row > td{
-                padding-top:6px !important;
-                padding-bottom:2px !important;
-            }
-            :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll #eventsTable td.col-date{
-                grid-column:2;
-                justify-content:flex-start !important;
-                min-height:0;
-                padding:0 1rem 6px 0 !important;
-            }
-            :root[data-embed-theme="dark"] #events-embed-root .events-board.athlete-scroll #eventsTable td.col-date:empty{
-                display:none !important;
-            }
+            #events-embed-root .events-board td.event-message .event-message-cell{font-size:.9375rem}
+            #events-embed-root .events-board tr[data-year]::before{font-size:.75rem}
         }
-        @media (max-width:300px){
-            /* A 320px dialog leaves a 238px iframe. Keep the avatar target intact
-               while giving enlarged "Yesterday" and its rocket room to fit. */
-            #events-embed-root .events-board{--event-avatar-inset:4px}
-            #events-embed-root .events-board.athlete-scroll #eventsTable td.event-message{
-                padding-right:4px !important;
+        @container (max-width:15rem){
+            /* A 320px dialog leaves a 238px frame, and large text narrows any frame:
+               the stamp moves above its day's words. */
+            #events-embed-root .events-board{
+                --history-date:0px;
+                --history-node:28px;
+                --history-mark:22px;
+                --event-avatar-size:22px;
+                --feed-pad-x:4px;
             }
+            #events-embed-root .events-board td.col-date{
+                position:absolute;
+                grid-area:auto;
+                top:calc(var(--history-top) - 1.5rem);
+                left:var(--event-message-start);
+                min-height:1.5rem;
+                padding:0;
+            }
+            #events-embed-root .events-board td.col-date time{display:flex;align-items:baseline;gap:.35rem}
+            #events-embed-root .events-board td.col-date .event-date-rest{margin:0}
+            #events-embed-root .events-board tbody tr.main-row.day-start:nth-child(n){--history-top:1.75rem}
+            #events-embed-root .events-board tbody tr.main-row.day-start[data-year]:nth-child(n){--history-top:3.5rem}
+            #events-embed-root .events-board tr[data-year]::before{top:.75rem;left:var(--event-message-start);width:auto}
+            #events-embed-root .events-board tr.events-skeleton-row td.col-date{display:none}
+            #events-embed-root .events-board tr.custom-event-row:not(.custom-event-no-details) td.event-message .event-message-cell{padding:.5rem 48px .5rem 12px}
+            #events-embed-root .events-board td.event-message .event-message-cell .event-rival{white-space:normal;overflow-wrap:anywhere}
         }
     </style>
 </head>

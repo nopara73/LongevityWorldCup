@@ -215,6 +215,13 @@ const eventsPageAssets = document.currentScript.dataset;
         const full=date.toLocaleDateString(undefined,{calendar:'gregory',year:'numeric',month:'long',day:'numeric'});
         return `<time datetime="${esc(iso)}" aria-label="${esc(full)}">${html}</time>`;
     }
+    // A profile's history stamps each day once: its number over the month.
+    function formatDayStampHtml(iso){
+        const date=new Date(iso); if(!iso||isNaN(date)) return '';
+        const format=options=>esc(date.toLocaleDateString(undefined,{calendar:'gregory',...options}));
+        const day=new Intl.DateTimeFormat(undefined,{calendar:'gregory',month:'short',day:'numeric'}).formatToParts(date).find(part=>part.type==='day')?.value || String(date.getDate());
+        return `<time datetime="${esc(iso)}" aria-label="${format({year:'numeric',month:'long',day:'numeric'})}"><span class="event-date-day">${esc(day)}</span> <span class="event-date-rest">${format({month:'short'})}</span></time>`;
+    }
     function ordinal(n){const s=["th","st","nd","rd"],v=n%100;return `${n}${s[(v-20)%10]||s[v]||s[0]}`;}
     function podiumIcon(n){
         if(n===1) return '<i class="fa-solid fa-crown rank-icon" style="color: gold;" title="1st place" aria-label="1st place"></i>';
@@ -247,7 +254,8 @@ const eventsPageAssets = document.currentScript.dataset;
         };
         const kind = kinds[r.type];
         if (!kind) return "";
-        return `<span class="event-kind" data-kind="${kind[0]}"${lost ? ` data-lost="true"` : ""} aria-hidden="true"><i class="fa-solid ${kind[1]}"></i></span>`;
+        const place = r.type === EVENT_TYPE.NewRank ? r.rank : r.type === EVENT_TYPE.SeasonFinalResult ? r.place : null;
+        return `<span class="event-kind" data-kind="${kind[0]}"${lost ? ` data-lost="true"` : place >= 1 && place <= 3 ? ` data-place="${place}"` : ""} aria-hidden="true"><i class="fa-solid ${kind[1]}"></i></span>`;
     }
     function setViewAllVisible(show){const link=document.getElementById("eventsViewAll"); if(link) link.style.display=show?"":"none";}
     function parseTimeVar(varName, fallbackMs){
@@ -397,6 +405,13 @@ const eventsPageAssets = document.currentScript.dataset;
         return Number.isFinite(n) ? n : null;
     }
 
+    // A rival's face travels with the first word of their name.
+    function withRivalPortrait(name, pic){
+        if(!pic) return esc(name);
+        const [lead,...rest]=String(name).split(' ');
+        return `<span class="event-rival"><img src="${esc(pic)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">${esc(lead)}</span>${esc(rest.map(word=>` ${word}`).join(''))}`;
+    }
+
     function renderTextWithSlugLinks(text, linkNames, athletesIndex, afterSlug){
         const s=String(text);
         const rx=/slug\[(.+?)\]/g;
@@ -416,13 +431,14 @@ const eventsPageAssets = document.currentScript.dataset;
                 : "";
 
             const targetAttrs = openLinksInNewTab ? ` target="_blank" rel="noopener"` : ``;
+            const label=athletePageTargetSlug && a && !isSelf ? withRivalPortrait(name, athletePic(a)) : esc(name);
             const piece=shouldLink
-                ? `<a href="${href}"${modalAttrs}${targetAttrs}>${esc(name)}</a>`
-                : `<span class="athlete-name-text">${esc(name)}</span>`;
+                ? `<a href="${href}"${modalAttrs}${targetAttrs}>${label}</a>`
+                : `<span class="athlete-name-text">${label}</span>`;
 
             const extra=typeof afterSlug==="function"?afterSlug(key,a):"";
             const extraSeparator=extra ? "&nbsp;" : "";
-            out += `<span class="name-and-rank">${piece}${extraSeparator}${extra}</span>`;
+            out += `<span class="name-and-rank${isSelf ? ' is-self' : ''}">${piece}${extraSeparator}${extra}</span>`;
             last=rx.lastIndex;
         }
         out += esc(s.slice(last));
@@ -727,6 +743,29 @@ const eventsPageAssets = document.currentScript.dataset;
         }));
     }
 
+    // A profile's history sits in a frame as tall as itself, so only an observer
+    // can tell which rows the reader has reached. Each row arrives once: the line
+    // reaches down to its mark, the mark lands and the words follow.
+    let profileObserver=null;
+    function watchProfileArrivals(table){
+        profileObserver?.disconnect();
+        const rows=[...table.querySelectorAll('tr.main-row:not(.is-visible)')];
+        rows.forEach(row => row.classList.add('is-visible'));
+        if (prefersReducedMotion() || typeof IntersectionObserver !== 'function' || typeof table.animate !== 'function') return;
+        const play = (element, from, duration, delay, easing=FEED_EASE) => element?.animate([from, {}], { duration, delay, easing, fill: 'backwards' });
+        profileObserver=new IntersectionObserver(entries => {
+            entries.filter(entry => entry.isIntersecting).forEach(({ target }, index) => {
+                profileObserver.unobserve(target);
+                const delay = Math.min(index, 6) * 28;
+                play(target, { backgroundSize: '2px 0, 0 1px' }, 320, delay);
+                play(target.querySelector('.event-avatar-frame'), { opacity: 0, transform: 'scale(.3)' }, 300, delay + 60, 'cubic-bezier(0.34, 1.4, 0.64, 1)');
+                for (const words of target.querySelectorAll('.event-message-cell, td.col-date time'))
+                    play(words, { opacity: 0, transform: 'translateX(-8px)' }, 240, delay + 110);
+            });
+        });
+        rows.forEach(row => profileObserver.observe(row));
+    }
+
     function applyArrivalOrderEpsilon(rows, stepMs=1){
         const seen=new Map();
         for(const r of rows){
@@ -893,6 +932,7 @@ const eventsPageAssets = document.currentScript.dataset;
 
     function markFeedGroups(tbody){
         const chapters=!!tbody.closest('.event-board-page');
+        const profile=!!tbody.closest('#events-embed-root');
         if (chapters) monthRevealObserver?.disconnect();
         if(chapters&&typeof ResizeObserver==='function'){
             monthHeadingObserver??=new ResizeObserver(entries=>entries.forEach(({target})=>measureMonthHeading(target)));
@@ -902,7 +942,7 @@ const eventsPageAssets = document.currentScript.dataset;
         const rows=[...tbody.querySelectorAll('tr.main-row')];
         const table=tbody.closest('table');
         let group=tbody;
-        let previousDay=null, previousMonth=null;
+        let previousDay=null, previousMonth=null, previousYear=null;
         rows.forEach((r,i)=>{
             const day=r.dataset.day||'';
             const month=day.split('-').slice(0,2).join('-');
@@ -912,6 +952,10 @@ const eventsPageAssets = document.currentScript.dataset;
             r.classList.toggle('day-start',dayStarts);
             r.classList.toggle('day-repeat',!dayStarts);
             r.classList.toggle('month-start',monthStarts);
+            const year=Number(day.split('-')[0])||null;
+            if(profile&&year&&year!==new Date().getFullYear()&&year!==previousYear)
+                r.dataset.year=new Intl.DateTimeFormat(undefined,{calendar:'gregory',year:'numeric'}).formatToParts(new Date(year,0)).find(part=>part.type==='year')?.value||year;
+            else delete r.dataset.year;
             r.classList.toggle('month-end',!month||!rows[i+1]||nextMonth!==month);
             if(chapters&&monthStarts){
                 if(i>0){
@@ -932,6 +976,7 @@ const eventsPageAssets = document.currentScript.dataset;
             }
             previousDay=day;
             previousMonth=month;
+            previousYear=year;
         });
         if (chapters) queueMonthHandoff();
     }
@@ -1308,7 +1353,7 @@ const eventsPageAssets = document.currentScript.dataset;
     // new value instead of waiting for a reload.
     function tickRelativeLabels(){
         const now = Date.now();
-        document.querySelectorAll(':is(.event-board-page, #events-root-index) tr.main-row').forEach(row => updateHighlightFreshness(row, now));
+        document.querySelectorAll(':is(.event-board-page, #events-root-index, #events-embed-root) tr.main-row').forEach(row => updateHighlightFreshness(row, now));
         const reduced = prefersReducedMotion();
         document.querySelectorAll('.event-rel[data-rel-at]').forEach(el => {
             const next = relativeDayLabel(el.dataset.relAt);
@@ -1488,14 +1533,14 @@ const eventsPageAssets = document.currentScript.dataset;
         function place(link){
             const r = link.getBoundingClientRect();
             const vw = document.documentElement.clientWidth;
-            const vh = window.innerHeight;
+            const view = window.lwcVisibleFrame?.() || { top: 0, bottom: window.innerHeight };
             card.style.maxHeight = '';
-            const belowRoom = vh - r.bottom - 18, aboveRoom = r.top - 18;
+            const belowRoom = view.bottom - r.bottom - 18, aboveRoom = r.top - view.top - 18;
             const below = card.offsetHeight <= belowRoom || belowRoom >= aboveRoom;
-            card.style.maxHeight = `${Math.max(48, Math.min(vh - 16, below ? belowRoom : aboveRoom))}px`;
+            card.style.maxHeight = `${Math.max(48, Math.min(view.bottom - view.top - 16, below ? belowRoom : aboveRoom))}px`;
             const cw = card.offsetWidth, ch = card.offsetHeight;
             const left = Math.min(Math.max(8, r.left + Math.min(r.width, 160) / 2 - cw / 2), vw - cw - 8);
-            const top = Math.max(8, Math.min(below ? r.bottom + 10 : r.top - 10 - ch, vh - ch - 8));
+            const top = Math.max(view.top + 8, Math.min(below ? r.bottom + 10 : r.top - 10 - ch, view.bottom - ch - 8));
             card.dataset.side = below ? 'below' : 'above';
             card.style.left = `${Math.round(left)}px`;
             card.style.top = `${Math.round(top)}px`;
@@ -1761,6 +1806,8 @@ const eventsPageAssets = document.currentScript.dataset;
         rowObserver?.disconnect();
         const chapters=!!tbody.closest('.event-board-page');
         const homepage=!!tbody.closest('#events-root-index');
+        const profile=!!tbody.closest('#events-embed-root');
+        const inDialog=profile && document.documentElement.dataset.embedTheme === 'dark';
         const timelineRows = [...table.querySelectorAll('tr.main-row')];
         const restoredFeed = !timelineRows.length && performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
             ? history.state?.lwcEventFeeds?.[historyFeedKey(table)] : null;
@@ -1821,7 +1868,7 @@ const eventsPageAssets = document.currentScript.dataset;
         rowsToRender.forEach((r, localIdx) => {
             const idx = localIdx;
             const occurredAt = r.displayOccurredAt || r.occurredAt;
-            const dateLabel = occurredAt ? (chapters || homepage ? formatListDateHtml(occurredAt, homepage) : esc(formatListDate(occurredAt))) : "";
+            const dateLabel = occurredAt ? (profile ? formatDayStampHtml(occurredAt) : chapters || homepage ? formatListDateHtml(occurredAt, homepage) : esc(formatListDate(occurredAt))) : "";
             const rel = (r.type === EVENT_TYPE.Joined && occurredAt)
                 ? `<span class="event-rel" data-rel-at="${esc(occurredAt)}">${relativeDayLabel(occurredAt)}</span>`
                 : "";
@@ -1872,7 +1919,9 @@ const eventsPageAssets = document.currentScript.dataset;
                 const portrait = img
                     ? `<img class="avatar" data-lwc-image-role="athlete" src="${esc(img)}" alt="${esc(name)}" ${avatarLoadingAttrs} decoding="async" referrerpolicy="no-referrer">`
                     : `<div class="avatar-fallback" data-lwc-image-role="athlete">${initialsFromName(name)}</div>`;
-                const framed = eventPortrait(portrait, eventKindMark(r));
+                // Every row of a profile is about the same face, so there the mark stands alone.
+                const mark = eventKindMark(r);
+                const framed = eventPortrait(profile && isSelfRow && mark ? '' : portrait, mark);
                 avatarHtml = canLinkAvatar
                     ? `<a href="${url}" class="avatar-link event-athlete-link" title="${esc(name)}" aria-label="${esc(name)}"${avatarModalAttrs}${avatarTargetAttrs}>${framed}</a>`
                     : `<span class="avatar-disabled" aria-label="${esc(name)}">${framed}</span>`;
@@ -2235,6 +2284,20 @@ const eventsPageAssets = document.currentScript.dataset;
                 `<td class="col-avatar"><div class="athlete-td">${avatarHtml}</div></td>
          <td class="event-message"><div class="event-message-cell">${msgHtml}</div></td>
          <td class="col-date">${dateLabel}</td>`;
+            if (profile) {
+                const cell = tr.querySelector('.event-message-cell');
+                // The dialog already names its athlete, so there the sentence starts at
+                // its verb. The name stays for assistive technology, without its link.
+                const subject = isCustomEvent || !inDialog ? null : cell.querySelector('.name-and-rank.is-self');
+                const text = cell.textContent.trim();
+                if (subject && text.startsWith(subject.textContent) && text !== subject.textContent) {
+                    subject.classList.add('event-subject');
+                    subject.querySelectorAll('a').forEach(link => link.replaceWith(...link.childNodes));
+                }
+                // A row about someone else already shows their portrait.
+                if (r.primarySlug && !isSelfRow) cell.querySelector('.event-rival img')?.remove();
+                cell.querySelectorAll('.event-rival img').forEach(img => img.addEventListener('error', () => img.remove(), { once: true }));
+            }
             const overflowBadge = tr.querySelector('.badge-overflow-count');
             if (overflowBadge && overflowBadgeHtml) window.LwcBadges?.stashOverflow(overflowBadge, overflowBadgeHtml);
 
@@ -2413,7 +2476,8 @@ const eventsPageAssets = document.currentScript.dataset;
             (timelineRows.includes(focusedMainRow) && active?.isConnected ? active : control)?.focus({ preventScroll: true });
         }
 
-        revealNewRows(table.querySelectorAll('.row-appear:not(.is-visible)'));
+        if (profile) watchProfileArrivals(table);
+        else revealNewRows(table.querySelectorAll('.row-appear:not(.is-visible)'));
         tickRelativeLabels();
 
         const requestedEventId = getRequestedEventId();

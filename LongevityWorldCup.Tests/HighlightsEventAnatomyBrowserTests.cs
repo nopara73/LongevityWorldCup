@@ -269,7 +269,9 @@ public sealed class HighlightsEventAnatomyBrowserTests(
         var rank = page.Locator("tr.main-row[data-event-id='a-rank']");
         await Assertions.Expect(rank).ToContainTextAsync("lost");
         await Assertions.Expect(rank.Locator(".event-kind")).ToHaveAttributeAsync("data-lost", "true");
-        Assert.Equal("none", await rank.Locator(".event-kind").EvaluateAsync<string>("e => getComputedStyle(e).display"));
+        // Every row is about the same face, so the mark stands on the line alone.
+        Assert.Equal("grid", await rank.Locator(".event-kind").EvaluateAsync<string>("e => getComputedStyle(e).display"));
+        Assert.Equal(0, await rank.Locator(".avatar, .avatar-fallback").CountAsync());
         Assert.Equal(1, await rank.Locator(".fa-arrow-trend-down").CountAsync());
         Assert.Equal("test", await page.Locator("tr.main-row[data-event-id='a-test'] .event-kind").GetAttributeAsync("data-kind"));
 
@@ -456,7 +458,7 @@ public sealed class HighlightsEventAnatomyBrowserTests(
     }
 
     [Fact]
-    public async Task HomepageShowsKindChipsWhileEmbeddedHistoryStaysCompact()
+    public async Task HomepageAndProfileHistoryShowTheirKindMarks()
     {
         await using var context = await NewContextAsync(1280, "light");
         var page = await context.NewPageAsync();
@@ -468,7 +470,42 @@ public sealed class HighlightsEventAnatomyBrowserTests(
             .EvaluateAsync<string>("e => getComputedStyle(e).textDecorationLine"));
         await page.GotoAsync("/event-board-embed.html?embed=1&athlete=ada-aging&rows=all", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await mark.WaitForAsync(new() { State = WaitForSelectorState.Attached });
-        Assert.Equal("none", await mark.EvaluateAsync<string>("e => getComputedStyle(e).display"));
+        Assert.Equal("grid", await mark.EvaluateAsync<string>("e => getComputedStyle(e).display"));
+    }
+
+    [Theory]
+    [InlineData("UTC")]
+    [InlineData("Asia/Tokyo")]
+    public async Task ProfileHistoryStampsEachLocalDayOnceAndOpensPastYears(string timezone)
+    {
+        await using var context = await NewContextAsync(390, "dark", timezone);
+        await context.RouteAsync("**/api/events", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """
+                [
+                  { "Id": "late", "Type": 2, "Text": "slug[ada_aging] rank[3] prev[bo_biomarker]", "OccurredAt": "2025-12-31T16:00:00Z" },
+                  { "Id": "same-day", "Type": 9, "Text": "slug[ada_aging]", "OccurredAt": "2025-12-31T15:30:00Z" },
+                  { "Id": "earlier", "Type": 2, "Text": "slug[bo_biomarker] rank[2] prev[ada_aging]", "OccurredAt": "2025-12-30T10:00:00Z" },
+                  { "Id": "oldest", "Type": 1, "Text": "slug[ada_aging]", "OccurredAt": "2024-03-02T10:00:00Z" }
+                ]
+                """
+        }));
+        var page = await context.NewPageAsync();
+        await page.Clock.SetFixedTimeAsync(new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc));
+        await page.GotoAsync("/event-board-embed.html?embed=1&athlete=ada-aging&rows=all&linkNames=false&theme=dark",
+            new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.Locator("tr.main-row[data-event-id='oldest']").WaitForAsync();
+        // 16:00 UTC on New Year's Eve is already New Year's Day in Tokyo.
+        var stamps = await page.Locator("tr.main-row").EvaluateAllAsync<string[]>("""
+            rows => rows.map(row => [row.dataset.eventId, row.dataset.year || '',
+                row.classList.contains('day-repeat') ? 'repeat' : row.querySelector('time').textContent].join('|'))
+            """);
+        Assert.Equal(timezone == "UTC"
+            ? new[] { "late|2025|31 Dec", "same-day||repeat", "earlier||30 Dec", "oldest|2024|2 Mar" }
+            : new[] { "late||1 Jan", "same-day||repeat", "earlier|2025|30 Dec", "oldest|2024|2 Mar" }, stamps);
+        Assert.Equal("3", await page.Locator("tr[data-event-id='late'] .event-kind").GetAttributeAsync("data-place"));
+        Assert.Null(await page.Locator("tr[data-event-id='earlier'] .event-kind").GetAttributeAsync("data-place"));
     }
 
     private async Task<IBrowserContext> OpenEventsAsync(int width, string scheme)
@@ -480,13 +517,13 @@ public sealed class HighlightsEventAnatomyBrowserTests(
         return context;
     }
 
-    private async Task<IBrowserContext> NewContextAsync(int width, string scheme)
+    private async Task<IBrowserContext> NewContextAsync(int width, string scheme, string timezone = "UTC")
     {
         var context = await Browser.NewContextAsync(new BrowserNewContextOptions
         {
             BaseURL = App.BaseAddress.ToString(),
             Locale = "en-US",
-            TimezoneId = "UTC",
+            TimezoneId = timezone,
             ColorScheme = scheme == "dark" ? ColorScheme.Dark : ColorScheme.Light,
             ReducedMotion = ReducedMotion.Reduce,
             ViewportSize = new ViewportSize { Width = width, Height = 900 }

@@ -1041,8 +1041,28 @@ function fillBadgeTip(tip: HTMLElement, text: string, owner: HTMLElement, mode: 
     tip.replaceChildren(...parts);
 }
 
+// A profile's Highlights ride in a frame as tall as the list. Its screen is the
+// part of that frame the dialog shows; everywhere else it is the window.
+window.lwcVisibleFrame = () => {
+    const view = { top: 0, bottom: window.innerHeight };
+    try {
+        const frame = window.frameElement;
+        const dialog = frame?.closest('.modal-content');
+        if (!frame || !dialog) return view;
+        const box = frame.getBoundingClientRect();
+        const shown = dialog.getBoundingClientRect();
+        const header = dialog.ownerDocument.querySelector('#modalStickyHeader.visible')?.getBoundingClientRect();
+        const top = Math.max(0, Math.max(shown.top, header?.bottom ?? 0) - box.top);
+        const bottom = Math.min(view.bottom, Math.min(shown.bottom, window.parent.innerHeight) - box.top);
+        return bottom > top ? { top, bottom } : view;
+    } catch {
+        return view;
+    }
+};
+
 function isBadgeSheet(): boolean {
-    return badgeTipMode === 'card' && badgeSheetQuery.matches;
+    // A sheet at the foot of a frame can be a thousand pixels from the badge.
+    return badgeTipMode === 'card' && badgeSheetQuery.matches && window.parent === window;
 }
 
 function setBadgeScrollLock(locked: boolean): void {
@@ -1072,7 +1092,8 @@ function placeBadgeTip(tip: HTMLElement, badge: HTMLElement): void {
     // A child of the athlete dialog belongs to that modal's own portal instead.
     const header = badge.closest('#detailsModal, dialog[open], [aria-modal="true"]') ? null
         : document.querySelector<HTMLElement>('#site-sticky-header.visible');
-    const topEdge = Math.max(edge, (header?.getBoundingClientRect().bottom || 0) + edge);
+    const view = window.lwcVisibleFrame();
+    const topEdge = Math.max(view.top + edge, (header?.getBoundingClientRect().bottom || 0) + edge);
     const viewportWidth = document.documentElement.clientWidth;
     const preferredWidth = tip.classList.contains('has-tray') ? '22rem' : tip.classList.contains('is-card') ? '17.5rem' : '20rem';
     tip.style.maxWidth = `min(${preferredWidth}, ${Math.max(0, viewportWidth - edge * 2)}px)`;
@@ -1082,7 +1103,7 @@ function placeBadgeTip(tip: HTMLElement, badge: HTMLElement): void {
     let tipRect = { width: tip.offsetWidth, height: tip.offsetHeight };
     const belowTop = Math.max(topEdge + overhang, rect.bottom + gap + overhang);
     const aboveRoom = rect.top - gap - topEdge - overhang;
-    const belowRoom = window.innerHeight - belowTop - edge;
+    const belowRoom = view.bottom - belowTop - edge;
     const below = tipRect.height > aboveRoom && belowRoom > aboveRoom;
     // A long overflow list scrolls beside its owner instead of covering the
     // badge during touch activation or growing the document under the pointer.
@@ -1091,7 +1112,7 @@ function placeBadgeTip(tip: HTMLElement, badge: HTMLElement): void {
     const center = rect.left + rect.width / 2;
     const left = Math.min(Math.max(center - tipRect.width / 2, edge), viewportWidth - tipRect.width - edge);
     const top = Math.max(topEdge + overhang, Math.min(below ? belowTop : rect.top - tipRect.height - gap,
-        window.innerHeight - tipRect.height - edge));
+        view.bottom - tipRect.height - edge));
     tip.dataset['side'] = below ? 'below' : 'above';
     tip.style.left = `${Math.round(left)}px`;
     tip.style.top = `${Math.round(top)}px`;

@@ -22,12 +22,20 @@ public sealed class UiInteractionBrowserTests(
         return context;
     }
 
+    // A profile's Highlights link to rivals, not to the athlete being read.
+    private static Task RouteRivalEventAsync(IBrowserContext context) => context.RouteAsync("**/api/events**", route => route.FulfillAsync(new()
+    {
+        ContentType = "application/json",
+        Body = """[{"Id":"rival","Type":2,"Text":"slug[michael_lustgarten] rank[30] prev[siim_land]","OccurredAt":"2026-08-01T10:00:00Z","Relevance":10}]"""
+    }));
+
     [Theory]
     [InlineData(390, 844)]
     [InlineData(1440, 900)]
     public async Task Profile_OwnsFocusDuringLoadingHydrationAndNestedNavigation(int width, int height)
     {
         await using var context = await NewContextAsync(width, height);
+        await RouteRivalEventAsync(context);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await context.RouteAsync("**/api/data/athletes", async route =>
         {
@@ -121,6 +129,7 @@ public sealed class UiInteractionBrowserTests(
     public async Task Profile_ReverseTabKeepsNestedFocusVisibleWhenTheEmbedGrows(int width)
     {
         await using var context = await NewContextAsync(width, 900);
+        await RouteRivalEventAsync(context);
         await context.AddInitScriptAsync("""
             if (window === window.top) {
                 window.holdEmbedHeight = true;
@@ -148,6 +157,61 @@ public sealed class UiInteractionBrowserTests(
             """);
         await page.WaitForFunctionAsync("() => document.getElementById('events-frame').clientHeight > 1");
         await WaitForVisibleFocusAsync(page);
+    }
+
+    [Theory]
+    [InlineData(1440)]
+    [InlineData(390)]
+    public async Task Profile_HighlightsBadgeOpensBesideItselfAndLeavesTheReaderInPlace(int width)
+    {
+        await using var context = await NewContextAsync(width, 844);
+        await context.RouteAsync("**/api/events**", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = JsonSerializer.Serialize(Enumerable.Range(1, 30).Select(day => new {
+                Id = $"badge-{day}", Type = 5, Text = "slug[michael_lustgarten] badge[Podium] cat[Global] val[] place[1]",
+                OccurredAt = new DateTimeOffset(2026, 1, 31 - day, 12, 0, 0, TimeSpan.Zero), Relevance = 10
+            }))
+        }));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/michael-lustgarten", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await Assertions.Expect(page.Locator("#detailsModal .modal-content")).Not.ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-loading"));
+        var frame = page.FrameLocator("#events-frame");
+        await frame.Locator("tr[data-event-id='badge-30']").WaitForAsync();
+        await page.WaitForFunctionAsync("() => document.getElementById('events-frame').clientHeight > 1000");
+        foreach (var day in new[] { 2, 15, 29 })
+        {
+            var badge = frame.Locator($"tr[data-event-id='badge-{day}'] .badge-class").First;
+            // Rest the badge mid-screen, and press it only once the profile above has settled.
+            var before = await page.EvaluateAsync<double>("""
+                async day => {
+                    const dialog = document.querySelector('#detailsModal .modal-content');
+                    const frame = document.getElementById('events-frame');
+                    const badge = frame.contentDocument.querySelector(`tr[data-event-id='badge-${day}'] .badge-class`);
+                    dialog.style.scrollBehavior = 'auto';
+                    for (let still = 0, i = 0; still < 10 && i < 300; i++) {
+                        const off = frame.getBoundingClientRect().top + badge.getBoundingClientRect().top - 420;
+                        still = Math.abs(off) < 1 ? still + 1 : 0;
+                        if (!still) dialog.scrollTop += off;
+                        await new Promise(requestAnimationFrame);
+                    }
+                    return dialog.scrollTop;
+                }
+                """, day);
+            var spot = (await badge.BoundingBoxAsync())!;
+            await page.Mouse.ClickAsync(spot.X + spot.Width / 2, spot.Y + spot.Height / 2);
+            var tip = frame.Locator(".badge-tip[role='dialog']");
+            await Assertions.Expect(tip).ToBeVisibleAsync();
+            var box = (await tip.BoundingBoxAsync())!;
+            var owner = (await badge.BoundingBoxAsync())!;
+            Assert.InRange(box.Y, 0, 844 - box.Height);
+            Assert.True(Math.Min(Math.Abs(owner.Y - box.Y - box.Height), Math.Abs(box.Y - owner.Y - owner.Height)) < 80,
+                $"The explanation belongs beside its badge: badge {owner.Y}, card {box.Y}-{box.Y + box.Height}.");
+            Assert.InRange(await page.Locator("#detailsModal .modal-content").EvaluateAsync<double>("e => e.scrollTop") - before, -1, 1);
+            await page.Keyboard.PressAsync("Escape");
+            await Assertions.Expect(tip).ToBeHiddenAsync();
+            await Assertions.Expect(page.Locator("#detailsModal")).ToBeVisibleAsync();
+        }
     }
 
     [Theory]

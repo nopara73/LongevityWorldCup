@@ -540,6 +540,7 @@ interface Window {
     __lwcBadgeTipBound?: boolean;
     __lwcBadgeLightBound?: boolean;
     getBadgeRarity?(badge: ServerBadge): 'legendary' | 'rare' | '';
+    lwcVisibleFrame: () => { top: number; bottom: number };
     LwcBadges?: {
         searchText(athlete: BadgeAthlete, guess: unknown): string;
         celebrate(scope: Element | null | undefined): void;
