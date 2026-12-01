@@ -104,6 +104,48 @@ public sealed class AthleteDataAnalyticsBrowserTests(
     }
 
     [Theory]
+    [InlineData(1440)]
+    [InlineData(390)]
+    public async Task SwitchingResults_KeepsThePressedRowInPlaceAndOnlyOnePanelExposed(int width)
+    {
+        await using var context = await NewContextAsync(width, false, reducedMotion: false);
+        var page = await OpenAsync(context);
+        var upper = Row(page, "Albumin (g/L)").GetByRole(AriaRole.Button);
+        var lower = Row(page, "ALT (U/L)").GetByRole(AriaRole.Button);
+        await upper.ClickAsync();
+        await page.WaitForFunctionAsync("() => document.querySelector('#athlete-biomarkers')._biomarkerHistory.expanded?.chart");
+
+        foreach (var button in new[] { lower, upper })
+        {
+            await button.FocusAsync();
+            await button.EvaluateAsync("""
+                button => {
+                    const section = button.closest('#athlete-biomarkers');
+                    const row = button.closest('tr');
+                    row.scrollIntoView({ block: 'center', behavior: 'instant' });
+                    window.resultSwitch = null;
+                    button.addEventListener('click', () => {
+                        const top = row.getBoundingClientRect().top;
+                        section.addEventListener('click', () => {
+                            const panels = section.querySelectorAll('.result-detail-row:not([hidden])').length;
+                            requestAnimationFrame(() => {
+                                window.resultSwitch = { panels, drift: Math.abs(row.getBoundingClientRect().top - top) };
+                            });
+                        }, { once: true });
+                    }, { capture: true, once: true });
+                }
+                """);
+            await page.Keyboard.PressAsync("Enter");
+            await page.WaitForFunctionAsync("() => window.resultSwitch !== null");
+            var result = await page.EvaluateAsync<JsonElement>("window.resultSwitch");
+            Assert.Equal(1, result.GetProperty("panels").GetInt32());
+            Assert.InRange(result.GetProperty("drift").GetDouble(), 0, 1);
+            await Expect(button).ToBeFocusedAsync();
+            await Expect(button).ToHaveAttributeAsync("aria-expanded", "true");
+        }
+    }
+
+    [Theory]
     [InlineData(1440, true, false)]
     [InlineData(390, false, false)]
     [InlineData(390, false, true)]

@@ -4219,18 +4219,12 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     border-radius:var(--lwc-radius-md, 8px);
     background:rgba(8,10,10,.18);
 }
-/* The panel unfolds from its row (leaderboard-page.js). Under its title, the
-   legend and the field size share one line; the frame keeps the chart's
-   height from the first frame, shows quiet rules while the chart library
-   loads, and the chart then fades into it. */
-#detailsModal .result-detail-fold{ display:grid; grid-template-rows:minmax(0, 1fr); overflow:hidden; }
+/* Keep the chart's space while it loads. Its legend and field size can wrap independently. */
 #detailsModal .result-detail{
     display:flex;
     flex-wrap:wrap;
     align-items:center;
     gap:.35rem 1rem;
-    min-height:0;
-    overflow:hidden;
 }
 #detailsModal .result-detail > :is(h4, .result-plot, .biomarker-history-table){ flex:1 0 100%; }
 #detailsModal .result-detail > .result-field-count{ margin:0 0 0 auto; }

@@ -6711,10 +6711,7 @@ function resultUnit(text) {
 }
 
 function disposeBiomarkerHistory() {
-    const section = getRuntimeElementById('athlete-biomarkers');
-    const history = section?._biomarkerHistory;
-    // A panel still folding away belongs to the athlete being replaced.
-    section?.querySelectorAll('.result-detail-row').forEach(settleResultDetailMotion);
+    const history = getRuntimeElementById('athlete-biomarkers')?._biomarkerHistory;
     history?.expanded?.chart?.destroy();
     history?.clockHistoryObserver?.disconnect();
     if (history) history.expanded = null;
@@ -6891,80 +6888,19 @@ function createClockHistory(history, measure, indices) {
     return strip;
 }
 
-// A result's panel unfolds from its row on the press and folds back into it.
-// The fold animates its single grid row between minmax(0, 0fr) and
-// minmax(0, 1fr), so no height is measured. Reduced motion, or a browser
-// without Element.animate, switches at once.
-function playResultDetailMotion(detail, opening, done) {
-    const fold = detail.querySelector('.result-detail-fold');
-    const still = !fold || typeof fold.animate !== 'function'
-        || (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    if (still) {
-        done?.();
-        return;
-    }
-    const open = { gridTemplateRows: 'minmax(0, 1fr)', opacity: 1 };
-    const shut = { gridTemplateRows: 'minmax(0, 0fr)', opacity: 0 };
-    const motion = fold.animate(opening ? [shut, open] : [open, shut],
-        { duration: opening ? 260 : 200, easing: opening ? 'cubic-bezier(0.2, 0, 0, 1)' : 'cubic-bezier(0.4, 0, 1, 1)' });
-    detail._resultMotion = motion;
-    motion.onfinish = () => {
-        if (detail._resultMotion !== motion) return;
-        detail._resultMotion = null;
-        done?.();
-    };
-}
-
-// Settles a panel that is still moving; a chart still folding away goes with it.
-function settleResultDetailMotion(detail) {
-    const motion = detail._resultMotion;
-    if (!motion) return;
-    detail._resultMotion = null;
-    motion.cancel();
-    detail._closingResult?.chart?.destroy();
-    detail._closingResult = null;
-}
-
-// Returns the pressed result to where it was. The read waits for the next
-// frame, so it shares that frame's layout and still lands before it paints.
-function keepResultRowAt(row, top) {
-    const scroller = row.closest('#detailsModal .modal-content');
-    if (!scroller || typeof scroller.scrollTo !== 'function') return;
-    requestAnimationFrame(() => {
-        if (!row.isConnected) return;
-        const drift = row.getBoundingClientRect().top - top;
-        if (Math.abs(drift) >= .5) scroller.scrollTo({ top: scroller.scrollTop + drift, behavior: 'instant' });
-    });
-}
-
 function toggleResultDetail(history, measure, row, detail, button) {
     const previous = history.expanded;
-    // Folding a panel above the result in hand would carry that result away.
-    // It closes at once instead, and once the new panel is in place the dialog
-    // scrolls by the height it gave back (keepResultRowAt), so the result stays
-    // exactly where it was pressed. The position is read before anything changes.
-    const above = previous && previous.detail !== detail
-        && previous.detail.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING;
-    const pressedTop = above ? row.getBoundingClientRect().top : null;
+    // Closing a detail above the pressed row takes its height out of the table.
+    const closesAbove = previous && (previous.detail.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const pressedTop = closesAbove ? row.getBoundingClientRect().top : null;
     if (previous) {
-        history.expanded = null;
+        previous.chart?.destroy();
+        previous.detail.hidden = true;
         previous.button.setAttribute('aria-expanded', 'false');
         previous.row.classList.remove('is-expanded');
-        settleResultDetailMotion(previous.detail);
-        if (above) {
-            previous.chart?.destroy();
-            previous.detail.hidden = true;
-        } else {
-            previous.detail._closingResult = previous;
-            playResultDetailMotion(previous.detail, false, () => {
-                previous.detail._closingResult = null;
-                previous.chart?.destroy();
-                previous.detail.hidden = true;
-            });
-        }
+        history.expanded = null;
     }
     if (previous?.detail === detail) return;
-    settleResultDetailMotion(detail);
     detail.hidden = false;
     button.setAttribute('aria-expanded', 'true');
     row.classList.add('is-expanded');
@@ -7000,16 +6936,18 @@ function toggleResultDetail(history, measure, row, detail, button) {
     const plot = document.createElement('div');
     plot.className = 'result-plot';
     body.append(plot, createResultHistoryTable(history, measure));
-    const fold = document.createElement('div');
-    fold.className = 'result-detail-fold';
-    fold.appendChild(body);
-    cell.appendChild(fold);
+    cell.appendChild(body);
     detail.replaceChildren(cell);
     const state = { history, measure, row, detail, button, plot, points, chart: null };
     history.expanded = state;
     drawResultPlot(state);
-    playResultDetailMotion(detail, true);
-    if (pressedTop != null) keepResultRowAt(row, pressedTop);
+    if (pressedTop != null) requestAnimationFrame(() => {
+        if (history.expanded !== state || !row.isConnected) return;
+        const scroller = row.closest('#detailsModal .modal-content');
+        const drift = row.getBoundingClientRect().top - pressedTop;
+        if (scroller && Math.abs(drift) >= .5)
+            scroller.scrollTo({ top: scroller.scrollTop + drift, behavior: 'instant' });
+    });
     body.onkeydown = event => {
         if (event.key !== 'Escape') return;
         event.stopPropagation();

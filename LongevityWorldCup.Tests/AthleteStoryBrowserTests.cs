@@ -23,11 +23,19 @@ public sealed class AthleteStoryBrowserTests(
             window.storyMarks = [];
             new MutationObserver(records => records.forEach(({ target, attributeName }) => {
                 if (target.closest?.('#athlete-biomarkers') && target.hasAttribute(attributeName)) storyMarks.push(attributeName);
-            })).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-draw', 'data-lwc-count'] });
+            })).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-story', 'data-draw', 'data-lwc-count'] });
             """);
         var page = await OpenAsync(context);
         var rows = page.Locator("tr.result-summary");
         var values = await rows.EvaluateAllAsync<string[]>("rows => rows.map(row => row.textContent)");
+        var firstVisibleOpacity = await rows.First.EvaluateAsync<double>("""
+            async row => {
+                row.scrollIntoView({ block: 'center', behavior: 'instant' });
+                await new Promise(requestAnimationFrame);
+                return Number(getComputedStyle(row.closest('#athlete-biomarkers')).opacity);
+            }
+            """);
+        Assert.Equal(1, firstVisibleOpacity);
         await rows.Last.ScrollIntoViewIfNeededAsync();
         await rows.Nth(2).ScrollIntoViewIfNeededAsync();
         var button = page.Locator("tr.result-summary button").Nth(2);
@@ -218,7 +226,7 @@ public sealed class AthleteStoryBrowserTests(
         await page.Keyboard.PressAsync("Shift");
         // Trusted input opens the motion gate; chapter registration runs on a
         // later timer, before any visible finite animations can be awaited.
-        await page.WaitForFunctionAsync("() => matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('#athlete-biomarkers[data-story], #athlete-biomarkers [data-draw]')");
+        await page.WaitForFunctionAsync("() => matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('#athlete-proofs[data-story]')");
         await WaitForFiniteAnimationsAsync(page, "#detailsModal, #detailsModal *");
         return page;
     }

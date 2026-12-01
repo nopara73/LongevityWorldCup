@@ -1,6 +1,6 @@
 // The athlete profile reads like a story that unfolds.
 //
-// - Chapters (rankings, badges, why, age profile, stats, results, proofs)
+// - Chapters (rankings, badges, why, age profile, stats, proofs)
 //   rise into place as the dialog scrolls them into view.
 // - Badges unlock one after another.
 // - The age summary grows a gap gauge: chronological age sits in the middle
@@ -25,7 +25,7 @@
 
     const root = document.documentElement;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const chapterSelector = "#athleteRankings, #modalBadgeStrip, #athleteBio, #ageVisualization, #athlete-stats, #athlete-biomarkers, #athlete-proofs, .events-embed";
+    const chapterSelector = "#athleteRankings, #modalBadgeStrip, #athleteBio, #ageVisualization, #athlete-stats, #athlete-proofs, .events-embed";
     let gateOpen = false;
     const timers = new Set<number>();
     const frames = new Set<number>();
