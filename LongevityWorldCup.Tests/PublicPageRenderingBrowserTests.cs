@@ -150,6 +150,10 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
         await Assertions.Expect(staticPage.Locator("#detailsModal")).ToBeVisibleAsync();
         await Assertions.Expect(staticPage.Locator("#guessAgeContainer")).ToBeHiddenAsync();
         var initialPortrait = await staticPage.Locator("#modalProfilePic").GetAttributeAsync("src");
+        const string groupRanks = ":is(#athleteDivision, #athleteGeneration, #athleteFlag) .standing-rank";
+        var initialGroupRanks = await staticPage.Locator(groupRanks).AllTextContentsAsync();
+        Assert.InRange(initialGroupRanks.Count, 2, 3);
+        Assert.All(initialGroupRanks, rank => Assert.Matches(@"^#[1-9]\d*$", rank));
         foreach (var link in await staticPage.Locator("#athleteRankings a").AllAsync())
         {
             var rank = (await link.Locator("strong").InnerTextAsync()).TrimStart('#');
@@ -165,6 +169,7 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
         await page.GotoAsync($"/athlete/{slug}");
         await page.WaitForFunctionAsync("() => !document.querySelector('#detailsModal .modal-content').hasAttribute('data-server-rendered-profile') && document.querySelector('#modalProfilePic').hasAttribute('data-full-src')");
         Assert.Equal(initial, await ProfileFacts(page));
+        Assert.Equal(initialGroupRanks, await page.Locator(groupRanks).AllTextContentsAsync());
         Assert.Equal(initialPortrait, await page.Locator("#modalProfilePic").GetAttributeAsync("src"));
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeVisibleAsync();
         Assert.False(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth > innerWidth"));
