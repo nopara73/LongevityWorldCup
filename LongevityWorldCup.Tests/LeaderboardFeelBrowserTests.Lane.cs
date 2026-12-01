@@ -58,19 +58,22 @@ public sealed partial class LeaderboardFeelBrowserTests
         {
             await page.GotoAsync("/league/bortz-improvement", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
             var row = page.Locator(Rows).Filter(new() { Has = page.Locator($"a[href='{athlete.AthletePath}']") });
-            await row.Locator(".age-reduction").HoverAsync();
-            await Assertions.Expect(page.Locator(".lb-lane.is-on")).ToHaveCountAsync(1);
-            async Task CheckReachAsync()
+            var activeRow = row.And(page.Locator(".is-laned"));
+            var reach = page.Locator(".lb-lane.is-on .lb-lane-reach");
+            async Task HoverAndCheckReachAsync()
             {
-                var drawn = await page.Locator(".lb-lane-reach").EvaluateAsync<double>(
+                await row.Locator(".age-reduction").HoverAsync();
+                await Assertions.Expect(activeRow).ToHaveCountAsync(1);
+                var drawn = await reach.EvaluateAsync<double>(
                     "el => el.getBoundingClientRect().width / el.offsetWidth");
                 Assert.InRange(drawn, expected - .001, expected + .001);
             }
-            await CheckReachAsync();
+            await HoverAndCheckReachAsync();
             release.TrySetResult();
             await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
-            await row.Locator(".age-reduction").HoverAsync();
-            await CheckReachAsync();
+            // Hydration replaces the row beneath the pointer. Start a new hover on the loaded row.
+            await page.Mouse.MoveAsync(0, 0);
+            await HoverAndCheckReachAsync();
         }
         finally
         {
