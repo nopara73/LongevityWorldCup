@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-// The Ruleset's diagrams are bitmaps in the Markdown, so that they also show on GitHub.
+// The Ruleset's diagrams are images in the Markdown, so that they also show on GitHub.
 // On the site the same diagrams are drawn by the page itself: the words reflow on phones
 // and follow the theme. A picture keeps its alt text as the figure's name, and a picture
 // this file does not know stays a picture. The name already tells what the drawing shows,
@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 internal static partial class RulesetFigures
 {
     public static string Draw(string html) => DiagramImage().Replace(html, image =>
-        Figures.TryGetValue(image.Groups["id"].Value, out var figure)
+        Figures.TryGetValue(image.Groups["src"].Value, out var figure)
             ? $"<figure class=\"ruleset-figure ruleset-figure--{figure.Kind}\" role=\"img\" aria-label=\"{image.Groups["alt"].Value}\">\n<div class=\"rf-drawing\" aria-hidden=\"true\">\n{figure.Html}\n</div>\n</figure>"
             : image.Value);
 
@@ -45,25 +45,27 @@ internal static partial class RulesetFigures
         ["portrait"] = "<path d=\"M24 8c5 0 8 3.5 8 9s-3 11-8 11-8-5.5-8-11 3-9 8-9zM20 27v3.5c-6 1.5-11 4-12 10.5h32c-1-6.5-6-9-12-10.5V27\"/>"
     };
 
+    private const string Attachment = "https://github.com/user-attachments/assets/";
+
     private static readonly Dictionary<string, Figure> Figures = new(StringComparer.Ordinal)
     {
-        ["337ab8a6-935b-4986-8e63-28aa6f494582"] = Duel(null,
+        [Attachment + "337ab8a6-935b-4986-8e63-28aa6f494582"] = Duel(null,
             ("blue", "season", "Season Duration", "Defines competition cycle"),
             ("green", "globe", "Test Validity", "Specifies test acceptance")),
-        ["968fc0b2-3389-40a3-93e9-4a415f565b11"] = Duel("How to optimize test submissions for LWC2025 ranking?",
+        [Attachment + "968fc0b2-3389-40a3-93e9-4a415f565b11"] = Duel("How to optimize test submissions for LWC2025 ranking?",
             ("red", "meter", "Multiple Submissions", "Potentially higher ranking but increased cost and effort"),
             ("blue", "checklist", "Single Strategic Submission", "Cost-effective and manageable but may miss optimal results")),
-        ["9a41f400-92a1-496d-8553-b727186580b2"] = Line("money", "LWC2025 Prize Money Distribution",
+        [Attachment + "9a41f400-92a1-496d-8553-b727186580b2"] = Line("money", "LWC2025 Prize Money Distribution",
             ("blue", "donation", "Bitcoin Donations Received"),
             ("green", "share", "Donation Allocation"),
             ("red", "costs", "Organizational Costs Covered"),
             ("lime", "bitcoin", "Prize Money Pool Funded"),
             ("sky", "payout", "Payouts in January"),
             ("orange", "wallet", "Wallet Setup Assistance")),
-        ["38c545e9-13e5-4ba2-b2e0-d52bbf149207"] = Line("steps", "Registration Process for Longevity World Cup",
+        [Attachment + "38c545e9-13e5-4ba2-b2e0-d52bbf149207"] = Line("steps", "Registration Process for Longevity World Cup",
             ("blue", "website", "Visit Website"),
             ("green", "clipboard", "Follow Instructions")),
-        ["4770485d-440c-4ce6-be6a-b547798696c3"] = Map("Biomarkers for PhenoAge Calculation", "face",
+        [Attachment + "4770485d-440c-4ce6-be6a-b547798696c3"] = Map("Biomarkers for PhenoAge Calculation", "face",
             ("green", "meter", "Glucose", 2, ["Blood Sugar"]),
             ("lime", "inspect", "MCV", 5, ["Average Red Blood Cell Size"]),
             ("violet", "report", "CRP", 3, ["CRP", "hs-CRP"]),
@@ -73,18 +75,15 @@ internal static partial class RulesetFigures
             ("indigo", "albumin", "Albumin", 0, ["Serum Albumin"]),
             ("violet", "muscle", "Creatinine", 1, ["Serum Creatinine"]),
             ("pink", "drop", "RDW", 6, ["RDW-CV"])),
-        ["a13ec2f2-346e-4024-aba5-dd32e807a34e"] = new("flow", $"""
+        ["diagrams/ranking-tie-break.svg"] = new("flow", $"""
             <div class="rf-flow">
-            <span class="rf-flow-exit rf-flow-exit--first"></span><span class="rf-flow-exit rf-flow-exit--second"></span>
-            <span class="rf-node"><span>Consider PhenoAge</span></span>
+            <span class="rf-node"><span>Compare biological age reduction</span></span>
             <span class="rf-node rf-node--tie"><span>Is there a tie?</span></span>
-            <span class="rf-node"><span>Consider Age</span></span>
-            <span class="rf-node rf-node--tie"><span>Is there still a tie?</span></span>
-            <span class="rf-node"><span>Alphabetical Order</span></span>
-            <span class="rf-node rf-node--winner">{Icon("trophy")}<span>Declare Winner</span></span>
+            <span class="rf-node"><span>Compare chronological age</span></span>
+            <span class="rf-node rf-node--winner">{Icon("trophy")}<span>Older wins</span></span>
             </div>
             """),
-        ["613afebb-4ec7-4b0d-a961-8a09e26391ab"] = new("portrait", $"""
+        [Attachment + "613afebb-4ec7-4b0d-a961-8a09e26391ab"] = new("portrait", $"""
             {Title("Profile Picture Compliance")}
             <div class="rf-portrait">
             <span class="rf-force rf-force--start"><span>Editing Freedom</span></span>
@@ -129,6 +128,6 @@ internal static partial class RulesetFigures
         </div>
         """);
 
-    [GeneratedRegex("<p><img src=\"https://github\\.com/user-attachments/assets/(?<id>[0-9a-f-]+)\" alt=\"(?<alt>[^\"]*)\" /></p>")]
+    [GeneratedRegex("""<p><img src="(?<src>[^"]+)" alt="(?<alt>[^"]*)" /></p>""")]
     private static partial Regex DiagramImage();
 }
