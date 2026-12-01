@@ -53,13 +53,13 @@
     /* The status line scrolls behind the tools. Once it has passed, the card
        and its toolbar stick together. Both positions follow native scrolling,
        including the frames before an intersection callback can run. */
-    :root main[data-leaderboard-page="full"] .leaderboard-controls:not(.dock-too-tall) {
+    :root main[data-leaderboard-page="full"].has-dock-layout .leaderboard-controls:not(.dock-too-tall) {
         position: sticky;
         top: calc(var(--site-sticky-height, 52px) - var(--lb-status-height, 0px) - 1px);
         z-index: 5;
         margin-bottom: var(--lb-slot-adjustment, 0px);
     }
-    :root main[data-leaderboard-page="full"] .leaderboard-controls:not(.dock-too-tall) .leaderboard-toolbar {
+    :root main[data-leaderboard-page="full"].has-dock-layout .leaderboard-controls:not(.dock-too-tall) .leaderboard-toolbar {
         position: sticky;
         top: var(--site-sticky-height, 52px);
         left: auto;
@@ -85,7 +85,7 @@
     }
     /* A deck opened above the table follows the tools when the reader scrolls.
        It keeps its original space so the rows stay put when it starts sticking. */
-    main[data-leaderboard-page="full"] #athleteLeaderboard > .sidebar.expanded:not(.docked-deck):not(.button-collapsed):not([aria-hidden="true"]) {
+    main[data-leaderboard-page="full"].has-dock-layout #athleteLeaderboard > .sidebar.expanded:not(.docked-deck):not(.button-collapsed):not([aria-hidden="true"]) {
         position: sticky;
         top: var(--board-sticky-top, var(--site-sticky-height, 52px));
     }

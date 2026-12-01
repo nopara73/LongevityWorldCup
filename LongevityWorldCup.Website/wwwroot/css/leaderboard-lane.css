@@ -1,0 +1,70 @@
+/* Desktop leaderboard rows: one lane glides between athletes.
+   Frontend/leaderboard-lane.ts positions .lb-lane
+   inside #athleteLeaderboard (--lane-x/y/w/h), marks the row .is-laned and
+   sets the reach bar's --reach (0..1 of the view's leading figure). The reach
+   shows its final length at once: it never fills from zero.
+   Only --lwc-* colours. */
+
+.lb-lane { display: none; }
+@media (hover: hover) and (pointer: fine) and (min-width: 769px) {
+    #athleteLeaderboard { position: relative; }
+
+    /* Rows stop lighting one by one; the lane carries the highlight. */
+    :root:not([data-lwc-input="touch"]) #athleteLeaderboard > table > tbody > tr.is-laned[data-athlete-name]:is(:hover, :has(:focus-visible)):not(:active) {
+        background: inherit;
+    }
+    #athleteLeaderboard tr.is-laned:hover > td { background: transparent; }
+
+    /* A focused control keeps its own colours above the lane's tint. The
+       lane sits before the table, so this stays under the sticky column heads. */
+    #athleteLeaderboard tr.is-laned :focus-visible {
+        position: relative;
+        z-index: 1;
+    }
+
+    .lb-lane {
+        display: block;
+        position: absolute;
+        z-index: 1;
+        top: 0;
+        left: 0;
+        width: var(--lane-w, 0px);
+        height: var(--lane-h, 0px);
+        translate: var(--lane-x, 0px) var(--lane-y, 0px);
+        background: color-mix(in srgb, var(--lwc-accent) 9%, transparent);
+        box-shadow: inset 3px 0 0 var(--lwc-accent), 0 10px 26px -18px color-mix(in srgb, var(--lwc-accent) 80%, transparent);
+        opacity: 0;
+        pointer-events: none;
+    }
+    .lb-lane.is-on { opacity: 1; }
+    @media (prefers-reduced-motion: no-preference) {
+        .lb-lane.is-gliding {
+            transition: translate 260ms cubic-bezier(.2, 0, 0, 1), height 260ms cubic-bezier(.2, 0, 0, 1);
+        }
+    }
+
+    /* The reach: from the lane's left edge toward the leader's figure. */
+    .lb-lane-reach {
+        position: absolute;
+        left: 3px;
+        right: 0;
+        bottom: 0;
+        height: 3px;
+        background: linear-gradient(90deg, color-mix(in srgb, var(--lwc-accent) 25%, transparent), var(--lwc-accent));
+        transform-origin: left center;
+        transform: scaleX(var(--reach, 0));
+    }
+    .lb-lane-reach::after {
+        content: "";
+        position: absolute;
+        right: -4px;
+        top: 50%;
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--lwc-accent);
+        box-shadow: 0 0 0 3px var(--lwc-surface);
+        translate: 0 -50%;
+        scale: calc(1 / max(var(--reach, 1), .05)) 1;
+    }
+}

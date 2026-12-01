@@ -72,7 +72,8 @@ public static class LeaderboardHtmlRenderer
             ? "loading=\"eager\" fetchpriority=\"high\" decoding=\"async\""
             : "loading=\"eager\" decoding=\"async\"";
 
-    public static string RenderRows(LeaderboardSnapshot snapshot, string metricLabel = "Age reduction", bool separateTracks = true, LeaderboardOrderState? ordering = null)
+    public static string RenderRows(LeaderboardSnapshot snapshot, string metricLabel = "Age reduction", bool separateTracks = true,
+        LeaderboardOrderState? ordering = null, bool includeLane = false)
     {
         ordering ??= new();
         if (snapshot.Rows.Count == 0)
@@ -82,18 +83,19 @@ public static class LeaderboardHtmlRenderer
 
         var sb = new StringBuilder();
         var previousTier = "";
+        var leading = includeLane ? snapshot.Rows.Min(row => row.EffectiveAgeReductionYears) ?? 0 : (double?)null;
         foreach (var row in snapshot.Rows)
         {
             if (separateTracks && !ordering.IsCustom && previousTier == "pro" && row.Tier == "amateur")
                 sb.Append("<tr class=\"tier-separator\" aria-label=\"Start of Amateur track (Pheno Age) section\"><td colspan=\"5\" class=\"tier-separator-cell\"><span class=\"tier-separator-label\">Amateur track |<a href=\"https://github.com/nopara73/LongevityWorldCup/blob/master/LongevityWorldCup.Documentation/pheno-age.pdf\" target=\"_blank\" rel=\"noopener\" class=\"tier-separator-link\">Pheno Age</a></span></td></tr>");
-            AppendRow(sb, row, metricLabel, ordering);
+            AppendRow(sb, row, metricLabel, ordering, leading);
             previousTier = row.Tier;
         }
 
         return sb.ToString();
     }
 
-    private static void AppendRow(StringBuilder sb, LeaderboardSnapshotRow row, string metricLabel, LeaderboardOrderState ordering)
+    private static void AppendRow(StringBuilder sb, LeaderboardSnapshotRow row, string metricLabel, LeaderboardOrderState ordering, double? leading)
     {
         var tier = string.Equals(row.Tier, "pro", StringComparison.OrdinalIgnoreCase) ? "pro" : "amateur";
         var rank = row.Rank.ToString(CultureInfo.InvariantCulture);
@@ -112,7 +114,13 @@ public static class LeaderboardHtmlRenderer
             .Append(tier)
             .Append("\" data-athlete-name=\"")
             .Append(EncodeAttribute(row.AthleteName ?? row.DisplayName))
-            .Append("\">");
+            .Append('"');
+        if (leading.HasValue)
+        {
+            var reach = leading < 0 && row.EffectiveAgeReductionYears is < 0 ? row.EffectiveAgeReductionYears.Value / leading.Value : 0;
+            sb.Append(" data-reach=\"").Append(reach.ToString("0.###", CultureInfo.InvariantCulture)).Append('"');
+        }
+        sb.Append('>');
         sb.Append("<td data-label=\"Rank\" class=\"rank-td\"><span class=\"rank\"");
         if (row.Rank is >= 1 and <= 3)
         {

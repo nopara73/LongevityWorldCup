@@ -1317,6 +1317,9 @@ public sealed class AestheticSystemBrowserTests(
                 case "css/documentation-reading.css":
                     await AssertDocumentationReadingContainerBoundariesAsync(page, source.ToArray());
                     break;
+                case "event-board-embed.html":
+                    await HighlightsEventAnatomyBrowserTests.AssertProfileHistoryContainerBoundariesAsync(page, source.ToArray());
+                    break;
                 case "css/ruleset-figures.css":
                     await RulesetFiguresBrowserTests.AssertContainerBoundariesAsync(page, source.ToArray());
                     break;
@@ -2330,7 +2333,7 @@ public sealed class AestheticSystemBrowserTests(
                             applied = clear.top >= chips.bottom - 1;
                         }
                         else if (arg.Name === 'athlete-stats') applied = arg.Value < 20
-                            ? getComputedStyle(probe.querySelector('.athlete-info-basics tr')).gridTemplateColumns.split(' ').length === 1
+                            ? getComputedStyle(probe.querySelector('.athlete-info-basics')).gridTemplateColumns.split(' ').length === 1
                             : parseFloat(getComputedStyle(probe.querySelector('.athlete-age-board > tr')).paddingLeft) < 15.5;
                         else if (arg.Name === 'athlete-proofs') applied = getComputedStyle(probe.querySelector('.proofs-gallery')).gridTemplateColumns.split(' ').length === 1;
                         else if (arg.Name === 'athlete-results') applied = arg.Bound === 'min'

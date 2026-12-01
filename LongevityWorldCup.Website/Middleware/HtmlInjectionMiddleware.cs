@@ -314,7 +314,13 @@ namespace LongevityWorldCup.Website.Middleware
                         .Where(value => !string.IsNullOrEmpty(value)));
             }
 
+            // A cold profile may paint before the header script has arrived.
+            // Let that first frame expose the live controls, even without a portrait.
+            var earlyAthleteArrival = IsAthleteRoute(path)
+                ? "addEventListener('pagereveal',e=>e.viewTransition?.types?.add('lwc-athlete-arrival'),{once:true});"
+                : string.Empty;
             return html
+                .Replace("{{EARLY_ATHLETE_ARRIVAL}}", earlyAthleteArrival)
                 .Replace("{{OPTIONAL_HEAD_SCRIPTS}}", optionalHeadScripts)
                 .Replace("{{SHARED_PAGE_DATA_ENABLED}}", usesSharedPageData ? "true" : "false")
                 .Replace("{{PAGE_DATA_PREFETCH}}", pageDataPrefetch)
@@ -513,6 +519,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 if (selection is not null && ShouldRenderLeaderboardRows(context))
                 {
                     var table = selection.Snapshot;
+                    var isPreview = path is "/" or "/contribute" || IsAthleteRoute(path);
                     var total = selection.ByFlag ? selection.FlagTeams.Count : table.Rows.Count;
                     var unit = selection.ByFlag ? "flag" : "athlete";
                     html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardResultCount", $"{total} {unit}{(total == 1 ? "" : "s")}")
@@ -520,10 +527,9 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     if (selection.ByFlag)
                     {
                         var teams = selection.FlagTeams;
-                        var isPreview = path is "/" or "/contribute" || IsAthleteRoute(path);
                         html = html.Replace("<!--FLAG-LEADERBOARD--><p class=\"flag-empty\" aria-busy=\"true\">Loading flags...</p>", FlagLeaderboardHtmlRenderer.Render(teams, selection.View == "ultimate", isPreview ? 10 : null), StringComparison.Ordinal);
                     }
-                    if (path is "/" or "/contribute" || IsAthleteRoute(path))
+                    if (isPreview)
                     {
                         var visible = table.Rows.Take(10).ToList();
                         var podium = snapshot.Select("/", QueryCollection.Empty).Snapshot;
@@ -536,7 +542,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         html = html.Replace("class=\"podium\" aria-busy=\"true\" style=\"display:none;\"", $"class=\"podium\" data-server-rendered=\"true\" aria-busy=\"false\" style=\"display:{podiumDisplay};\"", StringComparison.Ordinal);
                         table = new LeaderboardSnapshot(selection.IsDefault ? visible.Skip(3).ToList() : visible);
                     }
-                    html = ReplaceLeaderboardRows(html, LeaderboardHtmlRenderer.RenderRows(table, selection.MetricLabel, selection.View == "ultimate", selection.DisplayOrdering));
+                    html = ReplaceLeaderboardRows(html, LeaderboardHtmlRenderer.RenderRows(table, selection.MetricLabel,
+                        selection.View == "ultimate", selection.DisplayOrdering, includeLane: !isPreview && !selection.ByFlag));
                     // Keep the existing "loaded" signal reserved for the fully
                     // initialized controls, even though the rows are readable now.
                     html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardStatus", "Leaderboard available.");

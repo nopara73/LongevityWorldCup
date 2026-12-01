@@ -401,23 +401,17 @@ function assignBestRankCandidates(athletes) {
 }
 
 function renderBestRankLink(bestRankCandidate) {
-    const candidate = bestRankCandidate || {
-        rank: null,
-        leagueLabel: 'Ultimate League',
-        href: '/leaderboard'
-    };
-    const rank = Number(candidate.rank);
-    if (!Number.isFinite(rank)) return '';
+    const candidate = bestRankCandidate;
+    if (!getModalRankText(candidate?.rank)) return '';
 
     const label = candidate.leagueLabel || candidate.leagueName || 'Ultimate League';
     const labelHtml = candidate.leagueLabelHtml || escapeHtml(label);
     const preposition = candidate.leagueType === 'flag' ? 'for' : 'in the';
-    if (!candidate.href) {
-        return `#${rank} ${preposition} ${labelHtml}`;
-    }
-
     const targetAttrs = candidate.targetBlank ? ' target="_blank" rel="noopener noreferrer"' : '';
-    return `#${rank} ${preposition} <a href="${escapeHtml(candidate.href)}" class="league-link"${targetAttrs}>${labelHtml}</a>`;
+    const league = candidate.href
+        ? `<a href="${escapeHtml(candidate.href)}" class="league-link"${targetAttrs}>${labelHtml}</a>`
+        : labelHtml;
+    return standingMarkup(candidate.rank, `<span>${preposition} ${league}</span>`);
 }
 
 window.LwcLeaderboardBestRank = {
@@ -2502,6 +2496,9 @@ function revealAthleteModalFrameFocus(frame) {
             if (!frame.isConnected || modal.style.display !== 'block' || document.activeElement !== frame) return;
             const focused = frame.contentDocument?.activeElement;
             if (!focused || focused === frame.contentDocument.body) return;
+            // The badge sheet already sits at the visible profile's lower
+            // edge. Its controls scroll inside the sheet, independently.
+            if (focused.closest('.badge-tip[data-side="sheet"]')) return;
             focused.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
             const scroller = frame.closest('.modal-content');
             if (!scroller) return;
@@ -2951,94 +2948,44 @@ function restoreBodyScroll() {
 // Initialize scroll progress indicator and sticky header
 // Store the scroll listener function reference on the element to allow proper removal
 function initializeScrollProgress(modalContent) {
+    if (!modalContent) return;
     const progressBar = getRuntimeElementById('modalScrollProgress');
     const stickyHeader = getRuntimeElementById('modalStickyHeader');
-    if (!modalContent) return;
+    const name = getRuntimeElementById('athleteName');
+    const portrait = modalContent.querySelector('#athlete-profile .portrait-wrapper');
 
-    // Remove previous listener if it exists (using stored reference)
     if (modalContent._scrollProgressListener) {
         modalContent.removeEventListener('scroll', modalContent._scrollProgressListener);
-        modalContent._scrollProgressListener = null;
     }
 
-    // Create the update function
-    const updateProgress = window.ModalScrollOptimizer?.throttleRAF(function() {
+    let lastStage;
+    const render = () => {
         const scrollTop = modalContent.scrollTop;
         const scrollHeight = modalContent.scrollHeight - modalContent.clientHeight;
-        const progress = scrollHeight > 0 ? (scrollTop / scrollHeight) * 100 : 0;
+        const guessing = modalContent.classList.contains('guess-mode');
+        const nameTop = name && !guessing ? name.offsetTop : 0;
+        const progress = scrollHeight > 0 ? Math.min(Math.max(scrollTop / scrollHeight, 0), 1) : 0;
 
         if (progressBar) {
-            progressBar.style.setProperty('--modal-scroll-progress', String(Math.min(Math.max(progress / 100, 0), 1)));
-            progressBar.setAttribute('aria-valuenow', Math.round(progress));
-
-            // Show/hide progress bar
-            if (scrollHeight > 50) {
-                progressBar.classList.add('visible');
-            } else {
-                progressBar.classList.remove('visible');
-            }
+            progressBar.style.setProperty('--modal-scroll-progress', String(progress));
+            progressBar.setAttribute('aria-valuenow', Math.round(progress * 100));
+            progressBar.classList.toggle('visible', scrollHeight > 50);
         }
+        stickyHeader?.classList.toggle('visible', !!name && !guessing && scrollTop > nameTop - 30);
 
-        // Show/hide sticky header (show when athlete name starts scrolling out of view)
-        // Don't show in guess-mode
-        if (stickyHeader && !modalContent.classList.contains('guess-mode')) {
-            const athleteName = getRuntimeElementById('athleteName');
-            if (athleteName) {
-                // Get the athlete name's position relative to modal content
-                const nameOffsetTop = athleteName.offsetTop;
-                // Show sticky header when scrolled past the name (with small offset for smooth transition)
-                if (scrollTop > nameOffsetTop - 30) {
-                    stickyHeader.classList.add('visible');
-                } else {
-                    stickyHeader.classList.remove('visible');
-                }
-            }
-        } else if (stickyHeader && modalContent.classList.contains('guess-mode')) {
-            // Always hide sticky header in guess-mode
-            stickyHeader.classList.remove('visible');
-        }
-    }) || function() {
-        // Fallback if optimizer not available
-        const scrollTop = modalContent.scrollTop;
-        const scrollHeight = modalContent.scrollHeight - modalContent.clientHeight;
-        const progress = scrollHeight > 0 ? (scrollTop / scrollHeight) * 100 : 0;
-
-        if (progressBar) {
-            progressBar.style.setProperty('--modal-scroll-progress', String(Math.min(Math.max(progress / 100, 0), 1)));
-            progressBar.setAttribute('aria-valuenow', Math.round(progress));
-            if (scrollHeight > 50) {
-                progressBar.classList.add('visible');
-            } else {
-                progressBar.classList.remove('visible');
-            }
-        }
-
-        // Don't show in guess-mode
-        if (stickyHeader && !modalContent.classList.contains('guess-mode')) {
-            const athleteName = getRuntimeElementById('athleteName');
-            if (athleteName) {
-                // Get the athlete name's position relative to modal content
-                const nameOffsetTop = athleteName.offsetTop;
-                // Show sticky header when scrolled past the name (with small offset for smooth transition)
-                if (scrollTop > nameOffsetTop - 30) {
-                    stickyHeader.classList.add('visible');
-                } else {
-                    stickyHeader.classList.remove('visible');
-                }
-            }
-        } else if (stickyHeader && modalContent.classList.contains('guess-mode')) {
-            // Always hide sticky header in guess-mode
-            stickyHeader.classList.remove('visible');
+        // Only these two elements move. Keep the rest of the profile outside
+        // their per-frame style changes, including all scrolling below the name.
+        const stage = guessing || scrollTop <= 0 ? '' : Math.min(1, Math.max(0, scrollTop / Math.max(120, nameTop - 24))).toFixed(3);
+        if (stage !== lastStage) {
+            portrait?.style.setProperty('--stage-p', stage);
+            name?.style.setProperty('--stage-p', stage);
+            lastStage = stage;
         }
     };
 
-    // Store the listener reference on the element for future removal
+    const updateProgress = window.ModalScrollOptimizer?.throttleRAF(render) ?? render;
     modalContent._scrollProgressListener = updateProgress;
-
-    // Add new listener (passive for performance)
     modalContent.addEventListener('scroll', updateProgress, { passive: true });
-
-    // Initial update
     updateProgress();
 }
 
@@ -4147,7 +4094,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         }
     }
 
-    const getMatchingEntries = (state, applySearch = true) => {
+    const getFieldEntries = state => {
         const divisions = state.divisions.map(value => value.toLowerCase());
         const flags = state.flags.map(getFlagFilterKey);
         const generations = state.generations.map(value => value.toLowerCase());
@@ -4170,15 +4117,20 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
             rank: filtersUsed ? index + 1 : athlete.rank,
             metricValue: getMetricValueForView(athlete, state.view),
             metric: formatMetricForView(cohort, athlete, index, state.view)
-        })).filter(entry => {
-            if (showAll || !applySearch) return true;
-            const { athlete, rank } = entry;
-            const metricText = normalizeSearchText(getMetricSearchParts(entry, state.view).map(part => part.value).join(' '));
-            return uniqueSearchTerms.every(term => searchTextByAthlete.get(athlete).includes(term) || metricText.includes(term) || String(rank).includes(term));
-        });
+        }));
+    };
+    const searchEntries = (entries, state) => showAll ? entries : entries.filter(entry => {
+        const { athlete, rank } = entry;
+        const metricText = normalizeSearchText(getMetricSearchParts(entry, state.view).map(part => part.value).join(' '));
+        return uniqueSearchTerms.every(term => searchTextByAthlete.get(athlete).includes(term) || metricText.includes(term) || String(rank).includes(term));
+    });
+    const getMatchingEntries = (state, applySearch = true) => {
+        const field = getFieldEntries(state);
+        return applySearch ? searchEntries(field, state) : field;
     };
 
     if (selectedState.byFlag) {
+        leaderboardOrderingSnapshot = null;
         const matchingTeamsByState = new Map();
         const getMatchingFlagTeams = state => {
             const key = JSON.stringify(state);
@@ -4214,9 +4166,10 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         return;
     }
 
-    const cohortEntries = orderingSnapshot ? orderingSnapshot.entries : getMatchingEntries(selectedState);
+    const field = orderingSnapshot?.field ?? getFieldEntries(selectedState);
+    const cohortEntries = orderingSnapshot?.entries ?? searchEntries(field, selectedState);
     if (orderingSnapshot) closeSearchReason();
-    leaderboardOrderingSnapshot = { key: filterKey, athletes: athleteResults, entries: cohortEntries };
+    leaderboardOrderingSnapshot = orderingSnapshot ?? { key: filterKey, athletes: athleteResults, entries: cohortEntries, field };
     const matchingEntries = window.LwcLeaderboardOrder.sort(cohortEntries, selectedState.ordering);
     const tableBody = runtimeRoot.querySelector('.leaderboard table tbody');
     tableBody.querySelector('.leaderboard-load-error-row')?.remove();
@@ -5110,9 +5063,23 @@ function renderProfileRankings(athleteData, ultimateRank) {
     rankings.hidden = candidates.length === 0;
 }
 
-function getModalDetailRankMarkup(rank) {
+function standingMarkup(rank, label) {
     const rankText = getModalRankText(rank);
-    return rankText ? ` <span class="detail-muted">(rank: <span class="detail-value">${rankText}</span>)</span>` : '';
+    if (!rankText) return label;
+    const podium = Number(rank) <= 3 ? ` data-standing-place="${Number(rank)}"` : '';
+    return `<span class="standing-rank"${podium}>${rankText}</span> ${label}`;
+}
+
+function renderLeagueStanding(league, ranks) {
+    if (!league) return '';
+    const href = `/league/${window.slugifyName(league, true)}`;
+    return standingMarkup(ranks?.[league], `<a href="${escapeHtml(href)}" class="league-link">${escapeHtml(league)}</a>`);
+}
+
+function updateBestStanding(candidate) {
+    const value = getRuntimeElementById('athleteRank');
+    const markup = renderBestRankLink(candidate);
+    if (value.innerHTML !== markup) value.innerHTML = markup;
 }
 
 // The flag rides on the portrait's edge, opposite the PRO badge, and leads to the flag's team.
@@ -5145,7 +5112,32 @@ function renderAthleteFlagDetail(flag, athleteData) {
         ? athleteData.ranks[getFlagRankKey(canonicalFlag)]
         : null;
 
-    return `<a href="${escapeHtml(flagHref)}" class="league-link">${renderFlagLabel(canonicalFlag)}</a>${getModalDetailRankMarkup(flagRank)}`;
+    return standingMarkup(flagRank, `<a href="${escapeHtml(flagHref)}" class="league-link">${renderFlagLabel(canonicalFlag)}</a>`);
+}
+
+const standingAnimations = [];
+
+function animateProfileStandings() {
+    standingAnimations.splice(0).forEach(animation => animation.cancel());
+    if (document.documentElement.dataset.lwcMotion !== 'on' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    let shown = 0;
+    runtimeRoot.querySelectorAll('#athlete-stats .athlete-info-basics > tr').forEach(row => {
+        if (row.hidden || !row.querySelector('td > span')?.hasChildNodes() || typeof row.animate !== 'function') return;
+        const delay = shown++ * 70;
+        standingAnimations.push(row.animate([
+            { opacity: 0, transform: 'translateY(10px) scale(.98)' },
+            { opacity: 1, transform: 'none' }
+        ], { duration: 420, delay, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'backwards' }));
+        const chip = row.querySelector('.standing-rank[data-standing-place]');
+        if (chip) {
+            const pop = 'cubic-bezier(0.34, 1.4, 0.64, 1)';
+            standingAnimations.push(chip.animate([
+                { transform: 'none', easing: pop },
+                { offset: .4, transform: 'scale(1.25) rotate(-6deg)', easing: pop },
+                { transform: 'none' }
+            ], { duration: 700, delay: delay + 420 }));
+        }
+    });
 }
 
 document.addEventListener('keydown', function (event) {
@@ -6321,10 +6313,12 @@ function populateModal(fullAthleteData, athleteData, rankSummary) {
     athleteBio.hidden = whyStart.length === 0;
     athleteBio.toggleAttribute('data-leading-quote', /^["'“‘„«‹「『]/u.test(whyStart));
 
-    getRuntimeElementById('athleteRank').innerHTML = renderBestRankLink(rankSummary && rankSummary.bestCandidate);
-    getRuntimeElementById('athleteDivision').innerHTML = `<a href="/league/${window.slugifyName(athleteData.division, true)}" class="league-link">${escapeHtml(athleteData.division)}</a>${getModalTitleRankMarkup(athleteData.ranks[athleteData.division])}`;
-    getRuntimeElementById('athleteGeneration').innerHTML = `<a href="/league/${window.slugifyName(athleteData.generation, true)}" class="league-link">${escapeHtml(athleteData.generation)}</a>${getModalTitleRankMarkup(athleteData.ranks[athleteData.generation])}`;
+    updateBestStanding(rankSummary?.bestCandidate);
+    getRuntimeElementById('athleteDivision').innerHTML = renderLeagueStanding(athleteData.division, athleteData.ranks);
+    getRuntimeElementById('athleteGeneration').innerHTML = renderLeagueStanding(athleteData.generation, athleteData.ranks);
     getRuntimeElementById('athleteFlag').innerHTML = renderAthleteFlagDetail(fullAthleteData.Flag || athleteData.canonicalFlag, athleteData);
+    // The server-rendered profile is already on screen: hydrate its tiles in place.
+    if (!runtimeRoot.querySelector('#detailsModal .modal-content')?.hasAttribute('data-server-rendered-profile')) animateProfileStandings();
     renderPortraitFlagMark(fullAthleteData.Flag || athleteData.canonicalFlag);
     const completedAge = getCompletedChronologicalAge(fullAthleteData, athleteData);
     getRuntimeElementById('chronologicalAge').textContent = Number.isFinite(completedAge) ? completedAge.toString() : '';
@@ -7903,7 +7897,7 @@ function openSidebar(options = {}) {
     // Keep an overlay over rows the visitor is already reading. Above the
     // results the panel belongs in the document, ahead of its column labels.
     let dockedDeck = false;
-    if (fullDesktopBoard) {
+    if (fullDesktopBoard && fullDesktopBoard.classList.contains('has-dock-layout')) {
         const tools = sidebarToggle.closest('.leaderboard-toolbar.is-docked:not(.is-away)');
         const edge = tools?.getBoundingClientRect().bottom ?? (document.getElementById('site-sticky-header')?.getBoundingClientRect().bottom || 0);
         dockedDeck = sidebar.parentElement.getBoundingClientRect().top <= edge;
@@ -8130,7 +8124,7 @@ function updateAthleteCrowdAge(athleteSlug, crowdAge, crowdCount) {
     if (athleteData) {
         const rankSummary = computeBestLeagueRank(athleteData);
         renderProfileRankings(athleteData, rankSummary.ultimateRank);
-        getRuntimeElementById('athleteRank').innerHTML = renderBestRankLink(rankSummary.bestCandidate);
+        updateBestStanding(rankSummary.bestCandidate);
     }
 }
 
@@ -8225,6 +8219,24 @@ window.getLeaderboardStanding = name => {
         comparable: athleteResultsReady && renderedStandingsComparable,
         flag: athlete.canonicalFlag || ''
     });
+};
+// The desktop row lane reads a row's figure and its field's leading figure.
+window.getLeaderboardFigure = name => {
+    const snapshot = leaderboardOrderingSnapshot;
+    if (!snapshot) return null;
+    // Build this only when someone compares rows. Sorting reuses the same
+    // snapshot, and searching still compares against the complete league field.
+    if (!snapshot.figures) {
+        const byName = new Map();
+        let leading = null;
+        for (const { athlete, metricValue } of snapshot.field) {
+            byName.set(athlete.name, metricValue);
+            if (Number.isFinite(metricValue) && (leading === null || metricValue < leading)) leading = metricValue;
+        }
+        snapshot.figures = { byName, leading };
+    }
+    const { byName, leading } = snapshot.figures;
+    return byName.has(name) ? Object.freeze({ figure: byName.get(name), leading }) : null;
 };
 window.openEnlargedView = openEnlargedView;
 window.closeEnlargedView = closeEnlargedView;

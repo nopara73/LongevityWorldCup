@@ -176,6 +176,10 @@ const customAlertMessage = document.getElementById('custom-alert-message');
 const customAlertCloseButton = document.getElementById('custom-alert-close');
 const loadingDialog = document.getElementById('loading-dialog');
 const customAlertQueue = [];
+const customAlertFaces = customAlertDialog.querySelector('.custom-alert-faces');
+const customAlertMotion = window.matchMedia?.('(prefers-reduced-motion: no-preference)');
+let customAlertDeal = null;
+customAlertMotion?.addEventListener?.('change', () => customAlertDeal?.cancel());
 let customAlertActive = null;
 let customAlertPreviousFocus = null;
 let customAlertOwnsScrollLock = false;
@@ -189,6 +193,9 @@ function closeCustomAlert() {
     }
 
     const dismissed = customAlertActive;
+    if (customAlertQueue.length) customAlertQueue[0].handover = true;
+    customAlertDeal?.cancel();
+    customAlertDeal = null;
     const restoreFocus = customAlertDialog.contains(document.activeElement) || document.activeElement === document.body;
     const previousFocus = customAlertPreviousFocus;
     customAlertActive = null;
@@ -311,8 +318,44 @@ function splitCustomAlertIds(text) {
 function customAlert(message, options) {
     return new Promise(resolve => {
         customAlertQueue.push({ message: String(message), options, resolve });
-        showNextCustomAlert();
+        if (customAlertActive) updateCustomAlertDeck();
+        else showNextCustomAlert();
     });
+}
+
+function updateCustomAlertDeck() {
+    const depth = String(Math.min(2, customAlertQueue.length));
+    if (customAlertDialog.dataset.queued !== depth) customAlertDialog.dataset.queued = depth;
+}
+
+function renderCustomAlertMark(tone, portrait, handover) {
+    const previous = customAlertFaces.firstElementChild;
+    const mark = document.createElement('span');
+    mark.className = 'custom-alert-mark';
+    mark.dataset.tone = tone;
+    mark.setAttribute('aria-hidden', 'true');
+    if (tone === 'success' && portrait instanceof HTMLImageElement && portrait.hasAttribute('src')) {
+        const stamp = portrait.cloneNode(false);
+        stamp.className = 'custom-alert-portrait';
+        mark.append(stamp);
+    }
+    const icon = document.createElement('i');
+    icon.className = `fas ${CUSTOM_ALERT_TONE_ICONS[tone]}`;
+    mark.append(icon);
+    customAlertFaces.replaceChildren(mark);
+
+    // Both faces belong to their own entry. An interrupted flip can only remove its outgoing face.
+    if (handover && customAlertMotion?.matches && previous.dataset.tone !== tone) {
+        mark.classList.add('is-turning-in');
+        previous.classList.remove('is-turning-in');
+        previous.classList.add('is-turning-out');
+        customAlertFaces.append(previous);
+        const removeOutgoing = event => {
+            if (event.target === previous && event.animationName === 'alertTurnOut') previous.remove();
+        };
+        previous.addEventListener('animationend', removeOutgoing);
+        previous.addEventListener('animationcancel', removeOutgoing);
+    }
 }
 
 function showNextCustomAlert() {
@@ -329,19 +372,19 @@ function showNextCustomAlert() {
         ? requestedTone
         : inferCustomAlertTone(message);
     customAlertDialog.dataset.tone = tone;
-    const mark = customAlertDialog.querySelector('.custom-alert-mark i');
-    if (mark) mark.className = `fas ${CUSTOM_ALERT_TONE_ICONS[tone]}`;
-    customAlertDialog.querySelector('.custom-alert-portrait')?.remove();
-    if (tone === 'success' && options?.portrait instanceof HTMLImageElement && options.portrait.hasAttribute('src')) {
-        const portrait = options.portrait.cloneNode(false);
-        portrait.className = 'custom-alert-portrait';
-        mark?.before(portrait);
-    }
+    customAlertDialog.toggleAttribute('data-handover', !!entry.handover);
+    updateCustomAlertDeck();
+    renderCustomAlertMark(tone, options?.portrait, entry.handover);
     renderCustomAlertMessage(message);
 
     customAlertDialog.hidden = false;
     customAlertOwnsScrollLock ||= !document.body.classList.contains('no-scroll');
     document.body.classList.add('no-scroll');
+    if (entry.handover && customAlertMotion?.matches) {
+        customAlertDeal = customAlertDialog.querySelector('.custom-alert-panel').animate?.(
+            [{ transform: 'translateY(-10px) scale(.96)' }, { transform: 'none' }],
+            { duration: 320, easing: 'cubic-bezier(.2, 0, 0, 1)' });
+    }
     if (tone === 'success') celebrateCustomAlert(options && options.celebrate);
     requestAnimationFrame(() => {
         updateCustomAlertMessageFocus();
@@ -472,6 +515,146 @@ function fetchWithTimeout(url, options = {}, timeout = 10000) {
     });
 }
 
+// The header runs before either portrait can be drawn. Use the browser's first
+// drawable frame, including on a history restore, without waiting for an image.
+(function () {
+    if (!window.navigation || !('onpageswap' in window) || !('onpagereveal' in window)) return;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const storageKey = 'lwc-route-handover';
+    const into = 'lwc-athlete-into';
+    const back = 'lwc-athlete-return';
+    const pageKey = url => url.pathname + url.search + url.hash;
+    function athlete(url) {
+        const match = /^\/athlete\/([^/]+)\/?$/i.exec(url.pathname);
+        if (!match) return null;
+        try { return decodeURIComponent(match[1]).toLowerCase(); }
+        catch { return null; }
+    }
+    function read() {
+        try {
+            const record = JSON.parse(sessionStorage.getItem(storageKey));
+            return record && Date.now() - record.at < 30 * 60 * 1000 ? record : null;
+        } catch { return null; }
+    }
+    function save(record) {
+        try { sessionStorage.setItem(storageKey, JSON.stringify(record)); }
+        catch { /* Storage is optional. */ }
+    }
+    function ready(img) {
+        if (!img?.complete || !img.naturalWidth || img.hasAttribute('data-lwc-portrait-fallback')) return false;
+        if (img.closest('[data-lwc-image-role="brand"]')) return false;
+        const box = img.getBoundingClientRect();
+        return box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < innerHeight
+            && box.right > 0 && box.left < innerWidth;
+    }
+    function profilePortrait() {
+        const img = document.querySelector('#detailsModal #modalProfilePic');
+        return ready(img) ? img.closest('.portrait-wrapper') || img : null;
+    }
+    let source;
+    let traversal;
+    window.navigation.addEventListener('navigate', event => {
+        source = event.sourceElement;
+        traversal = event.navigationType === 'traverse' && !event.destination.sameDocument ? event : null;
+    });
+    function listPortrait(slug) {
+        const escaped = CSS.escape(slug);
+        const selector = 'a[href$="/athlete/' + escaped + '" i] img, [data-athlete-slug="' + escaped + '" i] img[data-lwc-portrait]';
+        const pressed = (source || document.activeElement)?.closest('tr, li, article, [data-athlete-slug]');
+        for (const scope of [pressed, document]) {
+            if (!scope) continue;
+            for (const img of scope.querySelectorAll(selector)) {
+                if (ready(img)) return img;
+            }
+        }
+        return null;
+    }
+    function capture(portrait, transition) {
+        portrait.style.viewTransitionName = 'lwc-athlete-handover';
+        const clear = () => { portrait.style.viewTransitionName = ''; };
+        transition.finished.then(clear, clear);
+    }
+    // Land the old picture on a transparent box. Capturing the destination
+    // portrait itself would disable its viewer and the flag link during flight.
+    function land(portrait, transition) {
+        const box = portrait.getBoundingClientRect();
+        const target = document.createElement('span');
+        target.setAttribute('aria-hidden', 'true');
+        Object.assign(target.style, {
+            position: 'fixed', pointerEvents: 'none', left: box.left + 'px', top: box.top + 'px',
+            width: box.width + 'px', height: box.height + 'px', viewTransitionName: 'lwc-athlete-handover'
+        });
+        document.body.append(target);
+        const remove = () => target.remove();
+        transition.finished.then(remove, remove);
+    }
+    window.addEventListener('pageswap', event => {
+        const transition = event.viewTransition;
+        // A cached history entry can have a real transition and no pageswap
+        // activation. The preceding native traverse still has its destination.
+        const url = event.activation?.entry?.url || (traversal && !traversal.signal.aborted && traversal.destination.url);
+        traversal = null;
+        if (!transition?.types || !url || reduced?.matches) return;
+        const destination = new URL(url);
+        if (destination.origin !== location.origin) return;
+        const here = new URL(location.href);
+        const opening = athlete(destination);
+        const current = athlete(here);
+        if (opening && !current) {
+            const portrait = listPortrait(opening);
+            save({ origin: pageKey(here), slug: opening, at: Date.now(), scrollY, vw: innerWidth, leg: into, handover: !!portrait });
+            if (portrait) {
+                transition.types.add(into);
+                capture(portrait, transition);
+            }
+            return;
+        }
+        if (!current || document.readyState !== 'complete') return;
+        const record = read();
+        if (record?.slug !== current || record.origin !== pageKey(destination)) return;
+        const portrait = profilePortrait();
+        save({ ...record, leg: back, handover: !!portrait });
+        transition.types.add(back); // Let the journey handler keep the transition to the recorded origin.
+        if (portrait) capture(portrait, transition);
+    });
+    window.addEventListener('pagereveal', event => {
+        const transition = event.viewTransition;
+        const activation = window.navigation.activation;
+        if (!transition?.types || !activation?.from?.url || reduced?.matches || activation.navigationType === 'reload') return;
+        const from = new URL(activation.from.url);
+        if (from.origin !== location.origin) return;
+        const record = read();
+        if (!record) return;
+        const here = new URL(location.href);
+        const current = athlete(here);
+        let portrait;
+        let type;
+        if (current && current === record.slug && record.origin === pageKey(from)) {
+            type = into;
+            portrait = record.leg === into && record.handover && profilePortrait();
+        } else if (!current && athlete(from) === record.slug && record.origin === pageKey(here)) {
+            type = back;
+            const traverse = activation.navigationType === 'traverse';
+            // A cached page has its layout. A still-parsing page or a resized
+            // viewport should use native restoration without a premature jump.
+            if (traverse && document.readyState !== 'loading' && record.vw === innerWidth && Number.isFinite(record.scrollY)) {
+                window.scrollTo({ top: record.scrollY, left: scrollX, behavior: 'instant' });
+            }
+            const settled = !traverse || Math.abs(scrollY - record.scrollY) <= 4;
+            if (record.leg === back && record.handover && settled) portrait = listPortrait(record.slug);
+        } else {
+            return;
+        }
+        transition.types.add('lwc-athlete-arrival');
+        if (portrait) {
+            transition.types.add(type);
+            land(portrait, transition);
+        } else {
+            transition.types.delete(type);
+        }
+    });
+})();
+
 // The tiny head hook observes the incoming native transition before blocking
 // resources: a slow arrival can be skipped before pagereveal, which then has
 // no transition. Keep later lifecycle handling here, out of every HTML page.
@@ -501,7 +684,8 @@ function fetchWithTimeout(url, options = {}, timeout = 10000) {
             && !destination.search && !destination.hash && /^\/leaderboard\/?$/i.test(destination.pathname)
             && event.activation?.navigationType !== 'traverse'
             && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-        if (destination.origin !== location.origin || (!journeyPath.test(destination.pathname) && !homeBoard)) {
+        const athleteReturn = event.viewTransition.types?.has('lwc-athlete-return');
+        if (destination.origin !== location.origin || (!journeyPath.test(destination.pathname) && !homeBoard && !athleteReturn)) {
             event.viewTransition.skipTransition();
         }
     });
