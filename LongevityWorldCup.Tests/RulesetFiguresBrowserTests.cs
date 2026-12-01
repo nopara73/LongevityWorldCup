@@ -84,6 +84,12 @@ public sealed class RulesetFiguresBrowserTests(
             ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
+        var remotePictures = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        page.Request += (_, request) =>
+        {
+            if (request.Url.StartsWith("https://github.com/user-attachments/", StringComparison.Ordinal))
+                remotePictures.Enqueue(request.Url);
+        };
         await NavigateAndSettleAsync(page, "/ruleset");
 
         var markdown = await File.ReadAllTextAsync(Path.Combine(FindRepositoryRoot(), "LongevityWorldCup.Documentation", "Ruleset.md"));
@@ -108,6 +114,83 @@ public sealed class RulesetFiguresBrowserTests(
                 return words.join('|');
             })
             """));
+
+        await page.Locator(".documentation-next").ScrollIntoViewIfNeededAsync();
+        Assert.Empty(remotePictures);
+
+        // Sample the two closed pieces of the pie in its own SVG coordinates.
+        var costShare = await page.Locator(".ruleset-figure--money .rf-green svg").EvaluateAsync<double>("""
+            svg => {
+                const [pool, costs] = svg.querySelectorAll('path');
+                let poolArea = 0, costArea = 0;
+                for (let y = 0.5; y < 48; y++) for (let x = 0.5; x < 48; x++) {
+                    const point = new DOMPoint(x, y);
+                    if (pool.isPointInFill(point)) poolArea++;
+                    if (costs.isPointInFill(point)) costArea++;
+                }
+                return costArea / (poolArea + costArea);
+            }
+            """);
+        Assert.InRange(costShare, 0.09, 0.11);
+    }
+
+    [Theory]
+    [InlineData(ReducedMotion.NoPreference)]
+    [InlineData(ReducedMotion.Reduce)]
+    public async Task PrizeMoneyToken_MeasuresBeforePlaybackAndRunsOnce(ReducedMotion motion)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = motion
+        });
+        await context.AddInitScriptAsync("""
+            window.moneyPlayback = { tokens: 0, coins: 0, readsDuringPlayback: 0 };
+            const animate = Element.prototype.animate;
+            Element.prototype.animate = function (...args) {
+                if (this.closest('.ruleset-figure--money')) {
+                    if (this.matches('.rf-token')) window.moneyPlayback.tokens++;
+                    if (this.matches('.rf-coin')) window.moneyPlayback.coins++;
+                }
+                return animate.apply(this, args);
+            };
+            const bounds = Element.prototype.getBoundingClientRect;
+            Element.prototype.getBoundingClientRect = function () {
+                if (this.matches('.rf-coin') && this.closest('.ruleset-figure--money')?.querySelector('.rf-token'))
+                    window.moneyPlayback.readsDuringPlayback++;
+                return bounds.call(this);
+            };
+            """);
+        var page = await context.NewPageAsync();
+        for (var visit = 0; visit < 2; visit++)
+        {
+            await NavigateAndSettleAsync(page, "/ruleset");
+            var figure = page.Locator(".ruleset-figure--money");
+            await figure.EvaluateAsync("el => el.scrollIntoView({ block: 'center', behavior: 'instant' })");
+            await figure.EvaluateAsync("""
+                el => new Promise(resolve => {
+                    const observer = new IntersectionObserver(entries => {
+                        if (entries.some(e => e.isIntersecting)) {
+                            observer.disconnect();
+                            requestAnimationFrame(() => requestAnimationFrame(resolve));
+                        }
+                    });
+                    observer.observe(el);
+                })
+                """);
+            var plays = visit == 0 && motion == ReducedMotion.NoPreference;
+            var playback = await page.EvaluateAsync<JsonElement>("window.moneyPlayback");
+            Assert.Equal(plays ? 1 : 0, playback.GetProperty("tokens").GetInt32());
+            Assert.Equal(plays ? 6 : 0, playback.GetProperty("coins").GetInt32());
+            Assert.Equal(0, playback.GetProperty("readsDuringPlayback").GetInt32());
+            await page.WaitForFunctionAsync("""
+                () => {
+                    const figure = document.querySelector('.ruleset-figure--money');
+                    return !figure.querySelector('.rf-token') && figure.getAnimations({subtree:true}).length === 0;
+                }
+                """, options: new() { Timeout = 3000 });
+            if (motion == ReducedMotion.Reduce)
+                Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('lwc-ruleset-figures-seen')"));
+        }
     }
 
     [Fact]
@@ -133,6 +216,7 @@ public sealed class RulesetFiguresBrowserTests(
         {
             var name = await leaves.Nth(index).Locator(".rf-chip").InnerTextAsync();
             await leaves.Nth(index).HoverAsync();
+            Assert.Equal("none", await leaves.Nth(index).Locator(".rf-chip").EvaluateAsync<string>("chip => getComputedStyle(chip).transform"));
             await Assertions.Expect(page.Locator(".ruleset-term-list li.is-lit")).ToHaveTextAsync(expected[name]);
             await Assertions.Expect(page.Locator(".rf-leaf.is-lit .rf-chip")).ToHaveTextAsync(name);
             await page.Locator("#from-which-biomarkers-can-i-calculate-my-pheno-age-answer .ruleset-term-list li").Filter(new() { HasTextString = expected[name] }).First.HoverAsync();
@@ -148,6 +232,8 @@ public sealed class RulesetFiguresBrowserTests(
     [InlineData(390, 100, ColorScheme.Light)]
     [InlineData(360, 100, ColorScheme.Light)]
     [InlineData(320, 100, ColorScheme.Dark)]
+    [InlineData(320, 200, ColorScheme.Dark)]
+    [InlineData(195, 100, ColorScheme.Light)]
     [InlineData(1440, 200, ColorScheme.Dark)]
     [InlineData(390, 200, ColorScheme.Light)]
     public async Task Figures_KeepEveryWordWholeAndInsideItsPlate(int width, int textPercent, ColorScheme theme)

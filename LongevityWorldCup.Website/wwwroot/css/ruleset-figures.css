@@ -17,6 +17,8 @@
 
 .documentation-document .ruleset-faq-answer .ruleset-figure {
     margin: 1rem 0 1.2rem;
+    /* Reclaim the answer's side padding when a diagram has less than 9rem for its labels. */
+    margin-inline: clamp(-0.8rem, calc(50% - 4.5rem), 0rem);
 }
 
 .ruleset-figure svg {
@@ -437,7 +439,6 @@
 
 .rf-leaf.is-lit .rf-chip {
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--rf) 32%, transparent);
-    transform: scale(1.05);
 }
 
 .ruleset-term-list li {
@@ -624,6 +625,7 @@
 /* --- Pointer feel ---------------------------------------------------------------------- */
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .rf-leaf.is-lit .rf-chip { transform: scale(1.05); }
     .rf-side--start:hover .rf-medal { transform: translateX(6px) rotate(4deg); }
     .rf-side--end:hover .rf-medal { transform: translateX(-6px) rotate(-4deg); }
     .rf-stop:hover .rf-coin { transform: translateY(-4px) scale(1.06); }
@@ -838,6 +840,10 @@
 }
 
 @container ruleset-figure (max-width: 18rem) {
+    .rf-title {
+        padding-inline: min(1.15rem, 4cqi);
+    }
+
     .ruleset-figure :is(.rf-title, .rf-name, .rf-note, .rf-alias, .rf-force, .rf-node) {
         overflow-wrap: break-word;
     }

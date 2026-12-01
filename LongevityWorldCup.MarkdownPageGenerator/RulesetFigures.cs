@@ -25,7 +25,7 @@ internal static partial class RulesetFigures
         ["meter"] = "<path d=\"M15 5h18a4 4 0 0 1 4 4v15c0 7-3 12-8 14H19c-5-2-8-7-8-14V9a4 4 0 0 1 4-4z\"/><rect x=\"17\" y=\"11\" width=\"14\" height=\"13\" rx=\"2\"/><path d=\"M24 13.5c2 2.5 2.8 3.7 2.8 5a2.8 2.8 0 0 1-5.6 0c0-1.3.8-2.5 2.8-5zM17.5 29.5h3M27.5 29.5h3M21 38v6h6v-6M24 33.5v.01\"/>",
         ["checklist"] = "<path d=\"M7 8h20v26l-7 7H7zM27 34h-7v7M12 17l2.5 2.5 4-4.5M21 18h2.5M12 26l2.5 2.5 4-4.5M21 27h2.5\"/><path d=\"M33 7h6v25l-3 8-3-8zM33 14h6M39 11h3.5v10M36 40v3\"/>",
         ["donation"] = $"<circle cx=\"24\" cy=\"13\" r=\"9\"/><path transform=\"translate(5.3 -5.2) scale(.76)\" d=\"{BitcoinGlyph}\"/><path d=\"{WalletBody}\"/>",
-        ["share"] = "<path d=\"M22.5 25.5V8.5a17 17 0 1 0 9.99 3.25z\"/><path d=\"M24.97 17.9V4.9a13 13 0 0 1 7.64 2.48z\"/>",
+        ["share"] = "<path d=\"M22.5 25.5v-17a17 17 0 1 0 9.99 3.25z\"/><path d=\"M24.5 21v-17a17 17 0 0 1 9.99 3.25z\"/>",
         ["costs"] = "<path d=\"M4 31h5v12H4zM9 33c4-2.5 8-2 11 1h6a2.5 2.5 0 0 1 0 5h-7M9 41h16l14-6.5a2.8 2.8 0 0 0-3-4.5l-8 4\"/><path d=\"M17 28V14h9v14M26 28V6l12-2v24M21.5 18.5v.01M21.5 23.5v.01M32 10.5v.01M32 16v.01M32 21.5v.01\"/>",
         ["bitcoin"] = $"<circle cx=\"24\" cy=\"24\" r=\"18\"/><path transform=\"translate(-9 -9.6) scale(1.4)\" d=\"{BitcoinGlyph}\"/>",
         ["payout"] = $"<circle cx=\"21\" cy=\"18\" r=\"12.5\"/><g transform=\"translate(-3 -6)\"><path d=\"{BitcoinGlyph}\"/></g><path d=\"M5 35l8 6 8-6 7 7h13M36 37l5 5-5 5\"/>",

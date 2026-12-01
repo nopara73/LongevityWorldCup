@@ -86,7 +86,14 @@
         const box = axis.getBoundingClientRect();
         const upright = box.height > box.width;
         const length = upright ? box.height : box.width;
+        if (!length) return;
         const duration = 420 + coins.length * 190;
+        // Measure every stop before inserting the token or starting any coin animation.
+        const stops = coins.map(coin => {
+            const place = coin.getBoundingClientRect();
+            const distance = upright ? place.top + place.height / 2 - box.top : place.left + place.width / 2 - box.left;
+            return { coin, delay: Math.max(0, distance / length * duration - 90) };
+        });
         const token = document.createElement("span");
         token.className = "rf-token";
         axis.append(token);
@@ -95,11 +102,9 @@
             { duration, easing: "linear" });
         running.add(travel);
         void travel.finished.catch(() => undefined).finally(() => { running.delete(travel); token.remove(); });
-        for (const coin of coins) {
-            const place = coin.getBoundingClientRect();
-            const at = upright ? place.top + place.height / 2 - box.top : place.left + place.width / 2 - box.left;
+        for (const { coin, delay } of stops) {
             play(coin, [{ transform: "none" }, { transform: upright ? "translateX(5px) scale(1.06)" : "translateY(-7px) scale(1.06)" }, { transform: "none" }],
-                { duration: 300, delay: Math.max(0, at / length * duration - 90), easing: EASE });
+                { duration: 300, delay, easing: EASE });
         }
     }
 
