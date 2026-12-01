@@ -41,12 +41,14 @@ in a query parameter.
 
 The daily job selects at most one eligible Event at **15:12 UTC**. The minute job
 handles selected Custom Events and retries of prepared announcements. Both share a
-dispatch gate. Athlete eligibility, seven-day freshness, and two-day subject cooldown
-follow the established posting rules. Custom Events and donation acknowledgments do
-not expire under the athlete freshness rule. There are no filler posts.
+dispatch gate. Instagram announces every recorded donation and every athlete-count
+milestone the competition emits. Milestones use their designated artwork when available.
+Automatic ranking posts cover first through third overall in the Ultimate League.
+Podium updates expire after seven days and athletes have a two-day posting cooldown.
+Donations, athlete-count milestones, and admin-selected Custom Events remain eligible while queued.
 
-Every post uses a JPEG announcement card or an existing approved milestone meme,
-plus a caption and alt text. Images are public, immutable content-addressed files
+Overall podium posts use the Prism foil athlete card and label the rank as overall.
+Every post includes a JPEG, a caption, and alt text. Images are public, immutable content-addressed files
 in `wwwroot/generated/instagram/`, which deployment preserves. Unsupported image
 dimensions are padded to a supported square. Captions have a conservative 2,200
 UTF-16-unit budget and alt text a 1,000-unit budget; truncation preserves graphemes.

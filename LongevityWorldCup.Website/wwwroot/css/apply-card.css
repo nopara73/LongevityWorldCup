@@ -51,7 +51,7 @@
 .apply-card-id { display: grid; gap: .1rem; min-width: 0; }
 .apply-card-name-row { display: flex; align-items: center; gap: .4rem; min-width: 0; }
 .apply-card-flag:not(.fi) { display: none; }
-.apply-card-flag.fi { flex: 0 0 auto; width: 1.25rem; height: .95rem; border-radius: 2px; box-shadow: 0 0 0 1px var(--lwc-border); background-size: cover; }
+.apply-card-flag.fi { flex: 0 0 auto; width: 1.25rem; height: .9375rem; border-radius: 2px; box-shadow: 0 0 0 1px var(--lwc-border); }
 .apply-card-name {
     min-width: 0;
     color: var(--lwc-ink);

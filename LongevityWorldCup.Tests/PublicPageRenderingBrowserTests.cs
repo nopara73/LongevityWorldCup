@@ -150,6 +150,11 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
         await Assertions.Expect(staticPage.Locator("#detailsModal")).ToBeVisibleAsync();
         await Assertions.Expect(staticPage.Locator("#guessAgeContainer")).ToBeHiddenAsync();
         var initialPortrait = await staticPage.Locator("#modalProfilePic").GetAttributeAsync("src");
+        foreach (var link in await staticPage.Locator("#athleteRankings a").AllAsync())
+        {
+            var rank = (await link.Locator("strong").InnerTextAsync()).TrimStart('#');
+            Assert.EndsWith($"#rank-{rank}", await link.GetAttributeAsync("href"));
+        }
         var initial = await ProfileFacts(staticPage);
         Assert.False(string.IsNullOrWhiteSpace(initial[0]));
         Assert.DoesNotContain("Loading", initial[0]);

@@ -827,7 +827,8 @@
  .media-contact-handle{ display:inline-block; max-width:100%; overflow-wrap:anywhere; }
 
  .leaderboard table tbody tr{ scroll-margin-top:0; }
- .leaderboard table tbody tr:target{ background:var(--lwc-accent-soft, rgba(8,118,133,.16)); transition:background-color var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease); }
+ #athleteLeaderboard > table > tbody[data-server-rendered] > tr:target,
+ #athleteLeaderboard > table > tbody > tr[aria-current="location"]{ background-color:var(--lwc-accent-soft, rgba(8,118,133,.16)); transition:background-color var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease); }
 
  /* =========================
     10) Modal
@@ -4546,7 +4547,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 
 .flag-leaderboard .flag-team-name{ gap:var(--lwc-space-3); font-size:var(--lwc-type-body); font-weight:700; line-height:1.3; }
 .flag-leaderboard .flag-team-icon{ display:grid; place-items:center; flex:0 0 var(--flag-icon); width:var(--flag-icon); font-size:1.5rem; line-height:1; color:var(--lwc-accent); }
-.flag-leaderboard .flag-team-icon .fi{ width:var(--flag-icon); height:1.5rem; line-height:1.5rem; background-size:cover; border-radius:4px; box-shadow:0 0 0 1px var(--lwc-border); }
+.flag-leaderboard .flag-team-icon .fi{ width:var(--flag-icon); aspect-ratio:4 / 3; border-radius:4px; box-shadow:0 0 0 1px var(--lwc-border); }
 
 /* The team's three faces, ringed like the table's portraits; a missing member is an empty seat. */
 .flag-leaderboard .flag-team-portraits{ display:flex; align-items:center; padding-inline-start:10px; isolation:isolate; }
@@ -4671,7 +4672,6 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     .flag-leaderboard .flag-team{ --flag-pad:var(--lwc-space-3); --flag-gap:var(--lwc-space-2); --flag-rank:2rem; --flag-icon:1.75rem; --flag-face:32px; }
     .flag-leaderboard .flag-section-heading{ padding-inline:var(--lwc-space-3); }
     .flag-leaderboard .flag-team-icon{ font-size:1.3rem; }
-    .flag-leaderboard .flag-team-icon .fi{ height:1.3rem; line-height:1.3rem; }
     .flag-leaderboard .flag-athlete-metric{ font-size:var(--lwc-type-sm); text-align:right; }
     .flag-leaderboard .flag-athlete-metric small{ display:block; margin:.1rem 0 0; font-size:var(--lwc-type-xs); }
 }
@@ -5044,7 +5044,6 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     width:1.3333em;
     height:1em;
     line-height:1em;
-    background-size:cover;
 }
 #detailsModal .portrait-flag:hover,
 #detailsModal .portrait-flag:focus-visible{
