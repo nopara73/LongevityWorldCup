@@ -508,7 +508,7 @@ html .badge-class.badge-tip-medal[data-badge-rarity="rare"]:not(.badge-family-do
     top:auto!important;
     left:var(--badge-sheet-left,0px)!important;
     right:var(--badge-sheet-right,0px);
-    bottom:0;
+    bottom:var(--badge-sheet-bottom,0px);
     width:auto;
     max-width:none;
     max-height:calc(100dvh - 48px);

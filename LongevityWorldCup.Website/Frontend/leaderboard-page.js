@@ -2501,6 +2501,9 @@ function revealAthleteModalFrameFocus(frame) {
             if (!frame.isConnected || modal.style.display !== 'block' || document.activeElement !== frame) return;
             const focused = frame.contentDocument?.activeElement;
             if (!focused || focused === frame.contentDocument.body) return;
+            // The badge sheet already sits at the visible profile's lower
+            // edge. Its controls scroll inside the sheet, independently.
+            if (focused.closest('.badge-tip[data-side="sheet"]')) return;
             focused.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
             const scroller = frame.closest('.modal-content');
             if (!scroller) return;

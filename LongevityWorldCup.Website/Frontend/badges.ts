@@ -918,6 +918,7 @@ let badgeTipOwnerBounds: DOMRect | null = null;
 let badgeTipChanging = false;
 let badgeTipDismissedOwner: HTMLElement | null = null;
 let badgeTipScrollLock: { element: HTMLElement; overflow: string }[] = [];
+let profileSheetListeners: AbortController | null = null;
 
 function cancelBadgeTipDismiss(): void {
     window.clearTimeout(badgeTipDismissTimer);
@@ -1071,15 +1072,39 @@ function ownerBounds(badge: HTMLElement, frameBounds = ownerFrame(badge)?.getBou
 }
 
 function isBadgeSheet(): boolean {
-    // A sheet at the foot of a frame can be a thousand pixels from the badge.
-    return badgeTipMode === 'card' && badgeSheetQuery.matches && window.parent === window;
+    if (badgeTipMode !== 'card') return false;
+    return window.frameElement?.closest('#detailsModal')
+        ? window.parent.matchMedia(badgeSheetQuery.media).matches
+        : badgeSheetQuery.matches && window.parent === window;
 }
 
 function setBadgeScrollLock(locked: boolean): void {
     if (locked && !badgeTipScrollLock.length) {
         badgeTipScrollLock = [document.documentElement, document.body].map(element => ({ element, overflow: element.style.overflow }));
         badgeTipScrollLock.forEach(({ element }) => { element.style.overflow = 'hidden'; });
+        const profile = window.frameElement?.closest<HTMLElement>('#detailsModal');
+        if (profile) {
+            // Events inside the frame belong to its native modal. Treat a tap
+            // on the surrounding profile as a backdrop tap and keep it still.
+            profileSheetListeners = new AbortController();
+            const options = { capture: true, passive: false, signal: profileSheetListeners.signal };
+            const prevent = (event: Event) => event.preventDefault();
+            profile.addEventListener('wheel', prevent, options);
+            profile.addEventListener('touchmove', prevent, options);
+            profile.addEventListener('pointerdown', prevent, options);
+            profile.addEventListener('click', event => {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                hideBadgeTip(true);
+            }, options);
+            profile.ownerDocument.defaultView?.addEventListener('resize', () => {
+                if (badgeTip && badgeTipOwner && isBadgeSheet()) placeBadgeTip(badgeTip, badgeTipOwner);
+                else hideBadgeTip(true);
+            }, options);
+        }
     } else if (!locked) {
+        profileSheetListeners?.abort();
+        profileSheetListeners = null;
         badgeTipScrollLock.forEach(({ element, overflow }) => { element.style.overflow = overflow; });
         badgeTipScrollLock = [];
     }
@@ -1093,10 +1118,12 @@ function placeBadgeTip(tip: HTMLElement, badge: HTMLElement): void {
         // embedded history itself is many screens tall or only one row high.
         tip.style.setProperty('--badge-sheet-left', bounds ? `${Math.max(0, bounds.left)}px` : '');
         tip.style.setProperty('--badge-sheet-right', bounds ? `${Math.max(0, document.documentElement.clientWidth - bounds.right)}px` : '');
+        const slice = window.frameElement?.closest('#detailsModal') ? window.lwcVisibleFrame() : null;
+        tip.style.setProperty('--badge-sheet-bottom', slice ? `${Math.max(0, window.innerHeight - slice.bottom)}px` : '');
         tip.dataset['side'] = 'sheet';
         tip.style.left = '';
         tip.style.top = '';
-        tip.style.maxHeight = '';
+        tip.style.maxHeight = slice ? `${Math.max(32, slice.bottom - slice.top - BADGE_CARD_OVERHANG)}px` : '';
         tip.style.maxWidth = '';
         return;
     }
@@ -1202,13 +1229,18 @@ function leaveBadgeTip(tip: HTMLElement): void {
 }
 
 function showBadgeTip(badge: HTMLElement, mode: BadgeTipMode = 'peek'): void {
-    // The profile owns the card. A short history can clip a desktop card and
-    // the bottom of a long history can be several screens below a phone tap.
-    if (mode === 'card' && window.frameElement?.closest('#detailsModal') && window.parent.LwcBadges) {
-        hideBadgeTip();
-        window.parent.LwcBadges.openProfileBadgeCard(badge, overflowStash.get(badge));
-        badgeTipDismissedOwner = badge;
-        return;
+    // Keep the interaction local when the frame spans the reading area. Only
+    // a clipped frame needs the parent to host its card outside that boundary.
+    const history = mode === 'card' ? window.frameElement : null;
+    const viewport = visibleProfileBounds(history);
+    if (history && viewport && window.parent.LwcBadges) {
+        const rect = history.getBoundingClientRect();
+        if (rect.top > viewport.top + 1 || rect.bottom < viewport.bottom - 1) {
+            hideBadgeTip();
+            window.parent.LwcBadges.openProfileBadgeCard(badge, overflowStash.get(badge));
+            badgeTipDismissedOwner = badge;
+            return;
+        }
     }
     if (mode === 'peek' && badge === badgeTipDismissedOwner) return;
     if (mode === 'card') badgeTipDismissedOwner = null;

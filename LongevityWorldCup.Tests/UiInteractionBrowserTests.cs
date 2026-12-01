@@ -202,7 +202,11 @@ public sealed class UiInteractionBrowserTests(
             var spot = (await badge.BoundingBoxAsync())!;
             await page.Mouse.ClickAsync(spot.X + spot.Width / 2, spot.Y + spot.Height / 2);
             var phone = width <= 390;
-            var tip = page.Locator("#detailsModal .badge-tip[role='dialog']");
+            // A badge in the middle of a long career can open entirely in the
+            // frame, without updating the leaderboard document behind it.
+            const string card = ".badge-tip[role='dialog']";
+            var localCard = frame.Locator(card);
+            var tip = day == 15 || await localCard.IsVisibleAsync() ? localCard : page.Locator(card);
             await Assertions.Expect(tip).ToBeVisibleAsync();
             var box = (await tip.BoundingBoxAsync())!;
             var owner = (await badge.BoundingBoxAsync())!;
