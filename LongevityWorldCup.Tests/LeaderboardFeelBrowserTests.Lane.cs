@@ -127,6 +127,8 @@ public sealed partial class LeaderboardFeelBrowserTests
         var next = rows.Nth(5);
         await first.Locator(".age-reduction").HoverAsync();
         await Assertions.Expect(page.Locator(".lb-lane.is-on")).ToHaveCountAsync(1);
+        var tableBodyColor = await first.EvaluateAsync<string>("row => getComputedStyle(row.parentElement).backgroundColor");
+        await Assertions.Expect(first).ToHaveCSSAsync("background-color", tableBodyColor);
         await page.Locator("#athleteLeaderboard th").First.HoverAsync();
         await Assertions.Expect(page.Locator(".is-laned")).ToHaveCountAsync(0);
 

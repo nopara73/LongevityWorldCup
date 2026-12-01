@@ -5734,7 +5734,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 
 /* Identify the athlete immediately as a mouse moves down either standings table. */
 @media (any-hover: hover) and (any-pointer: fine) {
-    :root:not([data-lwc-input="touch"]) #athleteLeaderboard > table > tbody > tr[data-athlete-name]:is(:hover, :has(.athlete-name:focus-visible)):not(:active) {
+    :root:not([data-lwc-input="touch"]) #athleteLeaderboard > table > tbody > tr[data-athlete-name]:where(:not(.is-laned)):is(:hover, :has(.athlete-name:focus-visible)):not(:active) {
         background-color:color-mix(in srgb, var(--lwc-accent) 13%, var(--lwc-surface));
     }
     :root:not([data-lwc-input="touch"]) #athleteLeaderboard tr[data-athlete-name]:is(:hover, :has(.athlete-name:focus-visible)) .athlete-name {

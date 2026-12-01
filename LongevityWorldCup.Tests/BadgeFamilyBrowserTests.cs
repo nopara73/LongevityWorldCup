@@ -315,7 +315,8 @@ public sealed partial class BadgeFamilyBrowserTests(
         await using var context = await NewBadgeContextAsync(1440, 390, false);
         var page = await OpenLeaderboardAsync(context);
         var chip = MichaelRow(page).Locator(".badge-overflow-count");
-        await chip.ScrollIntoViewIfNeededAsync();
+        // At a viewport edge all four badges can fit. Center the owner to exercise scrolling.
+        await chip.EvaluateAsync("el => el.scrollIntoView({ block: 'center', behavior: 'instant' })");
         var title = await chip.GetAttributeAsync("title");
         await chip.FocusAsync();
         var tip = page.Locator(".badge-tip");
