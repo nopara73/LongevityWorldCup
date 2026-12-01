@@ -6743,6 +6743,8 @@ function renderBiomarkerHistory(history, athletes) {
     ].filter(measure => measure.values.some(isBiomarkerHistoryValue));
     const firstBiomarkerIndex = measures.findIndex(measure => !measure.clock);
     const rows = document.createDocumentFragment();
+    let changeChars = 0;
+    let readingChars = 0;
     measures.forEach((measure, measureIndex) => {
         const measuredIndices = measure.values.flatMap((value, index) => isBiomarkerHistoryValue(value) ? [index] : []);
         const latestIndex = measuredIndices.at(-1);
@@ -6793,25 +6795,41 @@ function renderBiomarkerHistory(history, athletes) {
         if (measure.clock) {
             sparkline.appendChild(createClockHistory(history, measure, measuredIndices));
         } else {
-            sparkline.setAttribute('aria-hidden', 'true');
-            sparkline.appendChild(createBiomarkerSparkline(history.labels, measure.values));
+            // A biomarker's trend lane: the drawn trend, then its change since the first reading.
+            const lane = document.createElement('div');
+            lane.className = 'biomarker-overview-trend';
+            const trend = createBiomarkerSparkline(history.labels, measure.values);
+            trend.setAttribute('aria-hidden', 'true');
+            lane.appendChild(trend);
+            sparkline.appendChild(lane);
         }
         const result = document.createElement('td');
         result.className = 'biomarker-overview-result';
         const current = document.createElement('span');
         current.className = 'biomarker-overview-current';
         current.textContent = formatResultValue(latest, measure);
+        readingChars = Math.max(readingChars, current.textContent.length);
         const arrow = document.createElement('span');
         arrow.className = 'biomarker-overview-arrow';
         arrow.setAttribute('aria-hidden', 'true');
         result.append(current);
+        // A clock's change sits under its headline figure; a biomarker's ends its trend,
+        // so every latest value stands alone on one line.
         const change = createResultChange(measure, measuredIndices);
-        if (change) result.appendChild(change);
+        if (change) {
+            (measure.clock ? result : sparkline.firstElementChild).appendChild(change);
+            if (!measure.clock) changeChars = Math.max(changeChars, change.textContent.length);
+        }
         result.appendChild(arrow);
         row.append(heading, sparkline, result);
         rows.append(row, detail);
     });
     table.tBodies[0].replaceChildren(rows);
+    // The change tags share one column, as wide as the longest of them.
+    table.style.setProperty('--result-change-width', changeChars ? `calc(${changeChars}ch + 1.6rem)` : '0px');
+    table.toggleAttribute('data-result-changes', changeChars > 0);
+    // Give full-precision figures the existing two-line layout on small screens.
+    section.style.setProperty('--result-long-readings', Math.max(readingChars, changeChars) > 10 ? 'yes' : 'no');
     const strips = table.querySelectorAll('.clock-history-scroll');
     if (strips.length) {
         history.clockHistoryObserver = new ResizeObserver(entries => entries.forEach(({ target }) =>
@@ -6880,6 +6898,9 @@ function createClockHistory(history, measure, indices) {
 
 function toggleResultDetail(history, measure, row, detail, button) {
     const previous = history.expanded;
+    // Closing a detail above the pressed row takes its height out of the table.
+    const closesAbove = previous && (previous.detail.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const pressedTop = closesAbove ? row.getBoundingClientRect().top : null;
     if (previous) {
         previous.chart?.destroy();
         previous.detail.hidden = true;
@@ -6928,6 +6949,13 @@ function toggleResultDetail(history, measure, row, detail, button) {
     const state = { history, measure, row, detail, button, plot, points, chart: null };
     history.expanded = state;
     drawResultPlot(state);
+    if (pressedTop != null) requestAnimationFrame(() => {
+        if (history.expanded !== state || !row.isConnected) return;
+        const scroller = row.closest('#detailsModal .modal-content');
+        const drift = row.getBoundingClientRect().top - pressedTop;
+        if (scroller && Math.abs(drift) >= .5)
+            scroller.scrollTo({ top: scroller.scrollTop + drift, behavior: 'instant' });
+    });
     body.onkeydown = event => {
         if (event.key !== 'Escape') return;
         event.stopPropagation();
@@ -6994,7 +7022,7 @@ function historySvgNode(parent, tag, attributes, text) {
 
 function createBiomarkerSparkline(labels, values) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', '0 0 120 40');
+    svg.setAttribute('viewBox', '0 0 160 40');
     const dates = labels.map((date, index) => ({ index, timestamp: biomarkerHistoryTimestamp(date) }))
         .filter(date => Number.isFinite(date.timestamp)).sort((a, b) => a.timestamp - b.timestamp);
     const measured = dates.filter(date => isBiomarkerHistoryValue(values[date.index]));
@@ -7004,10 +7032,10 @@ function createBiomarkerSparkline(labels, values) {
     const valueScale = Math.max(Math.abs(min), Math.abs(max), 1);
     const start = dates[0]?.timestamp ?? 0;
     const duration = (dates.at(-1)?.timestamp ?? start) - start;
-    const xAt = date => duration ? 8 + (date.timestamp - start) / duration * 104 : 60;
+    const xAt = date => duration ? 8 + (date.timestamp - start) / duration * 144 : 80;
     const latest = measured.at(-1)?.index;
     // The whole test timeline sits under every trend, so a short series reads as recent, not misplaced.
-    historySvgNode(svg, 'line', { class: 'sparkline-track', x1: 8, y1: 36, x2: 112, y2: 36 });
+    historySvgNode(svg, 'line', { class: 'sparkline-track', x1: 8, y1: 36, x2: 152, y2: 36 });
     dates.forEach(date => {
         const x = xAt(date);
         historySvgNode(svg, 'line', { class: 'sparkline-tick', x1: x, y1: 34, x2: x, y2: 38 });
@@ -7058,6 +7086,7 @@ function drawResultPlot(state) {
             plot.replaceChildren(retry);
             return;
         }
+        plot.classList.add('is-drawn');
         const style = getComputedStyle(plot);
         const color = token => style.getPropertyValue(token).trim();
         const accent = color(measure.clock === 'bortz' ? '--athlete-modal-chart-bortz' : '--athlete-modal-chart-pheno');
