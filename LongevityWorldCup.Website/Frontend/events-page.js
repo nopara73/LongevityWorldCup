@@ -215,6 +215,16 @@ const eventsPageAssets = document.currentScript.dataset;
         const full=date.toLocaleDateString(undefined,{calendar:'gregory',year:'numeric',month:'long',day:'numeric'});
         return `<time datetime="${esc(iso)}" aria-label="${esc(full)}">${html}</time>`;
     }
+    // A profile's history stamps each day once: its number over the month.
+    let stampFormats=null;
+    function formatDayStampHtml(iso){
+        const date=new Date(iso); if(!iso||isNaN(date)) return '';
+        stampFormats??=[{month:'short',day:'numeric'},{month:'short'},{year:'numeric',month:'long',day:'numeric'}]
+            .map(options=>new Intl.DateTimeFormat(undefined,{calendar:'gregory',...options}));
+        const [parts,month,full]=stampFormats;
+        const day=parts.formatToParts(date).find(part=>part.type==='day')?.value || String(date.getDate());
+        return `<time datetime="${esc(iso)}" aria-label="${esc(full.format(date))}"><span class="event-date-day">${esc(day)}</span> <span class="event-date-rest">${esc(month.format(date))}</span></time>`;
+    }
     function ordinal(n){const s=["th","st","nd","rd"],v=n%100;return `${n}${s[(v-20)%10]||s[v]||s[0]}`;}
     function podiumIcon(n){
         if(n===1) return '<i class="fa-solid fa-crown rank-icon" style="color: gold;" title="1st place" aria-label="1st place"></i>';
@@ -247,7 +257,8 @@ const eventsPageAssets = document.currentScript.dataset;
         };
         const kind = kinds[r.type];
         if (!kind) return "";
-        return `<span class="event-kind" data-kind="${kind[0]}"${lost ? ` data-lost="true"` : ""} aria-hidden="true"><i class="fa-solid ${kind[1]}"></i></span>`;
+        const place = r.type === EVENT_TYPE.NewRank ? r.rank : r.type === EVENT_TYPE.SeasonFinalResult ? r.place : null;
+        return `<span class="event-kind" data-kind="${kind[0]}"${lost ? ` data-lost="true"` : place >= 1 && place <= 3 ? ` data-place="${place}"` : ""} aria-hidden="true"><i class="fa-solid ${kind[1]}"></i></span>`;
     }
     function setViewAllVisible(show){const link=document.getElementById("eventsViewAll"); if(link) link.style.display=show?"":"none";}
     function parseTimeVar(varName, fallbackMs){
@@ -397,6 +408,13 @@ const eventsPageAssets = document.currentScript.dataset;
         return Number.isFinite(n) ? n : null;
     }
 
+    // A rival's face travels with the first word of their name.
+    function withRivalPortrait(name, pic){
+        if(!pic) return esc(name);
+        const [lead,...rest]=String(name).split(' ');
+        return `<span class="event-rival"><img src="${esc(pic)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">${esc(lead)}</span>${esc(rest.map(word=>` ${word}`).join(''))}`;
+    }
+
     function renderTextWithSlugLinks(text, linkNames, athletesIndex, afterSlug){
         const s=String(text);
         const rx=/slug\[(.+?)\]/g;
@@ -416,13 +434,14 @@ const eventsPageAssets = document.currentScript.dataset;
                 : "";
 
             const targetAttrs = openLinksInNewTab ? ` target="_blank" rel="noopener"` : ``;
+            const label=athletePageTargetSlug && a && !isSelf ? withRivalPortrait(name, athletePic(a)) : esc(name);
             const piece=shouldLink
-                ? `<a href="${href}"${modalAttrs}${targetAttrs}>${esc(name)}</a>`
-                : `<span class="athlete-name-text">${esc(name)}</span>`;
+                ? `<a href="${href}"${modalAttrs}${targetAttrs}>${label}</a>`
+                : `<span class="athlete-name-text">${label}</span>`;
 
             const extra=typeof afterSlug==="function"?afterSlug(key,a):"";
             const extraSeparator=extra ? "&nbsp;" : "";
-            out += `<span class="name-and-rank">${piece}${extraSeparator}${extra}</span>`;
+            out += `<span class="name-and-rank${isSelf ? ' is-self' : ''}">${piece}${extraSeparator}${extra}</span>`;
             last=rx.lastIndex;
         }
         out += esc(s.slice(last));
@@ -727,6 +746,28 @@ const eventsPageAssets = document.currentScript.dataset;
         }));
     }
 
+    // The line and its words are already drawn. Only the medal moves as it
+    // first enters the visible part of the profile.
+    let profileObserver=null;
+    function watchProfileArrivals(table){
+        profileObserver?.disconnect();
+        const rows=[...table.querySelectorAll('tr.main-row:not(.is-visible)')];
+        rows.forEach(row => row.classList.add('is-visible'));
+        if (prefersReducedMotion() || typeof IntersectionObserver !== 'function' || typeof table.animate !== 'function') return;
+        profileObserver=new IntersectionObserver((entries, observer) => {
+            for (const {target, isIntersecting} of entries) {
+                if (!isIntersecting) continue;
+                observer.unobserve(target);
+                target.animate([{transform:'scale(.65)'}, {transform:'scale(1)'}],
+                    {duration:240, easing:'cubic-bezier(0.34, 1.4, 0.64, 1)'});
+            }
+        });
+        for (const row of rows) {
+            const medal = row.querySelector('.event-avatar-frame');
+            if (medal) profileObserver.observe(medal);
+        }
+    }
+
     function applyArrivalOrderEpsilon(rows, stepMs=1){
         const seen=new Map();
         for(const r of rows){
@@ -893,6 +934,7 @@ const eventsPageAssets = document.currentScript.dataset;
 
     function markFeedGroups(tbody){
         const chapters=!!tbody.closest('.event-board-page');
+        const profile=!!tbody.closest('#events-embed-root');
         if (chapters) monthRevealObserver?.disconnect();
         if(chapters&&typeof ResizeObserver==='function'){
             monthHeadingObserver??=new ResizeObserver(entries=>entries.forEach(({target})=>measureMonthHeading(target)));
@@ -902,7 +944,7 @@ const eventsPageAssets = document.currentScript.dataset;
         const rows=[...tbody.querySelectorAll('tr.main-row')];
         const table=tbody.closest('table');
         let group=tbody;
-        let previousDay=null, previousMonth=null;
+        let previousDay=null, previousMonth=null, previousYear=null;
         rows.forEach((r,i)=>{
             const day=r.dataset.day||'';
             const month=day.split('-').slice(0,2).join('-');
@@ -912,6 +954,10 @@ const eventsPageAssets = document.currentScript.dataset;
             r.classList.toggle('day-start',dayStarts);
             r.classList.toggle('day-repeat',!dayStarts);
             r.classList.toggle('month-start',monthStarts);
+            const year=Number(day.split('-')[0])||null;
+            if(profile&&year&&year!==new Date().getFullYear()&&year!==previousYear)
+                r.dataset.year=new Intl.DateTimeFormat(undefined,{calendar:'gregory',year:'numeric'}).formatToParts(new Date(year,0)).find(part=>part.type==='year')?.value||year;
+            else delete r.dataset.year;
             r.classList.toggle('month-end',!month||!rows[i+1]||nextMonth!==month);
             if(chapters&&monthStarts){
                 if(i>0){
@@ -932,6 +978,7 @@ const eventsPageAssets = document.currentScript.dataset;
             }
             previousDay=day;
             previousMonth=month;
+            previousYear=year;
         });
         if (chapters) queueMonthHandoff();
     }
@@ -1308,7 +1355,7 @@ const eventsPageAssets = document.currentScript.dataset;
     // new value instead of waiting for a reload.
     function tickRelativeLabels(){
         const now = Date.now();
-        document.querySelectorAll(':is(.event-board-page, #events-root-index) tr.main-row').forEach(row => updateHighlightFreshness(row, now));
+        document.querySelectorAll(':is(.event-board-page, #events-root-index, #events-embed-root) tr.main-row').forEach(row => updateHighlightFreshness(row, now));
         const reduced = prefersReducedMotion();
         document.querySelectorAll('.event-rel[data-rel-at]').forEach(el => {
             const next = relativeDayLabel(el.dataset.relAt);
@@ -1388,10 +1435,11 @@ const eventsPageAssets = document.currentScript.dataset;
     window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', event => {
         if (!event.matches) return;
         rowObserver?.disconnect();
+        profileObserver?.disconnect();
         monthRevealObserver?.disconnect();
         document.querySelectorAll('.events-board .row-appear').forEach(row => row.classList.add('is-visible'));
         document.querySelectorAll('.events-month-row').forEach(row => row.classList.add('is-revealed', 'is-settled'));
-        document.querySelectorAll('.events-board .main-row, .events-day-chip > span, .event-athlete-preview, .event-portrait-flight, .events-exit-ghost').forEach(el => {
+        document.querySelectorAll('.events-board .main-row, #events-embed-root .event-avatar-frame, .events-day-chip > span, .event-athlete-preview, .event-portrait-flight, .events-exit-ghost').forEach(el => {
             el.getAnimations().forEach(animation => animation.cancel());
             el.classList.remove('is-arriving', 'is-launching');
             if (el.matches('.event-portrait-flight, .events-exit-ghost')) el.remove();
@@ -1488,14 +1536,20 @@ const eventsPageAssets = document.currentScript.dataset;
         function place(link){
             const r = link.getBoundingClientRect();
             const vw = document.documentElement.clientWidth;
-            const vh = window.innerHeight;
+            const view = window.lwcVisibleFrame?.() || { top: 0, bottom: window.innerHeight };
             card.style.maxHeight = '';
-            const belowRoom = vh - r.bottom - 18, aboveRoom = r.top - 18;
+            const belowRoom = view.bottom - r.bottom - 18, aboveRoom = r.top - view.top - 18;
+            // A short history can leave room for all the facts beside the
+            // portrait, but not for the full portrait band above them.
+            if (window.frameElement?.closest('#detailsModal')) {
+                card.classList.remove('is-compact');
+                if (card.offsetHeight > Math.max(belowRoom, aboveRoom)) card.classList.add('is-compact');
+            }
             const below = card.offsetHeight <= belowRoom || belowRoom >= aboveRoom;
-            card.style.maxHeight = `${Math.max(48, Math.min(vh - 16, below ? belowRoom : aboveRoom))}px`;
+            card.style.maxHeight = `${Math.max(48, Math.min(view.bottom - view.top - 16, below ? belowRoom : aboveRoom))}px`;
             const cw = card.offsetWidth, ch = card.offsetHeight;
             const left = Math.min(Math.max(8, r.left + Math.min(r.width, 160) / 2 - cw / 2), vw - cw - 8);
-            const top = Math.max(8, Math.min(below ? r.bottom + 10 : r.top - 10 - ch, vh - ch - 8));
+            const top = Math.max(view.top + 8, Math.min(below ? r.bottom + 10 : r.top - 10 - ch, view.bottom - ch - 8));
             card.dataset.side = below ? 'below' : 'above';
             card.style.left = `${Math.round(left)}px`;
             card.style.top = `${Math.round(top)}px`;
@@ -1563,6 +1617,9 @@ const eventsPageAssets = document.currentScript.dataset;
             pendingPreview = null;
             window.clearTimeout(hideTimer);
             hideTimer = window.setTimeout(() => {
+                // The profile can own this badge's open dialog in its parent
+                // document. Keep the preview and its return-focus target alive.
+                if (card?.querySelector('.badge-class[aria-expanded="true"]')) return;
                 if (!card?.contains(document.activeElement) && !card?.matches(':hover') && !document.querySelector('.badge-tip:not([hidden]):hover')) hide();
             }, 160);
         }
@@ -1761,6 +1818,8 @@ const eventsPageAssets = document.currentScript.dataset;
         rowObserver?.disconnect();
         const chapters=!!tbody.closest('.event-board-page');
         const homepage=!!tbody.closest('#events-root-index');
+        const profile=!!tbody.closest('#events-embed-root');
+        const inDialog=profile && window.frameElement?.closest('#detailsModal');
         const timelineRows = [...table.querySelectorAll('tr.main-row')];
         const restoredFeed = !timelineRows.length && performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
             ? history.state?.lwcEventFeeds?.[historyFeedKey(table)] : null;
@@ -1821,7 +1880,7 @@ const eventsPageAssets = document.currentScript.dataset;
         rowsToRender.forEach((r, localIdx) => {
             const idx = localIdx;
             const occurredAt = r.displayOccurredAt || r.occurredAt;
-            const dateLabel = occurredAt ? (chapters || homepage ? formatListDateHtml(occurredAt, homepage) : esc(formatListDate(occurredAt))) : "";
+            const dateLabel = occurredAt ? (profile ? formatDayStampHtml(occurredAt) : chapters || homepage ? formatListDateHtml(occurredAt, homepage) : esc(formatListDate(occurredAt))) : "";
             const rel = (r.type === EVENT_TYPE.Joined && occurredAt)
                 ? `<span class="event-rel" data-rel-at="${esc(occurredAt)}">${relativeDayLabel(occurredAt)}</span>`
                 : "";
@@ -1872,7 +1931,9 @@ const eventsPageAssets = document.currentScript.dataset;
                 const portrait = img
                     ? `<img class="avatar" data-lwc-image-role="athlete" src="${esc(img)}" alt="${esc(name)}" ${avatarLoadingAttrs} decoding="async" referrerpolicy="no-referrer">`
                     : `<div class="avatar-fallback" data-lwc-image-role="athlete">${initialsFromName(name)}</div>`;
-                const framed = eventPortrait(portrait, eventKindMark(r));
+                // Every row of a profile is about the same face, so there the mark stands alone.
+                const mark = eventKindMark(r);
+                const framed = eventPortrait(profile && isSelfRow && mark ? '' : portrait, mark);
                 avatarHtml = canLinkAvatar
                     ? `<a href="${url}" class="avatar-link event-athlete-link" title="${esc(name)}" aria-label="${esc(name)}"${avatarModalAttrs}${avatarTargetAttrs}>${framed}</a>`
                     : `<span class="avatar-disabled" aria-label="${esc(name)}">${framed}</span>`;
@@ -2235,6 +2296,20 @@ const eventsPageAssets = document.currentScript.dataset;
                 `<td class="col-avatar"><div class="athlete-td">${avatarHtml}</div></td>
          <td class="event-message"><div class="event-message-cell">${msgHtml}</div></td>
          <td class="col-date">${dateLabel}</td>`;
+            if (profile) {
+                const cell = tr.querySelector('.event-message-cell');
+                // The dialog already names its athlete, so there the sentence starts at
+                // its verb. The name stays for assistive technology, without its link.
+                const subject = isCustomEvent || !inDialog ? null : cell.querySelector('.name-and-rank.is-self');
+                const text = cell.textContent.trim();
+                if (subject && text.startsWith(subject.textContent) && text !== subject.textContent) {
+                    subject.classList.add('event-subject');
+                    subject.querySelectorAll('a').forEach(link => link.replaceWith(...link.childNodes));
+                }
+                // A row about someone else already shows their portrait.
+                if (r.primarySlug && !isSelfRow) cell.querySelector('.event-rival img')?.remove();
+                cell.querySelectorAll('.event-rival img').forEach(img => img.addEventListener('error', () => img.remove(), { once: true }));
+            }
             const overflowBadge = tr.querySelector('.badge-overflow-count');
             if (overflowBadge && overflowBadgeHtml) window.LwcBadges?.stashOverflow(overflowBadge, overflowBadgeHtml);
 
@@ -2413,7 +2488,8 @@ const eventsPageAssets = document.currentScript.dataset;
             (timelineRows.includes(focusedMainRow) && active?.isConnected ? active : control)?.focus({ preventScroll: true });
         }
 
-        revealNewRows(table.querySelectorAll('.row-appear:not(.is-visible)'));
+        if (profile) watchProfileArrivals(table);
+        else revealNewRows(table.querySelectorAll('.row-appear:not(.is-visible)'));
         tickRelativeLabels();
 
         const requestedEventId = getRequestedEventId();
