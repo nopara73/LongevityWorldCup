@@ -57,6 +57,7 @@ public sealed class NotFoundPageBrowserTests(
             $"{scenario}: the photo should sit astride the card's top edge.");
         Assert.True(Math.Abs((layout[5] + layout[6]) / 2 - (layout[1] + layout[2]) / 2) <= 2, $"{scenario}: the photo should be centred on the card.");
         Assert.True(layout[8] <= layout[10], $"{scenario}: the photo should sit above the title.");
+        Assert.True(layout[6] - layout[5] >= 90 && layout[8] - layout[7] >= 90, $"{scenario}: the photo collapsed to {layout[6] - layout[5]}x{layout[8] - layout[7]}px.");
         Assert.True(layout[14] <= layout[15], $"{scenario}: Home should be in the first screen ({layout[14]}px of {layout[15]}px).");
         await ExpectNoHorizontalOverflowAsync(page);
     }

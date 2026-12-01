@@ -245,17 +245,50 @@
                 line-height: 1.4;
             }
 
-            .unsubscribe-panel.landing-sheet {
-                margin-top: 0;
-            }
-
-            .unsubscribe-panel .landing-cover::before,
-            .unsubscribe-mark {
+            .unsubscribe-panel .landing-cover::before {
                 display: none;
             }
 
             .unsubscribe-form {
                 padding-block: 1rem;
+            }
+        }
+
+        /* The envelope keeps its seat on short landscape phones... */
+        @media (min-height: 350px) and (max-height: 480px) and (min-width: 560px) {
+            .unsubscribe-main {
+                padding-block: 0.6rem;
+            }
+
+            .unsubscribe-panel.landing-sheet {
+                --unsub-seat: 92px;
+                margin-top: calc(var(--unsub-seat) / 2);
+            }
+
+            .unsubscribe-panel .landing-cover {
+                padding-block: calc(var(--unsub-seat) / 2 + 0.7rem) 0.6rem;
+            }
+
+            /* The seat's shadow stays behind the title it nearly touches. */
+            .unsubscribe-panel .landing-title {
+                position: relative;
+                z-index: 2;
+            }
+
+            .unsubscribe-form {
+                gap: var(--lwc-space-2) var(--lwc-space-3);
+                padding-block: 0.65rem;
+            }
+        }
+
+        /* ...and steps aside on the shortest, where only the form fits. */
+        @media (max-height: 349px) and (min-width: 560px) {
+            .unsubscribe-panel.landing-sheet {
+                margin-top: 0;
+            }
+
+            .unsubscribe-mark {
+                display: none;
             }
         }
 
