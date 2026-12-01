@@ -48,7 +48,7 @@ public sealed class VisibilityCompatibilityBrowserTests(
     }
 
     [Theory]
-    [InlineData("/ruleset", "img[data-lwc-viewable]:visible", 390, ColorScheme.Dark)]
+    [InlineData("/history", "img[data-lwc-viewable]:visible", 390, ColorScheme.Dark)]
     [InlineData("/athlete/martin-helstab", "#proofsGallery img", 1280, ColorScheme.Light)]
     public async Task ImageViewer_OpensAndWrapsKeyboardFocusWithoutNativeVisibility(
         string path, string imageSelector, int width, ColorScheme theme)

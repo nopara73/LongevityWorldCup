@@ -36,6 +36,7 @@ public sealed class FrontendTypeScriptBuildTests
         "motion",
         "portrait-system",
         "proof-desk",
+        "ruleset-figures",
         "upload-photo",
         "share-sheet",
         "touch",
