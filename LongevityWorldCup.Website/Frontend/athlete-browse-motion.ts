@@ -452,6 +452,112 @@
         shownText = new WeakMap();
     }
 
+    function initializeProfileHeader(): void {
+        const profile = modal!.querySelector<HTMLElement>("#athlete-profile");
+        const portrait = profile?.querySelector(".portrait-wrapper");
+        const rail = profile?.querySelector<HTMLElement>(".athlete-links");
+        if (!profile || !portrait || !rail) return;
+
+        const halo = document.createElement("span");
+        halo.className = "profile-stage-halo";
+        halo.setAttribute("aria-hidden", "true");
+        portrait.append(halo);
+
+        const lens = document.createElement("span");
+        lens.className = "profile-stage-glide";
+        lens.setAttribute("aria-hidden", "true");
+        rail.prepend(lens);
+        const actions = Array.from(rail.querySelectorAll<HTMLElement>(":scope > a, :scope > .athlete-share-wrapper > button"));
+        type Ring = { action: HTMLElement; x: number; top: number; width: number };
+        let rings: Ring[] = [];
+        let active: Ring | undefined;
+
+        const highlight = (ring: Ring | undefined, animate: boolean): void => {
+            if (ring?.action === active?.action && ring?.x === active?.x && ring?.top === active?.top) return;
+            if (ring) {
+                lens.classList.toggle("is-snapping", !animate || !active);
+                lens.style.setProperty("--glide-x", `${ring.x}px`);
+                lens.style.setProperty("--glide-y", `${ring.top}px`);
+            }
+            rail.classList.toggle("is-gliding", !!ring);
+            active = ring;
+        };
+        const ringAt = (target: EventTarget | null): Ring | undefined =>
+            target instanceof Element ? rings.find(ring => ring.action.contains(target)) : undefined;
+        const hovered = (): Ring | undefined => rings.find(ring => ring.action.matches(":hover"));
+        rail.addEventListener("focusin", event => highlight(ringAt(event.target) ?? hovered(), true));
+        rail.addEventListener("focusout", event => highlight(ringAt(event.relatedTarget) ?? hovered(), true));
+        rail.addEventListener("pointerover", event => {
+            if (event.pointerType !== "touch") highlight(ringAt(event.target) ?? ringAt(document.activeElement), true);
+        });
+        rail.addEventListener("pointerleave", () => highlight(ringAt(document.activeElement), true));
+
+        // Read layout offsets together. The card's entrance and the icon's hover
+        // transform can move its painted bounds without moving the action rail.
+        const measureRail = (): void => {
+            if (!isOpen() || isClosing() || content()?.classList.contains("guess-mode")) return;
+            const previous = rings;
+            rings = [];
+            for (const action of actions) {
+                const icon = action.querySelector<HTMLElement>(":scope > i");
+                const width = icon?.offsetWidth;
+                if (!icon || !width) continue;
+                let x = width / 2;
+                let top = 0;
+                for (let node: HTMLElement | null = icon; node && node !== rail; node = node.offsetParent as HTMLElement | null) {
+                    x += node.offsetLeft;
+                    top += node.offsetTop;
+                }
+                rings.push({ action, x, top, width });
+            }
+
+            const current = ringAt(document.activeElement) ?? hovered();
+            const unchanged = rings.length === previous.length && rings.every((ring, index) => {
+                const old = previous[index];
+                return old?.action === ring.action && old.x === ring.x && old.top === ring.top && old.width === ring.width;
+            });
+            if (unchanged) {
+                highlight(current, false);
+                return;
+            }
+
+            const first = rings[0];
+            const last = rings.at(-1);
+            const sameRow = first && last && last.x > first.x && rings.every(ring => Math.abs(ring.top - first.top) < 2);
+            rail.classList.toggle("has-rail", !!sameRow);
+            if (sameRow) {
+                const length = last.x - first.x;
+                const cuts = rings.map(ring => {
+                    const start = Math.max(0, ring.x - first.x - ring.width / 2 - 4);
+                    const end = Math.min(length, ring.x - first.x + ring.width / 2 + 4);
+                    return `#000 ${start}px, transparent ${start}px, transparent ${end}px, #000 ${end}px`;
+                });
+                rail.style.setProperty("--rail-from", `${first.x}px`);
+                rail.style.setProperty("--rail-len", `${length}px`);
+                rail.style.setProperty("--rail-mask", `linear-gradient(90deg, ${cuts.join(", ")})`);
+            }
+            highlight(current, false);
+        };
+
+        let frame = 0;
+        const schedule = (): void => {
+            if (!frame && isOpen()) frame = requestAnimationFrame(() => { frame = 0; measureRail(); });
+        };
+        modal!.addEventListener("athlete-dialog-ready", schedule);
+        modal!.addEventListener("athlete-dialog-closed", () => highlight(undefined, false));
+        if (typeof ResizeObserver === "function") {
+            const observer = new ResizeObserver(schedule);
+            observer.observe(rail);
+            for (const action of actions) observer.observe(action);
+        } else {
+            window.addEventListener("resize", schedule);
+            document.fonts?.ready.then(schedule);
+        }
+        schedule();
+    }
+
+    initializeProfileHeader();
+
     // --- Dialog lifecycle --------------------------------------------------------------
 
     let wasOpen = isOpen();

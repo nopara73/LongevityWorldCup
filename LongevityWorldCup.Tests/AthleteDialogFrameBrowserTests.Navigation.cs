@@ -74,6 +74,56 @@ public sealed partial class AthleteDialogFrameBrowserTests
     }
 
     [Fact]
+    public async Task ActionHighlight_ReturnsToKeyboardFocusWhenThePointerLeaves()
+    {
+        await using var context = await NewContextAsync(1280, 860, dark: true);
+        var page = await OpenProfileAsync(context, "/athlete/benjamin-garden", "benjamin-garden");
+        var contact = page.Locator("#mediaContact");
+        await contact.FocusAsync();
+        await page.Locator("#shareAthleteProfile").HoverAsync();
+        await page.Mouse.MoveAsync(1, 1);
+
+        await Assertions.Expect(contact).ToBeFocusedAsync();
+        await page.WaitForFunctionAsync("""
+            () => {
+                const lens = document.querySelector('.athlete-links.is-gliding .profile-stage-glide');
+                const ring = document.querySelector('#mediaContact > i');
+                if (!lens || !ring) return false;
+                const a = lens.getBoundingClientRect(), b = ring.getBoundingClientRect();
+                return Math.abs(a.left + a.width / 2 - b.left - b.width / 2) < 2
+                    && Math.abs(a.top + a.height / 2 - b.top - b.height / 2) < 2;
+            }
+            """);
+    }
+
+    [Fact]
+    public async Task Paging_DoesNotRemeasureActionsAfterTheDialogHasClosed()
+    {
+        await using var context = await NewContextAsync(390, 844, dark: false);
+        var page = await OpenProfileAsync(context, Profile, "michael-lustgarten");
+        await page.Locator(".modal-content > .athlete-steps [data-step=next]").ClickAsync();
+        await WaitForProfileAsync(page);
+        await page.Locator("#closeAthleteDetailsModal").ClickAsync();
+        await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
+
+        // A previous implementation polled each action at 450, 1100 and
+        // 2400 ms after the identity changed, even after returning to the board.
+        var reads = await page.EvaluateAsync<int>("""
+            async () => {
+                let count = 0;
+                const action = document.getElementById('shareAthleteProfile');
+                action.getClientRects = () => { count++; return Element.prototype.getClientRects.call(action); };
+                const icon = action.querySelector('i');
+                const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth').get;
+                Object.defineProperty(icon, 'offsetWidth', { get() { count++; return width.call(this); } });
+                await new Promise(resolve => setTimeout(resolve, 2500));
+                return count;
+            }
+            """);
+        Assert.Equal(0, reads);
+    }
+
+    [Fact]
     public async Task Steps_FollowTheExpandedFlagTeamAndStopAtItsBoundary()
     {
         await using var context = await NewContextAsync(1280, 860, dark: true);

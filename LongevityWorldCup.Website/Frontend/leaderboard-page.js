@@ -2954,94 +2954,44 @@ function restoreBodyScroll() {
 // Initialize scroll progress indicator and sticky header
 // Store the scroll listener function reference on the element to allow proper removal
 function initializeScrollProgress(modalContent) {
+    if (!modalContent) return;
     const progressBar = getRuntimeElementById('modalScrollProgress');
     const stickyHeader = getRuntimeElementById('modalStickyHeader');
-    if (!modalContent) return;
+    const name = getRuntimeElementById('athleteName');
+    const portrait = modalContent.querySelector('#athlete-profile .portrait-wrapper');
 
-    // Remove previous listener if it exists (using stored reference)
     if (modalContent._scrollProgressListener) {
         modalContent.removeEventListener('scroll', modalContent._scrollProgressListener);
-        modalContent._scrollProgressListener = null;
     }
 
-    // Create the update function
-    const updateProgress = window.ModalScrollOptimizer?.throttleRAF(function() {
+    let lastStage;
+    const render = () => {
         const scrollTop = modalContent.scrollTop;
         const scrollHeight = modalContent.scrollHeight - modalContent.clientHeight;
-        const progress = scrollHeight > 0 ? (scrollTop / scrollHeight) * 100 : 0;
+        const guessing = modalContent.classList.contains('guess-mode');
+        const nameTop = name && !guessing ? name.offsetTop : 0;
+        const progress = scrollHeight > 0 ? Math.min(Math.max(scrollTop / scrollHeight, 0), 1) : 0;
 
         if (progressBar) {
-            progressBar.style.setProperty('--modal-scroll-progress', String(Math.min(Math.max(progress / 100, 0), 1)));
-            progressBar.setAttribute('aria-valuenow', Math.round(progress));
-
-            // Show/hide progress bar
-            if (scrollHeight > 50) {
-                progressBar.classList.add('visible');
-            } else {
-                progressBar.classList.remove('visible');
-            }
+            progressBar.style.setProperty('--modal-scroll-progress', String(progress));
+            progressBar.setAttribute('aria-valuenow', Math.round(progress * 100));
+            progressBar.classList.toggle('visible', scrollHeight > 50);
         }
+        stickyHeader?.classList.toggle('visible', !!name && !guessing && scrollTop > nameTop - 30);
 
-        // Show/hide sticky header (show when athlete name starts scrolling out of view)
-        // Don't show in guess-mode
-        if (stickyHeader && !modalContent.classList.contains('guess-mode')) {
-            const athleteName = getRuntimeElementById('athleteName');
-            if (athleteName) {
-                // Get the athlete name's position relative to modal content
-                const nameOffsetTop = athleteName.offsetTop;
-                // Show sticky header when scrolled past the name (with small offset for smooth transition)
-                if (scrollTop > nameOffsetTop - 30) {
-                    stickyHeader.classList.add('visible');
-                } else {
-                    stickyHeader.classList.remove('visible');
-                }
-            }
-        } else if (stickyHeader && modalContent.classList.contains('guess-mode')) {
-            // Always hide sticky header in guess-mode
-            stickyHeader.classList.remove('visible');
-        }
-    }) || function() {
-        // Fallback if optimizer not available
-        const scrollTop = modalContent.scrollTop;
-        const scrollHeight = modalContent.scrollHeight - modalContent.clientHeight;
-        const progress = scrollHeight > 0 ? (scrollTop / scrollHeight) * 100 : 0;
-
-        if (progressBar) {
-            progressBar.style.setProperty('--modal-scroll-progress', String(Math.min(Math.max(progress / 100, 0), 1)));
-            progressBar.setAttribute('aria-valuenow', Math.round(progress));
-            if (scrollHeight > 50) {
-                progressBar.classList.add('visible');
-            } else {
-                progressBar.classList.remove('visible');
-            }
-        }
-
-        // Don't show in guess-mode
-        if (stickyHeader && !modalContent.classList.contains('guess-mode')) {
-            const athleteName = getRuntimeElementById('athleteName');
-            if (athleteName) {
-                // Get the athlete name's position relative to modal content
-                const nameOffsetTop = athleteName.offsetTop;
-                // Show sticky header when scrolled past the name (with small offset for smooth transition)
-                if (scrollTop > nameOffsetTop - 30) {
-                    stickyHeader.classList.add('visible');
-                } else {
-                    stickyHeader.classList.remove('visible');
-                }
-            }
-        } else if (stickyHeader && modalContent.classList.contains('guess-mode')) {
-            // Always hide sticky header in guess-mode
-            stickyHeader.classList.remove('visible');
+        // Only these two elements move. Keep the rest of the profile outside
+        // their per-frame style changes, including all scrolling below the name.
+        const stage = guessing ? '0' : Math.min(1, Math.max(0, scrollTop / Math.max(120, nameTop - 24))).toFixed(3);
+        if (stage !== lastStage) {
+            portrait?.style.setProperty('--stage-p', stage);
+            name?.style.setProperty('--stage-p', stage);
+            lastStage = stage;
         }
     };
 
-    // Store the listener reference on the element for future removal
+    const updateProgress = window.ModalScrollOptimizer?.throttleRAF(render) ?? render;
     modalContent._scrollProgressListener = updateProgress;
-
-    // Add new listener (passive for performance)
     modalContent.addEventListener('scroll', updateProgress, { passive: true });
-
-    // Initial update
     updateProgress();
 }
 
