@@ -2277,18 +2277,24 @@ public sealed class AestheticSystemBrowserTests(
             }
             // Clone the rendered component in its existing scope. Hydration and
             // scrolling keep ownership of the original while this probe resizes.
+            var precisionLayout = condition.Name == "athlete-results" && (condition.Value == 38 || condition.Bound == "min");
             var fontSize = await page.EvaluateAsync<double>("""
-                name => {
+                ({ name, precisionLayout }) => {
                     const source = [...document.querySelectorAll('body *')].find(e => getComputedStyle(e).containerName.split(' ').includes(name));
                     if (!source) throw new Error('Missing query container: ' + name);
                     const probe = source.cloneNode(true);
                     if (name === 'athlete-proofs') probe.querySelector('.proofs-gallery').dataset.proofCount = '2';
+                    if (name === 'athlete-results') {
+                        // Cross the ordinary zoom boundary and the two full-precision boundaries independently.
+                        probe.style.setProperty('--result-long-readings', precisionLayout ? 'yes' : 'no');
+                        if (precisionLayout) probe.querySelector('.biomarker-overview-table').setAttribute('data-result-changes', '');
+                    }
                     probe.dataset.responsiveEmProbe = 'true';
                     probe.style.cssText += ';box-sizing:content-box;max-inline-size:none;min-inline-size:0;font-size:20px;flex:none;overflow:visible;scrollbar-gutter:auto;';
                     source.parentElement.append(probe);
                     return parseFloat(getComputedStyle(probe).fontSize);
                 }
-                """, condition.Name);
+                """, new { name = condition.Name, precisionLayout });
             var threshold = condition.Value * fontSize;
             foreach (var delta in new[] { -1, 0, 1, 0, -1 })
             {
@@ -2314,7 +2320,9 @@ public sealed class AestheticSystemBrowserTests(
                             ? getComputedStyle(probe.querySelector('.athlete-info-basics tr')).gridTemplateColumns.split(' ').length === 1
                             : parseFloat(getComputedStyle(probe.querySelector('.athlete-age-board > tr')).paddingLeft) < 15.5;
                         else if (arg.Name === 'athlete-proofs') applied = getComputedStyle(probe.querySelector('.proofs-gallery')).gridTemplateColumns.split(' ').length === 1;
-                        else if (arg.Name === 'athlete-results') applied = getComputedStyle(probe.querySelector('.result-summary')).display === 'grid';
+                        else if (arg.Name === 'athlete-results') applied = arg.Bound === 'min'
+                            ? getComputedStyle(probe.querySelector('.biomarker-overview-trend')).gridTemplateColumns.split(' ').length === 2
+                            : getComputedStyle(probe.querySelector('.result-summary')).display === 'grid';
                         else if (arg.Name === 'athlete-header') {
                             const identity = probe.querySelector('.sticky-header-left').getBoundingClientRect();
                             const close = probe.querySelector('.sticky-close-btn').getBoundingClientRect();
@@ -2334,7 +2342,7 @@ public sealed class AestheticSystemBrowserTests(
                         }
                         return [parseFloat(getComputedStyle(probe).width), applied ? 1 : 0];
                     }
-                    """, new { Width = width, condition.Name, condition.Value });
+                    """, new { Width = width, condition.Name, condition.Value, condition.Bound });
                 Assert.True(Math.Abs(width - diagnostics[0]) <= .1,
                     $"{condition.Name} probe width was {diagnostics[0]}px; expected {width}px.");
                 var expected = condition.Bound == "min" ? width >= threshold : width <= threshold;
