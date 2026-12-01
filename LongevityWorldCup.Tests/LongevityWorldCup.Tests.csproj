@@ -26,6 +26,7 @@
     <ProjectReference Include="..\LongevityWorldCup.Website\LongevityWorldCup.Website.csproj" />
     <ProjectReference Include="..\LongevityWorldCup.ApplicationReviewer\LongevityWorldCup.ApplicationReviewer.csproj" />
     <Compile Include="..\LongevityWorldCup.MarkdownPageGenerator\DocumentationLinks.cs" Link="DocumentationLinks.cs" />
+    <Compile Include="..\LongevityWorldCup.MarkdownPageGenerator\RulesetFigures.cs" Link="RulesetFigures.cs" />
   </ItemGroup>
 
   <ItemGroup>

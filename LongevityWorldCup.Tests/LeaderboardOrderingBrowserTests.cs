@@ -877,6 +877,32 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
     }
 
     [Fact]
+    public async Task MagnifiedOrderField_WrapsTheAthleteNameLabelAtTheSpace()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 195, Height = 422 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAsync(page, "/leaderboard?sort=name");
+        await Loaded(page);
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await page.Locator("#leaderboardOrderToggle").ClickAsync();
+        var value = page.Locator("#leaderboardOrderPrimary + .order-selected-value");
+        await Assertions.Expect(value).ToHaveTextAsync("Athlete name");
+        var linesPerWord = await value.EvaluateAsync<int[]>(
+            """
+            element => Array.from(element.textContent.matchAll(/\S+/g), word => {
+                const range = document.createRange();
+                range.setStart(element.firstChild, word.index);
+                range.setEnd(element.firstChild, word.index + word[0].length);
+                return range.getClientRects().length;
+            })
+            """);
+        Assert.Equal(new[] { 1, 1 }, linesPerWord);
+    }
+
+    [Fact]
     public async Task ToolbarContainerBoundaries_ReflowAtNormalAndEnlargedTextSizes()
     {
         var conditions = GetResponsiveContainerInventory().Where(condition => condition.Name == "lwc-bar").ToArray();

@@ -21,6 +21,7 @@
         | typeof reviewDiagnosticsTab
         | typeof publicEventsDiagnosticsTab;
     type LegacyTab = "Onboarding" | "Challenge" | "Traffic" | "Reliability" | "Review Queue" | "Events";
+    type DashboardLoadState = "loading" | "ready" | "unavailable";
     type FunnelFlow = "pheno" | "bortz" | "application" | "challenge";
     type FunnelDefinition = [eventName: string, label: string];
     type OutcomeTile = [label: string, eventNames: string[]];
@@ -365,7 +366,7 @@
         selectedLabel: "all events"
     };
     let loadGeneration = 0;
-    let dashboardLoading = false;
+    let dashboardLoadState: DashboardLoadState = "loading";
     let trafficChartObserver: ResizeObserver | null = null;
     let disposeTrafficCrosshair: (() => void) | undefined;
     let selectedTrafficDay: string | null = null;
@@ -573,7 +574,7 @@
         const generation = ++loadGeneration;
         const requestedTab = state.tab;
         const loadCompleteDiagnostics = requestedTab !== trafficOverviewTab;
-        setDashboardLoading(true);
+        setDashboardLoadState("loading");
         setStatus("Loading redacted analytics...");
         const params = new URLSearchParams({
             range: el("statsRange").value,
@@ -623,7 +624,7 @@
                 state.generatedAtUtc = payload.generatedAtUtc || null;
                 state.defaultEvents = collapseRepeatedPageViewBursts(state.events);
                 state.previousDefaultEvents = collapseRepeatedPageViewBursts(state.previousEvents);
-                setDashboardLoading(false);
+                setDashboardLoadState("ready");
                 renderLoadedStatus();
                 renderAll();
                 playMorph(morph);
@@ -643,7 +644,7 @@
             state.previousWindowComplete = false;
             state.diagnosticWindowsLoaded = false;
             state.generatedAtUtc = null;
-            setDashboardLoading(false);
+            setDashboardLoadState("unavailable");
             setStatus(`Dashboard data could not be loaded: ${errorMessage(error)}.`, true);
             renderAll();
         }
@@ -698,16 +699,16 @@
     }
 
     function renderLoadedStatus(): void {
-        if (dashboardLoading) return;
+        if (dashboardLoadState !== "ready") return;
         setStatus(state.tab !== trafficOverviewTab
             ? `Complete ${selectedRangeLabel()} diagnostic windows loaded: ${formatNumber(state.events.length)} current and ${formatNumber(state.previousEvents.length)} previous redacted events. Generated ${formatTime(state.generatedAtUtc)}.`
             : `Updated ${formatTime(state.generatedAtUtc)}`);
     }
 
-    function setDashboardLoading(loading: boolean): void {
-        dashboardLoading = loading;
-        (el("statsExport") as HTMLButtonElement).disabled = loading;
-        document.querySelector(".stats-page")?.setAttribute("aria-busy", String(loading));
+    function setDashboardLoadState(loadState: DashboardLoadState): void {
+        dashboardLoadState = loadState;
+        (el("statsExport") as HTMLButtonElement).disabled = loadState !== "ready";
+        document.querySelector(".stats-page")?.setAttribute("aria-busy", String(loadState === "loading"));
     }
 
     function needsDiagnosticEventReload(): boolean {
@@ -1896,7 +1897,7 @@
                 state.selectedEventName = null;
                 state.selectedLabel = `${tab} / all events`;
                 placeTabIndicator();
-                if (needsDiagnosticEventReload()) loadDashboard();
+                if (dashboardLoadState === "unavailable" || needsDiagnosticEventReload()) loadDashboard();
                 else void travel(() => {
                     renderLoadedStatus();
                     renderAll();
@@ -3255,25 +3256,27 @@
     }
 
     async function exportCsv(): Promise<void> {
+        if (dashboardLoadState !== "ready") return;
         if (!state.currentWindowComplete) {
             const generation = ++loadGeneration;
-            setDashboardLoading(true);
+            setDashboardLoadState("loading");
             setStatus(`Loading the complete ${selectedRangeLabel()} event window for export...`);
             try {
-                state.events = await loadCompleteEventWindow(
+                const events = await loadCompleteEventWindow(
                     state.events,
                     state.eventsPage,
                     state.filters,
                     false,
                     generation);
                 if (generation !== loadGeneration) return;
-                state.defaultEvents = collapseRepeatedPageViewBursts(state.events);
+                state.events = events;
+                state.defaultEvents = collapseRepeatedPageViewBursts(events);
                 state.currentWindowComplete = true;
                 state.eventsPage = { hasMore: false, nextCursor: null };
-                setDashboardLoading(false);
+                setDashboardLoadState("ready");
             } catch (error) {
                 if (generation !== loadGeneration) return;
-                setDashboardLoading(false);
+                setDashboardLoadState("ready");
                 setStatus(`The complete event window could not be exported: ${errorMessage(error)}.`, true);
                 return;
             }

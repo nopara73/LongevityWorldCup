@@ -50,7 +50,7 @@ public sealed class AthleteCompetitionRankBrowserTests(
             await Assertions.Expect(CompetitionLink(page, "ultimate").Locator("span")).ToHaveTextAsync("Ultimate League");
             await Assertions.Expect(CompetitionLink(page, "ultimate")).ToHaveAttributeAsync("aria-label", $"Ultimate League rank {ultimateRank}");
             await Assertions.Expect(CompetitionLink(page, "ultimate").Locator("strong")).ToHaveTextAsync($"#{ultimateRank}");
-            await AssertClockRankLinkAsync(page, "pheno", "Pheno", phenoRank, ultimateRank);
+            await AssertClockRankLinkAsync(page, "pheno", "Pheno", phenoRank);
             await Assertions.Expect(page.Locator("#athleteRankings a")).ToHaveCountAsync(2);
             await Assertions.Expect(page.Locator("#athleteRankings a").First).ToHaveAttributeAsync("data-competition", "ultimate");
         }
@@ -80,9 +80,9 @@ public sealed class AthleteCompetitionRankBrowserTests(
             await bestLink.FocusAsync();
             await Assertions.Expect(bestLink).ToBeFocusedAsync();
             await bestLink.PressAsync("Enter");
-            await AssertRankDestinationAsync(page, name, "pheno", phenoRank, ultimateRank);
+            await AssertRankDestinationAsync(page, name, "pheno", phenoRank);
             await page.ReloadAsync();
-            await AssertRankDestinationAsync(page, name, "pheno", phenoRank, ultimateRank);
+            await AssertRankDestinationAsync(page, name, "pheno", phenoRank);
 
             await page.GoBackAsync();
             await page.WaitForURLAsync(profileUrl);
@@ -90,7 +90,7 @@ public sealed class AthleteCompetitionRankBrowserTests(
             await Assertions.Expect(page.Locator("#athleteName")).Not.ToContainTextAsync("#");
 
             await CompetitionLink(page, "ultimate").ClickAsync();
-            await AssertRankDestinationAsync(page, name, "ultimate", ultimateRank, ultimateRank);
+            await AssertRankDestinationAsync(page, name, "ultimate", ultimateRank);
             await page.GoBackAsync();
             await page.WaitForURLAsync(profileUrl);
             await WaitForProfileAsync(page);
@@ -113,7 +113,7 @@ public sealed class AthleteCompetitionRankBrowserTests(
     public async Task ProfileRanks_IncludeImprovementAndQualifiedCrowdViews(
         string scenario, string competition, string label, int width)
     {
-        const string name = "Valerie Orsoni";
+        var name = scenario == "improvement" ? "nopara73" : "Valerie Orsoni";
         var view = scenario == "unqualified-crowd" ? "bortz" : scenario;
         await using var context = await NewContextAsync(width);
         await context.RouteAsync("**/api/data/athletes*", async route =>
@@ -129,6 +129,8 @@ public sealed class AthleteCompetitionRankBrowserTests(
                 athlete["PhenoAgeImprovementFromWorst"] = isTarget
                     ? scenario == "improvement" ? -1000 : 0
                     : -1;
+                if (scenario == "improvement" && athlete["Name"]?.GetValue<string>() == "Michael Lustgarten")
+                    athlete["PhenoAgeImprovementFromWorst"] = -2000;
                 athlete["BortzAgeImprovementFromWorst"] = isTarget
                     ? scenario == "bortz-improvement" ? -1000 : 0
                     : -1;
@@ -160,7 +162,7 @@ public sealed class AthleteCompetitionRankBrowserTests(
         }
         var bestRank = await ReadLeaderboardRankAsync(page, name, view);
         if (scenario != "unqualified-crowd")
-            Assert.Equal("1", bestRank);
+            Assert.Equal(scenario == "improvement" ? "2" : "1", bestRank);
         await Row(page, name).Locator(".athlete-name").ClickAsync();
         await WaitForProfileAsync(page);
 
@@ -175,7 +177,7 @@ public sealed class AthleteCompetitionRankBrowserTests(
         var bestLink = CompetitionLink(page, competition);
         await Assertions.Expect(bestLink.Locator("span")).ToHaveTextAsync(label);
         await Assertions.Expect(bestLink.Locator("strong")).ToHaveTextAsync($"#{bestRank}");
-        await Assertions.Expect(bestLink).ToHaveAttributeAsync("href", $"/league/{view}#rank-{ultimateRank}");
+        await Assertions.Expect(bestLink).ToHaveAttributeAsync("href", $"/league/{view}#rank-{bestRank}");
         Assert.True(await page.Locator("#athleteRankings").EvaluateAsync<bool>("""
             rankings => {
                 const links = [...rankings.querySelectorAll('a')];
@@ -185,9 +187,9 @@ public sealed class AthleteCompetitionRankBrowserTests(
             }
             """), "Complete ranking view labels must fit and their rank values must align on mobile and desktop.");
         await bestLink.ClickAsync();
-        await AssertRankDestinationAsync(page, name, view, bestRank, ultimateRank);
+        await AssertRankDestinationAsync(page, name, view, bestRank);
         await page.ReloadAsync();
-        await AssertRankDestinationAsync(page, name, view, bestRank, ultimateRank);
+        await AssertRankDestinationAsync(page, name, view, bestRank);
 
         if (scenario == "crowd")
         {
@@ -233,7 +235,7 @@ public sealed class AthleteCompetitionRankBrowserTests(
             await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
             await Assertions.Expect(Row(page, name).Locator(".rank")).ToHaveTextAsync(ultimateRank);
             await prizeRequested.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            var restoredUrl = $"/league/pheno?search={Uri.EscapeDataString(name)}&utm_source=history-test#rank-{ultimateRank}";
+            var restoredUrl = $"/league/pheno?search={Uri.EscapeDataString(name)}&utm_source=history-test#rank-{phenoRank}";
             await page.EvaluateAsync("""
                 ({ EventType, Url }) => {
                     history.replaceState(history.state, '', Url);
@@ -247,6 +249,7 @@ public sealed class AthleteCompetitionRankBrowserTests(
                 """, new { EventType = eventType, Url = restoredUrl });
 
             await Assertions.Expect(Row(page, name).Locator(".rank")).ToHaveTextAsync(phenoRank);
+            await Assertions.Expect(page.Locator($"#rank-{phenoRank}")).ToHaveAttributeAsync("data-athlete-name", name);
             await Assertions.Expect(page.Locator(".leaderboard-selection-chip")).ToHaveCountAsync(2);
             Assert.Equal(restoredUrl, new Uri(page.Url).PathAndQuery + new Uri(page.Url).Fragment);
 
@@ -305,6 +308,66 @@ public sealed class AthleteCompetitionRankBrowserTests(
     }
 
     [Theory]
+    [InlineData(390)]
+    [InlineData(1280)]
+    public async Task ImprovementRankFragments_LandWithOneAthleteOfContext(int width)
+    {
+        await using var context = await NewContextAsync(width);
+        // Exercise a warm standings response arriving before the first dock
+        // frame. Other animation and input work follows the browser's clock.
+        if (width == 1280)
+            await context.AddInitScriptAsync("""
+                (() => {
+                    const frame = window.requestAnimationFrame.bind(window);
+                    let hydrated = false;
+                    document.addEventListener('lwc:standings-ready', () => { hydrated = true; }, { once: true });
+                    window.requestAnimationFrame = callback => {
+                        if (hydrated || callback.name !== 'measure' || !new Error().stack.includes('/js/leaderboard-dock.js'))
+                            return frame(callback);
+                        const afterHydration = time => hydrated ? callback(time) : frame(afterHydration);
+                        return frame(afterHydration);
+                    };
+                })()
+                """);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/league/improvement#rank-37");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+
+        foreach (var rank in new[] { 37, 2, 1 })
+        {
+            if (rank != 37) await page.EvaluateAsync("rank => location.hash = 'rank-' + rank", rank);
+            await Assertions.Expect(page.Locator("tr[aria-current='location'] .rank")).ToHaveTextAsync(rank.ToString());
+            await page.WaitForFunctionAsync("""
+                rank => {
+                    const context = document.getElementById('rank-' + Math.max(1, rank - 1));
+                    const target = document.getElementById('rank-' + rank);
+                    const headings = [...target.closest('table').tHead.querySelectorAll('th')]
+                        .filter(th => th.getClientRects().length);
+                    const top = Math.max(...headings.map(th => th.getBoundingClientRect().bottom));
+                    const gap = context.getBoundingClientRect().top - top;
+                    return gap >= -1 && gap <= 8 && target.getBoundingClientRect().bottom <= innerHeight;
+                }
+                """, rank);
+        }
+
+        if (width <= 768)
+        {
+            await page.Locator(".sidebar-toggle").ClickAsync();
+            var improvement = page.Locator("input[name='agingClockView'][value='improvement']");
+            await Assertions.Expect(improvement).ToBeCheckedAsync();
+            await improvement.UncheckAsync();
+            await page.Locator("#showLeaderboardResults").ClickAsync();
+        }
+        else
+        {
+            await page.Locator("label[for='view-ultimate']").ClickAsync();
+        }
+        await Assertions.Expect(page.Locator("#view-ultimate")).ToBeCheckedAsync();
+        await Assertions.Expect(page.Locator("tr[aria-current='location']")).ToHaveIdAsync("rank-1");
+        await Assertions.Expect(page.Locator("#rank-1 .rank")).ToHaveTextAsync("1");
+    }
+
+    [Theory]
     [InlineData("/athlete/michael-lustgarten")]
     [InlineData("/about")]
     public async Task DirectAndSharedProfiles_UseTheSameCompetitionContext(string entry)
@@ -312,16 +375,15 @@ public sealed class AthleteCompetitionRankBrowserTests(
         await using var context = await NewContextAsync(390);
         var page = await context.NewPageAsync();
         const string name = "Michael Lustgarten";
-        var ultimateRank = await ReadLeaderboardRankAsync(page, name, "ultimate");
         var phenoRank = await ReadLeaderboardRankAsync(page, name, "pheno");
         await page.GotoAsync(entry);
         if (entry == "/about")
             await page.Locator("main.documentation-page a[href='/athlete/michael-lustgarten']").First.ClickAsync();
         await WaitForProfileAsync(page);
         await Assertions.Expect(page.Locator("#athleteName")).Not.ToContainTextAsync("#");
-        await AssertClockRankLinkAsync(page, "pheno", "Pheno", phenoRank, ultimateRank);
+        await AssertClockRankLinkAsync(page, "pheno", "Pheno", phenoRank);
         await CompetitionLink(page, "pheno").ClickAsync();
-        await AssertRankDestinationAsync(page, name, "pheno", phenoRank, ultimateRank);
+        await AssertRankDestinationAsync(page, name, "pheno", phenoRank);
     }
 
     [Fact]
@@ -400,7 +462,7 @@ public sealed class AthleteCompetitionRankBrowserTests(
         await WaitForProfileAsync(page);
         await Assertions.Expect(page.Locator("#athleteName")).ToHaveTextAsync(name);
         await Assertions.Expect(CompetitionLink(page, "crowd").Locator("strong")).ToHaveTextAsync("#1");
-        await Assertions.Expect(CompetitionLink(page, "crowd")).ToHaveAttributeAsync("href", $"/league/crowd#rank-{ultimateRank}");
+        await Assertions.Expect(CompetitionLink(page, "crowd")).ToHaveAttributeAsync("href", "/league/crowd#rank-1");
         await Assertions.Expect(page.Locator("#crowdCount")).ToHaveTextAsync((initialGuessCount + 1).ToString());
         Assert.Equal(1, submissions);
     }
@@ -442,23 +504,25 @@ public sealed class AthleteCompetitionRankBrowserTests(
         await Assertions.Expect(page.Locator("#athleteRankings a")).ToHaveCountAsync(0);
     }
 
-    private static async Task AssertClockRankLinkAsync(IPage page, string view, string clock, string rank, string ultimateRank)
+    private static async Task AssertClockRankLinkAsync(IPage page, string view, string clock, string rank)
     {
         var link = CompetitionLink(page, view);
         await Assertions.Expect(link.Locator("span")).ToHaveTextAsync($"{clock} Age");
         await Assertions.Expect(link.Locator("strong")).ToHaveTextAsync($"#{rank}");
         await Assertions.Expect(link).ToHaveAttributeAsync("aria-label", $"{clock} Age League rank {rank}");
-        await Assertions.Expect(link).ToHaveAttributeAsync("href", $"/league/{clock.ToLowerInvariant()}#rank-{ultimateRank}");
+        await Assertions.Expect(link).ToHaveAttributeAsync("href", $"/league/{view}#rank-{rank}");
     }
 
-    private static async Task AssertRankDestinationAsync(IPage page, string name, string view, string rank, string ultimateRank)
+    private static async Task AssertRankDestinationAsync(IPage page, string name, string view, string rank)
     {
         var path = view == "ultimate" ? "/leaderboard" : $"/league/{view}";
-        await page.WaitForURLAsync(url => new Uri(url).AbsolutePath == path && new Uri(url).Fragment == $"#rank-{ultimateRank}");
+        await page.WaitForURLAsync(url => new Uri(url).AbsolutePath == path && new Uri(url).Fragment == $"#rank-{rank}");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await Assertions.Expect(page.Locator($"#view-{view}")).ToBeCheckedAsync();
         await Assertions.Expect(page.Locator(".leaderboard-selection-chip")).ToHaveCountAsync(view == "ultimate" ? 0 : 1);
         await Assertions.Expect(Row(page, name).Locator(".rank")).ToHaveTextAsync(rank);
+        await Assertions.Expect(page.Locator($"#rank-{rank}")).ToHaveAttributeAsync("data-athlete-name", name);
+        await Assertions.Expect(Row(page, name)).ToHaveAttributeAsync("aria-current", "location");
         await Assertions.Expect(Row(page, name)).ToBeInViewportAsync();
     }
 

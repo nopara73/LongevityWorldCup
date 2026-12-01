@@ -482,6 +482,114 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         Assert.Empty(errors);
     }
 
+    [Theory]
+    [InlineData(1440)]
+    [InlineData(390)]
+    public async Task Dashboard_ExportRequiresASuccessfulWindowLoad(int width)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(),
+            Locale = "en-US",
+            ViewportSize = new() { Width = width, Height = 884 },
+            ReducedMotion = ReducedMotion.Reduce,
+            AcceptDownloads = true
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.RouteAsync("**/api/site-statistics/dashboard?**", route =>
+            new Uri(route.Request.Url).Query.Contains("range=7d&", StringComparison.Ordinal)
+                ? route.FulfillAsync(new() { Status = 503 })
+                : route.FulfillAsync(new()
+                {
+                    ContentType = "application/json",
+                    Body = JsonSerializer.Serialize(new
+                    {
+                        generatedAtUtc = "2026-12-01T00:00:00Z",
+                        trafficSummary = EmptyTrafficSummaryPayload(),
+                        events = Array.Empty<object>(),
+                        previousEvents = Array.Empty<object>()
+                    })
+                }));
+
+        await page.GotoAsync("/internal/site-statistics.html?range=7d");
+        var status = page.Locator("#statsStatus");
+        var export = page.GetByRole(AriaRole.Button, new() { Name = "Export CSV" });
+        var range = page.Locator("#statsRange");
+        const string loadError = "Dashboard data could not be loaded: HTTP 503.";
+        await Assertions.Expect(status).ToHaveTextAsync(loadError);
+        await Assertions.Expect(export).ToBeDisabledAsync();
+
+        await range.SelectOptionAsync("30d");
+        var download = await page.RunAndWaitForDownloadAsync(() => export.ClickAsync());
+        await Assertions.Expect(status).ToHaveTextAsync("Exported 0 redacted events for last 30 days.");
+        Assert.StartsWith("occurredAtUtc,sessionHash,", Assert.Single(await File.ReadAllLinesAsync((await download.PathAsync())!)));
+
+        await range.SelectOptionAsync("7d");
+        await Assertions.Expect(status).ToHaveTextAsync(loadError);
+        await Assertions.Expect(export).ToBeDisabledAsync();
+    }
+
+    [Fact]
+    public async Task Dashboard_ExportIgnoresPagesFromASupersededWindow()
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(),
+            Locale = "en-US",
+            ReducedMotion = ReducedMotion.Reduce,
+            AcceptDownloads = true
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await RoutePagedDashboardAsync(page, []);
+        await page.RouteAsync("**/api/site-statistics/dashboard?range=30d&**", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = JsonSerializer.Serialize(new
+            {
+                generatedAtUtc = "2026-08-15T00:00:00Z",
+                trafficSummary = EmptyTrafficSummaryPayload(),
+                events = new[] { DashboardEventPayload("onboarding_entry_viewed", "current-filter", "2026-08-14T11:00:00Z") },
+                previousEvents = Array.Empty<object>()
+            })
+        }));
+
+        var releaseContinuation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/api/site-statistics/dashboard/events?**", async route =>
+        {
+            await releaseContinuation.Task;
+            await route.FallbackAsync();
+        });
+
+        await page.GotoAsync("/internal/site-statistics.html");
+        var export = page.GetByRole(AriaRole.Button, new() { Name = "Export CSV" });
+        var status = page.Locator("#statsStatus");
+        const string continuationPath = "/api/site-statistics/dashboard/events?";
+        try
+        {
+            await page.RunAndWaitForRequestAsync(() => export.ClickAsync(),
+                request => request.Url.Contains(continuationPath, StringComparison.Ordinal));
+
+            await page.Locator("#statsRange").SelectOptionAsync("30d");
+            await Assertions.Expect(status).ToContainTextAsync("Updated ");
+            var continuation = page.WaitForResponseAsync(response => response.Url.Contains(continuationPath, StringComparison.Ordinal));
+            releaseContinuation.SetResult();
+            await (await continuation).FinishedAsync();
+            await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+
+            var download = await page.RunAndWaitForDownloadAsync(() => export.ClickAsync());
+            var records = await File.ReadAllLinesAsync((await download.PathAsync())!);
+            Assert.Equal(2, records.Length);
+            Assert.Contains("current-filter", records[1]);
+            await Assertions.Expect(status).ToHaveTextAsync("Exported 1 redacted events for last 30 days.");
+        }
+        finally
+        {
+            releaseContinuation.TrySetResult();
+        }
+    }
+
     [Fact]
     public async Task ApplyPage_RecordsOnlyTheCoarseApplicationStage()
     {
