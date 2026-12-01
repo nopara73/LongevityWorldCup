@@ -508,6 +508,10 @@ public sealed class BioageFlowBrowserTests(
                 semanticValue.classList.add('age-excellent');
                 continueButton.classList.add('show');
                 window.LwcBioageFlow.syncBioageResultActions();
+                const earlyDetailOpacityTransitions = [difference, contextDetail, rank]
+                    .flatMap(element => element.getAnimations())
+                    .filter(animation => animation instanceof CSSTransition && animation.transitionProperty === 'opacity')
+                    .length;
                 window.LwcBioageFlow.animateBioageResult(result, 42.7);
 
                 return {
@@ -534,6 +538,7 @@ public sealed class BioageFlowBrowserTests(
                     RankAriaHidden: rank.getAttribute('aria-hidden'),
                     RankHidden: rank.hidden,
                     RankOpacity: getComputedStyle(rank).opacity,
+                    EarlyDetailOpacityTransitions: earlyDetailOpacityTransitions,
                     ResultStage: result.dataset.bioageResultStage,
                     RevealState: container.dataset.bioageRevealState,
                     IsCounting: container.classList.contains('bioage-result-reveal--counting'),
@@ -564,6 +569,7 @@ public sealed class BioageFlowBrowserTests(
         Assert.Equal("Simulated leaderboard rank: #7.", initial.RankText);
         Assert.Null(initial.RankAriaHidden);
         Assert.False(initial.RankHidden);
+        Assert.Equal(0, initial.EarlyDetailOpacityTransitions);
         Assert.True(initial.ContinueShown);
 
         if (reduceMotion)
@@ -1081,6 +1087,7 @@ public sealed class BioageFlowBrowserTests(
         public double? ContextStageRankOpacity { get; set; }
         public double? RankStageContextOpacity { get; set; }
         public double? RankStageRankOpacity { get; set; }
+        public int EarlyDetailOpacityTransitions { get; set; }
         public int DifferenceOpacityTransitionRuns { get; set; }
         public double? DifferenceOpacityTransitionDurationMs { get; set; }
         public int ContextOpacityTransitionRuns { get; set; }

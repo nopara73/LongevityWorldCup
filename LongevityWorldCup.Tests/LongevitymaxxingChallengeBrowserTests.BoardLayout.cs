@@ -164,6 +164,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         var page = await context.NewPageAsync();
         await page.GotoAsync("/longevitymaxxing");
         var keys = page.Locator("#lmxBoardSection .lmx-habit-key button");
+        await Assertions.Expect(keys.First).ToBeVisibleAsync();
         await Assertions.Expect(keys.First).ToBeEnabledAsync();
         await keys.First.FocusAsync();
         await page.Keyboard.PressAsync("Space");
