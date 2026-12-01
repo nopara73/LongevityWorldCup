@@ -5,8 +5,8 @@ using static LongevityWorldCup.Tests.FlowActionDockBrowserTests;
 
 namespace LongevityWorldCup.Tests;
 
-// The calculators read as one instrument: a top band carrying the step track,
-// full-width biomarker rows, and a result whose bands meet the card edges.
+// The calculators read as one instrument under the journey's track: full-width
+// biomarker rows, and a result whose bands meet the card edges.
 [Collection(BrowserTestCollections.WorkloadB)]
 public sealed class BioageInstrumentBrowserTests(
     PlaywrightBrowserFixture browserFixture,
@@ -18,22 +18,20 @@ public sealed class BioageInstrumentBrowserTests(
     [InlineData("/bortz-age", 1024, 768, ColorScheme.Dark)]
     [InlineData("/pheno-age", 390, 844, ColorScheme.Dark)]
     [InlineData("/bortz-age", 320, 640, ColorScheme.Light)]
-    public async Task StepTrack_SpansTheCardAndFillsWithEnteredBiomarkers(string path, int width, int height, ColorScheme scheme)
+    public async Task JourneyTrack_CarriesTheCalculatorStepsAndFillsWithEnteredBiomarkers(string path, int width, int height, ColorScheme scheme)
     {
         var page = await OpenAsync(path, width, height, scheme);
         var scenario = $"{path} {width}x{height} {scheme}";
 
-        var band = await MeasureBandAsync(page);
-        Assert.True(Math.Abs(band[0] - band[1]) <= 2, $"{scenario}: the step band ({band[0]}px) should span the card ({band[1]}px).");
-        Assert.True(band[2] <= 2, $"{scenario}: the step band should start at the card's top edge, not {band[2]}px below it.");
-        Assert.True(band[3] >= band[1] * 0.35, $"{scenario}: each step segment should span its half of the band ({band[3]}px).");
+        Assert.Equal(0, await page.Locator("form.bioageform .lwc-dot").CountAsync());
+        Assert.Equal(2, await page.Locator("#mainProgressBar #stage2 .lwc-dot[role=button]").CountAsync());
+        await AssertRunnerAsync(page, "lwcDot1", 0.5, scenario);
 
         await FillBioageStepOneAsync(page, DateTime.UtcNow.Date.AddDays(-9).ToString("yyyy-MM-dd"));
-        Assert.Equal(0, await SegmentFillAsync(page));
+        await AssertRunnerAsync(page, "lwcDot2", 0, scenario);
         await SetFormValuesAsync(page, new Dictionary<string, string> { ["wbc"] = "6.54", ["mcv"] = "92" });
         var total = await page.Locator("#lwc-step-2 .biomarker-card input[type=text][required]").CountAsync();
-        var expected = Math.Round(2.0 / total * 100);
-        Assert.InRange(await SegmentFillAsync(page), expected - 1, expected + 1);
+        await AssertRunnerAsync(page, "lwcDot2", 2.0 / total, scenario);
         await ExpectNoHorizontalOverflowAsync(page);
     }
 
@@ -369,27 +367,20 @@ public sealed class BioageInstrumentBrowserTests(
         return page;
     }
 
-    private static Task<double[]> MeasureBandAsync(IPage page) => page.EvaluateAsync<double[]>(
-        """
-        () => {
-            const form = document.querySelector('form.bioageform');
-            const box = form.getBoundingClientRect();
-            const inner = box.width - parseFloat(getComputedStyle(form).borderLeftWidth) - parseFloat(getComputedStyle(form).borderRightWidth);
-            const band = form.querySelector('.lwc-wizard-nav').getBoundingClientRect();
-            const segment = parseFloat(getComputedStyle(document.getElementById('lwcDot2'), '::before').width);
-            return [band.width, inner, band.top - box.top - parseFloat(getComputedStyle(form).borderTopWidth), segment];
-        }
-        """);
-
-    private static async Task<double> SegmentFillAsync(IPage page)
+    private static async Task AssertRunnerAsync(IPage page, string stepId, double progress, string scenario)
     {
-        await page.WaitForFunctionAsync("() => document.getElementById('lwcDot2').classList.contains('lwc-dot--on')");
-        return await page.EvaluateAsync<double>(
+        await page.WaitForFunctionAsync("id => document.getElementById(id).classList.contains('lwc-dot--on')", stepId);
+        var measured = await page.EvaluateAsync<double[]>(
             """
-            () => {
-                const size = getComputedStyle(document.getElementById('lwcDot2'), '::before').backgroundSize;
-                return parseFloat(size) || 0;
+            id => {
+                const step = document.getElementById(id);
+                const box = step.getBoundingClientRect();
+                const runner = document.querySelector('.journey-runner').getBoundingClientRect();
+                return [(runner.left + runner.width / 2 - box.left) / box.width,
+                    parseFloat(getComputedStyle(step, '::before').backgroundSize) / 100];
             }
-            """);
+            """, stepId);
+        Assert.True(Math.Abs(measured[0] - progress) <= 0.04, $"{scenario}: the runner stands at {measured[0]:F2} of {stepId}, not {progress:F2}.");
+        Assert.True(Math.Abs(measured[1] - progress) <= 0.04, $"{scenario}: {stepId} is filled to {measured[1]:F2}, not {progress:F2}.");
     }
 }

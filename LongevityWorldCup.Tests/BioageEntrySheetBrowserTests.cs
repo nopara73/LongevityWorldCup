@@ -113,7 +113,7 @@ public sealed class BioageEntrySheetBrowserTests(
     [InlineData("/pheno-age", 1440, 900)]
     [InlineData("/bortz-age", 390, 844)]
     [InlineData("/bortz-age", 844, 390)]
-    public async Task DomainBand_StaysBelowTheStackedSiteBarsAndTracksTheirLayout(string path, int width, int height)
+    public async Task DomainBand_StaysBelowTheJourneyTrackAndFollowsItsLayout(string path, int width, int height)
     {
         var page = await OpenAsync(path, width, height, ColorScheme.Light);
         await FillBioageStepOneAsync(page, DateTime.UtcNow.Date.AddDays(-9).ToString("yyyy-MM-dd"));
@@ -124,24 +124,14 @@ public sealed class BioageEntrySheetBrowserTests(
                 window.scrollTo(0, fieldset.getBoundingClientRect().top + scrollY + 60);
             }
             """);
-        await Assertions.Expect(page.Locator("#site-sticky-progress")).ToBeVisibleAsync();
-        // These routes normally hide the compact site header. Exercise the
-        // supported stacked-bar geometry explicitly rather than letting a
-        // zero-height header make the top-zero regression pass unnoticed.
-        await page.Locator("#site-sticky-header").EvaluateAsync(
-            "bar => { bar.style.setProperty('display', 'flex', 'important'); bar.style.setProperty('transform', 'none', 'important'); bar.style.opacity = '1'; bar.style.minHeight = '52px'; window.LwcStickyProgress.refresh(); }");
-        var bars = await page.EvaluateAsync<double[]>(
-            "() => ['site-sticky-header', 'site-sticky-progress'].map(id => document.getElementById(id).getBoundingClientRect().bottom)");
-        Assert.True(bars[0] >= 52 && bars[1] > bars[0] + 30, "The progress row must actually be stacked below the header in this regression test.");
-        await AssertBandTopAsync(page, "site-sticky-progress");
+        Assert.InRange(await page.Locator("#mainProgressBar").EvaluateAsync<double>("bar => bar.getBoundingClientRect().bottom"), 40, 70);
+        await AssertBandTopAsync(page, "mainProgressBar");
 
-        // A font/content reflow can resize a fixed bar without a viewport event.
-        await page.Locator("#site-sticky-progress").EvaluateAsync("bar => bar.style.minHeight = '80px'");
-        await AssertBandTopAsync(page, "site-sticky-progress");
-        await page.Locator("#site-sticky-progress").EvaluateAsync("bar => bar.style.display = 'none'");
-        await AssertBandTopAsync(page, "site-sticky-header");
-        await page.Locator("#site-sticky-progress").EvaluateAsync("bar => bar.style.removeProperty('display')");
-        await AssertBandTopAsync(page, "site-sticky-progress");
+        // A font/content reflow can resize the track without a viewport event.
+        await page.Locator("#mainProgressBar").EvaluateAsync("bar => bar.style.minHeight = '96px'");
+        await AssertBandTopAsync(page, "mainProgressBar");
+        await page.Locator("#mainProgressBar").EvaluateAsync("bar => bar.style.removeProperty('min-height')");
+        await AssertBandTopAsync(page, "mainProgressBar");
 
         // Offset writes settle instead of causing a style/observer feedback loop.
         var writes = await page.EvaluateAsync<int>(

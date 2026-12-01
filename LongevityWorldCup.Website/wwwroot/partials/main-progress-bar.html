@@ -1,32 +1,34 @@
-<link rel="stylesheet" href="{{ASSET_MAIN_PROGRESS_BAR_CSS}}">
-<div id="mainProgressBar" class="progress-container" aria-hidden="false">
-    <div class="progress-bar" data-aos="fade" data-aos-duration="700" data-aos-delay="350" aria-hidden="true">
-        <div class="progress-fill" id="progressFill"></div>
-    </div>
+<div id="mainProgressBar" class="progress-container" role="navigation" aria-label="Application progress">
     <div class="stages">
-        <div class="stage" id="stage1" data-aos="fade" data-aos-duration="700" data-aos-delay="200" role="group" aria-label="Test – hardship" title="Hardship">
-            <div class="stage-dot"></div>
-            <div class="stage-label">Test</div>
+        <div class="stage" id="stage1" role="group" aria-label="Test – hardship" title="Hardship">
+            <span class="stage-dot"></span>
+            <span class="stage-label">Test</span>
+            <div class="stage-leg"><span class="journey-step"></span></div>
         </div>
-        <div class="stage" id="stage2" data-aos="fade" data-aos-duration="700" data-aos-delay="250" role="group" aria-label="Calculate – moment of truth" title="Moment of truth">
-            <div class="stage-dot"></div>
-            <div class="stage-label">Calculate</div>
+        <div class="stage" id="stage2" role="group" aria-label="Calculate – moment of truth" title="Moment of truth">
+            <span class="stage-dot"></span>
+            <span class="stage-label">Calculate</span>
+            <div class="stage-leg lwc-wizard-nav">
+                <div class="journey-step lwc-dot" id="lwcDot1"></div>
+                <div class="journey-step lwc-dot" id="lwcDot2"></div>
+            </div>
         </div>
-        <div class="stage" id="stage3" data-aos="fade" data-aos-duration="700" data-aos-delay="300" role="group" aria-label="Submit – convergence" title="Convergence">
-            <div class="stage-dot"></div>
-            <div class="stage-label">Submit</div>
+        <div class="stage" id="stage3" role="group" aria-label="Submit – convergence" title="Convergence">
+            <span class="stage-dot"></span>
+            <span class="stage-label">Submit</span>
+            <div class="stage-leg" id="subProgressContainerItem">
+                <span class="journey-step" id="subStage1"><span class="journey-step-number">1</span></span>
+                <span class="journey-step" id="subStage2"><span class="journey-step-number">2</span></span>
+                <span class="journey-step" id="subStage3"><span class="journey-step-number">3</span></span>
+                <span class="journey-step" id="subStage4"><span class="journey-step-number">4</span></span>
+                <span class="journey-step" id="subStage5"><span class="journey-step-number">5</span></span>
+                <span class="journey-step" id="subStage6"><span class="journey-step-number">6</span></span>
+                <span class="journey-step" id="subStage7"><span class="journey-step-number">7</span></span>
+            </div>
         </div>
+        <span class="journey-finish" aria-hidden="true"></span>
+        <span class="journey-runner" aria-hidden="true"></span>
     </div>
-</div>
-
-<!-- Sticky progress row: shown on scroll under LWC bar -->
-<div id="site-sticky-progress" class="site-sticky-progress" role="status" aria-live="polite" aria-atomic="true" aria-label="Current step" aria-hidden="true">
-    <div class="sticky-progress-dots" aria-hidden="true">
-        <span class="sticky-dot" data-stage="1"></span>
-        <span class="sticky-dot" data-stage="2"></span>
-        <span class="sticky-dot" data-stage="3"></span>
-    </div>
-    <span class="sticky-stage-label" id="stickyStageLabel">Test</span>
 </div>
 
 <script src="{{ASSET_MAIN_PROGRESS_BAR_JS}}"></script>

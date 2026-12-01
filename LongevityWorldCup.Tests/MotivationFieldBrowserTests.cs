@@ -334,8 +334,8 @@ public sealed class MotivationFieldBrowserTests(
                     mirror.remove();
                 }
                 const viewport = window.visualViewport;
-                const stickyBottoms = ['site-sticky-header', 'site-sticky-progress'].map(id => document.getElementById(id))
-                    .filter(bar => bar?.classList.contains('visible') && bar.getBoundingClientRect().width > 0)
+                const stickyBottoms = ['#site-sticky-header.visible', '#mainProgressBar'].map(bar => document.querySelector(bar))
+                    .filter(bar => bar && bar.getBoundingClientRect().width > 0)
                     .map(bar => bar.getBoundingClientRect().bottom);
                 return [top, bottom, Math.min((viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight), dock?.top ?? innerHeight),
                     Math.max(viewport?.offsetTop ?? 0, ...stickyBottoms)];

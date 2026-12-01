@@ -11,9 +11,10 @@
     <link rel="preload" href="{{ASSET_BIOAGEFORM_CSS}}" as="style">
     <link rel="stylesheet" href="{{ASSET_BIOAGEFORM_CSS}}">
     <link rel="stylesheet" href="{{ASSET_ENTRY_JOURNEY_CSS}}">
+    <link rel="stylesheet" href="{{ASSET_MAIN_PROGRESS_BAR_CSS}}">
     <link rel="stylesheet" href="{{ASSET_BIOAGE_DATES_CSS}}">
     <script src="{{ASSET_BIOAGE_DATES_JS}}" defer></script>
-    <link rel="expect" href="#lwc-site-header" blocking="render">
+    <link rel="expect" href="#mainProgressBar" blocking="render">
     <style>
         /* Match join-game biological age intro styling; align width with .bioageform */
         .lab-reassurance {
@@ -668,11 +669,11 @@
         }
     </style>
 </head>
-<body class="play-flow-route">
+<body class="play-flow-route" data-journey-stage="2">
     <!--HEADER-->
+    <!--MAIN-PROGRESS-BAR-->
     <main class="phenoage-main initial-view-main">
         <div class="lwc-steps-shell" id="lwcStepsShell">
-            <!--MAIN-PROGRESS-BAR-->
             <h1 id="mainPageTitleH2" data-aos="fade" data-aos-duration="700" data-aos-delay="250">
                 This is <span class="blood-sport-accent">blood</span> sport
             </h1>
@@ -685,10 +686,6 @@
                 </a>
             </section>
             <form id="phenoAgeForm" class="bioageform" autocomplete="off" data-aos="fade" data-aos-duration="700" data-aos-delay="350">
-                <div class="lwc-wizard-nav">
-                    <div class="lwc-dot lwc-dot--on" id="lwcDot1" role="button" tabindex="0" aria-label="Go to Step 1"></div>
-                    <div class="lwc-dot" id="lwcDot2" role="button" tabindex="0" aria-label="Go to Step 2"></div>
-                </div>
                 <section id="lwc-step-1" class="lwc-step lwc-step--active lwc-step--visible" aria-labelledby="lwcStep1Title">
 
                     <!-- Date of Birth Fields -->
@@ -1958,8 +1955,6 @@
             bioageFlow.setDraftStep('pheno', step);
             const s1 = document.getElementById('lwc-step-1');
             const s2 = document.getElementById('lwc-step-2');
-            const d1 = document.getElementById('lwcDot1');
-            const d2 = document.getElementById('lwcDot2');
 
             [s1, s2].forEach(s => {
                 if (!s) return;
@@ -1980,7 +1975,8 @@
                             '(max-width: 760px), (max-width: 1024px) and (max-height: 600px) and (orientation: landscape)'
                         ).matches) {
                             window.scrollTo({
-                                top: Math.max(0, window.scrollY + active.getBoundingClientRect().top - 12),
+                                top: Math.max(0, window.scrollY + active.getBoundingClientRect().top - 12
+                                    - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bioage-band-top')) || 0)),
                                 behavior: 'auto'
                             });
                         }
@@ -1988,16 +1984,7 @@
                 });
             }
 
-            if (d1 && d2) {
-                d1.classList.toggle('lwc-dot--on', step === 1);
-                d2.classList.toggle('lwc-dot--on', step === 2);
-
-                d1.setAttribute('aria-disabled', step === 1 ? 'true' : 'false');
-                d2.setAttribute('aria-disabled', step === 2 ? 'true' : 'false');
-
-                d1.tabIndex = step === 1 ? -1 : 0;
-                d2.tabIndex = step === 2 ? -1 : 0;
-            }
+            window.LwcJourney.setCalculatorStep(step);
 
             if (!shouldFocus) return;
 

@@ -1,7 +1,7 @@
 /*
- * The calculator is one instrument: a card whose top band carries the step
- * track, whose sections are full-width field rows, and whose footer band holds
- * the actions. Bands bleed to the card edge through --bioage-pad-x/-y.
+ * The calculator is one instrument: a card whose top band counts the biomarkers,
+ * whose sections are full-width field rows, and whose footer band holds the
+ * actions. Bands bleed to the card edge through --bioage-pad-x/-y.
  */
 .bioageform {
     --bioage-card-width: 600px;
@@ -30,89 +30,6 @@
 #phenoAgeForm,
 #bortzAgeForm {
     container: bioage-form / inline-size;
-}
-
-/* Top band: the two steps read as one segmented track across the card. */
-.bioageform .lwc-wizard-nav {
-    align-self: stretch;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--lwc-space-2, 0.5rem);
-    margin: calc(-1 * var(--bioage-pad-y)) calc(-1 * var(--bioage-pad-x)) 0;
-    padding: 0 var(--bioage-pad-x);
-    border-bottom: 1px solid var(--bioage-hairline);
-    border-radius: calc(var(--lwc-radius-lg, 12px) - 1px) calc(var(--lwc-radius-lg, 12px) - 1px) 0 0;
-    background: var(--bioage-band);
-    user-select: none;
-}
-
-.bioageform .lwc-dot {
-    width: 100%;
-    min-width: 0;
-    height: 44px;
-    display: flex;
-    align-items: center;
-    box-sizing: border-box;
-    border-radius: var(--lwc-radius-sm, 4px);
-    border: 0;
-    background: transparent;
-}
-
-.bioageform .lwc-dot::before {
-    content: "";
-    width: 100%;
-    height: 6px;
-    box-sizing: border-box;
-    border-radius: 999px;
-    border: 0;
-    background-color: var(--lwc-border-strong, #71808d);
-    background-repeat: no-repeat;
-    transition: background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), background-size var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
-}
-
-@media (hover: hover) and (pointer: fine) {
-    .bioageform .lwc-dot {
-        cursor: pointer;
-    }
-
-    .bioageform .lwc-dot:not(.lwc-dot--on):hover::before {
-        background-color: var(--lwc-muted, #526373);
-    }
-}
-
-.bioageform .lwc-dot.lwc-dot--on {
-    cursor: default;
-    pointer-events: none;
-}
-
-/* Only the track marks the current step, rather than the shared disabled surface. */
-html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
-    border: 0;
-    background: transparent;
-}
-
-.bioageform .lwc-dot.lwc-dot--on::before,
-.bioageform #lwcDot1:not(.lwc-dot--on)::before {
-    background-color: var(--lwc-accent, #087685);
-}
-
-/* On the biomarker step its segment fills as the panel is entered. */
-.bioageform.bioage-biomarker-entry-ready #lwcDot2.lwc-dot--on::before {
-    background-color: var(--lwc-border-strong, #71808d);
-    background-image: linear-gradient(var(--lwc-accent, #087685), var(--lwc-accent, #087685));
-    background-size: var(--bioage-entry-progress, 0%) 100%;
-}
-
-.bioageform .lwc-dot:focus-visible {
-    outline: 3px solid var(--lwc-accent-bright, #19c3d1);
-    outline-offset: -4px;
-    box-shadow: none;
-}
-
-@media (forced-colors: active) {
-    .bioageform .lwc-dot::before {
-        border: 2px solid CanvasText;
-    }
 }
 
 .bioage-result-value-stack {
@@ -504,10 +421,6 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
         margin-top: 0;
     }
 
-    .bioageform .lwc-wizard-nav {
-        margin-bottom: 0;
-    }
-
     .bioageform #lwc-step-1.lwc-step--active label {
         margin-top: 0.5rem;
         line-height: 1.2;
@@ -754,11 +667,12 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
     }
 }
 
-/* The count continues the top band, directly under the segment it fills. */
+/* The count is the card's top band. */
 .bioage-biomarker-progress {
-    margin: 0 calc(-1 * var(--bioage-pad-x));
-    padding: 0 var(--bioage-pad-x) 0.6rem;
+    margin: calc(-1 * var(--bioage-pad-y)) calc(-1 * var(--bioage-pad-x)) 0;
+    padding: 0.6rem var(--bioage-pad-x);
     border-bottom: 1px solid var(--bioage-hairline);
+    border-radius: calc(var(--lwc-radius-lg, 12px) - 1px) calc(var(--lwc-radius-lg, 12px) - 1px) 0 0;
     background: var(--bioage-band);
     color: var(--lwc-muted, #526373);
     font-size: var(--lwc-type-sm);
@@ -766,10 +680,6 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
     text-align: right;
     font-variant-numeric: tabular-nums;
     line-height: 1.5;
-}
-
-.bioageform:has(#lwc-step-2.lwc-step--active .bioage-biomarker-progress) .lwc-wizard-nav {
-    border-bottom-color: transparent;
 }
 
 .bioage-biomarker-progress--complete {
@@ -861,9 +771,6 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
         --bioage-pad-y: 0.75rem;
     }
 
-    .bioageform .lwc-dot {
-        height: 34px;
-    }
 }
 
 @media (min-width: 960px) and (min-height: 640px) {
@@ -3445,7 +3352,7 @@ body:has(:is(#phenoAgeForm, #bortzAgeForm)) #lwcToStep2Btn {
     gap: 0.6rem;
     min-height: 52px;
     margin-top: 0;
-    border-radius: calc(var(--lwc-radius-lg, 12px) - 1px) calc(var(--lwc-radius-lg, 12px) - 1px) 0 0;
+    padding-block: 0.3rem;
     color: var(--lwc-ink, #17212b);
     font-size: 0.95rem;
     font-weight: 700;

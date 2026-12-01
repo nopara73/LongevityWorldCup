@@ -10,7 +10,8 @@
     <script src="{{ASSET_SITE_STATISTICS_TRACKING_JS}}" defer></script>
     <link rel="stylesheet" href="{{ASSET_BIOAGEFORM_CSS}}">
     <link rel="stylesheet" href="{{ASSET_ENTRY_JOURNEY_CSS}}">
-    <link rel="expect" href="#lwc-site-header" blocking="render">
+    <link rel="stylesheet" href="{{ASSET_MAIN_PROGRESS_BAR_CSS}}">
+    <link rel="expect" href="#mainProgressBar" blocking="render">
     <link rel="stylesheet" href="{{ASSET_APPLY_FLOW_FEEL_CSS}}">
     <script src="{{ASSET_APPLY_FLOW_FEEL_JS}}" defer></script>
     <link rel="stylesheet" href="{{ASSET_APPLY_CARD_CSS}}">
@@ -197,7 +198,7 @@
             }
         }
 
-        /* Every stage is the same card: banner, step meter and title, story, then the task. */
+        /* Every stage is the same card: banner, title, story, then the task. */
         body[data-convergence-stage] {
             --convergence-page-pad: var(--space-5, 1.5rem);
         }
@@ -314,7 +315,7 @@
             aspect-ratio: 1;
         }
 
-        /* Step meter and title */
+        /* Title */
         .convergence-stage-head {
             padding: min(var(--convergence-card-pad), 22px) var(--convergence-card-pad) 0;
         }
@@ -324,7 +325,7 @@
         }
 
         .convergence-stage-head h1 {
-            margin: 0.7rem 0 0;
+            margin: 0;
             color: var(--lwc-ink, #17212b);
             font-size: clamp(1.6rem, 1.15rem + 1.6vw, 2.15rem);
             line-height: 1.12;
@@ -651,10 +652,6 @@
 
         /* Short desktops keep the full scene and all identity fields above the actions. */
         @media (min-width: 769px) and (max-height: 800px) {
-            .convergence-main #mainProgressBar {
-                margin-block: 0 0.5rem;
-            }
-
             .convergence-stage-layout {
                 --convergence-card-pad: 18px;
                 margin-top: 0.25rem;
@@ -703,7 +700,6 @@
             }
 
             .convergence-stage-head h1 {
-                margin-top: 0.45rem;
                 font-size: 1.6rem;
             }
 
@@ -921,10 +917,10 @@
     <link rel="stylesheet" href="{{ASSET_FLAG_FIELD_CSS}}">
     <link rel="stylesheet" href="{{ASSET_PORTRAIT_CROP_CSS}}">
 </head>
-<body class="play-flow-route" data-convergence-stage="1">
+<body class="play-flow-route" data-journey-stage="3" data-convergence-stage="1">
     <!--HEADER-->
+    <!--MAIN-PROGRESS-BAR-->
     <main class="convergence-main initial-view-main">
-        <!--MAIN-PROGRESS-BAR-->
         <div class="convergence-stage-layout">
             <form id="descriptionForm" class="bioageform" data-aos="fade" data-aos-duration="700" data-aos-delay="450">
                 <div class="convergence-visual">
@@ -936,7 +932,6 @@
                     <img style="display:none" id="profileImage" src="" alt="Profile picture" class="illustration" loading="lazy">
                 </div>
                 <div class="convergence-stage-head">
-                    <!--SUB-PROGRESS-BAR-->
                     <h1 id="applicationStageTitle" tabindex="-1">Enter the arena</h1>
                     <div class="apply-card" aria-hidden="true" hidden>
                         <span class="apply-card-portrait"><img alt=""></span>

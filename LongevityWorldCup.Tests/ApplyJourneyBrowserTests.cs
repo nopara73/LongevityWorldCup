@@ -162,7 +162,7 @@ public sealed class ApplyJourneyBrowserTests(
             const card = document.querySelector('.convergence-stage-layout');
             const title = document.querySelector('h1');
             const banner = document.getElementById('illustrationImage');
-            const segments = Array.from(document.querySelectorAll('#subProgressContainerItem .stage'));
+            const segments = Array.from(document.querySelectorAll('#subProgressContainerItem .journey-step'));
             const visible = element => {
                 const rect = element.getBoundingClientRect();
                 const style = getComputedStyle(element);
@@ -180,7 +180,7 @@ public sealed class ApplyJourneyBrowserTests(
                 Segments: segments.filter(visible).length,
                 Filled: segments.filter(segment => segment.classList.contains('active') || segment.classList.contains('completed')).length,
                 Current: segments.filter(segment => segment.getAttribute('aria-current') === 'step').map(segment => segments.indexOf(segment) + 1),
-                DrawnNumbers: Array.from(document.querySelectorAll('#subProgressContainerItem .stage-dot')).filter(visible).length,
+                DrawnNumbers: Array.from(document.querySelectorAll('#subProgressContainerItem .journey-step-number')).filter(visible).length,
                 StoryTiles: Array.from(document.querySelectorAll('#descriptionForm .convergence-stage-copy'))
                     .filter(visible)
                     .filter(element => getComputedStyle(element).backgroundColor !== 'rgba(0, 0, 0, 0)').length
@@ -191,7 +191,7 @@ public sealed class ApplyJourneyBrowserTests(
     [Theory]
     [InlineData(1440, 900)]
     [InlineData(390, 844)]
-    public async Task EveryStage_SharesOneBannerMeterAndTitleHeaderInsideTheCard(int width, int height)
+    public async Task EveryStage_SharesOneBannerAndTitleHeaderUnderTheTrack(int width, int height)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {

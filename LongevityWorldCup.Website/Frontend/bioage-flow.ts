@@ -1138,19 +1138,21 @@ interface Window {
         }
     }
 
-    // Section bands stick below whichever fixed site bars are showing.
+    // Section bands stick below whichever site bars stay at the top.
     let sectionBandOffsetFrame = 0;
     function syncSectionBandOffset(): void {
         sectionBandOffsetFrame = 0;
         let top = 0;
-        ['site-sticky-header', 'site-sticky-progress'].forEach(id => {
+        ['site-sticky-header', 'mainProgressBar'].forEach(id => {
             const bar = document.getElementById(id);
             if (!bar) return;
             const style = getComputedStyle(bar);
-            if (style.position !== 'fixed' || style.visibility === 'hidden') return;
+            if (style.visibility === 'hidden') return;
             const rect = bar.getBoundingClientRect();
-            // The progress row starts at the header's bottom, not at zero.
-            if (rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight) top = Math.max(top, rect.bottom);
+            if (rect.height <= 0) return;
+            // The journey's track only reaches its place at the top once the page scrolls.
+            if (style.position === 'sticky') top = Math.max(top, (parseFloat(style.top) || 0) + rect.height);
+            else if (style.position === 'fixed' && rect.bottom > 0 && rect.top < window.innerHeight) top = Math.max(top, rect.bottom);
         });
         const offset = `${Math.ceil(top)}px`;
         if (document.documentElement.style.getPropertyValue('--bioage-band-top') !== offset) {
@@ -1164,7 +1166,7 @@ interface Window {
         const schedule = () => {
             if (!sectionBandOffsetFrame) sectionBandOffsetFrame = window.requestAnimationFrame(syncSectionBandOffset);
         };
-        const bars = ['site-sticky-header', 'site-sticky-progress']
+        const bars = ['site-sticky-header', 'mainProgressBar']
             .map(id => document.getElementById(id))
             .filter((bar): bar is HTMLElement => bar !== null);
         // Font loading, progress visibility and header reflow can change these
@@ -1336,7 +1338,7 @@ interface Window {
         controller.progress.classList.toggle('bioage-biomarker-progress--complete', ready);
         if (controller.isUpdate) setAttributeIfChanged(controller.progress, 'data-updates', String(completed));
         primedBiomarkerControllers.add(controller);
-        controller.form.style.setProperty('--bioage-entry-progress', `${total > 0 ? Math.round(completed / total * 100) : 0}%`);
+        window.LwcJourney?.setEntryProgress(total > 0 ? completed / total : 0);
 
         // The flow dock portals the action stack out of the form on small screens.
         const calculateButton = document.querySelector<HTMLButtonElement>('.bioage-calculate-button');

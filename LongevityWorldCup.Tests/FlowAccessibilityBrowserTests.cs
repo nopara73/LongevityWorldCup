@@ -164,7 +164,7 @@ public sealed class FlowAccessibilityBrowserTests(
                 };
                 return elements.map(element => {
                     const marker = getComputedStyle(element, '::before');
-                    const surface = rgb(getComputedStyle(element.closest('.bioageform')).backgroundColor);
+                    const surface = rgb(getComputedStyle(element.closest('#mainProgressBar')).backgroundColor);
                     const opacity = Number(marker.opacity) * Number(getComputedStyle(element).opacity);
                     const effective = value => {
                         const color = rgb(value), alpha = (color[3] ?? 1) * opacity;

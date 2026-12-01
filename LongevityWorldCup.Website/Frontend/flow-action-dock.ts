@@ -73,9 +73,9 @@ interface FlowActionDockApi {
     function getInputViewportBounds(): VisualViewportBounds {
         const viewport = getVisualViewportBounds();
         let top = viewport.top;
-        for (const id of ['site-sticky-header', 'site-sticky-progress']) {
-            const bar = document.getElementById(id);
-            if (!bar?.classList.contains('visible') || !hasLayoutBox(bar)) continue;
+        for (const selector of ['#site-sticky-header.visible', '#mainProgressBar']) {
+            const bar = document.querySelector<HTMLElement>(selector);
+            if (!bar || !hasLayoutBox(bar)) continue;
             const style = getComputedStyle(bar);
             if (style.visibility === 'hidden') continue;
             const rect = bar.getBoundingClientRect();

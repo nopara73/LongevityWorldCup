@@ -101,7 +101,7 @@ public sealed class BioageFlowBrowserTests(
         Assert.Equal("/" + path.TrimStart('/'), new Uri(page.Url).PathAndQuery);
         Assert.Equal("Browser Test Athlete", await page.Locator("#mainPageTitleH2").InnerTextAsync());
         Assert.Null(await page.EvaluateAsync<string?>("() => sessionStorage.getItem('pendingPaymentOffer')"));
-        Assert.False(await page.Locator(".lwc-wizard-nav").IsVisibleAsync());
+        Assert.False(await page.Locator("#mainProgressBar").IsVisibleAsync());
         Assert.InRange(await page.EvaluateAsync<double>("() => window.scrollY"), 0, 1);
         Assert.InRange(await page.Locator("header").EvaluateAsync<double>("header => header.getBoundingClientRect().top"), -1, 1);
         Assert.True(await page.Locator("#lwcToStep1Btn").IsVisibleAsync());

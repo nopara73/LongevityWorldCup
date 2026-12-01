@@ -117,19 +117,13 @@ canvas[data-lwc-chart="radar"][data-lwc-draw="in"] {
     transition: transform 620ms var(--lwc-ease-pop, cubic-bezier(0.34, 1.4, 0.64, 1));
     transition-delay: calc(var(--lwc-bar-index, 0) * 18ms);
 }
-.traffic-meter[data-lwc-draw] > i,
-.sub-progress-track[data-lwc-draw] > *,
-#progressFill[data-lwc-draw] {
+.traffic-meter[data-lwc-draw] > i {
     transform-origin: 0 50%;
 }
-.traffic-meter[data-lwc-draw="wait"] > i,
-.sub-progress-track[data-lwc-draw="wait"] > *,
-#progressFill[data-lwc-draw="wait"] {
+.traffic-meter[data-lwc-draw="wait"] > i {
     transform: scaleX(0);
 }
-.traffic-meter[data-lwc-draw="in"] > i,
-.sub-progress-track[data-lwc-draw="in"] > *,
-#progressFill[data-lwc-draw="in"] {
+.traffic-meter[data-lwc-draw="in"] > i {
     transform: none;
     transition: transform var(--lwc-chart-draw) var(--lwc-chart-ease);
 }

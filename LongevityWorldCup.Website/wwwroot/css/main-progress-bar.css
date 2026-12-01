@@ -1,199 +1,344 @@
-/* In-page progress: numbered, connected steps with all three labels (full journey) */
-.progress-container {
+/* The application's one track. It hangs under the site header on the calculators
+   and the application, and stays at the top while the page scrolls. Test,
+   Calculate and Submit are its legs; every step of a leg is one segment. The
+   runner stands where the athlete is and carries the fill behind it.
+   main-progress-bar.js measures the segments and moves --journey-x. */
+
+@property --journey-x {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 0;
+}
+
+#mainProgressBar {
+    --journey-lane: rgba(255, 255, 255, 0.4);
+    --journey-lane-height: 8px;
+    --journey-dot: clamp(1.625rem, 1.3rem + 1.2vw, 1.875rem);
+    --journey-run: var(--lwc-accent-bright, #19c3d1);
+    --journey-trim: 6px;
+    position: sticky;
+    top: calc(-1 * var(--journey-trim));
+    z-index: 998;
+    box-sizing: border-box;
     width: 100%;
-    max-width: 800px;
-    margin: var(--lwc-space-5, 1.5rem) auto var(--lwc-space-4, 1rem);
+    padding-block: calc(10px + var(--journey-trim)) 12px;
+    padding-inline: max(min(1rem, 5vw), env(safe-area-inset-left, 0px)) max(min(1rem, 5vw), env(safe-area-inset-right, 0px));
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    background: #101820 linear-gradient(120deg, #0b1117 0%, #26323b 100%);
+    box-shadow: 0 8px 18px -14px rgba(2, 12, 18, 0.7);
+    color: #ffffff;
+    container: journey / inline-size;
+}
+
+#mainProgressBar[hidden] {
+    display: none;
+}
+
+/* Focus and anchors land below the track. */
+html.journey-track-shown {
+    scroll-padding-top: 4.5rem;
+}
+
+#mainProgressBar .stages {
     position: relative;
-    padding: 0;
-}
-
-.progress-container .progress-bar {
-    display: none; /* The connectors between steps carry progress. */
-}
-
-.progress-container .stages {
     display: flex;
-    justify-content: center;
-    align-items: flex-start;
-    gap: 0;
-    width: min(100%, 15em);
+    align-items: stretch;
+    gap: clamp(8px, 3.6cqi, 14px);
+    width: 100%;
+    max-width: 47.5rem;
     margin-inline: auto;
-    position: relative;
     counter-reset: lwc-stage;
 }
 
-.progress-container .stage {
-    position: relative;
-    text-align: center;
-    z-index: 2;
-    /* Keep each journey word intact when zoom leaves narrow columns. */
-    min-width: min-content;
-    padding-inline: 0.125rem;
+#mainProgressBar .stages.is-moving {
+    transition: --journey-x 420ms var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
+}
+
+/* ---------- Legs ---------- */
+
+#mainProgressBar .stage {
+    display: grid;
     flex: 1 1 0;
-    /* Completed checks still count toward the following numbered steps. */
+    grid-template-columns: auto minmax(min-content, 1fr);
+    grid-template-rows: auto auto;
+    align-content: center;
+    column-gap: 0.5rem;
+    row-gap: 6px;
+    min-width: min-content;
     counter-increment: lwc-stage;
 }
 
-/* Connector to the next step, drawn from this step's dot center. */
-.progress-container .stage:not(:last-child)::after {
-    content: "";
-    position: absolute;
-    top: calc(0.8125rem - 1px);
-    left: calc(50% + 1.125rem);
-    width: calc(100% - 2.25rem);
-    height: 2px;
-    border-radius: 1px;
-    background: var(--lwc-border, #d7e0e6);
-    z-index: 1;
+#mainProgressBar #stage2 {
+    flex-grow: 1.8;
 }
 
-.progress-container .stage.completed:not(:last-child)::after {
-    background: var(--lwc-accent, var(--primary-color));
+#mainProgressBar #stage3 {
+    flex-grow: 2.9;
 }
 
-.progress-container .stage-dot {
-    width: 1.625rem;
-    height: 1.625rem;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+#mainProgressBar .stage-dot {
+    display: grid;
+    grid-row: 1 / -1;
+    place-items: center;
+    align-self: center;
     box-sizing: border-box;
-    background: var(--lwc-surface, var(--card-bg));
-    border: 2px solid var(--lwc-border-strong, #71808d);
+    width: var(--journey-dot);
+    height: var(--journey-dot);
+    border: 2px solid var(--journey-lane);
     border-radius: 50%;
-    margin: 0 auto;
-    color: var(--lwc-muted, #526373);
-    font-family: 'Roboto', system-ui, sans-serif;
-    font-size: 0.75rem;
+    color: rgba(255, 255, 255, 0.78);
+    font-size: 0.875rem;
     font-weight: 700;
     line-height: 1;
-    transition: background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
-    position: relative;
-    z-index: 2;
+    font-variant-numeric: tabular-nums;
+    transition: background-color 200ms var(--lwc-ease, ease), border-color 200ms var(--lwc-ease, ease), color 200ms var(--lwc-ease, ease);
 }
 
-.progress-container .stage-dot::before {
+#mainProgressBar .stage-dot::before {
     content: counter(lwc-stage);
 }
 
-.progress-container .stage.completed .stage-dot {
-    border-color: var(--lwc-accent, var(--primary-color));
-    background: var(--lwc-accent-soft, #dff5f7);
-    color: var(--lwc-accent, var(--primary-color));
+#mainProgressBar .stage.completed .stage-dot {
+    border-color: var(--journey-run);
+    background: rgba(25, 195, 209, 0.16);
+    color: var(--journey-run);
 }
 
-.progress-container .stage.completed .stage-dot::before {
-    content: "\2713";
+#mainProgressBar .stage.completed .stage-dot::before {
+    content: "" / "";
+    width: 0.3125rem;
+    height: 0.625rem;
+    margin-block-start: -0.1875rem;
+    border: solid currentColor;
+    border-width: 0 2.5px 2.5px 0;
+    transform: rotate(45deg);
 }
 
-.progress-container .stage.active .stage-dot {
-    border-color: var(--lwc-accent, var(--primary-color));
-    background: var(--lwc-accent, var(--primary-color));
-    color: var(--lwc-on-accent, #ffffff);
+#mainProgressBar .stage.active .stage-dot {
+    border-color: var(--journey-run);
+    background: var(--journey-run);
+    color: #08161a;
 }
 
-/* In-page: all three labels visible (full journey) */
-.progress-container .stage-label {
-    width: 100%;
-    margin-top: 0.375rem;
-    white-space: normal;
-    overflow-wrap: normal;
-    text-align: center;
-    color: var(--lwc-muted, #526373);
-    font-family: 'Roboto', system-ui, sans-serif;
+#mainProgressBar .stage-label {
+    justify-self: start;
+    color: rgba(255, 255, 255, 0.74);
     font-size: var(--lwc-type-sm, 0.875rem);
-    font-weight: 400;
-    line-height: 1.2;
-    transition: color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+    line-height: 1.15;
+    white-space: nowrap;
+    transition: color 200ms var(--lwc-ease, ease);
 }
 
-.progress-container .stage.active .stage-label {
-    color: var(--lwc-ink, var(--dark-text-color));
+#mainProgressBar .stage.active .stage-label {
+    color: #ffffff;
     font-weight: 700;
 }
 
-.progress-container .stage.completed .stage-label {
-    color: var(--lwc-muted, #526373);
+/* ---------- Steps ---------- */
+
+#mainProgressBar .stage-leg {
+    display: flex;
+    grid-column: 2;
+    gap: 3px;
+    min-width: 0;
+    height: var(--journey-lane-height);
 }
 
-@media (max-width: 300px) {
-    .progress-container {
-        width: calc(100% - 20px);
-    }
-
-    .progress-container .stage-label {
-        font-size: 0.75rem;
-    }
-
-    .progress-container .stage:not(:last-child)::after {
-        display: none;
-    }
+#mainProgressBar .journey-step {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 100%;
 }
 
-/* Sticky progress row (under LWC bar): same dark strip as header */
-#site-sticky-progress {
-    position: fixed;
-    top: 52px; /* fallback; JS sets to stickyHeader.offsetHeight when visible */
-    left: 0;
-    right: 0;
-    z-index: 998;
-    background: var(--background-color);
-    color: var(--light-text-color);
-    min-height: 44px;
+/* The lane and its fill: the runner's position, seen from this segment. */
+#mainProgressBar .journey-step::before {
+    content: "";
+    position: absolute;
+    inset: 0;
     box-sizing: border-box;
-    padding: 0.35rem 1rem;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    gap: 0.75rem;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-    border-bottom: 1px solid rgba(0, 0, 0, 0.34);
-    transition: opacity var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+    border-radius: 2px;
+    background-color: var(--journey-lane);
+    background-image: linear-gradient(var(--journey-run), var(--journey-run));
+    background-repeat: no-repeat;
+    background-size: calc(clamp(0, (var(--journey-x) - var(--journey-step-x, 0)) / var(--journey-step-width, 1), 1) * 100%) 100%;
+    transition: background-color 140ms var(--lwc-ease, ease), transform 140ms var(--lwc-ease, ease);
 }
 
-#site-sticky-progress.visible {
-    display: flex;
+#mainProgressBar .stage-leg > .journey-step:first-child::before {
+    border-start-start-radius: 99px;
+    border-end-start-radius: 99px;
 }
 
-#site-sticky-progress .sticky-progress-dots {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+#mainProgressBar .stage-leg > .journey-step:last-child::before {
+    border-start-end-radius: 99px;
+    border-end-end-radius: 99px;
 }
 
-#site-sticky-progress .sticky-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    border: 2px solid rgba(255, 255, 255, 0.35);
-    background: transparent;
-    transition: background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), transform var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+#mainProgressBar .journey-step-number {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }
 
-#site-sticky-progress .sticky-dot.completed {
-    border-color: rgba(255, 255, 255, 0.7);
-    background: rgba(255, 255, 255, 0.7);
+/* The calculator's two steps are also its step buttons. */
+#mainProgressBar .journey-step[role="button"]::after {
+    content: "";
+    position: absolute;
+    inset: -22px 0 -14px;
 }
 
-#site-sticky-progress .sticky-dot.active {
-    width: 20px;
-    border-radius: 999px;
-    border-color: var(--lwc-accent-bright, #19c3d1);
-    background: var(--lwc-accent-bright, #19c3d1);
+#mainProgressBar .journey-step[role="button"]:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 5px;
+    border-radius: var(--lwc-radius-sm, 4px);
 }
 
-#site-sticky-progress .sticky-stage-label {
-    font-family: 'Roboto', system-ui, sans-serif;
-    font-size: 13px;
-    font-weight: bold;
-    color: var(--light-text-color);
-    line-height: 1;
-    padding: 0;
+#mainProgressBar .journey-step[aria-disabled="true"] {
     border: 0;
     background: none;
+    pointer-events: none;
 }
 
-html.sticky-progress-visible #mainProgressBar {
-    opacity: 0;
+@media (hover: hover) and (pointer: fine) {
+    #mainProgressBar .journey-step[role="button"] {
+        cursor: pointer;
+    }
+
+    #mainProgressBar .journey-step[role="button"]:hover::before {
+        background-color: rgba(255, 255, 255, 0.62);
+        transform: scaleY(1.5);
+    }
+
+    #mainProgressBar .journey-step[role="button"]:active::before {
+        transform: none;
+    }
+}
+
+/* ---------- Runner and finish ---------- */
+
+#mainProgressBar .journey-runner {
+    --journey-runner-size: 16px;
+    position: absolute;
+    bottom: calc((var(--journey-lane-height) - var(--journey-runner-size)) / 2);
+    left: 0;
+    box-sizing: border-box;
+    width: var(--journey-runner-size);
+    height: var(--journey-runner-size);
+    margin-inline-start: calc(var(--journey-runner-size) / -2);
+    border: 3px solid var(--journey-run);
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 0 0 4px rgba(25, 195, 209, 0.24);
     pointer-events: none;
+    transform: translateX(calc(var(--journey-x) * 1px));
+}
+
+#mainProgressBar .journey-finish {
+    flex: none;
+    align-self: center;
+    width: 0.5rem;
+    height: var(--journey-dot);
+    border-radius: 2px;
+    background: repeating-conic-gradient(#ffffff 0 25%, #0b1117 0 50%) 0 0 / 0.5rem 0.5rem;
+}
+
+/* ---------- Motion ---------- */
+
+#mainProgressBar .stage.is-passed .stage-dot {
+    animation: journey-pass 320ms 160ms var(--lwc-ease-pop, cubic-bezier(0.34, 1.4, 0.64, 1)) backwards;
+}
+
+@keyframes journey-pass {
+    from { transform: scale(0.72); }
+    to { transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #mainProgressBar .stages.is-moving,
+    #mainProgressBar .stage-dot,
+    #mainProgressBar .stage-label,
+    #mainProgressBar .journey-step::before {
+        transition: none;
+    }
+
+    #mainProgressBar .stage.is-passed .stage-dot {
+        animation: none;
+    }
+}
+
+/* Between the calculators and the application the track holds still, like the
+   header; only its runner moves on. */
+@media (prefers-reduced-motion: no-preference) {
+    :root:active-view-transition #mainProgressBar {
+        view-transition-name: lwc-journey-track;
+    }
+
+    :root::view-transition-group(lwc-journey-track) {
+        animation-duration: 0s;
+    }
+
+    :root::view-transition-old(lwc-journey-track) {
+        display: none;
+    }
+
+    :root::view-transition-new(lwc-journey-track) {
+        animation: none;
+    }
+}
+
+/* Enlarged text: each label stands over its leg, without the numbers. */
+@container journey (max-width: 17.5rem) {
+    #mainProgressBar .stages {
+        gap: 8px;
+    }
+
+    #mainProgressBar .stage {
+        grid-template-columns: minmax(min-content, 1fr);
+    }
+
+    #mainProgressBar .stage-leg {
+        grid-column: 1;
+    }
+
+    #mainProgressBar .stage-dot,
+    #mainProgressBar .journey-finish {
+        display: none;
+    }
+
+    #mainProgressBar .stage-label {
+        font-size: 0.75rem;
+    }
+}
+
+@media (forced-colors: active) {
+    #mainProgressBar {
+        --journey-lane: CanvasText;
+        --journey-run: Highlight;
+    }
+
+    #mainProgressBar .journey-step::before {
+        border: 1px solid CanvasText;
+        background-color: Canvas;
+        forced-color-adjust: none;
+    }
+
+    #mainProgressBar .stage.active .stage-dot {
+        color: HighlightText;
+        forced-color-adjust: none;
+    }
+
+    #mainProgressBar .journey-finish {
+        forced-color-adjust: none;
+    }
+}
+
+@media print {
+    #mainProgressBar {
+        position: static;
+    }
 }

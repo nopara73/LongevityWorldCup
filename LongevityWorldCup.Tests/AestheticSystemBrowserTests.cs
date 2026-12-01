@@ -1320,6 +1320,9 @@ public sealed class AestheticSystemBrowserTests(
                 case "event-board-embed.html":
                     await HighlightsEventAnatomyBrowserTests.AssertProfileHistoryContainerBoundariesAsync(page, source.ToArray());
                     break;
+                case "css/main-progress-bar.css":
+                    await FlowProgressBrowserTests.AssertContainerBoundariesAsync(page, source.ToArray());
+                    break;
                 case "css/ruleset-figures.css":
                     await RulesetFiguresBrowserTests.AssertContainerBoundariesAsync(page, source.ToArray());
                     break;

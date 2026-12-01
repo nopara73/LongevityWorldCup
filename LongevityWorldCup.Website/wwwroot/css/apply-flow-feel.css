@@ -1,8 +1,6 @@
 /*
  * The athlete application, from the first field to the review page, as one race.
  *
- * - The step meter carries the athlete's marker; each new segment fills, catches
- *   a glint and the marker hops onto its end.
  * - Fields answer focus with a ring that closes in and a label that lights up;
  *   a field that is done earns a quiet check.
  * - The photo and proof stages light up when files are dragged over the card.
@@ -13,72 +11,6 @@
  * Colours are the existing --lwc-* tokens; durations are the motion tokens.
  * Everything that moves sits behind prefers-reduced-motion: no-preference.
  */
-
-/* ---------- Step meter: the athlete's marker ---------- */
-
-/* At browser zoom the unequal label lengths need unequal shares of the row. */
-@media (max-width: 300px) {
-    body[data-convergence-stage] #mainProgressBar { width: 100%; }
-    body[data-convergence-stage] #mainProgressBar .stage { flex-basis: auto; }
-    body[data-convergence-stage] #mainProgressBar .stage-label { overflow-wrap: normal; white-space: nowrap; }
-}
-
-.convergence-stage-layout .sub-progress-container .stages {
-    padding-block: 4px;
-}
-
-.convergence-stage-layout .sub-progress-container .stage.active {
-    overflow: visible;
-}
-
-.convergence-stage-layout .sub-progress-container .stage.active::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    right: -4px;
-    width: 14px;
-    height: 14px;
-    margin-top: -7px;
-    border-radius: var(--lwc-radius-pill, 999px);
-    background: var(--lwc-accent);
-    box-shadow: 0 0 0 3px var(--lwc-surface), 0 0 0 7px var(--lwc-accent-soft);
-    box-sizing: border-box;
-}
-
-/* The last stage is the finish: its marker turns into a hollow finish ring. */
-body[data-convergence-stage="7"] .convergence-stage-layout .sub-progress-container .stage.active::after {
-    border: 3px solid var(--lwc-accent);
-    background: var(--lwc-surface);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-    .convergence-stage-layout .sub-progress-container .stage.active::before {
-        background-image: linear-gradient(100deg, transparent 35%, color-mix(in srgb, var(--lwc-surface) 55%, transparent) 50%, transparent 65%);
-        background-size: 260% 100%;
-        background-repeat: no-repeat;
-        animation: apply-segment-glint 900ms 300ms var(--lwc-ease-standard) both;
-    }
-
-    .convergence-stage-layout .sub-progress-container .stage.active::after {
-        animation: apply-marker-hop var(--lwc-motion-slow) 360ms var(--lwc-ease-pop) backwards;
-    }
-
-    .convergence-stage-layout .sub-progress-container .stage::before {
-        transition-duration: 420ms;
-        transition-timing-function: var(--lwc-ease-standard);
-    }
-}
-
-@keyframes apply-segment-glint {
-    from { background-position: 120% 0; }
-    to { background-position: -40% 0; }
-}
-
-@keyframes apply-marker-hop {
-    0% { opacity: 0; transform: translateX(-10px) scale(0.4); }
-    60% { opacity: 1; }
-    100% { transform: none; }
-}
 
 /* ---------- Stage travel ---------- */
 

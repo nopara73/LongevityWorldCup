@@ -150,8 +150,6 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_WEB_PUSH_WORKER_JS}}"] = "/js/web-push-worker.js",
         ["{{ASSET_MAIN_PROGRESS_BAR_CSS}}"] = "/css/main-progress-bar.css",
         ["{{ASSET_MAIN_PROGRESS_BAR_JS}}"] = "/js/main-progress-bar.js",
-        ["{{ASSET_SUB_PROGRESS_BAR_CSS}}"] = "/css/sub-progress-bar.css",
-        ["{{ASSET_SUB_PROGRESS_BAR_JS}}"] = "/js/sub-progress-bar.js",
         ["{{ASSET_ATHLETE_DIALOG_LEADERBOARD_CONTENT_CSS}}"] = "/css/athlete-dialog/leaderboard-content.css",
         ["{{ASSET_ATHLETE_DIALOG_GUESS_MY_AGE_CSS}}"] = "/css/athlete-dialog/guess-my-age.css",
         ["{{ASSET_ATHLETE_DIALOG_AGE_VISUALIZATION_CSS}}"] = "/css/athlete-dialog/age-visualization.css",

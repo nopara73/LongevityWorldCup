@@ -1644,18 +1644,6 @@ public sealed class FlowActionDockBrowserTests(
         public bool ActionsParentIsBody { get; set; }
     }
 
-    internal sealed class StickyProgressState
-    {
-        public string Opacity { get; set; } = "";
-        public string PointerEvents { get; set; } = "";
-        public string AriaHidden { get; set; } = "";
-        public bool Inert { get; set; }
-        public bool HasInertAttribute { get; set; }
-        public string StickyAriaHidden { get; set; } = "";
-        public string StickyRole { get; set; } = "";
-        public string StickyAriaLive { get; set; } = "";
-    }
-
     internal sealed class DashboardDiscountLayoutState
     {
         public bool DiscountVisible { get; set; }

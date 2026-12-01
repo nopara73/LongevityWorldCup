@@ -446,6 +446,7 @@ interface Window {
     CustomEventMarkup?: CustomEventMarkupApi;
     __lwcPlayFlowScrollInitialized?: boolean;
     LwcFlowActionDock?: LwcFlowActionDockApi;
+    LwcJourney?: { setEntryProgress(progress: number): void };
     LwcGuessState?: LwcGuessStateApi;
     refreshAthleteAfterStaleGuess?: ((athleteSlug: string) => Promise<boolean>) | undefined;
     parseMediaContact(link: string | null | undefined): MediaContactLink | null;

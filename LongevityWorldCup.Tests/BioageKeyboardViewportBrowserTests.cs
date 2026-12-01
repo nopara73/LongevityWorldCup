@@ -146,8 +146,8 @@ public sealed class BioageKeyboardViewportBrowserTests(
     }
 
     [Theory]
-    [InlineData("/pheno-age", "#crp", "1", 390, 844, 420, 360)]
-    [InlineData("/bortz-age", "#vitamin_d", "50", 390, 844, 420, 360)]
+    [InlineData("/pheno-age", "#crp", "1", 390, 844, 420, 340)]
+    [InlineData("/bortz-age", "#vitamin_d", "50", 390, 844, 420, 340)]
     [InlineData("/pheno-age", "#crp", "1", 844, 390, 200, 160)]
     [InlineData("/bortz-age", "#vitamin_d", "50", 844, 390, 200, 160)]
     [InlineData("/pheno-age", "#crp", "1", 956, 440, 230, 180)]

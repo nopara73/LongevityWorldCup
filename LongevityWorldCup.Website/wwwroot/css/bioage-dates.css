@@ -10,7 +10,6 @@ html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1.lwc-s
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--lwc-space-3, .75rem);
-    padding-top: var(--lwc-space-3, .75rem);
 }
 html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 > fieldset {
     position: relative;
