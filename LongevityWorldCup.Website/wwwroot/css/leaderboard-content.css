@@ -4051,7 +4051,12 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 #detailsModal .result-summary:not(.result-clock) button{ min-height:48px; font-size:.92rem; }
 #detailsModal .result-summary:not(.result-clock) .biomarker-history-unit{ font-size:.72rem; letter-spacing:.01em; }
 #detailsModal .result-summary:not(.result-clock) .biomarker-overview-current{ font-size:1.05rem; font-weight:600; }
-#detailsModal .biomarker-overview-current{ font-variant-numeric:tabular-nums; line-height:1.2; }
+#detailsModal .biomarker-overview-current{
+    font-variant-numeric:tabular-nums;
+    line-height:1.2;
+    white-space:normal;
+    overflow-wrap:anywhere;
+}
 
 /* Change since the first reading: a signed figure under the latest value. */
 #detailsModal .biomarker-overview-change{
@@ -4134,7 +4139,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
    value stands alone in its own column. */
 #detailsModal .biomarker-overview-trend{
     display:grid;
-    grid-template-columns:minmax(0, 1fr) var(--result-change-width, 0px);
+    grid-template-columns:minmax(0, 1fr) min(var(--result-change-width, 0px), 60%);
     align-items:center;
     gap:.5rem;
     min-width:0;
@@ -4148,13 +4153,16 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 #detailsModal .biomarker-overview-table:not([data-result-changes]) .biomarker-overview-trend svg{ justify-self:center; }
 #detailsModal .biomarker-overview-trend .biomarker-overview-change{
     justify-self:start;
+    box-sizing:border-box;
+    max-width:100%;
     margin:0;
     padding:.1rem .45rem;
     border:1px solid var(--athlete-doc-rule, rgba(246,244,237,.1));
-    border-radius:var(--lwc-radius-pill, 999px);
+    border-radius:.8em;
     background:rgba(246,244,237,.04);
     line-height:1.25;
-    white-space:nowrap;
+    white-space:normal;
+    overflow-wrap:anywhere;
 }
 
 /* Emphasize the selected trend in one paint, regardless of how many readings it contains. */
@@ -4407,15 +4415,15 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     #detailsModal .proofs-gallery:not([data-proof-count="1"]){ grid-template-columns:minmax(0, 1fr); }
 }
 
-/* At enlarged text or the narrowest browser zoom, each trend gets its own line. */
-@container athlete-results (max-width:12em){
+/* Give trends their own line when zoom or full-precision readings need the space. */
+@container athlete-results (max-width:12em) or ((max-width:38em) and style(--result-long-readings: yes)){
     #detailsModal .biomarkers-heading .biomarker-overview-range{ white-space:normal; text-align:left; }
     #detailsModal .biomarker-overview-table,
     #detailsModal .biomarker-overview-table > :is(thead,tbody){ display:block; }
     #detailsModal .biomarker-overview-table > thead > tr,
     #detailsModal .biomarker-overview-table > tbody > .result-summary{
         display:grid;
-        grid-template-columns:minmax(0, 1fr) max-content;
+        grid-template-columns:minmax(0, 1fr) fit-content(60%);
         align-items:center;
     }
     #detailsModal .biomarker-overview-table > thead > tr > th:first-child,
@@ -4459,6 +4467,11 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     #detailsModal .biomarker-overview-table > tbody > .result-detail-row:not([hidden]),
     #detailsModal .biomarker-overview-table > tbody > .result-detail-row > td{ display:block; }
     #detailsModal .biomarker-overview-table > tbody > .result-detail-row > td{ width:100%; box-sizing:border-box; }
+}
+
+/* The wider two-line layout has room for a sparkline and its full-precision change side by side. */
+@container athlete-results (min-width:12em) and style(--result-long-readings: yes){
+    #detailsModal .biomarker-overview-trend{ grid-template-columns:minmax(0, 1fr) min(var(--result-change-width, 0px), 60%); }
 }
 
 /* 16) Share sheet: the card a link will unfurl into, one copy action, and the

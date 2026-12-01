@@ -6741,6 +6741,8 @@ function renderBiomarkerHistory(history, athletes) {
     ].filter(measure => measure.values.some(isBiomarkerHistoryValue));
     const firstBiomarkerIndex = measures.findIndex(measure => !measure.clock);
     const rows = document.createDocumentFragment();
+    let changeChars = 0;
+    let readingChars = 0;
     measures.forEach((measure, measureIndex) => {
         const measuredIndices = measure.values.flatMap((value, index) => isBiomarkerHistoryValue(value) ? [index] : []);
         const latestIndex = measuredIndices.at(-1);
@@ -6804,6 +6806,7 @@ function renderBiomarkerHistory(history, athletes) {
         const current = document.createElement('span');
         current.className = 'biomarker-overview-current';
         current.textContent = formatResultValue(latest, measure);
+        readingChars = Math.max(readingChars, current.textContent.length);
         const arrow = document.createElement('span');
         arrow.className = 'biomarker-overview-arrow';
         arrow.setAttribute('aria-hidden', 'true');
@@ -6811,17 +6814,20 @@ function renderBiomarkerHistory(history, athletes) {
         // A clock's change sits under its headline figure; a biomarker's ends its trend,
         // so every latest value stands alone on one line.
         const change = createResultChange(measure, measuredIndices);
-        if (change) (measure.clock ? result : sparkline.firstElementChild).appendChild(change);
+        if (change) {
+            (measure.clock ? result : sparkline.firstElementChild).appendChild(change);
+            if (!measure.clock) changeChars = Math.max(changeChars, change.textContent.length);
+        }
         result.appendChild(arrow);
         row.append(heading, sparkline, result);
         rows.append(row, detail);
     });
     table.tBodies[0].replaceChildren(rows);
     // The change tags share one column, as wide as the longest of them.
-    const changeChars = Math.max(0, ...[...table.querySelectorAll('.biomarker-overview-trend .biomarker-overview-change')]
-        .map(change => change.textContent.length));
     table.style.setProperty('--result-change-width', changeChars ? `calc(${changeChars}ch + 1.6rem)` : '0px');
     table.toggleAttribute('data-result-changes', changeChars > 0);
+    // Give full-precision figures the existing two-line layout on small screens.
+    section.style.setProperty('--result-long-readings', Math.max(readingChars, changeChars) > 10 ? 'yes' : 'no');
     const strips = table.querySelectorAll('.clock-history-scroll');
     if (strips.length) {
         history.clockHistoryObserver = new ResizeObserver(entries => entries.forEach(({ target }) =>

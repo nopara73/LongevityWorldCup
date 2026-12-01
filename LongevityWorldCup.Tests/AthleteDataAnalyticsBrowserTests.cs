@@ -104,6 +104,42 @@ public sealed class AthleteDataAnalyticsBrowserTests(
     }
 
     [Theory]
+    [InlineData(390)]
+    [InlineData(195)]
+    public async Task FullPrecisionReadingsAndChanges_FitTheResultTable(int width)
+    {
+        await using var context = await NewContextAsync(width, true);
+        var page = await OpenAsync(context);
+        await page.EvaluateAsync("""
+            async () => {
+                const athlete = structuredClone((await window.getSharedAthletes())[0]);
+                athlete.Biomarkers[0].MonocytePc = 7.6;
+                athlete.Biomarkers[1].MonocytePc = 7.246376811594203;
+                const { buildBiomarkerHistory, renderBiomarkerHistory } = window.analyticsTest;
+                renderBiomarkerHistory(buildBiomarkerHistory(athlete), [athlete]);
+            }
+            """);
+        var row = Row(page, "Monocytes (%)");
+        await Expect(row.Locator(".biomarker-overview-current")).ToHaveTextAsync("7.246376811594203");
+        await Expect(row.Locator(".biomarker-overview-change")).ToHaveTextAsync("−0.353623188405797");
+        var fits = await row.EvaluateAsync<bool>("""
+            row => {
+                const list = row.closest('#biomarkerResultList');
+                if (list.scrollWidth > list.clientWidth + 1) return false;
+                return [...row.querySelectorAll('.biomarker-overview-change, .biomarker-overview-current')].every(el => {
+                    const cell = el.closest('td').getBoundingClientRect();
+                    const range = document.createRange(); range.selectNodeContents(el);
+                    const lines = [...range.getClientRects()];
+                    return (innerWidth < 390 || lines.length === 1) && lines.every(line =>
+                        line.left >= cell.left - 1 && line.right <= cell.right + 1 &&
+                        line.top >= cell.top - 1 && line.bottom <= cell.bottom + 1);
+                });
+            }
+            """);
+        Assert.True(fits);
+    }
+
+    [Theory]
     [InlineData(1440)]
     [InlineData(390)]
     public async Task SwitchingResults_KeepsThePressedRowInPlaceAndOnlyOnePanelExposed(int width)
