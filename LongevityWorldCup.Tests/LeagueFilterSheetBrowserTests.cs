@@ -192,8 +192,10 @@ public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture brows
             () => [...document.querySelectorAll('.filter-section')].every(section => {
                 const labels=[...section.querySelectorAll('li > label')];
                 const counts=labels.map(e=>parseInt(e.querySelector('.filter-count').textContent,10)||0);
-                const max=Math.max(1,...counts);
-                return labels.every((e,i)=>Math.abs(parseFloat(e.style.getPropertyValue('--tile-share'))-counts[i]/max)<.0001);
+                // Tracks, divisions and generations divide everyone who matches the other groups.
+                const divides=['league-track-filter-section','division-filter-section','generation-filter-section'].includes(section.id);
+                const field=divides?counts.reduce((a,b)=>a+b,0):parseInt(document.querySelector('#leaderboardResultCount').textContent,10);
+                return field>0&&labels.every((e,i)=>Math.abs(parseFloat(e.style.getPropertyValue('--tile-share'))-counts[i]/field)<.0001);
             })
             """));
         var ranks = await page.Locator(".leaderboard tbody tr[data-athlete-name]:visible").AllTextContentsAsync();
