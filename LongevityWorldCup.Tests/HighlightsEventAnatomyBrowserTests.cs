@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Microsoft.Playwright;
 using Xunit;
+using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
 
 namespace LongevityWorldCup.Tests;
 
@@ -269,7 +271,9 @@ public sealed class HighlightsEventAnatomyBrowserTests(
         var rank = page.Locator("tr.main-row[data-event-id='a-rank']");
         await Assertions.Expect(rank).ToContainTextAsync("lost");
         await Assertions.Expect(rank.Locator(".event-kind")).ToHaveAttributeAsync("data-lost", "true");
-        Assert.Equal("none", await rank.Locator(".event-kind").EvaluateAsync<string>("e => getComputedStyle(e).display"));
+        // Every row is about the same face, so the mark stands on the line alone.
+        Assert.Equal("grid", await rank.Locator(".event-kind").EvaluateAsync<string>("e => getComputedStyle(e).display"));
+        Assert.Equal(0, await rank.Locator(".avatar, .avatar-fallback").CountAsync());
         Assert.Equal(1, await rank.Locator(".fa-arrow-trend-down").CountAsync());
         Assert.Equal("test", await page.Locator("tr.main-row[data-event-id='a-test'] .event-kind").GetAttributeAsync("data-kind"));
 
@@ -456,7 +460,7 @@ public sealed class HighlightsEventAnatomyBrowserTests(
     }
 
     [Fact]
-    public async Task HomepageShowsKindChipsWhileEmbeddedHistoryStaysCompact()
+    public async Task HomepageAndProfileHistoryShowTheirKindMarks()
     {
         await using var context = await NewContextAsync(1280, "light");
         var page = await context.NewPageAsync();
@@ -468,7 +472,159 @@ public sealed class HighlightsEventAnatomyBrowserTests(
             .EvaluateAsync<string>("e => getComputedStyle(e).textDecorationLine"));
         await page.GotoAsync("/event-board-embed.html?embed=1&athlete=ada-aging&rows=all", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await mark.WaitForAsync(new() { State = WaitForSelectorState.Attached });
-        Assert.Equal("none", await mark.EvaluateAsync<string>("e => getComputedStyle(e).display"));
+        Assert.Equal("grid", await mark.EvaluateAsync<string>("e => getComputedStyle(e).display"));
+    }
+
+    [Fact]
+    public async Task ProfileHistoryShowsDatesAndSentencesFromTheirFirstFrame()
+    {
+        await using var context = await NewContextAsync(390, "dark");
+        var page = await context.NewPageAsync();
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+        await page.AddInitScriptAsync("""
+            window.arrivalOpacity = new Promise(resolve => {
+                let first, frames = 0, minimum = 1;
+                function sample(now) {
+                    const row = document.querySelector('#events-embed-root tr.main-row.day-start');
+                    if (row) {
+                        first ??= now;
+                        frames++;
+                        for (const node of row.querySelectorAll('time, .event-message-cell')) {
+                            let opacity = 1;
+                            for (let el = node; el; el = el.parentElement) opacity *= Number(getComputedStyle(el).opacity);
+                            minimum = Math.min(minimum, opacity);
+                        }
+                        if (frames >= 8 && now - first >= 600) { resolve(minimum); return; }
+                    }
+                    requestAnimationFrame(sample);
+                }
+                requestAnimationFrame(sample);
+            });
+            """);
+        await page.GotoAsync("/event-board-embed.html?embed=1&athlete=ada-aging&rows=all&theme=dark");
+        await page.Locator("tr.day-start time").First.WaitForAsync();
+        Assert.Equal(1, await page.EvaluateAsync<double>("window.arrivalOpacity"));
+    }
+
+    [Theory]
+    [InlineData("UTC")]
+    [InlineData("Asia/Tokyo")]
+    public async Task ProfileHistoryStampsEachLocalDayOnceAndOpensPastYears(string timezone)
+    {
+        await using var context = await NewContextAsync(390, "dark", timezone);
+        await context.RouteAsync("**/api/events", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """
+                [
+                  { "Id": "late", "Type": 2, "Text": "slug[ada_aging] rank[3] prev[bo_biomarker]", "OccurredAt": "2025-12-31T16:00:00Z" },
+                  { "Id": "same-day", "Type": 9, "Text": "slug[ada_aging]", "OccurredAt": "2025-12-31T15:30:00Z" },
+                  { "Id": "earlier", "Type": 2, "Text": "slug[bo_biomarker] rank[2] prev[ada_aging]", "OccurredAt": "2025-12-30T10:00:00Z" },
+                  { "Id": "oldest", "Type": 1, "Text": "slug[ada_aging]", "OccurredAt": "2024-03-02T10:00:00Z" }
+                ]
+                """
+        }));
+        var page = await context.NewPageAsync();
+        await page.Clock.SetFixedTimeAsync(new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc));
+        await page.GotoAsync("/event-board-embed.html?embed=1&athlete=ada-aging&rows=all&linkNames=false&theme=dark",
+            new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.Locator("tr.main-row[data-event-id='oldest']").WaitForAsync();
+        // 16:00 UTC on New Year's Eve is already New Year's Day in Tokyo.
+        var stamps = await page.Locator("tr.main-row").EvaluateAllAsync<string[]>("""
+            rows => rows.map(row => [row.dataset.eventId, row.dataset.year || '',
+                row.classList.contains('day-repeat') ? 'repeat' : row.querySelector('time').textContent].join('|'))
+            """);
+        Assert.Equal(timezone == "UTC"
+            ? new[] { "late|2025|31 Dec", "same-day||repeat", "earlier||30 Dec", "oldest|2024|2 Mar" }
+            : new[] { "late||1 Jan", "same-day||repeat", "earlier|2025|30 Dec", "oldest|2024|2 Mar" }, stamps);
+        Assert.Equal("3", await page.Locator("tr[data-event-id='late'] .event-kind").GetAttributeAsync("data-place"));
+        Assert.Null(await page.Locator("tr[data-event-id='earlier'] .event-kind").GetAttributeAsync("data-place"));
+    }
+
+    /// <summary>Crosses the profile history's container boundary in both directions, as its frame narrows and as its text grows.</summary>
+    internal static async Task AssertProfileHistoryContainerBoundariesAsync(IPage page, ResponsiveContainerCondition[] conditions)
+    {
+        var condition = Assert.Single(conditions);
+        Assert.Null(condition.Name);
+        Assert.Equal("max", condition.Bound);
+        Assert.Equal("rem", condition.Unit);
+        Assert.Equal(15, condition.Value);
+        // Two days of a past year, a second past year, an announcement, a badge and a rival.
+        const string history = """
+            [
+              { "Id": "story", "Type": 6, "Text": "An announcement about the cup\n\nIts story names slug[ada_aging].", "OccurredAt": "2024-11-23T10:00:00Z" },
+              { "Id": "lost", "Type": 2, "Text": "slug[bo_biomarker] rank[2] prev[ada_aging]", "OccurredAt": "2024-11-22T10:00:00Z" },
+              { "Id": "badge", "Type": 5, "Text": "slug[ada_aging] badge[Podium] cat[Global] val[] place[1]", "OccurredAt": "2024-11-22T09:00:00Z" },
+              { "Id": "joined", "Type": 1, "Text": "slug[ada_aging]", "OccurredAt": "2023-03-28T10:00:00Z" }
+            ]
+            """;
+        Task FulfillEvents(IRoute route) => route.FulfillAsync(new() { ContentType = "application/json", Body = history });
+        Task FulfillAthletes(IRoute route) => route.FulfillAsync(new() { ContentType = "application/json", Body = Athletes });
+        await page.RouteAsync("**/api/events", FulfillEvents);
+        await page.RouteAsync("**/api/data/athletes", FulfillAthletes);
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        try
+        {
+            await NavigateAndSettleAsync(page, "/event-board-embed.html?embed=1&athlete=ada-aging&rows=all&linkNames=false&theme=dark");
+            await page.Locator("tr.main-row[data-event-id='joined']").WaitForAsync();
+            foreach (var fontSize in new[] { 16, 32 })
+            {
+                await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", fontSize);
+                var threshold = condition.Value * fontSize;
+                foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                {
+                    // The container is the whole frame, so the frame itself crosses the boundary.
+                    var width = (int)threshold + delta;
+                    await page.SetViewportSizeAsync(width, 900);
+                    var scenario = $"{width}px, {fontSize}px text";
+                    var result = await page.EvaluateAsync<JsonElement>("""
+                        async () => {
+                            await document.fonts.ready;
+                            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                            const root = document.getElementById('events-embed-root');
+                            const rows = [...root.querySelectorAll('tr.main-row')];
+                            const box = element => element.getBoundingClientRect();
+                            const days = rows.filter(row => row.classList.contains('day-start')).map(row => {
+                                const stamp = box(row.querySelector('time')), mark = box(row.querySelector('.event-avatar-frame'));
+                                const cell = row.querySelector('.event-message-cell'), words = box(cell), style = getComputedStyle(cell);
+                                const first = words.top + parseFloat(style.paddingTop), year = getComputedStyle(row, '::before');
+                                return {
+                                    above: stamp.bottom <= first + 1 && stamp.bottom <= mark.top + 1 && stamp.left >= mark.right - 1,
+                                    beside: stamp.right <= mark.left + 1 && Math.abs((stamp.top + stamp.bottom - mark.top - mark.bottom) / 2) <= 2,
+                                    markBeforeWords: mark.right <= words.left + 1,
+                                    yearClear: !row.dataset.year || parseFloat(year.top) + parseFloat(year.height) <= stamp.top - box(row).top + 1,
+                                    year: row.dataset.year || ''
+                                };
+                            });
+                            return {
+                                width: parseFloat(getComputedStyle(root).width),
+                                dateColumn: parseFloat(getComputedStyle(rows[0]).gridTemplateColumns),
+                                above: days.every(day => day.above), beside: days.every(day => day.beside),
+                                clear: days.every(day => day.markBeforeWords && day.yearClear),
+                                years: days.map(day => day.year).filter(Boolean).join(),
+                                repeat: rows.filter(row => row.classList.contains('day-repeat')).every(row => box(row.querySelector('time')).width <= 1),
+                                overflow: Math.max(0, document.documentElement.scrollWidth - innerWidth, root.scrollWidth - root.clientWidth,
+                                    ...rows.map(row => row.querySelector('.event-message-cell')).map(cell => cell.scrollWidth - cell.clientWidth))
+                            };
+                        }
+                        """);
+                    var stacked = width <= threshold;
+                    Assert.Equal(width, result.GetProperty("width").GetDouble(), 1);
+                    Assert.True(result.GetProperty("dateColumn").GetDouble() == 0 == stacked, $"{scenario}: wrong date column.");
+                    Assert.True(result.GetProperty(stacked ? "above" : "beside").GetBoolean(), $"{scenario}: a day's stamp is not {(stacked ? "above its words" : "beside its mark")}.");
+                    Assert.True(result.GetProperty("clear").GetBoolean(), $"{scenario}: a mark, year or stamp touches its neighbour.");
+                    Assert.Equal("2024,2023", result.GetProperty("years").GetString());
+                    Assert.True(result.GetProperty("repeat").GetBoolean(), $"{scenario}: a repeated day shows its stamp again.");
+                    Assert.True(result.GetProperty("overflow").GetDouble() <= 1, $"{scenario}: the history overflows.");
+                }
+            }
+        }
+        finally
+        {
+            await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Null });
+            await page.UnrouteAsync("**/api/events", FulfillEvents);
+            await page.UnrouteAsync("**/api/data/athletes", FulfillAthletes);
+        }
     }
 
     private async Task<IBrowserContext> OpenEventsAsync(int width, string scheme)
@@ -480,13 +636,13 @@ public sealed class HighlightsEventAnatomyBrowserTests(
         return context;
     }
 
-    private async Task<IBrowserContext> NewContextAsync(int width, string scheme)
+    private async Task<IBrowserContext> NewContextAsync(int width, string scheme, string timezone = "UTC")
     {
         var context = await Browser.NewContextAsync(new BrowserNewContextOptions
         {
             BaseURL = App.BaseAddress.ToString(),
             Locale = "en-US",
-            TimezoneId = "UTC",
+            TimezoneId = timezone,
             ColorScheme = scheme == "dark" ? ColorScheme.Dark : ColorScheme.Light,
             ReducedMotion = ReducedMotion.Reduce,
             ViewportSize = new ViewportSize { Width = width, Height = 900 }

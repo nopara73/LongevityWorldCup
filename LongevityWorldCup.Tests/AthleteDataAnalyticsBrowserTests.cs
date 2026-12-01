@@ -57,13 +57,23 @@ public sealed class AthleteDataAnalyticsBrowserTests(
                 if (!area || parseFloat(getComputedStyle(area).opacity) <= 0) problems.push('trend has no area');
                 const line = svg.querySelector('g:not(.sparkline-area) line');
                 if (getComputedStyle(line).stroke === getComputedStyle(svg.querySelector('.sparkline-track')).stroke) problems.push('trend line is not in its accent');
+                // A clock's change sits under its headline figure; a biomarker's ends its trend lane.
                 for (const row of rows) {
-                    const cell = row.querySelector('.biomarker-overview-result').getBoundingClientRect();
-                    const change = row.querySelector('.biomarker-overview-change')?.getBoundingClientRect();
-                    const value = row.querySelector('.biomarker-overview-current').getBoundingClientRect();
-                    if (!change) continue;
-                    if (change.top < value.bottom - 1) problems.push(`${row.dataset.measure}: change is not under the value`);
-                    if (change.left < cell.left - 1 || change.right > cell.right + 1 || change.bottom > cell.bottom + 1) problems.push(`${row.dataset.measure}: change escapes its cell`);
+                    const element = row.querySelector('.biomarker-overview-change');
+                    if (!element) continue;
+                    const change = element.getBoundingClientRect();
+                    if (row.classList.contains('result-clock')) {
+                        const cell = row.querySelector('.biomarker-overview-result').getBoundingClientRect();
+                        const value = row.querySelector('.biomarker-overview-current').getBoundingClientRect();
+                        if (change.top < value.bottom - 1) problems.push(`${row.dataset.measure}: change is not under the value`);
+                        if (change.left < cell.left - 1 || change.right > cell.right + 1 || change.bottom > cell.bottom + 1) problems.push(`${row.dataset.measure}: change escapes its cell`);
+                    } else {
+                        const lane = row.querySelector('.biomarker-overview-history').getBoundingClientRect();
+                        const trend = row.querySelector('.biomarker-overview-trend svg').getBoundingClientRect();
+                        if (!element.closest('.biomarker-overview-trend')) problems.push(`${row.dataset.measure}: change does not end its trend`);
+                        if (change.left < trend.right - 1 && change.top < trend.bottom - 1) problems.push(`${row.dataset.measure}: change overlaps its trend`);
+                        if (change.left < lane.left - 1 || change.right > lane.right + 1 || change.top < lane.top - 1 || change.bottom > lane.bottom + 1) problems.push(`${row.dataset.measure}: change escapes its cell`);
+                    }
                 }
                 const list = document.getElementById('biomarkerResultList');
                 if (list.scrollWidth > list.clientWidth + 1) problems.push('table pans sideways');
@@ -94,6 +104,88 @@ public sealed class AthleteDataAnalyticsBrowserTests(
     }
 
     [Theory]
+    [InlineData(390)]
+    [InlineData(195)]
+    public async Task FullPrecisionReadingsAndChanges_FitTheResultTable(int width)
+    {
+        await using var context = await NewContextAsync(width, true);
+        var page = await OpenAsync(context);
+        await page.EvaluateAsync("""
+            async () => {
+                const athlete = structuredClone((await window.getSharedAthletes())[0]);
+                athlete.Biomarkers[0].MonocytePc = 7.6;
+                athlete.Biomarkers[1].MonocytePc = 7.246376811594203;
+                const { buildBiomarkerHistory, renderBiomarkerHistory } = window.analyticsTest;
+                renderBiomarkerHistory(buildBiomarkerHistory(athlete), [athlete]);
+            }
+            """);
+        var row = Row(page, "Monocytes (%)");
+        await Expect(row.Locator(".biomarker-overview-current")).ToHaveTextAsync("7.246376811594203");
+        await Expect(row.Locator(".biomarker-overview-change")).ToHaveTextAsync("−0.353623188405797");
+        var fits = await row.EvaluateAsync<bool>("""
+            row => {
+                const list = row.closest('#biomarkerResultList');
+                if (list.scrollWidth > list.clientWidth + 1) return false;
+                return [...row.querySelectorAll('.biomarker-overview-change, .biomarker-overview-current')].every(el => {
+                    const cell = el.closest('td').getBoundingClientRect();
+                    const range = document.createRange(); range.selectNodeContents(el);
+                    const lines = [...range.getClientRects()];
+                    return (innerWidth < 390 || lines.length === 1) && lines.every(line =>
+                        line.left >= cell.left - 1 && line.right <= cell.right + 1 &&
+                        line.top >= cell.top - 1 && line.bottom <= cell.bottom + 1);
+                });
+            }
+            """);
+        Assert.True(fits);
+    }
+
+    [Theory]
+    [InlineData(1440)]
+    [InlineData(390)]
+    public async Task SwitchingResults_KeepsThePressedRowInPlaceAndOnlyOnePanelExposed(int width)
+    {
+        await using var context = await NewContextAsync(width, false, reducedMotion: false);
+        var page = await OpenAsync(context);
+        var upper = Row(page, "Albumin (g/L)").GetByRole(AriaRole.Button);
+        var lower = Row(page, "ALT (U/L)").GetByRole(AriaRole.Button);
+        await upper.ClickAsync();
+        await page.WaitForFunctionAsync("() => document.querySelector('#athlete-biomarkers')._biomarkerHistory.expanded?.chart");
+
+        foreach (var button in new[] { lower, upper })
+        {
+            await button.FocusAsync();
+            await button.EvaluateAsync("""
+                button => {
+                    const section = button.closest('#athlete-biomarkers');
+                    const row = button.closest('tr');
+                    row.scrollIntoView({ block: 'center', behavior: 'instant' });
+                    window.resultSwitch = null;
+                    button.addEventListener('click', () => {
+                        const top = row.getBoundingClientRect().top;
+                        section.addEventListener('click', () => {
+                            const panels = section.querySelectorAll('.result-detail-row:not([hidden])').length;
+                            requestAnimationFrame(() => {
+                                const segmentAnimations = [...section.querySelectorAll('.biomarker-overview-trend svg')]
+                                    .flatMap(svg => svg.getAnimations({ subtree: true }));
+                                window.resultSwitch = { panels, drift: Math.abs(row.getBoundingClientRect().top - top),
+                                    animatedSegments: segmentAnimations.filter(a => a.effect?.target?.ownerSVGElement).length };
+                            });
+                        }, { once: true });
+                    }, { capture: true, once: true });
+                }
+                """);
+            await page.Keyboard.PressAsync("Enter");
+            await page.WaitForFunctionAsync("() => window.resultSwitch !== null");
+            var result = await page.EvaluateAsync<JsonElement>("window.resultSwitch");
+            Assert.Equal(1, result.GetProperty("panels").GetInt32());
+            Assert.InRange(result.GetProperty("drift").GetDouble(), 0, 1);
+            Assert.Equal(0, result.GetProperty("animatedSegments").GetInt32());
+            await Expect(button).ToBeFocusedAsync();
+            await Expect(button).ToHaveAttributeAsync("aria-expanded", "true");
+        }
+    }
+
+    [Theory]
     [InlineData(1440, true, false)]
     [InlineData(390, false, false)]
     [InlineData(390, false, true)]
@@ -118,6 +210,9 @@ public sealed class AthleteDataAnalyticsBrowserTests(
         }
         var page = await OpenAsync(context);
         await page.WaitForFunctionAsync("() => window.Chart?.getChart(document.getElementById('ageRadarChart'))?.scales?.r?.drawingArea > 0");
+        var fixtureVersion = await page.EvaluateAsync<string>("() => window.Chart.version");
+        await Expect(page.Locator("head script[src^='https://cdn.jsdelivr.net/npm/chart.js@']"))
+            .ToHaveAttributeAsync("src", $"https://cdn.jsdelivr.net/npm/chart.js@{fixtureVersion}");
         var canvas = page.Locator("#detailsModal .modal-content:not(.is-loading) #ageRadarChart[tabindex]");
         await canvas.ScrollIntoViewIfNeededAsync();
 
@@ -425,7 +520,7 @@ public sealed class AthleteDataAnalyticsBrowserTests(
                     for (const node of svg.querySelectorAll('*')) for (const attribute of node.attributes)
                         if (/NaN|Infinity/.test(attribute.value)) failures.push(`${values}: nonfinite ${attribute.name}`);
                     const ticks = [...svg.querySelectorAll('.sparkline-tick')].map(t => +t.getAttribute('x1'));
-                    if (ticks.length !== 4 || ticks[0] !== 8 || ticks[2] !== 112 || ticks[3] !== 112 || ticks[1] >= 10) failures.push('shared dates are not placed by elapsed time');
+                    if (ticks.length !== 4 || ticks[0] !== 8 || ticks[2] !== 152 || ticks[3] !== 152 || ticks[1] >= 10) failures.push('shared dates are not placed by elapsed time');
                     const measured = values.filter(isBiomarkerHistoryValue).length;
                     if (svg.querySelectorAll('circle').length !== measured) failures.push('measured or zero value disappeared');
                     if (svg.querySelectorAll('.is-latest').length !== (measured ? 1 : 0)) failures.push('latest value marker is wrong');
@@ -913,7 +1008,7 @@ public sealed class AthleteDataAnalyticsBrowserTests(
             });
         });
         var chartScript = Path.Combine(AppContext.BaseDirectory, "Fixtures", "chart.umd.js");
-        await context.RouteAsync("https://cdn.jsdelivr.net/npm/chart.js@4.6.1", route => route.FulfillAsync(new()
+        await context.RouteAsync("https://cdn.jsdelivr.net/npm/chart.js@*", route => route.FulfillAsync(new()
         {
             ContentType = "application/javascript", Path = chartScript
         }));

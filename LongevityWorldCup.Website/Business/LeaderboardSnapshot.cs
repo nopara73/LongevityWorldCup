@@ -26,7 +26,6 @@ public sealed record LeaderboardSnapshotRow(
     string MediaContact,
     string? LeaderboardThumbnailUrl)
 {
-    public int? AnchorRank { get; init; }
     public int MetricDecimals { get; init; } = 1;
     public string? AthleteName { get; init; }
     public IReadOnlyDictionary<string, LeaderboardOrderValue> OrderValues { get; init; } = new Dictionary<string, LeaderboardOrderValue>();

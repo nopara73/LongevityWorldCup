@@ -452,7 +452,7 @@ public sealed partial class BadgeFamilyBrowserTests(
         await FlowActionDockBrowserTests.ExpectNoHorizontalOverflowAsync(page);
     }
 
-    private async Task<IBrowserContext> NewBadgeContextAsync(int width, int height, bool dark)
+    private async Task<IBrowserContext> NewBadgeContextAsync(int width, int height, bool dark, JsonArray? badges = null)
     {
         var context = await NewContextAsync(Browser, App, new()
         {
@@ -470,7 +470,7 @@ public sealed partial class BadgeFamilyBrowserTests(
             michael["PersonalLink"] = null;
             michael["PodcastLink"] = null;
             // Sorted by the renderer: the row shows submissions, pace and the liver hexagon, then "+4".
-            michael["Badges"] = new JsonArray(
+            michael["Badges"] = badges ?? new JsonArray(
                 new JsonObject { ["BadgeLabel"] = "Age reduction", ["LeagueCategory"] = "Global", ["Place"] = 1 },
                 new JsonObject { ["BadgeLabel"] = "≥2 submissions" },
                 new JsonObject { ["BadgeLabel"] = "Best domain – liver", ["Place"] = 1 },

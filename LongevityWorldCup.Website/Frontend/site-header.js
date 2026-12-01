@@ -176,6 +176,10 @@ const customAlertMessage = document.getElementById('custom-alert-message');
 const customAlertCloseButton = document.getElementById('custom-alert-close');
 const loadingDialog = document.getElementById('loading-dialog');
 const customAlertQueue = [];
+const customAlertFaces = customAlertDialog.querySelector('.custom-alert-faces');
+const customAlertMotion = window.matchMedia?.('(prefers-reduced-motion: no-preference)');
+let customAlertDeal = null;
+customAlertMotion?.addEventListener?.('change', () => customAlertDeal?.cancel());
 let customAlertActive = null;
 let customAlertPreviousFocus = null;
 let customAlertOwnsScrollLock = false;
@@ -189,6 +193,9 @@ function closeCustomAlert() {
     }
 
     const dismissed = customAlertActive;
+    if (customAlertQueue.length) customAlertQueue[0].handover = true;
+    customAlertDeal?.cancel();
+    customAlertDeal = null;
     const restoreFocus = customAlertDialog.contains(document.activeElement) || document.activeElement === document.body;
     const previousFocus = customAlertPreviousFocus;
     customAlertActive = null;
@@ -311,8 +318,44 @@ function splitCustomAlertIds(text) {
 function customAlert(message, options) {
     return new Promise(resolve => {
         customAlertQueue.push({ message: String(message), options, resolve });
-        showNextCustomAlert();
+        if (customAlertActive) updateCustomAlertDeck();
+        else showNextCustomAlert();
     });
+}
+
+function updateCustomAlertDeck() {
+    const depth = String(Math.min(2, customAlertQueue.length));
+    if (customAlertDialog.dataset.queued !== depth) customAlertDialog.dataset.queued = depth;
+}
+
+function renderCustomAlertMark(tone, portrait, handover) {
+    const previous = customAlertFaces.firstElementChild;
+    const mark = document.createElement('span');
+    mark.className = 'custom-alert-mark';
+    mark.dataset.tone = tone;
+    mark.setAttribute('aria-hidden', 'true');
+    if (tone === 'success' && portrait instanceof HTMLImageElement && portrait.hasAttribute('src')) {
+        const stamp = portrait.cloneNode(false);
+        stamp.className = 'custom-alert-portrait';
+        mark.append(stamp);
+    }
+    const icon = document.createElement('i');
+    icon.className = `fas ${CUSTOM_ALERT_TONE_ICONS[tone]}`;
+    mark.append(icon);
+    customAlertFaces.replaceChildren(mark);
+
+    // Both faces belong to their own entry. An interrupted flip can only remove its outgoing face.
+    if (handover && customAlertMotion?.matches && previous.dataset.tone !== tone) {
+        mark.classList.add('is-turning-in');
+        previous.classList.remove('is-turning-in');
+        previous.classList.add('is-turning-out');
+        customAlertFaces.append(previous);
+        const removeOutgoing = event => {
+            if (event.target === previous && event.animationName === 'alertTurnOut') previous.remove();
+        };
+        previous.addEventListener('animationend', removeOutgoing);
+        previous.addEventListener('animationcancel', removeOutgoing);
+    }
 }
 
 function showNextCustomAlert() {
@@ -329,19 +372,19 @@ function showNextCustomAlert() {
         ? requestedTone
         : inferCustomAlertTone(message);
     customAlertDialog.dataset.tone = tone;
-    const mark = customAlertDialog.querySelector('.custom-alert-mark i');
-    if (mark) mark.className = `fas ${CUSTOM_ALERT_TONE_ICONS[tone]}`;
-    customAlertDialog.querySelector('.custom-alert-portrait')?.remove();
-    if (tone === 'success' && options?.portrait instanceof HTMLImageElement && options.portrait.hasAttribute('src')) {
-        const portrait = options.portrait.cloneNode(false);
-        portrait.className = 'custom-alert-portrait';
-        mark?.before(portrait);
-    }
+    customAlertDialog.toggleAttribute('data-handover', !!entry.handover);
+    updateCustomAlertDeck();
+    renderCustomAlertMark(tone, options?.portrait, entry.handover);
     renderCustomAlertMessage(message);
 
     customAlertDialog.hidden = false;
     customAlertOwnsScrollLock ||= !document.body.classList.contains('no-scroll');
     document.body.classList.add('no-scroll');
+    if (entry.handover && customAlertMotion?.matches) {
+        customAlertDeal = customAlertDialog.querySelector('.custom-alert-panel').animate?.(
+            [{ transform: 'translateY(-10px) scale(.96)' }, { transform: 'none' }],
+            { duration: 320, easing: 'cubic-bezier(.2, 0, 0, 1)' });
+    }
     if (tone === 'success') celebrateCustomAlert(options && options.celebrate);
     requestAnimationFrame(() => {
         updateCustomAlertMessageFocus();

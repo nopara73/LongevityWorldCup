@@ -433,6 +433,8 @@ interface MediaContactLink {
     readonly hostname: string;
 }
 
+interface StashedBadge { readonly text: string; readonly html: string; }
+
 interface Window {
     PhenoAge?: PhenoAgeApi;
     BortzAge?: BortzAgeApi;
@@ -540,11 +542,14 @@ interface Window {
     __lwcBadgeTipBound?: boolean;
     __lwcBadgeLightBound?: boolean;
     getBadgeRarity?(badge: ServerBadge): 'legendary' | 'rare' | '';
+    lwcVisibleFrame: () => { top: number; bottom: number };
     LwcBadges?: {
         searchText(athlete: BadgeAthlete, guess: unknown): string;
         celebrate(scope: Element | null | undefined): void;
         rarity(badge: ServerBadge): 'legendary' | 'rare' | '';
+        makeMedal(source: Element, extraClass: string): HTMLElement;
         stashOverflow(owner: HTMLElement, html: string): void;
+        openProfileBadgeCard(owner: HTMLElement, badges: readonly StashedBadge[] | undefined): void;
     };
     setBadges(athlete: BadgeAthlete, athleteCell: HTMLElement | null | undefined): void;
     computeBadges: (...args: unknown[]) => unknown;

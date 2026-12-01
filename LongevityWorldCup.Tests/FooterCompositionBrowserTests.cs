@@ -123,6 +123,43 @@ public sealed class FooterCompositionBrowserTests(
         BrowserContrast.AssertMinimum("footer", await BrowserContrast.MeasureVisibleTextAsync(page, ".footer-link-label"));
     }
 
+    [Fact]
+    public async Task Footer_PhoneLinksArePaintedAndTappableFromTheirFirstVisiblePixels()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true, HasTouch = true,
+            ReducedMotion = ReducedMotion.NoPreference
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/about");
+        await SettleAsync(page);
+        var issues = await page.EvaluateAsync<string[]>("""
+            async () => {
+                const links = [...document.querySelectorAll('.footer a:is([href="/history"], [href="/ruleset"])')];
+                if (links.length !== 2) return ['Missing History or Ruleset'];
+                const entry = scrollY + links[0].getBoundingClientRect().top - innerHeight;
+                const issues = [];
+                for (const pixels of [2, 16, 40]) {
+                    scrollTo({ top: entry + pixels, behavior: 'instant' });
+                    await new Promise(requestAnimationFrame);
+                    for (const link of links) {
+                        const box = link.getBoundingClientRect();
+                        const visible = Math.min(box.bottom, innerHeight) - box.top;
+                        if (Math.abs(visible - pixels) > 1) return ['Unexpected scroll position'];
+                        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + visible / 2);
+                        let opacity = 1;
+                        for (let node = link; node; node = node.parentElement) opacity *= getComputedStyle(node).opacity;
+                        if (opacity !== 1 || !link.contains(hit))
+                            issues.push(link.pathname + ' at ' + pixels + 'px: opacity ' + opacity + ', hit ' + hit?.tagName);
+                    }
+                }
+                return issues;
+            }
+            """);
+        Assert.Empty(issues);
+    }
+
     [Theory]
     [InlineData(376)]
     [InlineData(377)]
