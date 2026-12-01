@@ -89,21 +89,33 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             JsonSerializer.SerializeToNode(Note("p2", "Ari", day, "2026-06-19", string.Join("\n", Enumerable.Repeat($"Day {day}.", 8)),
                 replies: [Reply($"r{day}", "p3", "Bea", "Nice.", "2026-06-19T09:00:00Z")]))).ToArray());
         state["public"]!["notes"] = state["notes"]!.DeepClone();
+        await context.AddInitScriptAsync("""
+            window.sheetRises = [];
+            (animate => Element.prototype.animate = function (...args) {
+                if (this.matches('#lmxNotes > article')) window.sheetRises.push(this.dataset.discussionPostChallengeDay);
+                return animate.apply(this, args);
+            })(Element.prototype.animate);
+            """);
         var page = await OpenDiscussionPolishAsync(context, state);
         const string hidden = "() => [...document.querySelectorAll('#lmxNotes > article')].filter(e => e.getBoundingClientRect().top < innerHeight && getComputedStyle(e).opacity !== '1').length";
-        const string moving = "() => document.getAnimations().filter(a => a.effect.target.closest?.('#lmxNotes > article') && a.effect.getTiming().iterations === 1).length";
         for (var pass = 0; pass < 2; pass++)
         {
+            // An observer made now reports after the page's own, so each step ends once they have seen it.
             for (var step = 0; step < 14; step++)
-            {
-                await page.Mouse.WheelAsync(0, 300);
-                await page.WaitForTimeoutAsync(30);
-            }
+                await page.EvaluateAsync("""
+                    () => {
+                        scrollBy({ top: 300, behavior: 'instant' });
+                        return new Promise(resolve => new IntersectionObserver((_, observer) => { observer.disconnect(); resolve(); }).observe(document.body));
+                    }
+                    """);
             await WaitForFiniteAnimationsAsync(page);
             Assert.Equal(0, await page.EvaluateAsync<int>(hidden));
             await page.EvaluateAsync("() => scrollTo({ top: 0, behavior: 'instant' })");
         }
-        Assert.Equal(0, await page.EvaluateAsync<int>(moving));
+        var rises = await page.EvaluateAsync<string[]>("() => window.sheetRises");
+        if (reducedMotion) Assert.Empty(rises);
+        else Assert.NotEmpty(rises);
+        Assert.Equal(rises.Distinct(), rises);
         Assert.Equal(0, await page.Locator("#lmxNotes [data-lmx-entrance]").CountAsync());
     }
 }
