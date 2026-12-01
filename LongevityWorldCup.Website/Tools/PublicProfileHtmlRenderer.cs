@@ -51,7 +51,7 @@ public static class PublicProfileHtmlRenderer
         }
 
         // Match the existing title rule: Ultimate rank in the title unless a
-        // different ranking view is strictly better. Keep canonical row anchors.
+        // different ranking view is strictly better.
         var viewRanks = new[] { "bortz", "pheno", "bortz-improvement", "improvement", "crowd" }
             .Select(view => (View: view, Rank: snapshot.Order(view).ToList().FindIndex(a => a.Row.Slug == row.Slug) + 1))
             .Where(candidate => candidate.Rank > 0 && candidate.Rank < row.Rank)
@@ -67,8 +67,8 @@ public static class PublicProfileHtmlRenderer
                 ["bortz-improvement"] = "Bortz Improvement", ["crowd"] = "Crowd Age"
             };
             html = SetContent(html, "athleteRankings",
-                RankingLink("ultimate", "Ultimate League", row.Rank, $"/leaderboard#rank-{row.Rank}") +
-                RankingLink(best.View == "improvement" ? "pheno-improvement" : best.View, labels[best.View], best.Rank, $"/league/{best.View}#rank-{row.Rank}"));
+                RankingLink("ultimate", "Ultimate League", row.Rank, "/leaderboard") +
+                RankingLink(best.View == "improvement" ? "pheno-improvement" : best.View, labels[best.View], best.Rank, $"/league/{best.View}"));
             html = html.Replace("id=\"athleteRankings\" aria-label=\"Competition rankings\" hidden", "id=\"athleteRankings\" aria-label=\"Competition rankings\"", StringComparison.Ordinal);
         }
 
@@ -167,8 +167,8 @@ public static class PublicProfileHtmlRenderer
             : $"id=\"{id}\" href=\"#\" style=\"display:none;\"", StringComparison.Ordinal);
     }
 
-    private static string RankingLink(string view, string name, int rank, string href) =>
-        $"<a class=\"league-link\" data-competition=\"{view}\" href=\"{href}\" aria-label=\"{Encode(name)}{(view == "ultimate" ? "" : " League")} rank {rank}\"><span>{Encode(name)}</span><strong>#{rank}</strong></a>";
+    private static string RankingLink(string view, string name, int rank, string path) =>
+        $"<a class=\"league-link\" data-competition=\"{view}\" href=\"{path}#rank-{rank}\" aria-label=\"{Encode(name)}{(view == "ultimate" ? "" : " League")} rank {rank}\"><span>{Encode(name)}</span><strong>#{rank}</strong></a>";
 
     private static string SignedProfile(double? value) => (value >= 0 ? "+" : "") + PublicHtmlFormat.Fixed(value);
     private static string Encode(string value) => WebUtility.HtmlEncode(value);

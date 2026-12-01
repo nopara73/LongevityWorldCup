@@ -3645,43 +3645,94 @@ a.lmx-note-mention:focus-visible {
 }
 
 .lmx-board-legend .lmx-habit-key {
-    min-width: 5.25rem;
-    min-height: 2.1rem;
-    border-radius: 999px;
     display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.42rem;
-    padding: 0 0.62rem;
-    background: var(--lmx-surface);
     border: 1px solid var(--lmx-border);
-    box-shadow: 0 8px 18px rgba(15, 23, 42, 0.08);
-    letter-spacing: 0;
+    border-radius: 999px;
+    background: var(--lmx-surface);
+    overflow: clip;
+}
+
+#lmxBoardSection .lmx-habit-key button {
+    position: relative;
+    width: max(44px, 2.75rem);
+    min-width: 0;
+    min-height: max(44px, 2.75rem);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+}
+
+#lmxBoardSection .lmx-habit-key button[aria-pressed="true"] {
+    background: rgba(var(--lmx-category-soft), 0.14);
+}
+
+#lmxBoardSection .lmx-habit-key button:disabled {
+    opacity: 1;
+    cursor: default;
+}
+
+@media (hover: hover) {
+    #lmxBoardSection .lmx-habit-key button:enabled:hover {
+        background: rgba(var(--lmx-category-soft), 0.14);
+    }
+}
+
+#lmxBoardSection .lmx-habit-key button::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 3px;
+    background: var(--lmx-category-accent);
+    transform: scaleX(0);
+    transition: transform var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+}
+
+#lmxBoardSection .lmx-habit-key button[aria-pressed="true"]::after {
+    transform: none;
+}
+
+#lmxBoardSection .lmx-habit-key button:focus-visible {
+    outline: 3px solid var(--lmx-category-accent);
+    outline-offset: -3px;
 }
 
 .lmx-board-legend .lmx-habit-key i {
     color: var(--lmx-category-accent);
     font-size: 0.94rem;
     line-height: 1;
+    transition: transform var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
 }
 
-.lmx-inactive-toggle {
+#lmxBoardSection .lmx-habit-key button[aria-pressed="true"] i {
+    transform: scale(1.15);
+}
+
+#lmxBoardSection .lmx-inactive-toggle {
     min-height: 44px;
-    padding: 0 0.15rem;
-    border: 0;
-    background: transparent;
+    margin: 0;
+    padding: 0 0.9rem;
+    border: 1px solid var(--lmx-border);
+    border-radius: 999px;
+    background: var(--lmx-surface);
+    box-shadow: none;
     color: var(--lmx-muted);
     font: inherit;
     font-size: 0.82rem;
     font-weight: 850;
     line-height: 1;
     cursor: pointer;
+    transition: border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
 }
 
-.lmx-inactive-toggle:hover {
+#lmxBoardSection .lmx-inactive-toggle:hover {
+    border-color: var(--lmx-accent);
     color: var(--lmx-ink);
-    text-decoration: underline;
-    text-underline-offset: 0.18em;
 }
 
 .lmx-inactive-toggle:focus-visible {
@@ -3699,9 +3750,7 @@ a.lmx-note-mention:focus-visible {
 
 .lmx-board-scroll {
     overflow-x: auto;
-    padding: 0.35rem 0.35rem 0.65rem;
     overscroll-behavior-inline: contain;
-    scrollbar-gutter: stable;
     scrollbar-width: thin;
     scrollbar-color: var(--lmx-border-strong) var(--lmx-surface-muted);
     -webkit-overflow-scrolling: touch;
@@ -3723,44 +3772,52 @@ a.lmx-note-mention:focus-visible {
 }
 
 .lmx-board {
-    --lmx-day-columns: repeat(14, 2.55rem);
-    --lmx-board-min-width: 61.75rem;
-    --lmx-sticky-name-width: 16rem;
-    --lmx-sticky-score-width: 4.8rem;
-    --lmx-board-gap: 0.35rem;
-    --lmx-board-row-padding: 0.35rem;
-    --lmx-sticky-gap-cover: calc(var(--lmx-board-gap) + 0.05rem);
-    min-width: max(100%, var(--lmx-board-min-width));
+    /* The script sizes the days so that only whole days show beside the pinned columns;
+       the spare pixels widen the name. */
+    --lmx-day-width: 2.55rem;
+    --lmx-day-count: 14;
+    --lmx-day-slack: 0px;
+    --lmx-sticky-name-width: calc(19rem + var(--lmx-day-slack));
+    --lmx-sticky-score-width: 5.25rem;
+    --lmx-board-inset: var(--lmx-pad, 1rem);
+    --lmx-board-end: 0.75rem;
+    position: relative;
     width: 100%;
-}
-
-.lmx-board.public {
-    min-width: max(100%, var(--lmx-board-min-width));
+    min-width: max(100%, calc(var(--lmx-sticky-name-width) + var(--lmx-sticky-score-width) + var(--lmx-day-count) * var(--lmx-day-width) + var(--lmx-board-end)));
 }
 
 .lmx-board.roster {
-    --lmx-board-min-width: 53.2rem;
-    min-width: max(100%, var(--lmx-board-min-width));
+    --lmx-sticky-score-width: 0rem;
+}
+
+@media (min-width: 761px) and (max-width: 1000px) {
+    .lmx-board {
+        --lmx-sticky-name-width: calc(13.5rem + var(--lmx-day-slack));
+    }
+
+    .lmx-board .lmx-participant-name {
+        grid-template-columns: 2.25rem 1.75rem minmax(0, 1fr);
+        gap: 0.4rem;
+    }
+
+    .lmx-board .lmx-participant-name .lmx-participant-avatar {
+        width: 1.75rem;
+        height: 1.75rem;
+    }
 }
 
 .lmx-board-row {
     --lmx-row-surface: var(--lmx-surface);
     display: grid;
-    grid-template-columns: var(--lmx-sticky-name-width) var(--lmx-sticky-score-width) var(--lmx-day-columns);
-    gap: var(--lmx-board-gap);
+    grid-template-columns: var(--lmx-sticky-name-width) var(--lmx-sticky-score-width) repeat(var(--lmx-day-count), var(--lmx-day-width));
     align-items: center;
-    min-height: 3rem;
-    padding: var(--lmx-board-row-padding);
-    border-radius: 8px;
+    min-height: 4.5rem;
+    padding-right: var(--lmx-board-end);
     background: var(--lmx-row-surface);
 }
 
-.lmx-board.public .lmx-board-row {
-    grid-template-columns: var(--lmx-sticky-name-width) var(--lmx-sticky-score-width) var(--lmx-day-columns);
-}
-
 .lmx-board-row.lmx-roster-row {
-    grid-template-columns: var(--lmx-sticky-name-width) var(--lmx-day-columns);
+    grid-template-columns: var(--lmx-sticky-name-width) repeat(var(--lmx-day-count), var(--lmx-day-width));
 }
 
 .lmx-cell-strip {
@@ -3768,19 +3825,14 @@ a.lmx-note-mention:focus-visible {
 }
 
 .lmx-board-row.header {
-    position: sticky;
-    top: 0;
+    --lmx-row-surface: var(--lmx-surface-muted);
+    position: relative;
     z-index: 1;
-    background: var(--lmx-surface-muted);
+    min-height: 2.5rem;
     font-size: 0.78rem;
     color: var(--lmx-muted);
     font-weight: 700;
     text-transform: uppercase;
-}
-
-.lmx-board-row:not(.header):nth-child(even) {
-    --lmx-row-surface: var(--lmx-surface-muted);
-    background: var(--lmx-row-surface);
 }
 
 .lmx-board-row.inactive {
@@ -3798,70 +3850,34 @@ a.lmx-note-mention:focus-visible {
     position: sticky;
     z-index: 2;
     align-self: stretch;
+    box-sizing: border-box;
     background: var(--lmx-row-surface);
 }
 
 .lmx-board-row > .lmx-name {
-    left: calc(-1 * var(--lmx-board-row-padding));
+    left: 0;
     align-content: center;
-    padding-inline: calc((var(--lmx-board-row-padding) * 2) + 0.35rem) 0.35rem;
-    border-radius: 0;
-    box-shadow: var(--lmx-board-gap) 0 0 var(--lmx-row-surface);
+    padding-inline: var(--lmx-board-inset) 0.25rem;
 }
 
 .lmx-board-row > .lmx-number {
-    left: calc(var(--lmx-sticky-name-width) + var(--lmx-board-gap) - var(--lmx-board-row-padding));
+    left: var(--lmx-sticky-name-width);
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    border-radius: 0;
-    box-shadow: var(--lmx-sticky-gap-cover) 0 0 var(--lmx-row-surface);
-}
-
-.lmx-board-row.header > .lmx-name,
-.lmx-board-row.header > .lmx-number {
-    z-index: 4;
-    background: var(--lmx-surface-muted);
-}
-
-.lmx-board-row.header > .lmx-name {
-    box-shadow: var(--lmx-board-gap) 0 0 var(--lmx-surface-muted);
+    justify-content: flex-end;
+    padding-right: 0.9rem;
+    font-size: 1.3rem;
+    font-variant-numeric: tabular-nums;
 }
 
 .lmx-board-row.header > .lmx-number {
-    box-shadow: var(--lmx-sticky-gap-cover) 0 0 var(--lmx-surface-muted);
+    font-size: inherit;
 }
 
-.lmx-board-row:not(.header):nth-child(even) > .lmx-name,
-.lmx-board-row:not(.header):nth-child(even) > .lmx-number {
-    background: var(--lmx-row-surface);
-}
-
-.lmx-board-row:not(.header):nth-child(even) > .lmx-name {
-    box-shadow: var(--lmx-board-gap) 0 0 var(--lmx-row-surface);
-}
-
-.lmx-board-row:not(.header):nth-child(even) > .lmx-number {
-    box-shadow: var(--lmx-sticky-gap-cover) 0 0 var(--lmx-row-surface);
-}
-
+/* Days slide under the pinned columns. */
+.lmx-board-row > .lmx-number,
 .lmx-board-row.lmx-roster-row > .lmx-name {
-    border-radius: 0;
-    box-shadow:
-        var(--lmx-board-gap) 0 0 var(--lmx-surface),
-        0.55rem 0 0.75rem -0.82rem rgba(15, 23, 42, 0.55);
-}
-
-.lmx-board-row.lmx-roster-row.header > .lmx-name {
-    box-shadow:
-        var(--lmx-board-gap) 0 0 var(--lmx-surface-muted),
-        0.55rem 0 0.75rem -0.82rem rgba(15, 23, 42, 0.55);
-}
-
-.lmx-board-row.lmx-roster-row:not(.header):nth-child(even) > .lmx-name {
-    box-shadow:
-        var(--lmx-board-gap) 0 0 var(--lmx-surface-muted),
-        0.55rem 0 0.75rem -0.82rem rgba(15, 23, 42, 0.55);
+    border-right: 1px solid var(--lmx-border);
 }
 
 .lmx-board .lmx-board-row.lmx-full-marks {
@@ -3900,8 +3916,8 @@ a.lmx-note-mention:focus-visible {
 .lmx-participant-name {
     min-width: 0;
     display: grid;
-    grid-template-columns: 2.25rem 1.75rem minmax(0, 1fr);
-    gap: 0.5rem;
+    grid-template-columns: 2.25rem 2.25rem minmax(0, 1fr);
+    gap: 0.6rem;
     align-items: center;
 }
 
@@ -3924,8 +3940,8 @@ a.lmx-note-mention:focus-visible {
 }
 
 .lmx-participant-avatar {
-    width: 1.75rem;
-    height: 1.75rem;
+    width: 2.25rem;
+    height: 2.25rem;
     border: 2px solid var(--secondary-color, #ff4f87);
     border-radius: 999px;
     background: var(--lmx-surface-muted);
@@ -3953,19 +3969,24 @@ a.lmx-note-mention:focus-visible {
 .lmx-row-badges {
     display: flex;
     gap: 0.25rem;
+}
+
+.lmx-board-row.inactive .lmx-participant-label {
+    display: flex;
     flex-wrap: wrap;
-    margin-top: 0.18rem;
+    align-items: center;
+    column-gap: 0.35rem;
 }
 
 .lmx-row-badges em {
     display: inline-flex;
     align-items: center;
     min-height: 1.15rem;
-    padding: 0 0.35rem;
+    padding: 0 0.3rem;
     border-radius: 999px;
     background: var(--lmx-danger-soft);
     color: var(--lmx-danger);
-    font-size: 0.62rem;
+    font-size: 0.58rem;
     font-style: normal;
     font-weight: 900;
     line-height: 1;
@@ -3995,25 +4016,37 @@ a.lmx-note-mention:focus-visible {
 
 .lmx-cell {
     position: relative;
-    width: 2.25rem;
-    height: 2.25rem;
-    border-radius: 7px;
-    border: 1px solid var(--lmx-border);
-    display: inline-flex;
+    min-width: 0;
+    height: 3.6rem;
+    display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
     box-sizing: border-box;
+    border: 0 solid transparent;
     font-family: Orbitron, Roboto, sans-serif;
     font-size: 0.8rem;
     font-weight: 700;
     color: var(--lmx-muted);
-    background: var(--lmx-surface);
 }
 
-.lmx-cell.empty {
-    background: var(--lmx-surface-muted);
-    border-color: var(--lmx-border);
-    box-shadow: inset 0 0 0 1px rgba(226, 232, 240, 0.72);
+/* Neighbouring days join into one band, rounded where a run of check-ins starts and ends. */
+.lmx-cell:is(.practice, .score-low, .score-mid, .score-high) {
+    overflow: clip;
+}
+
+.lmx-cell:is(.practice, .score-low, .score-mid, .score-high):not(.lmx-run-end) {
+    box-shadow: inset -1px 0 0 color-mix(in srgb, var(--lmx-row-surface, var(--lmx-surface)) 72%, transparent);
+}
+
+.lmx-cell.lmx-run-start {
+    border-start-start-radius: var(--lwc-radius-md, 8px);
+    border-end-start-radius: var(--lwc-radius-md, 8px);
+}
+
+.lmx-cell.lmx-run-end {
+    border-start-end-radius: var(--lwc-radius-md, 8px);
+    border-end-end-radius: var(--lwc-radius-md, 8px);
 }
 
 .lmx-cell.practice {
@@ -4037,10 +4070,16 @@ a.lmx-note-mention:focus-visible {
 }
 
 .lmx-cell.lmx-reporting-open {
+    border: 1px dashed var(--lmx-border-strong);
+    border-radius: var(--lwc-radius-md, 8px);
     background: var(--lmx-surface-muted);
-    border-style: dashed;
     color: var(--lmx-muted);
     box-shadow: none;
+    overflow: visible;
+}
+
+.lmx-board-row:not(.header) .lmx-cell.lmx-reporting-open {
+    margin-inline: 1px;
 }
 
 .lmx-reporting-start {
@@ -4073,48 +4112,135 @@ a.lmx-note-mention:focus-visible {
 }
 
 .lmx-cell-breakdown {
-    flex-direction: column;
-    gap: 0.12rem;
-    padding: 0.15rem;
+    gap: 0.2rem;
     line-height: 1;
 }
 
 .lmx-cell-score {
     display: block;
     min-height: 0.72rem;
-    font-size: 0.7rem;
+    font-size: 0.72rem;
     line-height: 1;
 }
 
+/* Each habit is a string of beads in the key's order, running on from day to day. */
 .lmx-habit-marks {
+    --lmx-bead: 0.375rem;
+    --lmx-string: 0.5rem;
+    width: 100%;
     display: grid;
-    grid-template-columns: repeat(4, 0.38rem);
-    gap: 0.08rem;
-    justify-content: center;
 }
 
 .lmx-habit-mark {
-    width: 0.38rem;
-    height: 0.38rem;
-    border: 1px solid currentColor;
-    border-radius: 999px;
-    box-sizing: border-box;
-    overflow: hidden;
+    position: relative;
+    height: var(--lmx-string);
     font-size: 0;
     line-height: 0;
 }
 
-.lmx-habit-mark.full {
+.lmx-habit-mark::before,
+.lmx-habit-mark::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+}
+
+.lmx-habit-mark::before {
+    inset-inline: 0;
+    height: 2px;
+    margin-top: -1px;
+    background: color-mix(in srgb, currentColor 34%, transparent);
+}
+
+.lmx-run-start .lmx-habit-mark::before {
+    inset-inline-start: 50%;
+}
+
+.lmx-run-end .lmx-habit-mark::before {
+    inset-inline-end: 50%;
+}
+
+/* A missed habit breaks its string. */
+.lmx-habit-mark.missed::before {
+    content: none;
+}
+
+.lmx-habit-mark::after {
+    left: 50%;
+    width: var(--lmx-bead);
+    height: var(--lmx-bead);
+    margin: calc(var(--lmx-bead) / -2) 0 0 calc(var(--lmx-bead) / -2);
+    box-sizing: border-box;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+    background: var(--lmx-surface);
+}
+
+.lmx-habit-mark.full::after {
     background: currentColor;
 }
 
-.lmx-habit-mark.partial {
-    background: linear-gradient(to top, currentColor 50%, transparent 50%);
+.lmx-habit-mark.partial::after {
+    background: linear-gradient(to top, currentColor 50%, var(--lmx-surface) 50%);
 }
 
-.lmx-habit-mark.missed {
-    background: transparent;
+.lmx-habit-mark.missed::after {
     opacity: 0.62;
+}
+
+/* Days outside the scored fortnight stay readable but step back. */
+.lmx-cell:not(.lmx-day-counted, .lmx-reporting-open) .lmx-habit-mark {
+    opacity: 0.6;
+}
+
+/* The habit key can single one string out; it takes the room of all four. */
+.lmx-board[data-lane] .lmx-habit-marks {
+    --lmx-bead: 0.875rem;
+    --lmx-string: 2rem;
+}
+
+.lmx-board[data-lane="sleep"] .lmx-habit-mark:not([data-key="sleep"]),
+.lmx-board[data-lane="exercise"] .lmx-habit-mark:not([data-key="exercise"]),
+.lmx-board[data-lane="nutrition"] .lmx-habit-mark:not([data-key="nutrition"]),
+.lmx-board[data-lane="vices"] .lmx-habit-mark:not([data-key="vices"]) {
+    display: none;
+}
+
+@media (forced-colors: active) {
+    .lmx-habit-mark {
+        --lmx-surface: Canvas;
+        forced-color-adjust: none;
+    }
+
+    #lmxBoardSection .lmx-habit-key button[aria-pressed="true"] {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+}
+
+.lmx-day-cursor {
+    position: absolute;
+    z-index: 0;
+    inset-block: 0;
+    left: 0;
+    width: var(--lmx-day-width);
+    translate: calc(var(--lmx-sticky-name-width) + var(--lmx-sticky-score-width) + var(--lmx-cursor-column, 0) * var(--lmx-day-width)) 0;
+    background: color-mix(in srgb, var(--lmx-accent) 9%, transparent);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+}
+
+.lmx-day-cursor.is-on {
+    opacity: 1;
+    transition: opacity var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), translate 120ms var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .lmx-day-cursor,
+    .lmx-day-cursor.is-on {
+        transition: none;
+    }
 }
 
 .lmx-checkin-list {
@@ -5121,11 +5247,13 @@ a.lmx-note-mention:focus-visible {
     }
 
     .lmx-board-legend .lmx-habit-key {
-        min-height: 2.15rem;
+        flex: 0 1 11rem;
     }
 
-    .lmx-inactive-toggle {
-        min-height: max(44px, 2.5rem);
+    #lmxBoardSection .lmx-habit-key button {
+        flex: 1 1 44px;
+        width: auto;
+        min-width: 44px;
     }
 
     .lmx-board-wrap {
@@ -5133,28 +5261,26 @@ a.lmx-note-mention:focus-visible {
     }
 
     .lmx-week-pager {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 0.35rem;
-        align-items: stretch;
-        margin: 0.7rem 0.55rem 0;
-        padding: 0.28rem;
-        border: 1px solid var(--lmx-border);
-        border-radius: 12px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid var(--lmx-border);
         background: var(--lmx-surface-muted);
     }
 
-    .lmx-week-pager button {
-        min-width: 0;
-        min-height: 2.75rem;
-        padding: 0.25rem 0.35rem;
-        border: 1px solid var(--lmx-border);
-        border-radius: var(--lwc-radius-md);
-        background: var(--lmx-surface);
+    #lmxBoardSection .lmx-week-pager button {
+        flex: 0 1 auto;
+        min-width: 44px;
+        min-height: 44px;
+        margin: 0;
+        padding: 0.25rem 0.85rem;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
         color: var(--lmx-ink);
-        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
         display: inline-flex;
-        flex-wrap: wrap;
         align-items: center;
         justify-content: center;
         gap: 0.42rem;
@@ -5165,10 +5291,12 @@ a.lmx-note-mention:focus-visible {
         touch-action: manipulation;
     }
 
-    .lmx-week-pager button:not(:disabled):hover {
-        border-color: rgba(0, 188, 212, 0.48);
-        color: var(--lmx-ink);
-        box-shadow: 0 4px 10px rgba(15, 23, 42, 0.10);
+    #lmxBoardSection .lmx-week-pager button:not(:disabled) i {
+        color: var(--lmx-accent);
+    }
+
+    #lmxBoardSection .lmx-week-pager button:not(:disabled):hover {
+        background: var(--lmx-accent-soft);
     }
 
     .lmx-week-pager button:focus-visible {
@@ -5176,21 +5304,15 @@ a.lmx-note-mention:focus-visible {
         outline-offset: 2px;
     }
 
-    .lmx-week-pager button:disabled {
+    #lmxBoardSection .lmx-week-pager button:disabled {
         opacity: 1;
         color: var(--lmx-muted);
-        background: var(--lmx-surface-muted);
         cursor: not-allowed;
-        box-shadow: none;
     }
 
     .lmx-week-label {
-        grid-column: 1 / -1;
-        grid-row: 1;
-        min-width: 0;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
+        flex: 1 1 auto;
+        min-width: max-content;
         color: var(--lmx-ink);
         font-family: inherit;
         font-size: var(--lwc-type-sm);
@@ -5200,78 +5322,58 @@ a.lmx-note-mention:focus-visible {
         text-align: center;
     }
 
+    .lmx-board-wrap {
+        container: lmx-board / inline-size;
+    }
+
     .lmx-board-scroll {
         overflow-x: visible;
-        padding: 0.55rem;
     }
 
     .lmx-board,
-    .lmx-board.public,
     .lmx-board.roster {
+        --lmx-board-end: var(--lmx-board-inset);
         min-width: 0;
-        width: 100%;
-        display: grid;
-        gap: 0.65rem;
     }
 
-    .lmx-board-row.header {
+    .lmx-board-row.header,
+    .lmx-day-cursor {
         display: none;
     }
 
     .lmx-board-row,
-    .lmx-board.public .lmx-board-row,
     .lmx-board-row.lmx-roster-row {
-        grid-template-columns: repeat(6, minmax(0, 1fr));
-        align-items: stretch;
+        grid-template-columns: minmax(0, 1fr);
         min-height: 0;
-        padding: 0.65rem;
-        gap: 0.45rem;
-        border: 1px solid var(--lmx-border);
-        background: var(--lmx-surface);
+        padding: 0.8rem var(--lmx-board-inset) 0.9rem;
+        gap: 0.5rem;
     }
 
-    .lmx-board-row:not(.header):nth-child(even) {
-        background: var(--lmx-surface);
+    .lmx-board-row + .lmx-board-row:not(.header) {
+        border-top: 1px solid var(--lmx-border);
     }
 
-    .lmx-board .lmx-board-row.lmx-full-marks {
-        background: var(--lmx-row-surface);
+    .lmx-board-row.header + .lmx-board-row {
+        border-top: 0;
     }
 
     .lmx-board .lmx-board-row.lmx-full-marks-end {
-        border-bottom-color: var(--lmx-border-strong);
+        margin-bottom: 0;
+        border-bottom-width: 0;
+    }
+
+    .lmx-board .lmx-full-marks-end + .lmx-board-row {
+        border-top: 3px solid var(--lmx-border);
     }
 
     .lmx-board-row > .lmx-name,
     .lmx-board-row.lmx-roster-row > .lmx-name,
-    .lmx-board-row:not(.header):nth-child(even) > .lmx-name,
-    .lmx-board-row.lmx-roster-row:not(.header):nth-child(even) > .lmx-name {
-        grid-column: 1 / -1;
+    .lmx-board-row > .lmx-number {
         position: static;
-        left: auto;
         z-index: auto;
-        align-self: auto;
         padding-inline: 0;
-        border-radius: 0;
+        border-right: 0;
         background: transparent;
-        box-shadow: none;
-    }
-
-    .lmx-board-row > .lmx-number,
-    .lmx-board-row:not(.header):nth-child(even) > .lmx-number {
-        grid-column: span 2;
-        position: static;
-        left: auto;
-        z-index: auto;
-        min-height: 2.5rem;
-        padding: 0.35rem 0.45rem;
-        border-radius: 8px;
-        border: 1px solid var(--lmx-border);
-        background: var(--lmx-surface-muted);
-        display: grid;
-        align-content: center;
-        gap: 0.1rem;
-        font-size: 0.92rem;
     }
 
     .lmx-number::before {
@@ -5284,54 +5386,109 @@ a.lmx-note-mention:focus-visible {
         text-transform: uppercase;
     }
 
+    /* All fourteen days on one line, in two weeks only when enlarged text needs the room. */
     .lmx-cell-strip {
-        grid-column: 1 / -1;
         display: grid;
-        grid-template-columns: repeat(7, minmax(0, 1fr));
-        gap: 0.32rem;
+        grid-template-columns: repeat(14, minmax(0, 1fr));
+        row-gap: 0.4rem;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .lmx-page-older,
+        .lmx-page-newer {
+            animation: lmx-page-arrive 140ms var(--lwc-ease-enter, ease-out);
+        }
+
+        .lmx-page-older { --lmx-page-offset: -0.45rem; }
+        .lmx-page-newer { --lmx-page-offset: 0.45rem; }
+    }
+
+    /* The narrowest phones keep a full name and its score on one line. */
+    @container lmx-board (max-width: 22rem) {
+        .lmx-participant-name {
+            grid-template-columns: 2.25rem 1.75rem minmax(0, 1fr);
+            gap: 0.4rem;
+        }
+
+        .lmx-participant-name .lmx-participant-avatar {
+            width: 1.75rem;
+            height: 1.75rem;
+        }
     }
 
     .lmx-cell {
-        width: 100%;
         height: auto;
-        min-height: 2.75rem;
-        aspect-ratio: 1;
+        min-height: 3.4rem;
     }
 
     .lmx-cell-breakdown {
         justify-content: flex-end;
-        padding: 0.85rem 0.12rem 0.25rem;
-        gap: 0.15rem;
+        padding: 0.95rem 0 0.4rem;
     }
 
     .lmx-cell[data-day]::before {
         content: attr(data-day);
         position: absolute;
-        top: 0.22rem;
-        left: 0.26rem;
+        top: 0.24rem;
+        inset-inline: 0;
         color: var(--lmx-muted);
         font-family: Roboto, sans-serif;
         font-size: 0.56rem;
-        font-weight: 900;
+        font-weight: 700;
         line-height: 1;
-        letter-spacing: 0;
+        text-align: center;
     }
 
     .lmx-cell.lmx-reporting-start::after {
         display: none;
     }
 
+    /* Open days sit under the end of the scored line, on a line of their own. */
     .lmx-open-divider {
-        grid-column: 1 / -1;
+        grid-column: 1 / span 12;
+        align-self: center;
         display: flex;
         align-items: center;
         gap: var(--lwc-space-1);
-        border-top: 3px solid var(--lmx-border-strong);
-        margin-top: var(--lwc-space-1);
-        padding-top: var(--lwc-space-1);
+        padding-right: var(--lwc-space-2);
         color: var(--lmx-muted);
         font-size: var(--lwc-type-xs);
     }
+
+    .lmx-open-divider::after {
+        content: "";
+        flex: 1;
+        border-top: 1px dashed var(--lmx-border-strong);
+    }
+
+    @container lmx-board (max-width: 18rem) {
+        .lmx-board-legend .lmx-habit-key {
+            display: grid;
+            flex: none;
+            grid-template-columns: repeat(2, minmax(44px, 1fr));
+            border-radius: var(--lwc-radius-md);
+        }
+
+        .lmx-cell-strip {
+            grid-template-columns: repeat(7, minmax(0, 1fr));
+        }
+
+        .lmx-open-divider {
+            grid-column: 1 / span 5;
+        }
+
+        .lmx-week-label {
+            order: -1;
+            flex-basis: 100%;
+            min-width: 0;
+            padding-top: 0.5rem;
+        }
+    }
+}
+
+@keyframes lmx-page-arrive {
+    from { transform: translateX(var(--lmx-page-offset)); }
+    to { transform: none; }
 }
 
 @media (max-width: 620px) {
@@ -5504,6 +5661,7 @@ a.lmx-note-mention:focus-visible {
     --lmx-row-surface: var(--lmx-surface);
     grid-template-columns: minmax(0, 1fr);
     min-height: 3.25rem;
+    padding-inline: 1rem;
     background: var(--lmx-row-surface);
 }
 
@@ -5518,28 +5676,7 @@ a.lmx-note-mention:focus-visible {
     font-weight: 700;
 }
 
-/* Wide boards: days scrolling under the frozen Participant and Score columns
-   fade out at their edge instead of showing a sliver of a cut-off day. */
-.lmx-board-row > .lmx-number::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: calc(100% + var(--lmx-sticky-gap-cover));
-    width: 1.1rem;
-    pointer-events: none;
-    background: linear-gradient(to right, var(--lmx-row-surface) 70%, transparent);
-}
-
-.lmx-board-row.header > .lmx-number::after {
-    background: linear-gradient(to right, var(--lmx-surface-muted) 70%, transparent);
-}
-
 @media (max-width: 760px) {
-    .lmx-board-row > .lmx-number::after {
-        content: none;
-    }
-
     /* Phones: rank, athlete and score read on one line and the days follow.
        The score wraps under the name only when enlarged text needs the room. */
     .lmx-board .lmx-board-row:not(.header):not(.lmx-roster-row):not(.lmx-empty-row) {
@@ -5563,13 +5700,10 @@ a.lmx-note-mention:focus-visible {
         flex: 0 0 auto;
         margin-left: auto;
         align-self: center;
+        display: grid;
         justify-items: end;
-        min-height: 0;
-        padding: 0;
-        border: 0;
-        background: transparent;
-        box-shadow: none;
-        font-size: 1.15rem;
+        gap: 0.1rem;
+        font-size: 1.25rem;
         line-height: 1.1;
         text-align: right;
     }
@@ -5938,10 +6072,6 @@ a.lmx-note-mention:focus-visible {
 .lmx-page .lmx-board-meta {
     margin-top: var(--lwc-space-1);
     font-size: var(--lwc-type-xs);
-}
-
-.lmx-page .lmx-board-legend .lmx-habit-key {
-    box-shadow: none;
 }
 
 /* --- Discussion: one divided feed ----------------------------------------- */
@@ -6768,9 +6898,7 @@ html body .lmx-page #lmxAccessTabs .lmx-tab[aria-selected="true"] {
 }
 
 .lmx-page .lmx-board .lmx-board-row.lmx-board-row--self > .lmx-name {
-    box-shadow:
-        inset 3px 0 0 var(--lmx-accent),
-        var(--lmx-board-gap) 0 0 var(--lmx-row-surface);
+    box-shadow: inset 3px 0 0 var(--lmx-accent), inset 0 1px 0 var(--lmx-border);
 }
 
 @media (max-width: 760px) {
@@ -6962,38 +7090,76 @@ html body .lmx-page #lmxAccessTabs .lmx-tab[aria-selected="true"] {
 /* --- Board: one divided list ---------------------------------------------- */
 
 @media (min-width: 761px) {
-    .lmx-page .lmx-board .lmx-board-row:not(.header) {
-        border-radius: 0;
-    }
-
-    .lmx-page .lmx-board .lmx-board-row:not(.header):not(.lmx-full-marks):not(.lmx-board-row--self) {
-        --lmx-row-surface: var(--lmx-surface);
-        background: var(--lmx-row-surface);
-    }
-
     /* Dividers are drawn, not bordered, so every row keeps the same height. */
-    .lmx-page .lmx-board .lmx-board-row:not(.header) + .lmx-board-row:not(.header):not(.lmx-board-row--self) {
+    .lmx-page .lmx-board .lmx-board-row:not(.header) + .lmx-board-row:not(.header),
+    .lmx-page .lmx-board .lmx-board-row:not(.header) + .lmx-board-row:not(.header) > .lmx-number,
+    .lmx-page .lmx-board .lmx-board-row:not(.header) + .lmx-board-row:not(.header):not(.lmx-board-row--self) > .lmx-name {
         box-shadow: inset 0 1px 0 var(--lmx-border);
     }
 
-    .lmx-page .lmx-board .lmx-board-row.lmx-roster-row:not(.header) > .lmx-name {
-        box-shadow:
-            var(--lmx-board-gap) 0 0 var(--lmx-surface),
-            0.55rem 0 0.75rem -0.82rem rgba(15, 23, 42, 0.55);
-    }
-
-    .lmx-page .lmx-board .lmx-board-row.header {
-        border-radius: var(--lwc-radius-md);
-    }
-
-    /* Day numbers read as plain column labels, not as boxes above the boxes. */
+    /* Day numbers are plain column labels; one line runs under the fortnight that counts. */
     .lmx-page .lmx-board .lmx-header-days .lmx-cell {
-        height: 1.6rem;
+        align-self: stretch;
+        height: auto;
         border-color: transparent;
         background: transparent;
-        box-shadow: none;
         color: var(--lmx-muted);
         font-size: 0.72rem;
+        transition: color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+    }
+
+    .lmx-page .lmx-board .lmx-header-days .lmx-day-counted {
+        box-shadow: inset 0 -2px 0 var(--lmx-accent);
+        color: var(--lmx-ink);
+    }
+
+    .lmx-page .lmx-board .lmx-header-days .lmx-cell.is-cursor {
+        background: color-mix(in srgb, var(--lmx-accent) 9%, transparent);
+        color: var(--lmx-accent-hover);
+    }
+
+    /* Months of history sit off to the left; the browser skips their beads until they scroll near. */
+    .lmx-page .lmx-board .lmx-cell-breakdown:not(.lmx-reporting-open) {
+        content-visibility: auto;
+    }
+
+    /* Resting rows are a quiet bench under the race. */
+    .lmx-page .lmx-board .lmx-board-row.inactive {
+        min-height: 2.9rem;
+        content-visibility: auto;
+        contain-intrinsic-block-size: auto 2.9rem;
+    }
+
+    .lmx-page .lmx-board .lmx-board-row.inactive .lmx-participant-avatar {
+        justify-self: center;
+        width: 1.75rem;
+        height: 1.75rem;
+    }
+
+    .lmx-page .lmx-board .lmx-board-row.inactive > .lmx-number {
+        font-size: 1rem;
+    }
+
+    .lmx-page .lmx-board .lmx-board-row.inactive .lmx-cell {
+        height: 2.75rem;
+    }
+
+    .lmx-page .lmx-board .lmx-board-row.inactive .lmx-cell-score {
+        min-height: 0.6rem;
+        font-size: 0.6rem;
+    }
+
+    .lmx-page .lmx-board:not([data-lane]) .lmx-board-row.inactive .lmx-habit-marks {
+        --lmx-bead: 0.25rem;
+        --lmx-string: 0.375rem;
+    }
+
+    .lmx-page .lmx-board[data-lane] .lmx-board-row.inactive .lmx-habit-marks {
+        --lmx-string: 1.5rem;
+    }
+
+    .lmx-page .lmx-board .lmx-board-row.inactive .lmx-cell.empty:not(.lmx-reporting-open) {
+        background: none;
     }
 }
 
@@ -7004,9 +7170,7 @@ html body .lmx-page #lmxAccessTabs .lmx-tab[aria-selected="true"] {
 
 /* A missed day is a quiet dot, so the days that were checked in stand out. */
 .lmx-page .lmx-board .lmx-cell.empty:not(.lmx-reporting-open) {
-    border-color: transparent;
     background: radial-gradient(circle, color-mix(in srgb, var(--lmx-border-strong) 42%, transparent) 0 0.16rem, transparent 0.19rem);
-    box-shadow: none;
 }
 
 .lmx-page .lmx-rank.lmx-rank--podium {
