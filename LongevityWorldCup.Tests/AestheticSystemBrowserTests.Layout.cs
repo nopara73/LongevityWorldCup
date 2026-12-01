@@ -79,7 +79,8 @@ public sealed class AestheticLayoutBrowserTests(
         {
             new ViewportSize { Width = 1280, Height = 800 },
             new ViewportSize { Width = 390, Height = 844 },
-            new ViewportSize { Width = 640, Height = 390 }
+            new ViewportSize { Width = 640, Height = 390 },
+            new ViewportSize { Width = 560, Height = 320 }
         };
 
         await RunRouteWorkersAsync(
@@ -115,6 +116,7 @@ public sealed class AestheticLayoutBrowserTests(
                 Assert.True(
                     bounds.Width >= 90 && bounds.Height >= 90,
                     $"{path} artwork collapsed to {bounds.Width}x{bounds.Height}px at {viewport.Width}x{viewport.Height}.");
+                await Assertions.Expect(page.Locator("button[data-retry]")).ToBeInViewportAsync(new() { Ratio = 1 });
                 Assert.True(
                     await page.EvaluateAsync<bool>(
                         "() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) <= window.innerWidth + 1"),
