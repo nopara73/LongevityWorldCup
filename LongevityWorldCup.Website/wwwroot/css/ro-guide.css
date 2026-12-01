@@ -1513,6 +1513,7 @@
 .ro-guide .ro-body {
     display: grid;
     gap: var(--lwc-space-4);
+    container-type: inline-size;
 }
 
 .ro-guide .ro-body p {
@@ -1529,7 +1530,7 @@
 }
 
 .ro-guide .ro-body p::before {
-    content: "\f11e";
+    content: "\f11e" / "";
     position: absolute;
     left: var(--lwc-space-4);
     top: calc(var(--lwc-space-4) + 0.3em);
@@ -1547,7 +1548,7 @@
 }
 
 .ro-guide .ro-body p + p::before {
-    content: "\f071";
+    content: "\f071" / "";
     color: var(--lwc-gold, #f5c542);
 }
 
@@ -1605,5 +1606,17 @@
 
     .ro-guide .ro-body p::before {
         left: var(--lwc-space-3);
+    }
+}
+
+/* At large text sizes a permanent badge column can leave only a few letters per line. */
+@container (max-width: 13rem) {
+    .ro-guide .ro-body p {
+        padding: min(var(--lwc-space-4), 7cqi);
+    }
+
+    .ro-guide .ro-body p::before {
+        position: static;
+        margin-bottom: 0.4em;
     }
 }

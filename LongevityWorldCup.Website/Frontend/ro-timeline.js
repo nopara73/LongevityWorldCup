@@ -148,6 +148,7 @@
 
     // ---- Standings board: the current top of the Ultimate League ----
 
+    const remeasureLane = addReadingLane();
     if (!standings) return;
 
     const podium = standings.querySelector('.ro-podium');
@@ -398,128 +399,118 @@
         })
         .then(rows => { if (!controller.signal.aborted) render(rows); })
         .catch(fail)
-        .finally(() => clearTimeout(deadline));
-})();
+        .finally(() => {
+            clearTimeout(deadline);
+            remeasureLane?.();
+        });
 
-// The running lane: the poster's track continues down the page beside the
-// sheet, from the poster's edge to the chequered finish line. The runner holds
-// the reader's line (CSS sticky, so it tracks the scroll exactly); this block
-// only measures the lane and lights each waypoint as the runner passes it.
-(() => {
-    const guide = document.querySelector('.ro-guide');
-    const essay = guide?.querySelector('.ro-essay');
-    if (!guide || !essay) return;
-    const poster = guide.querySelector('.ro-artwork');
+    // The runner and the filled track are CSS-sticky. JavaScript measures the
+    // section boundaries when the page changes, then lights the marks as they pass.
+    function addReadingLane() {
+        const essay = guide?.querySelector('.ro-essay');
+        if (!essay) return;
+        const poster = guide.querySelector('.ro-artwork');
+        const sections = [...essay.querySelectorAll(':scope > :is(.ro-body, .ro-timeline)')];
 
-    const lane = document.createElement('div');
-    lane.className = 'ro-lane';
-    lane.setAttribute('aria-hidden', 'true');
-    const trail = document.createElement('span');
-    trail.className = 'ro-lane-trail';
-    const fill = document.createElement('span');
-    fill.className = 'ro-lane-fill';
-    trail.append(fill);
-    const runner = document.createElement('span');
-    runner.className = 'ro-lane-runner';
-    lane.append(trail, runner);
-    guide.append(lane);
+        const lane = document.createElement('div');
+        lane.className = 'ro-lane';
+        lane.setAttribute('aria-hidden', 'true');
+        const trail = document.createElement('span');
+        trail.className = 'ro-lane-trail';
+        const fill = document.createElement('span');
+        fill.className = 'ro-lane-fill';
+        trail.append(fill);
+        const runner = document.createElement('span');
+        runner.className = 'ro-lane-runner';
+        lane.append(trail, runner);
 
-    let marks = [];
-    let length = 0;
-    let line = 0;
-    let laneTop = 0;
-    let frame = 0;
-    let measuring = 0;
-    let synced = false;
+        const mark = (finish = false) => {
+            const element = document.createElement('span');
+            element.className = finish ? 'ro-lane-mark is-finish' : 'ro-lane-mark';
+            lane.append(element);
+            return element;
+        };
+        const marks = [mark(), ...sections.map(() => mark()), mark(true)];
+        guide.append(lane);
 
-    const mark = (y, finish) => {
-        const element = document.createElement('span');
-        element.className = finish ? 'ro-lane-mark is-finish' : 'ro-lane-mark';
-        element.style.top = `${y}px`;
-        return { element, y };
-    };
+        let positions = [];
+        let length = 0;
+        let line = 0;
+        let laneTop = 0;
+        let frame = 0;
+        let needsLayout = true;
 
-    // Offsets are layout positions, so the sheet's entrance transform never
-    // shifts the waypoints off their sections. Everything is read before
-    // anything is written, so a measure costs one style and layout pass.
-    function layout() {
-        measuring = 0;
-        if (!synced) {
-            synced = true;
-            // The lane runs the sheet's entrance on the sheet's clock, so the
-            // waypoints stay on their sections while the sheet slides in (and a
-            // late script doesn't give the lane an entrance of its own).
-            const sheetEntrance = essay.getAnimations?.().find(animation => animation.animationName === 'ro-sheet-up');
-            const laneEntrance = lane.getAnimations?.().find(animation => animation.animationName === 'ro-sheet-up');
-            if (sheetEntrance && laneEntrance) sheetEntrance.ready.then(() => { laneEntrance.startTime = sheetEntrance.startTime; }, () => {});
-        }
-        const finish = essay.querySelector(':scope > .ro-standings:not([hidden])') || essay.querySelector(':scope > .ro-actions');
-        const laneStyle = getComputedStyle(lane);
-        const shown = finish && laneStyle.display !== 'none';
-        let top = 0;
-        let stops = [];
-        let gutter = 0;
-        let scrollTop = 0;
-        let lastScroll = 0;
-        if (shown) {
+        function measure(scrollTop) {
+            const finish = essay.querySelector(':scope > .ro-standings:not([hidden])') || essay.querySelector(':scope > .ro-actions');
+            if (!finish) {
+                lane.hidden = true;
+                positions = [];
+                length = 0;
+                return;
+            }
+
+            // Layout offsets exclude the sheet's entrance transform. Finish all
+            // geometry reads before positioning the lane or any of its marks.
+            const essayTop = essay.offsetTop;
+            const left = essay.offsetLeft;
             const posterEnd = poster ? poster.offsetTop + poster.offsetHeight : 0;
-            // Where the axis passes the poster's corner (phones), the lane starts just clear of it.
-            const lead = parseFloat(laneStyle.getPropertyValue('--ro-lane-lead')) || 0;
-            top = Math.max(essay.offsetTop, posterEnd + lead);
-            // Sections are offset from inside the sheet's border.
-            const start = top - essay.offsetTop - essay.clientTop;
-            // The finish waypoint sits on the middle of the chequered strip.
+            const lead = parseFloat(getComputedStyle(lane).getPropertyValue('--ro-lane-lead')) || 0;
+            const top = Math.max(essayTop, posterEnd + lead);
+            const start = top - essayTop - essay.clientTop;
             const check = parseFloat(getComputedStyle(guide).getPropertyValue('--ro-check')) || 0;
-            length = Math.max(0, finish.offsetTop + check - start);
-            stops = [...essay.querySelectorAll(':scope > :is(.ro-body, .ro-timeline)')]
-                .map(section => section.offsetTop - start)
-                .filter(y => y > 0 && y < length);
             const guideBox = guide.getBoundingClientRect();
-            gutter = guideBox.left + essay.offsetLeft;
-            scrollTop = window.scrollY;
+            const height = window.innerHeight;
+            const lastScroll = document.documentElement.scrollHeight - height;
             laneTop = guideBox.top + scrollTop + top;
-            lastScroll = document.documentElement.scrollHeight - window.innerHeight;
+            length = Math.max(0, finish.offsetTop + check - start);
+            positions = [0, ...sections.map(section => section.offsetTop - start), length];
+            // A short page may need a lower reading line to reach the finish.
+            line = Math.round(Math.min(height - 24, Math.max(height * 0.38, laneTop + length - lastScroll)));
+
+            lane.hidden = false;
+            lane.style.top = `${top}px`;
+            lane.style.left = `${left}px`;
+            lane.style.height = `${length}px`;
+            lane.style.setProperty('--ro-gutter', `${guideBox.left + left}px`);
+            lane.style.setProperty('--ro-line', `${line}px`);
+            marks.forEach((element, i) => {
+                const y = positions[i];
+                element.hidden = i > 0 && i < marks.length - 1 && (y <= 0 || y >= length);
+                element.style.top = `${y}px`;
+            });
         }
 
-        marks.forEach(({ element }) => element.remove());
-        marks = [];
-        if (!shown) { length = 0; return; }
-        lane.style.top = `${top}px`;
-        lane.style.left = `${essay.offsetLeft}px`;
-        lane.style.height = `${length}px`;
-        lane.style.setProperty('--ro-gutter', `${gutter}px`);
-        marks = [mark(0, false), ...stops.map(y => mark(y, false)), mark(length, true)];
-        lane.append(...marks.map(({ element }) => element));
+        function update() {
+            frame = 0;
+            const scrollTop = window.scrollY;
+            if (needsLayout) {
+                needsLayout = false;
+                measure(scrollTop);
+            }
+            const at = Math.min(Math.max(line - laneTop + scrollTop, 0), length);
+            positions.forEach((y, i) => marks[i].classList.toggle('is-passed', y <= at + 0.5));
+            lane.classList.toggle('is-finished', length > 0 && at >= length - 0.5);
+        }
+        const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
+        const remeasure = () => { needsLayout = true; schedule(); };
 
-        // The reader's line sits a little above the middle of the view; on a
-        // short page it drops just far enough that the finish is always reached.
-        line = Math.round(Math.min(window.innerHeight - 24, Math.max(window.innerHeight * 0.38, laneTop + length - lastScroll)));
-        lane.style.setProperty('--ro-line', `${line}px`);
-        update(scrollTop);
+        window.addEventListener('scroll', schedule, { passive: true });
+        window.addEventListener('resize', remeasure);
+        if (typeof ResizeObserver === 'function') {
+            const resized = new ResizeObserver(remeasure);
+            resized.observe(essay);
+            resized.observe(document.body);
+        }
+        if (document.readyState !== 'complete') window.addEventListener('load', remeasure, { once: true });
+        requestAnimationFrame(() => {
+            // Share the sheet's entrance clock, including when this script loads late.
+            const entrance = element => element.getAnimations?.().find(animation => animation.animationName === 'ro-sheet-up');
+            const sheetEntrance = entrance(essay);
+            const laneEntrance = entrance(lane);
+            if (sheetEntrance && laneEntrance) sheetEntrance.ready.then(() => { laneEntrance.startTime = sheetEntrance.startTime; }, () => {});
+            requestAnimationFrame(() => lane.classList.add('is-live'));
+        });
+        schedule();
+        return remeasure;
     }
-
-    // Scrolling reads only the scroll position: the lane's place on the page is
-    // measured in layout().
-    function update(scrollTop = window.scrollY) {
-        frame = 0;
-        const at = Math.min(Math.max(line - (laneTop - scrollTop), 0), length);
-        marks.forEach(({ element, y }) => element.classList.toggle('is-passed', y <= at + 0.5));
-        lane.classList.toggle('is-finished', length > 0 && at >= length - 0.5);
-    }
-
-    const schedule = () => { if (!frame) frame = requestAnimationFrame(() => update()); };
-    const remeasure = () => { if (!measuring) measuring = requestAnimationFrame(layout); };
-    window.addEventListener('scroll', schedule, { passive: true });
-    window.addEventListener('resize', remeasure, { passive: true });
-    if (typeof ResizeObserver === 'function') {
-        const resized = new ResizeObserver(remeasure);
-        resized.observe(essay);
-        // The page's height moves the lane's place and the last scroll position.
-        resized.observe(document.body);
-    }
-    if (document.readyState !== 'complete') window.addEventListener('load', remeasure, { once: true });
-    // First measure with the next frame's layout, not a forced one now.
-    remeasure();
-    // Waypoints take their first state without a transition.
-    requestAnimationFrame(() => requestAnimationFrame(() => lane.classList.add('is-live')));
 })();
