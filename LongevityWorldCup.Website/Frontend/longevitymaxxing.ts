@@ -2282,9 +2282,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     function lmxAnimate(element: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions): boolean {
         if (!lmxMotionAllowed()) return false;
         try {
-            const styles = getComputedStyle(document.documentElement);
-            const easing = options.easing === LMX_EASE_STANDARD ? styles.getPropertyValue("--lwc-ease-standard").trim()
-                : options.easing === LMX_EASE_ENTER ? styles.getPropertyValue("--lwc-ease-enter").trim() : "";
+            const token = options.easing === LMX_EASE_STANDARD ? "--lwc-ease-standard"
+                : options.easing === LMX_EASE_ENTER ? "--lwc-ease-enter" : "";
+            const easing = token ? getComputedStyle(document.documentElement).getPropertyValue(token).trim() : "";
             const animation = element.animate(keyframes, { ...options, ...(easing ? { easing } : {}) });
             const stop = () => { if (reducedMotionQuery?.matches) animation.cancel(); };
             reducedMotionQuery?.addEventListener("change", stop);
@@ -3335,6 +3335,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         } else {
             const { days } = leaderboardDayWindow(state);
             cursor.insertAdjacentHTML("beforebegin", inactive.map((row, i) => boardRowHtml(row, inactive[i + 1], days, state)).join(""));
+            animateNewBoardRows(board.querySelectorAll<HTMLElement>(".lmx-board-row.inactive"));
         }
     }
 
@@ -3411,17 +3412,25 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return rows;
     }
 
+    function animateNewBoardRows(rows: Iterable<HTMLElement>): void {
+        const newcomers = Array.from(rows);
+        if (!newcomers.length || !lmxMotionAllowed()) return;
+        // Resolve the shared curve once before starting any row animation.
+        const easing = getComputedStyle(document.documentElement).getPropertyValue("--lwc-ease-enter").trim() || LMX_EASE_ENTER;
+        const frames = [{ opacity: 0, transform: "translateY(8px)", easing }, { transform: "none" }];
+        newcomers.forEach((row, index) => lmxAnimate(row, frames,
+            { duration: 240, delay: Math.min(index, 10) * 18, fill: "backwards" }));
+    }
+
     /** Standings glide to their new order; changed scores and days pop, and newcomers fade in. */
     function animateBoardRows(board: HTMLElement, before: Map<string, BoardRowSnapshot>): void {
         if (!before.size || !lmxMotionAllowed()) return;
         const origin = board.getBoundingClientRect().top;
-        let newcomers = 0;
+        const newcomers: HTMLElement[] = [];
         board.querySelectorAll<HTMLElement>(".lmx-board-row[data-participant-id]").forEach(row => {
             const previous = before.get(row.dataset.participantId || "");
             if (!previous) {
-                // The bench sits down one after another, to its own opacity.
-                lmxAnimate(row, [{ opacity: 0, transform: "translateY(8px)" }, { transform: "none" }],
-                    { duration: 240, delay: Math.min(newcomers++, 10) * 18, easing: LMX_EASE_ENTER, fill: "backwards" });
+                newcomers.push(row);
                 return;
             }
             const shift = previous.top - (row.getBoundingClientRect().top - origin);
@@ -3440,6 +3449,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             }
             animateChangedCells(row, ".lmx-cell[data-day]", cell => cell.dataset.day || "", previous.cells);
         });
+        animateNewBoardRows(newcomers);
     }
 
     function practiceDayCellHtml(cell: DayCell, state: PublicState, dayClasses: string): string {
