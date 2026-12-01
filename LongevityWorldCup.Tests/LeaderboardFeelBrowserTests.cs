@@ -212,7 +212,8 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
                 const rows = [...document.querySelectorAll('#athleteLeaderboard > table > tbody > tr[data-athlete-name]')].filter(r => r.getClientRects().length);
                 const row = rows[+tick.dataset.index];
                 const head = document.querySelector('#athleteLeaderboard thead');
-                const header = document.getElementById('site-sticky-header');
+                // The rows pass under the docked tools when they ride under the site header.
+                const header = document.querySelector('.leaderboard-toolbar.is-docked:not(.is-away)') || document.getElementById('site-sticky-header');
                 const clearance = row.getBoundingClientRect().top - header.getBoundingClientRect().bottom - head.getBoundingClientRect().height;
                 const board = document.querySelector('#athleteLeaderboard').getBoundingClientRect();
                 const table = head.closest('table').getBoundingClientRect();

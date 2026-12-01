@@ -213,6 +213,7 @@ function initializeLeaderboardFeel(): void {
     let scrubIndex: number | null = null;
     let railDirty = true;
     let tickKey = "";
+    let placedTrackHeight = -1;
     let activePointer: number | null = null;
     let captureTarget: HTMLElement | null = null;
     let pointerStartY = 0;
@@ -242,8 +243,10 @@ function initializeLeaderboardFeel(): void {
         window.clearTimeout(railHide);
         if (activePointer !== null) endScrub();
         finishBalloonMotion();
-        rail.classList.remove("is-visible", "is-scrubbing");
-        rail.inert = true;
+        if (!rail.inert) {
+            rail.classList.remove("is-visible", "is-scrubbing");
+            rail.inert = true;
+        }
         scrubbing = false;
     }
 
@@ -264,7 +267,12 @@ function initializeLeaderboardFeel(): void {
             rail.style.right = `${inset + 2}px`;
         }
         board!.classList.toggle("has-rank-rail", count >= 30);
-        if (count < 30) { tickKey = ""; track.replaceChildren(); hideRail(); return; }
+        if (count < 30) {
+            tickKey = "";
+            if (track.childElementCount) track.replaceChildren();
+            hideRail();
+            return;
+        }
         const stops = [0, 0.25, 0.5, 0.75, 1].map(fraction => Math.min(count - 1, Math.round(fraction * (count - 1))));
         const marks = [...new Set(stops)].map(index => ({ index, section: false }));
         const separator = body.querySelector<HTMLTableRowElement>("tr.tier-separator");
@@ -279,6 +287,7 @@ function initializeLeaderboardFeel(): void {
         // Resizing the viewport or sticky header must not detach a focused tick.
         if (key === tickKey) return;
         tickKey = key;
+        placedTrackHeight = -1;
         track.replaceChildren(...marks.map(({ index, section }) => {
             const tick = document.createElement("button");
             tick.type = "button";
@@ -294,17 +303,20 @@ function initializeLeaderboardFeel(): void {
     function placeTicks(): boolean {
         // Keep boundary and rank targets distinct even when their ranks are
         // close. Scrubbing still uses the continuous row index scale.
+        const height = track.clientHeight;
+        if (height === placedTrackHeight) return true;
         const ticks = Array.from(track.querySelectorAll<HTMLButtonElement>("button"));
-        if (track.clientHeight < (ticks.length - 1) * 44) return false;
-        const positions = ticks.map(tick => Number(tick.dataset["index"]) / (railRows.length - 1) * track.clientHeight);
+        if (height < (ticks.length - 1) * 44) return false;
+        placedTrackHeight = height;
+        const positions = ticks.map(tick => Number(tick.dataset["index"]) / (railRows.length - 1) * height);
         for (let i = 1; i < positions.length; i++) positions[i] = Math.max(positions[i]!, positions[i - 1]! + 44);
-        if (positions.length) positions[positions.length - 1] = Math.min(positions[positions.length - 1]!, track.clientHeight);
+        if (positions.length) positions[positions.length - 1] = Math.min(positions[positions.length - 1]!, height);
         for (let i = positions.length - 2; i >= 0; i--) positions[i] = Math.min(positions[i]!, positions[i + 1]! - 44);
         ticks.forEach((tick, i) => { tick.style.top = `${positions[i]}px`; });
         return true;
     }
 
-    function railActive(): boolean {
+    function railActive(sticky: number, headHeight: number): boolean {
         if (!board!.classList.contains("has-rank-rail") || byFlag?.checked
             || document.querySelector("dialog[open], .modal[style*='display: block'], .sidebar-overlay.active")) return false;
         const box = table!.getBoundingClientRect();
@@ -312,21 +324,26 @@ function initializeLeaderboardFeel(): void {
         // The last jump can reach the document's scroll limit before its row
         // reaches the header. Keep engaged navigation available to return up.
         const engaged = activePointer !== null || rail.contains(document.activeElement);
-        const bottomLimit = engaged ? stickyTop() + head.getBoundingClientRect().height + 1 : window.innerHeight * 0.6;
-        return headTop <= stickyTop() + 2 && box.top <= stickyTop() + 2 && box.bottom > bottomLimit;
+        const bottomLimit = engaged ? sticky + headHeight + 1 : window.innerHeight * 0.6;
+        // Docking the tools raises the column-head inset. Keep the rank rail's
+        // original entry point so it doesn't wake up while crossing the toolbar.
+        const siteHeader = parseFloat(root.style.getPropertyValue("--site-sticky-height")) || 52;
+        return headTop <= sticky + 2 && box.top <= (engaged ? sticky : siteHeader) + 2 && box.bottom > bottomLimit;
     }
 
     function syncRail(): void {
         railFrame = 0;
-        const line = stickyTop() + head.getBoundingClientRect().height + 8;
+        if (railDirty) buildRail();
+        if (railRows.length < 30) return;
+        const sticky = stickyTop();
+        const headHeight = head.getBoundingClientRect().height;
+        const line = sticky + headHeight + 8;
         // Measure ticks, thumb and pointer positions against the same geometry.
         rail.style.top = `${Math.round(line + 4)}px`;
-        if (railDirty) buildRail();
-        if (!railActive() || !placeTicks()) {
+        if (!railActive(sticky, headHeight) || !placeTicks()) {
             hideRail();
             return;
         }
-        if (railRows.length < 30) { hideRail(); return; }
         let low = 0;
         let high = railRows.length - 1;
         while (low < high) {
@@ -338,7 +355,8 @@ function initializeLeaderboardFeel(): void {
         // scroll all the way to the header. Keep its label under the pointer.
         const selected = scrubIndex === null ? low : Math.min(scrubIndex, railRows.length - 1);
         const current = railRows[selected];
-        thumb.textContent = current ? rankOf(current) : "";
+        const rank = current ? rankOf(current) : "";
+        if (thumb.textContent !== rank) thumb.textContent = rank;
         const thumbTop = 12 + (selected / (railRows.length - 1)) * track.clientHeight;
         thumb.style.top = `${thumbTop}px`;
         if (current && current !== balloonRow) {
@@ -347,7 +365,7 @@ function initializeLeaderboardFeel(): void {
             const src = portrait?.currentSrc || portrait?.src || "";
             balloonPicture.hidden = !src;
             if (src && balloonPicture.src !== src) balloonPicture.src = src;
-            balloonRank.textContent = rankOf(current);
+            balloonRank.textContent = rank;
             balloonName.textContent = current.dataset["athleteName"] || "";
             finishBalloonMotion();
             if (scrubbing && moving() && typeof balloonRank.animate === "function") {
@@ -359,8 +377,10 @@ function initializeLeaderboardFeel(): void {
         }
         const halfBalloon = balloon.offsetHeight / 2;
         balloon.style.top = `${Math.max(halfBalloon, Math.min(rail.clientHeight - halfBalloon, thumbTop))}px`;
-        rail.classList.add("is-visible");
-        rail.inert = false;
+        if (rail.inert) {
+            rail.classList.add("is-visible");
+            rail.inert = false;
+        }
         window.clearTimeout(railHide);
         if (activePointer === null && !rail.contains(document.activeElement)) railHide = window.setTimeout(hideRail, 1600);
     }

@@ -1,0 +1,283 @@
+// Keep the full leaderboard's existing controls in reach. The card and board
+// edges drive docking. All geometry is measured on layout, before styles change.
+(() => {
+    const main = document.querySelector<HTMLElement>('main[data-leaderboard-page="full"]');
+    const controls = main?.querySelector<HTMLElement>(".leaderboard-controls");
+    const toolbar = controls?.querySelector<HTMLElement>(".leaderboard-toolbar");
+    const search = toolbar?.querySelector<HTMLElement>(".search-container");
+    const board = document.getElementById("athleteLeaderboard");
+    if (!main || !controls || !toolbar || !search || !board || typeof window.matchMedia !== "function") return;
+
+    const root = document.documentElement;
+    const compact = window.matchMedia("(max-width: 768px), (max-width: 932px) and (max-height: 480px) and (orientation: landscape)");
+    const order = toolbar.querySelector<HTMLElement>("#leaderboardOrderPanel");
+    const sidebar = board.querySelector<HTMLElement>(":scope > .sidebar");
+    const panel = sidebar?.querySelector<HTMLElement>(".sidebar-panel");
+    const head = board.querySelector<HTMLElement>(":scope > table > thead");
+    const flags = board.querySelector<HTMLElement>(":scope > .flag-leaderboard");
+    const status = controls.querySelector<HTMLElement>(".leaderboard-controls-status");
+    // A sticky element cannot report its original position after it sticks.
+    const origin = document.createElement("div");
+    origin.className = "lb-dock-origin";
+    origin.setAttribute("aria-hidden", "true");
+    controls.before(origin);
+    const spacer = document.createElement("div");
+    spacer.className = "lb-dock-spacer";
+    spacer.setAttribute("aria-hidden", "true");
+    spacer.hidden = true;
+    toolbar.before(spacer);
+
+    type State = "rest" | "docked" | "away";
+    let state: State = "rest";
+    let dockAt = Infinity;
+    let deckAt = Infinity;
+    let leaveAt = Infinity;
+    let sticky = 52;
+    let lead = 0;
+    let pad = 0;
+    let restHeight = 0;
+    let dockHeight = 0;
+    let deckHeight = 0;
+    let desktopSlot = 0;
+    let measuredWidth = 0;
+    let measuredFont = 0;
+    let measuredCompact = compact.matches;
+    let layoutFrame = 0;
+    let rail: HTMLElement | null = null;
+    const px = (value: string) => parseFloat(value) || 0;
+    const inlineHeader = () => px(root.style.getPropertyValue("--site-visible-sticky-height")) || px(root.style.getPropertyValue("--site-sticky-height"));
+    const locked = () => document.body.classList.contains("no-scroll");
+    function put(element: HTMLElement | null, name: string, value: string): void {
+        if (element && element.style.getPropertyValue(name) !== value) element.style.setProperty(name, value);
+    }
+
+    function offsets(): void {
+        // Before the toolbar reaches the header the results are still below
+        // this inset. Keeping it ready avoids restyling the heads and focus
+        // clearance every time a reader crosses the edge of the card.
+        const held = Number.isFinite(dockAt) && state !== "away";
+        const top = held ? (sticky + dockHeight) + "px" : "";
+        put(sidebar, "--board-sticky-top", top);
+        for (const element of [head, flags]) {
+            put(element, "--board-sticky-top", top);
+            put(element, "--lb-deck-height", deckHeight ? deckHeight + "px" : "");
+        }
+        rail ??= document.querySelector<HTMLElement>(".lb-rail");
+        put(rail, "--lb-dock-height", held ? dockHeight + "px" : "");
+        // The native desktop toolbar is inside the scrollport. Only the
+        // results below it need extra clearance when brought into view.
+        const resultClearance = Number.isFinite(dockAt) ? dockHeight + deckHeight : deckHeight;
+        put(board, "--lb-result-clearance", !compact.matches && resultClearance ? resultClearance + "px" : "");
+        put(root, "scroll-padding-top", compact.matches && held ? "calc(max(3.25rem, var(--site-sticky-height, 0px)) + " + dockHeight + "px)" : "");
+    }
+
+    function setState(next: State): void {
+        if (state === next) return;
+        const awayChanged = state === "away" || next === "away";
+        state = next;
+        const fixed = next !== "rest";
+        spacer.hidden = !fixed || !compact.matches;
+        if (!compact.matches && next === "docked" && !desktopSlot) desktopSlot = dockHeight;
+        if (next === "rest") {
+            desktopSlot = 0;
+            put(controls!, "--lb-slot-adjustment", "");
+        }
+        toolbar!.classList.toggle("is-tools-only", fixed && lead > 0);
+        toolbar!.classList.toggle("is-docked", fixed);
+        toolbar!.classList.toggle("is-away", next === "away");
+        if (awayChanged) offsets();
+    }
+
+    function updateAt(y: number): void {
+        if (locked()) return;
+        if ((compact.matches || y < deckAt) && sidebar?.classList.contains("docked-deck")) {
+            sidebar.classList.remove("docked-deck");
+        }
+        if (y <= dockAt) setState("rest");
+        else if (y > leaveAt && !toolbar!.contains(document.activeElement)) setState("away");
+        else setState("docked");
+    }
+    const update = () => updateAt(window.scrollY);
+
+    // Each observer fires when the bottom of its element passes the measured
+    // line. Scrolling between those two edges needs no dock script at all.
+    function crossing(element: HTMLElement): (line: number) => void {
+        let observer: IntersectionObserver | undefined;
+        let previous = NaN;
+        return line => {
+            if (typeof IntersectionObserver !== "function") return;
+            const edge = Math.round(line);
+            if (previous === edge) return;
+            previous = edge;
+            observer?.disconnect();
+            observer = new IntersectionObserver(update, { rootMargin: -edge + "px 0px " + edge + "px 0px" });
+            observer.observe(element);
+        };
+    }
+    const watchCard = crossing(origin);
+    const watchBoard = crossing(board);
+    if (typeof IntersectionObserver !== "function") window.addEventListener("scroll", update, { passive: true });
+    else window.addEventListener("scrollend", update, { passive: true });
+    toolbar.addEventListener("focusout", () => { if (window.scrollY > leaveAt) requestAnimationFrame(update); });
+
+    function measure(): void {
+        layoutFrame = 0;
+        if (locked()) return;
+        const font = px(getComputedStyle(root).fontSize) || 16;
+        const width = window.innerWidth;
+        const sizeChanged = width !== measuredWidth || font !== measuredFont || compact.matches !== measuredCompact;
+        if (state !== "rest" && sizeChanged && (compact.matches || measuredCompact)) {
+            // At a new size measure the wrapped rankings in their natural place.
+            dockAt = Infinity;
+            setState("rest");
+            offsets();
+            scheduleLayout();
+            return;
+        }
+        measuredWidth = width;
+        measuredFont = font;
+        measuredCompact = compact.matches;
+        const resting = state === "rest";
+        const y = window.scrollY;
+        const marker = origin.getBoundingClientRect();
+        const left = compact.matches ? controls!.getBoundingClientRect().left + controls!.clientLeft : 0;
+        const innerWidth = compact.matches ? controls!.clientWidth : 0;
+        const box = toolbar!.getBoundingClientRect();
+        const anchorTop = compact.matches ? (resting ? box.top : spacer.getBoundingClientRect().top)
+            : marker.top + controls!.clientTop;
+        const results = board!.getBoundingClientRect();
+        const headHeight = head?.getBoundingClientRect().height || 52;
+        const strip = order && !order.hidden ? order.getBoundingClientRect() : null;
+        const tools = (strip && strip.height > 0 ? strip.top : box.bottom) - box.top;
+        deckHeight = !compact.matches && sidebar?.classList.contains("expanded") ? panel?.offsetHeight || 0 : 0;
+        sticky = inlineHeader() || px(getComputedStyle(root).getPropertyValue("--site-sticky-height")) || 52;
+
+        if (!compact.matches) {
+            lead = 0;
+            pad = 0;
+            dockHeight = box.height;
+            if (desktopSlot && sizeChanged) desktopSlot = dockHeight;
+            put(controls!, "--lb-status-height", (status?.offsetHeight || 0) + "px");
+            // Opening Sort can make the sticky toolbar taller. Keep its original
+            // place in the document until the visitor applies a change.
+            if (desktopSlot) put(controls!, "--lb-slot-adjustment", (desktopSlot - dockHeight) + "px");
+        } else if (resting) {
+            lead = Math.max(0, search!.getBoundingClientRect().top - box.top);
+            pad = lead > 0 ? font / 2 : 0;
+            const style = getComputedStyle(toolbar!);
+            const start = Math.max(0, box.left + px(style.borderLeftWidth) + px(style.paddingLeft) - left);
+            const finish = Math.max(0, left + innerWidth - box.right + px(style.borderRightWidth) + px(style.paddingRight));
+            const margins = [style.marginTop, style.marginBottom] as const;
+            // The compact phone row replaces the card's bottom padding. An
+            // open order strip also extends through that padding on each band.
+            const stripMargin = order && strip?.height ? -pad - px(getComputedStyle(order).marginBottom) : 0;
+            restHeight = box.height;
+            put(spacer, "height", restHeight + "px");
+            dockHeight = lead > 0 ? box.height - lead - px(style.paddingBottom) + 2 * pad + stripMargin : box.height;
+            put(spacer, "margin-top", margins[0]);
+            put(spacer, "margin-bottom", margins[1]);
+            put(toolbar!, "--lb-dock-pad-start", start + "px");
+            put(toolbar!, "--lb-dock-pad-end", finish + "px");
+            put(toolbar!, "--lb-dock-pad-block", pad + "px");
+        } else {
+            // Remember the new natural height without displacing the row being read.
+            restHeight += box.height - dockHeight;
+            dockHeight = box.height;
+        }
+        if (compact.matches) {
+            put(toolbar!, "--lb-dock-left", left + "px");
+            put(toolbar!, "--lb-dock-width", innerWidth + "px");
+        }
+        const toolHeight = resting ? tools - lead + 2 * pad : tools;
+        const roomy = toolHeight <= window.innerHeight / 4 + (resting ? 0 : 2);
+        controls!.classList.toggle("dock-too-tall", !roomy);
+        const start = anchorTop + lead - sticky - pad;
+        dockAt = roomy ? start + y : Infinity;
+        deckAt = results.top + y - sticky - (roomy ? dockHeight : 0);
+        leaveAt = results.bottom + y - sticky - dockHeight - headHeight - 60;
+        // On the way back up, put an open overlay above the first result
+        // as soon as the table reaches its natural position below the tools.
+        const enteringDeck = sidebar?.classList.contains("docked-deck");
+        watchCard(marker.bottom - (enteringDeck ? deckAt - y : start));
+        watchBoard(sticky + dockHeight + headHeight + 60);
+        offsets();
+        updateAt(y);
+    }
+
+    function scheduleLayout(): void {
+        if (!layoutFrame) layoutFrame = requestAnimationFrame(measure);
+    }
+    window.addEventListener("resize", scheduleLayout, { passive: true });
+    if (typeof ResizeObserver === "function") {
+        const observer = new ResizeObserver(scheduleLayout);
+        for (const element of [main, controls, toolbar, board, panel, status]) if (element) observer.observe(element);
+    }
+    if (typeof MutationObserver === "function") {
+        let wasLocked = locked();
+        new MutationObserver(() => {
+            const now = locked();
+            if (wasLocked && !now) scheduleLayout();
+            wasLocked = now;
+        }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+        new MutationObserver(() => {
+            const height = inlineHeader();
+            if (!height || Math.abs(height - sticky) <= 0.5) return;
+            sticky = height;
+            offsets();
+            scheduleLayout();
+        }).observe(root, { attributes: true, attributeFilter: ["style"] });
+    }
+
+    let selection = "";
+    let drawer: { selection: string; y: number } | null = null;
+    let landing = 0;
+    function firstResult(): void {
+        if (landing) return;
+        landing = requestAnimationFrame(() => {
+            landing = 0;
+            const y = window.scrollY;
+            // An order strip may have changed size while the reader was deep in the table.
+            // Commit that space when navigating so the first row clears the open controls.
+            const extra = spacer.hidden ? 0 : restHeight - px(spacer.style.height);
+            // The card ends at the results in both views and is outside the By Flag entrance animation.
+            const resultsTop = y + (compact.matches ? controls!.getBoundingClientRect().bottom + extra
+                : origin.getBoundingClientRect().top + controls!.offsetHeight);
+            const hasToolbar = Number.isFinite(dockAt);
+            const target = Math.max(hasToolbar ? Math.ceil(dockAt) + 1 : 0,
+                Math.floor(resultsTop - sticky - (hasToolbar ? dockHeight : 0) - measuredFont / 2));
+            if (extra) put(spacer, "height", restHeight + "px");
+            if (desktopSlot) {
+                desktopSlot = dockHeight;
+                put(controls!, "--lb-slot-adjustment", "");
+            }
+            if (Math.abs(y - target) > 1) window.scrollTo({ top: target, behavior: "instant" });
+        });
+    }
+    if (panel && typeof MutationObserver === "function") {
+        new MutationObserver(() => {
+            if (panel.hasAttribute("aria-modal")) {
+                if (state === "docked") drawer ??= { selection, y: window.scrollY };
+            } else if (drawer) {
+                if (drawer.selection !== selection) firstResult();
+                else if (window.scrollY !== drawer.y) window.scrollTo({ top: drawer.y, behavior: "instant" });
+                drawer = null;
+            }
+        }).observe(panel, { attributes: true, attributeFilter: ["aria-modal"] });
+    }
+    document.addEventListener("lwc:standings-ready", event => {
+        const detail = (event as CustomEvent<{ selection: string; selectionChanged: boolean; fromControls: boolean; fromDockedFilters: boolean }>).detail;
+        // The initial rank link lands immediately after hydration. A cached
+        // response can finish before the browser runs our first layout frame.
+        if (!detail?.fromControls && location.hash.startsWith("#rank-")) {
+            if (layoutFrame) cancelAnimationFrame(layoutFrame);
+            measure();
+        } else {
+            offsets();
+        }
+        if (typeof ResizeObserver !== "function") scheduleLayout();
+        if (!detail) return;
+        selection = detail.selection;
+        if (detail.selectionChanged && detail.fromControls && (state === "docked" || detail.fromDockedFilters) && !drawer) firstResult();
+    });
+    scheduleLayout();
+})();
