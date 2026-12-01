@@ -1,0 +1,110 @@
+/* The leaderboard's tools ride under the site header once they scroll up to it.
+   Frontend/leaderboard-dock.ts sets .is-docked on the toolbar (plus
+   .is-tools-only on phones), with --lb-dock-left/-width/-pad-start/-pad-end,
+   and a .lb-dock-spacer keeps its place in the card. The dock is the card's
+   own top band carried along: the same surface, outline and shadow, square
+   under the header and rounded below. Only existing tokens. */
+
+:root main[data-leaderboard-page="full"] .leaderboard-controls .is-docked {
+    position: fixed;
+    z-index: 30;
+    top: var(--site-visible-sticky-height, var(--site-sticky-height, 52px));
+    left: var(--lb-dock-left, 0px);
+    width: var(--lb-dock-width, 100%);
+    box-sizing: border-box;
+    margin: 0;
+    padding-inline: var(--lb-dock-pad-start, 0px) var(--lb-dock-pad-end, 0px);
+    background: var(--lwc-surface);
+    border-radius: 0 0 var(--lwc-radius-lg) var(--lwc-radius-lg);
+    box-shadow: 0 0 0 1px var(--lwc-border), var(--lwc-shadow-md);
+    transition: translate 220ms var(--lwc-ease-standard, ease), opacity 160ms ease, visibility 0s;
+}
+
+/* Phones dock the tools row alone (the rankings row has already passed under
+   the header); it gets the band's breathing room. */
+:root main[data-leaderboard-page="full"] .leaderboard-controls .is-docked.is-tools-only {
+    padding-block: var(--lb-dock-pad-block, 0px);
+}
+
+:root main[data-leaderboard-page="full"] .leaderboard-controls .is-docked.is-tools-only .leaderboard-view-switcher {
+    display: none;
+}
+
+/* The order strip opens inside the dock as it does in the card, and closes its bottom edge. */
+:root main[data-leaderboard-page="full"] .leaderboard-controls .is-docked .leaderboard-order-panel:not([hidden]) {
+    border-radius: 0 0 var(--lwc-radius-lg) var(--lwc-radius-lg);
+}
+
+:root main[data-leaderboard-page="full"] .leaderboard-controls .is-docked.is-tools-only .leaderboard-order-panel:not([hidden]) {
+    margin-bottom: calc(-1 * var(--lb-dock-pad-block, 0px));
+}
+
+/* Once the board has passed, the dock rises away behind the header. */
+:root main[data-leaderboard-page="full"] .leaderboard-controls .is-docked.is-away {
+    translate: 0 calc(-100% - var(--lwc-space-4));
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: translate 220ms var(--lwc-ease-exit, ease-in), opacity 160ms ease, visibility 0s linear 220ms;
+}
+
+/* What else is held under the header moves below the dock. */
+:root .lb-rail {
+    top: calc(var(--site-sticky-height, 52px) + 88px + var(--lb-dock-height, 0px));
+}
+
+@media (min-width: 933px), (min-width: 769px) and (min-height: 481px) {
+    /* A deck opened above the table follows the tools when the reader scrolls.
+       It keeps its original space so the rows stay put when it starts sticking. */
+    main[data-leaderboard-page="full"] #athleteLeaderboard > .sidebar.expanded:not(.docked-deck):not(.button-collapsed):not([aria-hidden="true"]) {
+        position: sticky;
+        top: var(--board-sticky-top, var(--site-sticky-height, 52px));
+    }
+    main[data-leaderboard-page="full"] #athleteLeaderboard > .sidebar.expanded {
+        z-index: 4;
+    }
+    main[data-leaderboard-page="full"] #athleteLeaderboard > .sidebar.expanded .sidebar-panel {
+        max-height: calc(100dvh - var(--board-sticky-top, var(--site-sticky-height, 52px)) - .5rem);
+    }
+    :root #athleteLeaderboard > .sidebar.expanded .sidebar-heading {
+        top: var(--board-sticky-top, var(--site-sticky-height, 52px));
+    }
+
+    /* Keep the rail's footprint. The same filter panel can then stick over
+       the current results without displacing a row or changing table width. */
+    :root #athleteLeaderboard > .docked-deck.expanded ~ :is(table, .flag-leaderboard) { flex-basis: 0; }
+    :root #athleteLeaderboard > .docked-deck.expanded .sidebar-panel {
+        position: sticky;
+        top: var(--board-sticky-top, var(--site-sticky-height, 52px));
+        width: 100cqi;
+        border-radius: 0 0 var(--lwc-radius-lg) var(--lwc-radius-lg);
+        box-shadow: var(--lwc-shadow-md);
+    }
+    :root #athleteLeaderboard > .docked-deck.expanded .sidebar-heading { position: static; }
+    main[data-leaderboard-page="full"] #athleteLeaderboard > .sidebar.expanded .sidebar-filter-list {
+        min-height: 0;
+        overflow-y: auto;
+        /* Continue scrolling the standings when the open desktop filters reach an edge. */
+        overscroll-behavior-y: auto;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :root main[data-leaderboard-page="full"] .leaderboard-controls .is-docked,
+    :root main[data-leaderboard-page="full"] .leaderboard-controls .is-docked.is-away {
+        animation: none;
+        transition: none;
+    }
+}
+
+@media print {
+    :root main[data-leaderboard-page="full"] .leaderboard-controls .is-docked {
+        position: static;
+        box-shadow: none;
+        animation: none;
+    }
+
+    .lb-dock-spacer {
+        display: none;
+    }
+}

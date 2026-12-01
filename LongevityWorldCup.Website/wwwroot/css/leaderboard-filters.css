@@ -184,7 +184,7 @@
         outline-offset: -3px;
     }
 
-    #athleteLeaderboard > .sidebar.expanded:not(.button-collapsed):not([aria-hidden="true"]) {
+    #athleteLeaderboard > .sidebar.expanded:not(.docked-deck):not(.button-collapsed):not([aria-hidden="true"]) {
         flex-basis: 100%;
         width: 100%;
         grid-template-columns: minmax(0, 1fr);
@@ -200,7 +200,7 @@
         display: none;
     }
 
-    #athleteLeaderboard > .sidebar.expanded ~ :is(table, .flag-leaderboard) {
+    #athleteLeaderboard > .sidebar.expanded:not(.docked-deck) ~ :is(table, .flag-leaderboard) {
         flex-basis: 100%;
         border-radius: 0 0 var(--lwc-radius-lg, 12px) var(--lwc-radius-lg, 12px);
     }
@@ -262,7 +262,6 @@
         max-height: 17rem;
         padding: 2px;
         overflow-y: auto;
-        overscroll-behavior: contain;
         scrollbar-width: thin;
     }
 
@@ -370,6 +369,29 @@
     #athleteLeaderboard > .sidebar.expanded .filter-section:nth-child(n + 3) {
         animation-delay: 180ms;
     }
+}
+
+/* A zoomed phone can have fewer than 200 CSS pixels across. Give those
+   pixels to the labels and keep room between the heading and Show results. */
+@media (max-width: 300px) {
+    #athleteLeaderboard > .sidebar.expanded { padding: 16px 8px 0; scrollbar-gutter: auto; }
+    #athleteLeaderboard .sidebar .sidebar-grab { height: 16px; }
+    #athleteLeaderboard .sidebar .sidebar-grab::before { top: 5px; }
+    #athleteLeaderboard .sidebar .sidebar-heading,
+    #athleteLeaderboard .sidebar .sidebar-heading-actions { gap: 4px; }
+    #athleteLeaderboard .sidebar .sidebar-title {
+        flex: 1 1 auto;
+        flex-wrap: wrap;
+        gap: 4px;
+        padding-block: 4px;
+        overflow-wrap: anywhere;
+    }
+    #athleteLeaderboard .sidebar .clear-sidebar-filters[aria-hidden="true"] { display: none; }
+    #athleteLeaderboard .sidebar .sidebar-close { display: grid; place-items: center; padding: 0; line-height: 1; }
+    #athleteLeaderboard .sidebar .sidebar-filter-list { padding-block: 4px; }
+    #athleteLeaderboard .sidebar .sidebar-filter-list li > label { gap: 6px; padding-inline: 6px; }
+    #athleteLeaderboard .sidebar .sidebar-results { padding-block: 4px max(4px, env(safe-area-inset-bottom)); }
+    #athleteLeaderboard .sidebar .sidebar-show-results { padding: 4px 6px; overflow-wrap: anywhere; }
 }
 
 @keyframes lwc-deck-unroll {

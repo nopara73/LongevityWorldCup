@@ -149,7 +149,7 @@
         toggle.setAttribute('aria-expanded', 'false');
         if (restoreFocus || panel.contains(document.activeElement)) {
             toggle.focus({ preventScroll: true });
-            if (inFlow) {
+            if (inFlow && !toggle.closest('.leaderboard-toolbar.is-docked')) {
                 // Opening a tall strip can scroll its trigger out of view.
                 // Escape must return visible focus, not only DOM focus.
                 const top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--site-sticky-height')) || 0) + 12;
@@ -160,7 +160,7 @@
         }
     }
     function revealStrip() {
-        if (getComputedStyle(panel).position !== 'static') return;
+        if (toggle.closest('.leaderboard-toolbar.is-docked') || getComputedStyle(panel).position !== 'static') return;
         const viewport = document.documentElement.clientHeight;
         const stickyHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--site-sticky-height')) || 0;
         const top = stickyHeight + 12;

@@ -920,6 +920,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     let participantTabManual = false;
     let participantNotice: ParticipantNotice | null = null;
     let showInactiveLeaderboard = false;
+    let restingBoardRows: DocumentFragment | null = null;
     let accessTab: AccessTab = "signup";
     let accessLoading = !!accessToken;
     let checkInDialogDismissed = false;
@@ -1026,6 +1027,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         renderQuestionPreview();
         wireForms();
         wireLeaderboardPager();
+        wireBoardLanes();
+        wireBoardDayCursor();
         wireDiscussionFeed();
         wireDiscussionNavigation();
         wireAccessTabs();
@@ -1173,7 +1176,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
         inactiveToggle?.addEventListener("click", () => {
             showInactiveLeaderboard = !showInactiveLeaderboard;
-            if (publicState) renderBoard(publicState);
+            const state = displayedState();
+            if (state) toggleRestingRows(state);
         });
 
         editTimeZone.addEventListener("change", () => {
@@ -1195,18 +1199,77 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         mobileLeaderboardMedia = window.matchMedia(MOBILE_LEADERBOARD_QUERY);
         mobileLeaderboardMedia.addEventListener("change", () => {
             mobileLeaderboardPage = 0;
+            // The browser restores the wide board's old scroll position, cut to the phone's fortnight; start at the latest day.
+            const scroller = document.querySelector("#lmxBoardSection .lmx-board-scroll");
+            if (scroller) autoScrollPositions.delete(scroller);
             const state = participantState?.public || publicState;
             if (state) renderBoard(state);
         });
     }
 
     function changeLeaderboardPage(delta: number): void {
-        const state = participantState?.public || publicState;
+        const state = displayedState();
         if (!state) return;
 
         const dayWindow = leaderboardDayWindow(state);
         mobileLeaderboardPage = Math.max(0, Math.min(dayWindow.pageCount - 1, dayWindow.pageIndex + delta));
-        renderBoard(state);
+        if (mobileLeaderboardPage === dayWindow.pageIndex) return;
+        renderBoard(state, delta > 0 ? "older" : "newer");
+    }
+
+    /** The habit key shows one habit's string on its own across the board; the same key shows all four again. */
+    function wireBoardLanes(): void {
+        const board = document.getElementById("lmxBoard");
+        const keys = Array.from(document.querySelectorAll<HTMLButtonElement>("#lmxBoardSection .lmx-habit-key button[data-key]"));
+        if (!board || !keys.length) return;
+        keys.forEach(key => key.addEventListener("click", () => {
+            const lane = board.dataset.lane === key.dataset.key ? "" : key.dataset.key || "";
+            if (lane) board.dataset.lane = lane; else delete board.dataset.lane;
+            keys.forEach(other => {
+                const pressed = String(other.dataset.key === lane);
+                if (other.getAttribute("aria-pressed") !== pressed) other.setAttribute("aria-pressed", pressed);
+            });
+        }));
+    }
+
+    /** A board without check-ins keeps the key as a plain legend. */
+    function setBoardKeysEnabled(enabled: boolean): void {
+        document.querySelectorAll<HTMLButtonElement>("#lmxBoardSection .lmx-habit-key button").forEach(key => { key.disabled = !enabled; });
+    }
+
+    /** On a wide board one highlight follows the pointer from day to day, through every row. */
+    function wireBoardDayCursor(): void {
+        const board = document.getElementById("lmxBoard");
+        if (!board || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+        let active: HTMLElement | null = null;
+        let day = "";
+        let frame = 0;
+        const show = (next: string) => {
+            if (day === next && (active?.isConnected || !next)) return;
+            day = next;
+            if (frame) return;
+            frame = requestAnimationFrame(() => {
+                frame = 0;
+                const cursor = document.getElementById("lmxDayCursor");
+                if (!cursor) return;
+                const header = board.firstElementChild?.querySelector(".lmx-header-days");
+                const column = day && header ? header.querySelector<HTMLElement>(`[data-column="${CSS.escape(day)}"]`) : null;
+                if (column === active) return;
+                active?.classList.remove("is-cursor");
+                active = column;
+                if (column && header) {
+                    cursor.style.setProperty("--lmx-cursor-column", String(Array.prototype.indexOf.call(header.children, column)));
+                    column.classList.add("is-cursor");
+                }
+                cursor.classList.toggle("is-on", !!column);
+            });
+        };
+        board.addEventListener("pointerover", event => {
+            if (event.pointerType === "touch" || mobileLeaderboardMedia?.matches) return;
+            const target = event.target instanceof Element ? event.target.closest<HTMLElement>(".lmx-cell:is([data-day], [data-column])") : null;
+            show(target?.dataset.day || target?.dataset.column || "");
+        });
+        board.addEventListener("pointerleave", () => show(""));
     }
 
     function syncDiscussionReplyActionOrder(): void {
@@ -2219,9 +2282,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     function lmxAnimate(element: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions): boolean {
         if (!lmxMotionAllowed()) return false;
         try {
-            const styles = getComputedStyle(document.documentElement);
-            const easing = options.easing === LMX_EASE_STANDARD ? styles.getPropertyValue("--lwc-ease-standard").trim()
-                : options.easing === LMX_EASE_ENTER ? styles.getPropertyValue("--lwc-ease-enter").trim() : "";
+            const token = options.easing === LMX_EASE_STANDARD ? "--lwc-ease-standard"
+                : options.easing === LMX_EASE_ENTER ? "--lwc-ease-enter" : "";
+            const easing = token ? getComputedStyle(document.documentElement).getPropertyValue(token).trim() : "";
             const animation = element.animate(keyframes, { ...options, ...(easing ? { easing } : {}) });
             const stop = () => { if (reducedMotionQuery?.matches) animation.cancel(); };
             reducedMotionQuery?.addEventListener("change", stop);
@@ -3205,7 +3268,80 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (image.getAttribute("src") !== source) image.src = source;
     }
 
-    function renderBoard(state: PublicState): void {
+    function boardRowDays(row: LeaderboardRow, visibleDays: DaySummary[], state: PublicState): { cells: string; quiet: boolean } {
+        const cellsByDay = new Map((row.cells || []).map(cell => [cell.challengeDay, cell]));
+        const checkedIn = (index: number): boolean => {
+            const day = visibleDays[index];
+            return !!day && !!cellsByDay.get(day.challengeDay)?.checkedIn;
+        };
+        // A run of check-ins stops where the open days start, and each open day stands alone.
+        const joined = (index: number, other: number): boolean => checkedIn(other)
+            && [index, other].every(i => !reportingDayClasses(visibleDays[i]?.challengeDay ?? 0, state));
+        const cells = visibleDays.map((day, dayIndex) => {
+            const cell = cellsByDay.get(day.challengeDay);
+            const reportingTitle = reportingDayTitle(day.challengeDay, state);
+            const divider = reportingTitle && (dayIndex === 0 || day.challengeDay === (state.scoringWindow?.endDay ?? 0) + 1)
+                ? `<div class="lmx-open-divider" aria-hidden="true"><i class="fas fa-clock"></i><span>Open</span></div>` : "";
+            if (!cell || !cell.checkedIn) {
+                const title = `Day ${day.challengeDay}${reportingTitle ? ": pending" + reportingTitle : ": no check-in"}`;
+                return `${divider}<div class="lmx-cell empty${boardDayClasses(day.challengeDay, state)}" data-day="${escAttr(day.challengeDay)}" title="${escAttr(title)}" aria-label="${escAttr(title)}"></div>`;
+            }
+            const dayClasses = boardDayClasses(day.challengeDay, state)
+                + (joined(dayIndex, dayIndex - 1) ? "" : " lmx-run-start") + (joined(dayIndex, dayIndex + 1) ? "" : " lmx-run-end");
+            if (cell.countsForScore === false) {
+                return divider + practiceDayCellHtml(cell, state, dayClasses);
+            }
+            return divider + scoredDayCellHtml(cell, state, dayClasses);
+        }).join("");
+        return { cells, quiet: !visibleDays.some(day => cellsByDay.get(day.challengeDay)?.checkedIn) };
+    }
+
+    function boardRowHtml(row: LeaderboardRow, next: LeaderboardRow | undefined, visibleDays: DaySummary[], state: PublicState): string {
+        const name = row.athleteUrl
+            ? `<a href="${escAttr(row.athleteUrl)}">${esc(row.displayName)}</a>`
+            : `<span>${esc(row.displayName)}</span>`;
+        // Resting rows sit outside the race, so they carry no rank.
+        const participant = participantNameHtml(row, name, row.challengeInactive ? 0 : leaderboardRank(state, row));
+        const { cells, quiet } = boardRowDays(row, visibleDays, state);
+        const quietClass = quiet ? " lmx-board-row--quiet" : "";
+        const fullMarks = row.hasFullMarks
+            ? '<svg class="lmx-full-marks-icon" viewBox="0 0 20 20" role="img" aria-label="Full marks for the 14-day scoring window"><title>Full marks for the 14-day scoring window, including the forgiveness allowance</title><circle cx="10" cy="10" r="8"></circle><path d="m6 10 3 3 5-6"></path></svg>'
+            : "";
+        const fullMarksClass = row.hasFullMarks ? " lmx-full-marks" : "";
+        const groupEndClass = row.hasFullMarks && !next?.hasFullMarks ? " lmx-full-marks-end" : "";
+        const selfClass = row.participantId === participantState?.participant.id ? " lmx-board-row--self" : "";
+        return `<div class="lmx-board-row${row.challengeInactive ? " inactive" : ""}${fullMarksClass}${groupEndClass}${selfClass}${quietClass}" role="row" data-participant-id="${escAttr(row.participantId)}" data-score="${escAttr(row.totalPoints)}">
+            <div class="lmx-name" role="cell">${participant}</div>
+            <div class="lmx-number" role="cell" data-label="Score"><span class="lmx-score-value">${row.totalPoints}${fullMarks}</span></div>
+            <div class="lmx-cell-strip" role="cell" aria-label="Daily scores">${cells}</div>
+        </div>`;
+    }
+
+    function toggleRestingRows(state: PublicState): void {
+        const board = requiredElement("lmxBoard", HTMLElement);
+        const cursor = document.getElementById("lmxDayCursor");
+        const { active, inactive } = splitLeaderboardRows(state);
+        if (!cursor || !active.length) {
+            renderBoard(state);
+            return;
+        }
+        updateInactiveToggle(state);
+        if (!showInactiveLeaderboard) {
+            restingBoardRows = document.createDocumentFragment();
+            restingBoardRows.append(...board.querySelectorAll(".lmx-board-row.inactive"));
+        } else if (restingBoardRows) {
+            cursor.before(restingBoardRows);
+            restingBoardRows = null;
+        } else {
+            const { days } = leaderboardDayWindow(state);
+            cursor.insertAdjacentHTML("beforebegin", inactive.map((row, i) => boardRowHtml(row, inactive[i + 1], days, state)).join(""));
+            animateNewBoardRows(board.querySelectorAll<HTMLElement>(".lmx-board-row.inactive"));
+        }
+    }
+
+    function renderBoard(state: PublicState, pageDirection?: "older" | "newer"): void {
+        // Detached resting rows belong to the previous data and date window.
+        restingBoardRows = null;
         const board = requiredElement("lmxBoard", HTMLElement);
         const leaderboardRows = splitLeaderboardRows(state);
         const boardWrap = board.closest(".lmx-board-wrap");
@@ -3221,60 +3357,42 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             scrollBoardToLatestDay();
         }
         const dayWindow = leaderboardDayWindow(state);
-        updateLeaderboardPager(dayWindow);
+        updateLeaderboardPager(dayWindow, isPreStartSignup(state) ? undefined : state.scoringWindow?.endDay);
         if (isPreStartSignup(state)) {
             renderRosterBoard(board, state, dayWindow.days);
             return;
         }
 
-        const publicViewer = !participantState;
-        board.className = publicViewer ? "lmx-board public" : "lmx-board";
+        board.className = "lmx-board";
         const visibleDays = dayWindow.days;
         const dayCount = visibleDays.length;
-        setBoardDayColumns(board, dayCount, false);
+        setBoardDayColumns(board, dayCount, visibleDays.filter(day => isInScoringWindow(day.challengeDay, state) || reportingDayClasses(day.challengeDay, state)).length);
+        const dayHeaders = visibleDays.map(day => `<div class="lmx-cell${boardDayClasses(day.challengeDay, state)}" data-column="${escAttr(day.challengeDay)}" title="${escAttr(`Day ${day.challengeDay}${reportingDayTitle(day.challengeDay, state)}`)}">${day.challengeDay}</div>`).join("");
+        if (pageDirection && !isEmpty) {
+            // Paging changes each history strip together. Names, scores and focus stay in place.
+            const rowsById = new Map(leaderboardRows.visible.map(row => [row.participantId, row]));
+            const header = board.querySelector(".lmx-header-days");
+            if (header) header.innerHTML = dayHeaders;
+            for (const row of board.querySelectorAll<HTMLElement>(".lmx-board-row[data-participant-id]")) {
+                const participant = rowsById.get(row.dataset.participantId || "");
+                const strip = row.querySelector(".lmx-cell-strip");
+                if (!participant || !strip) continue;
+                const { cells, quiet } = boardRowDays(participant, visibleDays, state);
+                row.classList.toggle("lmx-board-row--quiet", quiet);
+                strip.outerHTML = `<div class="lmx-cell-strip lmx-page-${pageDirection}" role="cell" aria-label="Daily scores">${cells}</div>`;
+            }
+            return;
+        }
         updateInactiveToggle(state);
-        const dayHeaders = visibleDays.map(day => `<div class="lmx-cell${reportingDayClasses(day.challengeDay, state)}" title="${escAttr(`Day ${day.challengeDay}${reportingDayTitle(day.challengeDay, state)}`)}">${day.challengeDay}</div>`).join("");
-        const rows = leaderboardRows.visible.map((row, index) => {
-            const name = row.athleteUrl
-                ? `<a href="${escAttr(row.athleteUrl)}">${esc(row.displayName)}</a>`
-                : `<span>${esc(row.displayName)}</span>`;
-            // Resting rows sit outside the race, so they carry no rank.
-            const participant = participantNameHtml(row, name, row.challengeInactive ? 0 : leaderboardRank(state, row));
-            const cellsByDay = new Map((row.cells || []).map(cell => [cell.challengeDay, cell]));
-            const quietClass = visibleDays.some(day => cellsByDay.get(day.challengeDay)?.checkedIn) ? "" : " lmx-board-row--quiet";
-            const cells = visibleDays.map((day, dayIndex) => {
-                const cell = cellsByDay.get(day.challengeDay);
-                const reportingTitle = reportingDayTitle(day.challengeDay, state);
-                const divider = reportingTitle && (dayIndex === 0 || day.challengeDay === (state.scoringWindow?.endDay ?? 0) + 1)
-                    ? `<div class="lmx-open-divider" aria-hidden="true"><i class="fas fa-clock"></i><span>Open</span></div>` : "";
-                if (!cell || !cell.checkedIn) {
-                    const title = `Day ${day.challengeDay}${reportingTitle ? ": pending" + reportingTitle : ": no check-in"}`;
-                    return `${divider}<div class="lmx-cell empty${reportingDayClasses(day.challengeDay, state)}" data-day="${escAttr(day.challengeDay)}" title="${escAttr(title)}" aria-label="${escAttr(title)}"></div>`;
-                }
-                if (cell.countsForScore === false) {
-                    return divider + practiceDayCellHtml(cell, state);
-                }
-                return divider + scoredDayCellHtml(cell, state);
-            }).join("");
-            const fullMarks = row.hasFullMarks
-                ? '<svg class="lmx-full-marks-icon" viewBox="0 0 20 20" role="img" aria-label="Full marks for the 14-day scoring window"><title>Full marks for the 14-day scoring window, including the forgiveness allowance</title><circle cx="10" cy="10" r="8"></circle><path d="m6 10 3 3 5-6"></path></svg>'
-                : "";
-            const fullMarksClass = row.hasFullMarks ? " lmx-full-marks" : "";
-            const groupEndClass = row.hasFullMarks && !leaderboardRows.visible[index + 1]?.hasFullMarks ? " lmx-full-marks-end" : "";
-            const selfClass = row.participantId === participantState?.participant.id ? " lmx-board-row--self" : "";
-            return `<div class="lmx-board-row${row.challengeInactive ? " inactive" : ""}${fullMarksClass}${groupEndClass}${selfClass}${quietClass}" role="row" data-participant-id="${escAttr(row.participantId)}" data-score="${escAttr(row.totalPoints)}">
-                <div class="lmx-name" role="cell">${participant}</div>
-                <div class="lmx-number" role="cell" data-label="Score"><span class="lmx-score-value">${row.totalPoints}${fullMarks}</span></div>
-                <div class="lmx-cell-strip" role="cell" aria-label="Daily scores">${cells}</div>
-            </div>`;
-        }).join("");
+        setBoardKeysEnabled(!isEmpty);
+        const rows = leaderboardRows.visible.map((row, index, all) => boardRowHtml(row, all[index + 1], visibleDays, state)).join("");
 
         const before = measureBoardRows(board);
         board.innerHTML = `<div class="lmx-board-row header" role="row">
             <div class="lmx-name lmx-sticky-heading" role="columnheader">Participant</div>
             <div class="lmx-number lmx-sticky-heading" role="columnheader">Score</div>
             <div class="lmx-cell-strip lmx-header-days" role="presentation">${dayHeaders}</div>
-        </div>${rows || emptyBoardRow(visibleDays, leaderboardRows.inactive)}`;
+        </div>${rows || emptyBoardRow(visibleDays, leaderboardRows.inactive)}<div id="lmxDayCursor" class="lmx-day-cursor" aria-hidden="true"></div>`;
         animateBoardRows(board, before);
     }
 
@@ -3294,15 +3412,25 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return rows;
     }
 
+    function animateNewBoardRows(rows: Iterable<HTMLElement>): void {
+        const newcomers = Array.from(rows);
+        if (!newcomers.length || !lmxMotionAllowed()) return;
+        // Resolve the shared curve once before starting any row animation.
+        const easing = getComputedStyle(document.documentElement).getPropertyValue("--lwc-ease-enter").trim() || LMX_EASE_ENTER;
+        const frames = [{ opacity: 0, transform: "translateY(8px)", easing }, { transform: "none" }];
+        newcomers.forEach((row, index) => lmxAnimate(row, frames,
+            { duration: 240, delay: Math.min(index, 10) * 18, fill: "backwards" }));
+    }
+
     /** Standings glide to their new order; changed scores and days pop, and newcomers fade in. */
     function animateBoardRows(board: HTMLElement, before: Map<string, BoardRowSnapshot>): void {
         if (!before.size || !lmxMotionAllowed()) return;
         const origin = board.getBoundingClientRect().top;
+        const newcomers: HTMLElement[] = [];
         board.querySelectorAll<HTMLElement>(".lmx-board-row[data-participant-id]").forEach(row => {
             const previous = before.get(row.dataset.participantId || "");
             if (!previous) {
-                lmxAnimate(row, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }],
-                    { duration: 240, easing: LMX_EASE_ENTER });
+                newcomers.push(row);
                 return;
             }
             const shift = previous.top - (row.getBoundingClientRect().top - origin);
@@ -3321,31 +3449,30 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             }
             animateChangedCells(row, ".lmx-cell[data-day]", cell => cell.dataset.day || "", previous.cells);
         });
+        animateNewBoardRows(newcomers);
     }
 
-    function practiceDayCellHtml(cell: DayCell, state: PublicState): string {
+    function practiceDayCellHtml(cell: DayCell, state: PublicState, dayClasses: string): string {
         const breakdown = habitBreakdown(cell);
         const title = practiceCellTitle(cell, breakdown) + reportingDayTitle(cell.challengeDay, state);
-        const reportingClasses = reportingDayClasses(cell.challengeDay, state);
         if (!breakdown.length) {
-            return `<div class="lmx-cell practice${reportingClasses}" data-day="${escAttr(cell.challengeDay)}" title="${escAttr(title)}" aria-label="${escAttr(title)}"><i class="fa fa-rocket" aria-hidden="true"></i></div>`;
+            return `<div class="lmx-cell practice${dayClasses}" data-day="${escAttr(cell.challengeDay)}" title="${escAttr(title)}" aria-label="${escAttr(title)}"><i class="fa fa-rocket" aria-hidden="true"></i></div>`;
         }
 
         const marks = breakdown.map(item => `<span class="${habitMarkClass(item.value)}" data-key="${item.key}" title="${escAttr(`${item.label} ${item.value}/2`)}" aria-hidden="true">${esc(item.short)}</span>`).join("");
-        return `<div class="lmx-cell lmx-cell-breakdown practice${reportingClasses}" data-day="${escAttr(cell.challengeDay)}" title="${escAttr(title)}" aria-label="${escAttr(title)}">
+        return `<div class="lmx-cell lmx-cell-breakdown practice${dayClasses}" data-day="${escAttr(cell.challengeDay)}" title="${escAttr(title)}" aria-label="${escAttr(title)}">
             <span class="lmx-cell-score"><i class="fa fa-rocket" aria-hidden="true"></i></span>
             <span class="lmx-habit-marks">${marks}</span>
         </div>`;
     }
 
-    function scoredDayCellHtml(cell: DayCell, state: PublicState): string {
+    function scoredDayCellHtml(cell: DayCell, state: PublicState, dayClasses: string): string {
         const score = typeof cell.score === "number" ? cell.score : 0;
         const breakdown = habitBreakdown(cell);
         const title = habitCellTitle(cell, score, breakdown) + reportingDayTitle(cell.challengeDay, state);
-        const reportingClasses = reportingDayClasses(cell.challengeDay, state);
         if (!breakdown.length) {
             const scoreClass = score >= 8 ? "score-high" : score >= 4 ? "score-mid" : "score-low";
-            return `<div class="lmx-cell ${scoreClass}${reportingClasses}" data-day="${escAttr(cell.challengeDay)}" title="${escAttr(title)}" aria-label="${escAttr(title)}">${score}</div>`;
+            return `<div class="lmx-cell ${scoreClass}${dayClasses}" data-day="${escAttr(cell.challengeDay)}" title="${escAttr(title)}" aria-label="${escAttr(title)}">${score}</div>`;
         }
 
         const rawScore = breakdown.reduce((sum, item) => sum + item.value, 0);
@@ -3354,7 +3481,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         // An optimistic day has no server score yet; its habits show while the score is on its way.
         const pending = typeof cell.score !== "number";
         const cellTitle = pending ? `Day ${cell.challengeDay}: saving; ${breakdown.map(item => `${item.label} ${item.value}/2`).join(", ")}${reportingDayTitle(cell.challengeDay, state)}` : title;
-        return `<div class="lmx-cell lmx-cell-breakdown ${scoreClass}${reportingClasses}" data-day="${escAttr(cell.challengeDay)}"${pending ? ' data-score-pending="true"' : ""} title="${escAttr(cellTitle)}" aria-label="${escAttr(cellTitle)}">
+        return `<div class="lmx-cell lmx-cell-breakdown ${scoreClass}${dayClasses}" data-day="${escAttr(cell.challengeDay)}"${pending ? ' data-score-pending="true"' : ""} title="${escAttr(cellTitle)}" aria-label="${escAttr(cellTitle)}">
             <span class="lmx-cell-score">${pending ? "" : score}</span>
             <span class="lmx-habit-marks">${marks}</span>
         </div>`;
@@ -3406,8 +3533,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     function renderRosterBoard(board: HTMLElement, state: PublicState, visibleDays: DaySummary[]): void {
         board.className = "lmx-board roster";
         const dayCount = visibleDays.length;
-        setBoardDayColumns(board, dayCount, true);
+        setBoardDayColumns(board, dayCount, dayCount);
         updateInactiveToggle(state);
+        setBoardKeysEnabled(false);
         const dayHeaders = visibleDays.map(day => `<div class="lmx-cell">${day.challengeDay}</div>`).join("");
         const leaderboardRows = splitLeaderboardRows(state);
         const rows = leaderboardRows.visible.map(row => {
@@ -3439,23 +3567,28 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const latestCheckInDay = (state.leaderboard || []).reduce((latest, row) =>
             (row.cells || []).reduce((lastDay, cell) => cell.checkedIn ? Math.max(lastDay, cell.challengeDay) : lastDay, latest), 0);
         const lastVisibleDay = Math.max(state.scoringWindow?.endDay ?? 0, latestCheckInDay);
-        const allDays = state.scoringWindow && !isPreStartSignup(state)
+        const scoringEnd = isPreStartSignup(state) ? undefined : state.scoringWindow?.endDay;
+        const allDays = scoringEnd !== undefined
             ? availableDays.filter(day => day.challengeDay <= lastVisibleDay)
             : availableDays;
         const mobile = mobileLeaderboardMedia?.matches ?? window.matchMedia(MOBILE_LEADERBOARD_QUERY).matches;
-        const pageCount = mobile ? Math.max(1, Math.ceil(allDays.length / LEADERBOARD_SCORING_WINDOW_DAYS)) : 1;
+        // Open submissions follow the latest fortnight without displacing any closed day.
+        const closedCount = mobile && scoringEnd !== undefined
+            ? allDays.filter(day => day.challengeDay <= scoringEnd).length
+            : allDays.length;
+        const pageCount = mobile ? Math.max(1, Math.ceil(closedCount / LEADERBOARD_SCORING_WINDOW_DAYS)) : 1;
         const pageIndex = mobile ? Math.max(0, Math.min(pageCount - 1, mobileLeaderboardPage)) : 0;
 
         if (!mobile || pageCount === 1) {
             return { days: allDays, pageIndex, pageCount, mobile };
         }
 
-        const end = allDays.length - (pageIndex * LEADERBOARD_SCORING_WINDOW_DAYS);
+        const end = closedCount - (pageIndex * LEADERBOARD_SCORING_WINDOW_DAYS);
         const start = Math.max(0, end - LEADERBOARD_SCORING_WINDOW_DAYS);
-        return { days: allDays.slice(start, end), pageIndex, pageCount, mobile };
+        return { days: allDays.slice(start, pageIndex === 0 ? allDays.length : end), pageIndex, pageCount, mobile };
     }
 
-    function updateLeaderboardPager(dayWindow: LeaderboardDayWindow): void {
+    function updateLeaderboardPager(dayWindow: LeaderboardDayWindow, lastClosedDay?: number): void {
         const pager = document.getElementById("lmxWeekPager");
         const olderButton = optionalElement("lmxWeekOlder", HTMLButtonElement);
         const newerButton = optionalElement("lmxWeekNewer", HTMLButtonElement);
@@ -3467,7 +3600,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         pager.toggleAttribute("hidden", !visible);
 
         const firstDay = dayWindow.days[0]?.challengeDay || 1;
-        const lastDay = dayWindow.days[dayWindow.days.length - 1]?.challengeDay || firstDay;
+        const lastShownDay = dayWindow.days.at(-1)?.challengeDay || firstDay;
+        const lastDay = lastClosedDay !== undefined && lastClosedDay >= firstDay ? Math.min(lastClosedDay, lastShownDay) : lastShownDay;
         label.textContent = firstDay === lastDay ? `Day ${firstDay}` : `Days ${firstDay}\u2013${lastDay}`;
         label.setAttribute("aria-label", firstDay === lastDay ? `Day ${firstDay}` : `Days ${firstDay} through ${lastDay}`);
 
@@ -3475,15 +3609,34 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         newerButton.disabled = !visible || dayWindow.pageIndex === 0;
     }
 
-    function setBoardDayColumns(board: HTMLElement, dayCount: number, rosterMode: boolean): void {
+    function setBoardDayColumns(board: HTMLElement, dayCount: number, shownDays: number): void {
         const count = Math.max(1, Math.trunc(Number(dayCount) || 14));
-        board.style.setProperty("--lmx-day-columns", `repeat(${count}, 2.55rem)`);
-        const stickyWidthRem = rosterMode ? 16 : 21.15;
-        const gapCount = rosterMode ? count : count + 1;
-        const rowPaddingRem = 0.7;
-        const dayWidthRem = count * 2.55;
-        const gapWidthRem = gapCount * 0.35;
-        board.style.setProperty("--lmx-board-min-width", `${(stickyWidthRem + dayWidthRem + gapWidthRem + rowPaddingRem).toFixed(2)}rem`);
+        const shown = String(Math.max(1, Math.min(count, shownDays)));
+        if (board.style.getPropertyValue("--lmx-day-count") === String(count) && board.dataset.shownDays === shown) return;
+        board.style.setProperty("--lmx-day-count", String(count));
+        board.dataset.shownDays = shown;
+        fitBoardDays(board);
+    }
+
+    /** Wide boards show only whole days: the scored fortnight and its open days fill the room beside the pinned columns. */
+    function fitBoardDays(board: HTMLElement): void {
+        const scroller = board.closest(".lmx-board-scroll");
+        const pinned = Array.from(board.querySelectorAll<HTMLElement>(".lmx-board-row.header > .lmx-sticky-heading"));
+        if (!scroller?.clientWidth || !pinned[0]?.offsetWidth) return;
+        const slack = parseFloat(board.style.getPropertyValue("--lmx-day-slack")) || 0;
+        const rowEnd = pinned[0].parentElement ? parseFloat(getComputedStyle(pinned[0].parentElement).paddingRight) || 0 : 0;
+        const available = Math.floor(scroller.clientWidth - rowEnd + slack
+            - pinned.reduce((sum, column) => sum + column.getBoundingClientRect().width, 0));
+        const fontSize = parseFloat(getComputedStyle(board).fontSize);
+        const narrowest = Math.ceil(fontSize * 1.9);
+        const days = Math.max(1, Math.min(Number(board.dataset.shownDays) || 14, Math.floor(available / narrowest)));
+        const width = Math.max(narrowest, Math.min(Math.round(fontSize * 4.5), Math.floor(available / days)));
+        // Only days that scroll under the pinned columns need the last pixels taken up.
+        const spare = Number(board.style.getPropertyValue("--lmx-day-count")) > days ? Math.max(0, available - days * width) : 0;
+        const next = { "--lmx-day-width": `${width}px`, "--lmx-day-slack": `${spare}px` };
+        for (const [name, value] of Object.entries(next)) {
+            if (board.style.getPropertyValue(name) !== value) board.style.setProperty(name, value);
+        }
     }
 
     function splitLeaderboardRows(state: PublicState): { active: LeaderboardRow[]; inactive: LeaderboardRow[]; visible: LeaderboardRow[] } {
@@ -3515,6 +3668,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return " lmx-reporting-open" + (day === end + 1 ? " lmx-reporting-start" : "");
     }
 
+    function boardDayClasses(day: number, state: PublicState): string {
+        return reportingDayClasses(day, state) + (isInScoringWindow(day, state) ? " lmx-day-counted" : "");
+    }
+
     function reportingDayTitle(day: number, state: PublicState): string {
         return state.scoringWindow && day > state.scoringWindow.endDay
             ? " · Reporting open; not yet included in standings" : "";
@@ -3541,10 +3698,17 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const scroller = document.querySelector("#lmxBoardSection .lmx-board-scroll");
         if (!scroller) return;
 
-        const scrollRight = () => {
-            if (!scroller.isConnected || !scroller.clientWidth || hasManuallyScrolled(scroller)) return;
+        const boardElement = document.getElementById("lmxBoard");
+        if (boardElement) fitBoardDays(boardElement);
+
+        // Narrower days can make the browser pull the position in; at the latest day that is not a manual scroll.
+        const followsLatest = () => !hasManuallyScrolled(scroller) || scroller.scrollLeft >= scroller.scrollWidth - scroller.clientWidth - 1;
+        const scrollToLatest = () => {
             scroller.scrollLeft = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
             autoScrollPositions.set(scroller, scroller.scrollLeft);
+        };
+        const scrollRight = () => {
+            if (scroller.isConnected && scroller.clientWidth && followsLatest()) scrollToLatest();
         };
 
         requestAnimationFrame(() => {
@@ -3562,9 +3726,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (window.ResizeObserver && boardScrollObservedElement !== scroller) {
             if (boardScrollObserver) boardScrollObserver.disconnect();
             boardScrollObservedElement = scroller;
-            boardScrollObserver = new ResizeObserver(scrollRight);
-            boardScrollObserver.observe(scroller);
             const board = document.getElementById("lmxBoard");
+            boardScrollObserver = new ResizeObserver(() => {
+                if (!scroller.isConnected || !scroller.clientWidth) return;
+                const follow = followsLatest();
+                if (board) fitBoardDays(board);
+                if (follow) scrollToLatest();
+            });
+            boardScrollObserver.observe(scroller);
             if (board) boardScrollObserver.observe(board);
         }
     }
@@ -8608,6 +8777,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     }
 
     function hydrateRenderedParticipantAvatars(): void {
+        restingBoardRows = null;
         const participants = new Map(challengeParticipants().map(row => [row.participantId, row]));
         document.querySelectorAll<HTMLElement>("[data-lmx-participant-avatar]").forEach(container => {
             const row = participants.get(String(container.dataset.participantId || ""));

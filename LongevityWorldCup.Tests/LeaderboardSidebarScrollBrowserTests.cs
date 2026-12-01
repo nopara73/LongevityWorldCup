@@ -75,6 +75,13 @@ public sealed class LeaderboardSidebarScrollBrowserTests(PlaywrightBrowserFixtur
         await row.EvaluateAsync("e => scrollTo({top:scrollY+e.getBoundingClientRect().top-150,behavior:'instant'})");
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         var top = (await row.BoundingBoxAsync())!.Y;
+        // The panel opened above the table must still be operable after scrolling into the rows.
+        await page.WaitForFunctionAsync("""
+            () => ['.sidebar-close', '.sidebar-toggle'].every(selector => {
+                const control = document.querySelector(selector), r = control.getBoundingClientRect();
+                return control.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            })
+            """);
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(page.Locator(".sidebar-toggle")).ToHaveAttributeAsync("aria-expanded", "false");
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
@@ -83,6 +90,47 @@ public sealed class LeaderboardSidebarScrollBrowserTests(PlaywrightBrowserFixtur
         await page.Locator(".sidebar-rail").EvaluateAsync("e => e.click()");
         var close = (await page.Locator(".sidebar-close").BoundingBoxAsync())!;
         Assert.InRange(close.Y, 52, 900 - close.Height);
+    }
+
+    [Fact]
+    public async Task DesktopFilters_ContinueScrollingTheStandingsAtBothEndsOfTheFlagList()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await page.Locator(".sidebar-toggle").ClickAsync();
+        await page.WheelAndWaitForInputAsync(0, 400);
+        await Assertions.Expect(page.Locator(".leaderboard-toolbar.is-docked")).ToBeVisibleAsync();
+
+        var flags = page.Locator("#flag-filter-section ul");
+        await flags.HoverAsync();
+        await page.WheelAndWaitForInputAsync(0, 10000);
+        await page.WaitForFunctionAsync("""
+            () => {
+                const flags = document.querySelector('#flag-filter-section ul');
+                return flags.scrollTop > 0 && flags.scrollHeight - flags.clientHeight - flags.scrollTop <= 1;
+            }
+            """);
+        var before = await page.EvaluateAsync<double>("scrollY");
+        await page.WheelAndWaitForInputAsync(0, 300);
+        await page.WaitForFunctionAsync("y => scrollY > y + 100", before, new() { Timeout = 5000 });
+
+        await page.WheelAndWaitForInputAsync(0, -10000);
+        await page.WaitForFunctionAsync("() => document.querySelector('#flag-filter-section ul').scrollTop <= 1");
+        var after = await page.EvaluateAsync<double>("scrollY");
+        await page.WheelAndWaitForInputAsync(0, -200);
+        await page.WaitForFunctionAsync("y => scrollY < y - 100", after, new() { Timeout = 5000 });
+        Assert.True(await page.Locator(".sidebar-close").EvaluateAsync<bool>("""
+            close => {
+                const r = close.getBoundingClientRect();
+                return close.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            }
+            """));
+        await Assertions.Expect(page.Locator(".sidebar-toggle")).ToHaveAttributeAsync("aria-expanded", "true");
     }
 
     [Theory]
