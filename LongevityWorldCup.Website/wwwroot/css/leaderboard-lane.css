@@ -67,14 +67,4 @@
         translate: 0 -50%;
         scale: calc(1 / max(var(--reach, 1), .05)) 1;
     }
-
-    /* The athlete in the lane steps forward. */
-    @media (prefers-reduced-motion: no-preference) {
-        #athleteLeaderboard tr :is(.rank-td, .athlete-td img, .age-reduction) {
-            transition: scale 240ms cubic-bezier(.34, 1.4, .64, 1), color 160ms ease;
-        }
-        #athleteLeaderboard tr.is-laned .rank-td { scale: 1.12; }
-        #athleteLeaderboard tr.is-laned .athlete-td img { scale: 1.08; }
-        #athleteLeaderboard tr.is-laned .age-reduction { scale: 1.06; }
-    }
 }
