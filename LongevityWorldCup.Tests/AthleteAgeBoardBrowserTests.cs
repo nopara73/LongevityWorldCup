@@ -7,8 +7,8 @@ using Xunit;
 
 namespace LongevityWorldCup.Tests;
 
-// The age results in the profile dialog read as a scoreboard: the reference
-// ages first, each clock in its own column, figures larger than the basics.
+// The age results in the profile dialog read as one chart: the reference ages
+// first, then a band for each clock with its lane, figures larger than the basics.
 [Collection(BrowserTestCollections.WorkloadB)]
 public sealed class AthleteAgeBoardBrowserTests(
     PlaywrightBrowserFixture browserFixture,
@@ -48,7 +48,7 @@ public sealed class AthleteAgeBoardBrowserTests(
     [InlineData(1440, true, true)]
     [InlineData(390, false, true)]
     [InlineData(390, true, false)]
-    public async Task TwoClocks_PairBortzAndPhenoColumnsAboveTheBasics(int width, bool dark, bool javascript)
+    public async Task TwoClocks_StackTheirBandsOnOneScaleAboveTheBasics(int width, bool dark, bool javascript)
     {
         await using var context = await NewContextAsync(width, dark, javascript);
         var page = await OpenAsync(context, "benjamin-garden", javascript);
@@ -57,12 +57,26 @@ public sealed class AthleteAgeBoardBrowserTests(
                 const failures = [];
                 const box = id => document.getElementById(id).getBoundingClientRect();
                 const pairs = [['lowestBortzAgeContainer', 'lowestPhenoAgeContainer'],
+                    ['bortzPaceOfAgingContainer', 'paceOfAgingContainer'],
                     ['bortzAgeReductionContainer', 'ageReductionContainer']];
                 for (const [bortz, pheno] of pairs) {
-                    const left = box(bortz), right = box(pheno);
-                    if (Math.abs(left.top - right.top) > 1) failures.push(`${bortz} and ${pheno} are not one row`);
-                    if (!(left.right <= right.left + 1)) failures.push(`${bortz} is not left of ${pheno}`);
+                    const upper = box(bortz), lower = box(pheno);
+                    if (Math.abs(upper.left - lower.left) > 1) failures.push(`${bortz} and ${pheno} are not one column`);
+                    if (!(upper.bottom <= box('lowestPhenoAgeContainer').top + 1)) failures.push(`${bortz} is not in the Bortz band`);
                 }
+                const lanes = [...document.querySelectorAll('.athlete-age-board .age-lane')].map(lane => lane.getBoundingClientRect());
+                if (lanes.length !== 2 || document.querySelectorAll('.age-lane > span').length !== 10) failures.push('the lanes are not drawn');
+                if (Math.abs(lanes[0].left - lanes[1].left) > 1 || Math.abs(lanes[0].width - lanes[1].width) > 1)
+                    failures.push('the lanes do not share one scale');
+                const board = document.querySelector('.athlete-age-board').getBoundingClientRect();
+                if (lanes[0].left < board.left || lanes[0].right > board.right || lanes[0].width < board.width * .85)
+                    failures.push('the lanes do not run the width of the board');
+                const pace = box('bortzPaceOfAgingContainer'), reduction = box('bortzAgeReductionContainer');
+                if (Math.abs(pace.top - reduction.top) > 1 || !(pace.right <= reduction.left + 1)) failures.push('pace and reduction are not one row');
+                if (innerWidth > 1000 ? Math.abs(pace.top - box('lowestBortzAgeContainer').top) > 1 : !(lanes[0].bottom <= pace.top + 1))
+                    failures.push('the band is out of order');
+                const texts = [...document.querySelectorAll('#bortzPaceOfAging, #bortzAgeReduction, #lowestBortzAge')].map(e => e.getBoundingClientRect());
+                if (innerWidth > 1000 && texts.some(text => text.bottom > lanes[0].top + 1)) failures.push('the lane runs under its figures');
                 if (!(box('chronologicalAgeContainer').bottom <= box('lowestBortzAgeContainer').top + 1))
                     failures.push('chronological age does not lead the clocks');
                 const basics = document.getElementById('athleteDivision').closest('tr').getBoundingClientRect();
@@ -86,7 +100,7 @@ public sealed class AthleteAgeBoardBrowserTests(
 
     [Theory]
     [InlineData(1440, 3)]
-    [InlineData(390, 2)]
+    [InlineData(390, 1)]
     public async Task OneClock_SetsAgePaceAndReductionAsTilesOnOneGrid(int width, int perRow)
     {
         await using var context = await NewContextAsync(width, true, true);
@@ -104,16 +118,69 @@ public sealed class AthleteAgeBoardBrowserTests(
                     const bounds = tile.getBoundingClientRect();
                     if (bounds.left < board.left - 1 || bounds.right > board.right + 1) failures.push(`${tile.id} leaves the board`);
                     const range = document.createRange();
-                    range.selectNodeContents(tile);
-                    if ([...range.getClientRects()].some(rect => rect.left < bounds.left - 1 || rect.right > bounds.right + 1))
-                        failures.push(`${tile.id} text leaves its tile`);
+                    for (const cell of tile.querySelectorAll(':scope > :not(.age-lane)')) {
+                        range.selectNodeContents(cell);
+                        if ([...range.getClientRects()].some(rect => rect.left < bounds.left - 1 || rect.right > bounds.right + 1))
+                            failures.push(`${tile.id} text leaves its tile`);
+                    }
                 }
-                const last = document.getElementById('ageReductionContainer').getBoundingClientRect();
-                if (perRow === 2 && Math.abs(last.width - board.width) > 2) failures.push('the lone reduction tile does not take the row');
+                const first = document.getElementById('lowestPhenoAgeContainer').getBoundingClientRect();
+                if (perRow === 1 && Math.abs(first.width - board.width) > 2) failures.push('the lowest age and its lane do not take the row');
                 return failures;
             }
             """, perRow);
         Assert.True(problems.Length == 0, $"{width}px: {string.Join(", ", problems)}");
+    }
+
+    // The lanes are measured on screen against the calculated results, never
+    // against the formatted figures beside them.
+    [Theory]
+    [InlineData("benjamin-garden", 1440)]
+    [InlineData("benjamin-garden", 390)]
+    [InlineData("melian-attila", 390)]
+    [InlineData("bestape", 1440)]
+    public async Task Lanes_DrawTheirClocksResultsAndTheReferenceAges(string slug, int width)
+    {
+        await using var context = await NewContextAsync(width, true, true);
+        var page = await OpenAsync(context, slug, true);
+        var problems = await page.EvaluateAsync<string[]>("""
+            async slug => {
+                const failures = [], api = window.ageBoardTest;
+                const full = (await window.getSharedAthletes()).find(a => a.AthleteSlug.replaceAll('_', '-') === slug);
+                const athlete = api.results().find(a => a.name === full.Name);
+                const settle = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                for (const [crowd, guess] of [[null, null], [athlete.chronologicalAge + 9.5, null], [athlete.chronologicalAge - 4, athlete.chronologicalAge + 21]]) {
+                    api.updateCrowdContainer(crowd, crowd === null ? 0 : 12);
+                    window.LwcGuessState.get = () => guess === null ? null : { value: guess };
+                    window.updateYourGuess();
+                    await settle();
+                    const clocks = [['bortz', athlete.lowestBortzAge, athlete.bortzRankResult], ['pheno', athlete.lowestPhenoAge, athlete.phenoRankResult]]
+                        .filter(([, low]) => low !== null);
+                    const max = Math.max(athlete.chronologicalAge, crowd ?? 0, guess ?? 0, ...clocks.flatMap(([, low, rank]) => [low, rank.bio, rank.chrono]));
+                    for (const [clock, low, rank] of clocks) {
+                        const lane = document.querySelector(`tr[data-clock="${clock}"] > .age-lane`), track = lane.getBoundingClientRect();
+                        const age = (mark, edge) => {
+                            const r = lane.querySelector('.age-lane-' + mark).getBoundingClientRect();
+                            return ((edge ? r[edge] : r.left + r.width / 2) - track.left) / track.width * max;
+                        };
+                        const check = (what, actual, expected) => {
+                            if (!(Math.abs(actual - expected) <= max / track.width * 1.2)) failures.push(`${clock} ${what}: ${actual} instead of ${expected}`);
+                        };
+                        check('knob', age('biological'), low);
+                        check('tick', age('chronological'), athlete.chronologicalAge);
+                        check('bar start', age('reduction', 'left'), Math.min(rank.bio, rank.chrono));
+                        check('bar end', age('reduction', 'right'), Math.max(rank.bio, rank.chrono));
+                        if (lane.hasAttribute('data-older') !== rank.bio > rank.chrono) failures.push(`${clock}: wrong direction`);
+                        for (const [mark, value] of [['crowd', crowd], ['guess', guess]]) {
+                            if (lane.querySelector('.age-lane-' + mark).checkVisibility() !== (value !== null)) failures.push(`${clock}: wrong ${mark} mark`);
+                            else if (value !== null) check(mark, age(mark), value);
+                        }
+                    }
+                }
+                return failures;
+            }
+            """, slug);
+        Assert.True(problems.Length == 0, $"{slug}, {width}px: {string.Join("; ", problems)}");
     }
 
     [Theory]
@@ -134,6 +201,19 @@ public sealed class AthleteAgeBoardBrowserTests(
         if (slug == "benjamin-garden") Assert.Contains(before, text => text.StartsWith("bortzPaceOfAgingContainer:"));
         Assert.Equal(before, await hydrated.EvaluateAsync<string[]>(facts));
         Assert.Equal(before.Length, await hydrated.GetByRole(AriaRole.Rowgroup).Filter(new() { Has = hydrated.Locator("#chronologicalAgeContainer") }).GetByRole(AriaRole.Rowheader).CountAsync());
+        const string marks = """
+            () => [...document.querySelectorAll('.age-lane')].flatMap(lane => {
+                const track = lane.getBoundingClientRect();
+                return [...lane.children].filter(mark => mark.checkVisibility()).map(mark => {
+                    const r = mark.getBoundingClientRect();
+                    return (r.left + r.width / 2 - track.left) / track.width * 1000;
+                });
+            })
+            """;
+        var served = await initial.EvaluateAsync<double[]>(marks);
+        var drawn = await hydrated.EvaluateAsync<double[]>(marks);
+        Assert.Equal(served.Length, drawn.Length);
+        Assert.All(served.Zip(drawn), pair => Assert.Equal(pair.First, pair.Second, 1.0));
     }
 
     [Theory]
@@ -186,7 +266,7 @@ public sealed class AthleteAgeBoardBrowserTests(
             await Assertions.Expect(page.Locator(bortz ? "#bortzPaceOfAgingContainer" : "#paceOfAgingContainer")).ToBeHiddenAsync();
             await Assertions.Expect(page.Locator(bortz ? "#bortzAgeReductionShare" : "#ageReductionShare")).ToBeHiddenAsync();
             await Assertions.Expect(page.Locator(bortz ? "#ageReductionShare" : "#bortzAgeReductionShare")).ToBeVisibleAsync();
-            Assert.True(await page.EvaluateAsync<bool>("Math.abs(document.getElementById('bortzAgeReductionContainer').getBoundingClientRect().top - document.getElementById('ageReductionContainer').getBoundingClientRect().top) < 1"));
+            Assert.True(await page.EvaluateAsync<bool>("Math.abs(document.getElementById('bortzAgeReductionContainer').getBoundingClientRect().left - document.getElementById('ageReductionContainer').getBoundingClientRect().left) < 1"));
         }
         if (state == "crowd")
         {
@@ -240,7 +320,7 @@ public sealed class AthleteAgeBoardBrowserTests(
                     if (clock !== 'both') {
                         const tiles = [...board.querySelectorAll('tr[data-clock]')].filter(tile => tile.checkVisibility());
                         const count = tiles.filter(tile => Math.abs(tile.getBoundingClientRect().top - tiles[0].getBoundingClientRect().top) < 1).length;
-                        const expected = innerWidth > 1000 ? 3 : innerWidth > 320 ? 2 : 1;
+                        const expected = innerWidth > 1000 ? 3 : 1;
                         if (count !== expected) failures.push(`${clock}: ${count} tiles in first row instead of ${expected}`);
                     }
                     if (clock === 'both') {
@@ -248,8 +328,8 @@ public sealed class AthleteAgeBoardBrowserTests(
                         api.populateModal(full, data, api.computeBestLeagueRank(data));
                         await settle();
                         if (document.getElementById('bortzPaceOfAgingContainer').checkVisibility()) failures.push('missing pace remains visible');
-                        const left = box('bortzAgeReductionContainer'), right = box('ageReductionContainer');
-                        if (innerWidth > 320 && Math.abs(left.top - right.top) > 1) failures.push('missing pace mispairs the reduction row');
+                        const upper = box('bortzAgeReductionContainer'), lower = box('ageReductionContainer');
+                        if (innerWidth > 1000 && Math.abs(upper.left - lower.left) > 1) failures.push('missing pace moves the reduction out of its column');
                     }
                 }
                 api.populateModal(full, original, api.computeBestLeagueRank(original));

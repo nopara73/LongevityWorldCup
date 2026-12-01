@@ -47,14 +47,22 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         if (points.length < 2) return null;
         const ns = "http://www.w3.org/2000/svg";
         const svg = document.createElementNS(ns, "svg");
-        svg.setAttribute("viewBox", "0 0 120 32");
+        svg.setAttribute("viewBox", "0 0 232 32");
         svg.setAttribute("class", "lb-peek-spark");
         svg.setAttribute("aria-hidden", "true");
         const best = Math.min(...points.map(point => point.value));
-        const range = Math.max(1, Math.max(...points.map(point => point.value)) - best);
+        const range = Math.max(...points.map(point => point.value)) - best;
+        const spots = points.map(point => ({ x: 4 + point.index * 56, y: range ? 4 + (point.value - best) / range * 24 : 16 }));
         const line = document.createElementNS(ns, "polyline");
-        line.setAttribute("points", points.map(point => `${4 + point.index * 28},${4 + (point.value - best) / range * 24}`).join(" "));
+        line.setAttribute("points", spots.map(spot => `${spot.x},${spot.y}`).join(" "));
         svg.append(line);
+        spots.forEach((spot, index) => {
+            const dot = document.createElementNS(ns, "circle");
+            dot.setAttribute("cx", String(spot.x));
+            dot.setAttribute("cy", String(spot.y));
+            dot.setAttribute("r", index === spots.length - 1 ? "5" : "3");
+            svg.append(dot);
+        });
         const positions = periods.map((period, i) => {
             const point = points.find(point => point.index === i);
             return `${period} ${point ? `#${point.value}` : "(no record)"}`;
@@ -75,6 +83,20 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         element.className = `fas ${name}`;
         element.setAttribute("aria-hidden", "true");
         return element;
+    }
+
+    // The lane the profile draws, for the ages this card shows.
+    function ageLane(age: number, bio: number | null, crowd: number | null): HTMLElement {
+        const marks = [cell("age-lane-chronological")];
+        if (crowd !== null) marks.push(cell("age-lane-crowd"));
+        if (bio !== null) marks.unshift(cell("age-lane-reduction"));
+        if (bio !== null) marks.push(cell("age-lane-biological"));
+        const lane = cell("age-lane", ...marks);
+        lane.setAttribute("aria-hidden", "true");
+        const ages = { max: Math.max(age, bio ?? 0, crowd ?? 0, 1), to: age, low: bio ?? 0, from: bio ?? age, crowd: crowd ?? 0 };
+        Object.entries(ages).forEach(([name, value]) => lane.style.setProperty(`--age-${name}`, value.toFixed(3)));
+        lane.toggleAttribute("data-older", bio !== null && bio > age);
+        return lane;
     }
 
     function fillPeek(row: HTMLTableRowElement): boolean {
@@ -168,6 +190,13 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
                 icon("fa-people-group"), cell("lb-peek-age", years)));
         }
         if (facts.childNodes.length) content.append(facts);
+        if (athlete && facts.childNodes.length) {
+            const finite = (value: number | null | undefined): number | null => value != null && Number.isFinite(value) ? value : null;
+            const age = finite(labScore ? result?.chrono : athlete.chronologicalAge);
+            const bio = finite(labScore ? result?.bio : null);
+            const crowd = athlete.crowdCount > 0 ? finite(athlete.crowdAge) : null;
+            if (age !== null && (bio !== null || crowd !== null)) content.append(ageLane(age, bio, crowd));
+        }
         if (athlete && view === "ultimate") {
             const spark = sparkline(athlete.placements, Number(row.dataset["rank"]));
             if (spark) content.append(spark);

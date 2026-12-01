@@ -389,6 +389,21 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
                 const view = document.querySelector('[name=leaderboardView]:checked').value;
                 const bortz = view === 'bortz' || (view === 'ultimate' && athlete.bortzRankResult != null);
                 const bio = peek.querySelector('.is-bio');
+                const result = bortz ? athlete.bortzRankResult : athlete.phenoRankResult;
+                const lane = peek.querySelector('.age-lane');
+                if (lane) {
+                    // The lane draws the ages the card shows, on the scale of the oldest.
+                    const track = lane.getBoundingClientRect(), crowd = athlete.crowdCount > 0 ? athlete.crowdAge : null;
+                    const age = bio ? result.chrono : athlete.chronologicalAge;
+                    const max = Math.max(age, crowd ?? 0, bio ? result.bio : 0);
+                    const wrong = [['chronological', age], ['crowd', crowd], ['biological', bio ? result.bio : null]].filter(([name, value]) => {
+                        const mark = lane.querySelector('.age-lane-' + name)?.getBoundingClientRect();
+                        return !mark !== (value === null)
+                            || mark && Math.abs(mark.left + mark.width / 2 - track.left - value / max * track.width) > 1.2;
+                    });
+                    if (wrong.length) throw new Error(`Wrong lane marks: ${JSON.stringify(wrong)}`);
+                }
+                else if (bio) throw new Error('The card with two ages has no lane.');
                 return peek.querySelector('.lb-peek-metric').textContent === row.querySelector('.age-reduction').textContent.trim()
                     && (view === 'crowd' || view.endsWith('improvement') ? bio === null : bio.textContent === (bortz ? athlete.bortzRankResult : athlete.phenoRankResult).bio.toFixed(1))
                     && peek.scrollHeight <= peek.clientHeight + 1 && peek.scrollWidth <= peek.clientWidth + 1;

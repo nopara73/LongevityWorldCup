@@ -310,16 +310,30 @@
     const watcher = "IntersectionObserver" in window ? new IntersectionObserver(entries => {
         const ready: { figure: HTMLElement; previous: string | null; color: string }[] = [];
         for (const entry of entries) {
-            const figure = entry.target;
-            if (!entry.isIntersecting || !(figure instanceof HTMLElement) || !waiting.has(figure)) continue;
+            const figure = figureOf(entry.target);
+            if (!entry.isIntersecting || !figure || !waiting.has(figure)) continue;
             ready.push({ figure, previous: waiting.get(figure) ?? null, color: getComputedStyle(figure).color });
         }
         for (const { figure, previous, color } of ready) {
-            watcher?.unobserve(figure);
+            watcher?.unobserve(watched(figure));
             waiting.delete(figure);
             countIn(figure, previous, color);
         }
     }) : null;
+
+    // A lowest age travels down its lane as it counts, so it waits for the lane.
+    function laneOf(figure: Element): HTMLElement | null {
+        return figure.closest("tr")?.querySelector<HTMLElement>(".age-lane") ?? null;
+    }
+
+    function watched(figure: HTMLElement): HTMLElement {
+        return laneOf(figure) ?? figure;
+    }
+
+    function figureOf(target: Element): HTMLElement | null {
+        const figure = target.matches(".age-lane") ? target.closest("tr")?.querySelector(".age-board-figure") : target;
+        return figure instanceof HTMLElement ? figure : null;
+    }
 
     function parseFigure(text: string): Figure | null {
         const match = /([+\-−]?)(\d+(?:\.\d+)?)/.exec(text);
@@ -362,6 +376,7 @@
         counts.delete(figure);
         delete figure.dataset["lwcCount"];
         figure.style.removeProperty("--lwc-count-color");
+        laneOf(figure)?.style.removeProperty("--age-count");
     }
 
     // The figure keeps its real text throughout; only a drawn overlay counts,
@@ -381,17 +396,21 @@
             const sign = value < 0 ? (target.sign === "−" ? "−" : "-") : (target.sign === "+" && value > 0 ? "+" : "");
             return `${target.prefix}${sign}${Math.abs(value).toFixed(target.decimals)}${target.suffix}`;
         };
+        const lane = before ? null : laneOf(figure);
         const tick = (now: number): void => {
-            const progress = Math.min(1, (now - start) / duration);
+            const progress = Math.max(0, Math.min(1, (now - start) / duration));
             if (progress >= 1 || !enabled() || !isOpen() || isClosing() || !figure.isConnected || (figure.textContent || "") !== text) {
                 stopCount(figure);
                 return;
             }
-            figure.dataset["lwcCount"] = format(from + (target.value - from) * (1 - Math.pow(1 - progress, 3)));
+            const eased = 1 - Math.pow(1 - progress, 3);
+            figure.dataset["lwcCount"] = format(from + (target.value - from) * eased);
+            lane?.style.setProperty("--age-count", eased.toFixed(4));
             counts.set(figure, requestAnimationFrame(tick));
         };
         figure.style.setProperty("--lwc-count-color", color);
         figure.dataset["lwcCount"] = format(from);
+        lane?.style.setProperty("--age-count", "0");
         counts.set(figure, requestAnimationFrame(tick));
     }
 
@@ -426,8 +445,8 @@
                 shownText.set(figure, text);
                 stopCount(figure);
                 waiting.set(figure, previous);
-                watcher.unobserve(figure);
-                watcher.observe(figure);
+                watcher.unobserve(watched(figure));
+                watcher.observe(watched(figure));
                 continue;
             }
             const visible = shown(figure) && inViewport(figure.getBoundingClientRect());
@@ -446,7 +465,7 @@
 
     function resetCounts(): void {
         pendingCounts.clear();
-        waiting.forEach((_, figure) => watcher?.unobserve(figure));
+        waiting.forEach((_, figure) => watcher?.unobserve(watched(figure)));
         waiting.clear();
         modal!.querySelectorAll<HTMLElement>("[data-lwc-count]").forEach(stopCount);
         shownText = new WeakMap();

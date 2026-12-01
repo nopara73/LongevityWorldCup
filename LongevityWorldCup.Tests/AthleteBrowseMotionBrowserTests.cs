@@ -23,15 +23,17 @@ public sealed class AthleteBrowseMotionBrowserTests(
     private const string Recorder =
         """
         (() => {
-            window.__motion = { animations: [], counts: [], visibility: [] };
+            window.__motion = { animations: [], counts: [], visibility: [], lanes: [] };
             const intersectionObserver = window.IntersectionObserver;
             window.IntersectionObserver = new Proxy(intersectionObserver, {
                 construct(target, [callback, options]) {
                     return new target((entries, observer) => {
                         callback(entries, observer);
-                        entries.forEach(entry => window.__motion.visibility.push({
-                            id: entry.target.id, text: entry.target.textContent, visible: entry.isIntersecting
-                        }));
+                        entries.forEach(entry => {
+                            // A figure with a lane waits for the lane.
+                            const target = entry.target.matches('.age-lane') ? entry.target.closest('tr').querySelector('.age-board-figure') : entry.target;
+                            window.__motion.visibility.push({ id: target.id, text: target.textContent, visible: entry.isIntersecting });
+                        });
                     }, options);
                 }
             });
@@ -64,6 +66,8 @@ public sealed class AthleteBrowseMotionBrowserTests(
                 const figure = record.target;
                 if (figure.dataset.lwcCount) {
                     window.__motion.counts.push({ id: figure.id, shown: figure.dataset.lwcCount, text: figure.textContent });
+                    const lane = figure.closest('tr')?.querySelector('.age-lane');
+                    if (lane) window.__motion.lanes.push({ id: figure.id, count: parseFloat(lane.style.getPropertyValue('--age-count')) });
                 }
             })).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-lwc-count'] });
             localStorage.setItem('gmaSkipAll', 'true');
@@ -279,7 +283,9 @@ public sealed class AthleteBrowseMotionBrowserTests(
                     first: parseFloat(counts[0].shown),
                     steps: new Set(counts.map(entry => entry.shown)).size,
                     textChanged: counts.some(entry => entry.text !== document.getElementById('lowestBortzAge').textContent),
-                    after: getComputedStyle(document.getElementById('lowestBortzAge')).color
+                    after: getComputedStyle(document.getElementById('lowestBortzAge')).color,
+                    lane: window.__motion.lanes.filter(entry => entry.id === 'lowestBortzAge').map(entry => entry.count),
+                    laneAfter: document.querySelector('#lowestBortzAgeContainer > .age-lane').style.getPropertyValue('--age-count')
                 };
             }
             """);
@@ -288,6 +294,14 @@ public sealed class AthleteBrowseMotionBrowserTests(
         Assert.True(result.GetProperty("steps").GetInt32() >= 4, "The age should visibly count, not jump.");
         Assert.False(result.GetProperty("textChanged").GetBoolean(), "The figure's own text must stay the final value while it counts.");
         Assert.NotEqual("rgba(0, 0, 0, 0)", result.GetProperty("after").GetString());
+        // The knob sets out from the calendar age with the figure, never goes
+        // back and rests on the result.
+        var lane = result.GetProperty("lane").EnumerateArray().Select(step => step.GetDouble()).ToArray();
+        Assert.Equal(0, lane[0]);
+        Assert.True(lane.Distinct().Count() >= 4, "The knob should travel with the figure, not jump.");
+        Assert.Equal(lane.Order(), lane);
+        Assert.InRange(lane[^1], 0, 1);
+        Assert.Equal("", result.GetProperty("laneAfter").GetString());
     }
 
     [Theory]
@@ -466,6 +480,7 @@ public sealed class AthleteBrowseMotionBrowserTests(
         await Assertions.Expect(figure).ToHaveAttributeAsync("data-lwc-count", anyOverlay);
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
         await Assertions.Expect(page.Locator("#detailsModal [data-lwc-count]")).ToHaveCountAsync(0);
+        Assert.Equal("", await page.Locator("#lowestBortzAgeContainer > .age-lane").EvaluateAsync<string>("lane => lane.style.getPropertyValue('--age-count')"));
         Assert.Equal("28.0", await figure.InnerTextAsync());
     }
 
