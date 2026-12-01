@@ -24,6 +24,7 @@ public sealed class FrontendTypeScriptBuildTests
         "history-timeline",
         "initial-view",
         "icons",
+        "leaderboard-dock",
         "leaderboard-feel",
         "leaderboard-podium",
         "leaderboard-row-preview",

@@ -544,6 +544,7 @@ interface Window {
         searchText(athlete: BadgeAthlete, guess: unknown): string;
         celebrate(scope: Element | null | undefined): void;
         rarity(badge: ServerBadge): 'legendary' | 'rare' | '';
+        makeMedal(source: Element, extraClass: string): HTMLElement;
         stashOverflow(owner: HTMLElement, html: string): void;
     };
     setBadges(athlete: BadgeAthlete, athleteCell: HTMLElement | null | undefined): void;
