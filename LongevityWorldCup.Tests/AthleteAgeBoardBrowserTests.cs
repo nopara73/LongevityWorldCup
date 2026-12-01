@@ -280,6 +280,44 @@ public sealed class AthleteAgeBoardBrowserTests(
         Assert.True(problems.Length == 0, $"{width}px / {textPercent}%: {string.Join("; ", problems)}");
     }
 
+    [Fact]
+    public async Task WrappedStandingLink_CoversItsTileAndHonorsReducedMotion()
+    {
+        await using var context = await NewContextAsync(390, true, true);
+        var page = await OpenAsync(context, "max", true);
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        var tile = page.Locator("#athleteRankContainer");
+        await tile.ScrollIntoViewIfNeededAsync();
+        Assert.True(await tile.EvaluateAsync<bool>("""
+            row => {
+                const link = row.querySelector('a'), box = row.getBoundingClientRect();
+                return link.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+                    && link.contains(document.elementFromPoint(box.x + 8, box.y + 8));
+            }
+            """));
+        await tile.HoverAsync();
+        await Assertions.Expect(tile).ToHaveCSSAsync("transform", "none");
+    }
+
+    [Fact]
+    public async Task CrowdRefresh_PreservesUnchangedStandingsAndMissingBestRankIsEmpty()
+    {
+        await using var context = await NewContextAsync(390, true, true);
+        var page = await OpenAsync(context, "benjamin-garden", true);
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => {
+                const tiles = document.querySelector('.athlete-info-basics');
+                const chips = [...tiles.querySelectorAll('.standing-rank')];
+                const link = tiles.querySelector('#athleteRank a');
+                link.focus();
+                window.updateAthleteCrowdAge('benjamin-garden', 50, 120);
+                return chips.length >= 3 && chips.every(chip => chip.isConnected)
+                    && document.activeElement === link;
+            }
+            """));
+        Assert.Equal("", await page.EvaluateAsync<string>("window.LwcLeaderboardBestRank.renderBestRankLink(null)"));
+    }
+
     private async Task<IBrowserContext> NewContextAsync(int width, bool dark, bool javascript)
     {
         var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()

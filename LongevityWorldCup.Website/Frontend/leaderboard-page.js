@@ -401,23 +401,17 @@ function assignBestRankCandidates(athletes) {
 }
 
 function renderBestRankLink(bestRankCandidate) {
-    const candidate = bestRankCandidate || {
-        rank: null,
-        leagueLabel: 'Ultimate League',
-        href: '/leaderboard'
-    };
-    const rank = Number(candidate.rank);
-    if (!Number.isFinite(rank)) return '';
+    const candidate = bestRankCandidate;
+    if (!getModalRankText(candidate?.rank)) return '';
 
     const label = candidate.leagueLabel || candidate.leagueName || 'Ultimate League';
     const labelHtml = candidate.leagueLabelHtml || escapeHtml(label);
     const preposition = candidate.leagueType === 'flag' ? 'for' : 'in the';
-    if (!candidate.href) {
-        return `#${rank} ${preposition} ${labelHtml}`;
-    }
-
     const targetAttrs = candidate.targetBlank ? ' target="_blank" rel="noopener noreferrer"' : '';
-    return `#${rank} ${preposition} <a href="${escapeHtml(candidate.href)}" class="league-link"${targetAttrs}>${labelHtml}</a>`;
+    const league = candidate.href
+        ? `<a href="${escapeHtml(candidate.href)}" class="league-link"${targetAttrs}>${labelHtml}</a>`
+        : labelHtml;
+    return standingMarkup(candidate.rank, `<span>${preposition} ${league}</span>`);
 }
 
 window.LwcLeaderboardBestRank = {
@@ -5063,9 +5057,23 @@ function renderProfileRankings(athleteData, ultimateRank) {
     rankings.hidden = candidates.length === 0;
 }
 
-function getModalDetailRankMarkup(rank) {
+function standingMarkup(rank, label) {
     const rankText = getModalRankText(rank);
-    return rankText ? ` <span class="detail-muted">(rank: <span class="detail-value">${rankText}</span>)</span>` : '';
+    if (!rankText) return label;
+    const podium = Number(rank) <= 3 ? ` data-standing-place="${Number(rank)}"` : '';
+    return `<span class="standing-rank"${podium}>${rankText}</span> ${label}`;
+}
+
+function renderLeagueStanding(league, ranks) {
+    if (!league) return '';
+    const href = `/league/${window.slugifyName(league, true)}`;
+    return standingMarkup(ranks?.[league], `<a href="${escapeHtml(href)}" class="league-link">${escapeHtml(league)}</a>`);
+}
+
+function updateBestStanding(candidate) {
+    const value = getRuntimeElementById('athleteRank');
+    const markup = renderBestRankLink(candidate);
+    if (value.innerHTML !== markup) value.innerHTML = markup;
 }
 
 // The flag rides on the portrait's edge, opposite the PRO badge, and leads to the flag's team.
@@ -5098,69 +5106,24 @@ function renderAthleteFlagDetail(flag, athleteData) {
         ? athleteData.ranks[getFlagRankKey(canonicalFlag)]
         : null;
 
-    return `<a href="${escapeHtml(flagHref)}" class="league-link">${renderFlagLabel(canonicalFlag)}</a>${getModalDetailRankMarkup(flagRank)}`;
+    return standingMarkup(flagRank, `<a href="${escapeHtml(flagHref)}" class="league-link">${renderFlagLabel(canonicalFlag)}</a>`);
 }
 
-// Standings tiles: Best rank, Division, Generation and Flag read as four
-// small scoreboard tiles. The "(#3)" / "(rank: #3)" text becomes a rank chip
-// (gold, silver and bronze for the podium places) that always shows the real
-// rank; the tiles may rise in, the digits never change. The visible words stay
-// the same.
 const standingAnimations = [];
 
-// Best rank leads with a bare "#1 for …" text: set that rank apart so the chip
-// can stand in for it, and so a later pass reads the same source again.
-function wrapLeadingStandingRank(cell) {
-    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT, {
-        acceptNode: node => node.textContent.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP
-    });
-    const lead = walker.nextNode();
-    const match = lead && /^\s*#\s*\d+\s*/.exec(lead.textContent);
-    if (!match) return null;
-    lead.splitText(match[0].length);
-    const source = document.createElement('span');
-    lead.replaceWith(source);
-    source.append(lead);
-    return source;
-}
-
-// `enter` lets the tiles rise for a newly shown athlete. Crowd updates and the
-// hydration of the server-rendered profile keep the tiles where they are.
-function decorateProfileStandings(enter) {
-    const body = runtimeRoot.querySelector('#athlete-stats .athlete-info-basics');
-    if (!body) return;
+function animateProfileStandings() {
     standingAnimations.splice(0).forEach(animation => animation.cancel());
-    const motion = enter && document.documentElement.dataset.lwcMotion === 'on'
-        && !(typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if (document.documentElement.dataset.lwcMotion !== 'on' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     let shown = 0;
-    body.querySelectorAll(':scope > tr').forEach(row => {
-        const cell = row.querySelector('td');
-        if (!cell) return;
-        // Drop the previous athlete's chip first, so the rank is read from this
-        // athlete's text and never from a stale chip.
-        cell.querySelector(':scope > .standing-rank')?.remove();
-        const source = cell.querySelector('.standing-rank-source, .modal-rank-text, .detail-muted')
-            || wrapLeadingStandingRank(cell);
-        const match = source && /#\s*(\d+)/.exec(source.textContent);
-        const rank = match ? Number(match[1]) : 0;
-        row.toggleAttribute('data-standing-podium', rank >= 1 && rank <= 3);
-        if (rank >= 1 && rank <= 3) row.dataset.standingPlace = String(rank);
-        else delete row.dataset.standingPlace;
-        let chip = null;
-        if (rank > 0) {
-            source.classList.add('standing-rank-source');
-            chip = document.createElement('span');
-            chip.className = 'standing-rank';
-            chip.textContent = `#${rank}`;
-            cell.prepend(chip);
-        }
-        if (!motion || row.hidden || typeof row.animate !== 'function') return;
+    runtimeRoot.querySelectorAll('#athlete-stats .athlete-info-basics > tr').forEach(row => {
+        if (row.hidden || !row.querySelector('td > span')?.hasChildNodes() || typeof row.animate !== 'function') return;
         const delay = shown++ * 70;
         standingAnimations.push(row.animate([
             { opacity: 0, transform: 'translateY(10px) scale(.98)' },
             { opacity: 1, transform: 'none' }
         ], { duration: 420, delay, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'backwards' }));
-        if (chip && row.hasAttribute('data-standing-podium')) {
+        const chip = row.querySelector('.standing-rank[data-standing-place]');
+        if (chip) {
             const pop = 'cubic-bezier(0.34, 1.4, 0.64, 1)';
             standingAnimations.push(chip.animate([
                 { transform: 'none', easing: pop },
@@ -6344,12 +6307,12 @@ function populateModal(fullAthleteData, athleteData, rankSummary) {
     athleteBio.hidden = whyStart.length === 0;
     athleteBio.toggleAttribute('data-leading-quote', /^["'“‘„«‹「『]/u.test(whyStart));
 
-    getRuntimeElementById('athleteRank').innerHTML = renderBestRankLink(rankSummary && rankSummary.bestCandidate);
-    getRuntimeElementById('athleteDivision').innerHTML = `<a href="/league/${window.slugifyName(athleteData.division, true)}" class="league-link">${escapeHtml(athleteData.division)}</a>${getModalTitleRankMarkup(athleteData.ranks[athleteData.division])}`;
-    getRuntimeElementById('athleteGeneration').innerHTML = `<a href="/league/${window.slugifyName(athleteData.generation, true)}" class="league-link">${escapeHtml(athleteData.generation)}</a>${getModalTitleRankMarkup(athleteData.ranks[athleteData.generation])}`;
+    updateBestStanding(rankSummary?.bestCandidate);
+    getRuntimeElementById('athleteDivision').innerHTML = renderLeagueStanding(athleteData.division, athleteData.ranks);
+    getRuntimeElementById('athleteGeneration').innerHTML = renderLeagueStanding(athleteData.generation, athleteData.ranks);
     getRuntimeElementById('athleteFlag').innerHTML = renderAthleteFlagDetail(fullAthleteData.Flag || athleteData.canonicalFlag, athleteData);
     // The server-rendered profile is already on screen: hydrate its tiles in place.
-    decorateProfileStandings(!runtimeRoot.querySelector('#detailsModal .modal-content')?.hasAttribute('data-server-rendered-profile'));
+    if (!runtimeRoot.querySelector('#detailsModal .modal-content')?.hasAttribute('data-server-rendered-profile')) animateProfileStandings();
     renderPortraitFlagMark(fullAthleteData.Flag || athleteData.canonicalFlag);
     const completedAge = getCompletedChronologicalAge(fullAthleteData, athleteData);
     getRuntimeElementById('chronologicalAge').textContent = Number.isFinite(completedAge) ? completedAge.toString() : '';
@@ -8155,8 +8118,7 @@ function updateAthleteCrowdAge(athleteSlug, crowdAge, crowdCount) {
     if (athleteData) {
         const rankSummary = computeBestLeagueRank(athleteData);
         renderProfileRankings(athleteData, rankSummary.ultimateRank);
-        getRuntimeElementById('athleteRank').innerHTML = renderBestRankLink(rankSummary.bestCandidate);
-        decorateProfileStandings(false);
+        updateBestStanding(rankSummary.bestCandidate);
     }
 }
 

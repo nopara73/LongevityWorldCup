@@ -75,10 +75,13 @@ public static class PublicProfileHtmlRenderer
         // The best-rank badge and personalized/chart sections are populated by
         // the existing client. Do not publish a provisional or guessed best rank.
         html = html.Replace("id=\"athleteRankContainer\"", "id=\"athleteRankContainer\" data-profile-pending hidden", StringComparison.Ordinal);
-        html = SetContent(html, "athleteDivision", LeagueLink(row.Division));
-        html = SetContent(html, "athleteGeneration", LeagueLink(row.Generation));
+        // Cohort places use the same ordered snapshot and tie breakers as the league pages.
+        var ahead = snapshot.Athletes.Take(row.Rank - 1);
+        html = SetContent(html, "athleteDivision", LeagueStanding(row.Division, ahead.Count(a => a.Row.Division == row.Division) + 1));
+        html = SetContent(html, "athleteGeneration", LeagueStanding(row.Generation, ahead.Count(a => a.Row.Generation == row.Generation) + 1));
         html = SetContent(html, "athleteFlag", FlagRouteCatalog.TryCreate(row.Flag, out var flag)
-            ? $"<a class=\"league-link\" href=\"{Encode(flag.Path)}\">{Encode(flag.Name)}</a>" : "");
+            ? Standing(ahead.Count(a => FlagRouteCatalog.TryCreate(a.Row.Flag, out var other) && other.Slug == flag.Slug) + 1,
+                $"<a class=\"league-link\" href=\"{Encode(flag.Path)}\">{Encode(flag.Name)}</a>") : "");
         var completedAge = stats.DobUtc is DateTime dob ? today.Year - dob.Year - (today.Date < dob.AddYears(today.Year - dob.Year) ? 1 : 0) : 0;
         html = SetContent(html, "chronologicalAge", completedAge.ToString(System.Globalization.CultureInfo.InvariantCulture));
         html = SetContent(html, "lowestPhenoAge", PublicHtmlFormat.Fixed(stats.LowestPhenoAge));
@@ -150,10 +153,17 @@ public static class PublicProfileHtmlRenderer
         return SetContent(html, id + "Rank", rank > 0 ? $"#{rank}" : "");
     }
 
-    private static string LeagueLink(string label)
+    private static string LeagueStanding(string label, int rank)
     {
+        if (string.IsNullOrWhiteSpace(label)) return "";
         var slug = PublicLeaderboardSnapshot.LeagueFilters.FirstOrDefault(pair => pair.Value.Equals(label, StringComparison.OrdinalIgnoreCase)).Key;
-        return slug is null ? Encode(label) : $"<a class=\"league-link\" href=\"/league/{slug}\">{Encode(label)}</a>";
+        return Standing(rank, slug is null ? Encode(label) : $"<a class=\"league-link\" href=\"/league/{slug}\">{Encode(label)}</a>");
+    }
+
+    private static string Standing(int rank, string label)
+    {
+        var podium = rank <= 3 ? $" data-standing-place=\"{rank}\"" : "";
+        return $"<span class=\"standing-rank\"{podium}>#{rank}</span> {label}";
     }
 
     private static string PopulateLink(string html, string id, string? value)
