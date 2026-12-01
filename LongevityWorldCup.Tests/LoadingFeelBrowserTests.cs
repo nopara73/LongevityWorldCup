@@ -394,6 +394,55 @@ public sealed class LoadingFeelBrowserTests(PlaywrightBrowserFixture browserFixt
     }
 
     [Fact]
+    public async Task AthleteProfile_RemainsUsableWhilePortraitAndHandoverAssetsArePending()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var release = await HoldAsync(context, "**/route-motion.*");
+        var portrait = await HoldAsync(context, "**/generated/**/michael_lustgarten*");
+        var page = await context.NewPageAsync();
+        try
+        {
+            await page.GotoAsync("/athlete/michael-lustgarten", new() { WaitUntil = WaitUntilState.Commit });
+            await Assertions.Expect(page.Locator("#athleteName")).ToContainTextAsync("Michael Lustgarten", new() { Timeout = 15_000 });
+            await page.Locator("#closeAthleteDetailsModal").ClickAsync(new() { Timeout = 10_000 });
+            await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
+        }
+        finally
+        {
+            portrait.TrySetResult();
+            release.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task AthleteHandover_KeepsTheCloseButtonHittableDuringTheNativeAnimation()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/michael-lustgarten");
+        var close = page.Locator("#closeAthleteDetailsModal");
+        await Assertions.Expect(close).ToBeVisibleAsync();
+        // Capture the old root, then apply the arrival styles before the new
+        // snapshot. This exercises native hit-testing independently of HTTP timing.
+        Assert.True(await close.EvaluateAsync<bool>("""
+            async button => {
+                const transition = document.startViewTransition(() => {
+                    transition.types.add('lwc-athlete-arrival');
+                    transition.types.add('lwc-athlete-into');
+                });
+                try {
+                    await transition.ready;
+                    const box = button.getBoundingClientRect();
+                    return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+                } finally {
+                    transition.skipTransition();
+                    await transition.finished;
+                }
+            }
+            """));
+    }
+
+    [Fact]
     public async Task HomepagePodium_LoadsTheChampionFirst()
     {
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 1280, Height = 800 }, JavaScriptEnabled = false });
