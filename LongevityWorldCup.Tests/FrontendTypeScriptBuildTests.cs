@@ -9,7 +9,6 @@ public sealed class FrontendTypeScriptBuildTests
 {
     private static readonly string[] ClassicScripts =
     [
-        "alert-feel",
         "apply-flow-feel",
         "athlete-browse-motion",
         "athlete-story",

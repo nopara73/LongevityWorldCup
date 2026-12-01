@@ -61,8 +61,6 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_LONGEVITYMAXXING_CSS}}"] = "/css/longevitymaxxing.css",
         ["{{ASSET_APPLY_CARD_CSS}}"] = "/css/apply-card.css",
         ["{{ASSET_LONGEVITYMAXXING_JS}}"] = "/js/longevitymaxxing.js",
-        ["{{ASSET_ALERT_FEEL_CSS}}"] = "/css/alert-feel.css",
-        ["{{ASSET_ALERT_FEEL_JS}}"] = "/js/alert-feel.js",
         ["{{ASSET_MERCH_SHELF_CSS}}"] = "/css/merch-shelf.css",
         ["{{ASSET_MEDIA_KIT_FEEL_CSS}}"] = "/css/media-kit-feel.css",
         ["{{ASSET_MEDIA_KIT_FEEL_JS}}"] = "/js/media-kit-feel.js",
