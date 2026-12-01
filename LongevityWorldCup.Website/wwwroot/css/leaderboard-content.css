@@ -3872,6 +3872,10 @@ main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-panel
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-select{ grid-column:1 / -1; }
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-direction{ grid-column:2; border-top:1px solid var(--lwc-border); }
     main:is([data-leaderboard-page="full"], .homepage-main) .leaderboard-order-clear{ grid-column:3; border-top:1px solid var(--lwc-border); }
+    /* Give the stacked fields the available width as text grows. */
+    main[data-leaderboard-page="full"] .leaderboard-controls .leaderboard-order-panel{ padding-inline:min(var(--bar-pad), 3cqi); }
+    main[data-leaderboard-page="full"] .order-selected-value{ padding-inline:min(12px, 3cqi) calc(1rem + 8px); }
+    main[data-leaderboard-page="full"] .order-select-chevron{ right:4px; }
 }
 /* Column heads: the site's small uppercase titles, held under the header
    while the rows scroll, so every score keeps its name. */

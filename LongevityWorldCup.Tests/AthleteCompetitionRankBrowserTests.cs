@@ -334,7 +334,18 @@ public sealed class AthleteCompetitionRankBrowserTests(
                 """, rank);
         }
 
-        await page.Locator("label[for='view-ultimate']").ClickAsync();
+        if (width <= 768)
+        {
+            await page.Locator(".sidebar-toggle").ClickAsync();
+            var improvement = page.Locator("input[name='agingClockView'][value='improvement']");
+            await Assertions.Expect(improvement).ToBeCheckedAsync();
+            await improvement.UncheckAsync();
+            await page.Locator("#showLeaderboardResults").ClickAsync();
+        }
+        else
+        {
+            await page.Locator("label[for='view-ultimate']").ClickAsync();
+        }
         await Assertions.Expect(page.Locator("#view-ultimate")).ToBeCheckedAsync();
         await Assertions.Expect(page.Locator("tr[aria-current='location']")).ToHaveIdAsync("rank-1");
         await Assertions.Expect(page.Locator("#rank-1 .rank")).ToHaveTextAsync("1");
