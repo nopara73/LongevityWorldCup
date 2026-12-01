@@ -75,6 +75,13 @@ public sealed class LeaderboardSidebarScrollBrowserTests(PlaywrightBrowserFixtur
         await row.EvaluateAsync("e => scrollTo({top:scrollY+e.getBoundingClientRect().top-150,behavior:'instant'})");
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         var top = (await row.BoundingBoxAsync())!.Y;
+        // The panel opened above the table must still be operable after scrolling into the rows.
+        await page.WaitForFunctionAsync("""
+            () => ['.sidebar-close', '.sidebar-toggle'].every(selector => {
+                const control = document.querySelector(selector), r = control.getBoundingClientRect();
+                return control.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            })
+            """);
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(page.Locator(".sidebar-toggle")).ToHaveAttributeAsync("aria-expanded", "false");
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);

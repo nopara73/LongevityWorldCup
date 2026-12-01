@@ -4209,7 +4209,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         updateLeaderboardTitles(selectedState, animateLeague);
         runtimeRoot.querySelector('.podium')?.style.setProperty('display', 'none');
         updateLeaderboardStructuredData(matchingTeams.slice(0, maxAthletesGlobal));
-        finishLeaderboardFilter(selectedState, query, updateUrl);
+        finishLeaderboardFilter(selectedState, query, { updateUrl, orderingOnly });
         return;
     }
 
@@ -4374,10 +4374,10 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         AOS.refresh();
     }
 
-    finishLeaderboardFilter(selectedState, query, updateUrl);
+    finishLeaderboardFilter(selectedState, query, { updateUrl, orderingOnly });
 }
 
-function finishLeaderboardFilter(selectedState, query, updateUrl) {
+function finishLeaderboardFilter(selectedState, query, { updateUrl, orderingOnly }) {
     const currentLeaderboardView = selectedState.view;
     const selectedDivisions = selectedState.divisions.map(value => value.toLowerCase());
     const selectedGenerations = selectedState.generations.map(value => value.toLowerCase());
@@ -4393,7 +4393,12 @@ function finishLeaderboardFilter(selectedState, query, updateUrl) {
     // All row cues compare the same committed selection. Reading every filter
     // again for each athlete turns a single input into thousands of DOM queries.
     renderedStandingsComparable = !hasActiveLeaderboardState();
-    document.dispatchEvent(new CustomEvent('lwc:standings-ready', { detail: { selectionChanged } }));
+    const fromControls = updateUrl || orderingOnly;
+    if (fromControls && selectionChanged && sidebar?.classList.contains('expanded') && !isMobileDrawerViewport()
+        && (sidebar.classList.contains('docked-deck') || sidebarToggle.closest('.leaderboard-toolbar.is-docked:not(.is-away)'))) {
+        closeSidebar({ applied: true });
+    }
+    document.dispatchEvent(new CustomEvent('lwc:standings-ready', { detail: { selection, selectionChanged, fromControls } }));
 
     // Initial hydration must preserve direct rank/profile fragments and unrelated URL state.
     if (!updateUrl) {
@@ -6488,6 +6493,11 @@ function setModalBadgeExplainer(shelf, item) {
     panel.className = 'modal-badge-explainer';
     panel.id = 'modalBadgeExplainer';
     panel.setAttribute('role', 'region');
+    const medal = item.querySelector('.badge-class');
+    if (medal) {
+        panel.appendChild(window.LwcBadges.makeMedal(medal, 'badge-explainer-medal'));
+        panel.classList.add('has-badge-replica');
+    }
     const heading = document.createElement('strong');
     heading.className = 'modal-badge-explainer-title';
     heading.id = 'modalBadgeExplainerTitle';
@@ -6502,21 +6512,30 @@ function setModalBadgeExplainer(shelf, item) {
     }
     toggle.setAttribute('aria-controls', panel.id);
 
+    const items = Array.from(shelf.querySelectorAll('.modal-badge-item'));
+    const selectedIndex = items.indexOf(item);
     const placePanel = () => {
         if (!shelf.isConnected || !item.isConnected || !shelf.getClientRects().length) {
             setModalBadgeExplainer(shelf, null);
             return;
         }
-        // Measure natural rows without the old panel reserving a grid row.
-        panel.remove();
-        const items = Array.from(shelf.querySelectorAll('.modal-badge-item'));
-        // Hover/mint transforms move painted bounds, not the shelf's grid row.
-        const top = item.offsetTop;
-        const rowEnd = items.filter(other => Math.abs(other.offsetTop - top) < 1).pop() || item;
-        rowEnd.after(panel);
-        const panelRect = panel.getBoundingClientRect();
-        const badgeRect = (item.querySelector('.badge-class') || item).getBoundingClientRect();
-        panel.style.setProperty('--explainer-caret', `${Math.round(badgeRect.left + badgeRect.width / 2 - panelRect.left)}px`);
+        const style = getComputedStyle(shelf);
+        let columns;
+        if (style.display === 'flex') {
+            // Short shelves wrap equal-width cells, centered on each line.
+            const contentWidth = parseFloat(style.width) - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
+                - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+            const gap = parseFloat(style.columnGap);
+            columns = Math.max(1, Math.floor((contentWidth + gap) / (parseFloat(getComputedStyle(item).width) + gap)));
+        } else {
+            columns = style.gridTemplateColumns.split(' ').length;
+        }
+        const nextRow = (Math.floor(selectedIndex / columns) + 1) * columns;
+        const rowEnd = items[Math.min(nextRow, items.length) - 1];
+        if (rowEnd.nextElementSibling !== panel) rowEnd.after(panel);
+        // Layout coordinates keep the caret on target during medal and card animations.
+        const caret = Math.round(item.offsetLeft + item.offsetWidth / 2 - panel.offsetLeft) + 'px';
+        if (panel.style.getPropertyValue('--explainer-caret') !== caret) panel.style.setProperty('--explainer-caret', caret);
     };
     placePanel();
     // Container and font changes can alter row placement without window resize.
@@ -6525,7 +6544,7 @@ function setModalBadgeExplainer(shelf, item) {
         modalBadgeExplainerFrame = requestAnimationFrame(placePanel);
     });
     modalBadgeExplainerObserver.observe(shelf);
-    shelf.querySelectorAll('.modal-badge-item').forEach(badge => modalBadgeExplainerObserver.observe(badge));
+    modalBadgeExplainerObserver.observe(item);
 }
 
 function getBiomarkerTestDate(value) {
@@ -6741,6 +6760,8 @@ function renderBiomarkerHistory(history, athletes) {
     ].filter(measure => measure.values.some(isBiomarkerHistoryValue));
     const firstBiomarkerIndex = measures.findIndex(measure => !measure.clock);
     const rows = document.createDocumentFragment();
+    let changeChars = 0;
+    let readingChars = 0;
     measures.forEach((measure, measureIndex) => {
         const measuredIndices = measure.values.flatMap((value, index) => isBiomarkerHistoryValue(value) ? [index] : []);
         const latestIndex = measuredIndices.at(-1);
@@ -6791,25 +6812,41 @@ function renderBiomarkerHistory(history, athletes) {
         if (measure.clock) {
             sparkline.appendChild(createClockHistory(history, measure, measuredIndices));
         } else {
-            sparkline.setAttribute('aria-hidden', 'true');
-            sparkline.appendChild(createBiomarkerSparkline(history.labels, measure.values));
+            // A biomarker's trend lane: the drawn trend, then its change since the first reading.
+            const lane = document.createElement('div');
+            lane.className = 'biomarker-overview-trend';
+            const trend = createBiomarkerSparkline(history.labels, measure.values);
+            trend.setAttribute('aria-hidden', 'true');
+            lane.appendChild(trend);
+            sparkline.appendChild(lane);
         }
         const result = document.createElement('td');
         result.className = 'biomarker-overview-result';
         const current = document.createElement('span');
         current.className = 'biomarker-overview-current';
         current.textContent = formatResultValue(latest, measure);
+        readingChars = Math.max(readingChars, current.textContent.length);
         const arrow = document.createElement('span');
         arrow.className = 'biomarker-overview-arrow';
         arrow.setAttribute('aria-hidden', 'true');
         result.append(current);
+        // A clock's change sits under its headline figure; a biomarker's ends its trend,
+        // so every latest value stands alone on one line.
         const change = createResultChange(measure, measuredIndices);
-        if (change) result.appendChild(change);
+        if (change) {
+            (measure.clock ? result : sparkline.firstElementChild).appendChild(change);
+            if (!measure.clock) changeChars = Math.max(changeChars, change.textContent.length);
+        }
         result.appendChild(arrow);
         row.append(heading, sparkline, result);
         rows.append(row, detail);
     });
     table.tBodies[0].replaceChildren(rows);
+    // The change tags share one column, as wide as the longest of them.
+    table.style.setProperty('--result-change-width', changeChars ? `calc(${changeChars}ch + 1.6rem)` : '0px');
+    table.toggleAttribute('data-result-changes', changeChars > 0);
+    // Give full-precision figures the existing two-line layout on small screens.
+    section.style.setProperty('--result-long-readings', Math.max(readingChars, changeChars) > 10 ? 'yes' : 'no');
     const strips = table.querySelectorAll('.clock-history-scroll');
     if (strips.length) {
         history.clockHistoryObserver = new ResizeObserver(entries => entries.forEach(({ target }) =>
@@ -6878,6 +6915,9 @@ function createClockHistory(history, measure, indices) {
 
 function toggleResultDetail(history, measure, row, detail, button) {
     const previous = history.expanded;
+    // Closing a detail above the pressed row takes its height out of the table.
+    const closesAbove = previous && (previous.detail.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const pressedTop = closesAbove ? row.getBoundingClientRect().top : null;
     if (previous) {
         previous.chart?.destroy();
         previous.detail.hidden = true;
@@ -6926,6 +6966,13 @@ function toggleResultDetail(history, measure, row, detail, button) {
     const state = { history, measure, row, detail, button, plot, points, chart: null };
     history.expanded = state;
     drawResultPlot(state);
+    if (pressedTop != null) requestAnimationFrame(() => {
+        if (history.expanded !== state || !row.isConnected) return;
+        const scroller = row.closest('#detailsModal .modal-content');
+        const drift = row.getBoundingClientRect().top - pressedTop;
+        if (scroller && Math.abs(drift) >= .5)
+            scroller.scrollTo({ top: scroller.scrollTop + drift, behavior: 'instant' });
+    });
     body.onkeydown = event => {
         if (event.key !== 'Escape') return;
         event.stopPropagation();
@@ -6992,7 +7039,7 @@ function historySvgNode(parent, tag, attributes, text) {
 
 function createBiomarkerSparkline(labels, values) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', '0 0 120 40');
+    svg.setAttribute('viewBox', '0 0 160 40');
     const dates = labels.map((date, index) => ({ index, timestamp: biomarkerHistoryTimestamp(date) }))
         .filter(date => Number.isFinite(date.timestamp)).sort((a, b) => a.timestamp - b.timestamp);
     const measured = dates.filter(date => isBiomarkerHistoryValue(values[date.index]));
@@ -7002,10 +7049,10 @@ function createBiomarkerSparkline(labels, values) {
     const valueScale = Math.max(Math.abs(min), Math.abs(max), 1);
     const start = dates[0]?.timestamp ?? 0;
     const duration = (dates.at(-1)?.timestamp ?? start) - start;
-    const xAt = date => duration ? 8 + (date.timestamp - start) / duration * 104 : 60;
+    const xAt = date => duration ? 8 + (date.timestamp - start) / duration * 144 : 80;
     const latest = measured.at(-1)?.index;
     // The whole test timeline sits under every trend, so a short series reads as recent, not misplaced.
-    historySvgNode(svg, 'line', { class: 'sparkline-track', x1: 8, y1: 36, x2: 112, y2: 36 });
+    historySvgNode(svg, 'line', { class: 'sparkline-track', x1: 8, y1: 36, x2: 152, y2: 36 });
     dates.forEach(date => {
         const x = xAt(date);
         historySvgNode(svg, 'line', { class: 'sparkline-tick', x1: x, y1: 34, x2: x, y2: 38 });
@@ -7056,6 +7103,7 @@ function drawResultPlot(state) {
             plot.replaceChildren(retry);
             return;
         }
+        plot.classList.add('is-drawn');
         const style = getComputedStyle(plot);
         const color = token => style.getPropertyValue(token).trim();
         const accent = color(measure.clock === 'bortz' ? '--athlete-modal-chart-bortz' : '--athlete-modal-chart-pheno');
@@ -7385,9 +7433,9 @@ function isMobileDrawerViewport() {
 
 function syncSidebarPanelInteractivity() {
     if (!sidebarPanel) return;
-    const open = sidebar.classList.contains('expanded') && !sidebar.classList.contains('is-closing');
-    sidebarPanel.inert = !open;
-    sidebarPanel.setAttribute('aria-hidden', open ? 'false' : 'true');
+    const hidden = !sidebar.classList.contains('expanded') || sidebar.classList.contains('is-closing');
+    if (sidebarPanel.inert !== hidden) sidebarPanel.inert = hidden;
+    if (sidebarPanel.getAttribute('aria-hidden') !== String(hidden)) sidebarPanel.setAttribute('aria-hidden', String(hidden));
 }
 
 function scheduleLeaderboardTableHeightSync() {
@@ -7409,7 +7457,6 @@ function syncLeaderboardTableHeight() {
         leaderboard.style.removeProperty('min-height');
         sidebar?.style.removeProperty('--leaderboard-table-height');
         sidebar?.style.removeProperty('--leaderboard-title-height');
-        sidebar?.style.removeProperty('--leaderboard-sidebar-viewport-top');
         sidebar?.style.removeProperty('--leaderboard-head-height');
         return;
     }
@@ -7419,7 +7466,6 @@ function syncLeaderboardTableHeight() {
     // footprint so opening the overlay cannot shorten the board beneath it.
     const titleHeight = fullLeaderboard?.hasAttribute('data-league') ? 0 : measureCollapsedTitleHeight()
         ?? (parseFloat(sidebar.style.getPropertyValue('--leaderboard-title-height')) || 0);
-    const sidebarTop = Math.max(0, Math.ceil(sidebar.getBoundingClientRect().top));
     if (headHeight > 0) sidebar.style.setProperty('--leaderboard-head-height', `${Math.ceil(headHeight)}px`);
     else sidebar.style.removeProperty('--leaderboard-head-height');
     if (tableHeight > 0) {
@@ -7427,9 +7473,6 @@ function syncLeaderboardTableHeight() {
         sidebar.style.setProperty('--leaderboard-title-height', `${titleHeight}px`);
         leaderboard.style.minHeight = `${Math.max(Math.ceil(tableHeight), titleHeight)}px`;
     }
-    // A newly opened panel may start below its sticky position. Size its scroll
-    // area to the space actually on screen, then refit as the page scrolls.
-    sidebar.style.setProperty('--leaderboard-sidebar-viewport-top', `${sidebarTop}px`);
 }
 
 function installLeaderboardTableHeightObserver() {
@@ -7853,8 +7896,10 @@ function openSidebar(options = {}) {
     const isMobileDrawer = isMobileDrawerViewport();
     const drawerScrollX = window.scrollX;
     const drawerScrollY = window.scrollY;
+    const dockedDeck = !isMobileDrawer && !!sidebarToggle.closest('.leaderboard-toolbar.is-docked:not(.is-away)');
 
     scheduleLeaderboardTableHeightSync();
+    sidebar.classList.toggle('docked-deck', dockedDeck);
     sidebar.classList.remove('button-collapsed', 'collapsed');
 
     if (!sidebar.classList.contains('expanded')) {
@@ -7874,10 +7919,12 @@ function openSidebar(options = {}) {
     if (!isMobileDrawer) {
         // A rail can be opened far down the results. Bring the deck back into
         // reach without moving an already visible toolbar.
-        const top = sidebarToggle.getBoundingClientRect().top;
-        const stickyHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--site-sticky-height')) || 52;
-        if (top < stickyHeight || top >= innerHeight) {
-            window.scrollTo({ top: scrollY + sidebar.getBoundingClientRect().top - stickyHeight, behavior: 'instant' });
+        if (!dockedDeck) {
+            const top = sidebarToggle.getBoundingClientRect().top;
+            const stickyHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--site-sticky-height')) || 52;
+            if (top < stickyHeight || top >= innerHeight) {
+                window.scrollTo({ top: scrollY + sidebar.getBoundingClientRect().top - stickyHeight, behavior: 'instant' });
+            }
         }
         if (options.focusDrawerClose) focusSidebarControl(sidebarClose, options.focusVisible);
     }
@@ -7899,18 +7946,18 @@ function closeSidebar(options = {}) {
     const collapse = () => {
         // Preserve the visible result when the in-flow deck disappears. If the
         // reader is still inside the deck, return to its controlling button.
-        const desktop = !isMobileDrawerViewport();
-        const stickyHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--site-sticky-height')) || 52;
-        const result = desktop && [...runtimeRoot.querySelectorAll('.leaderboard > table tbody tr, .flag-leaderboard .flag-team')]
+        const inFlow = !options.applied && !isMobileDrawerViewport() && !sidebar.classList.contains('docked-deck');
+        const stickyHeight = inFlow && (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--site-sticky-height')) || 52);
+        const result = inFlow && [...runtimeRoot.querySelectorAll('.leaderboard > table tbody tr, .flag-leaderboard .flag-team')]
             .find(row => { const r = row.getBoundingClientRect(); return r.height > 0 && r.bottom > stickyHeight && r.top < innerHeight; });
         const anchor = result || sidebarToggle;
-        const before = anchor.getBoundingClientRect().top;
-        sidebar.classList.remove('expanded', 'is-closing');
+        const before = inFlow && anchor.getBoundingClientRect().top;
+        sidebar.classList.remove('expanded', 'is-closing', 'docked-deck');
         sidebar.classList.add('button-collapsed');
         sidebar.setAttribute('aria-hidden', 'true');
         syncSidebarDrawerBackdrop();
         syncLeaderboardTableHeight();
-        if (desktop) {
+        if (inFlow) {
             const desired = result ? before : Math.max(stickyHeight + 12, before);
             window.scrollTo({ top: scrollY + anchor.getBoundingClientRect().top - desired, behavior: 'instant' });
         }
@@ -7921,7 +7968,7 @@ function closeSidebar(options = {}) {
     sidebarToggle.setAttribute('aria-expanded', 'false');
     sidebarRail?.setAttribute('aria-expanded', 'false');
 
-    if (!isMobileDrawerViewport() && sidebar.classList.contains('expanded') && !leaderboardReducedMotion.matches) {
+    if (!options.applied && !isMobileDrawerViewport() && sidebar.classList.contains('expanded') && !leaderboardReducedMotion.matches) {
         sidebar.classList.add('is-closing');
         syncSidebarPanelInteractivity();
         const animation = sidebarPanel.animate([
@@ -7954,7 +8001,6 @@ if (hasLeaderboardSidebar) {
         syncSidebarPanelInteractivity();
         scheduleLeaderboardTableHeightSync();
     });
-    window.addEventListener('scroll', scheduleLeaderboardTableHeightSync, { passive: true });
     window.addEventListener('resize', () => {
         syncSidebarDrawerBackdrop();
         scheduleLeaderboardTableHeightSync();

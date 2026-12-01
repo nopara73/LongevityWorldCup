@@ -1484,6 +1484,7 @@ if (!window.LwcBadges) {
         searchText: badgeSearchText,
         celebrate: celebrateBadges,
         rarity: getBadgeRarity,
+        makeMedal: makeBadgeMedal,
         stashOverflow(owner, html) {
             const template = document.createElement('template');
             template.innerHTML = html;
