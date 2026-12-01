@@ -202,6 +202,9 @@
         watchBoard(sticky + dockHeight + headHeight + 60);
         offsets();
         updateAt(y);
+        // Native sticky surfaces share these measurements. Until they exist,
+        // the full board retains its ordinary in-flow controls and filters.
+        if (!main!.classList.contains("has-dock-layout")) main!.classList.add("has-dock-layout");
     }
 
     function scheduleLayout(): void {

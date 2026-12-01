@@ -153,6 +153,52 @@ public sealed class LeaderboardSidebarScrollBrowserTests(PlaywrightBrowserFixtur
         Assert.Equal(0, await page.EvaluateAsync<int>("() => { cancelAnimationFrame(window.toolbarFrame); return window.missedToolbarFrames; }"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DesktopFilters_RemainUsableWhenTheDockDownloadFails(bool connectionRecovers)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var requests = 0;
+        await context.RouteAsync("**/js/leaderboard-dock.js*", async route =>
+        {
+            if (Interlocked.Increment(ref requests) == 1 || !connectionRecovers)
+                await route.AbortAsync("connectionreset");
+            else
+                await route.FallbackAsync();
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await page.Locator(".sidebar-toggle").ClickAsync();
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        var row = page.Locator("#athleteLeaderboard tbody tr[data-athlete-name]").Nth(20);
+        await row.EvaluateAsync("e => scrollTo({top: scrollY + e.getBoundingClientRect().top - 700, behavior: 'instant'})");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        if (connectionRecovers)
+        {
+            Assert.True(await page.EvaluateAsync<bool>("""
+                () => ['#athleteSearch', '.sidebar-close', '#athleteLeaderboard > table th:nth-child(2)'].every(s => {
+                    const el = document.querySelector(s), r = el.getBoundingClientRect();
+                    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+                })
+                """));
+        }
+        else
+        {
+            // The unenhanced page must leave the table legible and its filters operable.
+            var label = page.Locator("#athleteLeaderboard > table th:nth-child(2)");
+            Assert.True(await label.EvaluateAsync<bool>("e => { const r=e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)); }"));
+            await page.EvaluateAsync("scrollTo({top:0,behavior:'instant'})");
+        }
+        await page.Locator(".sidebar-close").ClickAsync();
+        await Assertions.Expect(page.Locator(".sidebar-toggle")).ToHaveAttributeAsync("aria-expanded", "false");
+        Assert.Equal(2, Volatile.Read(ref requests));
+    }
+
     [Fact]
     public async Task ShortDesktop_RailPreservesTheRowAndAnAppliedChoiceShowsTheFirstMatch()
     {
