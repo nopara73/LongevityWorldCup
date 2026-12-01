@@ -449,15 +449,14 @@
     background: var(--lwc-accent-soft);
 }
 
-/* --- The tie-break as a line with two ways out ------------------------------------ */
+/* --- The ranking tie-break --------------------------------------------------------- */
 
 .rf-flow {
     --rf-wire: color-mix(in srgb, var(--lwc-ink) 55%, var(--lwc-surface));
     --rf-gap: 1.1rem;
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    grid-template-rows: 1.9rem auto;
-    column-gap: var(--rf-gap);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--rf-gap);
     padding: 1.1rem 0.75rem 1.4rem;
 }
 
@@ -468,14 +467,13 @@
     place-items: center;
     place-content: center;
     gap: 0.25rem;
-    grid-row: 2;
     min-height: 4rem;
     padding: 0.5rem 0.25rem;
     text-wrap: balance;
     border: 1.5px solid var(--lwc-border-strong);
     border-radius: var(--lwc-radius-md);
     background: var(--lwc-surface);
-    font-size: 0.85rem;
+    font-size: 1rem;
     font-weight: 600;
     line-height: 1.25;
     text-align: center;
@@ -511,8 +509,7 @@
     background: var(--rf-wire);
 }
 
-.rf-node + .rf-node::after,
-.rf-flow-exit--first::after {
+.rf-node + .rf-node::after {
     content: "";
     position: absolute;
     top: calc(50% - 0.25rem);
@@ -524,38 +521,6 @@
     border-width: 2px 2px 0 0;
     transform: rotate(45deg);
 }
-
-/* Both ways out share one rail to the winner. */
-.rf-flow-exit {
-    position: relative;
-    grid-row: 1;
-    grid-column: 2 / 7;
-    margin-inline: calc((100% - 4 * var(--rf-gap)) / 10);
-    border: solid var(--rf-wire);
-    border-width: 2px 2px 0;
-    border-radius: 0.6rem 0.6rem 0 0;
-}
-
-.rf-flow-exit--second {
-    grid-column: 4;
-    margin-inline: calc(50% - 1px);
-    border-width: 0 0 0 2px;
-    border-radius: 0;
-}
-
-.rf-flow-exit--first::after {
-    top: auto;
-    right: calc(-0.25rem - 1px);
-    bottom: 0;
-    transform: rotate(135deg);
-}
-
-.rf-node:nth-of-type(3) { grid-column: 1; }
-.rf-node:nth-of-type(4) { grid-column: 2; }
-.rf-node:nth-of-type(5) { grid-column: 3; }
-.rf-node:nth-of-type(6) { grid-column: 4; }
-.rf-node:nth-of-type(7) { grid-column: 5; }
-.rf-node:nth-of-type(8) { grid-column: 6; }
 
 /* --- Two forces on one portrait ------------------------------------------------------ */
 
@@ -684,27 +649,14 @@
         content: none;
     }
 
-    /* The flow turns downwards; the ways out run along its side. */
     .rf-flow {
-        grid-template-columns: minmax(0, 1fr) 1.9rem;
-        grid-template-rows: none;
-        gap: var(--rf-gap) 0;
+        grid-template-columns: minmax(0, 1fr);
     }
 
-    .rf-node:nth-of-type(n + 3) {
-        grid-column: 1;
-        grid-row: auto;
+    .rf-node {
         min-height: 2.75rem;
         padding-inline: 0.75rem;
-        font-size: 1rem;
     }
-
-    .rf-node:nth-of-type(3) { grid-row: 1; }
-    .rf-node:nth-of-type(4) { grid-row: 2; }
-    .rf-node:nth-of-type(5) { grid-row: 3; }
-    .rf-node:nth-of-type(6) { grid-row: 4; }
-    .rf-node:nth-of-type(7) { grid-row: 5; }
-    .rf-node:nth-of-type(8) { grid-row: 6; }
 
     .rf-node--winner {
         grid-auto-flow: column;
@@ -725,30 +677,6 @@
         bottom: calc(100% + 3px);
         left: calc(50% - 0.25rem);
         transform: rotate(135deg);
-    }
-
-    .rf-flow-exit--first {
-        grid-row: 2 / 7;
-        grid-column: 2;
-        margin: 1.4rem 0;
-        border-width: 2px 2px 2px 0;
-        border-radius: 0 0.6rem 0.6rem 0;
-    }
-
-    .rf-flow-exit--second {
-        grid-row: 4;
-        grid-column: 2;
-        align-self: center;
-        height: 0;
-        margin: 0;
-        border-width: 2px 0 0;
-    }
-
-    .rf-flow-exit--first::after {
-        right: auto;
-        bottom: calc(-0.25rem - 1px);
-        left: 2px;
-        transform: rotate(-135deg);
     }
 }
 
@@ -943,13 +871,11 @@
     }
 
     .rf-flow {
-        grid-template-columns: minmax(0, 1fr) 1.1rem;
         padding-inline: 0.5rem;
     }
 
-    .rf-node:nth-of-type(n + 3) {
+    .rf-node {
         padding-inline: 0.25rem;
-        font-size: 0.9rem;
     }
 
     /* The forces press from above and below. */

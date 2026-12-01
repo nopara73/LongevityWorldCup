@@ -57,7 +57,7 @@ public sealed class RulesetFiguresBrowserTests(
                         var down = width <= 42 * fontSize;
                         Columns("line", down, 1, 6);
                         Columns("steps", down, 1, 2);
-                        Columns("flow", down, 2, 6);
+                        Columns("flow", down, 1, 4);
                         Assert.Equal((width <= 26 * fontSize ? 5 : 7) * fontSize, result.GetProperty("medal").GetDouble(), 1);
                         var stacked = width <= 18 * fontSize;
                         Columns("duel", stacked, 1, 3);
@@ -104,7 +104,7 @@ public sealed class RulesetFiguresBrowserTests(
             "LWC2025 Prize Money Distribution|Bitcoin Donations Received|Donation Allocation|Organizational Costs Covered|Prize Money Pool Funded|Payouts in January|Wallet Setup Assistance",
             "Registration Process for Longevity World Cup|Visit Website|Follow Instructions",
             "Biomarkers for PhenoAge Calculation|Glucose|Blood Sugar|MCV|Average Red Blood Cell Size|CRP|CRP|hs-CRP|Lymphocyte Percentage|Lymphocyte %|Absolute Lymphocyte Count|WBC Count|WBC Count|Leukocyte Count|ALP|Alkaline Phosphatase|Alk Phos|Albumin|Serum Albumin|Creatinine|Serum Creatinine|RDW|RDW-CV",
-            "Consider PhenoAge|Is there a tie?|Consider Age|Is there still a tie?|Alphabetical Order|Declare Winner",
+            "Compare biological age reduction|Is there a tie?|Compare chronological age|Older wins",
             "Profile Picture Compliance|Editing Freedom|Personal Image"
         }, await page.Locator(".ruleset-figure").EvaluateAllAsync<string[]>("""
             figures => figures.map(figure => {

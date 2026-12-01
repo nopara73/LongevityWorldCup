@@ -93,6 +93,108 @@ public sealed class LeaderboardSidebarScrollBrowserTests(PlaywrightBrowserFixtur
     }
 
     [Fact]
+    public async Task OpenDesktopFilters_KeepToolsAndColumnLabelsInViewWhileRowsScroll()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1706, Height = 880 }, DeviceScaleFactor = 1.25f
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await page.Locator(".sidebar-toggle").ClickAsync();
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+
+        var failures = await page.EvaluateAsync<string[]>("""
+            async () => {
+                const q = s => document.querySelector(s);
+                const header = q('#site-sticky-header'), tools = q('.leaderboard-toolbar');
+                const panel = q('.sidebar-panel'), label = q('#athleteLeaderboard > table th:nth-child(2)');
+                const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+                const hit = el => {
+                    const r = el.getBoundingClientRect();
+                    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+                };
+                const errors = [];
+                for (const rank of [10, 45, 12]) {
+                    const row = document.querySelectorAll('#athleteLeaderboard tbody tr[data-athlete-name]')[rank - 1];
+                    scrollTo({ top: scrollY + row.getBoundingClientRect().top - innerHeight * .8, behavior: 'instant' });
+                    await frame();
+                    const layers = [header, tools, panel, label].map(el => el.getBoundingClientRect());
+                    if (layers.slice(1).some((r, i) => Math.abs(r.top - layers[i].bottom) > 1))
+                        errors.push('Separated or overlapping layers at rank ' + rank + ': ' + layers.map(r => [r.top, r.bottom]));
+                    if (![q('#athleteSearch'), q('.sidebar-toggle'), q('.sidebar-close'), label, row.querySelector('.athlete-name')].every(hit))
+                        errors.push('Covered tools, column heading or athlete at rank ' + rank);
+                }
+                return errors;
+            }
+            """);
+        Assert.Empty(failures);
+        // Watch the actual scroll frames while the browser reflows the open
+        // board. A toolbar that returns after a resize callback still flashes.
+        await page.EvaluateAsync("""
+            () => {
+                const search = document.querySelector('#athleteSearch');
+                window.missedToolbarFrames = 0;
+                const sample = () => {
+                    const r = search.getBoundingClientRect();
+                    if (!search.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)))
+                        window.missedToolbarFrames++;
+                    window.toolbarFrame = requestAnimationFrame(sample);
+                };
+                sample();
+            }
+            """);
+        foreach (var width in new[] { 1560, 1440, 1706 })
+        {
+            await page.SetViewportSizeAsync(width, 880);
+            await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        }
+        Assert.Equal(0, await page.EvaluateAsync<int>("() => { cancelAnimationFrame(window.toolbarFrame); return window.missedToolbarFrames; }"));
+    }
+
+    [Fact]
+    public async Task ShortDesktop_RailPreservesTheRowAndAnAppliedChoiceShowsTheFirstMatch()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1000, Height = 560 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '150%'");
+        var row = page.Locator("#athleteLeaderboard tbody tr[data-athlete-name]").Nth(44);
+        await row.EvaluateAsync("e => scrollTo({ top: scrollY + e.getBoundingClientRect().top - 420, behavior: 'instant' })");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        var y = await page.EvaluateAsync<double>("scrollY");
+        var rowTop = (await row.BoundingBoxAsync())!.Y;
+        var rail = (await page.Locator(".sidebar-rail").BoundingBoxAsync())!;
+        await page.Mouse.ClickAsync(rail.X + rail.Width / 2, 360);
+        await Assertions.Expect(page.Locator(".sidebar-toggle")).ToHaveAttributeAsync("aria-expanded", "true");
+        Assert.InRange(Math.Abs(await page.EvaluateAsync<double>("scrollY") - y), 0, 1);
+        Assert.InRange(Math.Abs((await row.BoundingBoxAsync())!.Y - rowTop), 0, 1);
+        await page.EvaluateAsync("scrollTo({ top: 0, behavior: 'instant' })");
+        await page.WaitForFunctionAsync("""
+            () => document.querySelector('#athleteLeaderboard > table th').getBoundingClientRect().top >=
+                document.querySelector('.sidebar-panel').getBoundingClientRect().bottom - 1
+            """);
+        await page.Keyboard.PressAsync("Escape");
+        await page.EvaluateAsync("y => scrollTo({ top: y, behavior: 'instant' })", y);
+        await page.Mouse.ClickAsync(rail.X + rail.Width / 2, 360);
+        await page.Locator("input[name=leagueTrack][value=Amateur i]").CheckAsync();
+        await Assertions.Expect(page.Locator(".sidebar-toggle")).ToHaveAttributeAsync("aria-expanded", "false");
+        await page.WaitForFunctionAsync("""
+            () => {
+                const grid = document.querySelector('#athleteLeaderboard > table');
+                const row = [...grid.tBodies[0].rows].find(row => row.dataset.athleteName && row.offsetHeight);
+                const r = row.getBoundingClientRect(), head = grid.tHead.querySelector('th').getBoundingClientRect();
+                return r.top >= head.bottom - 1 && r.bottom <= innerHeight;
+            }
+            """);
+    }
+
+    [Fact]
     public async Task DesktopFilters_ContinueScrollingTheStandingsAtBothEndsOfTheFlagList()
     {
         await using var context = await NewContextAsync(Browser, App, new()
