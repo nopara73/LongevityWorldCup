@@ -1,9 +1,5 @@
-/* The leaderboard's tools ride under the site header once they scroll up to it.
-   Frontend/leaderboard-dock.ts sets .is-docked on the toolbar (plus
-   .is-tools-only on phones), with --lb-dock-left/-width/-pad-start/-pad-end,
-   and a .lb-dock-spacer keeps its place in the card. The dock is the card's
-   own top band carried along: the same surface, outline and shadow, square
-   under the header and rounded below. Only existing tokens. */
+/* Keep a reference to the natural top of the controls as the desktop card sticks. */
+.lb-dock-origin { height: 1px; margin-bottom: -1px; pointer-events: none; }
 
 :root main[data-leaderboard-page="full"] .leaderboard-controls .is-docked {
     position: fixed;
@@ -53,7 +49,40 @@
     top: calc(var(--site-sticky-height, 52px) + 88px + var(--lb-dock-height, 0px));
 }
 
-@media (min-width: 933px), (min-width: 769px) and (min-height: 481px) {
+@media screen and (min-width: 933px), screen and (min-width: 769px) and (min-height: 481px) {
+    /* The status line scrolls behind the tools. Once it has passed, the card
+       and its toolbar stick together. Both positions follow native scrolling,
+       including the frames before an intersection callback can run. */
+    :root main[data-leaderboard-page="full"] .leaderboard-controls:not(.dock-too-tall) {
+        position: sticky;
+        top: calc(var(--site-sticky-height, 52px) - var(--lb-status-height, 0px) - 1px);
+        z-index: 5;
+        margin-bottom: var(--lb-slot-adjustment, 0px);
+    }
+    :root main[data-leaderboard-page="full"] .leaderboard-controls:not(.dock-too-tall) .leaderboard-toolbar {
+        position: sticky;
+        top: var(--site-sticky-height, 52px);
+        left: auto;
+        width: auto;
+        padding-inline: var(--bar-pad);
+        z-index: 1;
+        background: var(--lwc-surface);
+        border-radius: inherit;
+    }
+    :root main[data-leaderboard-page="full"] .leaderboard-controls:has(.is-away) {
+        visibility: hidden;
+        pointer-events: none;
+    }
+    :root main[data-leaderboard-page="full"] .leaderboard-controls .leaderboard-toolbar.is-docked {
+        border-radius: 0;
+        box-shadow: 0 1px 0 var(--lwc-border);
+    }
+    main[data-leaderboard-page="full"] #athleteLeaderboard tbody :is(a, button, [tabindex]) {
+        scroll-margin-block-start: calc(var(--lb-result-clearance, 0px) + var(--leaderboard-head-height, 52px));
+    }
+    main[data-leaderboard-page="full"] #athleteLeaderboard > .flag-leaderboard :is(a, button, summary, [tabindex]) {
+        scroll-margin-block-start: var(--lb-result-clearance, 0px);
+    }
     /* A deck opened above the table follows the tools when the reader scrolls.
        It keeps its original space so the rows stay put when it starts sticking. */
     main[data-leaderboard-page="full"] #athleteLeaderboard > .sidebar.expanded:not(.docked-deck):not(.button-collapsed):not([aria-hidden="true"]) {
@@ -63,11 +92,16 @@
     main[data-leaderboard-page="full"] #athleteLeaderboard > .sidebar.expanded {
         z-index: 4;
     }
+    main[data-leaderboard-page="full"] #athleteLeaderboard > .sidebar.expanded ~ table > thead th,
+    main[data-leaderboard-page="full"] #athleteLeaderboard > .sidebar.expanded ~ .flag-leaderboard .flag-section-heading {
+        top: calc(var(--board-sticky-top) + var(--lb-deck-height, 0px));
+    }
     main[data-leaderboard-page="full"] #athleteLeaderboard > .sidebar.expanded .sidebar-panel {
-        max-height: calc(100dvh - var(--board-sticky-top, var(--site-sticky-height, 52px)) - .5rem);
+        /* Leave room to read the column headings and the standings below. */
+        max-height: max(8rem, calc(100dvh - var(--board-sticky-top, var(--site-sticky-height, 52px)) - max(9rem, 24dvh)));
     }
     :root #athleteLeaderboard > .sidebar.expanded .sidebar-heading {
-        top: var(--board-sticky-top, var(--site-sticky-height, 52px));
+        position: static;
     }
 
     /* Keep the rail's footprint. The same filter panel can then stick over
@@ -80,7 +114,6 @@
         border-radius: 0 0 var(--lwc-radius-lg) var(--lwc-radius-lg);
         box-shadow: var(--lwc-shadow-md);
     }
-    :root #athleteLeaderboard > .docked-deck.expanded .sidebar-heading { position: static; }
     main[data-leaderboard-page="full"] #athleteLeaderboard > .sidebar.expanded .sidebar-filter-list {
         min-height: 0;
         overflow-y: auto;
