@@ -266,7 +266,14 @@
     }
     document.addEventListener("lwc:standings-ready", event => {
         const detail = (event as CustomEvent<{ selection: string; selectionChanged: boolean; fromControls: boolean; fromDockedFilters: boolean }>).detail;
-        offsets();
+        // The initial rank link lands immediately after hydration. A cached
+        // response can finish before the browser runs our first layout frame.
+        if (!detail?.fromControls && location.hash.startsWith("#rank-")) {
+            if (layoutFrame) cancelAnimationFrame(layoutFrame);
+            measure();
+        } else {
+            offsets();
+        }
         if (typeof ResizeObserver !== "function") scheduleLayout();
         if (!detail) return;
         selection = detail.selection;

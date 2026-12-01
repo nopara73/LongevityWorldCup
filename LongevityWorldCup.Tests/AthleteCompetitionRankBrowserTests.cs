@@ -313,6 +313,22 @@ public sealed class AthleteCompetitionRankBrowserTests(
     public async Task ImprovementRankFragments_LandWithOneAthleteOfContext(int width)
     {
         await using var context = await NewContextAsync(width);
+        // Exercise a warm standings response arriving before the first dock
+        // frame. Other animation and input work follows the browser's clock.
+        if (width == 1280)
+            await context.AddInitScriptAsync("""
+                (() => {
+                    const frame = window.requestAnimationFrame.bind(window);
+                    let hydrated = false;
+                    document.addEventListener('lwc:standings-ready', () => { hydrated = true; }, { once: true });
+                    window.requestAnimationFrame = callback => {
+                        if (hydrated || callback.name !== 'measure' || !new Error().stack.includes('/js/leaderboard-dock.js'))
+                            return frame(callback);
+                        const afterHydration = time => hydrated ? callback(time) : frame(afterHydration);
+                        return frame(afterHydration);
+                    };
+                })()
+                """);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/league/improvement#rank-37");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
