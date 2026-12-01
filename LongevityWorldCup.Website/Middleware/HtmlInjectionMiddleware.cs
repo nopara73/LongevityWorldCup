@@ -314,7 +314,13 @@ namespace LongevityWorldCup.Website.Middleware
                         .Where(value => !string.IsNullOrEmpty(value)));
             }
 
+            // A cold profile may paint before the header script has arrived.
+            // Let that first frame expose the live controls, even without a portrait.
+            var earlyAthleteArrival = IsAthleteRoute(path)
+                ? "addEventListener('pagereveal',e=>e.viewTransition?.types?.add('lwc-athlete-arrival'),{once:true});"
+                : string.Empty;
             return html
+                .Replace("{{EARLY_ATHLETE_ARRIVAL}}", earlyAthleteArrival)
                 .Replace("{{OPTIONAL_HEAD_SCRIPTS}}", optionalHeadScripts)
                 .Replace("{{SHARED_PAGE_DATA_ENABLED}}", usesSharedPageData ? "true" : "false")
                 .Replace("{{PAGE_DATA_PREFETCH}}", pageDataPrefetch)

@@ -166,14 +166,19 @@
     const portrait = (row, className) => {
         const img = make('img', className);
         img.src = row.thumb || defaultPortrait;
+        if (img.getAttribute('src') === defaultPortrait) img.dataset.lwcImageRole = 'brand';
         img.alt = '';
         img.dataset.athleteName = row.name;
         img.width = 96;
         img.height = 96;
         img.decoding = 'async';
         img.addEventListener('error', () => {
-            if (defaultPortrait && img.getAttribute('src') !== defaultPortrait) img.src = defaultPortrait;
-            else img.classList.add('is-missing');
+            if (defaultPortrait && img.getAttribute('src') !== defaultPortrait) {
+                img.dataset.lwcImageRole = 'brand';
+                img.src = defaultPortrait;
+            } else {
+                img.classList.add('is-missing');
+            }
         });
         return img;
     };

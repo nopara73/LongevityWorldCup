@@ -415,6 +415,30 @@ public sealed class LoadingFeelBrowserTests(PlaywrightBrowserFixture browserFixt
     }
 
     [Fact]
+    public async Task AthleteArrival_UsesTheLivePageBeforeTheHeaderScriptLoads()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        await context.AddInitScriptAsync("""
+            addEventListener('pagereveal', event => {
+                setTimeout(() => { window.__profileArrival = event.viewTransition?.types.has('lwc-athlete-arrival') ?? false; });
+            });
+            """);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/rejuvenation-olympics");
+        var link = page.Locator(".ro-step-link").First;
+        await Assertions.Expect(link).ToBeVisibleAsync();
+        var release = await HoldAsync(context, "**/js/site-header.js*");
+        try
+        {
+            await link.EvaluateAsync("a => a.click()");
+            await page.WaitForURLAsync("**/athlete/**", new() { WaitUntil = WaitUntilState.Commit });
+            await page.WaitForFunctionAsync("() => typeof window.__profileArrival === 'boolean'");
+            Assert.True(await page.EvaluateAsync<bool>("window.__profileArrival"));
+        }
+        finally { release.TrySetResult(); }
+    }
+
+    [Fact]
     public async Task AthleteHandover_KeepsTheCloseButtonHittableDuringTheNativeAnimation()
     {
         await using var context = await NewContextAsync(Browser, App, new());

@@ -542,6 +542,7 @@ function fetchWithTimeout(url, options = {}, timeout = 10000) {
     }
     function ready(img) {
         if (!img?.complete || !img.naturalWidth || img.hasAttribute('data-lwc-portrait-fallback')) return false;
+        if (img.closest('[data-lwc-image-role="brand"]')) return false;
         const box = img.getBoundingClientRect();
         return box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < innerHeight
             && box.right > 0 && box.left < innerWidth;
@@ -551,7 +552,11 @@ function fetchWithTimeout(url, options = {}, timeout = 10000) {
         return ready(img) ? img.closest('.portrait-wrapper') || img : null;
     }
     let source;
-    window.navigation.addEventListener('navigate', event => { source = event.sourceElement; });
+    let traversal;
+    window.navigation.addEventListener('navigate', event => {
+        source = event.sourceElement;
+        traversal = event.navigationType === 'traverse' && !event.destination.sameDocument ? event : null;
+    });
     function listPortrait(slug) {
         const escaped = CSS.escape(slug);
         const selector = 'a[href$="/athlete/' + escaped + '" i] img, [data-athlete-slug="' + escaped + '" i] img[data-lwc-portrait]';
@@ -585,7 +590,10 @@ function fetchWithTimeout(url, options = {}, timeout = 10000) {
     }
     window.addEventListener('pageswap', event => {
         const transition = event.viewTransition;
-        const url = event.activation?.entry?.url;
+        // A cached history entry can have a real transition and no pageswap
+        // activation. The preceding native traverse still has its destination.
+        const url = event.activation?.entry?.url || (traversal && !traversal.signal.aborted && traversal.destination.url);
+        traversal = null;
         if (!transition?.types || !url || reduced?.matches) return;
         const destination = new URL(url);
         if (destination.origin !== location.origin) return;
