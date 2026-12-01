@@ -215,6 +215,13 @@ public sealed class UiInteractionBrowserTests(
             {
                 await Assertions.Expect(tip).ToHaveAttributeAsync("aria-modal", "true");
                 Assert.InRange(box.Y + box.Height, 843, 845);
+                if (day == 15)
+                {
+                    // A wheel gesture on the iframe backdrop must leave the profile in place.
+                    await page.Mouse.MoveAsync(width / 2, 250);
+                    await page.Mouse.WheelAsync(0, 200);
+                    await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+                }
             }
             else
             {

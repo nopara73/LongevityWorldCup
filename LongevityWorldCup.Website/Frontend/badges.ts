@@ -917,7 +917,7 @@ let badgeTipHadOwnerFocus = false;
 let badgeTipOwnerBounds: DOMRect | null = null;
 let badgeTipChanging = false;
 let badgeTipDismissedOwner: HTMLElement | null = null;
-let badgeTipScrollLock: { element: HTMLElement; overflow: string }[] = [];
+let badgeTipScrollLock: { element: HTMLElement; overflow: string; overscroll: string }[] = [];
 let profileSheetListeners: AbortController | null = null;
 
 function cancelBadgeTipDismiss(): void {
@@ -1080,8 +1080,14 @@ function isBadgeSheet(): boolean {
 
 function setBadgeScrollLock(locked: boolean): void {
     if (locked && !badgeTipScrollLock.length) {
-        badgeTipScrollLock = [document.documentElement, document.body].map(element => ({ element, overflow: element.style.overflow }));
-        badgeTipScrollLock.forEach(({ element }) => { element.style.overflow = 'hidden'; });
+        badgeTipScrollLock = [document.documentElement, document.body].map(element => ({
+            element, overflow: element.style.overflow, overscroll: element.style.overscrollBehavior
+        }));
+        badgeTipScrollLock.forEach(({ element }) => {
+            element.style.overflow = 'hidden';
+            // Wheel and touch input on the backdrop can otherwise scroll the embedding profile.
+            element.style.overscrollBehavior = 'contain';
+        });
         const profile = window.frameElement?.closest<HTMLElement>('#detailsModal');
         if (profile) {
             // Events inside the frame belong to its native modal. Treat a tap
@@ -1105,7 +1111,10 @@ function setBadgeScrollLock(locked: boolean): void {
     } else if (!locked) {
         profileSheetListeners?.abort();
         profileSheetListeners = null;
-        badgeTipScrollLock.forEach(({ element, overflow }) => { element.style.overflow = overflow; });
+        badgeTipScrollLock.forEach(({ element, overflow, overscroll }) => {
+            element.style.overflow = overflow;
+            element.style.overscrollBehavior = overscroll;
+        });
         badgeTipScrollLock = [];
     }
 }
