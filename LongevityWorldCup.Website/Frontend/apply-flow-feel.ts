@@ -1,7 +1,7 @@
 // How the inside of the athlete application moves. apply-flow-feel.css owns the
 // look of every state; this classic script only animates the changes CSS cannot
 // describe on its own:
-// - a stage change morphs the card's height and lets the supporting copy arrive in a
+// - a shorter stage releases the card's extra space and the supporting copy arrives in a
 //   short stagger from the side the athlete is travelling toward;
 // - field errors open and close their space instead of shoving the form;
 // - files can be dropped on the photo and proof stages;
@@ -79,12 +79,12 @@ declare const applicationProfilePending: boolean;
 
         return () => {
             const after = card.getBoundingClientRect().height;
-            // The card glides to its new height rather than snapping, so the dock and
-            // footer never leap while the new stage settles.
-            if (Math.abs(after - before) > 2) {
+            // Release surplus space on shorter steps. New or reflowing content needs
+            // its full scroll range immediately, including on rotation during the transition.
+            if (before - after > 2) {
                 const animation = play(card, [
-                    { height: `${before}px` },
-                    { height: `${after}px` }
+                    { minHeight: `${before}px` },
+                    { minHeight: `${after}px` }
                 ], { duration: 280, easing: standard });
                 if (animation) stageAnimations.add(animation);
             }
