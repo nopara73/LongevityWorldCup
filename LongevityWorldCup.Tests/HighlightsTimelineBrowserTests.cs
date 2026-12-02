@@ -139,7 +139,7 @@ public sealed partial class HighlightsTimelineBrowserTests(
                 const avatar = row.querySelector('.events-skeleton-avatar').getBoundingClientRect();
                 // The first sketched day opens with a moment's medallion.
                 if (Math.abs(avatar.width - (innerWidth > 600 ? 48 : 40)) > 1) issues.push(`skeleton portrait is ${avatar.width}px`);
-                const calendar = document.querySelector('.event-pulse-slot');
+                const calendar = document.querySelector(innerWidth >= 1280 ? '.event-pulse-rail' : '.event-pulse-slot');
                 if (getComputedStyle(calendar, '::before').content === 'none' || calendar.getBoundingClientRect().height < 120)
                     issues.push('the calendar keeps no place while the days load');
                 if (getComputedStyle(row.querySelector('.event-message-cell'), '::after').content === 'none')
@@ -202,7 +202,7 @@ public sealed partial class HighlightsTimelineBrowserTests(
         {
             await failed.Locator(".events-retry-button").ClickAsync();
             await failed.Locator(".events-skeleton-row").First.WaitForAsync();
-            var calendar = failed.Locator(".event-pulse-slot");
+            var calendar = failed.Locator(width >= 1280 ? ".event-pulse-rail" : ".event-pulse-slot");
             Assert.True(await calendar.EvaluateAsync<bool>(
                 "el => el.getBoundingClientRect().height >= 120 && getComputedStyle(el, '::before').content !== 'none'"));
         }
@@ -211,7 +211,7 @@ public sealed partial class HighlightsTimelineBrowserTests(
             retryResponse.TrySetResult();
         }
         await failed.Locator(".events-empty-row").WaitForAsync();
-        Assert.Equal(0, await failed.Locator(".event-pulse:visible, .event-pulse-slot[data-waiting]").CountAsync());
+        Assert.Equal(0, await failed.Locator(".event-pulse:visible, .event-pulse-slot[data-waiting], .event-pulse-rail[data-waiting]").CountAsync());
     }
 
     private async Task<IBrowserContext> OpenAsync(int width, int height, string scheme, string? eventsBody)

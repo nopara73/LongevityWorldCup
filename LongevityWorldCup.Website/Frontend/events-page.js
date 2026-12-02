@@ -1254,7 +1254,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 }
             }
             const readingDay = current?.dataset.day || (!heading && group === table.tBodies[0] ? group?._readingRows?.[0]?.dataset.day : null);
-            window.highlightsCalendar?.setReadingDay(readingDay);
+            window.highlightsCalendar?.setReadingDay(readingDay, !!current);
             if (lastRow !== current) {
                 lastRow?.classList.remove('is-current-day');
                 lastRow = current;

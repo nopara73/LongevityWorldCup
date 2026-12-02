@@ -5,8 +5,7 @@ using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
 
 namespace LongevityWorldCup.Tests;
 
-// The calendar is a year, one square per day: weeks run left to right and
-// weekdays top to bottom. The current year opens first; earlier years are a button away.
+// Each square is a local day. Weeks run down the rail or across the in-flow card.
 public sealed partial class HighlightsTimelineBrowserTests
 {
     [Theory]
@@ -37,19 +36,19 @@ public sealed partial class HighlightsTimelineBrowserTests
         var last = calendar.Locator("button[data-day='2026-11-28']");
 
         await last.FocusAsync();
-        await page.Keyboard.PressAsync("ArrowDown");
+        await page.Keyboard.PressAsync(width >= 1280 ? "ArrowRight" : "ArrowDown");
         await Assertions.Expect(last).ToBeFocusedAsync();
-        await page.Keyboard.PressAsync("ArrowUp");
+        await page.Keyboard.PressAsync(width >= 1280 ? "ArrowLeft" : "ArrowUp");
         await Assertions.Expect(first).ToBeFocusedAsync();
-        await page.Keyboard.PressAsync("ArrowUp");
+        await page.Keyboard.PressAsync(width >= 1280 ? "ArrowLeft" : "ArrowUp");
         await Assertions.Expect(first).ToBeFocusedAsync();
-        await page.Keyboard.PressAsync("ArrowDown");
+        await page.Keyboard.PressAsync(width >= 1280 ? "ArrowRight" : "ArrowDown");
         await Assertions.Expect(last).ToBeFocusedAsync();
 
         await first.FocusAsync();
-        await page.Keyboard.PressAsync("ArrowRight");
+        await page.Keyboard.PressAsync(width >= 1280 ? "ArrowUp" : "ArrowRight");
         await Assertions.Expect(calendar.Locator("button[data-day='2026-12-1']")).ToBeFocusedAsync();
-        await page.Keyboard.PressAsync("ArrowLeft");
+        await page.Keyboard.PressAsync(width >= 1280 ? "ArrowDown" : "ArrowLeft");
         await Assertions.Expect(first).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Enter");
         await Assertions.Expect(page.Locator("tr.main-row[data-event-id='2026-11-24']")).ToBeInViewportAsync();
@@ -92,7 +91,8 @@ public sealed partial class HighlightsTimelineBrowserTests
                 const days = year.querySelectorAll('.event-pulse-cell:not(.is-outside)').length;
                 const last = [...year.lastElementChild.children].findLastIndex(cell => !cell.classList.contains('is-outside'));
                 const grid = nav.querySelector('.event-pulse-grid');
-                return [days, last, Math.round(grid.scrollLeft + grid.clientWidth - grid.scrollWidth), year.children.length];
+                const end = innerWidth >= 1280 ? grid.scrollTop : grid.scrollLeft + grid.clientWidth - grid.scrollWidth;
+                return [days, last, Math.round(end), year.children.length];
             }
             """);
         var dayOfYear = now.DayOfYear;
@@ -112,7 +112,7 @@ public sealed partial class HighlightsTimelineBrowserTests
         await Assertions.Expect(calendar.GetByRole(AriaRole.Button, new() { Name = "2010", Exact = true })).ToBeVisibleAsync();
 
         // The weeks run on into older years; the first year starts at its first Highlight.
-        await september.PressAsync("ArrowLeft");
+        await september.PressAsync(width >= 1280 ? "ArrowDown" : "ArrowLeft");
         await Assertions.Expect(calendar.Locator("[data-day='2010-6-16']")).ToBeFocusedAsync();
         await Assertions.Expect(calendar.GetByRole(AriaRole.Button, new() { Name = "2010", Exact = true })).ToHaveAttributeAsync("aria-pressed", "true");
         await calendar.GetByRole(AriaRole.Button, new() { Name = "1990", Exact = true }).ClickAsync();
@@ -125,6 +125,38 @@ public sealed partial class HighlightsTimelineBrowserTests
         await Assertions.Expect(oldest).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Enter");
         await Assertions.Expect(page.Locator("tr.main-row[data-event-id='1990-01-03']")).ToBeInViewportAsync();
+    }
+
+    [Theory]
+    [InlineData(1440, "ArrowRight", "ArrowDown")]
+    [InlineData(390, "ArrowDown", "ArrowLeft")]
+    public async Task KeyboardCanCrossYearsThatShareOneWeek(int width, string nextDay, string previousWeek)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }, TimezoneId = "UTC",
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        await context.RouteAsync("**/api/events", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """
+                [{"Id":"thursday","Type":6,"Text":"Thursday","OccurredAt":"2026-12-31T12:00:00Z"},
+                 {"Id":"friday","Type":6,"Text":"Friday","OccurredAt":"2027-01-01T12:00:00Z"}]
+                """
+        }));
+        var page = await context.NewPageAsync();
+        await page.Clock.SetFixedTimeAsync(new DateTime(2027, 1, 2, 12, 0, 0, DateTimeKind.Utc));
+        await page.GotoAsync("/events");
+        var calendar = page.GetByRole(AriaRole.Navigation, new() { Name = "Highlights by day" });
+        await calendar.GetByRole(AriaRole.Button, new() { Name = "2026", Exact = true }).ClickAsync();
+        var thursday = calendar.Locator("[data-day='2026-12-31']");
+        await thursday.PressAsync(nextDay);
+        var friday = calendar.Locator("[data-day='2027-1-1']");
+        await Assertions.Expect(friday).ToBeFocusedAsync();
+        await Assertions.Expect(calendar.GetByRole(AriaRole.Button, new() { Name = "2027", Exact = true })).ToHaveAttributeAsync("aria-pressed", "true");
+        await friday.PressAsync(previousWeek);
+        await Assertions.Expect(thursday).ToBeFocusedAsync();
     }
 
     [Theory]
@@ -206,11 +238,23 @@ public sealed partial class HighlightsTimelineBrowserTests
             """);
         Assert.InRange(offset, -1, 2);
 
-        await middle.EvaluateAsync("el => window.retainedDayButton = el");
+        await middle.EvaluateAsync("""
+            el => {
+                window.retainedDayButton = el;
+                window.movedCalendarControls = 0;
+                const observer = new MutationObserver(records => {
+                    for (const change of records)
+                        window.movedCalendarControls += [...change.removedNodes].filter(n => n.matches?.('.event-pulse-year, .event-pulse-year-button')).length;
+                });
+                observer.observe(el.closest('.event-pulse'), {subtree: true, childList: true});
+            }
+            """);
         events.Insert(0, new { Id = "new-calendar-day", Type = 6, Text = "New story\n\nDetails.", OccurredAt = start.AddDays(7).ToString("O") });
         await page.EvaluateAsync("() => loadEventsTable(null, false, null, true, {live:true})");
         await Assertions.Expect(calendar.Locator(".event-pulse-grid button")).ToHaveCountAsync(201);
         Assert.True(await middle.EvaluateAsync<bool>("el => el === window.retainedDayButton && document.activeElement === el"));
+        Assert.Equal(0, await page.EvaluateAsync<int>("window.movedCalendarControls"));
+        await Assertions.Expect(middle).ToHaveAttributeAsync("aria-current", "date");
 
         // A nested live edit and a scroll deep in history must not enumerate the
         // timeline. Count geometry calls across the shared reading tracker too.
