@@ -13,7 +13,7 @@ import tarfile
 import xml.etree.ElementTree as ET
 
 
-def plan_tests(names, timings, count, revision):
+def plan_tests(names, timings, count, revision, class_collections=None):
     cases = Counter(name.strip() for name in names if name.strip())
     if not cases or count < 1:
         raise ValueError("No tests discovered or invalid shard count")
@@ -30,10 +30,16 @@ def plan_tests(names, timings, count, revision):
             seconds = discovered
         weights[name] = max(.001, seconds)
     shards = [dict(index=i, methods=[], estimatedSeconds=0) for i in range(count)]
+    # xUnit serializes each named collection within a runner. Balance its work
+    # across runners; use total time to break ties and balance ungrouped tests.
+    class_collections = class_collections or {}
+    collection_seconds = defaultdict(lambda: [0.0] * count)
     for name in sorted(cases, key=lambda name: (-weights[name], name)):
-        shard = min(shards, key=lambda shard: (shard["estimatedSeconds"], shard["index"]))
+        loads = collection_seconds[class_collections.get(name.rpartition(".")[0])]
+        shard = min(shards, key=lambda shard: (loads[shard["index"]], shard["estimatedSeconds"], shard["index"]))
         shard["methods"].append(name)
         shard["estimatedSeconds"] += weights[name]
+        loads[shard["index"]] += weights[name]
     if any(not shard["methods"] for shard in shards):
         raise ValueError("An empty shard would hide a discovery/planning error")
     return dict(revision=revision, shards=shards, discoveredMethods=len(cases))
@@ -186,7 +192,11 @@ def aggregate(plan, directory, output):
     for shard in plan["shards"]:
         folder = latest_attempt(directory, f"test-results-{shard['index']}")
         reports[shard["index"]] = read_results(folder / "tests.trx")
-        coverage.append(json.loads((folder / "coverage.json").read_text()))
+        # VSTest attaches coverage to the TRX. Older timing seeds used the shard root.
+        files = list(folder.rglob("coverage.json"))
+        if len(files) != 1:
+            raise ValueError(f"Expected one coverage.json in {folder}, found {len(files)}")
+        coverage.append(json.loads(files[0].read_text()))
     total, timings = verify_results(plan, reports)
     merged = merge_coverage(coverage)
     totals = coverage_totals(merged)
@@ -211,6 +221,7 @@ def main():
     partition = commands.add_parser("plan")
     partition.add_argument("--discovery", type=Path, required=True)
     partition.add_argument("--timings", type=Path)
+    partition.add_argument("--collections", type=Path)
     partition.add_argument("--output", type=Path, required=True)
     partition.add_argument("--revision", required=True)
     partition.add_argument("--shards", type=int, default=4)
@@ -231,8 +242,9 @@ def main():
                     timings = {}
             except (OSError, ValueError):
                 print("Ignoring unreadable optional timing cache; all discovered tests remain included")
+        collections = json.loads(args.collections.read_text(encoding="utf-8-sig")) if args.collections else {}
         plan = plan_tests(args.discovery.read_text(encoding="utf-8-sig").splitlines(),
-                          timings, args.shards, args.revision)
+                          timings, args.shards, args.revision, collections)
         write_plan(plan, args.output)
         print(f"Assigned {plan['discoveredMethods']} discovered methods to {len(plan['shards'])} shards")
         measured = sum(name in timings for shard in plan["shards"] for name in shard["methods"])

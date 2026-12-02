@@ -31,7 +31,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 env:
-  TEST_SHARDS: 12
+  TEST_SHARDS: 10
 
 jobs:
   prepare:
@@ -102,6 +102,7 @@ jobs:
     - name: Restore dependencies with NuGet audit
       run: >
         dotnet restore
+        -p:BundleTestCollector=true
         -p:NuGetAudit=true
         -p:NuGetAuditMode=all
         -p:NuGetAuditLevel=low
@@ -211,10 +212,13 @@ jobs:
       shell: bash
       run: |
         mkdir -p .artifacts/ci-tests
-        dotnet vstest LongevityWorldCup.Tests/bin/Debug/net10.0/LongevityWorldCup.Tests.dll \
+        assembly=LongevityWorldCup.Tests/bin/Debug/net10.0/LongevityWorldCup.Tests.dll
+        dotnet vstest "$assembly" \
           /ListFullyQualifiedTests /ListTestsTargetPath:.artifacts/ci-tests/discovered.txt
+        pwsh -NoProfile -File .github/scripts/get-test-collections.ps1 "$assembly" > "$RUNNER_TEMP/lwc-ci-collections.json"
         python3 .github/scripts/ci_tests.py plan \
           --discovery .artifacts/ci-tests/discovered.txt \
+          --collections "$RUNNER_TEMP/lwc-ci-collections.json" \
           --timings "$RUNNER_TEMP/lwc-ci-timings.json" \
           --output .artifacts/ci-tests --revision "$GITHUB_SHA" --shards "$TEST_SHARDS"
         echo "matrix=$(jq -c '{shard: [.shards[].index]}' .artifacts/ci-tests/plan.json)" >> "$GITHUB_OUTPUT"
@@ -230,8 +234,11 @@ jobs:
     - name: Package the verified build
       shell: bash
       run: |
-        # A tar preserves the executable Playwright driver and generated assets.
+        collector="$(dotnet msbuild LongevityWorldCup.Tests/LongevityWorldCup.Tests.csproj -getProperty:Pkgcoverlet_collector)"
+        cp -R "$collector/build/net10.0" .artifacts/ci-tests/coverlet
+        # Keep Playwright executable and omit native packages for other operating systems.
         tar -czf "$RUNNER_TEMP/ci-build.tgz" \
+          --exclude='LongevityWorldCup.Tests/bin/Debug/net10.0/runtimes/'{android,browser,ios,maccatalyst,osx,win}'*' \
           --exclude=LongevityWorldCup.Tests/obj --exclude=LongevityWorldCup.Tests/TestResults \
           LongevityWorldCup.Tests \
           LongevityWorldCup.Website/obj/Debug/net10.0/compressed \
@@ -280,21 +287,17 @@ jobs:
             if not Path(root).is_dir():
                 raise SystemExit(f'Build artifact is missing static assets: {root}')
         PY
-    - name: Restore test dependencies
-      run: dotnet restore LongevityWorldCup.Tests/LongevityWorldCup.Tests.csproj -p:BuildFrontend=false
     - name: Install Playwright Chromium
       run: pwsh LongevityWorldCup.Tests/bin/Debug/net10.0/playwright.ps1 install chromium
     - name: Test with coverage
       run: >
-        dotnet test LongevityWorldCup.Tests/LongevityWorldCup.Tests.csproj
-        --no-build --no-restore --verbosity minimal
+        dotnet test LongevityWorldCup.Tests/bin/Debug/net10.0/LongevityWorldCup.Tests.dll
         --settings ".artifacts/ci-tests/shard-$SHARD.runsettings"
+        --test-adapter-path .artifacts/ci-tests/coverlet
+        --collect "XPlat Code Coverage;Format=json"
         --logger "trx;LogFileName=tests.trx"
         --results-directory "$RUNNER_TEMP/test-results"
         --blame-hang-timeout 10m --blame-hang-dump-type none
-        -p:CollectCoverage=true
-        -p:CoverletOutput="$RUNNER_TEMP/test-results/coverage"
-        -p:CoverletOutputFormat=json%2ccobertura
     - name: Report interrupted test sequence
       if: failure()
       shell: bash
@@ -317,7 +320,11 @@ jobs:
       uses: actions/upload-artifact@v7
       with:
         name: test-results-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
-        path: ${{ runner.temp }}/test-results/
+        # The TRX includes its own copy of the coverage attachments.
+        path: |
+          ${{ runner.temp }}/test-results/
+          !${{ runner.temp }}/test-results/*/coverage.*
+          !${{ runner.temp }}/test-results/proof-redaction/**
         retention-days: 3
         if-no-files-found: error
     - name: Preserve proof editor review images

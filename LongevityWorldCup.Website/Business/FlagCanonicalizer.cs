@@ -5,7 +5,7 @@ namespace LongevityWorldCup.Website.Business;
 
 public static class FlagCanonicalizer
 {
-    private static readonly IReadOnlyDictionary<string, string> Aliases =
+    private static readonly Dictionary<string, (string Name, string Key)> Aliases =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["america"] = "United States",
@@ -22,19 +22,17 @@ public static class FlagCanonicalizer
             ["united states of america"] = "United States",
             ["us"] = "United States",
             ["usa"] = "United States"
-        };
+        }.ToDictionary(pair => pair.Key, pair => (pair.Value, NormalizeKey(pair.Value)), StringComparer.Ordinal);
 
-    public static string GetCanonicalName(string? flag)
+    public static string GetCanonicalName(string? flag) => Resolve(flag).Name;
+
+    internal static (string Name, string Key) Resolve(string? flag)
     {
-        var cleaned = NormalizeWhitespace(flag);
-        if (string.IsNullOrWhiteSpace(cleaned))
-        {
-            return string.Empty;
-        }
+        var name = NormalizeWhitespace(flag);
+        if (name.Length == 0) return (string.Empty, string.Empty);
 
-        return Aliases.TryGetValue(NormalizeKey(cleaned), out var alias)
-            ? alias
-            : cleaned;
+        var key = NormalizeKey(name);
+        return Aliases.TryGetValue(key, out var alias) ? alias : (name, key);
     }
 
     internal static string NormalizeKey(string? value)
@@ -66,7 +64,7 @@ public static class FlagCanonicalizer
             }
         }
 
-        return builder.ToString().Trim();
+        return builder.ToString();
     }
 
     private static string NormalizeWhitespace(string? value)

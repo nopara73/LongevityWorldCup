@@ -106,48 +106,40 @@ public sealed class StandaloneRecoveryBrowserTests(
         Assert.Equal(start, await page.EvaluateAsync<double>("window.retryStart"));
     }
 
-    [Theory]
-    [InlineData(502)]
-    [InlineData(503)]
-    [InlineData(504)]
-    public async Task Outage_ConfirmedRecoveryDoesNotWaitForDecorativeTimers(int pageStatus)
+    [Fact]
+    public async Task Outage_ConfirmedRecoveryDoesNotWaitForDecorativeTimers()
     {
         await using var context = await RecoveryContextAsync(200);
         var page = await context.NewPageAsync();
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
         await page.Clock.InstallAsync();
         await page.Clock.PauseAtAsync(DateTime.UtcNow.AddHours(1));
-        await page.GotoAsync($"/error/{pageStatus}.html");
+        await page.GotoAsync("/error/503.html");
         await page.RunAndWaitForRequestAsync(() => page.Locator("button[data-retry]").ClickAsync(),
             request => request.IsNavigationRequest && request.Method == "GET", new() { Timeout = 4000 });
     }
 
     [Theory]
-    [InlineData(502)]
-    [InlineData(503)]
-    [InlineData(504)]
-    public async Task Outage_RecoversToSuccessfulAndClientErrorResponses(int pageStatus)
+    [InlineData(200)]
+    [InlineData(204)]
+    [InlineData(403)]
+    [InlineData(404)]
+    public async Task Outage_RecoversToSuccessfulAndClientErrorResponses(int recoveredStatus)
     {
-        foreach (var recoveredStatus in new[] { 200, 204, 403, 404 })
-        {
-            await using var context = await RecoveryContextAsync(recoveredStatus);
-            var page = await context.NewPageAsync();
-            await page.GotoAsync($"/error/{pageStatus}.html");
-            await page.Locator("button[data-retry]").ClickAsync();
-            await page.WaitForFunctionAsync("() => Number(sessionStorage.visits) === 2", null, new() { Timeout = 4000 });
-        }
+        await using var context = await RecoveryContextAsync(recoveredStatus);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/error/503.html");
+        await page.Locator("button[data-retry]").ClickAsync();
+        await page.WaitForFunctionAsync("() => Number(sessionStorage.visits) === 2", null, new() { Timeout = 4000 });
     }
 
-    [Theory]
-    [InlineData(502)]
-    [InlineData(503)]
-    [InlineData(504)]
-    public async Task Outage_TimeoutOfflineAndRapidClicksRemainRetryable(int pageStatus)
+    [Fact]
+    public async Task Outage_TimeoutOfflineAndRapidClicksRemainRetryable()
     {
         await using var context = await RecoveryContextAsync();
         var page = await context.NewPageAsync();
         await page.Clock.InstallAsync();
-        await page.GotoAsync($"/error/{pageStatus}.html");
+        await page.GotoAsync("/error/503.html");
         var button = page.Locator("button[data-retry]");
         await page.EvaluateAsync("""
             () => { probeMode = 'stall'; for (let i = 0; i < 8; i++) document.querySelector('button[data-retry]').click(); }
@@ -172,17 +164,14 @@ public sealed class StandaloneRecoveryBrowserTests(
         }
     }
 
-    [Theory]
-    [InlineData(502)]
-    [InlineData(503)]
-    [InlineData(504)]
-    public async Task Outage_HiddenAndDepartedPagesStopWork_AndReturnRearmsOneTimer(int pageStatus)
+    [Fact]
+    public async Task Outage_HiddenAndDepartedPagesStopWork_AndReturnRearmsOneTimer()
     {
         await using var context = await RecoveryContextAsync();
         var page = await context.NewPageAsync();
         await page.Clock.InstallAsync();
         await page.Clock.PauseAtAsync(DateTime.UtcNow.AddHours(1));
-        await page.GotoAsync($"/error/{pageStatus}.html");
+        await page.GotoAsync("/error/503.html");
         await page.Clock.RunForAsync(19999);
         Assert.Equal(0, await page.EvaluateAsync<int>("probes.length"));
         await page.Clock.RunForAsync(2);

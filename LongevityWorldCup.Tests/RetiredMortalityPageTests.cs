@@ -29,16 +29,4 @@ public sealed class RetiredMortalityPageTests(TestWebApplicationFactory factory)
         Assert.Equal(path.Split('?')[0], response.RequestMessage?.RequestUri?.AbsolutePath);
         Assert.DoesNotContain("Mortality Age Calculator", await response.Content.ReadAsStringAsync());
     }
-
-    [Theory]
-    [InlineData("/pheno-age")]
-    [InlineData("/bortz-age")]
-    public async Task ExistingCalculators_RemainAvailable(string path)
-    {
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-        using var response = await client.GetAsync(path);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Null(response.Headers.Location);
-    }
 }

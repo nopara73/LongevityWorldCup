@@ -1228,7 +1228,16 @@ public sealed class AestheticSystemBrowserTests(
         IPage page,
         ResponsiveContainerCondition[] conditions)
     {
-        foreach (var source in conditions.GroupBy(condition => condition.Source))
+        // The generated documentation tables and the homepage podium each share a rendered probe.
+        // Keep every distinct boundary declared by their source files.
+        var renderedConditions = conditions.Select(condition => condition.Source switch
+        {
+            "misc-pages/about.html" or "misc-pages/ruleset.html" or "privacy-policy.html"
+                => condition with { Source = "misc-pages/history.html" },
+            "css/homepage-first-screen.css" => condition with { Source = "css/leaderboard-podium.css" },
+            _ => condition
+        });
+        foreach (var source in renderedConditions.Distinct().GroupBy(condition => condition.Source))
         {
             // Each component starts from the same desktop baseline. Other
             // probes resize the page, and filesystem enumeration order varies.
@@ -1255,7 +1264,6 @@ public sealed class AestheticSystemBrowserTests(
                         source.Where(condition => condition.Name != "lwc-bar").ToArray());
                     break;
                 case "css/leaderboard-podium.css":
-                case "css/homepage-first-screen.css":
                     await AssertFontRelativeLeaderboardBoundariesAsync(page, source.ToArray());
                     break;
                 case "css/leaderboard-ordering.css":
@@ -1309,12 +1317,7 @@ public sealed class AestheticSystemBrowserTests(
                 case "misc-pages/media.html":
                     await AssertMediaKitDocsContainerBoundariesAsync(page, source.ToArray());
                     break;
-                case "misc-pages/about.html":
                 case "misc-pages/history.html":
-                case "misc-pages/ruleset.html":
-                case "privacy-policy.html":
-                    // These pages share the generator's table CSS. History has
-                    // the standings table that actually exercises that component.
                     await AssertDocumentationTableContainerBoundariesAsync(page, source.ToArray());
                     break;
                 case "css/documentation-reading.css":
@@ -2150,7 +2153,7 @@ public sealed class AestheticSystemBrowserTests(
         }
     }
 
-    private static async Task AssertControlBarContainerBoundariesAsync(
+    internal static async Task AssertControlBarContainerBoundariesAsync(
         IPage page, ResponsiveContainerCondition[] conditions)
     {
         foreach (var condition in conditions)
@@ -2160,11 +2163,11 @@ public sealed class AestheticSystemBrowserTests(
             Assert.Equal("rem", condition.Unit);
             Assert.Contains(condition.Value, new[] { 17.5, 68.75 });
             var stackedRanking = condition.Value == 68.75;
+            await page.SetViewportSizeAsync(stackedRanking ? 2560 : 768, 1024);
+            await NavigateAndSettleAsync(page, "/leaderboard?sort=pheno&then=age");
+            await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
             foreach (var fontSize in new[] { 16, 32 })
             {
-                await page.SetViewportSizeAsync(stackedRanking ? 2560 : 768, 1024);
-                await NavigateAndSettleAsync(page, "/leaderboard?sort=pheno&then=age");
-                await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
                 await page.EvaluateAsync("size => document.documentElement.style.fontSize = `${size}px`", fontSize);
                 var threshold = condition.Value * fontSize;
                 foreach (var delta in new[] { -1, 0, 1, 0, -1 })
@@ -2271,18 +2274,24 @@ public sealed class AestheticSystemBrowserTests(
 
     private static async Task AssertFontRelativeLeaderboardBoundariesAsync(IPage page, ResponsiveContainerCondition[] conditions)
     {
+        (string Route, bool Desktop)? loaded = null;
         foreach (var condition in conditions)
         {
             Assert.Equal("em", condition.Unit);
             Assert.Contains(condition.Name, new[] { "league-filters", "league-status", "podium", "athlete-stats", "athlete-proofs", "athlete-results", "athlete-header", "leaderboard" });
             var desktop = condition.Name == "league-filters" || condition.Name == "podium" && condition.Value == 32;
-            await page.SetViewportSizeAsync(desktop ? 1440 : 390, desktop ? 1000 : 844);
-            await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
             var route = condition.Name == "podium" ? "/"
                 : condition.Name == "athlete-header" ? "/athlete/benjamin-garden"
                 : condition.Name is "athlete-stats" or "athlete-proofs" or "athlete-results" ? "/athlete/michael-lustgarten"
                 : "/leaderboard?filters=open,baby%20boomers";
-            await NavigateAndSettleAsync(page, route);
+            // Each width probe removes its clone, leaving the rendered page ready for the next threshold.
+            if (loaded != (route, desktop))
+            {
+                await page.SetViewportSizeAsync(desktop ? 1440 : 390, desktop ? 1000 : 844);
+                await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+                await NavigateAndSettleAsync(page, route);
+                loaded = (route, desktop);
+            }
             if (condition.Name is "league-filters" or "league-status" or "leaderboard")
                 await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
             if (condition.Name == "podium") await page.Locator(".podium-item.first").WaitForAsync();
@@ -3164,9 +3173,10 @@ public sealed class AestheticSystemBrowserTests(
         await page.GotoAsync(path, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
         // DOMContentLoaded does not wait for a stylesheet that follows the page's scripts.
         // Measure the rendered design only after those styles and their fonts have loaded.
-        await page.WaitForFunctionAsync(
-            "() => [...document.querySelectorAll('link[rel=stylesheet]')].every(link => link.sheet !== null)");
-        await page.WaitForFunctionAsync("() => !document.documentElement.hasAttribute('data-initial-view')");
+        await page.WaitForFunctionAsync("""
+            () => !document.documentElement.hasAttribute('data-initial-view')
+                && [...document.querySelectorAll('link[rel=stylesheet]')].every(link => link.sheet !== null)
+            """);
         await page.EvaluateAsync("() => document.fonts?.ready || Promise.resolve()");
     }
 

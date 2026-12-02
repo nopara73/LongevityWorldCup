@@ -51,12 +51,17 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
                 await Assertions.Expect(cell).ToHaveTextAsync(LeaderboardOrdering.Format(expected[0].OrderValues[field.Key], field));
                 await Assertions.Expect(page.Locator($"th[data-order-key='{field.Key}'] small")).ToHaveTextAsync(field.Unit);
             }
-            await primary.SelectOptionAsync("age");
+        }
+
+        await primary.SelectOptionAsync("age");
+        foreach (var field in fields)
+        {
             await secondary.SelectOptionAsync(field.Key);
             await Assertions.Expect(page.Locator($"th[data-order-key='{field.Key}']")).ToHaveAttributeAsync("data-order-level", "2");
             await Assertions.Expect(Rows(page).First.Locator($"td[data-order-key='{field.Key}']")).ToHaveCountAsync(1);
-            await page.Locator("#leaderboardOrderSecondaryClear").ClickAsync();
         }
+        await page.Locator("#leaderboardOrderSecondaryClear").ClickAsync();
+        await Assertions.Expect(secondary).ToHaveValueAsync("");
         Assert.False(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth > innerWidth"));
     }
 
@@ -909,7 +914,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         Assert.NotEmpty(conditions);
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         var page = await context.NewPageAsync();
-        await AssertResponsiveContainerBoundariesAsync(page, conditions);
+        await AssertControlBarContainerBoundariesAsync(page, conditions);
     }
 
     [Theory]

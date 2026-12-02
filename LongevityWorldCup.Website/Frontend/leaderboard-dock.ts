@@ -256,18 +256,20 @@
         landing = requestAnimationFrame(() => {
             landing = 0;
             const y = window.scrollY;
-            // An order strip may have changed size while the reader was deep in the table.
-            // Commit that space when navigating so the first row clears the open controls.
-            const extra = spacer.hidden ? 0 : restHeight - px(spacer.style.height);
+            // Opening Sort can change the toolbar before its resize callback runs.
+            // The compact toolbar still in flow needs its predicted docked height.
+            const toolbarHeight = compact.matches && state === "rest" ? dockHeight : toolbar!.getBoundingClientRect().height;
+            const nextRestHeight = restHeight + (toolbarHeight - dockHeight);
+            const extra = spacer.hidden ? 0 : nextRestHeight - px(spacer.style.height);
             // The card ends at the results in both views and is outside the By Flag entrance animation.
             const resultsTop = y + (compact.matches ? controls!.getBoundingClientRect().bottom + extra
                 : origin.getBoundingClientRect().top + controls!.offsetHeight);
             const hasToolbar = Number.isFinite(dockAt);
             const target = Math.max(hasToolbar ? Math.ceil(dockAt) + 1 : 0,
-                Math.floor(resultsTop - sticky - (hasToolbar ? dockHeight : 0) - measuredFont / 2));
-            if (extra) put(spacer, "height", restHeight + "px");
+                Math.floor(resultsTop - sticky - (hasToolbar ? toolbarHeight : 0) - measuredFont / 2));
+            if (extra) put(spacer, "height", nextRestHeight + "px");
             if (desktopSlot) {
-                desktopSlot = dockHeight;
+                desktopSlot = toolbarHeight;
                 put(controls!, "--lb-slot-adjustment", "");
             }
             if (Math.abs(y - target) > 1) window.scrollTo({ top: target, behavior: "instant" });

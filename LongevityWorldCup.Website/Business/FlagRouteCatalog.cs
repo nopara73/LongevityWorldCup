@@ -1,6 +1,3 @@
-using System.Globalization;
-using System.Text;
-
 namespace LongevityWorldCup.Website.Business;
 
 public static class FlagRouteCatalog
@@ -8,11 +5,10 @@ public static class FlagRouteCatalog
     public static IReadOnlyList<FlagRouteInfo> BuildRoutes(IEnumerable<string?> flags)
     {
         return flags
-            .Select(TryCreate)
-            .Where(route => route is not null)
-            .Cast<FlagRouteInfo>()
-            .GroupBy(route => route.Slug, StringComparer.OrdinalIgnoreCase)
-            .Select(group => group.OrderBy(route => route.Name, StringComparer.OrdinalIgnoreCase).First())
+            .Select(FlagCanonicalizer.Resolve)
+            .Where(flag => flag.Key.Length > 0)
+            .GroupBy(flag => flag.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(group => CreateRoute(group.MinBy(flag => flag.Name, StringComparer.OrdinalIgnoreCase)))
             .OrderBy(route => route.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
@@ -20,75 +16,38 @@ public static class FlagRouteCatalog
     public static bool TryResolve(string rawSlug, IEnumerable<string?> flags, out FlagRouteInfo route)
     {
         var decodedSlug = Uri.UnescapeDataString((rawSlug ?? string.Empty).Trim());
-        var normalizedSlug = NormalizeRouteSlug(FlagCanonicalizer.GetCanonicalName(decodedSlug));
-        if (string.IsNullOrWhiteSpace(normalizedSlug))
+        var requestedKey = FlagCanonicalizer.Resolve(decodedSlug).Key;
+        if (requestedKey.Length == 0)
         {
             route = default!;
             return false;
         }
 
-        route = BuildRoutes(flags).FirstOrDefault(candidate =>
-            string.Equals(candidate.Slug, normalizedSlug, StringComparison.OrdinalIgnoreCase))!;
+        (string Name, string Key)? match = null;
+        foreach (var candidate in flags.Select(FlagCanonicalizer.Resolve))
+        {
+            if (string.Equals(candidate.Key, requestedKey, StringComparison.OrdinalIgnoreCase) &&
+                (match is null || StringComparer.OrdinalIgnoreCase.Compare(candidate.Name, match.Value.Name) < 0))
+            {
+                match = candidate;
+            }
+        }
+
+        route = match is { } best ? CreateRoute(best) : null!;
         return route is not null;
     }
 
     public static bool TryCreate(string? flag, out FlagRouteInfo route)
     {
-        route = TryCreate(flag)!;
+        var canonical = FlagCanonicalizer.Resolve(flag);
+        route = canonical.Key.Length > 0 ? CreateRoute(canonical) : null!;
         return route is not null;
     }
 
-    private static FlagRouteInfo? TryCreate(string? flag)
+    private static FlagRouteInfo CreateRoute((string Name, string Key) flag)
     {
-        var name = FlagCanonicalizer.GetCanonicalName(flag);
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            return null;
-        }
-
-        var slug = NormalizeRouteSlug(name);
-        return string.IsNullOrWhiteSpace(slug)
-            ? null
-            : new FlagRouteInfo(name, slug, $"/flag/{slug}");
-    }
-
-    private static string NormalizeRouteSlug(string value)
-    {
-        value = (value ?? string.Empty).Trim();
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return string.Empty;
-        }
-
-        var normalized = value.Normalize(NormalizationForm.FormD);
-        var builder = new StringBuilder(normalized.Length);
-        var pendingSeparator = false;
-
-        foreach (var c in normalized)
-        {
-            var category = CharUnicodeInfo.GetUnicodeCategory(c);
-            if (category == UnicodeCategory.NonSpacingMark)
-            {
-                continue;
-            }
-
-            if (char.IsLetterOrDigit(c))
-            {
-                if (pendingSeparator && builder.Length > 0)
-                {
-                    builder.Append('-');
-                }
-
-                builder.Append(char.ToLowerInvariant(c));
-                pendingSeparator = false;
-            }
-            else
-            {
-                pendingSeparator = true;
-            }
-        }
-
-        return builder.ToString().Trim('-');
+        var slug = flag.Key.Replace(' ', '-');
+        return new FlagRouteInfo(flag.Name, slug, $"/flag/{slug}");
     }
 }
 

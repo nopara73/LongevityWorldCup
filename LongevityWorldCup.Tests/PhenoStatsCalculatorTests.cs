@@ -90,6 +90,24 @@ public class PhenoStatsCalculatorTests
     }
 
     [Fact]
+    public void Compute_AgeChangesUseSubmissionOrderToBreakDateTies()
+    {
+        var baseline = RedemptionArcTests.Panel("2024-01-01", 0.5);
+        var worst = RedemptionArcTests.Panel("2025-01-01", 2);
+        var latest = RedemptionArcTests.Panel("2026-01-01", 0.75);
+        var athlete = RedemptionArcTests.Athlete("tied-dates",
+            RedemptionArcTests.Panel("2026-01-01", 1.5), baseline, worst, latest, RedemptionArcTests.Panel("2024-01-01", 0));
+
+        var result = PhenoStatsCalculator.Compute(athlete, RedemptionArcTests.AsOf);
+        var latestPheno = CalculatePhenoAge(athlete, latest);
+        var latestBortz = CalculateBortzAge(athlete, latest);
+        Assert.Equal(latestPheno - CalculatePhenoAge(athlete, baseline), result.PhenoAgeDiffFromBaseline);
+        Assert.Equal(latestPheno - CalculatePhenoAge(athlete, worst), result.PhenoAgeImprovementFromWorst);
+        Assert.Equal(latestBortz - CalculateBortzAge(athlete, baseline), result.BortzAgeDiffFromBaseline);
+        Assert.Equal(latestBortz - CalculateBortzAge(athlete, worst), result.BortzAgeImprovementFromWorst);
+    }
+
+    [Fact]
     public void ShouldEmitBiologicalAgeImprovement_RejectsBackfilledPersonalBest()
     {
         var emit = AthleteDataService.ShouldEmitBiologicalAgeImprovement(

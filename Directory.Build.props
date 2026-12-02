@@ -2,4 +2,9 @@
   <PropertyGroup>
     <SixLaborsLicenseFile>$(MSBuildThisFileDirectory)sixlabors.lic</SixLaborsLicenseFile>
   </PropertyGroup>
+  <!-- CI also runs historical test projects, so prepare their collector here. -->
+  <ItemGroup Condition="'$(BundleTestCollector)' == 'true' and '$(MSBuildProjectName)' == 'LongevityWorldCup.Tests'">
+    <PackageReference Include="coverlet.collector" Version="10.1.1" GeneratePathProperty="true"
+                      ExcludeAssets="all" PrivateAssets="all" />
+  </ItemGroup>
 </Project>

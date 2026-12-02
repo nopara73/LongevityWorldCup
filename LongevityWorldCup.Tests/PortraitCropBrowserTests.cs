@@ -89,15 +89,22 @@ public sealed class PortraitCropBrowserTests(PlaywrightBrowserFixture browserFix
         }
     }
 
-    [Fact]
-    public async Task ApplicationLandscape_KeepsCropCommandsAboveDockAndPreservesSelectionOnHeightChanges()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ApplicationLandscape_KeepsCropCommandsAboveDockAndPreservesSelectionOnHeightChanges(bool rotateDuringEntrance)
     {
         await using var context = await ContextAsync();
-        var page = await PrepareAsync(context, true);
+        var page = await PrepareAsync(context, true, rotateDuringEntrance);
         await page.SetViewportSizeAsync(844, 390);
         await page.WaitForFunctionAsync("() => document.getElementById('cropperImage').cropper.getContainerData().height < 200");
         var before = await DataAsync(page, "cropperImage");
-        await page.EvaluateAsync("() => document.querySelector('.convergence-crop-preview').scrollIntoView({block:'start'})");
+        await page.EvaluateAsync("""
+            hold => {
+                document.querySelector('.convergence-crop-preview').scrollIntoView({block:'start'});
+                if (hold) for (const animation of document.querySelector('.convergence-stage-layout').getAnimations()) animation.play();
+            }
+            """, rotateDuringEntrance);
         await WaitForFiniteAnimationsAsync(page);
         Assert.True(await page.EvaluateAsync<bool>("""
             () => { const dock=document.querySelector('.flow-action-stack--docked').getBoundingClientRect();
@@ -125,12 +132,22 @@ public sealed class PortraitCropBrowserTests(PlaywrightBrowserFixture browserFix
         return context;
     }
 
-    private async Task<IPage> PrepareAsync(IBrowserContext context, bool apply)
+    private async Task<IPage> PrepareAsync(IBrowserContext context, bool apply, bool holdCardEntrance = false)
     {
         var page = await context.NewPageAsync();
         await page.GotoAsync(apply ? "/apply?fake=1" : "/edit-profile");
         await page.WaitForFunctionAsync("() => !document.documentElement.hasAttribute('data-initial-view') && window.modulesReady");
-        if (apply) await page.EvaluateAsync("() => { currentStage=4; goToStage(4); }");
+        if (apply) await page.EvaluateAsync("""
+            hold => {
+                currentStage = 4;
+                goToStage(4);
+                // Keep the first frame available while the photo decodes and the viewport rotates.
+                if (hold) for (const animation of document.querySelector('.convergence-stage-layout').getAnimations()) {
+                    animation.pause();
+                    animation.currentTime = 0;
+                }
+            }
+            """, holdCardEntrance);
         var bytes = await (await context.APIRequest.GetAsync("/assets/content-images/play-athlete-placeholder.jpg")).BodyAsync();
         await page.Locator(apply ? "#profilePicInput" : "#profilePicInputModal").SetInputFilesAsync(new FilePayload
         { Name = "portrait.jpg", MimeType = "image/jpeg", Buffer = bytes });

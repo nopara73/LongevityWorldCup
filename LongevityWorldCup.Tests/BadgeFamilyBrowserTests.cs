@@ -8,7 +8,7 @@ namespace LongevityWorldCup.Tests;
 // Badges read as one family: every shape shares the theme's rim and sheen, the
 // row's "+N" is a tile like its neighbours, an explanation opens as a popover
 // that is not clipped by the badge, and the profile shelf never reflows.
-[Collection(BrowserTestCollections.WorkloadB)]
+[Collection(BrowserTestCollections.WorkloadA)]
 public sealed partial class BadgeFamilyBrowserTests(
     PlaywrightBrowserFixture browserFixture,
     BrowserTestAppFixture appFixture)

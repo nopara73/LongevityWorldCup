@@ -46,29 +46,24 @@ public sealed class PageStructuredData(AthleteDataService athletes)
         else if (requestPath == "/leaderboard" || requestPath.StartsWith("/league/", StringComparison.Ordinal)
                  || requestPath.StartsWith("/flag/", StringComparison.Ordinal))
         {
-            var snapshot = athletes.GetAthletesSnapshot().OfType<JsonObject>().ToList();
+            var source = athletes.GetAthletesSnapshot();
+            var snapshot = source.OfType<JsonObject>().ToList();
             if (!TryGetSelection(requestPath, query, snapshot, out var view, out var filters)) return;
             page["@type"] = "CollectionPage";
 
             // Search includes rendered badge text and display precision. The browser adds its
             // exact matching entries after hydration rather than publishing an unfiltered list.
             if (!string.IsNullOrWhiteSpace(query["search"])) return;
-            var bySlug = snapshot.ToDictionary(a => Text(a, "AthleteSlug"), StringComparer.OrdinalIgnoreCase);
-            var ordered = athletes.GetLeagueSlugsInRankOrder(view)
-                .Where(bySlug.ContainsKey).Select(slug => bySlug[slug]).ToList();
-            var proSlugs = athletes.GetLeagueSlugsInRankOrder("bortz").ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var selected = Filter(ordered, snapshot, filters, proSlugs);
             var selectionUrl = SelectionUrl(view, filters);
             var byFlag = string.Equals(query["group"].FirstOrDefault(), "flags", StringComparison.OrdinalIgnoreCase);
             if (byFlag) selectionUrl += (selectionUrl.Contains('?') ? "&" : "?") + "group=flags";
             var ordering = LeaderboardOrderState.Parse(query);
             selectionUrl = Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(selectionUrl, LeaderboardOrdering.Query(ordering));
-            if (ordering.IsCustom && !byFlag)
-                selected = new PublicLeaderboardSnapshot(athletes.GetAthletesSnapshot(), DateTime.UtcNow.Date).Select(requestPath, query)
-                    .Snapshot.Rows.Select(row => bySlug[row.Slug]);
-            var items = byFlag
-                ? new PublicLeaderboardSnapshot(athletes.GetAthletesSnapshot(), DateTime.UtcNow.Date).Select(requestPath, query).FlagTeams
-                    .Select((team, index) => new Dictionary<string, object>
+            var selection = byFlag || ordering.IsCustom
+                ? new PublicLeaderboardSnapshot(source, DateTime.UtcNow.Date).Select(requestPath, query)
+                : null;
+            var items = selection is { ByFlag: true }
+                ? selection.FlagTeams.Select((team, index) => new Dictionary<string, object>
                     {
                         ["@type"] = "ListItem", ["position"] = index + 1,
                         ["item"] = new Dictionary<string, object>
@@ -77,11 +72,12 @@ public sealed class PageStructuredData(AthleteDataService athletes)
                             ["url"] = selectionUrl + "#flag-team-" + team.Flag.Slug
                         }
                     }).ToArray()
-                : selected.Select((athlete, index) => new Dictionary<string, object>
-            {
-                ["@type"] = "ListItem", ["position"] = index + 1,
-                ["item"] = Person(Text(athlete, "AthleteSlug"), DisplayName(athlete))
-            }).ToArray();
+                : SelectAthletes(snapshot, view, filters, selection?.Snapshot)
+                    .Select((athlete, index) => new Dictionary<string, object>
+                    {
+                        ["@type"] = "ListItem", ["position"] = index + 1,
+                        ["item"] = Person(Text(athlete, "AthleteSlug"), DisplayName(athlete))
+                    }).ToArray();
             subject = new Dictionary<string, object>
             {
                 ["@type"] = "ItemList", ["@id"] = selectionUrl + "#ranking", ["url"] = selectionUrl,
@@ -148,6 +144,8 @@ public sealed class PageStructuredData(AthleteDataService athletes)
         var requestedFilters = query["filters"].FirstOrDefault();
         if (!string.IsNullOrEmpty(requestedFilters))
             filters = requestedFilters.Split(',').Select(DecodeFilter).Where(f => f.Length > 0).ToArray();
+        if (filters.Length == 0) return true;
+
         var tokens = filters.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var available = snapshot.Select(a => Text(a, "Division"))
             .Concat(snapshot.Select(a => GenerationResolver.ResolveFromAthleteJson(a) ?? ""))
@@ -162,9 +160,16 @@ public sealed class PageStructuredData(AthleteDataService athletes)
         return true;
     }
 
-    private static IEnumerable<JsonObject> Filter(List<JsonObject> ordered, List<JsonObject> snapshot,
-        string[] filters, HashSet<string> proSlugs)
+    private IEnumerable<JsonObject> SelectAthletes(List<JsonObject> snapshot, string view, string[] filters,
+        LeaderboardSnapshot? customRanking)
     {
+        var bySlug = snapshot.ToDictionary(a => Text(a, "AthleteSlug"), StringComparer.OrdinalIgnoreCase);
+        if (customRanking is not null) return customRanking.Rows.Select(row => bySlug[row.Slug]);
+
+        var rankedSlugs = athletes.GetLeagueSlugsInRankOrder(view);
+        var ordered = rankedSlugs.Where(bySlug.ContainsKey).Select(slug => bySlug[slug]);
+        if (filters.Length == 0) return ordered;
+
         var tokens = filters.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var divisions = snapshot.Select(a => Text(a, "Division")).Where(tokens.Contains).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var generations = snapshot.Select(a => GenerationResolver.ResolveFromAthleteJson(a) ?? "").Where(tokens.Contains).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -173,8 +178,14 @@ public sealed class PageStructuredData(AthleteDataService athletes)
             .Where(f => flagSlugs.Contains(f.Slug)).Select(f => f.Slug).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var pro = tokens.Contains("Professional");
         var amateur = tokens.Contains("Amateur");
+        HashSet<string>? proSlugs = null;
+        if (pro != amateur)
+        {
+            var professionalOrder = view == "bortz" ? rankedSlugs : athletes.GetLeagueSlugsInRankOrder("bortz");
+            proSlugs = professionalOrder.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
         return ordered.Where(a =>
-            (pro == amateur || proSlugs.Contains(Text(a, "AthleteSlug")) == pro) &&
+            (proSlugs is null || proSlugs.Contains(Text(a, "AthleteSlug")) == pro) &&
             (divisions.Count == 0 || divisions.Contains(Text(a, "Division"))) &&
             (generations.Count == 0 || generations.Contains(GenerationResolver.ResolveFromAthleteJson(a) ?? "")) &&
             (!tokens.Contains("Prosperan") || Text(a, "ExclusiveLeague").Equals("Prosperan", StringComparison.OrdinalIgnoreCase)) &&

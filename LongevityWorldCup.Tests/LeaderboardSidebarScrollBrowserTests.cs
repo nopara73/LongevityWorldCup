@@ -102,7 +102,22 @@ public sealed class LeaderboardSidebarScrollBrowserTests(PlaywrightBrowserFixtur
         var page = await context.NewPageAsync();
         await page.GotoAsync("/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
-        await page.Locator(".sidebar-toggle").ClickAsync();
+        var toggle = page.Locator(".sidebar-toggle");
+        // Read the board while the deck is opening, even on a slow runner.
+        // Its sticky headings must already be usable while the results move.
+        await toggle.EvaluateAsync("""
+            button => button.addEventListener('click', () => {
+                const head = document.querySelector('#athleteLeaderboard > table > thead');
+                for (const animation of head.getAnimations({ subtree: true })) {
+                    const duration = animation.effect.getComputedTiming().activeDuration;
+                    if (Number.isFinite(duration)) {
+                        animation.pause();
+                        animation.currentTime = duration / 2;
+                    }
+                }
+            }, { once: true })
+            """);
+        await toggle.ClickAsync();
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
 
         var failures = await page.EvaluateAsync<string[]>("""
@@ -125,6 +140,9 @@ public sealed class LeaderboardSidebarScrollBrowserTests(PlaywrightBrowserFixtur
                         errors.push('Separated or overlapping layers at rank ' + rank + ': ' + layers.map(r => [r.top, r.bottom]));
                     if (![q('#athleteSearch'), q('.sidebar-toggle'), q('.sidebar-close'), label, row.querySelector('.athlete-name')].every(hit))
                         errors.push('Covered tools, column heading or athlete at rank ' + rank);
+                }
+                for (const animation of label.closest('thead').getAnimations({ subtree: true })) {
+                    if (animation.playState === 'paused') animation.play();
                 }
                 return errors;
             }

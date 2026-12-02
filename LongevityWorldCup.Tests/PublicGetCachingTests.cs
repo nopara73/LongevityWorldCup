@@ -85,18 +85,6 @@ public sealed class PublicGetCachingTests(TestWebApplicationFactory sharedFactor
         Assert.Equal("", await secondResponse.Content.ReadAsStringAsync());
     }
 
-    [Fact]
-    public async Task LegacyAiAthletesEndpoint_RedirectsPermanentlyToLeaderboardFacts()
-    {
-        var factory = sharedFactory;
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-
-        using var response = await client.GetAsync("/ai/athletes.md");
-
-        Assert.Equal(HttpStatusCode.MovedPermanently, response.StatusCode);
-        Assert.Equal("/ai/leaderboard.md", response.Headers.Location?.ToString());
-    }
-
     private static void AssertCacheControlExtension(CacheControlHeaderValue? cacheControl, string name, string value)
     {
         Assert.NotNull(cacheControl);

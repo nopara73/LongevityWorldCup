@@ -11,8 +11,14 @@ namespace LongevityWorldCup.Tests;
 [Collection(HttpTestCollections.ReadOnly)]
 public sealed class SitemapDiscoveryTests(TestWebApplicationFactory sharedFactory)
 {
-    private static readonly string[] PublicLeaguePaths =
+    private static readonly string[] ExpectedPublicPaths =
     [
+        "/",
+        "/leaderboard",
+        "/swagger/index.html",
+        "/privacy",
+        "/flag/hungary",
+        "/athlete/michael-lustgarten",
         "/league/amateur",
         "/league/mens",
         "/league/womens",
@@ -30,49 +36,6 @@ public sealed class SitemapDiscoveryTests(TestWebApplicationFactory sharedFactor
         "/league/bortz-improvement",
         "/league/crowd"
     ];
-
-    [Fact]
-    public void SitemapRouteCatalog_IncludesPublicLeagueRoutes()
-    {
-        foreach (var path in PublicLeaguePaths)
-        {
-            Assert.Contains(path, SitemapService.PublicLeaguePaths);
-        }
-    }
-
-    [Fact]
-    public void SitemapRouteCatalog_IncludesPublicApiDocs()
-    {
-        Assert.Contains(SitemapService.StaticRoutes, route => route.Path == "/swagger/index.html");
-    }
-
-    [Fact]
-    public void SitemapRouteCatalog_IncludesPrivacyPolicy()
-    {
-        Assert.Contains(SitemapService.StaticRoutes, route => route.Path == "/privacy");
-    }
-
-    [Fact]
-    public void BuildXml_IncludesLeagueAndAthleteRoutes()
-    {
-        var xml = SitemapService.BuildXml(
-        [
-            new SitemapUrlEntry("/", new DateTime(2026, 5, 30, 0, 0, 0, DateTimeKind.Utc), "daily", 1.0m),
-            new SitemapUrlEntry("/league/amateur", new DateTime(2026, 5, 30, 0, 0, 0, DateTimeKind.Utc), "daily", 0.8m),
-            new SitemapUrlEntry("/flag/hungary", new DateTime(2026, 5, 30, 0, 0, 0, DateTimeKind.Utc), "daily", 0.7m),
-            new SitemapUrlEntry("/athlete/michael-lustgarten", new DateTime(2026, 5, 30, 0, 0, 0, DateTimeKind.Utc), "weekly", 0.6m)
-        ]);
-        var doc = XDocument.Parse(xml);
-        XNamespace ns = "http://www.sitemaps.org/schemas/sitemap/0.9";
-        var locs = doc.Descendants(ns + "loc")
-            .Select(x => x.Value)
-            .ToHashSet(StringComparer.Ordinal);
-
-        Assert.Contains("https://longevityworldcup.com/", locs);
-        Assert.Contains("https://longevityworldcup.com/league/amateur", locs);
-        Assert.Contains("https://longevityworldcup.com/flag/hungary", locs);
-        Assert.Contains("https://longevityworldcup.com/athlete/michael-lustgarten", locs);
-    }
 
     [Fact]
     public void BuildXml_NormalizesAndDeduplicatesRoutesUsingNewestLastModified()
@@ -116,19 +79,11 @@ public sealed class SitemapDiscoveryTests(TestWebApplicationFactory sharedFactor
         Assert.True(response.Headers.CacheControl?.MustRevalidate);
 
         var xml = await response.Content.ReadAsStringAsync();
-        Assert.Contains("<urlset", xml, StringComparison.Ordinal);
-        Assert.Contains("https://longevityworldcup.com/", xml, StringComparison.Ordinal);
-        SeoAssertions.SitemapPublicPages(xml);
-    }
-
-    [Fact]
-    public async Task SitemapEndpoint_IncludesPublicFlagRoutes()
-    {
-        using var client = sharedFactory.CreateClient();
-
-        var xml = await client.GetStringAsync("/sitemap.xml");
-
-        Assert.Contains("https://longevityworldcup.com/flag/hungary", xml, StringComparison.Ordinal);
+        XNamespace ns = "http://www.sitemaps.org/schemas/sitemap/0.9";
+        var locations = XDocument.Parse(xml).Elements(ns + "urlset").Elements(ns + "url")
+            .Elements(ns + "loc").Select(location => location.Value).ToArray();
+        foreach (var path in ExpectedPublicPaths)
+            Assert.Single(locations, location => location == "https://longevityworldcup.com" + path);
     }
 
     [Fact]

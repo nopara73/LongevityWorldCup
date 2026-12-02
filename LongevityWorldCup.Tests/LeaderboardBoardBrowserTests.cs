@@ -294,10 +294,11 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
     }
 
     [Theory]
-    [InlineData(1440, 900)]
-    [InlineData(390, 844)]
-    [InlineData(844, 390)]
-    public async Task DockedOrdering_PreservesTheRowUntilAChangeAndShowsTheFirstResult(int width, int height)
+    [InlineData(1440, 900, false)]
+    [InlineData(390, 844, false)]
+    [InlineData(844, 390, false)]
+    [InlineData(1440, 900, true)]
+    public async Task DockedOrdering_PreservesTheRowUntilAChangeAndShowsTheFirstResult(int width, int height, bool selectImmediately)
     {
         var (context, page) = await OpenAsync(width, height, dark: false);
         await using var _ = context;
@@ -313,8 +314,24 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
         await Assertions.Expect(toggle).ToBeFocusedAsync();
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         Assert.InRange(Math.Abs((await row.BoundingBoxAsync())!.Y - top), 0, 2);
-        await toggle.ClickAsync();
-        await page.Locator("#leaderboardOrderPrimary").SelectOptionAsync("name");
+        if (selectImmediately)
+        {
+            // Exercise the frame before ResizeObserver delivers the open strip's new height.
+            await toggle.EvaluateAsync("""
+                button => {
+                    button.click();
+                    const primary = document.getElementById('leaderboardOrderPrimary');
+                    primary.value = 'name';
+                    primary.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                """);
+        }
+        else
+        {
+            await toggle.ClickAsync();
+            await page.Locator("#leaderboardOrderPrimary").SelectOptionAsync("name");
+        }
+        await Assertions.Expect(page.Locator("#leaderboardOrderPrimary")).ToHaveValueAsync("name");
         await page.WaitForFunctionAsync("""
             () => {
                 const row = [...document.querySelectorAll('.leaderboard > table tbody tr[data-athlete-name]')].find(e => e.offsetHeight);
