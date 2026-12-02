@@ -374,14 +374,17 @@ jobs:
       uses: actions/github-script@v9
       env:
         COVERAGE_MARKDOWN: ${{ steps.coverage.outputs.markdown }}
+        COVERAGE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
       with:
+        # GitHub can accept a new comment before returning a server error.
+        retries: 0
         script: |
           const marker = '<!-- dotnet-coverage-summary -->';
           const body = [marker, process.env.COVERAGE_MARKDOWN].join('\n');
           const { owner, repo } = context.repo;
           const issue_number = context.issue.number;
           try {
-            const { data: comments } = await github.rest.issues.listComments({
+            const comments = await github.paginate(github.rest.issues.listComments, {
               owner,
               repo,
               issue_number,
@@ -406,8 +409,9 @@ jobs:
               });
             }
           } catch (error) {
-            if (error.status === 403) {
-              core.warning('Could not update the PR coverage comment with GITHUB_TOKEN; the coverage report is still available in the job summary.');
+            if (error.status === 403 || (error.status >= 500 && error.status < 600)) {
+              core.warning(`GitHub reported HTTP ${error.status} while publishing the PR coverage comment. ` +
+                `See the coverage report in the build job summary at ${process.env.COVERAGE_RUN_URL}`);
             } else {
               throw error;
             }
