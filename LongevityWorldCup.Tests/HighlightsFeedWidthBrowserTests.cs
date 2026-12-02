@@ -12,8 +12,10 @@ public sealed class HighlightsFeedWidthBrowserTests(
 {
     [Theory]
     [InlineData(1440)]
+    [InlineData(1024)]
     [InlineData(768)]
-    public async Task Calendar_WithNativeScrollbars_FitsItsColumnAndScrollsInOneDirection(int width)
+    [InlineData(390)]
+    public async Task Calendar_WithNativeScrollbars_KeepsThePickerVisibleAndScrollsWeeksOnOneAxis(int width)
     {
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.LaunchAsync(new()
@@ -23,12 +25,14 @@ public sealed class HighlightsFeedWidthBrowserTests(
         });
         await using var context = await NewContextAsync(browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = 760 }, ReducedMotion = ReducedMotion.Reduce
+            ViewportSize = new() { Width = width, Height = 760 }, ReducedMotion = ReducedMotion.Reduce,
+            HasTouch = width < 600, IsMobile = width < 600, TimezoneId = "UTC"
         });
-        var weeks = Enumerable.Range(0, 42).Select(i => new
+        // Include isolated Sundays at the grid edge. A touch target must stay inside its own day.
+        var weeks = Enumerable.Range(0, 120).Select(i => new
         {
             Id = $"calendar-week-{i}", Type = 4, Text = "count[256]",
-            OccurredAt = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc).AddDays(-7 * i), Relevance = 5
+            OccurredAt = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc).AddDays(-7 * i - (i % 2 == 0 ? 2 : 0)), Relevance = 5
         });
         await context.RouteAsync("**/api/events", route => route.FulfillAsync(new()
         {
@@ -36,22 +40,62 @@ public sealed class HighlightsFeedWidthBrowserTests(
         }));
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/events");
-        await page.Locator(".event-pulse button").First.WaitForAsync();
+        await page.Locator(".event-pulse-year-button").First.WaitForAsync();
+        // Use a whole year so both native scrollbar directions are exercised.
+        await page.GetByRole(AriaRole.Button, new() { Name = "2025", Exact = true }).ClickAsync();
         var fit = await page.Locator(".event-pulse").EvaluateAsync<double[]>(
             """
-            calendar => [calendar.scrollWidth - calendar.clientWidth, calendar.scrollHeight - calendar.clientHeight,
-                calendar.getBoundingClientRect().right - document.querySelector('#lwc-site-header .site-header-actions').getBoundingClientRect().right]
+            calendar => {
+                const grid = calendar.querySelector('.event-pulse-grid');
+                const card = document.querySelector('.event-board-heading').getBoundingClientRect();
+                const rail = calendar.closest('.event-pulse-rail');
+                const rect = calendar.getBoundingClientRect();
+                const menu = document.querySelector('#lwc-site-header .site-header-actions').getBoundingClientRect();
+                return [grid.scrollWidth - grid.clientWidth, grid.scrollHeight - grid.clientHeight,
+                    calendar.scrollWidth - calendar.clientWidth, calendar.scrollHeight - calendar.clientHeight,
+                    rail ? menu.right - rect.right : card.right - rect.right,
+                    document.documentElement.scrollWidth - document.documentElement.clientWidth,
+                    rail ? rect.left - card.right : 0];
+            }
             """);
+        Assert.InRange(fit[2], 0, 1);
+        Assert.InRange(fit[3], 0, 1);
+        Assert.Equal(0, fit[5]);
         if (width >= 1280)
         {
             Assert.InRange(fit[0], 0, 1);
             Assert.True(fit[1] > 0);
-            Assert.InRange(Math.Abs(fit[2]), 0, 1);
+            Assert.InRange(Math.Abs(fit[4]), 0, 1);
+            Assert.True(fit[6] >= 8);
+            await page.EvaluateAsync("window.scrollBy({ top: 1800, behavior: 'instant' })");
+            await Assertions.Expect(page.Locator(".event-pulse-year-button[aria-pressed=true]")).ToBeInViewportAsync();
+            var pinned = await page.Locator(".event-pulse").EvaluateAsync<double[]>(
+                "el => [scrollY, el.getBoundingClientRect().top, parseFloat(getComputedStyle(el).top), el.getBoundingClientRect().bottom - innerHeight]");
+            Assert.True(pinned[0] > 1000);
+            Assert.InRange(Math.Abs(pinned[1] - pinned[2]), 0, 1);
+            Assert.True(pinned[3] <= 0);
         }
         else
         {
-            Assert.True(fit[0] > 0);
             Assert.InRange(fit[1], 0, 1);
+            Assert.True(fit[4] >= 0);
+            if (width >= 1024) Assert.InRange(fit[0], 0, 1);
+            else Assert.True(fit[0] > 0);
+            if (width == 390)
+            {
+                await page.GetByRole(AriaRole.Button, new() { Name = "2026", Exact = true }).ClickAsync();
+                var day = page.Locator(".event-pulse-year:not([hidden]) button[tabindex='0']");
+                await day.FocusAsync();
+                await page.SetViewportSizeAsync(320, 760);
+                await page.WaitForFunctionAsync("""
+                    () => {
+                        const day = document.activeElement.getBoundingClientRect();
+                        const grid = document.querySelector('.event-pulse-grid').getBoundingClientRect();
+                        return day.width >= 24 && day.height >= 24 && day.left >= grid.left && day.right <= grid.right;
+                    }
+                    """);
+                await Assertions.Expect(day).ToBeFocusedAsync();
+            }
         }
     }
 
@@ -87,6 +131,7 @@ public sealed class HighlightsFeedWidthBrowserTests(
                 return [board.width, (board.left + right) / 2, innerWidth / 2, avatar.width, heading.width, right - board.left, calendar ? 1 : 0, menu ? menu.right - right : 0];
             }
             """);
+        Assert.Equal(width >= 1280 ? 1 : 0, layout[6]);
         if (layout[6] == 1)
         {
             Assert.InRange(layout[5], 1151, 1153);
@@ -163,6 +208,12 @@ public sealed class HighlightsFeedWidthBrowserTests(
                 const heading = document.querySelector('.event-board-heading').getBoundingClientRect();
                 if (Math.abs(heading.left - board.left) > 1 || Math.abs(heading.right - board.right) > 1)
                     issues.push('heading and feed edges do not align');
+                if (innerWidth >= 1280) {
+                    const rail = document.querySelector('.event-pulse-rail .event-pulse').getBoundingClientRect();
+                    const menu = document.querySelector('#lwc-site-header .site-header-actions').getBoundingClientRect();
+                    if (rail.left < board.right + 8 || Math.abs(rail.right - menu.right) > 1)
+                        issues.push('the calendar leaves the site column at this text size');
+                }
                 const actions = document.querySelector('.event-board-actions').getBoundingClientRect();
                 // The actions close the head band, one band inset from the feed's edge.
                 const inset = parseFloat(getComputedStyle(document.querySelector('.event-board-heading')).paddingRight);

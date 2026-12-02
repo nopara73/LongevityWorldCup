@@ -1,3 +1,4 @@
+// One square per local day. Weeks read across the title card or down the desktop rail.
 (() => {
     const calendar = document.querySelector('.event-pulse');
     const grid = calendar.querySelector('.event-pulse-grid');
@@ -6,22 +7,18 @@
     const page = calendar.closest('main');
     const wide = matchMedia('(min-width: 1280px)');
     const formatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', calendar: 'gregory', timeZone: 'UTC' });
-    let blocks = new Map();
+    const years = document.createElement('div');
+    years.className = 'event-pulse-years';
+    calendar.appendChild(years);
+
     let entries = new Map();
+    const blocks = new Map();
+    let shown = null;
     let currentCell = null;
+    let readingInFeed = false;
     let tabStop = null;
     let revealRow;
     let jump = 0;
-
-    function placeCalendar() {
-        const parent = wide.matches ? rail : slot;
-        if (calendar.parentElement === parent) return;
-        const focus = calendar.contains(document.activeElement) ? document.activeElement : null;
-        parent.appendChild(calendar);
-        focus?.focus({ preventScroll: true });
-    }
-    placeCalendar();
-    wide.addEventListener('change', placeCalendar);
 
     // Civil dates already belong to the feed's local timezone. UTC arithmetic
     // keeps their weekday and spacing independent of daylight-saving changes.
@@ -33,62 +30,87 @@
         return date.getTime() / dayMs;
     }
     const monday = day => day - ((day + 3) % 7 + 7) % 7;
+    const yearOf = day => new Date(day * dayMs).getUTCFullYear();
+    const yearStart = year => dayNumber(year + '-1-1');
+    function today() {
+        const now = new Date();
+        return dayNumber([now.getFullYear(), now.getMonth() + 1, now.getDate()].join('-'));
+    }
 
-    function makeCell(day, active) {
+    function makeCell(day, active = false) {
         const cell = document.createElement(active ? 'button' : 'span');
         cell.className = 'event-pulse-cell';
         if (active) {
             cell.type = 'button';
             cell.tabIndex = -1;
         } else cell.setAttribute('aria-hidden', 'true');
-        const date = new Date(day * dayMs).getUTCDate();
-        cell.classList.toggle('is-month-start', date === 1);
-        cell.classList.toggle('is-month-week', date <= 7);
+        if (day === null) cell.classList.add('is-outside');
+        else {
+            const date = new Date(day * dayMs).getUTCDate();
+            cell.classList.toggle('is-month-start', date === 1);
+            cell.classList.toggle('is-month-week', date <= 7);
+        }
         return cell;
     }
 
-    function createWeek(start) {
-        const week = document.createElement('div');
-        week.className = 'event-pulse-week';
-        for (let i = 0; i < 7; i++) week.appendChild(makeCell(start + i, false));
-        return week;
+    function yearBlock(year) {
+        if (blocks.has(year)) return blocks.get(year);
+        const element = document.createElement('div');
+        element.className = 'event-pulse-year';
+        element.dataset.year = year;
+        element.hidden = true;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'event-pulse-year-button';
+        button.dataset.year = year;
+        button.textContent = String(year);
+        button.setAttribute('aria-pressed', 'false');
+        button.addEventListener('click', () => {
+            button.focus({ preventScroll: true });
+            openYear(block, true);
+        });
+        const block = { year, start: yearStart(year), element, button, weeks: new Map() };
+        const later = [...years.children].find(b => Number(b.dataset.year) > year);
+        years.insertBefore(button, later || null);
+        grid.insertBefore(element, later ? blocks.get(Number(later.dataset.year)).element : null);
+        blocks.set(year, block);
+        return block;
     }
 
-    function createGap(firstDay, lastDay) {
-        const gap = document.createElement('span');
-        gap.className = 'event-pulse-gap';
-        const range = formatter.formatRange(new Date(firstDay * dayMs), new Date(lastDay * dayMs));
-        gap.title = 'No highlights · ' + range;
-        gap.setAttribute('role', 'img');
-        gap.setAttribute('aria-label', gap.title);
-        return gap;
-    }
-
-    function arrangeWeeks(occupied) {
-        const next = new Map();
-        const addWeek = start => next.set(start, blocks.get(start) || createWeek(start));
-        let newer;
-        for (const start of [...occupied].sort((a, b) => b - a)) {
-            if (newer !== undefined) {
-                const emptyWeeks = (newer - start) / 7 - 1;
-                if (emptyWeeks >= 4) {
-                    // Leave short gaps to scale. Mark a month or more of empty weeks once.
-                    const key = start + '/' + newer;
-                    next.set(key, blocks.get(key) || createGap(start + 7, newer - 1));
-                } else {
-                    for (let week = newer - 7; week > start; week -= 7) addWeek(week);
-                }
+    // Midnight and backfills change the ends of a year. Keep the other weeks,
+    // and any focused day in them, attached.
+    function fillYear(block, first, last) {
+        const from = Math.max(block.start, first);
+        const to = Math.min(yearStart(block.year + 1) - 1, last);
+        if (from === block.from && to === block.to) return;
+        for (const [start, week] of block.weeks) {
+            if (start >= monday(from) && start <= to) continue;
+            week.remove();
+            block.weeks.delete(start);
+        }
+        let previous = null;
+        for (let start = monday(from); start <= to; start += 7) {
+            let week = block.weeks.get(start);
+            if (!week) {
+                week = document.createElement('div');
+                week.className = 'event-pulse-week';
+                block.weeks.set(start, week);
+                block.element.insertBefore(week, previous ? previous.nextElementSibling : block.element.firstElementChild);
             }
-            addWeek(start);
-            newer = start;
+            previous = week;
+            if (start >= block.from && start + 6 <= block.to && start >= from && start + 6 <= to) continue;
+            for (let i = 0; i < 7; i++) {
+                const day = start + i;
+                const outside = day < from || day > to;
+                const cell = week.children[i];
+                if (cell && cell.classList.contains('is-outside') === outside) continue;
+                const replacement = makeCell(outside ? null : day);
+                if (cell) cell.replaceWith(replacement);
+                else week.appendChild(replacement);
+            }
         }
-        for (const [key, node] of blocks) if (!next.has(key)) node.remove();
-        let sibling = grid.firstElementChild;
-        for (const node of next.values()) {
-            if (node === sibling) sibling = sibling.nextElementSibling;
-            else grid.insertBefore(node, sibling);
-        }
-        blocks = next;
+        block.from = from;
+        block.to = to;
     }
 
     function setTabStop(cell) {
@@ -98,23 +120,95 @@
         if (cell) cell.tabIndex = 0;
     }
 
-    function setReadingDay(key) {
-        const cell = entries.get(key)?.cell || null;
-        if (cell === currentCell) return;
-        currentCell?.removeAttribute('aria-current');
-        currentCell = cell;
-        if (!cell) return;
-        cell.setAttribute('aria-current', 'date');
+    // Scroll the week inside its grid without moving the reader's page.
+    function bringIntoView(cell) {
+        const week = cell?.parentElement;
+        if (!week || week.parentElement !== shown?.element) return;
+        const vertical = wide.matches;
+        const start = vertical ? week.offsetTop : week.offsetLeft;
+        const size = vertical ? week.offsetHeight : week.offsetWidth;
+        const view = vertical ? grid.clientHeight : grid.clientWidth;
+        const scroll = vertical ? grid.scrollTop : grid.scrollLeft;
+        const end = start + size + 3;
+        const next = start - 3 < scroll ? Math.max(0, start - 3) : end > scroll + view ? end - view : scroll;
+        if (next !== scroll) {
+            if (vertical) grid.scrollTop = next;
+            else grid.scrollLeft = next;
+        }
+    }
+
+    function placeCalendar() {
+        const parent = wide.matches ? rail : slot;
+        if (calendar.parentElement === parent) return;
+        const focus = calendar.contains(document.activeElement) ? document.activeElement : null;
+        parent.appendChild(calendar);
+        focus?.focus({ preventScroll: true });
+        bringIntoView(tabStop);
+    }
+    placeCalendar();
+    wide.addEventListener('change', placeCalendar);
+    if (typeof ResizeObserver === 'function') {
+        new ResizeObserver(() => bringIntoView(tabStop)).observe(grid);
+    }
+
+    // A focus-induced page scroll is part of choosing a day. Resume following
+    // after a pointer user actually starts reading outside the picker.
+    function resumeReading(event) {
+        const focus = document.activeElement;
+        if (calendar.contains(focus) && !calendar.contains(event.target) && !focus.matches(':focus-visible')) {
+            focus.blur();
+            readingInFeed = null;
+        }
+    }
+    page.addEventListener('wheel', resumeReading, { passive: true });
+    page.addEventListener('pointerdown', resumeReading, { passive: true });
+
+    function show(block) {
+        if (shown === block) return false;
+        if (shown) {
+            shown.element.hidden = true;
+            shown.button.setAttribute('aria-pressed', 'false');
+        }
+        shown = block;
+        block.element.hidden = false;
+        block.button.setAttribute('aria-pressed', 'true');
+        return true;
+    }
+
+    function openYear(block, animate = false) {
+        if (!show(block)) return;
+        const latest = block.year === yearOf(today());
+        const entry = latest ? block.latest : block.earliest;
+        setTabStop(entry?.cell || null);
+        if (wide.matches) grid.scrollTop = latest ? 0 : grid.scrollHeight;
+        else grid.scrollLeft = latest ? grid.scrollWidth : 0;
+        // A single Highlight in a quiet year should be within reach when chosen.
+        if (animate && entry) bringIntoView(entry.cell);
+        if (animate && block.element.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            const start = wide.matches ? 'inset(100% 0 0 0)' : 'inset(0 100% 0 0)';
+            block.element.animate([{ clipPath: start }, { clipPath: 'inset(0)' }],
+                { duration: 320, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+        }
+    }
+
+    function setReadingDay(key, inFeed = true) {
+        const entry = entries.get(key);
+        const cell = entry?.cell || null;
+        if (cell === currentCell && inFeed === readingInFeed) return;
+        readingInFeed = inFeed;
+        if (cell !== currentCell) {
+            currentCell?.removeAttribute('aria-current');
+            currentCell = cell;
+            cell?.setAttribute('aria-current', 'date');
+        }
+        if (!entry) return;
+        // Focusing an offscreen square can scroll the page before its activation.
         if (calendar.contains(document.activeElement)) return;
+        const block = blocks.get(entry.year);
+        if (!inFeed && block !== shown) return;
+        show(block);
         setTabStop(cell);
-        // Move only the calendar's own scrollport. The reader owns the page.
-        const left = cell.offsetLeft, top = cell.offsetTop;
-        if (left < calendar.scrollLeft) calendar.scrollLeft = left;
-        else if (left + cell.offsetWidth > calendar.scrollLeft + calendar.clientWidth)
-            calendar.scrollLeft = left + cell.offsetWidth - calendar.clientWidth;
-        if (top < calendar.scrollTop) calendar.scrollTop = top;
-        else if (top + cell.offsetHeight > calendar.scrollTop + calendar.clientHeight)
-            calendar.scrollTop = top + cell.offsetHeight - calendar.clientHeight;
+        bringIntoView(cell);
     }
 
     function showLoading() {
@@ -122,92 +216,121 @@
         slot.hidden = false;
         slot.setAttribute('data-waiting', '');
         rail.setAttribute('data-waiting', '');
-        page?.classList.remove('has-no-calendar');
     }
 
     function update(units, reveal) {
         jump++;
         revealRow = reveal;
-        const next = new Map();
-        const occupied = new Set();
-        let busiest = 0;
+        const last = today();
+        let first = last, busiest = 0;
+        const next = new Map(), spanned = new Set();
         for (const [row] of units) {
             const key = row.dataset.day;
             if (!key) continue;
             let entry = next.get(key);
             if (!entry) {
                 const day = entries.get(key)?.day ?? dayNumber(key);
-                entry = { day, row, count: 0 };
+                if (day > last) continue;
+                const year = yearOf(day);
+                entry = { day, year, row, count: 0 };
                 next.set(key, entry);
-                occupied.add(monday(day));
+                spanned.add(year);
+                first = Math.min(first, day);
             }
             busiest = Math.max(busiest, ++entry.count);
         }
-
-        arrangeWeeks(occupied);
+        if (next.size) spanned.add(yearOf(last));
+        const focus = calendar.contains(document.activeElement) ? document.activeElement : null;
+        for (const [year, block] of blocks) {
+            if (spanned.has(year)) continue;
+            block.element.remove();
+            block.button.remove();
+            blocks.delete(year);
+            if (shown === block) shown = null;
+        }
+        for (const year of spanned) {
+            const block = yearBlock(year);
+            fillYear(block, first, last);
+            block.earliest = block.latest = null;
+        }
         for (const [key, old] of entries) {
-            if (!next.has(key) && old.cell.isConnected) old.cell.replaceWith(makeCell(old.day, false));
+            if (!next.has(key) && old.cell.isConnected) old.cell.replaceWith(makeCell(old.day));
         }
         for (const [key, entry] of next) {
+            const block = blocks.get(entry.year);
             const old = entries.get(key);
-            const cell = old?.cell || makeCell(entry.day, true);
-            if (!old) {
-                const start = monday(entry.day);
-                blocks.get(start).children[entry.day - start].replaceWith(cell);
+            let cell = old?.cell;
+            if (!cell?.isConnected) {
+                cell = makeCell(entry.day, true);
                 cell.dataset.day = key;
+                const start = monday(entry.day);
+                block.weeks.get(start).children[entry.day - start].replaceWith(cell);
             }
             entry.cell = cell;
-            if (old?.count !== entry.count) {
+            if (old?.count !== entry.count || old?.cell !== cell) {
                 const date = formatter.format(new Date(entry.day * dayMs));
-                const label = date + ' · ' + entry.count + (entry.count === 1 ? ' highlight' : ' highlights');
-                cell.title = label;
-                cell.setAttribute('aria-label', label);
+                cell.title = date + ' · ' + entry.count + (entry.count === 1 ? ' highlight' : ' highlights');
+                cell.setAttribute('aria-label', cell.title);
             }
             const level = Math.round(18 + 82 * Math.log1p(entry.count) / Math.log1p(busiest)) + '%';
-            if (old?.level !== level) cell.style.setProperty('--pulse-level', level);
+            if (old?.level !== level || old?.cell !== cell) cell.style.setProperty('--pulse-level', level);
             entry.level = level;
+            if (!block.earliest || entry.day < block.earliest.day) block.earliest = entry;
+            if (!block.latest || entry.day > block.latest.day) block.latest = entry;
         }
         entries = next;
-        calendar.hidden = !next.size;
-        slot.hidden = !next.size;
-        // The page leaves the room it kept for the calendar to a feed without days.
+        calendar.toggleAttribute('hidden', !next.size);
+        slot.toggleAttribute('hidden', !next.size);
         slot.removeAttribute('data-waiting');
         rail.removeAttribute('data-waiting');
-        page?.classList.toggle('has-no-calendar', !next.size);
-        if (!tabStop?.isConnected) setTabStop(next.values().next().value?.cell || null);
+        if (!shown && next.size) openYear(blocks.get(yearOf(last)));
+        if (!tabStop?.isConnected) setTabStop(shown?.latest?.cell || null);
+        if (focus && !focus.isConnected) (tabStop || shown?.button)?.focus({ preventScroll: true });
+    }
+
+    function adjacentEntry(entry, direction, byWeek) {
+        const start = monday(entry.day);
+        // December and January can share an ISO week but occupy distinct rows
+        // in their respective years. Both arrow axes can reach that boundary.
+        const segment = item => Math.max(monday(item.day), blocks.get(item.year).start);
+        const origin = byWeek ? segment(entry) : entry.day;
+        let target, best = Infinity, nearestWeekday = Infinity;
+        for (const item of entries.values()) {
+            const week = monday(item.day);
+            if (!byWeek && week !== start) continue;
+            const distance = direction * ((byWeek ? segment(item) : item.day) - origin);
+            const weekday = Math.abs((item.day - week) - (entry.day - start));
+            if (distance <= 0 || distance > best || (distance === best && weekday >= nearestWeekday)) continue;
+            target = item;
+            best = distance;
+            nearestWeekday = weekday;
+        }
+        return target;
     }
 
     grid.addEventListener('focusin', e => setTabStop(e.target.closest('button')));
     grid.addEventListener('keydown', e => {
         const entry = entries.get(e.target.dataset.day);
         if (!entry) return;
-        const days = [...entries.values()];
-        const direction = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }[e.key];
         let target;
-        if (e.key === 'Home') target = days[0];
-        else if (e.key === 'End') target = days.at(-1);
-        else if (direction) {
-            const acrossWeeks = wide.matches ? ['ArrowUp','ArrowDown'].includes(e.key) : ['ArrowLeft','ArrowRight'].includes(e.key);
-            if (acrossWeeks) {
-                const nextWeek = days.map(x => monday(x.day)).filter(w => direction * (monday(entry.day) - w) > 0);
-                if (nextWeek.length) {
-                    const week = direction > 0 ? Math.max(...nextWeek) : Math.min(...nextWeek);
-                    const desired = week + entry.day - monday(entry.day);
-                    target = days.filter(x => monday(x.day) === week).sort((a,b) => Math.abs(a.day - desired) - Math.abs(b.day - desired))[0];
-                }
-            } else {
-                const step = direction > 0 ? 'nextElementSibling' : 'previousElementSibling';
-                let cell = entry.cell[step];
-                while (cell && !cell.matches('button')) cell = cell[step];
-                target = entries.get(cell?.dataset.day);
-            }
+        if (e.key === 'Home') target = shown.earliest;
+        else if (e.key === 'End') target = shown.latest;
+        else if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+            const horizontal = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+            const forward = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+            const byWeek = wide.matches ? !horizontal : horizontal;
+            target = adjacentEntry(entry, wide.matches && byWeek ? -forward : forward, byWeek);
         } else return;
         e.preventDefault();
-        target?.cell.focus();
+        if (!target) return;
+        show(blocks.get(target.year));
+        bringIntoView(target.cell);
+        target.cell.focus({ preventScroll: true });
     });
     grid.addEventListener('click', async e => {
         const entry = entries.get(e.target.closest('button')?.dataset.day);
         if (!entry) return;
+        if (e.isTrusted && document.activeElement !== entry.cell) entry.cell.focus({ preventScroll: true });
         const request = ++jump;
         await revealRow(entry.row, () => request === jump);
         if (request !== jump || !entry.row.isConnected) return;

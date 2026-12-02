@@ -140,7 +140,7 @@ public sealed partial class HighlightsTimelineBrowserTests(
                 // The first sketched day opens with a moment's medallion.
                 if (Math.abs(avatar.width - (innerWidth > 600 ? 48 : 40)) > 1) issues.push(`skeleton portrait is ${avatar.width}px`);
                 const calendar = document.querySelector(innerWidth >= 1280 ? '.event-pulse-rail' : '.event-pulse-slot');
-                if (getComputedStyle(calendar, '::before').content === 'none' || calendar.getBoundingClientRect().height < 150)
+                if (getComputedStyle(calendar, '::before').content === 'none' || calendar.getBoundingClientRect().height < 120)
                     issues.push('the calendar keeps no place while the days load');
                 if (getComputedStyle(row.querySelector('.event-message-cell'), '::after').content === 'none')
                     issues.push('the skeleton has one line');
@@ -204,7 +204,7 @@ public sealed partial class HighlightsTimelineBrowserTests(
             await failed.Locator(".events-skeleton-row").First.WaitForAsync();
             var calendar = failed.Locator(width >= 1280 ? ".event-pulse-rail" : ".event-pulse-slot");
             Assert.True(await calendar.EvaluateAsync<bool>(
-                "el => el.getBoundingClientRect().height >= 150 && getComputedStyle(el, '::before').content !== 'none'"));
+                "el => el.getBoundingClientRect().height >= 120 && getComputedStyle(el, '::before').content !== 'none'"));
         }
         finally
         {

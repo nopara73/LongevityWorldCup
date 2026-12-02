@@ -65,8 +65,10 @@ interface Window {
     const notTappable = ":disabled, [aria-disabled='true'], .no-results, .tier-separator, .leaderboard-skeleton-row, .events-skeleton-row";
     // Gestures never start on something that already owns a drag.
     const gestureExclusions = "a, button, input, select, textarea, canvas, iframe, video, [contenteditable]:not([contenteditable='false']), [role='button'], [role='slider'], [role='spinbutton'], [role='menu'], [role='listbox'], .cropper-container, .athlete-share-menu, .site-menu, .sidebar-filter-list, [data-lwc-no-gesture]";
+    // Calendar squares already own a whole day slot. Extending an isolated one
+    // into an empty day would make the date under a finger ambiguous.
     const smallControls = [
-        "button", "[role='button']", "summary", "label.view-badge", "a.modal-link",
+        "button:not(.event-pulse-cell)", "[role='button']", "summary", "label.view-badge", "a.modal-link",
         ".athlete-step", ".close", ".sticky-close-btn", ".clear-icon", ".image-nav",
         ".footer-link", ".event-feed-link", ".view-all a", "a.view-all",
     ].join(", ");
