@@ -400,21 +400,12 @@
                             <tr role="row" id="lowestBortzAgeContainer" data-clock="bortz" hidden><template data-profile-inactive>
                                 <th role="rowheader" scope="row"><strong>Lowest Bortz Age</strong></th>
                                 <td role="cell"><span id="lowestBortzAge" class="age-board-figure"></span> <span class="unit">years</span></td>
-                            </template></tr>
-
-                            <tr role="row" id="lowestPhenoAgeContainer" data-clock="pheno" hidden><template data-profile-inactive>
-                                <th role="rowheader" scope="row"><strong>Lowest Pheno Age</strong></th>
-                                <td role="cell"><span id="lowestPhenoAge" class="age-board-figure"></span> <span class="unit">years</span></td>
+                                <td class="age-lane" aria-hidden="true"></td>
                             </template></tr>
 
                             <tr role="row" id="bortzPaceOfAgingContainer" data-clock="bortz" title="Derived from the lowest biological age of the season" hidden><template data-profile-inactive>
                                 <th role="rowheader" scope="row"><strong>Bortz pace of aging</strong></th>
                                 <td role="cell"><span id="bortzPaceOfAging" class="age-board-figure"></span> <span class="unit">years per year</span> <span class="detail-muted">(rank: <span id="bortzPaceOfAgingRank" class="detail-value"></span>)</span></td>
-                            </template></tr>
-
-                            <tr role="row" id="paceOfAgingContainer" data-clock="pheno" title="Derived from the lowest biological age of the season" hidden><template data-profile-inactive>
-                                <th role="rowheader" scope="row"><strong>Pheno pace of aging</strong></th>
-                                <td role="cell"><span id="paceOfAging" class="age-board-figure"></span> <span class="unit">years per year</span> <span class="detail-muted">(rank: <span id="paceOfAgingRank" class="detail-value"></span>)</span></td>
                             </template></tr>
 
                             <tr role="row" id="bortzAgeReductionContainer" data-clock="bortz" title="Derived from the lowest biological age of the season" hidden><template data-profile-inactive>
@@ -425,6 +416,17 @@
                                     <span id="bortzAgeReduction" class="age-board-figure"></span> <span class="unit">years</span>
                                     <span id="bortzAgeReductionShare" class="age-board-share">(<span id="bortzAgeReductionPercent"></span><span class="unit">%</span>)</span>
                                 </td>
+                            </template></tr>
+
+                            <tr role="row" id="lowestPhenoAgeContainer" data-clock="pheno" hidden><template data-profile-inactive>
+                                <th role="rowheader" scope="row"><strong>Lowest Pheno Age</strong></th>
+                                <td role="cell"><span id="lowestPhenoAge" class="age-board-figure"></span> <span class="unit">years</span></td>
+                                <td class="age-lane" aria-hidden="true"></td>
+                            </template></tr>
+
+                            <tr role="row" id="paceOfAgingContainer" data-clock="pheno" title="Derived from the lowest biological age of the season" hidden><template data-profile-inactive>
+                                <th role="rowheader" scope="row"><strong>Pheno pace of aging</strong></th>
+                                <td role="cell"><span id="paceOfAging" class="age-board-figure"></span> <span class="unit">years per year</span> <span class="detail-muted">(rank: <span id="paceOfAgingRank" class="detail-value"></span>)</span></td>
                             </template></tr>
 
                             <tr role="row" id="ageReductionContainer" data-clock="pheno" title="Derived from the lowest biological age of the season" hidden><template data-profile-inactive>

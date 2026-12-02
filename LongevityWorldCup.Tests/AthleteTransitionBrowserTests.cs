@@ -204,6 +204,7 @@ public sealed class AthleteTransitionBrowserTests(
     public async Task PagerCounterUpdates_MeasureFiguresBeforeChangingTheirStyles()
     {
         await using var context = await NewContextAsync(1440, false);
+        await AthleteBrowseMotionBrowserTests.UseChartFixtureAsync(context);
         var page = await OpenAsync(context);
         await page.EvaluateAsync("""
             () => {
@@ -245,7 +246,7 @@ public sealed class AthleteTransitionBrowserTests(
             """);
         await page.Locator(".modal-content > .athlete-steps [data-step=next]").ClickAsync();
         await WaitForProfileAsync(page);
-        await page.Locator("#lowestBortzAge").ScrollIntoViewIfNeededAsync();
+        await page.Locator("#ageRadarCenterBio").ScrollIntoViewIfNeededAsync();
         await page.WaitForFunctionAsync("() => window.counterLayoutAudit.writes > 0");
         var audit = await page.EvaluateAsync<int[]>("""
             () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() =>

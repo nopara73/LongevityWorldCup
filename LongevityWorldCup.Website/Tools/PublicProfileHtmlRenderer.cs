@@ -125,7 +125,40 @@ public static class PublicProfileHtmlRenderer
             html = SetContent(html, "crowdAge", PublicHtmlFormat.Fixed(crowdAge, 0));
             html = SetContent(html, "crowdCount", stats.CrowdCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
-        return DeferHiddenContent(html);
+        return DeferHiddenContent(PopulateAgeLanes(html, stats));
+    }
+
+    // The same scale the client draws: every lane runs from birth to the oldest age shown.
+    private static string PopulateAgeLanes(string html, PhenoStatsCalculator.Result stats)
+    {
+        var ages = new List<double> { 1 };
+        var board = "";
+        if (stats.ChronoAge is double chronological && double.IsFinite(chronological))
+        {
+            ages.Add(chronological);
+            board = $";--age-now:{PublicHtmlFormat.Fixed(chronological, 3)}";
+        }
+        if (stats.CrowdCount > 0 && stats.CrowdAge is double crowd && double.IsFinite(crowd))
+        {
+            ages.Add(crowd);
+            board += $";--age-crowd:{PublicHtmlFormat.Fixed(crowd, 3)}";
+        }
+        foreach (var (row, lowest, ranked) in new[]
+        {
+            ("lowestBortzAgeContainer", stats.LowestBortzAge, stats.BortzRankResult),
+            ("lowestPhenoAgeContainer", stats.LowestPhenoAge, stats.PhenoRankResult)
+        })
+        {
+            if (lowest is not double low || !double.IsFinite(low)) continue;
+            var from = ranked?.BiologicalAge ?? low;
+            var to = ranked?.ChronologicalAge ?? stats.ChronoAge ?? low;
+            ages.AddRange([low, from, to]);
+            var lane = $"<td class=\"age-lane\" aria-hidden=\"true\"{(from > to ? " data-older" : "")} style=\"--age-low:{PublicHtmlFormat.Fixed(low, 3)};--age-from:{PublicHtmlFormat.Fixed(from, 3)};--age-to:{PublicHtmlFormat.Fixed(to, 3)}\">" +
+                string.Concat(new[] { "reduction", "chronological", "crowd", "guess", "biological" }.Select(mark => $"<span class=\"age-lane-{mark}\"></span>"));
+            html = Regex.Replace(html, $"(id=\"{row}\"[^>]*>.*?)<td class=\"age-lane\"[^>]*>", match => match.Groups[1].Value + lane, RegexOptions.Singleline);
+        }
+        return html.Replace("<tbody class=\"athlete-age-board\"",
+            $"<tbody class=\"athlete-age-board\" style=\"--age-max:{PublicHtmlFormat.Fixed(ages.Max(), 3)}{board}\"", StringComparison.Ordinal);
     }
 
     private static string RestoreInactiveContent(string html) => Regex.Replace(html,
