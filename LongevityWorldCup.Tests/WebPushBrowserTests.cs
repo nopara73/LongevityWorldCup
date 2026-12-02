@@ -204,6 +204,8 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
                 return documentSubscription;
             };
             """.Replace("SUBSCRIPTION", subscription));
+        var pendingFeed = new TaskCompletionSource<IRoute>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/api/events", route => pendingFeed.TrySetResult(route));
         var page = await context.NewPageAsync();
         var clockTime = new DateTime(2026, 10, 19, 8, 0, 0, DateTimeKind.Utc);
         await page.Clock.InstallAsync(new() { Time = clockTime.ToString("O") });
@@ -215,13 +217,18 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
         var before = Assert.IsType<LocatorBoundingBoxResult>(await bell.BoundingBoxAsync());
         await page.Mouse.MoveAsync(before.X + before.Width / 2, before.Y + before.Height / 2);
         await page.Mouse.DownAsync();
-        // Cross the opening-scroll deadline while the native press is held.
+        // The calendar disappears while the press is held. Neither the heading
+        // width nor the deferred opening scroll may move the bell out from under it.
+        var feed = await pendingFeed.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        await feed.FulfillAsync(new() { ContentType = "application/json", Body = "[]" });
+        await page.Locator(".events-empty-row").WaitForAsync();
         await page.Clock.FastForwardAsync(600);
         var after = Assert.IsType<LocatorBoundingBoxResult>(await bell.BoundingBoxAsync());
+        Assert.InRange(Math.Abs(before.X - after.X), 0, 0.5);
+        Assert.InRange(Math.Abs(before.Y - after.Y), 0, 0.5);
         var response = await page.RunAndWaitForResponseAsync(async () =>
         {
             await page.Mouse.UpAsync();
-            Assert.InRange(Math.Abs(before.Y - after.Y), 0, 0.5);
             await page.Clock.ResumeAsync();
             await page.WaitForFunctionAsync("() => window.testSubscribeStarted");
         }, response => response.Request.Method == "POST"

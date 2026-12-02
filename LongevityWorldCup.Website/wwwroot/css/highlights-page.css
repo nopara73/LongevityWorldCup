@@ -1213,7 +1213,6 @@ main.event-board-page { position: relative; }
     .event-pulse-cell.is-month-start:not(:first-child)::after { border-width: 0 0 1px 1px; }
     .event-pulse-years { justify-content: center; padding-top: 3px; border-top: 1px solid var(--lwc-border); }
     .event-pulse .event-pulse-year-button { padding-inline: 5px; }
-    main.event-board-page.has-no-calendar { --feed-calendar: 0px; }
 }
 
 /* ===== What happened =====

@@ -216,7 +216,6 @@
         slot.hidden = false;
         slot.setAttribute('data-waiting', '');
         rail.setAttribute('data-waiting', '');
-        page.classList.remove('has-no-calendar');
     }
 
     function update(units, reveal) {
@@ -284,7 +283,6 @@
         slot.toggleAttribute('hidden', !next.size);
         slot.removeAttribute('data-waiting');
         rail.removeAttribute('data-waiting');
-        page.classList.toggle('has-no-calendar', !next.size);
         if (!shown && next.size) openYear(blocks.get(yearOf(last)));
         if (!tabStop?.isConnected) setTabStop(shown?.latest?.cell || null);
         if (focus && !focus.isConnected) (tabStop || shown?.button)?.focus({ preventScroll: true });
