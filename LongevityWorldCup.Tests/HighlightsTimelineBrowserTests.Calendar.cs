@@ -8,6 +8,52 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class HighlightsTimelineBrowserTests
 {
     [Theory]
+    [InlineData(1440, "ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown")]
+    [InlineData(390, "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight")]
+    public async Task CalendarWeekdayArrowsStayInTheirWeek(
+        int width, string nextDay, string previousDay, string newerWeek, string olderWeek)
+    {
+        string[] dates = ["2026-12-01", "2026-11-30", "2026-11-28", "2026-11-24", "2026-11-17"];
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 },
+            IsMobile = width < 600, HasTouch = width < 600, TimezoneId = "UTC", ReducedMotion = ReducedMotion.Reduce
+        });
+        await context.RouteAsync("**/api/events", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = JsonSerializer.Serialize(dates.Select(date => new
+            {
+                Id = date, Type = 6, Text = $"Archive {date}\n\nDetails.", OccurredAt = date + "T12:00:00Z"
+            }))
+        }));
+        await context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new() { ContentType = "application/json", Body = "[]" }));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/events");
+        var calendar = page.GetByRole(AriaRole.Navigation, new() { Name = "Highlights by day" });
+        var first = calendar.Locator("button[data-day='2026-11-24']");
+        var last = calendar.Locator("button[data-day='2026-11-28']");
+
+        await last.FocusAsync();
+        await page.Keyboard.PressAsync(nextDay);
+        await Assertions.Expect(last).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync(previousDay);
+        await Assertions.Expect(first).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync(previousDay);
+        await Assertions.Expect(first).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync(nextDay);
+        await Assertions.Expect(last).ToBeFocusedAsync();
+
+        await first.FocusAsync();
+        await page.Keyboard.PressAsync(newerWeek);
+        await Assertions.Expect(calendar.Locator("button[data-day='2026-12-1']")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync(olderWeek);
+        await Assertions.Expect(first).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("tr.main-row[data-event-id='2026-11-24']")).ToBeInViewportAsync();
+    }
+
+    [Theory]
     [InlineData(1440)]
     [InlineData(390)]
     public async Task SparseArchiveKeepsEveryDateReachableWhenALongGapSplits(int width)
