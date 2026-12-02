@@ -186,7 +186,11 @@ def aggregate(plan, directory, output):
     for shard in plan["shards"]:
         folder = latest_attempt(directory, f"test-results-{shard['index']}")
         reports[shard["index"]] = read_results(folder / "tests.trx")
-        coverage.append(json.loads((folder / "coverage.json").read_text()))
+        # VSTest attaches coverage to the TRX. Older timing seeds used the shard root.
+        files = list(folder.rglob("coverage.json"))
+        if len(files) != 1:
+            raise ValueError(f"Expected one coverage.json in {folder}, found {len(files)}")
+        coverage.append(json.loads(files[0].read_text()))
     total, timings = verify_results(plan, reports)
     merged = merge_coverage(coverage)
     totals = coverage_totals(merged)

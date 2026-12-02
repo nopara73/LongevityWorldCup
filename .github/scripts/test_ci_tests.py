@@ -124,7 +124,10 @@ class TestRerunArtifacts(unittest.TestCase):
         # Original failure artifact has only TRX, just like run40428985002.
         old = self.artifact(0, outcome="Failed", coverage=False)
         self.artifact(0, 2, outcome="Failed", coverage=False)
-        self.artifact(0, 10)
+        latest = self.artifact(0, 10)
+        attachments = latest / "vstest-run" / "In" / "test-host"
+        attachments.mkdir(parents=True)
+        (latest / "coverage.json").rename(attachments / "coverage.json")
         self.artifact(1, 1)
         output = self.root / "combined"
         aggregate(self.plan, self.root, output)
@@ -144,9 +147,8 @@ class TestRerunArtifacts(unittest.TestCase):
         self.artifact(0, 1)
         self.artifact(0, 2, coverage=False)
         self.artifact(1, 1)
-        with self.assertRaises(FileNotFoundError) as failure:
+        with self.assertRaisesRegex(ValueError, "one coverage.json in .*test-results-0-attempt-2, found 0"):
             aggregate(self.plan, self.root, self.root / "combined")
-        self.assertEqual(self.root / "test-results-0-attempt-2/coverage.json", Path(failure.exception.filename))
         self.assertFalse((self.root / "combined/verification.json").exists())
 
     def test_timing_seed_reads_the_latest_build_plan_without_extracting_other_files(self):
