@@ -1579,6 +1579,13 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         }
     }
 
+    function revealDiscussionHistoryThrough(count: number): void {
+        if (count <= discussionFeedVisible) return;
+        // Paging and permalinks reveal existing conversations. Only fresh activity gets an arrival animation.
+        window.LwcLmxDiscussion?.rememberPosts(discussionFeedOrder.slice(discussionFeedVisible, count));
+        discussionFeedVisible = count;
+    }
+
     async function loadDiscussionFeed(manual: boolean): Promise<void> {
         if (discussionFeedLoading || (!discussionFeedHasHistory && discussionFeedVisible >= discussionFeedOrder.length)) return;
         if (manual) discussionFeedAutoBatches = DISCUSSION_AUTO_BATCHES;
@@ -1630,7 +1637,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             }
         }
         if (generation !== discussionFeedGeneration) return;
-        discussionFeedVisible = Math.min(discussionFeedOrder.length, discussionFeedVisible + DISCUSSION_BATCH_SIZE);
+        revealDiscussionHistoryThrough(Math.min(discussionFeedOrder.length, discussionFeedVisible + DISCUSSION_BATCH_SIZE));
         renderNotes(currentDiscussionNotes(), !!participantState);
         // Keyboard activation continues into the newly appended content. Automatic loads never take focus.
         if (manual && focused && !userInterrupted &&
@@ -4564,7 +4571,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 const key = discussionPermalink(note!);
                 if (!discussionFeedOrder.includes(key)) discussionFeedOrder.push(key);
                 discussionFeedNotes.set(key, note!);
-                discussionFeedVisible = Math.max(discussionFeedVisible, discussionFeedOrder.indexOf(key) + 1);
+                revealDiscussionHistoryThrough(discussionFeedOrder.indexOf(key) + 1);
                 renderNotes(notes, !!participantState);
                 thread = Array.from(document.querySelectorAll<HTMLElement>("#lmxNotes article[data-discussion-post-participant-id]"))
                     .find(candidate => candidate.dataset.discussionSystemPostId === (note!.systemPostId || "") &&
@@ -7746,8 +7753,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         }
     }
 
-    function renderDiscussionDiscardUndo(): void {
-        document.querySelectorAll<HTMLElement>("article[data-discussion-post-participant-id]").forEach(thread => {
+    function renderDiscussionDiscardUndo(threads: readonly HTMLElement[] = Array.from(document.querySelectorAll<HTMLElement>("article[data-discussion-post-participant-id]"))): void {
+        threads.forEach(thread => {
             const surface = discussionDraftSurface(thread);
             const entry = Array.from(discardedDiscussionDrafts.values()).find(draft => draft.participantId === participantState?.participant.id &&
                 discussionDraftThread(draft, surface) === thread);
@@ -8018,11 +8025,12 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     }
 
     function discussionDraftThread(draft: DiscussionDraft, surface: string, root: ParentNode = document): HTMLElement | null {
-        return Array.from(root.querySelectorAll<HTMLElement>("article[data-discussion-post-participant-id]"))
-            .find(thread => discussionDraftSurface(thread) === surface && (draft.systemPostId
-                ? thread.dataset.discussionSystemPostId === draft.systemPostId
-                : !thread.dataset.discussionSystemPostId && thread.dataset.discussionPostParticipantId === draft.postParticipantId &&
-                    Number(thread.dataset.discussionPostChallengeDay) === draft.challengeDay)) || null;
+        const selector = draft.systemPostId
+            ? `article[data-discussion-system-post-id="${CSS.escape(draft.systemPostId)}"]`
+            : `article[data-discussion-post-participant-id="${CSS.escape(draft.postParticipantId)}"][data-discussion-post-challenge-day="${draft.challengeDay}"]`;
+        const onSurface = (thread: HTMLElement) => discussionDraftSurface(thread) === surface && (!!draft.systemPostId || !thread.dataset.discussionSystemPostId);
+        if (root instanceof HTMLElement && root.matches(selector) && onSurface(root)) return root;
+        return Array.from(root.querySelectorAll<HTMLElement>(selector)).find(onSurface) || null;
     }
 
     // An edit can outlive the latest-replies window. Keep its draft reachable without
@@ -8311,7 +8319,12 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             draft.selectionEnd = textarea.selectionEnd;
             if (draft.errorKind !== "auth" && draft.error && draft.body.trim() !== draft.submittedBody) { draft.error = null; draft.errorKind = null; }
             // Typing changes this composer, not every reply and history control in the feed.
-            if (wasDirty !== discussionDraftHasChanges(draft) || previousError !== draft.error) updateDiscussionDraftControls();
+            if (wasDirty !== discussionDraftHasChanges(draft) || previousError !== draft.error) {
+                for (const surface of ["notes", "checkin"]) {
+                    const thread = discussionDraftThread(draft, surface);
+                    if (thread) updateDiscussionDraftControls(thread);
+                }
+            }
             else {
                 persistDiscussionDrafts();
                 if (previousNotice || storageFailed !== discussionDraftStorageFailed) updateDiscussionComposerControls(composer, draft);
@@ -8397,9 +8410,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         };
     }
 
-    function updateDiscussionDraftControls(): void {
-        ensureDiscussionEditDraftButtons(document);
-        document.querySelectorAll<HTMLButtonElement>("[data-discussion-reply], [data-discussion-reply-edit]").forEach(button => {
+    function updateDiscussionDraftControls(root: Document | HTMLElement = document): void {
+        const articles = root instanceof HTMLElement ? [root] : Array.from(root.querySelectorAll<HTMLElement>("article[data-discussion-post-participant-id]"));
+        ensureDiscussionEditDraftButtons(root);
+        root.querySelectorAll<HTMLButtonElement>("[data-discussion-reply], [data-discussion-reply-edit]").forEach(button => {
             const key = discussionDraftKey(button);
             const draft = discussionDrafts.get(key);
             const dirty = !!draft && discussionDraftHasChanges(draft);
@@ -8436,11 +8450,11 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 }
             }
         });
-        document.querySelectorAll<HTMLElement>("article[data-discussion-post-participant-id]").forEach(updateDiscussionHistoryControls);
-        document.querySelectorAll<HTMLButtonElement>("[data-discussion-reply-delete]").forEach(button => {
+        articles.forEach(updateDiscussionHistoryControls);
+        root.querySelectorAll<HTMLButtonElement>("[data-discussion-reply-delete]").forEach(button => {
             button.disabled = !!discussionMutation;
         });
-        document.querySelectorAll<HTMLElement>("article[data-discussion-post-participant-id]").forEach(article => {
+        articles.forEach(article => {
             const key = discussionPermalink({ participantId: article.dataset.discussionPostParticipantId || "",
                 challengeDay: Number(article.dataset.discussionPostChallengeDay), systemPostId: article.dataset.discussionSystemPostId || null });
             if (!unavailableDiscussionThreads.has(key)) return;
@@ -8448,8 +8462,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 .forEach(button => { button.disabled = true; });
         });
         persistDiscussionDrafts();
-        renderDiscussionDiscardUndo();
-        document.querySelectorAll<HTMLElement>("[data-discussion-draft]").forEach(composer => {
+        renderDiscussionDiscardUndo(articles);
+        root.querySelectorAll<HTMLElement>("[data-discussion-draft]").forEach(composer => {
             const draft = discussionDrafts.get(composer.dataset.discussionDraft || "");
             if (draft) {
                 updateDiscussionComposerContext(composer, draft);

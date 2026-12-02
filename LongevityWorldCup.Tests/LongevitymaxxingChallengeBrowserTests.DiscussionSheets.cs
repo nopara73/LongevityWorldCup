@@ -74,10 +74,41 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         for (var i = 0; i < line.Length; i += 2) Assert.InRange(line[i] - line[i + 1], -2.5, 2.5);
     }
 
+    [Fact]
+    public async Task DiscussionSheets_KeepEnlargedTimestampsClearOfTheAuthorsActions()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 320, Height = 740 }, IsMobile = true, HasTouch = true,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var state = DiscussionWorkspaceState();
+        var note = JsonSerializer.SerializeToNode(Note("p1", "Browser Tester", 12, "2026-06-27", "Quiet day."))!;
+        note["updatedAtUtc"] = "2026-06-27T10:00:00Z";
+        state["notes"] = new JsonArray(note);
+        state["public"]!["notes"] = state["notes"]!.DeepClone();
+        var page = await OpenDiscussionPolishAsync(context, state);
+        await page.AddStyleTagAsync(new() { Content = "html { font-size: 200% !important; }" });
+        var header = DiscussionThread(page, "p1", 12).Locator(".lmx-discussion-post-header");
+        await Assertions.Expect(header.Locator("time")).ToHaveTextAsync("4 days ago");
+        Assert.True(await header.EvaluateAsync<bool>("""
+            header => {
+                const range = document.createRange();
+                range.selectNodeContents(header.querySelector('time'));
+                const time = range.getBoundingClientRect();
+                return [...header.querySelectorAll('button')].every(button => {
+                    const box = button.getBoundingClientRect();
+                    return box.width >= 44 && box.height >= 44 &&
+                        (box.top >= time.bottom || box.bottom <= time.top || box.left >= time.right || box.right <= time.left);
+                });
+            }
+            """), "The full timestamp must remain readable beside the author's touch targets.");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task DiscussionSheets_RiseOnceFromBelowAndNeverStayHidden(bool reducedMotion)
+    public async Task DiscussionSheets_ShowLoadedPostsAndRepliesTogetherWhenScrolling(bool reducedMotion)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -85,37 +116,50 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             ReducedMotion = reducedMotion ? ReducedMotion.Reduce : ReducedMotion.NoPreference
         });
         var state = DiscussionWorkspaceState();
-        state["notes"] = new JsonArray(Enumerable.Range(1, 9).Select(day =>
-            JsonSerializer.SerializeToNode(Note("p2", "Ari", day, "2026-06-19", string.Join("\n", Enumerable.Repeat($"Day {day}.", 8)),
+        state["notes"] = new JsonArray(Enumerable.Range(1, 21).Select(day =>
+            JsonSerializer.SerializeToNode(Note("p2", "Ari", day, "2026-06-19", $"Day {day}.",
                 replies: [Reply($"r{day}", "p3", "Bea", "Nice.", "2026-06-19T09:00:00Z")]))).ToArray());
         state["public"]!["notes"] = state["notes"]!.DeepClone();
-        await context.AddInitScriptAsync("""
-            window.sheetRises = [];
-            (animate => Element.prototype.animate = function (...args) {
-                if (this.matches('#lmxNotes > article')) window.sheetRises.push(this.dataset.discussionPostChallengeDay);
-                return animate.apply(this, args);
-            })(Element.prototype.animate);
-            """);
         var page = await OpenDiscussionPolishAsync(context, state);
-        const string hidden = "() => [...document.querySelectorAll('#lmxNotes > article')].filter(e => e.getBoundingClientRect().top < innerHeight && getComputedStyle(e).opacity !== '1').length";
-        for (var pass = 0; pass < 2; pass++)
-        {
-            // An observer made now reports after the page's own, so each step ends once they have seen it.
-            for (var step = 0; step < 14; step++)
-                await page.EvaluateAsync("""
-                    () => {
-                        scrollBy({ top: 300, behavior: 'instant' });
-                        return new Promise(resolve => new IntersectionObserver((_, observer) => { observer.disconnect(); resolve(); }).observe(document.body));
-                    }
-                    """);
-            await WaitForFiniteAnimationsAsync(page);
-            Assert.Equal(0, await page.EvaluateAsync<int>(hidden));
-            await page.EvaluateAsync("() => scrollTo({ top: 0, behavior: 'instant' })");
-        }
-        var rises = await page.EvaluateAsync<string[]>("() => window.sheetRises");
-        if (reducedMotion) Assert.Empty(rises);
-        else Assert.NotEmpty(rises);
-        Assert.Equal(rises.Distinct(), rises);
-        Assert.Equal(0, await page.Locator("#lmxNotes [data-lmx-entrance]").CountAsync());
+        var thread = page.Locator("#lmxNotes > article").Nth(4);
+        var opacities = await thread.EvaluateAsync<double[]>("""
+            async post => {
+                // Each step samples after the page's intersection observers, before waiting for any animation to finish.
+                const frame = () => new Promise(done => new IntersectionObserver((_, observer) => {
+                    observer.disconnect();
+                    done();
+                }).observe(document.body));
+                const parts = [post, post.querySelector('.lmx-discussion-reply-item')];
+                const readings = [];
+                for (const top of [innerHeight + 100, 80, -post.offsetHeight, 80]) {
+                    scrollBy({ top: post.getBoundingClientRect().top - top, behavior: 'instant' });
+                    await frame();
+                    readings.push(...parts.map(el => Number(getComputedStyle(el).opacity)));
+                }
+                return readings;
+            }
+            """);
+        Assert.All(opacities, value => Assert.Equal(1d, value));
+
+        // Older posts from the snapshot must also be readable on the frame that appends them.
+        await page.EvaluateAsync("""
+            () => {
+                window.historyFades = [];
+                const animate = Element.prototype.animate;
+                Element.prototype.animate = function(frames, options) {
+                    if (this.matches('#lmxNotes > article, #lmxNotes .lmx-discussion-reply-item') &&
+                        frames.some(frame => Number(frame.opacity) < 1))
+                        window.historyFades.push(this.closest('.lmx-note').dataset.feedKey);
+                    return animate.call(this, frames, options);
+                };
+            }
+            """);
+        var posts = page.Locator("#lmxNotes > article");
+        var initialCount = await posts.CountAsync();
+        var older = page.Locator("#lmxFeedOlder");
+        await Assertions.Expect(older).ToBeEnabledAsync();
+        await older.EvaluateAsync("button => button.click()");
+        await Assertions.Expect(posts.Nth(initialCount)).ToBeAttachedAsync();
+        Assert.Empty(await page.EvaluateAsync<string[]>("() => window.historyFades"));
     }
 }

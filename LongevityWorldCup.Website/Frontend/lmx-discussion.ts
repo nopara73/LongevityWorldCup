@@ -9,13 +9,12 @@
 // - Arrivals: earlier replies, new replies, new posts and open composers
 //   settle in instead of popping. Only things the visitor has not seen yet
 //   move, so re-renders and live refreshes stay still.
-// - Entrances: a conversation just below the screen rises once as it is
-//   scrolled to, its bubbles following.
 //
 // longevitymaxxing.ts keeps every behaviour; nothing here changes wording.
 
 interface LwcLmxDiscussionApi {
     readonly measure: () => void;
+    readonly rememberPosts: (permalinks: readonly string[]) => void;
 }
 
 interface Window {
@@ -158,52 +157,12 @@ interface Window {
         const anim = el.animate(frames, { duration: kind === "post" ? 340 : 260, delay: Math.min(index, 8) * 45, easing: EASE, fill: "backwards" });
         arrivals.add(anim);
         // Lines are measured against settled boxes, so re-measure once it lands.
-        anim.onfinish = anim.oncancel = () => { arrivals.delete(anim); el.classList.remove("lmx-arriving"); measure(); };
-    }
-
-    // ----------------------------------------------------------- entrances
-    const entered = new Set<string>();
-    // A sheet waits unseen while it is just below the screen, and rises when its
-    // edge comes up. Jumps, restored positions and anything scrolled up to are
-    // simply there.
-    const rising = "IntersectionObserver" in window ? new IntersectionObserver(entries => {
-        const notes = entries.filter(entry => entry.isIntersecting).map(entry => entry.target as HTMLElement);
-        // Read every bubble before the first sheet changes.
-        const bubbles = notes.map(note => Array.from(note.querySelectorAll<HTMLElement>(
-            ":scope > .lmx-discussion-replies:not(.lmx-advice-replies) > .lmx-discussion-reply-list > .lmx-discussion-reply-item:not([hidden])")).slice(0, 4));
-        notes.forEach((note, index) => {
-            release(note);
-            if (reduced.matches) return;
-            rise(note, "translateY(22px)", 360, 0);
-            // Bubbles fade where they stand, so their curves never leave the line.
-            bubbles[index]!.forEach((bubble, step) => rise(bubble, "none", 280, 120 + step * 60));
-        });
-    }) : null;
-    const entrances = rising ? new IntersectionObserver(entries => {
-        for (const entry of entries) {
-            const note = entry.target as HTMLElement;
-            if (!entry.isIntersecting) continue;
-            entrances!.unobserve(note);
-            const key = keyOf(note);
-            if (!key || entered.has(key)) continue;
-            entered.add(key);
-            if (reduced.matches || !note.animate || note.classList.contains("lmx-arriving") ||
-                entry.boundingClientRect.top <= window.innerHeight) continue;
-            note.dataset.lmxEntrance = "waiting";
-            rising.observe(note);
-        }
-    }, { rootMargin: "0px 0px 320px 0px" }) : null;
-
-    function rise(el: HTMLElement, from: string, duration: number, delay: number): void {
-        const animation = el.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }], { duration, delay, easing: EASE, fill: "backwards" });
-        arrivals.add(animation);
-        el.dataset.lmxEntrance = "rising";
-        animation.onfinish = animation.oncancel = () => { arrivals.delete(animation); delete el.dataset.lmxEntrance; };
-    }
-
-    function release(note: Element): void {
-        rising?.unobserve(note);
-        if (note.getAttribute("data-lmx-entrance") === "waiting") note.removeAttribute("data-lmx-entrance");
+        anim.onfinish = anim.oncancel = () => {
+            arrivals.delete(anim);
+            el.classList.remove("lmx-arriving");
+            const note = el.closest<HTMLElement>("article.lmx-note");
+            if (note) queueNote(note);
+        };
     }
 
     function onMutations(records: MutationRecord[]): void {
@@ -214,22 +173,17 @@ interface Window {
             // is covered by its post's ResizeObserver without scanning the whole feed.
             if (note && !target?.closest("[data-discussion-draft]")) queueNote(note);
             for (const node of record.removedNodes) {
-                if (node instanceof HTMLElement && node.matches("article.lmx-note")) {
-                    noteResizeObserver?.unobserve(node);
-                    entrances?.unobserve(node);
-                    release(node);
-                }
+                if (node instanceof HTMLElement && node.matches("article.lmx-note")) noteResizeObserver?.unobserve(node);
             }
             for (const node of record.addedNodes) {
                 if (node instanceof HTMLElement && node.matches("#lmxNotes > article.lmx-note")) {
                     noteResizeObserver?.observe(node);
-                    entrances?.observe(node);
                     queueNote(node);
                 }
             }
         }
         const notes = document.getElementById("lmxNotes");
-        if (!settled || reduced.matches) {
+        if (!settled) {
             // Network timing cannot turn the first populated render into arrivals.
             if (notes) { remember(notes); settled = !!notes.querySelector("article.lmx-note"); }
             return;
@@ -248,14 +202,14 @@ interface Window {
                     const key = keyOf(el);
                     if (!key || seen.has(key)) continue;
                     seen.add(key);
-                    if (!visible(el)) continue;
+                    if (reduced.matches || !visible(el)) continue;
                     if (el.matches(".lmx-note")) pendingArrivals.push({ element: el, index: postIndex++, kind: "post" });
                     else pendingArrivals.push({ element: el, index: replyIndex++, kind: "reply" });
                 }
                 const slot = node.parentElement;
                 if (slot?.matches(".lmx-discussion-reply-slot, .lmx-discussion-reply-editor-slot") && node.matches("[data-discussion-draft]") && !composers.has(node)) {
                     composers.add(node);
-                    pendingArrivals.push({ element: node, index: 0, kind: "composer" });
+                    if (!reduced.matches) pendingArrivals.push({ element: node, index: 0, kind: "composer" });
                 }
                 remember(node);
             });
@@ -272,24 +226,22 @@ interface Window {
         noteResizeObserver = new ResizeObserver(entries => {
             for (const entry of entries) if (entry.target instanceof HTMLElement) queueNote(entry.target);
         });
-        notes.querySelectorAll<HTMLElement>(":scope > article.lmx-note").forEach(note => {
-            noteResizeObserver!.observe(note);
-            entrances?.observe(note);
-        });
+        notes.querySelectorAll<HTMLElement>(":scope > article.lmx-note").forEach(note => noteResizeObserver!.observe(note));
         window.addEventListener("resize", measure, { passive: true });
         document.fonts?.ready.then(measure).catch(() => {});
-        notes.addEventListener("load", measure, true);
+        notes.addEventListener("load", event => {
+            const note = event.target instanceof Element && event.target.closest<HTMLElement>("article.lmx-note");
+            if (note) queueNote(note);
+        }, true);
         measure();
     }
 
     reduced.addEventListener("change", () => {
-        if (!reduced.matches) return;
-        arrivals.forEach(animation => animation.cancel());
-        document.querySelectorAll('[data-lmx-entrance="waiting"]').forEach(release);
+        if (reduced.matches) arrivals.forEach(animation => animation.cancel());
     });
 
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
     else start();
 
-    window.LwcLmxDiscussion = { measure };
+    window.LwcLmxDiscussion = { measure, rememberPosts: permalinks => permalinks.forEach(key => seen.add(key)) };
 })();

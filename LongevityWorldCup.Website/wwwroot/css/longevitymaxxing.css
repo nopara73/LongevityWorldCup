@@ -5142,24 +5142,20 @@ a.lmx-note-mention:focus-visible {
     }
 }
 
-/* Give names the full row when enlarged text leaves little room beside the actions. */
+/* At enlarged text sizes, the name, timestamp and actions each need their own row. */
 @container (max-width: 280px) and (max-width: 12rem) {
-    .lmx-discussion-post-author > .lmx-discussion-author-identity {
+    .lmx-discussion-post-author > .lmx-discussion-author-identity,
+    .lmx-discussion-post-author small {
         grid-column: 1 / -1;
     }
 
-    .lmx-discussion-post-author small {
-        grid-column: 1;
-        grid-row: 2 / span 2;
-    }
-
-    .lmx-discussion-post-actions .lmx-edit-post,
-    .lmx-discussion-post-actions .lmx-discussion-reply {
-        grid-row: 2;
-    }
-
-    .lmx-discussion-post-actions .lmx-discussion-copy-link {
+    .lmx-page .lmx-note:not(.lmx-advice-post) .lmx-discussion-post-header > .lmx-discussion-post-actions {
+        display: flex;
+        grid-column: 1 / -1;
         grid-row: 3;
+        flex-wrap: wrap;
+        justify-content: flex-start;
+        margin: 0;
     }
 }
 

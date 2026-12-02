@@ -320,11 +320,8 @@
 @keyframes lmx-node-wait { 50% { background: var(--lmx-accent); scale: .8; } }
 
 /* ------------------------------------------------------------ arrivals */
-@media screen and (prefers-reduced-motion: no-preference) {
-    .lmx-page .lmx-note[data-lmx-entrance="waiting"] { opacity: 0; }
-}
 /* Used synchronously while reading layout; arrivals keep their playback state. */
-.lmx-page .lmx-discussion-measuring :is(.lmx-arriving, [data-lmx-entrance="rising"]) { transform: none !important; }
+.lmx-page .lmx-discussion-measuring .lmx-arriving { transform: none !important; }
 /* New replies draw their curve as they slide in. */
 .lmx-page .lmx-discussion-reply-item.lmx-arriving::before {
     animation: lmx-elbow-draw 320ms cubic-bezier(.2, 0, 0, 1) both;
