@@ -14,7 +14,7 @@ public sealed class NotFoundPageBrowserTests(
     [Theory]
     [InlineData("/no-such-page", 1440, 900)]
     [InlineData("/athletes/nobody-here/at-all", 1280, 720)]
-    [InlineData("/athletes/nobody-here/at-all", 390, 844)]
+    [InlineData("/helstab-kihivas", 390, 844)]
     [InlineData("/no-such-page", 320, 640)]
     [InlineData("/no-such-page", 560, 320)]
     [InlineData("/athletes/nobody-here/at-all", 640, 360)]
@@ -60,6 +60,21 @@ public sealed class NotFoundPageBrowserTests(
         Assert.True(layout[6] - layout[5] >= 90 && layout[8] - layout[7] >= 90, $"{scenario}: the photo collapsed to {layout[6] - layout[5]}x{layout[8] - layout[7]}px.");
         Assert.True(layout[14] <= layout[15], $"{scenario}: Home should be in the first screen ({layout[14]}px of {layout[15]}px).");
         await ExpectNoHorizontalOverflowAsync(page);
+    }
+
+    [Fact]
+    public async Task RetiredCalculatorLink_DisablesAnalyticsAndCanReturnHome()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        var response = await page.GotoAsync("/mortality-age#sex=1&sbp=115&apob=90");
+
+        Assert.Equal(404, response?.Status);
+        Assert.True(await page.EvaluateAsync<bool>("() => window.LwcDisableGoogleAnalytics === true"));
+        await Assertions.Expect(page.Locator("#mortalityAgeForm")).ToHaveCountAsync(0);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Home", Exact = true }).ClickAsync();
+        await page.WaitForURLAsync(App.BaseAddress.ToString());
+        await Assertions.Expect(page.Locator(".not-found-main")).ToHaveCountAsync(0);
     }
 
     [Theory]
