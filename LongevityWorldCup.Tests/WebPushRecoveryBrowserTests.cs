@@ -6,15 +6,14 @@ using Xunit;
 
 namespace LongevityWorldCup.Tests;
 
-public sealed class WebPushRecoveryBrowserTests
+[Collection(BrowserTestCollections.WorkloadD)]
+public sealed class WebPushRecoveryBrowserTests(PlaywrightBrowserFixture browserFixture, BrowserTestAppFixture appFixture)
+    : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Fact]
     public async Task Bell_ReleasesBusyStateWhenNativePermissionApisThrow()
     {
-        await using var app = await BrowserTestApp.StartAsync();
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-        await using var context = await browser.NewContextAsync();
+        await using var context = await Browser.NewContextAsync();
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         await context.RouteAsync("**/api/web-push/configuration", route => route.FulfillAsync(new()
         {
@@ -27,7 +26,7 @@ public sealed class WebPushRecoveryBrowserTests
             navigator.permissions.query = () => { throw new TypeError('Unsupported descriptor'); };
             """);
         var page = await context.NewPageAsync();
-        await page.GotoAsync(app.BaseAddress + "events", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.GotoAsync(App.BaseAddress + "events", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         var bell = page.Locator("#webPushToggle");
         await Assertions.Expect(bell).ToBeVisibleAsync();
         Assert.Equal(0, await page.EvaluateAsync<int>("permissionRequests"));
@@ -51,9 +50,7 @@ public sealed class WebPushRecoveryBrowserTests
         config.WebPushVapidSubject = signing.WebPushVapidSubject;
         config.WebPushVapidPublicKey = signing.WebPushVapidPublicKey;
         config.WebPushVapidPrivateKey = signing.WebPushVapidPrivateKey;
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-        await using var context = await browser.NewContextAsync(new()
+        await using var context = await Browser.NewContextAsync(new()
         {
             ViewportSize = new() { Width = width, Height = 850 }, ReducedMotion = ReducedMotion.Reduce
         });
@@ -84,7 +81,11 @@ public sealed class WebPushRecoveryBrowserTests
         var bell = page.Locator("#webPushToggle");
         await Assertions.Expect(bell).ToBeVisibleAsync();
         Assert.Equal(0, await page.EvaluateAsync<int>("permissionRequests"));
-        await bell.ClickAsync();
+        var subscribed = await page.RunAndWaitForResponseAsync(() => bell.ClickAsync(),
+            response => response.Request.Method == "POST"
+                && response.Url.EndsWith("/api/web-push/subscribe", StringComparison.Ordinal));
+        Assert.True(subscribed.Ok);
+        await subscribed.FinishedAsync();
         await Assertions.Expect(bell).ToHaveAttributeAsync("aria-pressed", "true");
         await context.RouteAsync("**/api/web-push/subscribe", route => route.FulfillAsync(new() { Status = 503 }));
 

@@ -7,7 +7,9 @@ using Xunit;
 
 namespace LongevityWorldCup.Tests;
 
-public sealed class WebPushBrowserTests
+[Collection(BrowserTestCollections.WorkloadA)]
+public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture, BrowserTestAppFixture appFixture)
+    : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
     [InlineData(1280, false)]
@@ -18,9 +20,7 @@ public sealed class WebPushBrowserTests
     {
         await using var app = await BrowserTestApp.StartAsync();
         Configure(app);
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-        await using var context = await browser.NewContextAsync(new() { ViewportSize = new() { Width = width, Height = 850 }, Permissions = ["notifications"], ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light });
+        await using var context = await Browser.NewContextAsync(new() { ViewportSize = new() { Width = width, Height = 850 }, Permissions = ["notifications"], ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light });
         await context.GrantPermissionsAsync(["notifications"], new() { Origin = app.BaseAddress.GetLeftPart(UriPartial.Authority) });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var subscription = JsonSerializer.Serialize(WebPushTests.Subscription(), new JsonSerializerOptions(JsonSerializerDefaults.Web));
@@ -86,9 +86,7 @@ public sealed class WebPushBrowserTests
     {
         await using var app = await BrowserTestApp.StartAsync();
         Configure(app);
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-        await using var context = await browser.NewContextAsync();
+        await using var context = await Browser.NewContextAsync();
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var subscription = JsonSerializer.Serialize(WebPushTests.Subscription(), new JsonSerializerOptions(JsonSerializerDefaults.Web));
         await context.AddInitScriptAsync("""
@@ -184,9 +182,7 @@ public sealed class WebPushBrowserTests
     {
         await using var app = await BrowserTestApp.StartAsync();
         Configure(app);
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-        await using var context = await browser.NewContextAsync(new()
+        await using var context = await Browser.NewContextAsync(new()
         {
             ViewportSize = new() { Width = 1280, Height = 720 },
             ReducedMotion = ReducedMotion.Reduce
@@ -238,13 +234,10 @@ public sealed class WebPushBrowserTests
     [Fact]
     public async Task Designer_OffersIndependentUncheckedPushDestinationWithNotificationPreview()
     {
-        await using var app = await BrowserTestApp.StartAsync();
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-        await using var context = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 360, Height = 850 } });
+        await using var context = await Browser.NewContextAsync(new() { ViewportSize = new() { Width = 360, Height = 850 } });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var page = await context.NewPageAsync();
-        await page.GotoAsync(app.BaseAddress + "internal/custom-event-designer.html", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.GotoAsync(App.BaseAddress + "internal/custom-event-designer.html", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         var checkbox = page.Locator("#sendWebPush");
         await Assertions.Expect(checkbox).Not.ToBeCheckedAsync();
         await page.Locator("#titleInput").FillAsync("[bold](A sport for time) 🏆");
@@ -261,12 +254,10 @@ public sealed class WebPushBrowserTests
     [Fact]
     public async Task Worker_ShowsStableTaggedNotificationAndProtectsClickDestination()
     {
-        await using var app = await BrowserTestApp.StartAsync();
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-        var page = await browser.NewPageAsync(new() { BypassCSP = true });
-        await page.GotoAsync(app.BaseAddress + "events", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        using var client = app.CreateClient();
+        await using var context = await Browser.NewContextAsync(new() { BypassCSP = true });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(App.BaseAddress + "events", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        using var client = App.CreateClient();
         var source = await client.GetStringAsync("/js/web-push-worker.js");
         var result = await page.EvaluateAsync<JsonElement>("""
             async source => {
@@ -299,12 +290,12 @@ public sealed class WebPushBrowserTests
         {
             Assert.Equal("lwc-same-event", item.GetProperty("tag").GetString());
             Assert.False(item.GetProperty("renotify").GetBoolean());
-            Assert.Equal(new Uri(app.BaseAddress, "events").ToString(), item.GetProperty("data").GetProperty("url").GetString());
+            Assert.Equal(new Uri(App.BaseAddress, "events").ToString(), item.GetProperty("data").GetProperty("url").GetString());
         });
-        Assert.Equal(new Uri(app.BaseAddress, "events").ToString(), result.GetProperty("opened")[0].GetString());
+        Assert.Equal(new Uri(App.BaseAddress, "events").ToString(), result.GetProperty("opened")[0].GetString());
         Assert.False(result.GetProperty("draftNavigated").GetBoolean());
-        Assert.Equal(new Uri(app.BaseAddress, "rejuvenation-olympics").ToString(), result.GetProperty("campaignOpened").GetString());
-        Assert.Equal(new Uri(app.BaseAddress, "assets/social/rejuvenation-olympics.png").ToString(), result.GetProperty("campaign").GetProperty("image").GetString());
+        Assert.Equal(new Uri(App.BaseAddress, "rejuvenation-olympics").ToString(), result.GetProperty("campaignOpened").GetString());
+        Assert.Equal(new Uri(App.BaseAddress, "assets/social/rejuvenation-olympics.png").ToString(), result.GetProperty("campaign").GetProperty("image").GetString());
     }
 
     private static void Configure(BrowserTestApp app)

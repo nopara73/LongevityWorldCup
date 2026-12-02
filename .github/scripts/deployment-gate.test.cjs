@@ -6,12 +6,12 @@ const sha = 'a'.repeat(40);
 const otherSha = 'b'.repeat(40);
 const repository = 'owner/site';
 function run(file, id, overrides = {}) {
-    return { id, path: `.github/workflows/${file}.yml`, name: { dotnet: '.NET', codeql: 'CodeQL', 'image-delivery': 'Image delivery', reddit: 'Reddit app' }[file],
+    return { id, path: `.github/workflows/${file}.yml`, name: { dotnet: '.NET', codeql: 'CodeQL', reddit: 'Reddit app' }[file],
         head_sha: sha, head_branch: 'master', head_repository: { full_name: repository }, event: 'push',
         status: 'completed', conclusion: 'success', updated_at: `2026-11-15T10:00:0${id}Z`,
         html_url: `https://github.com/${repository}/actions/runs/${id}`, ...overrides };
 }
-const complete = () => [run('dotnet', 3), run('codeql', 2), run('image-delivery', 1)];
+const complete = () => [run('dotnet', 3), run('codeql', 2), run('reddit', 1)];
 
 test('all applicable push CI must pass for the exact commit', () => {
     assert.equal(assess(complete(), sha, repository).state, 'ready');
@@ -42,18 +42,16 @@ for (const wrong of [{ head_sha: otherSha }, { head_branch: 'feature' }, { head_
         assert.equal(assess([run('dotnet', 3, wrong), run('codeql', 2)], sha, repository).state, 'waiting');
     });
 }
-for (const file of ['image-delivery', 'reddit']) {
-    test(`path-filtered ${file} CI is optional only when absent`, async () => {
-        const required = [run('dotnet', 3), run('codeql', 2)];
-        assert.equal(assess(required, sha, repository).state, 'ready');
-        assert.equal(assess([...required, run(file, 1, { status: 'in_progress' })], sha, repository).state, 'waiting');
-        assert.equal(assess([...required, run(file, 1, { conclusion: 'failure' })], sha, repository).state, 'blocked');
-        const trigger = run(file, 4);
-        const h = harness({ trigger, runs: [...required, trigger] });
-        await gate(h);
-        assert.equal(h.outputs.deploy, 'true');
-    });
-}
+test('path-filtered Reddit CI is optional only when absent', async () => {
+    const required = [run('dotnet', 3), run('codeql', 2)];
+    assert.equal(assess(required, sha, repository).state, 'ready');
+    assert.equal(assess([...required, run('reddit', 1, { status: 'in_progress' })], sha, repository).state, 'waiting');
+    assert.equal(assess([...required, run('reddit', 1, { conclusion: 'failure' })], sha, repository).state, 'blocked');
+    const trigger = run('reddit', 4);
+    const h = harness({ trigger, runs: [...required, trigger] });
+    await gate(h);
+    assert.equal(h.outputs.deploy, 'true');
+});
 test('a previous failed deployment is not a CI dependency on itself', () => {
     assert.equal(assess([...complete(), run('deploy', 4, { conclusion: 'failure' })], sha, repository).state, 'ready');
 });

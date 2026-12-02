@@ -1,10 +1,11 @@
 using System.Text.Json;
-using Microsoft.Playwright;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
 
-public sealed class WebPushWorkerLifecycleTests
+[Collection(BrowserTestCollections.WorkloadC)]
+public sealed class WebPushWorkerLifecycleTests(PlaywrightBrowserFixture browserFixture, BrowserTestAppFixture appFixture)
+    : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
     [InlineData("400")]
@@ -16,13 +17,11 @@ public sealed class WebPushWorkerLifecycleTests
     [InlineData("configuration-body-timeout")]
     public async Task Renewal_RejectsFailuresAndRecoversAfterWorkerRestart(string failure)
     {
-        await using var app = await BrowserTestApp.StartAsync();
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-        var page = await browser.NewPageAsync(new() { BypassCSP = true });
-        await page.GotoAsync(app.BaseAddress + "health");
+        await using var context = await Browser.NewContextAsync(new() { BypassCSP = true });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(App.BaseAddress + "health");
         await page.Clock.InstallAsync();
-        var sources = await Sources(app);
+        var sources = await ReadWorkerScriptsAsync();
         await page.EvaluateAsync("""
             ({ shared, worker, failure }) => {
                 const old = { endpoint: 'https://fcm.googleapis.com/send/old', keys: { p256dh: 'old-key', auth: 'old-auth' } };
@@ -107,12 +106,10 @@ public sealed class WebPushWorkerLifecycleTests
     [InlineData("same-endpoint", 0, 0, 1)]
     public async Task Renewal_RespectsProviderStatePermissionAndDurableOptOut(string scenario, int created, int removed, int saved)
     {
-        await using var app = await BrowserTestApp.StartAsync();
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-        var page = await browser.NewPageAsync(new() { BypassCSP = true });
-        await page.GotoAsync(app.BaseAddress + "health");
-        var sources = await Sources(app);
+        await using var context = await Browser.NewContextAsync(new() { BypassCSP = true });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(App.BaseAddress + "health");
+        var sources = await ReadWorkerScriptsAsync();
         var result = await page.EvaluateAsync<JsonElement>("""
             async ({ shared, worker, scenario }) => {
                 const handlers = {}, calls = [];
@@ -156,12 +153,10 @@ public sealed class WebPushWorkerLifecycleTests
     [Fact]
     public async Task OptOut_DuringReplacementWinsAndFailedCleanupSurvivesReload()
     {
-        await using var app = await BrowserTestApp.StartAsync();
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-        var page = await browser.NewPageAsync(new() { BypassCSP = true });
-        await page.GotoAsync(app.BaseAddress + "health");
-        var sources = await Sources(app);
+        await using var context = await Browser.NewContextAsync(new() { BypassCSP = true });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(App.BaseAddress + "health");
+        var sources = await ReadWorkerScriptsAsync();
         var result = await page.EvaluateAsync<JsonElement>("""
             async ({ shared, worker }) => {
                 const calls = [], handlers = {};
@@ -204,9 +199,9 @@ public sealed class WebPushWorkerLifecycleTests
         Assert.Equal(1, result.GetProperty("calls").EnumerateArray().Count(item => item.GetString() == "/api/web-push/subscribe"));
     }
 
-    private static async Task<(string shared, string worker)> Sources(BrowserTestApp app)
+    private async Task<(string shared, string worker)> ReadWorkerScriptsAsync()
     {
-        using var client = app.CreateClient();
+        using var client = App.CreateClient();
         return (await client.GetStringAsync("/js/web-push-sync.js"), await client.GetStringAsync("/js/web-push-worker.js"));
     }
 }
