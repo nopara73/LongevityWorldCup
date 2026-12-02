@@ -2361,6 +2361,7 @@
             }
             
             resultElement.classList.add('show');
+            resultElement.dataset.chronologicalAge = String(chronologicalAgeAtTimeOfTest);
             bioageFlow.announceBioageResult(
                 resultElement,
                 `Your Bortz Age is ${bortzAge.toFixed(1)} years.`);

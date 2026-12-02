@@ -558,7 +558,137 @@ public sealed class BioageLiveInstrumentBrowserTests(
         Assert.False(await page.Locator("#continueButton").IsVisibleAsync());
         await FlowActionDockBrowserTests.RevealBioageResultAsync(page);
         await Assertions.Expect(page.Locator("#continueButton")).ToBeVisibleAsync();
-        Assert.Equal(0, await page.Locator(".bioage-live-instrument, .bioage-live-readout, .bioage-gap-meter, [data-bioage-range], [data-bioage-wake]").CountAsync());
+        Assert.Equal(0, await page.Locator(".bioage-live-instrument, .bioage-live-readout, .bioage-age-lane, [data-bioage-range], [data-bioage-wake]").CountAsync());
+    }
+
+    [Theory]
+    [InlineData("pheno", 390)]
+    [InlineData("bortz", 1280)]
+    public async Task AgeLane_DrawsTheResultAndTheAgeAtTheDrawOnOneScaleFromBirth(string clock, int width)
+    {
+        await using var context = await NewContextAsync(width: width);
+        var page = await context.NewPageAsync();
+        await OpenPanelAsync(page, clock);
+        var first = await ReadLaneAsync(page);
+        AssertDrawn(first, SettledEnd(first));
+        Assert.Equal(first.Age >= first.Chronological, first.Tone == "average");
+
+        var old = await page.Locator("#animatedAge").InnerTextAsync();
+        await page.Locator("#glucose").FillAsync("30");
+        await page.Locator("#glucose").BlurAsync();
+        await page.WaitForFunctionAsync("old => document.getElementById('animatedAge').textContent !== old && document.querySelector('.bioage-age-lane').dataset.bioageGapTone === 'average'", old);
+        var older = await ReadLaneAsync(page);
+        AssertDrawn(older, SettledEnd(older));
+        Assert.True(older.Knob > older.Tick);
+    }
+
+    [Fact]
+    public async Task AgeLane_KeepsTheRollingFigureAndBothBarEndsTogetherOnAnInterruptedEdit()
+    {
+        await using var context = await NewContextAsync(width: 390);
+        var page = await context.NewPageAsync();
+        await OpenPanelAsync(page, "pheno");
+        var original = await ReadLaneAsync(page);
+        var now = DateTime.UtcNow;
+        await page.Clock.InstallAsync(new() { TimeDate = now.AddMinutes(-1) });
+        await page.Clock.PauseAtAsync(now);
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+
+        await SetFormValuesAsync(page, new() { ["glucose"] = "30" });
+        await page.Clock.RunForAsync(330); // Commit the field and advance partway through the rising count.
+        var rising = await ReadLaneAsync(page);
+        Assert.InRange(rising.Shown, original.Chronological + 1, rising.Age - 1);
+        var risingEnd = SettledEnd(rising);
+        AssertDrawn(rising, risingEnd);
+
+        await SetFormValuesAsync(page, new() { ["glucose"] = "5" });
+        await page.Clock.RunForAsync(89); // The previous count continues until the 90 ms commit debounce.
+        var interrupted = await ReadLaneAsync(page);
+        await page.Clock.RunForAsync(1);
+        var resumed = await ReadLaneAsync(page);
+        Assert.Equal(original.Age, resumed.Age);
+        Assert.Equal(interrupted.Shown, resumed.Shown);
+        var fallingEnd = Math.Ceiling((Math.Max(interrupted.Shown, resumed.Chronological) + 1) / 10) * 10;
+        AssertDrawn(resumed, fallingEnd);
+
+        await page.Clock.RunForAsync(310); // The knob crosses the draw tick on the way back.
+        var falling = await ReadLaneAsync(page);
+        Assert.InRange(falling.Shown, original.Age, resumed.Shown - 1);
+        AssertDrawn(falling, fallingEnd);
+        await page.Clock.RunForAsync(1000); // Finish the count and refit the settled pair.
+        var settled = await ReadLaneAsync(page);
+        Assert.Equal(original.Age, settled.Shown);
+        AssertDrawn(settled, SettledEnd(original));
+    }
+
+    private static double SettledEnd(LaneReading lane) =>
+        Math.Ceiling((Math.Max(lane.Age, lane.Chronological) + 1) / 10) * 10;
+
+    [Fact]
+    public async Task NarrowResult_LeavesRoomForTheEnlargedClockHeadingBesideShare()
+    {
+        await using var context = await NewContextAsync(width: 320, height: 568);
+        var page = await context.NewPageAsync();
+        await OpenPanelAsync(page, "bortz");
+        var fits = await page.EvaluateAsync<bool>("""
+            async () => {
+                document.documentElement.style.fontSize = '200%';
+                await document.fonts.ready;
+                const result = document.querySelector('.bioageform.show');
+                const share = result.querySelector('.bioage-result-share').getBoundingClientRect();
+                const range = document.createRange();
+                range.selectNodeContents(result.querySelector('#validAgeInput > div:first-child'));
+                const lines = [...range.getClientRects()];
+                return share.width >= 44 && lines.length > 0 && lines.every(line =>
+                    line.right <= share.left || line.bottom <= share.top || line.top >= share.bottom);
+            }
+            """);
+        Assert.True(fits, "The Share button covers part of the enlarged clock heading.");
+    }
+
+    private static void AssertDrawn(LaneReading lane, double end)
+    {
+        const double tolerance = .001;
+        Assert.Equal("true", lane.Hidden);
+        Assert.InRange(lane.Knob, lane.Shown / end - tolerance, lane.Shown / end + tolerance);
+        Assert.InRange(lane.Tick, lane.Chronological / end - tolerance, lane.Chronological / end + tolerance);
+        Assert.InRange(lane.Bar[0], Math.Min(lane.Knob, lane.Tick) - tolerance, Math.Min(lane.Knob, lane.Tick) + tolerance);
+        Assert.InRange(lane.Bar[1], Math.Max(lane.Knob, lane.Tick) - tolerance, Math.Max(lane.Knob, lane.Tick) + tolerance);
+    }
+
+    private static Task<LaneReading> ReadLaneAsync(IPage page) =>
+        page.EvaluateAsync<LaneReading>("""
+            () => {
+                const result = document.querySelector('.bioageform.show');
+                const lane = result.querySelector('.bioage-age-lane');
+                const box = lane.getBoundingClientRect();
+                const years = element => {
+                    const rect = lane.querySelector(element).getBoundingClientRect();
+                    return [rect.left - box.left, rect.right - box.left, rect.left + rect.width / 2 - box.left].map(x => x / box.width);
+                };
+                return {
+                    age: Number(document.getElementById('animatedAge').textContent),
+                    shown: Number(result.querySelector('[data-bioage-result-visual]').textContent),
+                    chronological: Number(result.dataset.chronologicalAge),
+                    hidden: lane.getAttribute('aria-hidden'),
+                    tone: lane.dataset.bioageGapTone,
+                    knob: years('.bioage-age-lane__knob')[2],
+                    tick: years('.bioage-age-lane__tick')[2],
+                    bar: years('.bioage-age-lane__bar').slice(0, 2)
+                };
+            }
+            """);
+
+    private sealed class LaneReading
+    {
+        public double Age { get; set; }
+        public double Shown { get; set; }
+        public double Chronological { get; set; }
+        public string Hidden { get; set; } = "";
+        public string Tone { get; set; } = "";
+        public double Knob { get; set; }
+        public double Tick { get; set; }
+        public double[] Bar { get; set; } = [];
     }
 
     [Theory]
