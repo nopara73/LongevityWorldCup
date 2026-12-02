@@ -141,10 +141,11 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         Assert.InRange(Math.Abs(await existing.EvaluateAsync<double>("e => e.getBoundingClientRect().top") - top), 0, 3);
         Assert.Equal("Keep me through reply navigation.", await fox.Locator("textarea").InputValueAsync());
         var noReplies = DiscussionThread(page, "p3", 21);
-        await noReplies.Locator(".lmx-discussion-count").ClickAsync();
+        await Assertions.Expect(noReplies.Locator(".lmx-discussion-count")).ToBeHiddenAsync();
+        await noReplies.Locator("[data-discussion-quick-reply]").ClickAsync();
         await Assertions.Expect(noReplies.Locator("textarea")).ToBeFocusedAsync();
         await noReplies.Locator("textarea").FillAsync("Keep the first reply open.");
-        await noReplies.Locator(".lmx-discussion-count").ClickAsync();
+        await page.EvaluateAsync("() => { location.hash = '#discussion/post/p3/21/replies'; }");
         await Assertions.Expect(noReplies.Locator("textarea")).ToBeFocusedAsync();
         await Assertions.Expect(noReplies.Locator("textarea")).ToHaveValueAsync("Keep the first reply open.");
     }
