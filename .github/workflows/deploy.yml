@@ -6,7 +6,7 @@ on:
     types:
       - production-deploy
   workflow_run:
-    workflows: [".NET", "CodeQL", "Image delivery", "Reddit app"]
+    workflows: [".NET", "CodeQL", "Reddit app"]
     types: [completed]
     branches: [master]
 

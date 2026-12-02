@@ -1,25 +1,14 @@
 name: Image delivery
 
 on:
-  push:
-    branches: [master]
-    paths:
-      - 'LongevityWorldCup.Website/**'
-      - 'LongevityWorldCup.Tests/**'
-      - '.github/workflows/image-delivery.yml'
-  pull_request:
-    branches: [master]
-    paths:
-      - 'LongevityWorldCup.Website/**'
-      - 'LongevityWorldCup.Tests/**'
-      - '.github/workflows/image-delivery.yml'
+  # The full .NET workflow already runs these tests on every push and PR to master.
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: image-delivery-${{ github.event.pull_request.number || github.ref }}
+  group: image-delivery-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

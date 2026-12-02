@@ -42,6 +42,7 @@ jobs:
       sdk: ${{ steps.repo_sdk.outputs.version }}
       matrix: ${{ steps.test_plan.outputs.matrix }}
       build-artifact: ${{ steps.upload_build.outputs.artifact-id }}
+      plan-artifact: ${{ steps.upload_plan.outputs.artifact-id }}
 
     steps:
     - uses: actions/checkout@v7
@@ -217,6 +218,15 @@ jobs:
           --timings "$RUNNER_TEMP/lwc-ci-timings.json" \
           --output .artifacts/ci-tests --revision "$GITHUB_SHA" --shards "$TEST_SHARDS"
         echo "matrix=$(jq -c '{shard: [.shards[].index]}' .artifacts/ci-tests/plan.json)" >> "$GITHUB_OUTPUT"
+    - name: Upload the discovery plan for result verification
+      id: upload_plan
+      uses: actions/upload-artifact@v7
+      with:
+        name: ci-plan-attempt-${{ github.run_attempt }}
+        path: .artifacts/ci-tests/plan.json
+        include-hidden-files: true
+        retention-days: 3
+        if-no-files-found: error
     - name: Package the verified build
       shell: bash
       run: |
@@ -326,13 +336,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+    - name: Require a successful build and all test shards
+      env:
+        PREPARE_RESULT: ${{ needs.prepare.result }}
+        TEST_RESULT: ${{ needs.test.result }}
+      run: |
+        test "$PREPARE_RESULT" = success
+        test "$TEST_RESULT" = success
     - uses: actions/checkout@v7
+      with:
+        sparse-checkout: .github/scripts
     - uses: actions/download-artifact@v8
       with:
-        artifact-ids: ${{ needs.prepare.outputs.build-artifact }}
-        path: ${{ runner.temp }}
-    - name: Read the discovered test plan
-      run: tar -xzf "$RUNNER_TEMP/ci-build.tgz" .artifacts/ci-tests/plan.json
+        artifact-ids: ${{ needs.prepare.outputs.plan-artifact }}
+        path: ${{ runner.temp }}/ci-plan
     - uses: actions/download-artifact@v8
       with:
         pattern: test-results-*
@@ -340,14 +357,9 @@ jobs:
     - name: Reconcile every test and combine coverage
       id: coverage
       shell: bash
-      env:
-        PREPARE_RESULT: ${{ needs.prepare.result }}
-        TEST_RESULT: ${{ needs.test.result }}
       run: |
-        test "$PREPARE_RESULT" = success
-        test "$TEST_RESULT" = success
         python3 .github/scripts/ci_tests.py aggregate \
-          --plan .artifacts/ci-tests/plan.json --results "$RUNNER_TEMP/ci-results" \
+          --plan "$RUNNER_TEMP/ci-plan/plan.json" --results "$RUNNER_TEMP/ci-results" \
           --output "$RUNNER_TEMP/ci-report"
         cat "$RUNNER_TEMP/ci-report/summary.md" >> "$GITHUB_STEP_SUMMARY"
         cp "$RUNNER_TEMP/ci-report/timings.json" "$RUNNER_TEMP/lwc-ci-timings.json"
