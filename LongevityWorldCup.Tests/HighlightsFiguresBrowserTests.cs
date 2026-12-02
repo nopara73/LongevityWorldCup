@@ -29,7 +29,9 @@ public sealed class HighlightsFiguresBrowserTests(
           {"Id":"fig-big","Type":10,"Text":"slug[fig-bo] clock[pheno] from[43.12] to[33.97]","OccurredAt":"2026-11-16T12:00:00Z","Relevance":10},
           {"Id":"fig-joined","Type":1,"Text":"slug[fig-cy]","OccurredAt":"2026-11-14T12:00:00Z","Relevance":5},
           {"Id":"fig-crowd","Type":11,"Text":"slug[fig-bo] place[5] prevPlace[7] prev[fig-ada] crowdAge[46.5] crowdCount[862]","OccurredAt":"2026-11-12T12:00:00Z","Relevance":10},
-          {"Id":"fig-challenge","Type":8,"Text":"challenge[longevitymaxxing] pid[p1] name[Ada Figure] place[1] checkedIn[14] points[125] days[14] slug[fig-ada] completed[1]","OccurredAt":"2026-11-10T12:00:00Z","Relevance":10}
+          {"Id":"fig-challenge","Type":8,"Text":"challenge[longevitymaxxing] pid[p1] name[Ada Figure] place[1] checkedIn[14] points[125] days[14] slug[fig-ada] completed[1]","OccurredAt":"2026-11-10T12:00:00Z","Relevance":10},
+          {"Id":"fig-partial","Type":10,"Text":"slug[fig-cy] clock[pheno] from[52]","OccurredAt":"2026-11-08T12:00:00Z","Relevance":10},
+          {"Id":"fig-legacy","Type":2,"Text":"slug[fig-ada] prev[fig-bo]","OccurredAt":"2026-11-07T12:00:00Z","Relevance":10}
         ]
         """;
 
@@ -50,9 +52,11 @@ public sealed class HighlightsFiguresBrowserTests(
                 const above = n => Array(n).fill('above'), below = n => Array(n).fill('below'), climbed = n => Array(n).fill('climbed');
                 // Steps run from the tenth place to the first.
                 expect('fig-rank', steps('fig-rank'), [...below(1), ...climbed(3), 'now', ...above(5)].join());
-                expect('fig-entered', steps('fig-entered'), [...climbed(8), 'now', ...above(1)].join());
+                expect('fig-entered', steps('fig-entered'), [...below(8), 'now', ...above(1)].join());
                 expect('fig-crowd', steps('fig-crowd'), [...below(3), ...climbed(2), 'now', ...above(4)].join());
                 expect('fig-challenge', steps('fig-challenge'), [...below(9), 'now'].join());
+                if (row('fig-legacy')?.querySelector('.event-ladder')) issues.push('a current rank was drawn as a historical result');
+                if (row('fig-partial').querySelector('.event-gain')) issues.push('an incomplete result has a gain');
                 const heights = [...row('fig-rank').querySelectorAll('.event-ladder > i')].map(step => step.getBoundingClientRect().height);
                 if (heights.some((height, i) => i && height <= heights[i - 1])) issues.push(`steps do not rise: ${heights}`);
                 const gold = getComputedStyle(row('fig-challenge').querySelector('[data-step="now"]')).backgroundColor;
@@ -74,6 +78,7 @@ public sealed class HighlightsFiguresBrowserTests(
 
                 // A measurement stands under its steps, without brackets.
                 const measure = row('fig-crowd').querySelector('.event-figure .event-measurement');
+                expect('fig-entered', row('fig-entered').querySelector('.event-measurement')?.textContent.trim(), '-6.6 years');
                 expect('fig-crowd', measure?.textContent.trim(), '46.5 years, 862 guesses');
                 const ladder = row('fig-crowd').querySelector('.event-ladder').getBoundingClientRect();
                 if (innerWidth > 600 && measure.getBoundingClientRect().top < ladder.bottom - 1) issues.push('the measurement is not under its steps');
@@ -131,19 +136,59 @@ public sealed class HighlightsFiguresBrowserTests(
 
         await page.ReloadAsync();
         await page.Locator("tr.main-row[data-event-id='fig-challenge']").WaitForAsync();
-        await page.WaitForFunctionAsync("() => document.querySelector('tr[data-event-id=\"fig-rank\"] .event-figure[data-seen]')");
         Assert.Equal(0, await page.Locator("tr.main-row[data-news]").CountAsync());
         Assert.False(await page.EvaluateAsync<bool>("() => window.__figureMoves.some(target => target.closest('.event-figure'))"),
             "A climb the reader has already met plays again on the next visit.");
 
-        // A mouse on the row plays it again; with reduced motion nothing moves.
-        await page.Locator("tr.main-row[data-event-id='fig-rank']").HoverAsync();
-        Assert.True(await page.EvaluateAsync<bool>("() => window.__figureMoves.some(target => target.closest('tr[data-event-id=\"fig-rank\"]'))"));
-        await page.Mouse.MoveAsync(1, 1);
-        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
-        await page.EvaluateAsync("() => window.__figureMoves.length = 0");
-        await page.Locator("tr.main-row[data-event-id='fig-crowd']").HoverAsync();
+        await page.Locator("tr[data-event-id='fig-rank'] .event-sentence a").First.HoverAsync();
+        await page.Locator(".event-pulse button").First.HoverAsync();
         Assert.Equal(0, await page.EvaluateAsync<int>("() => window.__figureMoves.length"));
+
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        await page.EvaluateAsync("() => localStorage.removeItem('lwcEventsSeenAt:v1:viewAll')");
+        await page.ReloadAsync();
+        await page.WaitForFunctionAsync("() => document.querySelector('tr[data-news][data-event-id=\"fig-rank\"] .event-figure[data-seen]')");
+        Assert.Equal(0, await page.EvaluateAsync<int>("() => window.__figureMoves.length"));
+    }
+
+    [Fact]
+    public async Task Refresh_UpdatesOnlyTheFlagAndPlaysOnlyNewResults()
+    {
+        await using var context = await OpenAsync(1440, "light", ReducedMotion.NoPreference);
+        var page = context.Pages[0];
+        const string refresh = """
+            () => new Promise(resolve => document.querySelector('main.event-board-page').dispatchEvent(
+                new CustomEvent('lwc:pull-refresh', {detail: {waitUntil: resolve}})))
+            """;
+        await page.EvaluateAsync("""
+            () => {
+                const rank = document.querySelector('tr[data-event-id="fig-rank"]');
+                window.__rankDetached = false;
+                new MutationObserver(records => {
+                    if (records.some(r => [...r.removedNodes].some(node => node.contains(rank))))
+                        window.__rankDetached = true;
+                }).observe(document.querySelector('#eventsTable'), {childList: true, subtree: true});
+            }
+            """);
+        await page.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = Athletes.Replace("Hungary", "Estonia")
+        }));
+        await page.EvaluateAsync(refresh);
+        Assert.Equal(1, await page.Locator("tr[data-event-id='fig-joined'] .event-flag .fi-ee").CountAsync());
+        Assert.False(await page.EvaluateAsync<bool>("() => window.__rankDetached"));
+
+        var incoming = Events.Insert(Events.IndexOf('[') + 1, """
+            {"Id":"fresh","Type":2,"Text":"slug[fig-ada] rank[3] prevPlace[5]","OccurredAt":"2026-11-21T12:00:00Z","Relevance":10},
+            {"Id":"backfill","Type":2,"Text":"slug[fig-bo] rank[7] prevPlace[9]","OccurredAt":"2026-11-19T12:00:00Z","Relevance":10},
+            """);
+        await page.RouteAsync("**/api/events", route => route.FulfillAsync(new() { ContentType = "application/json", Body = incoming }));
+        await page.EvaluateAsync(refresh);
+        await page.Locator("tr[data-event-id='fresh'] .event-figure").ScrollIntoViewIfNeededAsync();
+        await page.WaitForFunctionAsync("() => window.__figureMoves.some(el => el.closest('tr[data-event-id=\"fresh\"]'))");
+        await page.Locator("tr[data-event-id='backfill']").ScrollIntoViewIfNeededAsync();
+        Assert.Equal(0, await page.Locator("tr[data-event-id='backfill'][data-news]").CountAsync());
+        Assert.False(await page.EvaluateAsync<bool>("() => window.__figureMoves.some(el => el.closest('tr[data-event-id=\"backfill\"]'))"));
     }
 
     private async Task<IBrowserContext> OpenAsync(int width, string scheme, ReducedMotion motion)

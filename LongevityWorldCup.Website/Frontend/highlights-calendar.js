@@ -117,6 +117,14 @@
             calendar.scrollTop = top + cell.offsetHeight - calendar.clientHeight;
     }
 
+    function showLoading() {
+        calendar.hidden = true;
+        slot.hidden = false;
+        slot.setAttribute('data-waiting', '');
+        rail.setAttribute('data-waiting', '');
+        page?.classList.remove('has-no-calendar');
+    }
+
     function update(units, reveal) {
         jump++;
         revealRow = reveal;
@@ -206,5 +214,5 @@
         entry.row.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     });
 
-    window.highlightsCalendar = { update, setReadingDay };
+    window.highlightsCalendar = { update, setReadingDay, showLoading };
 })();

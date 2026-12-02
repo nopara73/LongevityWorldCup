@@ -11,6 +11,51 @@ public sealed class HighlightsFeedWidthBrowserTests(
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
+    [InlineData(1440)]
+    [InlineData(768)]
+    public async Task Calendar_WithNativeScrollbars_FitsItsColumnAndScrollsInOneDirection(int width)
+    {
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await playwright.Chromium.LaunchAsync(new()
+        {
+            Headless = true, IgnoreDefaultArgs = ["--hide-scrollbars"],
+            Args = ["--disable-features=OverlayScrollbar,FluentOverlayScrollbar"]
+        });
+        await using var context = await NewContextAsync(browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 760 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var weeks = Enumerable.Range(0, 42).Select(i => new
+        {
+            Id = $"calendar-week-{i}", Type = 4, Text = "count[256]",
+            OccurredAt = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc).AddDays(-7 * i), Relevance = 5
+        });
+        await context.RouteAsync("**/api/events", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = System.Text.Json.JsonSerializer.Serialize(weeks)
+        }));
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/events");
+        await page.Locator(".event-pulse button").First.WaitForAsync();
+        var fit = await page.Locator(".event-pulse").EvaluateAsync<double[]>(
+            """
+            calendar => [calendar.scrollWidth - calendar.clientWidth, calendar.scrollHeight - calendar.clientHeight,
+                calendar.getBoundingClientRect().right - document.querySelector('#lwc-site-header .site-header-actions').getBoundingClientRect().right]
+            """);
+        if (width >= 1280)
+        {
+            Assert.InRange(fit[0], 0, 1);
+            Assert.True(fit[1] > 0);
+            Assert.InRange(Math.Abs(fit[2]), 0, 1);
+        }
+        else
+        {
+            Assert.True(fit[0] > 0);
+            Assert.InRange(fit[1], 0, 1);
+        }
+    }
+
+    [Theory]
     [InlineData(1440, 900)]
     [InlineData(1280, 720)]
     [InlineData(1024, 768)]

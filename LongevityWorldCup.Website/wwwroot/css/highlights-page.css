@@ -1019,7 +1019,7 @@ main.event-board-page {
    same controls move into the gutter and stay beside the reader. */
 main.event-board-page { position: relative; }
 .event-pulse-slot {
-    --pulse-strip-height: calc(7 * 24px + 16px);
+    --pulse-strip-height: calc(7 * 24px + 20px);
     flex: 0 0 100%;
     min-width: 0;
     height: var(--pulse-strip-height);
@@ -1150,7 +1150,7 @@ main.event-board-page { position: relative; }
         display: block;
         position: absolute;
         inset-block: var(--feed-clearance) 0;
-        left: calc(50% + 576px - var(--feed-calendar) + 16px);
+        right: calc((100% - 1152px) / 2);
     }
     .event-pulse {
         position: sticky;
@@ -1279,6 +1279,10 @@ main.event-board-page { position: relative; }
     font-variant-numeric: tabular-nums;
 }
 
+.event-board-page .events-board .event-figure:empty {
+    display: none;
+}
+
 /* A flight of ten steps: the tenth place is the lowest, the first the top. */
 .event-ladder {
     display: flex;
@@ -1329,9 +1333,10 @@ main.event-board-page { position: relative; }
 
 /* Years gained: the bar ends at the new age, younger to the left. */
 .event-gain {
+    --gain-width: 7.5rem;
     position: relative;
     display: block;
-    width: 7.5rem;
+    width: var(--gain-width);
     height: 16px;
     background: linear-gradient(var(--events-border), var(--events-border)) center / 100% 2px no-repeat;
 }

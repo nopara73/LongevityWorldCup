@@ -33,6 +33,7 @@ const eventsPageAssets = document.currentScript.dataset;
         const tbody = document.querySelector('#eventsTable tbody');
         if (!tbody) return;
         if (preserveExistingRows && tbody.querySelector('tr.main-row')) return;
+        if (tbody.closest('.event-board-page')) window.highlightsCalendar?.showLoading();
         rowObserver?.disconnect();
         resetFeedMore(tbody.closest('table'));
         [...tbody.closest('table').tBodies].slice(1).forEach(body=>body.remove());
@@ -61,8 +62,6 @@ const eventsPageAssets = document.currentScript.dataset;
         delete tbody.dataset.month;
         tbody.style.removeProperty('--event-month-height');
         monthHeadingObserver?.disconnect();
-        if (tbody.closest('.event-board-page')) window.highlightsCalendar?.update([]);
-
         const row = document.createElement('tr');
         const cell = document.createElement('td');
         const recovery = document.createElement('div');
@@ -235,20 +234,32 @@ const eventsPageAssets = document.currentScript.dataset;
     }
     const MOMENT_TYPES = new Set([EVENT_TYPE.NewRank, EVENT_TYPE.AthleteCountMilestone, EVENT_TYPE.CustomEvent, EVENT_TYPE.LongevitymaxxingChallengeResult, EVENT_TYPE.BecamePro, EVENT_TYPE.BiologicalAgeImproved, EVENT_TYPE.CrowdAgeTop10Change, EVENT_TYPE.AgeImprovementTop10Change, EVENT_TYPE.PhenoAgeTop10Change]);
     function yearsGained(r){
-        return r.type === EVENT_TYPE.BiologicalAgeImproved ? r.bioAgeFrom - r.bioAgeTo : NaN;
+        return r.type === EVENT_TYPE.BiologicalAgeImproved && Number.isFinite(r.bioAgeFrom) && Number.isFinite(r.bioAgeTo)
+            ? r.bioAgeFrom - r.bioAgeTo : NaN;
     }
     // The Highlights page draws what happened beside the sentence.
-    function highlightFigure(r, athlete, longestGain){
+    function highlightFigure(r, longestGain){
         const figures = window.highlightsFigures;
         if (!figures) return '';
-        if (r.type === EVENT_TYPE.Joined) return figures.flag(athlete?.Flag ?? athlete?.flag);
         if (r.type === EVENT_TYPE.BiologicalAgeImproved) return figures.gain(yearsGained(r), longestGain);
-        if (r.type === EVENT_TYPE.NewRank) return figures.ladder(Number.isFinite(r.rank) ? r.rank : getCurrentPlacement(athlete), r.previousPlace);
+        if (r.type === EVENT_TYPE.NewRank) return figures.ladder(r.rank, r.previousPlace);
         if (r.type === EVENT_TYPE.LongevitymaxxingChallengeResult) return figures.ladder(r.place, null);
-        // These events name a previous place only inside the top ten.
         if (r.type === EVENT_TYPE.CrowdAgeTop10Change || r.type === EVENT_TYPE.AgeImprovementTop10Change || r.type === EVENT_TYPE.PhenoAgeTop10Change)
-            return figures.ladder(r.place, r.previousPlace ?? Infinity);
+            return figures.ladder(r.place, r.previousPlace);
         return '';
+    }
+    // A newcomer's flag comes from today's directory. A flag-only refresh
+    // can update its own figure even while the row is waiting to be mounted.
+    function updateHighlightFlags(rows, athletes){
+        for (const row of rows) {
+            const athlete = athletes.get(row.dataset.primarySlug);
+            const flag = athlete?.Flag ?? athlete?.flag ?? '';
+            if (row._highlightFlag === flag) continue;
+            const figure = row.querySelector('.event-figure');
+            figure.innerHTML = window.highlightsFigures?.flag(flag) || '';
+            if (row.isConnected) window.highlightsFigures?.watch([row]);
+            row._highlightFlag = flag;
+        }
     }
     // A small mark on the portrait says what kind of moment the row is.
     function eventPortrait(portrait, kind=''){
@@ -1855,6 +1866,7 @@ const eventsPageAssets = document.currentScript.dataset;
         const homepage=!!tbody.closest('#events-root-index');
         const profile=!!tbody.closest('#events-embed-root');
         const inDialog=profile && window.frameElement?.closest('#detailsModal');
+        if (chapters) table._joinedRows = [];
         const timelineRows = [...table.querySelectorAll('tr.main-row')];
         const restoredFeed = !timelineRows.length && performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
             ? history.state?.lwcEventFeeds?.[historyFeedKey(table)] : null;
@@ -1894,8 +1906,7 @@ const eventsPageAssets = document.currentScript.dataset;
 
         const nextNodes = [];
         const rowsToRender = rows;
-        const longestGain = chapters ? Math.max(0, ...rows.map(yearsGained).filter(Number.isFinite)) : 0;
-        const seenBefore = chapters && options.seenMode ? readSeenAt(options.seenMode) : 0;
+        const longestGain = chapters ? rows.reduce((max, r) => Math.max(max, yearsGained(r) || 0), 0) : 0;
 
         const afterNameWithCurrentRankFor = () => (slug, aObj) => {
             if (!aObj) return "";
@@ -1926,9 +1937,12 @@ const eventsPageAssets = document.currentScript.dataset;
             // Selection bookkeeping can change during fitting without changing
             // the event's content or its already decoded portrait.
             const { homepageHighlightSelection, ...content } = r;
-            const figureHtml = chapters ? highlightFigure(r, a, longestGain) : '';
-            const signature = JSON.stringify([content, dateLabel, feedRowSlugs(r).map(options.snapshotFor), linkNames, openLinksInNewTab, allowBadgeClicks, figureHtml]);
+            const gainScale = chapters && r.type === EVENT_TYPE.BiologicalAgeImproved ? longestGain : null;
+            const signature = JSON.stringify([content, dateLabel, feedRowSlugs(r).map(options.snapshotFor), linkNames, openLinksInNewTab, allowBadgeClicks, gainScale]);
             const retained = existingRows.get(String(r.id));
+            const tr = retained || document.createElement("tr");
+            const flagged = chapters && r.type === EVENT_TYPE.Joined;
+            if (flagged) table._joinedRows.push(tr);
             if (retained?._feedSignature === signature) {
                 setFeedRowIndex(retained, idx);
                 if (homepageHighlightSelection) retained.dataset.highlightSelection = homepageHighlightSelection;
@@ -2316,14 +2330,14 @@ const eventsPageAssets = document.currentScript.dataset;
             // Under its figure a measurement needs no brackets to set it apart.
             if (measureHtml) measureHtml = `<span class="event-inline-text event-measurement">${chapters ? measureHtml : `(${measureHtml})`}</span>`;
             if (chapters && !isCustomEvent) {
-                const figure = figureHtml || measureHtml ? `<div class="event-figure">${figureHtml}${measureHtml && ` ${measureHtml}`}</div>` : '';
-                const flagged = r.type === EVENT_TYPE.Joined;
+                const figureHtml = highlightFigure(r, longestGain);
+                const figure = flagged || figureHtml || measureHtml ? `<div class="event-figure">${figureHtml}${measureHtml && ` ${measureHtml}`}</div>` : '';
                 msgHtml = `${flagged ? figure : ''}<div class="event-sentence">${msgHtml}</div>${flagged ? '' : figure}`;
+                if (flagged) delete tr._highlightFlag;
             } else if (measureHtml) {
                 msgHtml += ` ${measureHtml}`;
             }
 
-            const tr = retained || document.createElement("tr");
             if (tr._feedToggle) tr.removeEventListener('click', tr._feedToggle);
             tr._feedToggle = null;
             tr._setCustomEventExpanded = null;
@@ -2336,7 +2350,7 @@ const eventsPageAssets = document.currentScript.dataset;
             tr.className = "row-appear main-row";
             if (chapters && MOMENT_TYPES.has(r.type)) tr.classList.add('is-moment');
             // A figure plays only for what this reader has not met yet.
-            if (chapters && !retained && (!options.seenMode || +new Date(r.occurredAt || 0) > seenBefore)) tr.dataset.news = '';
+            if (chapters && !retained && +new Date(r.occurredAt || 0) > options.seenBefore) tr.dataset.news = '';
             setFeedRowIndex(tr, idx);
             tr.dataset.groupId = `g_${idx}`;
             tr.dataset.eventTypeName = eventTypeName(r.type);
@@ -2449,6 +2463,7 @@ const eventsPageAssets = document.currentScript.dataset;
 
         if (chapters) {
             // Long timelines render a first chunk; the rest follows on scroll.
+            updateHighlightFlags(table._joinedRows, athletesIndex);
             const frag = document.createDocumentFragment();
             frag.append(...nextNodes);
             const units = splitIntoUnits(frag);
@@ -3032,10 +3047,13 @@ const eventsPageAssets = document.currentScript.dataset;
             if (!live || snapshot === null || snapshot !== loadRoot._chapterSnapshot) {
                 renderRows(rows,athletesIndex,!!linkNames,{
                     snapshotFor,
+                    seenBefore: fullTimeline ? readSeenAt(mode) : 0,
                     seenMode: (!live && mode !== "athlete") ? mode : null,
                     layoutOnly: !!options?.layoutOnly && !live
                 });
                 loadRoot._chapterSnapshot = snapshot;
+            } else if (fullTimeline) {
+                updateHighlightFlags(loadRoot.querySelector('table')._joinedRows, athletesIndex);
             }
             if (mode !== "athlete") {
                 feedLoads.set(loadKey, [maxRows, showViewAll, athleteId, linkNames, options && { ...options, live: false }]);

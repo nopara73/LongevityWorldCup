@@ -191,6 +191,27 @@ public sealed partial class HighlightsTimelineBrowserTests(
         var back = await failed.EvaluateAsync<double[]>(
             "() => { const b = document.querySelector('.event-board-page .back-button').getBoundingClientRect(); const c = document.querySelector('.events-board').getBoundingClientRect(); return [b.left, b.right, c.left, c.right]; }");
         Assert.True(Math.Abs(back[0] - back[2]) <= 1 && back[1] <= back[3] + 1, $"Back runs {back[0]}-{back[1]}, the card {back[2]}-{back[3]}");
+
+        var retryResponse = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await failed.RouteAsync("**/api/events", async route =>
+        {
+            await retryResponse.Task;
+            await route.FulfillAsync(new() { ContentType = "application/json", Body = "[]" });
+        });
+        try
+        {
+            await failed.Locator(".events-retry-button").ClickAsync();
+            await failed.Locator(".events-skeleton-row").First.WaitForAsync();
+            var calendar = failed.Locator(width >= 1280 ? ".event-pulse-rail" : ".event-pulse-slot");
+            Assert.True(await calendar.EvaluateAsync<bool>(
+                "el => el.getBoundingClientRect().height >= 150 && getComputedStyle(el, '::before').content !== 'none'"));
+        }
+        finally
+        {
+            retryResponse.TrySetResult();
+        }
+        await failed.Locator(".events-empty-row").WaitForAsync();
+        Assert.Equal(0, await failed.Locator(".event-pulse:visible, .event-pulse-slot[data-waiting], .event-pulse-rail[data-waiting]").CountAsync());
     }
 
     private async Task<IBrowserContext> OpenAsync(int width, int height, string scheme, string? eventsBody)

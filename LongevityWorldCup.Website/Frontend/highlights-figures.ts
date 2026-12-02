@@ -4,7 +4,7 @@
 // - a newcomer arrives under their flag.
 //
 // Every figure is drawn in full from the start. One that is news to this reader plays its moment
-// as it comes into view, and a mouse on its row plays it again.
+// when it first comes into view.
 
 (() => {
     const STEPS = 10;
@@ -48,10 +48,10 @@
         });
         move(figure.querySelector('.event-ladder [data-step="now"]'), [{ transform: "scaleY(.2)" }, { transform: "none" }],
             { duration: 300, delay: climb.length * 36, easing: POP });
-        const bar = figure.querySelector<HTMLElement>(".event-gain > i");
+        const bar = figure.querySelector(".event-gain > i");
         if (bar) {
             move(bar, [{ transform: "scaleX(0)" }, { transform: "none" }], { duration: 420 });
-            move(bar.nextElementSibling, [{ transform: `translateX(${bar.offsetWidth}px)` }, { transform: "none" }], { duration: 420 });
+            move(bar.nextElementSibling, [{ transform: "translateX(calc(var(--gain) * var(--gain-width)))" }, { transform: "none" }], { duration: 420 });
         }
         move(figure.querySelector(".event-flag > *"), [{ transform: "translateY(60%)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 260, easing: POP });
         if (!animations.length) return;
@@ -78,20 +78,13 @@
 
     function watch(rows: Iterable<Element>): void {
         for (const row of rows) {
+            if (!row.hasAttribute("data-news") && row.getAttribute("data-event-type-name") !== "Joined") continue;
             const figure = row.querySelector(".event-figure:not([data-seen])");
-            if (!figure) continue;
+            if (!figure?.firstElementChild) continue;
             if (observer) observer.observe(figure);
             else figure.setAttribute("data-seen", "");
         }
     }
-
-    document.addEventListener("pointerover", event => {
-        if (event.pointerType !== "mouse" || !(event.target instanceof Element)) return;
-        const row = event.target.closest(".event-board-page tr.main-row");
-        if (!row || (event.relatedTarget instanceof Node && row.contains(event.relatedTarget))) return;
-        const figure = row.querySelector(".event-figure");
-        if (figure) play(figure);
-    });
 
     window.highlightsFigures = { ladder, gain, flag, watch };
 })();
