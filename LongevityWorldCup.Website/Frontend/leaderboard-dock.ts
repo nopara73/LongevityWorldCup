@@ -51,6 +51,23 @@
         if (element && element.style.getPropertyValue(name) !== value) element.style.setProperty(name, value);
     }
 
+    // Reserve the moving deck's height on the result that will scroll into
+    // focus. Inheriting it from the board restyles every athlete on open/close.
+    let focusedResult: HTMLElement | null = null;
+    function syncFocusedResult(): void {
+        put(focusedResult, "--lb-deck-height", deckHeight ? deckHeight + "px" : "");
+    }
+    board.addEventListener("focusin", event => {
+        if (event.target instanceof HTMLElement && event.target.closest("tbody")) {
+            focusedResult = event.target;
+            syncFocusedResult();
+        }
+    });
+    board.addEventListener("focusout", () => {
+        put(focusedResult, "--lb-deck-height", "");
+        focusedResult = null;
+    });
+
     function offsets(): void {
         // Before the toolbar reaches the header the results are still below
         // this inset. Keeping it ready avoids restyling the heads and focus
@@ -66,8 +83,8 @@
         put(rail, "--lb-dock-height", held ? dockHeight + "px" : "");
         // The native desktop toolbar is inside the scrollport. Only the
         // results below it need extra clearance when brought into view.
-        const resultClearance = Number.isFinite(dockAt) ? dockHeight + deckHeight : deckHeight;
-        put(board, "--lb-result-clearance", !compact.matches && resultClearance ? resultClearance + "px" : "");
+        put(board, "--lb-result-clearance", !compact.matches && Number.isFinite(dockAt) ? dockHeight + "px" : "");
+        syncFocusedResult();
         put(root, "scroll-padding-top", compact.matches && held ? "calc(max(3.25rem, var(--site-sticky-height, 0px)) + " + dockHeight + "px)" : "");
     }
 

@@ -185,15 +185,19 @@ public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture brows
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await page.Locator(".sidebar-toggle").ClickAsync();
         await page.Locator("input[name=leagueTrack][value=Amateur i]").CheckAsync();
-        await page.Locator("#athleteSearch").FillAsync("Michael");
+        var search = page.GetByRole(AriaRole.Searchbox, new() { Name = "Search athletes", Exact = true });
+        await Assertions.Expect(search).ToHaveAttributeAsync("placeholder", "Search");
+        await search.FillAsync("Michael");
         await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.get('search') === 'michael'");
         await Assertions.Expect(page.Locator(".sidebar-toggle")).ToHaveAttributeAsync("aria-expanded", "true");
         Assert.True(await page.EvaluateAsync<bool>("""
             () => [...document.querySelectorAll('.filter-section')].every(section => {
                 const labels=[...section.querySelectorAll('li > label')];
                 const counts=labels.map(e=>parseInt(e.querySelector('.filter-count').textContent,10)||0);
-                const max=Math.max(1,...counts);
-                return labels.every((e,i)=>Math.abs(parseFloat(e.style.getPropertyValue('--tile-share'))-counts[i]/max)<.0001);
+                // Tracks, divisions and generations divide everyone who matches the other groups.
+                const divides=['league-track-filter-section','division-filter-section','generation-filter-section'].includes(section.id);
+                const field=divides?counts.reduce((a,b)=>a+b,0):parseInt(document.querySelector('#leaderboardResultCount').textContent,10);
+                return field>0&&labels.every((e,i)=>Math.abs(parseFloat(e.style.getPropertyValue('--tile-share'))-counts[i]/field)<.0001);
             })
             """));
         var ranks = await page.Locator(".leaderboard tbody tr[data-athlete-name]:visible").AllTextContentsAsync();

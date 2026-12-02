@@ -491,10 +491,6 @@
  }
  .filter-section.has-active-filter h3{ color:var(--secondary-color); }
  .filter-section ul{ list-style:none; padding:0; margin:0; display:grid; gap:.35rem; }
- #flag-filter-section ul::after{
-     content:''; display:block; height:3px; margin-top:.15rem; border-radius:999px;
-     background:linear-gradient(90deg, rgba(0,188,212,.68), rgba(0,188,212,.18));
- }
  .filter-section li{ margin:0; }
  .filter-section label{
      display:flex; align-items:center; min-height:44px; padding:.42rem .55rem; border:1px solid rgba(0,0,0,.045);
@@ -3287,19 +3283,10 @@
  .sidebar:hover:not(.button-collapsed):not([aria-hidden="true"]) .sidebar-heading-actions,
  .sidebar.expanded .sidebar-heading-actions { display: flex; }
 
- /* Filter groups: each title stays in view while its choices scroll past, so a
-    long list always says which group it is; a dot marks groups with a choice
-    made, besides the title colour. */
- .sidebar-filter-list .filter-section { margin-bottom: 0; padding-bottom: var(--lwc-space-3); }
- .sidebar-filter-list .filter-section:first-child { border-top: 0; }
- .sidebar-filter-list .filter-section h3 {
-     position: sticky; top: 0; z-index: 1; margin: 0; padding: var(--lwc-space-3) 0 var(--lwc-space-2);
-     background: var(--lwc-surface);
- }
+ /* A dot marks groups with a choice made, besides the title colour. */
  .sidebar-filter-list .filter-section.has-active-filter h3::before {
      content: ''; flex: 0 0 auto; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor;
  }
- .sidebar-filter-list .filter-section ul { gap: 2px; }
  .sidebar-filter-list { scroll-padding-block-start: 3rem; }
  .sidebar-filter-list input { scroll-margin-block-start: 3rem; }
 
@@ -3891,7 +3878,6 @@ main[data-leaderboard-page="full"] .leaderboard table thead th,
 main[data-leaderboard-page="full"] .leaderboard table thead th :is(a, #leaderboardMetricHeader){ white-space:normal; }
 main[data-leaderboard-page="full"] .leaderboard table thead .sponsor-coming-soon{ display:block; letter-spacing:.02em; text-transform:none; }
 main[data-leaderboard-page="full"] .leaderboard table thead #comingSoon{ font-size:.6875rem; color:var(--lwc-muted); }
-main[data-leaderboard-page="full"] .leaderboard .sidebar-heading{ min-height:var(--board-head-height); }
 @container leaderboard-results (max-width: 45rem){
     main[data-leaderboard-page="full"] .leaderboard table :is(.sponsor-th, .sponsor-td, .media-contact-th, .media-contact-td){ display:none; }
     html body main[data-leaderboard-page="full"] .leaderboard table thead th{ text-transform:none; letter-spacing:.02em; }
@@ -3918,20 +3904,6 @@ main[data-leaderboard-page="full"] .leaderboard tbody .age-reduction:not(.skelet
     }
     main[data-leaderboard-page="full"] .leaderboard > :is(table, .flag-leaderboard){ border-radius:0 0 var(--board-radius) 0; }
 }
-
-/* Filters read as the board's own panel: the heading band matches the column heads. */
-main[data-leaderboard-page="full"] .sidebar .sidebar-title{ font-size:1rem; }
-main[data-leaderboard-page="full"] .sidebar .sidebar-title .sidebar-icon{ flex-basis:1.5rem; width:1.5rem; height:1.5rem; font-size:1.15rem; }
-main[data-leaderboard-page="full"] .sidebar .sidebar-title .sidebar-title-text{ font-size:var(--lwc-type-xs); font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--lwc-accent-hover); }
-main[data-leaderboard-page="full"] .sidebar-filter-list .filter-section h3{
-    color:var(--lwc-muted); font-size:var(--lwc-type-xs); font-weight:700; letter-spacing:.08em; text-transform:uppercase;
-    padding-block:var(--lwc-space-4) var(--lwc-space-2);
-}
-main[data-leaderboard-page="full"] .sidebar-filter-list .filter-section.has-active-filter h3{ color:var(--lwc-accent-hover); }
-main[data-leaderboard-page="full"] .sidebar-filter-list .filter-section + .filter-section{ border-top:1px solid var(--lwc-border); }
-main[data-leaderboard-page="full"] .filter-section label{ border-radius:var(--lwc-radius-md); }
-main[data-leaderboard-page="full"] .filter-section label:hover{ background:var(--lwc-surface-muted); border-color:transparent; }
-main[data-leaderboard-page="full"] .filter-section label.active{ background:var(--lwc-accent-soft); border-color:transparent; box-shadow:inset 3px 0 0 var(--lwc-accent); }
 
 /* Empty: one calm card inside the board, the way back as its only action. */
 main[data-leaderboard-page="full"] .leaderboard table tbody tr.no-results,

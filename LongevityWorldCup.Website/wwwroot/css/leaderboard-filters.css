@@ -1,72 +1,155 @@
-/* League filters: the leaderboard's filter panel as a deck, not a curtain.
+/* League filters: every league on one board of equal tiles.
  *
- * Desktop: opening the filters lays a full-width deck above the results
- *   instead of a narrow card over the athlete names. Sections sit side by
- *   side, options are tiles with a check, a count and a hairline showing
- *   each option's share of its section. The rail no longer peeks on hover;
- *   a click on it opens the deck.
- * Phones: the left drawer becomes a bottom sheet with a grab handle and
- *   two-up tiles; Show results stays docked at its foot.
- * Motion: the deck unrolls and its sections arrive in a short cascade; a
- *   ticked tile stamps its check; counts glide their hairlines.
+ * Desktop: opening the filters lays a full-width deck above the results. Its
+ *   groups share five columns, so every tile has the same size and place.
+ * Narrow decks and the phone's bottom sheet: the same tiles flow and justify.
+ * Tiles: the league's emblem (the one its page wears), its whole name, its
+ *   count, and a fill that ends at the league's share of the field.
+ * Motion: the deck unrolls with the results and deals its tiles; a chosen tile
+ *   lights its emblem and stamps its check; fills and counts follow.
  *
  * Shared by the homepage preview and full leaderboard routes. */
 
 .sidebar-grab { display: none; }
 
-/* ===== Tiles (all sizes) ===== */
+/* ===== Groups ===== */
+#athleteLeaderboard .sidebar-filter-list .filter-section {
+    /* Its usual number of tiles, so groups on one row divide it fairly. */
+    flex: var(--tiles, 5) 1 auto;
+    width: auto;
+    min-width: 0;
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+}
+
+#athleteLeaderboard #league-track-filter-section { --tiles: 2; }
+#athleteLeaderboard #division-filter-section { --tiles: 3; }
+#athleteLeaderboard #exclusive-filter-section { --tiles: 1; }
+#athleteLeaderboard #flag-filter-section { --tiles: 4; flex-basis: min(100%, 26rem); }
+#athleteLeaderboard .sidebar-filter-list .filter-section:has(ul:empty) { display: none; }
+
+/* A group's title runs on as a rule over its tiles. */
+#athleteLeaderboard .sidebar-filter-list .filter-section h3 {
+    position: static;
+    display: flex;
+    align-items: center;
+    gap: var(--lwc-space-2);
+    margin: 0 0 5px;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--lwc-muted);
+    font-size: var(--lwc-type-xs);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+#athleteLeaderboard .sidebar-filter-list .filter-section.has-active-filter h3 { color: var(--lwc-accent-hover); }
+
+#athleteLeaderboard .sidebar-filter-list .filter-section h3::after {
+    content: "";
+    flex: 1;
+    min-width: 0;
+    height: 1px;
+    background: var(--lwc-border);
+}
+
 #athleteLeaderboard .sidebar-filter-list .filter-section ul {
-    display: grid;
-    gap: 0.35rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 8px;
     margin: 0;
     padding: 0;
     list-style: none;
 }
 
 #athleteLeaderboard .sidebar-filter-list .filter-section li {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: max(50% - 4px, 13rem);
     margin: 0;
     padding: 0;
     border: 0;
 }
 
+#athleteLeaderboard .sidebar-filter-list .filter-section:where(#flag-filter-section) ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
+}
+
+#athleteLeaderboard #flag-filter-section li { max-width: none; }
+
+/* ===== Tiles (all sizes) ===== */
 #athleteLeaderboard .sidebar-filter-list .filter-section li > label {
     --tile-share: 0;
+    --emblem: clamp(26px, 1.5rem, 34px);
     position: relative;
+    isolation: isolate;
     display: flex;
     align-items: center;
-    gap: 0.6rem;
-    min-height: 44px;
+    height: 100%;
+    min-height: max(44px, calc(var(--emblem) + 10px));
     margin: 0;
-    padding: 0.45rem 0.7rem 0.55rem;
+    padding: 4px 9px 4px 7px;
     box-sizing: border-box;
     border: 1px solid var(--lwc-border);
     border-radius: var(--lwc-radius-md, 8px);
     background: var(--lwc-surface);
+    box-shadow: none;
     cursor: pointer;
-    overflow: visible;
+    overflow: clip;
     transition:
         border-color 160ms var(--lwc-ease-standard, ease),
         background-color 160ms var(--lwc-ease-standard, ease),
-        transform 160ms var(--lwc-ease-standard, ease),
+        translate 160ms var(--lwc-ease-standard, ease),
+        scale 160ms var(--lwc-ease-standard, ease),
         box-shadow 160ms var(--lwc-ease-standard, ease);
 }
 
+/* The fill ends at the league's share of the field. */
+#athleteLeaderboard .sidebar-filter-list .filter-section li > label::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: var(--lwc-accent-soft);
+    translate: calc((var(--tile-share) - 1) * 100%) 0;
+    transition: translate 420ms var(--lwc-ease-standard, ease), background-color 160ms ease;
+    pointer-events: none;
+}
+
 @media (hover: hover) {
-    #athleteLeaderboard .sidebar-filter-list .filter-section li > label:hover {
-        border-color: color-mix(in srgb, var(--lwc-accent) 45%, var(--lwc-border));
-        transform: translateY(-1px);
+    #athleteLeaderboard .sidebar-filter-list .filter-section li > label:not(.is-zero-count):hover {
+        border-color: color-mix(in srgb, var(--lwc-accent) 55%, var(--lwc-border));
+        translate: 0 -1px;
         box-shadow: var(--lwc-shadow-sm);
     }
 }
 
-#athleteLeaderboard .sidebar-filter-list .filter-section li > label:active {
-    transform: scale(0.98);
+#athleteLeaderboard .sidebar-filter-list .filter-section li > label:not(.is-zero-count):active {
+    translate: none;
+    scale: 0.98;
 }
 
-#athleteLeaderboard .sidebar-filter-list .filter-section li > label:has(input:checked) {
+#athleteLeaderboard .sidebar-filter-list .filter-section li > label.active {
     border-color: var(--lwc-accent);
     background: var(--lwc-accent-soft);
     box-shadow: inset 0 0 0 1px var(--lwc-accent);
+    font-weight: 700;
+}
+
+#athleteLeaderboard .sidebar-filter-list .filter-section li > label.active::after {
+    background: color-mix(in srgb, var(--lwc-accent) 12%, transparent);
+}
+
+#athleteLeaderboard .sidebar-filter-list .filter-section li > label.is-zero-count:not(.active) {
+    border-style: dashed;
+    background: none;
+    filter: none;
 }
 
 #athleteLeaderboard .sidebar-filter-list .filter-section li > label:has(input:focus-visible) {
@@ -74,93 +157,126 @@
     outline-offset: 2px;
 }
 
-/* The round filter stamp uses the shared checkbox mark. */
-#athleteLeaderboard .sidebar-filter-list .filter-section li > label > input[type="checkbox"] {
-    width: 1.15rem;
-    height: 1.15rem;
-    margin: 0;
-    border-width: 1.5px;
-    border-radius: 50%;
-}
-
-#athleteLeaderboard .sidebar-filter-list .filter-section li > label > input[type="checkbox"]:checked {
-    animation: lwc-filter-stamp 300ms var(--lwc-ease-pop, ease-out);
-}
-
+/* The name keeps its words; only a narrow tile sets it on two lines. */
 #athleteLeaderboard .sidebar-filter-list .filter-label-copy {
-    display: flow-root;
+    display: flex;
     flex: 1 1 auto;
     align-items: center;
-    gap: 0.45rem;
+    gap: 6px;
     min-width: 0;
     color: var(--lwc-ink);
-    font-size: 0.95rem;
-    line-height: 1.25;
+    font-size: 0.9rem;
+    line-height: 1.2;
     overflow-wrap: anywhere;
+    word-break: normal;
 }
 
+/* The emblem: the mark the league's own page wears. */
 #athleteLeaderboard .sidebar-filter-list .filter-label-copy .filter-icon {
-    flex: 0 0 auto;
-    width: 1.1em;
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: var(--emblem);
+    height: var(--emblem);
+    margin: 0;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--lwc-accent) 14%, var(--lwc-surface));
     color: var(--lwc-accent);
+    font-size: 0.85rem;
     text-align: center;
-    margin-right: 0.3em;
+    transition: background-color 160ms ease, color 160ms ease;
 }
 
 #athleteLeaderboard .sidebar-filter-list .filter-label-copy .lwc-flag-icon {
-    margin-inline-end: 0.3em;
+    flex: none;
+    width: var(--emblem);
+    height: auto;
+    aspect-ratio: 4 / 3;
+    margin: 0;
+    border-radius: 3px;
+}
+
+#athleteLeaderboard .sidebar-filter-list li > label.active .filter-icon {
+    background: var(--lwc-accent);
+    color: var(--lwc-on-accent);
+}
+
+#athleteLeaderboard .sidebar-filter-list li > label.is-zero-count:not(.active) .filter-icon {
+    background: var(--lwc-surface-muted);
+    color: var(--lwc-muted);
+}
+
+#athleteLeaderboard .sidebar-filter-list li > label.is-zero-count:not(.active) .filter-label-copy {
+    color: var(--lwc-muted);
+}
+
+/* The check stamps the emblem's corner. */
+#athleteLeaderboard .sidebar-filter-list .filter-section li > label > input[type="checkbox"] {
+    position: absolute;
+    z-index: 1;
+    top: 50%;
+    left: calc(var(--emblem) - 8px);
+    width: 18px;
+    height: 18px;
+    margin: calc(var(--emblem) / 2 - 14px) 0 0;
+    border-width: 2px;
+    border-radius: 50%;
+    opacity: 0;
+}
+
+#athleteLeaderboard .sidebar-filter-list .filter-section li > label > input[type="checkbox"]::before {
+    width: 10px;
+    height: 10px;
+}
+
+#athleteLeaderboard .sidebar-filter-list .filter-section li > label > input[type="checkbox"]:checked {
+    border-color: var(--lwc-surface);
+    opacity: 1;
+    animation: lwc-filter-stamp 300ms var(--lwc-ease-pop, ease-out);
 }
 
 /* Count: a quiet number at the tile's end, without its parentheses. */
 #athleteLeaderboard .sidebar-filter-list .filter-count-group {
-    float: inline-end;
-    margin-left: 0.35rem;
-    padding-left: 0;
+    flex: none;
+    margin-left: auto;
+    padding: 0;
     font-size: 0;
 }
 
 #athleteLeaderboard .sidebar-filter-list .filter-count-group .filter-count {
+    display: inline-block;
     color: var(--lwc-muted);
     font-size: 0.8rem;
     font-variant-numeric: tabular-nums;
     font-weight: 700;
 }
 
-#athleteLeaderboard .sidebar-filter-list li > label:has(input:checked) .filter-count {
+#athleteLeaderboard .sidebar-filter-list li > label.active .filter-count {
     color: var(--lwc-accent);
 }
 
-/* Share hairline along the tile's foot. */
-#athleteLeaderboard .sidebar-filter-list .filter-section li > label::after {
-    content: "";
-    position: absolute;
-    left: 0.7rem;
-    right: 0.7rem;
-    bottom: 0.3rem;
-    height: 2px;
-    border-radius: 2px;
-    background: color-mix(in srgb, var(--lwc-accent) 45%, transparent);
-    transform: scaleX(var(--tile-share));
-    transform-origin: left center;
-    opacity: 0.6;
-    transition: transform 420ms var(--lwc-ease-standard, ease), opacity 160ms ease;
+@media (forced-colors: active) {
+    #athleteLeaderboard .sidebar-filter-list .filter-section li > label > input[type="checkbox"] { position: static; margin: 0 6px 0 0; opacity: 1; }
+    #athleteLeaderboard .sidebar-filter-list .filter-section li > label::after { display: none; }
 }
 
-#athleteLeaderboard .sidebar-filter-list .filter-section li > label:has(input:checked)::after {
-    opacity: 1;
+/* ===== Heading ===== */
+#athleteLeaderboard .sidebar .sidebar-heading { min-height: 0; }
+#athleteLeaderboard .sidebar .sidebar-title { padding-block: 0.5rem; font-size: 1rem; }
+
+#athleteLeaderboard .sidebar .sidebar-title .sidebar-title-text {
+    color: var(--lwc-accent-hover);
+    font-size: var(--lwc-type-xs);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
 }
 
-#athleteLeaderboard .sidebar-filter-list .filter-section h3 {
-    position: static;
-    margin: 0 0 0.55rem;
-    padding: 0;
-    background: none;
-    box-shadow: none;
-}
-
-#athleteLeaderboard .sidebar-filter-list .filter-label-copy {
-    overflow-wrap: anywhere;
-    word-break: normal;
+#athleteLeaderboard .sidebar .sidebar-title .sidebar-icon {
+    flex-basis: 1.5rem;
+    width: 1.5rem;
+    height: 1.5rem;
+    font-size: 1.15rem;
 }
 
 /* ===== Desktop deck ===== */
@@ -192,13 +308,18 @@
         min-height: 0;
         max-height: none;
         margin: 0;
+        border: 0;
         position: relative;
         top: auto;
     }
 
-    #athleteLeaderboard > .sidebar.expanded .sidebar-rail {
+    #athleteLeaderboard > .sidebar.expanded:not(.docked-deck) .sidebar-rail {
         display: none;
     }
+
+    /* Under a docked deck the rail still frames the rows. */
+    #athleteLeaderboard > .sidebar.docked-deck .sidebar-panel { z-index: 2; }
+    #athleteLeaderboard > .sidebar.docked-deck .collapsed-title { visibility: hidden; }
 
     #athleteLeaderboard > .sidebar.expanded:not(.docked-deck) ~ :is(table, .flag-leaderboard) {
         flex-basis: 100%;
@@ -218,55 +339,72 @@
         border: 0;
         border-bottom: 1px solid var(--lwc-border);
         border-radius: 0;
-        background:
-            linear-gradient(var(--lwc-surface-accent, transparent), transparent 5rem),
-            var(--lwc-surface-muted);
+        background: var(--lwc-surface-muted);
         box-shadow: inset 0 -8px 16px -14px rgb(15 23 42 / 0.25);
-        animation: lwc-deck-unroll 300ms var(--lwc-ease-standard, ease) both;
+        animation: lwc-deck-unroll 320ms var(--lwc-ease, ease) both;
     }
 
     #athleteLeaderboard > .sidebar.expanded .sidebar-heading {
-        padding: 0.4rem 1rem;
+        padding: 2px 1rem;
         position: sticky;
         top: var(--site-sticky-height, 52px);
         z-index: 3;
     }
 
     #athleteLeaderboard > .sidebar.expanded .sidebar-filter-list {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+        display: flex;
+        flex-wrap: wrap;
         align-items: start;
-        gap: 1rem 0.75rem;
-        padding: 0.5rem 1rem 1rem;
+        gap: 10px 8px;
+        padding: 8px 1rem 10px;
         overflow: visible;
         scrollbar-gutter: auto;
     }
 
-    #athleteLeaderboard > .sidebar.expanded .filter-section {
-        min-width: 0;
-        margin: 0;
-        padding: 0;
-        border: 0;
-        animation: lwc-deck-section 320ms var(--lwc-ease-enter, ease-out) both;
-    }
-
-    #athleteLeaderboard > .sidebar.expanded .filter-section:nth-child(2) { animation-delay: 40ms; }
-    #athleteLeaderboard > .sidebar.expanded .filter-section:nth-child(3) { animation-delay: 80ms; }
-    #athleteLeaderboard > .sidebar.expanded .filter-section:nth-child(4) { animation-delay: 120ms; }
-    #athleteLeaderboard > .sidebar.expanded .filter-section:nth-child(5) { animation-delay: 160ms; }
-    #athleteLeaderboard > .sidebar.expanded .filter-section:nth-child(6) { animation-delay: 200ms; }
-
-    /* Only the long flag list scrolls; the short groups keep their natural height. */
-    #athleteLeaderboard > .sidebar.expanded #flag-filter-section ul {
-        grid-template-columns: minmax(0, 1fr);
-        max-height: 17rem;
+    /* Only the long flag list scrolls; the short groups keep their natural height.
+       It shows as many rows as the window leaves room for above the first result. */
+    #athleteLeaderboard > .sidebar.expanded .sidebar-filter-list #flag-filter-section ul {
+        max-height: clamp(4.6rem, 100dvh - 48rem, 11.5rem);
+        margin: -2px;
         padding: 2px;
         overflow-y: auto;
         scrollbar-width: thin;
     }
 
-    #athleteLeaderboard > .sidebar.expanded .filter-section:has(ul:empty) {
-        display: none;
+    /* Every group stands on the same five columns. */
+    @container leaderboard-results (min-width: 54rem) {
+        #athleteLeaderboard > .sidebar.expanded .sidebar-filter-list {
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+        }
+
+        #athleteLeaderboard > .sidebar.expanded .filter-section { grid-column: span var(--tiles, 5); }
+
+        #athleteLeaderboard > .sidebar.expanded .sidebar-filter-list .filter-section[id] ul {
+            display: grid;
+            grid-template-columns: repeat(var(--tiles, 5), minmax(0, 1fr));
+        }
+
+        /* Its scrollbar stands in the deck's margin, so the flags keep the columns. */
+        #athleteLeaderboard > .sidebar.expanded .sidebar-filter-list #flag-filter-section ul {
+            grid-template-columns: repeat(4, calc((100cqi - 2rem - 32px) / 5));
+            margin-right: -14px;
+            padding-right: 0;
+        }
+
+        #athleteLeaderboard > .sidebar.expanded .sidebar-filter-list .filter-section li { max-width: none; }
+        #athleteLeaderboard > .sidebar.expanded .filter-label-copy { font-size: clamp(0.82rem, 1.25cqi, 0.9rem); }
+    }
+
+    @supports (animation-timeline: scroll()) {
+        /* More flags wait below: the last row fades until the list's end. */
+        #athleteLeaderboard > .sidebar.expanded #flag-filter-section ul {
+            --more: 0px;
+            -webkit-mask: linear-gradient(#000 calc(100% - var(--more)), transparent calc(100% + 8px));
+            mask: linear-gradient(#000 calc(100% - var(--more)), transparent calc(100% + 8px));
+            animation: lwc-flags-more linear both;
+            animation-timeline: scroll(self);
+        }
     }
 
     /* No hover peek: the rail waits for a click. */
@@ -340,34 +478,34 @@
         background: var(--lwc-border-strong, var(--lwc-border));
     }
 
-    #athleteLeaderboard > .sidebar .sidebar-filter-list .filter-section ul {
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    #athleteLeaderboard .sidebar-filter-list {
+        display: grid;
+        align-content: start;
+        gap: 18px;
+        padding-top: 14px;
     }
 
-    /* Long names keep whole words on one line. */
-    #athleteLeaderboard > .sidebar :is(#aging-clock-filter-section, #generation-filter-section) ul {
-        grid-template-columns: minmax(0, 1fr);
+    #athleteLeaderboard .sidebar-filter-list .filter-section[id] ul {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.4rem), 1fr));
+        gap: 6px;
     }
 
-    #athleteLeaderboard > .sidebar .sidebar-filter-list .filter-section li > label {
-        padding-inline: 0.6rem;
+    #athleteLeaderboard .sidebar-filter-list .filter-section li { max-width: none; }
+
+    #athleteLeaderboard .sidebar-filter-list .filter-section li > label {
+        --emblem: clamp(24px, 1.5rem, 34px);
+        padding: 4px 8px 4px 6px;
     }
 
-    #athleteLeaderboard > .sidebar .sidebar-filter-list .filter-label-copy {
-        font-size: 0.9rem;
+    #athleteLeaderboard .sidebar-filter-list .filter-label-copy {
+        gap: 5px;
+        font-size: 0.85rem;
     }
 
     #athleteLeaderboard > .sidebar .sidebar-heading {
+        padding-bottom: 6px;
         touch-action: pan-x;
-    }
-
-    #athleteLeaderboard > .sidebar.expanded .filter-section {
-        animation: lwc-deck-section 320ms var(--lwc-ease-enter, ease-out) both;
-        animation-delay: 120ms;
-    }
-
-    #athleteLeaderboard > .sidebar.expanded .filter-section:nth-child(n + 3) {
-        animation-delay: 180ms;
     }
 }
 
@@ -389,41 +527,70 @@
     #athleteLeaderboard .sidebar .clear-sidebar-filters[aria-hidden="true"] { display: none; }
     #athleteLeaderboard .sidebar .sidebar-close { display: grid; place-items: center; padding: 0; line-height: 1; }
     #athleteLeaderboard .sidebar .sidebar-filter-list { padding-block: 4px; }
-    #athleteLeaderboard .sidebar .sidebar-filter-list li > label { gap: 6px; padding-inline: 6px; }
     #athleteLeaderboard .sidebar .sidebar-results { padding-block: 4px max(4px, env(safe-area-inset-bottom)); }
     #athleteLeaderboard .sidebar .sidebar-show-results { padding: 4px 6px; overflow-wrap: anywhere; }
 }
 
-@keyframes lwc-deck-unroll {
-    from { clip-path: inset(0 0 100% 0); opacity: 0.4; }
-    to { clip-path: inset(0); opacity: 1; }
+/* ===== Motion ===== */
+/* Opening deals the tiles from the top left, later ones arriving slower rather than
+   starting later: a tile that waited unseen could not be pressed. Their fills follow. */
+#athleteLeaderboard > .sidebar[data-dealing] .filter-section li:nth-child(-n + 12) {
+    animation: lwc-deck-tile calc(240ms + var(--row, 0) * 60ms + var(--col, 0) * 25ms) var(--lwc-ease-enter, ease-out) both;
 }
 
-@keyframes lwc-deck-section {
-    from { opacity: 0; transform: translateY(8px); }
+#athleteLeaderboard > .sidebar[data-dealing] .filter-section li:nth-child(-n + 12) > label::after {
+    animation: lwc-deck-fill 480ms var(--lwc-ease-enter, ease-out) backwards;
+    animation-delay: calc(120ms + var(--row, 0) * 45ms + var(--col, 0) * 25ms);
+}
+
+#athleteLeaderboard #league-track-filter-section, #athleteLeaderboard #division-filter-section { --row: 1; }
+#athleteLeaderboard #generation-filter-section { --row: 2; }
+#athleteLeaderboard #exclusive-filter-section, #athleteLeaderboard #flag-filter-section { --row: 3; }
+#athleteLeaderboard .filter-section li:nth-child(2) { --col: 1; }
+#athleteLeaderboard .filter-section li:nth-child(3) { --col: 2; }
+#athleteLeaderboard .filter-section li:nth-child(4) { --col: 3; }
+#athleteLeaderboard .filter-section li:nth-child(n + 5) { --col: 4; }
+
+@keyframes lwc-deck-unroll {
+    from { clip-path: inset(0 0 100% 0); }
+    to { clip-path: inset(0); }
+}
+
+@keyframes lwc-deck-tile {
+    from { opacity: 0; transform: translateY(14px); }
+}
+
+@keyframes lwc-deck-fill {
+    from { translate: -100% 0; }
+}
+
+@keyframes lwc-flags-more {
+    0%, 92% { --more: 1.5rem; }
+    100% { --more: 0px; }
 }
 
 @keyframes lwc-filter-stamp {
-    0% { transform: scale(0.75); }
-    55% { transform: scale(1.2); }
+    0% { transform: scale(0.4); }
+    55% { transform: scale(1.25); }
     100% { transform: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
     #athleteLeaderboard .sidebar-filter-list .filter-section li > label,
     #athleteLeaderboard .sidebar-filter-list .filter-section li > label::after,
+    #athleteLeaderboard .sidebar-filter-list .filter-label-copy .filter-icon,
     #athleteLeaderboard > .sidebar,
     #athleteLeaderboard > .sidebar.expanded {
         transition: none;
     }
 
     #athleteLeaderboard > .sidebar.expanded .sidebar-panel,
-    #athleteLeaderboard > .sidebar.expanded .filter-section,
+    #athleteLeaderboard > .sidebar[data-dealing] .filter-section li:nth-child(n),
+    #athleteLeaderboard > .sidebar[data-dealing] .filter-section li:nth-child(n) > label::after,
     #athleteLeaderboard .sidebar-filter-list .filter-section li > label > input[type="checkbox"]:checked {
         animation: none;
     }
 }
-
 
 /* The non-interactive copy travels above the open deck. */
 .leaderboard-selection-chip--ghost {

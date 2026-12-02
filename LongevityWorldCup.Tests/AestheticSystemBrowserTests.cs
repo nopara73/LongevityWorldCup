@@ -1261,6 +1261,9 @@ public sealed class AestheticSystemBrowserTests(
                 case "css/leaderboard-ordering.css":
                     await AssertOrderingContainerBoundariesAsync(page, source.ToArray());
                     break;
+                case "css/leaderboard-filters.css":
+                    await LeagueFilterBoardBrowserTests.AssertColumnBoundaryAsync(page, source.ToArray());
+                    break;
                 case "css/leaderboard-feel.css":
                     await LeaderboardSelectionBrowserTests.AssertMastheadContainerBoundaryAsync(page, source.ToArray());
                     break;
