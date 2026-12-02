@@ -437,9 +437,7 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
         await page.GotoAsync("/leaderboard?search=quartz%20runner%202");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await Assertions.Expect(page.Locator("#leaderboardResultCount")).ToHaveTextAsync("0 athletes");
-        var toggle = page.Locator(".sidebar-toggle");
-        if (await toggle.GetAttributeAsync("aria-expanded") != "true") await toggle.ClickAsync();
-        await Assertions.Expect(toggle).ToHaveAttributeAsync("aria-expanded", "true");
+        await OpenSidebarAsync(page);
         var pheno = page.Locator("input[name=agingClockView][value=pheno]");
         await Assertions.Expect(pheno).ToBeVisibleAsync();
         await Assertions.Expect(pheno).ToBeEnabledAsync();
@@ -513,11 +511,12 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
         await page.GotoAsync("/league/pheno?search=cedar%20runner");
         await Assertions.Expect(Rows(page)).ToHaveCountAsync(1);
         await Assertions.Expect(Rows(page).Locator(".rank")).ToHaveTextAsync("1");
-        await page.Locator(".sidebar-toggle").ClickAsync();
+        await OpenSidebarAsync(page);
         var flags = page.Locator("#flag-filter-section input[name=flag]");
         Assert.True(await flags.CountAsync() > 1);
         await page.Locator("#flag-filter-section input:not(:disabled)").First.CheckAsync();
         await Assertions.Expect(page.Locator(".leaderboard-selection-chip")).ToHaveCountAsync(3);
+        await OpenSidebarAsync(page);
         await Assertions.Expect(page.Locator("#flag-filter-section li:visible")).ToHaveCountAsync(1);
         await Assertions.Expect(page.Locator("#flag-filter-section input:not(:disabled)")).ToHaveCountAsync(1);
         await Assertions.Expect(Rows(page).Locator(".rank")).ToHaveTextAsync("1");
@@ -529,17 +528,23 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
     }
 
     [Theory]
-    [InlineData("division")]
-    [InlineData("flag")]
-    [InlineData("generation")]
-    [InlineData("leagueTrack")]
-    public async Task SidebarMultiSelect_KeepsOtherMembersOfTheSameGroupAvailable(string group)
+    [InlineData("division", false)]
+    [InlineData("flag", false)]
+    [InlineData("flag", true)]
+    [InlineData("generation", false)]
+    [InlineData("leagueTrack", false)]
+    public async Task SidebarMultiSelect_KeepsOtherMembersOfTheSameGroupAvailable(string group, bool docked)
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var page = await context.NewPageAsync();
         await page.GotoAsync("/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
-        await page.Locator(".sidebar-toggle").ClickAsync();
+        if (docked)
+        {
+            await Rows(page).Nth(24).EvaluateAsync("row => row.scrollIntoView({ block: 'center', behavior: 'instant' })");
+            await Assertions.Expect(page.Locator(".leaderboard-toolbar.is-docked:not(.is-away)")).ToBeVisibleAsync();
+        }
+        await OpenSidebarAsync(page);
         var options = page.Locator($"input[name={group}]");
         var first = options.Nth(0);
         var second = options.Nth(1);
@@ -547,6 +552,10 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
         var secondCount = await ReadVisibleFilterCountAsync(second.Locator("..").Locator(".filter-count"));
         await first.CheckAsync();
         await Assertions.Expect(Rows(page)).ToHaveCountAsync(firstCount);
+        if (docked)
+            await Assertions.Expect(page.Locator(".sidebar-toggle")).ToHaveAttributeAsync("aria-expanded", "false");
+        // Applied filters close the docked desktop panel.
+        await OpenSidebarAsync(page);
         await Assertions.Expect(second).ToBeEnabledAsync();
         await Assertions.Expect(second).ToBeVisibleAsync();
         await Assertions.Expect(second.Locator("..").Locator(".filter-count")).ToHaveTextAsync(secondCount.ToString());
@@ -796,6 +805,14 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
     }
 
     private static ILocator Rows(IPage page) => page.Locator(".leaderboard tbody tr[data-athlete-name]:visible");
+
+    private static async Task OpenSidebarAsync(IPage page)
+    {
+        var toggle = page.Locator(".sidebar-toggle");
+        if (await toggle.GetAttributeAsync("aria-expanded") != "true")
+            await toggle.ClickAsync();
+        await Assertions.Expect(toggle).ToHaveAttributeAsync("aria-expanded", "true");
+    }
 
     private static async Task<int> ReadVisibleFilterCountAsync(ILocator count)
     {
