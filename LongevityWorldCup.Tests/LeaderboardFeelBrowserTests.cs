@@ -389,6 +389,21 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
                 const view = document.querySelector('[name=leaderboardView]:checked').value;
                 const bortz = view === 'bortz' || (view === 'ultimate' && athlete.bortzRankResult != null);
                 const bio = peek.querySelector('.is-bio');
+                const result = bortz ? athlete.bortzRankResult : athlete.phenoRankResult;
+                const lane = peek.querySelector('.age-lane');
+                if (lane) {
+                    // The lane draws the ages the card shows, on the scale of the oldest.
+                    const track = lane.getBoundingClientRect(), crowd = athlete.crowdCount > 0 ? athlete.crowdAge : null;
+                    const age = bio ? result.chrono : athlete.chronologicalAge;
+                    const max = Math.max(age, crowd ?? 0, bio ? result.bio : 0);
+                    const wrong = [['chronological', age], ['crowd', crowd], ['biological', bio ? result.bio : null]].filter(([name, value]) => {
+                        const mark = lane.querySelector('.age-lane-' + name)?.getBoundingClientRect();
+                        return !mark !== (value === null)
+                            || mark && Math.abs(mark.left + mark.width / 2 - track.left - value / max * track.width) > 1.2;
+                    });
+                    if (wrong.length) throw new Error(`Wrong lane marks: ${JSON.stringify(wrong)}`);
+                }
+                else if (bio) throw new Error('The card with two ages has no lane.');
                 return peek.querySelector('.lb-peek-metric').textContent === row.querySelector('.age-reduction').textContent.trim()
                     && (view === 'crowd' || view.endsWith('improvement') ? bio === null : bio.textContent === (bortz ? athlete.bortzRankResult : athlete.phenoRankResult).bio.toFixed(1))
                     && peek.scrollHeight <= peek.clientHeight + 1 && peek.scrollWidth <= peek.clientWidth + 1;
@@ -410,6 +425,43 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(card).ToBeHiddenAsync();
         await Assertions.Expect(row.Locator(".athlete-name")).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task TallRowPreview_KeepsItsProfileLinkTouchableUnderTheStickyHeader()
+    {
+        // CSS viewport of a 390 × 844 window at 200% browser zoom.
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 195, Height = 422 },
+            HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        await context.AddInitScriptAsync("localStorage.setItem('gmaSkipAll','true')");
+        await RouteAthleteFixtureAsync(context, athletes =>
+        {
+            var athlete = athletes.Single(a => (string?)a!["Name"] == "Vishwamithra Shashishekara")!;
+            athlete["CrowdAge"] = 33.5;
+            athlete["CrowdCount"] = 120;
+            athlete["Placements"] = new System.Text.Json.Nodes.JsonArray(126, 126, 126, 125);
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/leaderboard");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var row = page.Locator(Rows + "[data-athlete-name='Vishwamithra Shashishekara']");
+        await row.EvaluateAsync("r => r.scrollIntoView({block:'center', behavior:'instant'})");
+        await Assertions.Expect(page.Locator(".site-sticky-header")).ToBeInViewportAsync();
+        await row.Locator(".rank-td").TapAsync();
+        var link = page.Locator("#leaderboard-peek .lb-peek-top");
+        await Assertions.Expect(link).ToBeVisibleAsync();
+        Assert.True(await link.EvaluateAsync<bool>("""
+            link => {
+                const r = link.getBoundingClientRect();
+                return link.contains(document.elementFromPoint(r.left + r.width / 2, r.top + 2));
+            }
+            """), "The upper part of the preview link must receive touches.");
+        await link.TapAsync();
+        await Assertions.Expect(page.Locator("#detailsModal .modal-content"))
+            .ToHaveAttributeAsync("data-athlete-slug", "vishwamithra-shashishekara");
     }
 
     [Theory]

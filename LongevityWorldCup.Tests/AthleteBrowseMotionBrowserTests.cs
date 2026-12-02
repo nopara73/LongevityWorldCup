@@ -63,7 +63,7 @@ public sealed class AthleteBrowseMotionBrowserTests(
             new MutationObserver(records => records.forEach(record => {
                 const figure = record.target;
                 if (figure.dataset.lwcCount) {
-                    window.__motion.counts.push({ id: figure.id, shown: figure.dataset.lwcCount, text: figure.textContent });
+                    window.__motion.counts.push({ id: figure.id, board: !!figure.closest('.athlete-age-board'), shown: figure.dataset.lwcCount, text: figure.textContent });
                 }
             })).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-lwc-count'] });
             localStorage.setItem('gmaSkipAll', 'true');
@@ -257,37 +257,40 @@ public sealed class AthleteBrowseMotionBrowserTests(
         Assert.NotEqual("hidden", await page.EvaluateAsync<string>("() => getComputedStyle(document.body).overflow"));
     }
 
-    [Fact]
-    public async Task Ages_CountInWhenTheyComeIntoViewWhileTheirTextStaysExact()
+    [Theory]
+    [InlineData(1440, 900)]
+    [InlineData(390, 844)]
+    public async Task AgeBoard_ShowsMeasuredFiguresAndFinalMarksOnEntry(int width, int height)
     {
-        await using var context = await NewContextAsync(1440, 900, dark: false, reducedMotion: false);
+        await using var context = await NewContextAsync(width, height, dark: false, reducedMotion: false);
         var page = await context.NewPageAsync();
-        await OpenProfileAtBortzAgeAsync(page);
-        await page.WaitForFunctionAsync(
+        await OpenWenProfileAsync(page);
+        var board = page.Locator(".athlete-age-board");
+        var failures = await board.EvaluateAsync<string[]>(
             """
-            () => window.__motion.counts.some(entry => entry.id === 'lowestBortzAge')
-                && !document.querySelector('#detailsModal [data-lwc-count]')
-            """);
-
-        var result = await page.EvaluateAsync<JsonElement>(
-            """
-            () => {
-                const counts = window.__motion.counts.filter(entry => entry.id === 'lowestBortzAge');
-                return {
-                    chrono: parseFloat(document.getElementById('chronologicalAge').textContent),
-                    final: document.getElementById('lowestBortzAge').textContent,
-                    first: parseFloat(counts[0].shown),
-                    steps: new Set(counts.map(entry => entry.shown)).size,
-                    textChanged: counts.some(entry => entry.text !== document.getElementById('lowestBortzAge').textContent),
-                    after: getComputedStyle(document.getElementById('lowestBortzAge')).color
-                };
+            async board => {
+                const lane = board.querySelector('#lowestBortzAgeContainer .age-lane');
+                const failures = new Set();
+                lane.scrollIntoView({ block: 'center', behavior: 'instant' });
+                const start = performance.now();
+                do {
+                    await new Promise(requestAnimationFrame);
+                    const track = lane.getBoundingClientRect(), max = Number(board.style.getPropertyValue('--age-max'));
+                    const offset = name => Number(lane.style.getPropertyValue('--age-' + name)) / max * track.width;
+                    const knob = lane.querySelector('.age-lane-biological').getBoundingClientRect();
+                    const bar = lane.querySelector('.age-lane-reduction').getBoundingClientRect();
+                    if (!track.width || Math.abs(knob.left + knob.width / 2 - track.left - offset('low')) > 1)
+                        failures.add('knob away from lowest measured age');
+                    if (Math.abs(bar.left - track.left - Math.min(offset('from'), offset('to'))) > 1 ||
+                        Math.abs(bar.right - track.left - Math.max(offset('from'), offset('to'))) > 1)
+                        failures.add('bar away from ranked blood draw');
+                } while (performance.now() - start < 550);
+                for (const entry of window.__motion.counts.filter(entry => entry.board))
+                    failures.add(entry.id + ' displayed ' + entry.shown + ' over ' + entry.text);
+                return [...failures];
             }
             """);
-        // A biological age counts from the calendar age to the result.
-        Assert.Equal(result.GetProperty("chrono").GetDouble(), result.GetProperty("first").GetDouble(), 0.6);
-        Assert.True(result.GetProperty("steps").GetInt32() >= 4, "The age should visibly count, not jump.");
-        Assert.False(result.GetProperty("textChanged").GetBoolean(), "The figure's own text must stay the final value while it counts.");
-        Assert.NotEqual("rgba(0, 0, 0, 0)", result.GetProperty("after").GetString());
+        Assert.Empty(failures);
     }
 
     [Theory]
@@ -433,10 +436,13 @@ public sealed class AthleteBrowseMotionBrowserTests(
     {
         await using var context = await NewContextAsync(1440, 900, false, false);
         var page = await context.NewPageAsync();
+        await UseChartFixtureAsync(context);
         await page.Clock.InstallAsync();
-        var figure = await OpenProfileAtBortzAgeAsync(page);
+        await OpenWenProfileAsync(page);
+        var figure = page.Locator("#ageRadarCenterBio");
+        await figure.ScrollIntoViewIfNeededAsync();
         var anyOverlay = new System.Text.RegularExpressions.Regex(".*");
-        await page.WaitForFunctionAsync("() => window.__motion.counts.some(c => c.id === 'lowestBortzAge')");
+        await page.WaitForFunctionAsync("() => window.__motion.counts.some(c => c.id === 'ageRadarCenterBio')");
         await Assertions.Expect(figure).Not.ToHaveAttributeAsync("data-lwc-count", anyOverlay);
 
         // Synthetic values isolate formatting from the athlete calculation pipeline.
@@ -446,12 +452,12 @@ public sealed class AthleteBrowseMotionBrowserTests(
             await figure.EvaluateAsync(
                 "(f, value) => { window.__motion.counts.length = 0; window.__motion.visibility.length = 0; f.textContent = value; }", value);
             await page.WaitForFunctionAsync(
-                "value => window.__motion.visibility.some(c => c.id === 'lowestBortzAge' && c.text === value && c.visible)", value);
+                "value => window.__motion.visibility.some(c => c.id === 'ageRadarCenterBio' && c.text === value && c.visible)", value);
             await Assertions.Expect(figure).Not.ToHaveAttributeAsync("data-lwc-count", anyOverlay);
             Assert.Equal(value, await figure.InnerTextAsync());
 
             var recordedText = await page.EvaluateAsync<string[]>(
-                "() => window.__motion.counts.filter(c => c.id === 'lowestBortzAge').map(c => c.text)");
+                "() => window.__motion.counts.filter(c => c.id === 'ageRadarCenterBio').map(c => c.text)");
             if (value == "—") Assert.Empty(recordedText);
             else
             {
@@ -538,17 +544,18 @@ public sealed class AthleteBrowseMotionBrowserTests(
         Assert.Empty(failures);
     }
 
-    private static async Task<ILocator> OpenProfileAtBortzAgeAsync(IPage page)
+    internal static Task UseChartFixtureAsync(IBrowserContext context) =>
+        context.RouteAsync("https://cdn.jsdelivr.net/npm/chart.js@*", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/javascript",
+            Path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "chart.umd.js")
+        }));
+
+    private static async Task OpenWenProfileAsync(IPage page)
     {
         await NavigateToLeaderboardAsync(page, "/leaderboard?search=wen");
         await page.Locator(Rows + " a.athlete-name[href='/athlete/wen-z']:visible").ClickAsync();
         await WaitForProfileAsync(page);
-        // The browser fixture stubs Chart.js. Its shorter fallback moves the age
-        // board, so let it take its place before scrolling to the figure.
-        await Assertions.Expect(page.Locator("#ageRadarFallback")).ToBeVisibleAsync();
-        var figure = page.Locator("#lowestBortzAge");
-        await figure.ScrollIntoViewIfNeededAsync();
-        return figure;
     }
 
     private static async Task NavigateToLeaderboardAsync(IPage page, string path)

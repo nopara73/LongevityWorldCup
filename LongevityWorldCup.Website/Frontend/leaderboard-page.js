@@ -6382,6 +6382,11 @@ function populateModal(fullAthleteData, athleteData, rankSummary) {
     getRuntimeElementById('ageReductionPercent').parentElement.hidden = !Number.isFinite(athleteData.ageReductionPercent);
     populateProfilePace('bortzPaceOfAging', athleteData.lowestBortzAge, athleteData.chronoAtLowestBortzAge, athletesOrderedByBortzPace, athleteData.name);
     populateProfilePace('paceOfAging', athleteData.lowestPhenoAge, athleteData.chronoAtLowestPhenoAge, athletesOrderedByPace, athleteData.name);
+    renderAgeLanes({
+        now: athleteData.chronologicalAge,
+        bortz: ageLane(athleteData.lowestBortzAge, athleteData.bortzRankResult, athleteData.chronoAtLowestBortzAge),
+        pheno: ageLane(athleteData.lowestPhenoAge, athleteData.phenoRankResult, athleteData.chronoAtLowestPhenoAge)
+    });
     updateAthleteInfoGrouping();
 
     deferUnavailableProfileFacts();
@@ -8207,6 +8212,43 @@ function updateAthleteCrowdAge(athleteSlug, crowdAge, crowdCount) {
     }
 }
 
+// The profile's ages on one scale: each clock's lane runs from birth to the
+// oldest age shown. The bar is the ranked result's own reduction, measured from
+// the age at its blood draw, which can be another one than the lowest age's.
+const ageLanes = { now: null, crowd: null, guess: null, bortz: null, pheno: null };
+
+function ageLane(lowest, ranked, chronological) {
+    if (!Number.isFinite(lowest)) return null;
+    const to = ranked ? ranked.chrono : chronological;
+    return { low: lowest, from: ranked ? ranked.bio : lowest, to: Number.isFinite(to) ? to : lowest };
+}
+
+function renderAgeLanes(changes) {
+    Object.assign(ageLanes, changes);
+    const board = runtimeRoot.querySelector('#athlete-stats .athlete-age-board');
+    if (!board) return;
+    const lanes = [ageLanes.bortz, ageLanes.pheno].filter(Boolean);
+    const oldest = Math.max(...[ageLanes.now, ageLanes.crowd, ageLanes.guess,
+        ...lanes.flatMap(lane => [lane.low, lane.from, lane.to])].filter(Number.isFinite), 1);
+    board.style.setProperty('--age-max', oldest.toFixed(3));
+    for (const name of ['now', 'crowd', 'guess']) {
+        if (Number.isFinite(ageLanes[name])) board.style.setProperty(`--age-${name}`, ageLanes[name].toFixed(3));
+        else board.style.removeProperty(`--age-${name}`);
+    }
+    for (const clock of ['bortz', 'pheno']) {
+        const lane = board.querySelector(`#lowest${clock === 'bortz' ? 'Bortz' : 'Pheno'}AgeContainer > .age-lane`);
+        if (!lane || !ageLanes[clock]) continue;
+        // The server draws the marks with the profile it renders; every other page starts empty.
+        if (!lane.firstElementChild) {
+            for (const mark of ['reduction', 'chronological', 'crowd', 'guess', 'biological']) {
+                lane.appendChild(document.createElement('span')).className = 'age-lane-' + mark;
+            }
+        }
+        for (const [name, age] of Object.entries(ageLanes[clock])) lane.style.setProperty(`--age-${name}`, age.toFixed(3));
+        lane.toggleAttribute('data-older', ageLanes[clock].from > ageLanes[clock].to);
+    }
+}
+
 function updateCrowdContainer(crowdAge, crowdCount) {
     const crowdContainer = getRuntimeElementById('crowdAgeContainer');
     restoreInactiveProfileContent(crowdContainer);
@@ -8224,6 +8266,7 @@ function updateCrowdContainer(crowdAge, crowdCount) {
         getRuntimeElementById('crowdAge').textContent = crowdAge.toFixed(0);
         getRuntimeElementById('crowdCount').textContent = crowdCount.toFixed(0);
     }
+    renderAgeLanes({ crowd: hasCrowdAge ? crowdAge : null });
     if (crowdContainer.hidden) deferInactiveProfileContent(crowdContainer);
 }
 
@@ -8268,6 +8311,7 @@ function updateYourGuess() {
         // hide if no guess
         yourGuessContainer.hidden = true;
     }
+    renderAgeLanes({ guess });
     if (yourGuessContainer.hidden) deferInactiveProfileContent(yourGuessContainer);
     updateAthleteInfoGrouping();
 }

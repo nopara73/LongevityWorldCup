@@ -3,7 +3,7 @@
 // - Opening and closing move the whole readable card, keeping identity attached.
 // - Stepping between athletes (buttons, arrow keys or a horizontal swipe)
 //   gives the new profile a small directional arrival without hiding its content.
-// - The profile's ages count in once they are on screen.
+// - The radar summary counts in once it is on screen.
 // - The shared motion controller owns board movement when rankings change.
 // - Closing returns scroll and focus to the row of the athlete you ended on.
 //
@@ -26,7 +26,7 @@
     const root = document.documentElement;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const rowSelector = "tr[data-athlete-name], .podium-item[data-athlete-name]";
-    const figureSelector = ".age-board-figure, #ageRadarCenterValue, #ageRadarCenterBio";
+    const figureSelector = "#ageRadarCenterValue, #ageRadarCenterBio";
     const swipeExclusions = "a, button, input, select, textarea, canvas, iframe, [contenteditable]:not([contenteditable='false']), [role='button'], [role='slider'], [role='tablist'], [role='listbox'], [role='menu'], .age-clock-switch, .athlete-share-menu";
     let gateOpen = false;
 
@@ -300,7 +300,7 @@
     document.addEventListener("lwc:gesture-cancel", () => cancelSwipe(false));
     document.addEventListener("visibilitychange", () => { if (document.hidden) cancelSwipe(false); });
 
-    // --- Ages count in --------------------------------------------------------------
+    // --- Radar figures count in --------------------------------------------------------------
 
     const counts = new WeakMap<Element, number>();
     let shownText = new WeakMap<Element, string>();
@@ -335,24 +335,10 @@
         };
     }
 
-    // Biological ages start at the calendar age and count to the result;
-    // reductions grow from zero; pace of aging settles from 1.
     function startValue(figure: Element, value: number): number {
+        if (figure.id !== "ageRadarCenterBio") return 0;
         const chrono = parseFloat(modal!.querySelector("#chronologicalAge")?.textContent || "");
-        switch (figure.id) {
-            case "lowestBortzAge":
-            case "lowestPhenoAge":
-            case "crowdAge":
-            case "ageRadarCenterBio":
-                return Number.isFinite(chrono) ? chrono : value;
-            case "paceOfAging":
-            case "bortzPaceOfAging":
-                return 1;
-            case "chronologicalAge":
-                return value;
-            default:
-                return 0;
-        }
+        return Number.isFinite(chrono) ? chrono : value;
     }
 
     function stopCount(figure: HTMLElement): void {
@@ -382,7 +368,7 @@
             return `${target.prefix}${sign}${Math.abs(value).toFixed(target.decimals)}${target.suffix}`;
         };
         const tick = (now: number): void => {
-            const progress = Math.min(1, (now - start) / duration);
+            const progress = Math.max(0, Math.min(1, (now - start) / duration));
             if (progress >= 1 || !enabled() || !isOpen() || isClosing() || !figure.isConnected || (figure.textContent || "") !== text) {
                 stopCount(figure);
                 return;
@@ -448,7 +434,7 @@
         pendingCounts.clear();
         waiting.forEach((_, figure) => watcher?.unobserve(figure));
         waiting.clear();
-        modal!.querySelectorAll<HTMLElement>("[data-lwc-count]").forEach(stopCount);
+        modal!.querySelectorAll<HTMLElement>(figureSelector).forEach(stopCount);
         shownText = new WeakMap();
     }
 
@@ -596,7 +582,9 @@
         if (!card || card === observedContent) return;
         contentObserver.disconnect();
         observedContent = card;
-        contentObserver.observe(card, { attributes: true, attributeFilter: ["data-athlete-step", "class"], childList: true, characterData: true, subtree: true });
+        contentObserver.observe(card, { attributes: true, attributeFilter: ["class"] });
+        card.querySelectorAll(figureSelector).forEach(figure =>
+            contentObserver.observe(figure, { childList: true, characterData: true, subtree: true }));
     }
 
     new MutationObserver(() => {
