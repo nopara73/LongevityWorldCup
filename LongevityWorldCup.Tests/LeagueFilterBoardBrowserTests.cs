@@ -14,6 +14,7 @@ public sealed class LeagueFilterBoardBrowserTests(PlaywrightBrowserFixture brows
     [InlineData(820, 1180, 0)]
     [InlineData(390, 844, 2)]
     [InlineData(360, 740, 2)]
+    [InlineData(195, 422, 1)]
     public async Task Tiles_KeepTheirNamesWholeAndTheirCountsOnTheSameLine(int width, int height, int columns)
     {
         await using var context = await NewContextAsync(Browser, App, new()

@@ -527,7 +527,6 @@
     #athleteLeaderboard .sidebar .clear-sidebar-filters[aria-hidden="true"] { display: none; }
     #athleteLeaderboard .sidebar .sidebar-close { display: grid; place-items: center; padding: 0; line-height: 1; }
     #athleteLeaderboard .sidebar .sidebar-filter-list { padding-block: 4px; }
-    #athleteLeaderboard .sidebar .sidebar-filter-list .filter-label-copy { flex-wrap: wrap; }
     #athleteLeaderboard .sidebar .sidebar-results { padding-block: 4px max(4px, env(safe-area-inset-bottom)); }
     #athleteLeaderboard .sidebar .sidebar-show-results { padding: 4px 6px; overflow-wrap: anywhere; }
 }
