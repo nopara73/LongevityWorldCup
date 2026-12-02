@@ -246,6 +246,54 @@ public sealed partial class StickyPlayScrollBrowserTests(
         AssertScrolledState(await page.EvaluateAsync<ScrollState>(Snapshot));
     }
 
+    [Theory]
+    [InlineData("/", 1440)]
+    [InlineData("/history", 820)]
+    [InlineData("/leaderboard", 390)]
+    public async Task Banner_CondensesIntoTheSameBarItHandsOverTo(string route, int width)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(),
+            ViewportSize = new() { Width = width, Height = 844 },
+            ReducedMotion = ReducedMotion.NoPreference
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(route, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.EvaluateAsync("() => document.fonts.ready");
+        await page.WaitForFunctionAsync("() => document.documentElement.hasAttribute('data-header-condense')");
+        var range = await page.EvaluateAsync<double>("() => parseFloat(document.documentElement.style.getPropertyValue('--condense-range'))");
+        Assert.InRange(range, 8, 200);
+
+        // At the hand-over the banner has become the bar: every control stands where the bar's does.
+        await page.EvaluateAsync("y => scrollTo({ top: y, behavior: 'instant' })", range);
+        var offsets = await page.EvaluateAsync<double[]>("""
+            async () => {
+                await new Promise(requestAnimationFrame);
+                await new Promise(requestAnimationFrame);
+                const banner = document.querySelector('header[role=banner]');
+                const bar = document.getElementById('site-sticky-header');
+                const pairs = [
+                    [banner.querySelector('.header-link > .main-logo-image'), bar.querySelector('.site-sticky-header-logo')],
+                    [banner.querySelector('.join-game:not(.scrolled-button)'), bar.querySelector('.scrolled-button')],
+                    [banner.querySelector('.site-menu-toggle'), bar.querySelector('.site-menu-toggle')]
+                ];
+                const out = pairs.flatMap(([a, b]) => {
+                    const r = a.getBoundingClientRect(), s = b.getBoundingClientRect();
+                    return [r.left - s.left, r.top - s.top, r.width - s.width, r.height - s.height];
+                });
+                return out;
+            }
+            """);
+        Assert.All(offsets, offset => Assert.InRange(offset, -2, 2));
+
+        // Back at the top the banner is whole again.
+        await page.EvaluateAsync("() => scrollTo({ top: 0, behavior: 'instant' })");
+        await page.WaitForFunctionAsync("() => getComputedStyle(document.querySelector('header[role=banner]')).translate === 'none' || getComputedStyle(document.querySelector('header[role=banner]')).translate === '0px'");
+        await Assertions.Expect(page.Locator("header[role=banner] .join-game:not(.scrolled-button)")).ToContainTextAsync("PLAY");
+    }
+
     private static void AssertScrolledState(ScrollState state)
     {
         Assert.True(state.StickyPlay, $"Header PLAY is not painted and hit-testable at y={state.Y}.");
