@@ -61,6 +61,7 @@ const eventsPageAssets = document.currentScript.dataset;
         delete tbody.dataset.month;
         tbody.style.removeProperty('--event-month-height');
         monthHeadingObserver?.disconnect();
+        if (tbody.closest('.event-board-page')) window.highlightsCalendar?.update([]);
 
         const row = document.createElement('tr');
         const cell = document.createElement('td');
@@ -230,6 +231,23 @@ const eventsPageAssets = document.currentScript.dataset;
         if(n===1) return '<i class="fa-solid fa-crown rank-icon" style="color: gold;" title="1st place" aria-label="1st place"></i>';
         if(n===2) return '<i class="fa-solid fa-medal rank-icon" style="color: silver;" title="2nd place" aria-label="2nd place"></i>';
         if(n===3) return '<i class="fa-solid fa-award rank-icon" style="color: #cd7f32;" title="3rd place" aria-label="3rd place"></i>';
+        return '';
+    }
+    const MOMENT_TYPES = new Set([EVENT_TYPE.NewRank, EVENT_TYPE.AthleteCountMilestone, EVENT_TYPE.CustomEvent, EVENT_TYPE.LongevitymaxxingChallengeResult, EVENT_TYPE.BecamePro, EVENT_TYPE.BiologicalAgeImproved, EVENT_TYPE.CrowdAgeTop10Change, EVENT_TYPE.AgeImprovementTop10Change, EVENT_TYPE.PhenoAgeTop10Change]);
+    function yearsGained(r){
+        return r.type === EVENT_TYPE.BiologicalAgeImproved ? r.bioAgeFrom - r.bioAgeTo : NaN;
+    }
+    // The Highlights page draws what happened beside the sentence.
+    function highlightFigure(r, athlete, longestGain){
+        const figures = window.highlightsFigures;
+        if (!figures) return '';
+        if (r.type === EVENT_TYPE.Joined) return figures.flag(athlete?.Flag ?? athlete?.flag);
+        if (r.type === EVENT_TYPE.BiologicalAgeImproved) return figures.gain(yearsGained(r), longestGain);
+        if (r.type === EVENT_TYPE.NewRank) return figures.ladder(Number.isFinite(r.rank) ? r.rank : getCurrentPlacement(athlete), r.previousPlace);
+        if (r.type === EVENT_TYPE.LongevitymaxxingChallengeResult) return figures.ladder(r.place, null);
+        // These events name a previous place only inside the top ten.
+        if (r.type === EVENT_TYPE.CrowdAgeTop10Change || r.type === EVENT_TYPE.AgeImprovementTop10Change || r.type === EVENT_TYPE.PhenoAgeTop10Change)
+            return figures.ladder(r.place, r.previousPlace ?? Infinity);
         return '';
     }
     // A small mark on the portrait says what kind of moment the row is.
@@ -415,6 +433,8 @@ const eventsPageAssets = document.currentScript.dataset;
         return `<span class="event-rival"><img src="${esc(pic)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">${esc(lead)}</span>${esc(rest.map(word=>` ${word}`).join(''))}`;
     }
 
+    // Everyone a row names besides its own athlete carries a face.
+    let rivalSubject=null;
     function renderTextWithSlugLinks(text, linkNames, athletesIndex, afterSlug){
         const s=String(text);
         const rx=/slug\[(.+?)\]/g;
@@ -434,7 +454,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 : "";
 
             const targetAttrs = openLinksInNewTab ? ` target="_blank" rel="noopener"` : ``;
-            const label=athletePageTargetSlug && a && !isSelf ? withRivalPortrait(name, athletePic(a)) : esc(name);
+            const label=a && rivalSubject && key!==rivalSubject ? withRivalPortrait(name, athletePic(a)) : esc(name);
             const piece=shouldLink
                 ? `<a href="${href}"${modalAttrs}${targetAttrs}>${label}</a>`
                 : `<span class="athlete-name-text">${label}</span>`;
@@ -932,6 +952,18 @@ const eventsPageAssets = document.currentScript.dataset;
         observeMonthReveal(table, heading);
     }
 
+    // One athlete's moments of a day stand under one portrait; the sentences
+    // after the first open on their verb. Their subject stays for assistive technology.
+    function markAthleteRun(row, previous){
+        const slug = row.dataset.primarySlug;
+        const repeat = !!slug && slug === previous?.dataset.primarySlug && !!row.dataset.day && row.dataset.day === previous.dataset.day;
+        row.classList.toggle('athlete-repeat', repeat);
+        row.classList.remove('athlete-lead');
+        previous?.classList.toggle('athlete-lead', repeat && !previous.classList.contains('athlete-repeat'));
+        row.querySelectorAll('.event-sentence > .name-and-rank:first-child a, .event-sentence > .event-inline-text:first-child > .name-and-rank:first-child a')
+            .forEach(link => repeat ? link.setAttribute('tabindex', '-1') : link.removeAttribute('tabindex'));
+    }
+
     function markFeedGroups(tbody){
         const chapters=!!tbody.closest('.event-board-page');
         const profile=!!tbody.closest('#events-embed-root');
@@ -971,6 +1003,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 appendMonthHeading(table, group, month);
             }
             if(chapters){
+                markAthleteRun(r, rows[i-1]);
                 const details=r.nextElementSibling?.classList.contains('details-row')?r.nextElementSibling:null;
                 if (day) group._readingRows.push(r);
                 group.appendChild(r);
@@ -1288,11 +1321,13 @@ const eventsPageAssets = document.currentScript.dataset;
                 table.appendChild(group);
                 if (month) appendMonthHeading(table, group, month);
             }
+            markAthleteRun(row, previous);
             if (day) group._readingRows.push(row);
             updateHighlightFreshness(row, now);
             group.append(...unit);
             previous = row;
         });
+        window.highlightsFigures?.watch(units.map(([row]) => row));
     }
 
     function mountFeedMore(table){
@@ -1859,6 +1894,8 @@ const eventsPageAssets = document.currentScript.dataset;
 
         const nextNodes = [];
         const rowsToRender = rows;
+        const longestGain = chapters ? Math.max(0, ...rows.map(yearsGained).filter(Number.isFinite)) : 0;
+        const seenBefore = chapters && options.seenMode ? readSeenAt(options.seenMode) : 0;
 
         const afterNameWithCurrentRankFor = () => (slug, aObj) => {
             if (!aObj) return "";
@@ -1889,7 +1926,8 @@ const eventsPageAssets = document.currentScript.dataset;
             // Selection bookkeeping can change during fitting without changing
             // the event's content or its already decoded portrait.
             const { homepageHighlightSelection, ...content } = r;
-            const signature = JSON.stringify([content, dateLabel, feedRowSlugs(r).map(options.snapshotFor), linkNames, openLinksInNewTab, allowBadgeClicks]);
+            const figureHtml = chapters ? highlightFigure(r, a, longestGain) : '';
+            const signature = JSON.stringify([content, dateLabel, feedRowSlugs(r).map(options.snapshotFor), linkNames, openLinksInNewTab, allowBadgeClicks, figureHtml]);
             const retained = existingRows.get(String(r.id));
             if (retained?._feedSignature === signature) {
                 setFeedRowIndex(retained, idx);
@@ -1910,6 +1948,7 @@ const eventsPageAssets = document.currentScript.dataset;
             const img = a ? athletePic(a) : "";
 
             const primaryKey = r.primarySlug ? slugifyLocal(normalizeLinkId(r.primarySlug)) : "";
+            rivalSubject = chapters ? primaryKey : athletePageTargetSlug;
             const isSelfRow = athletePageTargetSlug && primaryKey===athletePageTargetSlug;
 
             let avatarHtml = "";
@@ -1951,6 +1990,7 @@ const eventsPageAssets = document.currentScript.dataset;
             }
 
             let msgHtml = "";
+            let measureHtml = "";
             let overflowBadgeHtml = '';
 
             if (r.type === EVENT_TYPE.BadgeAward && r.primarySlug) {
@@ -2100,7 +2140,8 @@ const eventsPageAssets = document.currentScript.dataset;
                         : `${nameWithRank} lost the ${esc(placeText)} ${leagueHtml} position`;
                 } else {
                     const prevText = prevHtml ? `, ahead&nbsp;of ${prevHtml}` : "";
-                    msgHtml = `${nameWithRank} ${esc(movementText)} in ${leagueHtml}${prevText} <span class="event-inline-text event-measurement">(<strong class="age-years-accent">${esc(crowdAgeText)}</strong> years, ${esc(crowdCountText)} guesses)</span>`;
+                    msgHtml = `${nameWithRank} ${esc(movementText)} in ${leagueHtml}${prevText}`;
+                    measureHtml = `<strong class="age-years-accent">${esc(crowdAgeText)}</strong> years, ${esc(crowdCountText)} guesses`;
                 }
             } else if ((r.type === EVENT_TYPE.AgeImprovementTop10Change || r.type === EVENT_TYPE.PhenoAgeTop10Change) && r.primarySlug) {
                 const nameWithRank = renderTextWithSlugLinks(
@@ -2137,7 +2178,8 @@ const eventsPageAssets = document.currentScript.dataset;
                         ? renderTextWithSlugLinks(`slug[${r.prevSlug}]`, linkNames, athletesIndex, afterNameWithCurrentRankFor())
                         : "";
                     const prevText = prevHtml ? `, ahead&nbsp;of ${prevHtml}` : "";
-                    msgHtml = `${nameWithRank} ${esc(movementText)} in ${leagueHtml}${prevText} <span class="event-inline-text event-measurement">(${isPhenoRank ? "age reduction: " : ""}<strong class="age-years-accent">${esc(improvementText)}</strong> years)</span>`;
+                    msgHtml = `${nameWithRank} ${esc(movementText)} in ${leagueHtml}${prevText}`;
+                    measureHtml = `${isPhenoRank ? "age reduction: " : ""}<strong class="age-years-accent">${esc(improvementText)}</strong> years`;
                 }
             } else if (r.type === EVENT_TYPE.NewRank && r.primarySlug) {
                 const taken = Number.isFinite(r.rank) ? r.rank : getCurrentPlacement(a);
@@ -2271,6 +2313,16 @@ const eventsPageAssets = document.currentScript.dataset;
                 msgHtml = r.type === EVENT_TYPE.Joined ? `${tokenHtml} joined ${rel}` : `${tokenHtml}`;
             }
 
+            // Under its figure a measurement needs no brackets to set it apart.
+            if (measureHtml) measureHtml = `<span class="event-inline-text event-measurement">${chapters ? measureHtml : `(${measureHtml})`}</span>`;
+            if (chapters && !isCustomEvent) {
+                const figure = figureHtml || measureHtml ? `<div class="event-figure">${figureHtml}${measureHtml && ` ${measureHtml}`}</div>` : '';
+                const flagged = r.type === EVENT_TYPE.Joined;
+                msgHtml = `${flagged ? figure : ''}<div class="event-sentence">${msgHtml}</div>${flagged ? '' : figure}`;
+            } else if (measureHtml) {
+                msgHtml += ` ${measureHtml}`;
+            }
+
             const tr = retained || document.createElement("tr");
             if (tr._feedToggle) tr.removeEventListener('click', tr._feedToggle);
             tr._feedToggle = null;
@@ -2280,7 +2332,11 @@ const eventsPageAssets = document.currentScript.dataset;
             delete tr.dataset.primarySlug;
             delete tr.dataset.highlightSelection;
             delete tr.dataset.day;
+            delete tr.dataset.news;
             tr.className = "row-appear main-row";
+            if (chapters && MOMENT_TYPES.has(r.type)) tr.classList.add('is-moment');
+            // A figure plays only for what this reader has not met yet.
+            if (chapters && !retained && (!options.seenMode || +new Date(r.occurredAt || 0) > seenBefore)) tr.dataset.news = '';
             setFeedRowIndex(tr, idx);
             tr.dataset.groupId = `g_${idx}`;
             tr.dataset.eventTypeName = eventTypeName(r.type);
@@ -2308,8 +2364,8 @@ const eventsPageAssets = document.currentScript.dataset;
                 }
                 // A row about someone else already shows their portrait.
                 if (r.primarySlug && !isSelfRow) cell.querySelector('.event-rival img')?.remove();
-                cell.querySelectorAll('.event-rival img').forEach(img => img.addEventListener('error', () => img.remove(), { once: true }));
             }
+            tr.querySelectorAll('.event-rival img').forEach(img => img.addEventListener('error', () => img.remove(), { once: true }));
             const overflowBadge = tr.querySelector('.badge-overflow-count');
             if (overflowBadge && overflowBadgeHtml) window.LwcBadges?.stashOverflow(overflowBadge, overflowBadgeHtml);
 
@@ -2446,6 +2502,7 @@ const eventsPageAssets = document.currentScript.dataset;
         expandedEvents.forEach(id => renderedTimelineRows.get(id)?._setCustomEventExpanded?.(true));
 
         markFeedGroups(tbody);
+        if (chapters) window.highlightsFigures?.watch(table.querySelectorAll('tr.main-row'));
         if (chapters) mountFeedMore(table);
         table.closest('.events-board').style.removeProperty('min-height');
 

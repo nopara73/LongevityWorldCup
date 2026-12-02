@@ -3,6 +3,7 @@
     const grid = calendar.querySelector('.event-pulse-grid');
     const slot = calendar.parentElement;
     const rail = document.querySelector('.event-pulse-rail');
+    const page = calendar.closest('main');
     const wide = matchMedia('(min-width: 1280px)');
     const formatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', calendar: 'gregory', timeZone: 'UTC' });
     let blocks = new Map();
@@ -40,7 +41,9 @@
             cell.type = 'button';
             cell.tabIndex = -1;
         } else cell.setAttribute('aria-hidden', 'true');
-        if (new Date(day * dayMs).getUTCDate() === 1) cell.classList.add('is-month-start');
+        const date = new Date(day * dayMs).getUTCDate();
+        cell.classList.toggle('is-month-start', date === 1);
+        cell.classList.toggle('is-month-week', date <= 7);
         return cell;
     }
 
@@ -159,6 +162,10 @@
         entries = next;
         calendar.hidden = !next.size;
         slot.hidden = !next.size;
+        // The page leaves the room it kept for the calendar to a feed without days.
+        slot.removeAttribute('data-waiting');
+        rail.removeAttribute('data-waiting');
+        page?.classList.toggle('has-no-calendar', !next.size);
         if (!tabStop?.isConnected) setTabStop(next.values().next().value?.cell || null);
     }
 

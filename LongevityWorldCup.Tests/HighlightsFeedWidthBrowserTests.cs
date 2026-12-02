@@ -34,11 +34,23 @@ public sealed class HighlightsFeedWidthBrowserTests(
             () => {
                 const board = document.querySelector('.event-board-page .events-board').getBoundingClientRect();
                 const heading = document.querySelector('.event-board-heading').getBoundingClientRect();
-                const avatar = document.querySelector('.event-board-page .events-board tr.main-row .avatar, .event-board-page .events-board tr.main-row .avatar-fallback').getBoundingClientRect();
-                return [board.width, (board.left + board.right) / 2, innerWidth / 2, avatar.width, heading.width];
+                const avatar = document.querySelector('.event-board-page .events-board tr.main-row:not(.is-moment) .avatar, .event-board-page .events-board tr.main-row:not(.is-moment) .avatar-fallback').getBoundingClientRect();
+                const calendar = document.querySelector('.event-pulse-rail .event-pulse')?.getBoundingClientRect();
+                const menu = document.querySelector('#lwc-site-header .site-header-actions')?.getBoundingClientRect();
+                // Wide, the feed and its calendar fill the site's column; narrower, the feed stands alone.
+                const right = calendar ? calendar.right : board.right;
+                return [board.width, (board.left + right) / 2, innerWidth / 2, avatar.width, heading.width, right - board.left, calendar ? 1 : 0, menu ? menu.right - right : 0];
             }
             """);
-        Assert.True(layout[0] <= 862, $"{width}px: the feed is {layout[0]}px wide; it should read at a column's width.");
+        if (layout[6] == 1)
+        {
+            Assert.InRange(layout[5], 1151, 1153);
+            Assert.InRange(Math.Abs(layout[7]), 0, 1);
+        }
+        else
+        {
+            Assert.True(layout[0] <= 862, $"{width}px: the feed is {layout[0]}px wide; it should read at a column's width.");
+        }
         Assert.InRange(Math.Abs(layout[1] - layout[2]), 0, 2);
         Assert.InRange(layout[3], 31, 33);
         Assert.InRange(Math.Abs(layout[4] - layout[0]), 0, 2);
@@ -114,9 +126,9 @@ public sealed class HighlightsFeedWidthBrowserTests(
                     const box = target.getBoundingClientRect();
                     if (box.width < 44 || box.height < 44) issues.push(`${target.className} is smaller than 44px`);
                 }
-                const avatarSize = 32;
                 for (const avatar of document.querySelectorAll('.events-board .avatar, .events-board .avatar-fallback')) {
                     const box = avatar.getBoundingClientRect();
+                    const avatarSize = avatar.closest('tr.is-moment') ? (innerWidth > 600 ? 48 : 40) : 32;
                     if (Math.abs(box.width - avatarSize) > 1 || Math.abs(box.height - avatarSize) > 1)
                         issues.push(`avatar is ${box.width}x${box.height}, expected ${avatarSize}`);
                 }

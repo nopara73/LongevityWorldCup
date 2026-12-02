@@ -122,8 +122,8 @@
         border-radius: var(--lwc-radius-pill, 999px);
     }
 
-    /* Highlights rows tint like leaderboard rows already do, with the same accent edge. */
-    :root:not([data-lwc-input="touch"]) .events-board table tbody tr.main-row:hover > td:first-child {
+    /* Homepage Highlights tint like leaderboard rows already do, with the same accent edge. */
+    :root:not([data-lwc-input="touch"]) [id="events-root-index"] .events-board table tbody tr.main-row:hover > td:first-child {
         box-shadow: inset 3px 0 0 var(--lwc-accent, #087685);
     }
 
@@ -314,6 +314,6 @@
     background-color: var(--lwc-hover-tint);
 }
 
-:root[data-lwc-input="keyboard"] .events-board table tbody tr.main-row:focus-within > td:first-child {
+:root[data-lwc-input="keyboard"] [id="events-root-index"] .events-board table tbody tr.main-row:focus-within > td:first-child {
     box-shadow: inset 3px 0 0 var(--lwc-accent, #087685);
 }

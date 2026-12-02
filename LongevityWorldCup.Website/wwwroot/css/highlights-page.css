@@ -110,10 +110,11 @@ main.event-board-page {
     --event-date-column: 4.5rem;
     /* Month headings stop under the site's sticky bar. */
     --event-month-top: max(3.25rem, var(--site-sticky-height, 0px));
-    --event-avatar-target: 44px;
+    --event-avatar-target: 52px;
     --event-avatar-inset: 0px;
     --event-avatar-gap: var(--lwc-space-3, 12px);
     --event-avatar-size: 32px;
+    --event-moment-size: 48px;
     --event-message-start: calc(var(--event-date-column) + var(--event-avatar-column));
     /* The timeline passes through the centre of every portrait. */
     --event-rail-x: calc(var(--event-date-column) + var(--event-avatar-inset) + var(--event-avatar-target) / 2 - 1px);
@@ -243,7 +244,10 @@ main.event-board-page {
 }
 
 .event-board-page .events-board tbody td.event-message .event-message-cell {
-    display: block;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--lwc-space-1, 4px) var(--lwc-space-5, 24px);
     min-height: 0;
     padding-block: var(--lwc-space-2, 8px);
     font-size: var(--lwc-type-body, 1rem);
@@ -318,21 +322,11 @@ main.event-board-page {
     padding: 0;
 }
 
-/* Announcements: the chevron belongs to its title, and the opened
-   story is a panel that starts where the message starts. */
+/* Announcements: the chevron closes the card, where the other rows have
+   their figures, and the opened story is a panel that starts where the
+   message starts. */
 .event-board-page .events-board .custom-event-title {
     font-weight: 700;
-}
-
-.event-board-page .events-board table tbody tr.custom-event-row:not(.custom-event-no-details) td.event-message .event-message-cell {
-    padding-right: 0;
-}
-
-.event-board-page .events-board table tbody tr.custom-event-row:not(.custom-event-no-details) .custom-event-expander {
-    position: relative;
-    inset: auto;
-    margin: -10px 0 -10px var(--lwc-space-1, 4px);
-    vertical-align: middle;
 }
 
 .event-board-page .events-board .custom-event-expander::after {
@@ -415,11 +409,16 @@ main.event-board-page {
     opacity: .35;
 }
 
-.event-board-page .events-board tr.events-skeleton-row .event-message-cell {
-    display: flex;
-    flex-direction: column;
+.event-board-page .events-board tbody tr.events-skeleton-row td.event-message .event-message-cell {
+    flex-flow: column nowrap;
+    align-items: flex-start;
     gap: var(--lwc-space-2, 8px);
     padding-block: var(--lwc-space-3, 12px);
+}
+
+.event-board-page .events-board tr.events-skeleton-row:is(:nth-child(1), :nth-child(3)) {
+    --event-avatar-size: var(--event-moment-size);
+    min-height: 68px;
 }
 
 .event-board-page .events-board tr.events-skeleton-row .event-message-cell::after {
@@ -533,8 +532,7 @@ main.event-board-page {
     --event-day-rule: var(--event-rail);
 }
 
-.event-board-page .events-board tbody tr.main-row.day-start:has(+ tr.main-row.day-repeat),
-.event-board-page .events-board tbody tr.main-row.day-repeat:has(+ tr.main-row.day-repeat) {
+.event-board-page .events-board tbody tr.main-row:not(.custom-event-row):has(+ tr.main-row.day-repeat) {
     padding-bottom: 0;
 }
 
@@ -565,7 +563,7 @@ main.event-board-page {
     align-items: center;
     min-height: 44px;
     box-sizing: border-box;
-    padding: var(--lwc-space-2, 8px) var(--lwc-space-2, 8px) var(--lwc-space-2, 8px) var(--lwc-space-5, 20px);
+    padding: var(--lwc-space-2, 8px) 56px var(--lwc-space-2, 8px) var(--lwc-space-5, 20px);
     border-radius: var(--lwc-radius-md, 8px);
     background: var(--details-bg);
     box-shadow: inset 3px 0 0 var(--custom-event-accent);
@@ -582,7 +580,8 @@ main.event-board-page {
 .event-board-page .events-board table tbody tr.custom-event-row:has(+ tr.custom-event-details:hover),
 .event-board-page .events-board table tbody tr.custom-event-row + tr.custom-event-details,
 .event-board-page .events-board table tbody tr.custom-event-row + tr.custom-event-details:hover,
-.event-board-page .events-board table tbody tr.custom-event-row:hover + tr.custom-event-details {
+.event-board-page .events-board table tbody tr.custom-event-row:hover + tr.custom-event-details,
+.event-board-page .events-board table tbody tr.custom-event-row.is-open:hover + tr.custom-event-details {
     background-color: transparent;
     box-shadow: none;
     transform: none;
@@ -657,8 +656,10 @@ main.event-board-page {
 
     .event-board-page .events-board {
         --event-date-column: 0px;
-        --event-avatar-inset: var(--lwc-space-1, 4px);
+        --event-avatar-target: 44px;
+        --event-avatar-inset: var(--lwc-space-2, 8px);
         --event-avatar-gap: var(--lwc-space-2, 8px);
+        --event-moment-size: 40px;
     }
 
     .event-board-page .events-board tbody tr.main-row,
@@ -810,7 +811,7 @@ main.event-board-page {
     }
 
     .event-board-page .events-board table tbody tr.main-row.custom-event-row > td.event-message .event-message-cell {
-        padding: var(--lwc-space-2, 8px) var(--lwc-space-1, 4px) var(--lwc-space-2, 8px) var(--lwc-space-4, 16px);
+        padding: var(--lwc-space-2, 8px) 48px var(--lwc-space-2, 8px) var(--lwc-space-4, 16px);
     }
 
     .event-board-page .events-board .custom-event-row .custom-event-title {
@@ -885,7 +886,7 @@ main.event-board-page {
 }
 
 /* The rows of a month that is still on its way wait just below their place. */
-.event-board-page .events-board tbody:has(> tr.events-month-row:not(.is-revealed)) > tr.main-row.row-appear:not(.is-visible) {
+.event-board-page .events-board tbody > tr.events-month-row:not(.is-revealed) ~ tr.main-row.row-appear:not(.is-visible) {
     transform: translateY(14px);
 }
 
@@ -934,18 +935,9 @@ main.event-board-page {
 
 
 /* ===== Reading the day =====
-   A day number leads its own first line instead of floating at the middle of
-   a wrapped message. While a month is pinned, its band carries the day under
-   the reader's eye; the number rolls as days pass. Events from the last day
-   breathe on the rail, and the rail answers the pointer. */
-@media (min-width: 601px) {
-    .event-board-page .events-board tbody tr.main-row > td.col-date {
-        align-self: start;
-        /* Centre the number on the message's first line (1.5em line, 8px pad). */
-        padding-top: calc(var(--lwc-space-2, 8px) + (1.5rem - 1.375rem) / 2);
-    }
-}
-
+   While a month is pinned, its band carries the day under the reader's eye;
+   the number rolls as days pass. Events from the last day breathe on the
+   rail, and the rail answers the pointer. */
 /* The band's day: a chip that appears at the band's end once the month is pinned. */
 .event-board-page .events-board tbody tr.events-month-row > th {
     gap: var(--lwc-space-2, 8px);
@@ -1011,6 +1003,10 @@ main.event-board-page {
     }
 }
 
+:root[data-lwc-input="keyboard"] .event-board-page .events-board tr.main-row:focus-within {
+    box-shadow: inset 3px 0 0 var(--secondary-color, #087685);
+}
+
 @media (prefers-reduced-motion: reduce) {
     .event-board-page .events-day-chip,
     .event-board-page .events-board .event-avatar-frame,
@@ -1029,7 +1025,24 @@ main.event-board-page { position: relative; }
     height: var(--pulse-strip-height);
 }
 .event-pulse-rail, .event-pulse-slot[hidden], .event-pulse[hidden] { display: none; }
+/* While the feed loads, its calendar holds empty days. */
+.event-pulse-slot[data-waiting]::before,
+.event-pulse-rail[data-waiting]::before {
+    content: '';
+    display: block;
+    box-sizing: border-box;
+    height: 100%;
+    padding: 3px;
+    border: 1px solid var(--lwc-border);
+    border-radius: var(--lwc-radius-md, 8px);
+    background:
+        repeating-linear-gradient(var(--lwc-surface) 0 4px, transparent 4px 20px, var(--lwc-surface) 20px 24px) content-box,
+        repeating-linear-gradient(90deg, var(--lwc-surface) 0 4px, transparent 4px 20px, var(--lwc-surface) 20px 24px) content-box,
+        linear-gradient(var(--lwc-surface-muted), var(--lwc-surface-muted)) content-box,
+        var(--lwc-surface);
+}
 .event-pulse {
+    --event-pulse-month: color-mix(in srgb, var(--lwc-border-strong) 70%, transparent);
     position: relative;
     box-sizing: border-box;
     width: fit-content;
@@ -1096,7 +1109,17 @@ main.event-board-page { position: relative; }
     background: var(--lwc-surface-muted);
     box-shadow: inset 0 0 0 1px var(--lwc-border);
 }
-.event-pulse-cell.is-month-start::before { border-block-start: 2px solid var(--lwc-border-strong); }
+/* One stepped line divides two months: past the first week's days, and before the first. */
+.event-pulse-cell.is-month-week { position: relative; }
+.event-pulse-cell.is-month-week::after {
+    content: '';
+    position: absolute;
+    inset: -1px 0 0 -1px;
+    border: solid var(--event-pulse-month);
+    border-width: 0 1px 0 0;
+    pointer-events: none;
+}
+.event-pulse-cell.is-month-start:not(:first-child)::after { border-top-width: 1px; }
 .event-pulse-cell[aria-current]::before {
     outline: 2px solid var(--secondary-color);
     outline-offset: 1px;
@@ -1112,12 +1135,22 @@ main.event-board-page { position: relative; }
     scroll-margin-block-start: var(--event-month-height, 40px);
 }
 @media (min-width: 1280px) {
+    /* The feed and the calendar beside it fill the site's own column, edge to edge. */
+    main.event-board-page {
+        --feed-calendar: 196px;
+        --feed-width: calc(1152px - var(--feed-calendar));
+    }
+    .event-board-heading,
+    .event-board-page .events-board,
+    .event-board-page .options-container {
+        margin-inline: calc((100% - 1152px) / 2) auto;
+    }
     .event-pulse-slot { display: none; }
     .event-pulse-rail {
         display: block;
         position: absolute;
         inset-block: var(--feed-clearance) 0;
-        left: calc(50% + 430px + 16px);
+        left: calc(50% + 576px - var(--feed-calendar) + 16px);
     }
     .event-pulse {
         position: sticky;
@@ -1127,8 +1160,260 @@ main.event-board-page { position: relative; }
         padding: 5px;
         box-shadow: var(--lwc-shadow-sm);
     }
+    .event-pulse-rail[data-waiting]::before {
+        position: sticky;
+        top: calc(max(3.25rem, var(--site-sticky-height, 0px)) + 0.75rem);
+        width: 180px;
+        height: calc(100dvh - max(3.25rem, var(--site-sticky-height, 0px)) - 1.5rem);
+        padding: 5px;
+    }
+    main.event-board-page.has-no-calendar { --feed-calendar: 0px; }
     .event-pulse-grid { flex-direction: column; }
     .event-pulse-week { flex-direction: row; }
+    .event-pulse-cell.is-month-week::after { border-width: 0 0 1px; }
+    .event-pulse-cell.is-month-start:not(:first-child)::after { border-width: 0 0 1px 1px; }
     .event-pulse-gap { width: 168px; height: 24px; background-size: 100% 1px; }
     .event-pulse-gap::before { transform: rotate(90deg) skew(-20deg); }
+}
+
+/* ===== What happened =====
+   A moment stands larger than the traffic around it: its portrait is a
+   medallion, and what happened is drawn beside its sentence. One athlete's
+   moments of a day share one portrait, as they do on a profile. */
+.event-board-page .events-board tbody tr.main-row:is(.is-moment, .athlete-lead):not(.athlete-repeat) {
+    --event-avatar-size: var(--event-moment-size);
+    min-height: 68px;
+}
+
+.event-board-page .events-board .event-sentence {
+    flex: 1 1 20rem;
+    min-width: 0;
+}
+
+.event-board-page .events-board tr.main-row:not(.is-moment) .event-sentence {
+    color: var(--events-muted);
+}
+
+.event-board-page .events-board .event-rocket-tail i {
+    color: var(--events-text);
+}
+
+.event-board-page .events-board .milestone-count {
+    font-family: Orbitron, Roboto, sans-serif;
+    font-size: 1.25em;
+    line-height: 1;
+}
+
+.event-board-page .events-board tr.main-row:is(.is-moment, .athlete-lead) .event-kind {
+    --event-kind-size: 20px;
+    right: -3px;
+    bottom: -3px;
+}
+
+.event-board-page .events-board tr.main-row.athlete-repeat :is(.avatar, .avatar-fallback) {
+    display: none;
+}
+
+.event-board-page .events-board tr.main-row.athlete-repeat .avatar-link {
+    text-decoration: none;
+}
+
+.event-board-page .events-board tr.main-row.athlete-repeat .event-kind {
+    --event-kind-size: 28px;
+    position: static;
+    box-shadow: 0 0 0 4px var(--card-bg);
+    font-size: 13px;
+}
+
+.event-board-page .events-board tr.main-row.athlete-repeat :is(.event-sentence, .event-sentence > .event-inline-text:first-child) > .name-and-rank:first-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap !important;
+}
+
+.event-board-page .events-board tr.main-row.athlete-repeat .event-sentence::first-letter {
+    text-transform: uppercase;
+}
+
+.event-board-page .events-board .event-kind[data-place="1"] { background: #ffd700; color: #101820; }
+.event-board-page .events-board .event-kind[data-place="2"] { background: #c0c0c0; color: #101820; }
+.event-board-page .events-board .event-kind[data-place="3"] { background: #cd7f32; color: #101820; }
+
+/* Everyone else in the sentence has a face too. */
+.event-board-page .events-board td.event-message .event-message-cell .event-rival {
+    white-space: nowrap;
+}
+
+.event-board-page .event-rival img {
+    position: relative;
+    top: -1px;
+    width: 22px;
+    height: 22px;
+    margin: -3px .3rem -3px .1rem;
+    border-radius: 50%;
+    object-fit: cover;
+    vertical-align: middle;
+    box-shadow: 0 0 0 1px var(--events-border);
+    transition: box-shadow var(--feed-fast) var(--feed-ease);
+}
+
+.event-board-page a:is(:hover, :focus-visible) .event-rival img {
+    box-shadow: 0 0 0 2px var(--secondary-color, #087685);
+}
+
+.event-board-page .events-board .event-figure {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    line-height: 1.35;
+}
+
+.event-board-page .events-board .event-measurement {
+    color: var(--events-muted);
+    font-size: var(--lwc-type-sm, .875rem);
+    font-variant-numeric: tabular-nums;
+}
+
+/* A flight of ten steps: the tenth place is the lowest, the first the top. */
+.event-ladder {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 30px;
+    padding-inline: 2px;
+    border-bottom: 1px solid var(--events-border);
+}
+
+.event-ladder > i {
+    flex: none;
+    box-sizing: border-box;
+    width: 7px;
+    border-radius: 2px 2px 0 0;
+    background: color-mix(in srgb, var(--secondary-color) 24%, var(--card-bg));
+    transform-origin: bottom;
+}
+
+.event-ladder > i:nth-child(1) { height: 5px; }
+.event-ladder > i:nth-child(2) { height: 7px; }
+.event-ladder > i:nth-child(3) { height: 9px; }
+.event-ladder > i:nth-child(4) { height: 12px; }
+.event-ladder > i:nth-child(5) { height: 14px; }
+.event-ladder > i:nth-child(6) { height: 17px; }
+.event-ladder > i:nth-child(7) { height: 19px; }
+.event-ladder > i:nth-child(8) { height: 22px; }
+.event-ladder > i:nth-child(9) { height: 25px; }
+.event-ladder > i:nth-child(10) { height: 28px; }
+
+.event-ladder > [data-step="above"] {
+    border: 1px solid var(--events-border);
+    border-bottom: 0;
+    background: transparent;
+}
+
+.event-ladder > [data-step="climbed"] {
+    background: color-mix(in srgb, var(--secondary-color) 58%, var(--card-bg));
+}
+
+.event-ladder > [data-step="now"] {
+    background: var(--secondary-color);
+}
+
+.event-ladder[data-place="1"] > [data-step="now"] { background: #ffd700; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .22); }
+.event-ladder[data-place="2"] > [data-step="now"] { background: #c0c0c0; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .22); }
+.event-ladder[data-place="3"] > [data-step="now"] { background: #cd7f32; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .22); }
+
+/* Years gained: the bar ends at the new age, younger to the left. */
+.event-gain {
+    position: relative;
+    display: block;
+    width: 7.5rem;
+    height: 16px;
+    background: linear-gradient(var(--events-border), var(--events-border)) center / 100% 2px no-repeat;
+}
+
+.event-gain > i {
+    position: absolute;
+    inset-block: 6px;
+    right: 0;
+    width: calc(var(--gain) * 100%);
+    border-radius: 2px;
+    background: #4caf50;
+    transform-origin: right;
+}
+
+.event-gain > b {
+    position: absolute;
+    top: 2px;
+    right: calc(var(--gain) * 100% - 6px);
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #4caf50;
+    box-shadow: 0 0 0 2px var(--card-bg);
+}
+
+.event-gain::after {
+    content: "";
+    position: absolute;
+    inset-block: 1px;
+    right: 0;
+    width: 2px;
+    border-radius: 1px;
+    background: var(--events-text);
+}
+
+.event-flag > .fi {
+    display: block;
+    width: 1.75rem;
+    height: 1.3125rem;
+    border-radius: 4px;
+    background-size: cover;
+    box-shadow: 0 0 0 1px var(--events-border);
+    font-size: 0;
+}
+
+/* Flags arrive as their rows come into view. */
+.event-figure:not([data-seen]) .fi {
+    background-image: none;
+}
+
+@media (min-width: 601px) {
+    .event-board-page .events-board .event-figure:first-child {
+        order: 1;
+    }
+}
+
+@media (max-width: 600px) {
+    .event-board-page .events-board tbody tr.main-row:not(.custom-event-row) td.event-message .event-message-cell {
+        display: block;
+    }
+
+    .event-board-page .events-board .event-figure {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 12px;
+        margin-block: 6px 10px;
+    }
+
+    /* The flag moves to its portrait, where the profile wears it. */
+    .event-board-page .events-board .event-figure:first-child {
+        position: absolute;
+        z-index: 1;
+        top: calc(var(--event-rail-top) + 5px);
+        left: calc(var(--event-avatar-inset) + var(--event-avatar-target) / 2 - 22px);
+        margin: 0;
+    }
+
+    .event-flag > .fi {
+        width: 18px;
+        height: 14px;
+        border-radius: 3px;
+        box-shadow: 0 0 0 2px var(--card-bg);
+    }
 }

@@ -130,7 +130,7 @@ public sealed class EventBoardBrowserTests(
     [InlineData(601, 100, "hu-HU")]
     [InlineData(1440, 200, "de-DE")]
     [InlineData(320, 200, "ja-JP")]
-    public async Task HighlightsPage_KeepsEachDateBesideItsEventAndTheChevronBesideItsTitle(int width, int textPercent, string locale)
+    public async Task HighlightsPage_KeepsEachDateBesideItsEventAndTheChevronClosingItsCard(int width, int textPercent, string locale)
     {
         await using var context = await Browser.NewContextAsync(new BrowserNewContextOptions
         {
@@ -185,10 +185,11 @@ public sealed class EventBoardBrowserTests(
                     if (!besideMessage && !overMessage && !repeatedDay) issues.push(`${id}: date is far from its event`);
                 }
                 const title = document.querySelector('tr.main-row[data-event-id="timeline-announcement"] .custom-event-title');
+                const card = title.closest('.event-message-cell').getBoundingClientRect();
                 const expander = title.querySelector('.custom-event-expander');
                 const range = document.createRange();
                 range.selectNodeContents(title.firstChild);
-                const words = [...range.getClientRects()].pop();
+                const words = [...range.getClientRects()];
                 const chevron = expander.getBoundingClientRect();
                 const glyph = getComputedStyle(expander, '::before');
                 // Translation can report 43.9999847 for a 44px box. Tolerate
@@ -198,12 +199,12 @@ public sealed class EventBoardBrowserTests(
                     for(let node=expander;node;node=node.parentElement){const value=getComputedStyle(node).transform;if(value!=='none')transforms.push([node.tagName,node.className,value]);}
                     issues.push(`chevron touch target is small (${chevron.width}x${chevron.height}; ${JSON.stringify(transforms)})`);
                 }
-                // After the last word, or (when the title fills its line) starting the next line under it.
-                const afterWords = Math.abs(chevron.top + chevron.height / 2 - (words.top + words.height / 2)) <= 4
-                    && chevron.left >= words.right - 1 && chevron.left - words.right <= 16;
-                const underTitle = chevron.top >= words.bottom - 1 && chevron.top - words.bottom <= 12
-                    && Math.abs(chevron.left - parseFloat(getComputedStyle(expander).marginLeft) - title.getBoundingClientRect().left) <= 2;
-                if (!afterWords && !underTitle) issues.push(`chevron is not beside its title (words ${Math.round(words.left)}-${Math.round(words.right)} x ${Math.round(words.top)}-${Math.round(words.bottom)}, chevron ${Math.round(chevron.left)} x ${Math.round(chevron.top)}-${Math.round(chevron.bottom)}, title left ${Math.round(title.getBoundingClientRect().left)})`);
+                // The chevron closes its card, centred on it, where other rows have their figures; no word runs under it.
+                if (card.right - chevron.right < 0 || card.right - chevron.right > 8
+                    || Math.abs(chevron.top + chevron.height / 2 - (card.top + card.height / 2)) > 1)
+                    issues.push(`chevron does not close its card (card ${Math.round(card.right)} x ${Math.round(card.top)}-${Math.round(card.bottom)}, chevron ${Math.round(chevron.right)} x ${Math.round(chevron.top)}-${Math.round(chevron.bottom)})`);
+                if (words.some(word => word.width > 0 && word.right > chevron.left + 1))
+                    issues.push('the title runs under its chevron');
                 if (getComputedStyle(expander).position === 'static' && glyph.position === 'absolute')
                     issues.push('chevron glyph escapes its button');
                 if (document.documentElement.scrollWidth > innerWidth + 1) issues.push('page overflows');

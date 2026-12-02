@@ -438,7 +438,7 @@ public sealed class HighlightsEventAnatomyBrowserTests(
             """
             cell => {
                 const badge = cell.querySelector('.badge-class').getBoundingClientRect();
-                const word = [...cell.childNodes].find(node => node.nodeType === 3 && node.textContent.includes('adds'));
+                const word = [...cell.querySelector('.event-sentence').childNodes].find(node => node.nodeType === 3 && node.textContent.includes('adds'));
                 const range = document.createRange();
                 range.selectNodeContents(word);
                 const line = [...range.getClientRects()].filter(rect => rect.width > 0).pop();

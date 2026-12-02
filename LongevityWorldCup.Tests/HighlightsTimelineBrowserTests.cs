@@ -87,7 +87,9 @@ public sealed partial class HighlightsTimelineBrowserTests(
                     const railX = rowBox.left + parseFloat(style.backgroundPositionX) + 1;
                     if (Math.abs(railX - (box.left + box.width / 2)) > 1.5)
                         issues.push(`${row.dataset.eventId}: rail ${railX} misses the portrait centre ${box.left + box.width / 2}`);
-                    if (Math.abs(box.width - 32) > 1) issues.push(`${row.dataset.eventId}: portrait is ${box.width}px`);
+                    // A moment's portrait is a medallion; the traffic around it stays small.
+                    const size = row.classList.contains('is-moment') ? (innerWidth > 600 ? 48 : 40) : 32;
+                    if (Math.abs(box.width - size) > 1) issues.push(`${row.dataset.eventId}: portrait is ${box.width}px, expected ${size}`);
                     if (!getComputedStyle(portrait).boxShadow.includes('0px 0px 0px 4px'))
                         issues.push(`${row.dataset.eventId}: portrait has no ring on the rail`);
                 }
@@ -135,7 +137,11 @@ public sealed partial class HighlightsTimelineBrowserTests(
                 const issues = [];
                 const row = document.querySelector('.events-skeleton-row');
                 const avatar = row.querySelector('.events-skeleton-avatar').getBoundingClientRect();
-                if (Math.abs(avatar.width - 32) > 1) issues.push(`skeleton portrait is ${avatar.width}px`);
+                // The first sketched day opens with a moment's medallion.
+                if (Math.abs(avatar.width - (innerWidth > 600 ? 48 : 40)) > 1) issues.push(`skeleton portrait is ${avatar.width}px`);
+                const calendar = document.querySelector(innerWidth >= 1280 ? '.event-pulse-rail' : '.event-pulse-slot');
+                if (getComputedStyle(calendar, '::before').content === 'none' || calendar.getBoundingClientRect().height < 150)
+                    issues.push('the calendar keeps no place while the days load');
                 if (getComputedStyle(row.querySelector('.event-message-cell'), '::after').content === 'none')
                     issues.push('the skeleton has one line');
                 if (innerWidth > 600 && getComputedStyle(row.querySelector('.col-date'), '::before').content === 'none')
