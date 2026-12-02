@@ -34,7 +34,7 @@ public sealed record BiologicalAgeLeaderboardEntry(
     double BiologicalAge,
     double AgeReduction);
 
-public class AthleteDataService : IAthleteSnapshotProvider, IDisposable
+public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 {
     private static readonly Regex IsoDateLike = new(@"^\d{4}-\d{1,2}-\d{1,2}$", RegexOptions.Compiled);
     private static readonly HashSet<string> ProfileImageExtensions =
@@ -2289,115 +2289,6 @@ public class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         return list;
     }
 
-    public int?[] GetPlacements(string athleteSlug)
-    {
-        return _db.Run(sqlite =>
-        {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = "SELECT Placements FROM Athletes WHERE Key=@k";
-            cmd.Parameters.AddWithValue("@k", athleteSlug);
-            return ParsePlacements(cmd.ExecuteScalar() as string);
-        });
-    }
-
-    private static int?[] ParsePlacements(string? json)
-    {
-        try
-        {
-            var placements = json is null ? null : JsonSerializer.Deserialize<int?[]>(json);
-            Array.Resize(ref placements, 4);
-            return placements;
-        }
-        catch (JsonException)
-        {
-            return new int?[4];
-        }
-    }
-
-    public void SetPlacements(string athleteSlug, int?[] placements)
-    {
-        using var operation = _reloadOperations.Enter();
-        if (placements is null) throw new ArgumentNullException(nameof(placements));
-        if (placements.Length != 4) placements = new[] { placements.ElementAtOrDefault(0), placements.ElementAtOrDefault(1), placements.ElementAtOrDefault(2), placements.ElementAtOrDefault(3) };
-
-        var json = JsonSerializer.Serialize(placements);
-
-        _reloadLock.Wait();
-        try
-        {
-            _db.Run(sqlite =>
-            {
-                using var cmd = sqlite.CreateCommand();
-                cmd.CommandText = "UPDATE Athletes SET Placements=@p WHERE Key=@k";
-                cmd.Parameters.AddWithValue("@p", json);
-                cmd.Parameters.AddWithValue("@k", athleteSlug);
-                cmd.ExecuteNonQuery();
-            });
-
-            lock (_athletesJsonLock)
-            {
-                var athleteJson = _athletes
-                    .OfType<JsonObject>()
-                    .FirstOrDefault(o => string.Equals(
-                        o["AthleteSlug"]?.GetValue<string>(),
-                        athleteSlug,
-                        StringComparison.OrdinalIgnoreCase));
-
-                if (athleteJson != null)
-                {
-                    var arr = new JsonArray();
-                    foreach (var v in placements) arr.Add(v is int x ? JsonValue.Create(x) : null);
-                    athleteJson["Placements"] = arr;
-                }
-            }
-        }
-        finally
-        {
-            _reloadLock.Release();
-        }
-
-        PushAthleteDirectoryToEvents();
-    }
-
-    public void UpdatePlacements(string athleteSlug, int? yesterday = null, int? weekly = null, int? monthly = null, int? yearly = null)
-    {
-        var p = GetPlacements(athleteSlug);
-        if (yesterday.HasValue) p[0] = yesterday;
-        if (weekly.HasValue) p[1] = weekly;
-        if (monthly.HasValue) p[2] = monthly;
-        if (yearly.HasValue) p[3] = yearly;
-        SetPlacements(athleteSlug, p);
-    }
-
-    private void HydratePlacementsIntoAthletesJson()
-    {
-        var stored = _db.Run(sqlite =>
-        {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = "SELECT Key, Placements FROM Athletes";
-            using var reader = cmd.ExecuteReader();
-            var bySlug = new Dictionary<string, string?>(StringComparer.Ordinal);
-            while (reader.Read())
-            {
-                if (reader.GetValue(0) is string slug)
-                    bySlug.Add(slug, reader.GetValue(1) as string);
-            }
-            return bySlug;
-        });
-
-        lock (_athletesJsonLock)
-        {
-            foreach (var athleteJson in _athletes.OfType<JsonObject>())
-            {
-                var slug = athleteJson["AthleteSlug"]!.GetValue<string>();
-                var placements = ParsePlacements(stored.GetValueOrDefault(slug));
-                var arr = new JsonArray();
-                foreach (var v in placements) arr.Add(v is int x ? JsonValue.Create(x) : null);
-                athleteJson["Placements"] = arr;
-            }
-        }
-    }
-
     private void HydrateAgeImprovementIntoAthletesJson()
     {
         var snapshot = GetAthletesSnapshot();
@@ -2483,17 +2374,7 @@ public class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     private void HydrateCurrentPlacementIntoAthletesJson()
     {
-        var order = GetRankingsOrder();
-        var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-
-        for (int i = 0; i < order.Count; i++)
-        {
-            if (order[i] is JsonObject o)
-            {
-                var slug = o["AthleteSlug"]?.GetValue<string>();
-                if (!string.IsNullOrWhiteSpace(slug)) map[slug] = i + 1;
-            }
-        }
+        var map = BuildRankMap();
 
         lock (_athletesJsonLock)
         {
