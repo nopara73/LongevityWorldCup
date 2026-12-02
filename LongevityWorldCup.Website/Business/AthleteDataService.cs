@@ -1512,10 +1512,11 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         return CompetitionRanking.CalculateHypothetical(candidates, chronologicalAge, biologicalAge, dobUtc, hasBortz);
     }
 
-    public IReadOnlyList<AthleteForX> GetAthletesForX()
+    public IReadOnlyList<AthleteForX> GetAthletesForX() => BuildAthletesForX(GetAthletesSnapshot());
+
+    private static IReadOnlyList<AthleteForX> BuildAthletesForX(JsonArray snapshot)
     {
-        var order = GetRankingsOrder();
-        var snapshot = GetAthletesSnapshot();
+        var order = BuildRankingsOrder(snapshot, DateTime.UtcNow);
         var extBySlug = new Dictionary<string, (string? PodcastLink, string? XHandle, string? MediaContact, string? DisplayName, string? ThreadsHandle, string? InstagramHandle)>(StringComparer.OrdinalIgnoreCase);
         foreach (var o in snapshot.OfType<JsonObject>())
         {
@@ -2228,7 +2229,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 .ToList();
         }
 
-        var order = GetRankingsOrder();
+        var snapshot = GetAthletesSnapshot();
+        var order = BuildRankingsOrder(snapshot, DateTime.UtcNow);
         if (order.Count == 0) return Array.Empty<string>();
         if (string.Equals(leagueSlug, "ultimate", StringComparison.OrdinalIgnoreCase))
         {
@@ -2240,7 +2242,6 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 .ToList();
         }
 
-        var snapshot = GetAthletesSnapshot();
         var divisionBySlug = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var generationBySlug = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var exclusiveBySlug = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -3206,8 +3207,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     private void PushAthleteDirectoryToEvents()
     {
-        _eventDataService.SetAthletesForX(GetAthletesForX());
         var athletesSnapshot = GetAthletesSnapshot();
+        _eventDataService.SetAthletesForX(BuildAthletesForX(athletesSnapshot));
         var bioList = new List<(string Slug, double? ChronologicalAge, double? LowestPhenoAge, double? LowestBortzAge)>();
         foreach (var o in athletesSnapshot.OfType<JsonObject>())
         {
