@@ -1944,6 +1944,13 @@ body :is(#phenoAgeResult, #bortzAgeResult) #validAgeInput > div:first-child {
     line-height: 1.3;
 }
 
+@container (max-width: 12rem) {
+    body.bioage-result-ready :is(#phenoAgeResult, #bortzAgeResult) #validAgeInput > div:first-child {
+        /* Reserve the corner occupied by the Share button when the clock name wraps. */
+        padding-inline-end: max(3.5rem, calc(44px + 1rem));
+    }
+}
+
 body :is(#phenoAgeResult, #bortzAgeResult) #animatedAge,
 body :is(#phenoAgeResult, #bortzAgeResult) .bioage-result-visual {
     font-family: Orbitron, Roboto, sans-serif;

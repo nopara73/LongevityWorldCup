@@ -624,6 +624,28 @@ public sealed class BioageLiveInstrumentBrowserTests(
     private static double SettledEnd(LaneReading lane) =>
         Math.Ceiling((Math.Max(lane.Age, lane.Chronological) + 1) / 10) * 10;
 
+    [Fact]
+    public async Task NarrowResult_LeavesRoomForTheEnlargedClockHeadingBesideShare()
+    {
+        await using var context = await NewContextAsync(width: 320, height: 568);
+        var page = await context.NewPageAsync();
+        await OpenPanelAsync(page, "bortz");
+        var fits = await page.EvaluateAsync<bool>("""
+            async () => {
+                document.documentElement.style.fontSize = '200%';
+                await document.fonts.ready;
+                const result = document.querySelector('.bioageform.show');
+                const share = result.querySelector('.bioage-result-share').getBoundingClientRect();
+                const range = document.createRange();
+                range.selectNodeContents(result.querySelector('#validAgeInput > div:first-child'));
+                const lines = [...range.getClientRects()];
+                return share.width >= 44 && lines.length > 0 && lines.every(line =>
+                    line.right <= share.left || line.bottom <= share.top || line.top >= share.bottom);
+            }
+            """);
+        Assert.True(fits, "The Share button covers part of the enlarged clock heading.");
+    }
+
     private static void AssertDrawn(LaneReading lane, double end)
     {
         const double tolerance = .001;
