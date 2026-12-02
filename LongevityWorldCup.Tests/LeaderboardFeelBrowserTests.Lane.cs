@@ -9,6 +9,14 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class LeaderboardFeelBrowserTests
 {
+    private sealed class PortraitEdges
+    {
+        public float X { get; init; }
+        public float Top { get; init; }
+        public float Bottom { get; init; }
+        public double LabelCenterOffset { get; init; }
+    }
+
     [Fact]
     public async Task PhoneScoreAndRank_OpenThePreviewAcrossTheHeightOfThePortrait()
     {
@@ -21,18 +29,41 @@ public sealed partial class LeaderboardFeelBrowserTests
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         var row = page.Locator(Rows + ":visible").Nth(4);
         await row.ScrollIntoViewIfNeededAsync();
+        var name = row.Locator(".athlete-name");
+        var displayName = (await name.InnerTextAsync()).Trim();
+        var preview = page.Locator("#leaderboard-peek");
         foreach (var selector in new[] { ".rank-td", ".age-reduction-td" })
         {
-            var cell = (await row.Locator(selector).BoundingBoxAsync())!;
-            var photo = (await row.Locator(".portrait").BoundingBoxAsync())!;
-            var label = (await row.Locator(selector).Locator(".rank, .age-reduction").BoundingBoxAsync())!;
-            Assert.InRange(Math.Abs(label.Y + label.Height / 2 - photo.Y - photo.Height / 2), 0, 1);
-            await page.Touchscreen.TapAsync(cell.X + cell.Width / 2, photo.Y + 4);
-            await Assertions.Expect(page.Locator("#leaderboard-peek")).ToBeVisibleAsync();
-            await Assertions.Expect(page.Locator(".lb-lane.is-on")).ToHaveCountAsync(0);
-            await page.Keyboard.PressAsync("Escape");
-            await Assertions.Expect(page.Locator("#leaderboard-peek")).ToBeHiddenAsync();
+            var cell = row.Locator(selector);
+            // Measure in the cell's padding box so the tap follows the cell through its entry animation.
+            var edges = await cell.EvaluateAsync<PortraitEdges>("""
+                cell => {
+                    const box = cell.getBoundingClientRect();
+                    const photo = cell.parentElement.querySelector('.portrait').getBoundingClientRect();
+                    const label = cell.querySelector('.rank, .age-reduction').getBoundingClientRect();
+                    const paddingTop = box.top + cell.clientTop;
+                    return {
+                        X: box.width / 2 - cell.clientLeft,
+                        Top: photo.top + 4 - paddingTop,
+                        Bottom: photo.bottom - 4 - paddingTop,
+                        LabelCenterOffset: label.top + label.height / 2 - (photo.top + photo.height / 2)
+                    };
+                }
+                """);
+            Assert.InRange(Math.Abs(edges.LabelCenterOffset), 0, 1);
+            foreach (var y in new[] { edges.Top, edges.Bottom })
+            {
+                await cell.TapAsync(new() { Position = new() { X = edges.X, Y = y } });
+                await Assertions.Expect(preview).ToBeVisibleAsync();
+                await Assertions.Expect(preview).ToHaveAccessibleNameAsync($"{displayName} leaderboard preview");
+                await Assertions.Expect(page.Locator(".lb-lane.is-on")).ToHaveCountAsync(0);
+                await page.Keyboard.PressAsync("Escape");
+                await Assertions.Expect(preview).ToBeHiddenAsync();
+            }
         }
+
+        await name.TapAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Dialog, new() { Name = displayName, Exact = true })).ToBeVisibleAsync();
     }
 
     [Fact]
