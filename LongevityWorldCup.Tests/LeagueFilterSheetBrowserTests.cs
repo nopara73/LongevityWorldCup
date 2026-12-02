@@ -185,7 +185,9 @@ public sealed class LeagueFilterSheetBrowserTests(PlaywrightBrowserFixture brows
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await page.Locator(".sidebar-toggle").ClickAsync();
         await page.Locator("input[name=leagueTrack][value=Amateur i]").CheckAsync();
-        await page.Locator("#athleteSearch").FillAsync("Michael");
+        var search = page.GetByRole(AriaRole.Searchbox, new() { Name = "Search athletes", Exact = true });
+        await Assertions.Expect(search).ToHaveAttributeAsync("placeholder", "Search");
+        await search.FillAsync("Michael");
         await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.get('search') === 'michael'");
         await Assertions.Expect(page.Locator(".sidebar-toggle")).ToHaveAttributeAsync("aria-expanded", "true");
         Assert.True(await page.EvaluateAsync<bool>("""

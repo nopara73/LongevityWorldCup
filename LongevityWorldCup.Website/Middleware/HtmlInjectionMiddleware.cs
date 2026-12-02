@@ -492,7 +492,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         html = html.Replace("id=\"group-flags\"", "id=\"group-flags\" checked", StringComparison.Ordinal);
                         html = html.Replace("class=\"leaderboard\"", "class=\"leaderboard leaderboard--flags\"", StringComparison.Ordinal);
                         html = html.Replace("id=\"flag-filter-section\"", "id=\"flag-filter-section\" hidden", StringComparison.Ordinal)
-                            .Replace("placeholder=\"Search athletes\"", "placeholder=\"Search flags or athletes\"", StringComparison.Ordinal)
+                            .Replace("placeholder=\"Search\"", "placeholder=\"Search flags or athletes\"", StringComparison.Ordinal)
                             .Replace("aria-label=\"Search athletes\"", "aria-label=\"Search flags or athletes\"", StringComparison.Ordinal)
                             .Replace(">Search athletes</label>", ">Search flags or athletes</label>", StringComparison.Ordinal);
                         html = html.Replace("<!--FLAG-LEADERBOARD-->", "<!--FLAG-LEADERBOARD--><p class=\"flag-empty\" aria-busy=\"true\">Loading flags...</p>", StringComparison.Ordinal);

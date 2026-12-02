@@ -1064,10 +1064,12 @@ function syncLeaderboardRankTarget({ scroll = false } = {}) {
     // in view too, including any intervening track separator or wrapped names.
     let previous = row.previousElementSibling;
     while (previous && !previous.matches('tr[id^="rank-"]')) previous = previous.previousElementSibling;
-    const headHeight = row.closest('main[data-leaderboard-page="full"]') ? row.closest('table').tHead.getBoundingClientRect().height : 0;
+    const head = row.closest('main[data-leaderboard-page="full"]') && row.closest('table').tHead;
+    const headHeight = head ? head.getBoundingClientRect().height : 0;
     // The document's scroll-padding already accounts for the sticky site header.
     const sitePadding = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
-    const toolsHeight = parseFloat(getComputedStyle(row).getPropertyValue('--lb-result-clearance')) || 0;
+    const deckHeight = head ? parseFloat(getComputedStyle(head).getPropertyValue('--lb-deck-height')) || 0 : 0;
+    const toolsHeight = (parseFloat(getComputedStyle(row).getPropertyValue('--lb-result-clearance')) || 0) + deckHeight;
     const box = row.getBoundingClientRect();
     const roomAbove = Math.max(0, document.documentElement.clientHeight - sitePadding - toolsHeight - headHeight - box.height);
     const contextHeight = previous ? Math.min(box.top - previous.getBoundingClientRect().top, roomAbove) : 0;
@@ -4008,9 +4010,10 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     }
     runtimeRoot.querySelector('.leaderboard')?.classList.toggle('leaderboard--flags', selectedState.byFlag);
     const searchInput = getRuntimeElementById('athleteSearch');
-    searchInput.placeholder = selectedState.byFlag ? 'Search flags or athletes' : 'Search athletes';
-    searchInput.setAttribute('aria-label', searchInput.placeholder);
-    runtimeRoot.querySelector('label[for="athleteSearch"]').textContent = searchInput.placeholder;
+    const searchLabel = selectedState.byFlag ? 'Search flags or athletes' : 'Search athletes';
+    searchInput.placeholder = selectedState.byFlag ? searchLabel : 'Search';
+    searchInput.setAttribute('aria-label', searchLabel);
+    runtimeRoot.querySelector('label[for="athleteSearch"]').textContent = searchLabel;
     if (!orderingSnapshot) {
         syncAgingClockFilters(currentLeaderboardView);
         updateActiveFilterSections();

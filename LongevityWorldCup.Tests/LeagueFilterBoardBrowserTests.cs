@@ -105,6 +105,30 @@ public sealed class LeagueFilterBoardBrowserTests(PlaywrightBrowserFixture brows
     }
 
     [Fact]
+    public async Task OpeningDeck_ReservesKeyboardClearanceWithoutRestylingEveryResult()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var link = page.Locator("#athleteLeaderboard tbody a.athlete-name").First;
+        var row = link.Locator("xpath=ancestor::tr");
+        const string clearance = "e => getComputedStyle(e).getPropertyValue('--lb-result-clearance')";
+        await page.WaitForFunctionAsync("() => document.querySelector('main.has-dock-layout')");
+        var closed = await row.EvaluateAsync<string>(clearance);
+        var margin = await link.EvaluateAsync<double>("e => parseFloat(getComputedStyle(e).scrollMarginBlockStart)");
+        await page.Locator(".sidebar-toggle").ClickAsync();
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        Assert.Equal(closed, await row.EvaluateAsync<string>(clearance));
+        await link.EvaluateAsync("e => e.focus({ preventScroll: true })");
+        var height = await page.Locator(".sidebar-panel").EvaluateAsync<double>("e => e.offsetHeight");
+        Assert.InRange(await link.EvaluateAsync<double>("e => parseFloat(getComputedStyle(e).scrollMarginBlockStart)") - margin, height - 1, height + 1);
+    }
+
+    [Fact]
     public async Task DeckGlide_LeavesNothingBehindWhenOpenedClosedOrReversed()
     {
         await using var context = await NewContextAsync(Browser, App, new()

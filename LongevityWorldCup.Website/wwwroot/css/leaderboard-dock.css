@@ -78,10 +78,10 @@
         box-shadow: 0 1px 0 var(--lwc-border);
     }
     main[data-leaderboard-page="full"] #athleteLeaderboard tbody :is(a, button, [tabindex]) {
-        scroll-margin-block-start: calc(var(--lb-result-clearance, 0px) + var(--leaderboard-head-height, 52px));
+        scroll-margin-block-start: calc(var(--lb-result-clearance, 0px) + var(--lb-deck-height, 0px) + var(--leaderboard-head-height, 52px));
     }
     main[data-leaderboard-page="full"] #athleteLeaderboard > .flag-leaderboard :is(a, button, summary, [tabindex]) {
-        scroll-margin-block-start: var(--lb-result-clearance, 0px);
+        scroll-margin-block-start: calc(var(--lb-result-clearance, 0px) + var(--lb-deck-height, 0px));
     }
     /* A deck opened above the table follows the tools when the reader scrolls.
        It keeps its original space so the rows stay put when it starts sticking. */
