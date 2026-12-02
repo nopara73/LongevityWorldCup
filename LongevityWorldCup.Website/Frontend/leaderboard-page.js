@@ -7914,7 +7914,8 @@ function glideResults(height, closing) {
     const results = runtimeRoot.querySelector('.leaderboard--flags > .flag-leaderboard') || runtimeRoot.querySelector('.leaderboard > table');
     if (!results?.animate) return;
     const moved = [];
-    for (const part of results.tHead ? [results.tHead, ...results.tBodies[0].rows] : results.children) {
+    // Column headings stay attached to the filter panel while the rows move.
+    for (const part of results.tHead ? results.tBodies[0].rows : results.children) {
         const box = part.getBoundingClientRect();
         if (!box.height) continue;
         if (box.top - height >= innerHeight) break;
