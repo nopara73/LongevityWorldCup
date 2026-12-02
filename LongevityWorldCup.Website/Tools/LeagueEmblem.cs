@@ -28,7 +28,7 @@ internal static class LeagueEmblem
             .Take(2).ToArray();
     }
 
-    public static string Render(IReadOnlyList<string> classes)
+    public static string Render(IReadOnlyList<string> classes, bool singleFlag)
     {
         var marks = classes.Select((value, index) =>
         {
@@ -36,6 +36,7 @@ internal static class LeagueEmblem
             var role = index == 0 ? "league-emblem-mark" : "league-emblem-badge";
             return $"""<{tag} class="{value} {role}" aria-hidden="true"></{tag}>""";
         });
-        return $"""<span class="league-emblem" aria-hidden="true">{string.Concat(marks)}</span>""";
+        var flagAttribute = singleFlag ? " data-single-flag" : "";
+        return $"""<span class="league-emblem" aria-hidden="true"{flagAttribute}>{string.Concat(marks)}</span>""";
     }
 }

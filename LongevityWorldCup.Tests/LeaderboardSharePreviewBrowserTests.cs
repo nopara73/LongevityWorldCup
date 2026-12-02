@@ -52,6 +52,7 @@ public sealed class LeaderboardSharePreviewBrowserTests(PlaywrightBrowserFixture
             await AssertRowsAsync(page, payload);
             await page.Keyboard.PressAsync("Escape");
             await page.Locator("#leaderboardTitle [data-lwc-share]").ClickAsync();
+            await Assertions.Expect(page.Locator(".lwc-share__preview")).ToHaveAttributeAsync("data-card", "flag");
             await page.WaitForFunctionAsync("() => document.querySelector('.lwc-share__preview img')?.naturalWidth === 1200");
             var src = await page.Locator(".lwc-share__preview img").GetAttributeAsync("src");
             using var client = App.CreateClient();

@@ -79,44 +79,95 @@ public sealed class ShareCardReadinessBrowserTests(PlaywrightBrowserFixture brow
     [Theory]
     [InlineData("/league/millennials", "#leaderboardTitle [data-lwc-share]")]
     [InlineData("/athlete/michael-lustgarten", "#shareAthleteProfile")]
-    public async Task ReachingForShare_FetchesTheCardOnceAndOpensItAtOnce(string path, string trigger)
+    public async Task PassiveFocusAndPassingPointerStayCold_DeliberateHoverWarmsBothOpenings(string path, string trigger)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
             ViewportSize = new() { Width = 1280, Height = 900 }, ReducedMotion = ReducedMotion.NoPreference
         });
-        var cards = 0;
-        await context.RouteAsync(new System.Text.RegularExpressions.Regex(@"/og/.*\.png"), async route =>
-        {
-            Interlocked.Increment(ref cards);
-            await route.FallbackAsync();
-        });
+        await context.AddInitScriptAsync("""
+            const decode = HTMLImageElement.prototype.decode;
+            HTMLImageElement.prototype.decode = async function () {
+                await decode.call(this);
+                if (new URL(this.src).pathname.startsWith('/og/')) window.decodedShareCard = this;
+            };
+            """);
         var page = await context.NewPageAsync();
+        var cards = 0;
+        var metadata = 0;
+        page.Request += (_, request) =>
+        {
+            var path = new Uri(request.Url).AbsolutePath;
+            if (!path.StartsWith("/og/")) return;
+            if (path.EndsWith(".png")) Interlocked.Increment(ref cards);
+            if (path.EndsWith("/preview")) Interlocked.Increment(ref metadata);
+        };
         await page.GotoAsync(path);
         var share = page.Locator(trigger).First;
         await Assertions.Expect(share).ToBeVisibleAsync();
+        await share.ScrollIntoViewIfNeededAsync();
+        await page.Clock.InstallAsync();
         await share.FocusAsync();
-        // Focus is a reach: the card is fetched and decoded before the sheet is asked for.
-        await page.WaitForFunctionAsync("() => performance.getEntriesByType('resource').some(e => /\\/og\\/.*\\.png/.test(e.name))");
-        await page.EvaluateAsync("""
-            async () => {
-                // The sheet keeps page cards by path, the dialog by the address its metadata names.
-                const entry = performance.getEntriesByType('resource').find(e => /\/og\/.*\.png/.test(e.name));
-                const url = new URL(entry.name);
-                await window.LwcShare.warm(url.pathname.startsWith('/og/athlete/') ? url.href : url.pathname + url.search);
+        await page.Keyboard.PressAsync("Tab");
+        // Cross the trigger and leave in the same event turn.
+        await share.EvaluateAsync("""
+            button => {
+                for (const type of ['pointerover', 'pointerenter', 'pointerout', 'pointerleave']) {
+                    button.dispatchEvent(new PointerEvent(type, { bubbles: type === 'pointerover' || type === 'pointerout', pointerType: 'mouse' }));
+                }
             }
             """);
+        await page.Clock.FastForwardAsync(500);
+        Assert.Equal(0, Volatile.Read(ref cards));
+        Assert.Equal(0, Volatile.Read(ref metadata));
+
+        await share.HoverAsync();
+        await page.Clock.FastForwardAsync(500);
+        await page.WaitForFunctionAsync("() => window.decodedShareCard && !window.decodedShareCard.isConnected");
+        await share.FocusAsync();
         for (var round = 0; round < 2; round++)
         {
             await page.Keyboard.PressAsync("Enter");
             await page.WaitForFunctionAsync($"() => {Preview}?.classList.contains('is-loaded')");
-            Assert.True(await page.EvaluateAsync<bool>($"() => {Preview}.classList.contains('is-instant')"),
-                "A card that was ready must appear with the sheet, without settling in.");
+            Assert.True(await page.EvaluateAsync<bool>($"() => {Preview}.classList.contains('is-instant') && {Preview}.querySelector('img') === window.decodedShareCard"));
             await page.Keyboard.PressAsync("Escape");
             await Assertions.Expect(page.Locator(".lwc-share:not([hidden]), #athleteShareMenu:not([hidden])")).ToHaveCountAsync(0);
-            await share.FocusAsync();
         }
         Assert.Equal(1, Volatile.Read(ref cards));
+    }
+
+    [Fact]
+    public async Task SwitchingProfiles_ReplacesTheWaitingPortraitBeforeMetadataArrives()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        await context.AddInitScriptAsync("localStorage.setItem('gmaSkipAll', 'true')");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/og/athlete/ron-lugbill/preview", async route =>
+        {
+            await release.Task;
+            await route.FallbackAsync();
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/michael-lustgarten");
+        var share = page.Locator("#shareAthleteProfile");
+        var preview = page.Locator(".athlete-share-preview");
+        await share.ClickAsync();
+        await Assertions.Expect(preview).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-loaded"));
+        await page.Keyboard.PressAsync("Escape");
+        await page.EvaluateAsync("() => window.openAthleteModalBySlug('ron-lugbill', {suppressGuessMyAge:true})");
+        await Assertions.Expect(share).ToHaveAttributeAsync("data-share-url", new System.Text.RegularExpressions.Regex("/athlete/ron-lugbill$"));
+        try
+        {
+            await share.PressAsync("Enter");
+            await Assertions.Expect(preview).ToBeVisibleAsync();
+            var portrait = await page.Locator("#modalProfilePic").EvaluateAsync<string>("img => img.src");
+            Assert.Contains("ron", portrait, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(portrait, await preview.EvaluateAsync<string>("f => f.style.getPropertyValue('--lwc-share-face')"));
+            await Assertions.Expect(page.Locator("#copyAthleteProfileLink")).ToBeFocusedAsync();
+        }
+        finally { release.TrySetResult(); }
+        await Assertions.Expect(preview).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-loaded"));
+        await Assertions.Expect(preview.Locator("img")).ToHaveAttributeAsync("src", new System.Text.RegularExpressions.Regex(@"/og/athlete/ron-lugbill\.png\?v="));
     }
 
     [Fact]
