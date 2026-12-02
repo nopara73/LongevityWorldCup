@@ -53,19 +53,17 @@ public sealed class LeaderboardRouteBrowserTests(
     {
         await using var context = await NewContextAsync(Browser, App);
         await context.AddInitScriptAsync("localStorage.setItem('gmaSkipAll', 'true');");
-        await context.RouteAsync("**/api/data/athletes", async route =>
+        using var client = App.CreateClient();
+        var athletes = JsonNode.Parse(await client.GetStringAsync("/api/data/athletes"))!.AsArray();
+        var athlete = athletes.OfType<JsonObject>()
+            .Single(item => item["Name"]?.GetValue<string>() == "Michael Lustgarten");
+        athlete["Why"] = "100% committed";
+        var searchFixture = new JsonArray(athlete.DeepClone()).ToJsonString();
+        await context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
         {
-            var response = await route.FetchAsync();
-            var athletes = JsonNode.Parse(await response.TextAsync())!.AsArray();
-            var athlete = athletes.OfType<JsonObject>()
-                .Single(item => item["Name"]?.GetValue<string>() == "Michael Lustgarten");
-            athlete["Why"] = "100% committed";
-            await route.FulfillAsync(new RouteFulfillOptions
-            {
-                ContentType = "application/json",
-                Body = new JsonArray(athlete.DeepClone()).ToJsonString()
-            });
-        });
+            ContentType = "application/json",
+            Body = searchFixture
+        }));
         var page = await context.NewPageAsync();
         var encoded = Uri.EscapeDataString(legacyEncoding ? Uri.EscapeDataString(query) : query);
         await page.GotoAsync("/leaderboard?search=" + encoded);
