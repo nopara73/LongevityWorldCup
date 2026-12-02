@@ -2596,6 +2596,8 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     --lane-rule: var(--lwc-border-strong, #71808d);
     --lane-ink: var(--lwc-ink, #17212b);
     --lane-ground: var(--lwc-surface, #fff);
+    --lane-age-position: calc(var(--lane-age, 0) * 10% / var(--lane-decades, 10));
+    --lane-draw-position: calc(var(--lane-chronological, 0) * 10% / var(--lane-decades, 10));
     position: relative;
     width: min(26rem, 86%);
     height: 28px;
@@ -2620,8 +2622,8 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
 }
 
 .bioage-age-lane__bar {
-    left: var(--lane-from, 0%);
-    width: var(--lane-gap, 0%);
+    left: min(var(--lane-age-position), var(--lane-draw-position));
+    right: calc(100% - max(var(--lane-age-position), var(--lane-draw-position)));
     height: 6px;
     border-radius: 6px;
     background: var(--lane-tone);
@@ -2638,7 +2640,7 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
 .bioage-age-lane__tick {
     /* Taller than the knob with its ring, so a result a year or two away
        still shows the age at the draw above and below it. */
-    left: var(--lane-chronological, 0%);
+    left: var(--lane-draw-position);
     width: 2px;
     height: 28px;
     border-radius: 2px;
@@ -2647,7 +2649,7 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
 }
 
 .bioage-age-lane__knob {
-    left: var(--lane-age, 0%);
+    left: var(--lane-age-position);
     width: 16px;
     height: 16px;
     border-radius: 50%;
@@ -2656,22 +2658,6 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
         0 0 0 3px var(--lane-ground),
         0 0 14px color-mix(in srgb, var(--lane-tone) 60%, transparent);
     translate: -50% -50%;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-    /* Each figure the count writes is a step; the knob and bar glide between them. */
-    .bioage-age-lane__bar {
-        transition:
-            left 80ms linear,
-            width 80ms linear,
-            background-color 360ms var(--lwc-ease, ease);
-    }
-
-    .bioage-age-lane__knob {
-        transition:
-            left 80ms linear,
-            background-color 360ms var(--lwc-ease, ease);
-    }
 }
 
 /* Mid-edit with the panel incomplete: the last reading dims instead of vanishing. */
