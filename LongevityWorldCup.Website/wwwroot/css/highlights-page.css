@@ -1021,7 +1021,7 @@ main.event-board-page {
 main.event-board-page { position: relative; }
 .event-pulse-slot {
     --pulse-gap: 3px;
-    --pulse-pad: 6px;
+    --pulse-pad: 3px;
     flex: 0 0 100%;
     min-width: 0;
     container-type: inline-size;
@@ -1030,7 +1030,7 @@ main.event-board-page { position: relative; }
 .event-pulse,
 .event-pulse-slot[data-waiting]::before {
     /* Fifty-three weeks fill the card; never smaller than GitHub's squares. */
-    --pulse-cell: clamp(10px, calc((100cqi - 2 * var(--pulse-pad) - 2px - 52 * var(--pulse-gap)) / 53), 14px);
+    --pulse-cell: clamp(10px, calc((100cqi - 4 * var(--pulse-pad) - 2px - 52 * var(--pulse-gap)) / 53), 14px);
     --pulse-height: calc(7 * var(--pulse-cell) + 6 * var(--pulse-gap));
     --event-pulse-month: color-mix(in srgb, var(--lwc-border-strong) 70%, transparent);
     box-sizing: border-box;
@@ -1042,8 +1042,8 @@ main.event-board-page { position: relative; }
 .event-pulse-slot[data-waiting]::before {
     content: '';
     display: block;
-    height: calc(2px + 2 * var(--pulse-pad) + var(--pulse-height) + 6px + var(--pulse-years));
-    padding: var(--pulse-pad) var(--pulse-pad) calc(var(--pulse-pad) + 6px + var(--pulse-years));
+    height: calc(2px + 6 * var(--pulse-pad) + var(--pulse-height) + var(--pulse-years));
+    padding: calc(2 * var(--pulse-pad)) calc(2 * var(--pulse-pad)) calc(4 * var(--pulse-pad) + var(--pulse-years));
     background:
         repeating-linear-gradient(90deg, transparent 0 var(--pulse-cell), var(--lwc-surface) 0 calc(var(--pulse-cell) + var(--pulse-gap))) content-box,
         repeating-linear-gradient(transparent 0 var(--pulse-cell), var(--lwc-surface) 0 calc(var(--pulse-cell) + var(--pulse-gap))) content-box,
@@ -1055,15 +1055,18 @@ main.event-board-page { position: relative; }
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--pulse-pad);
     width: 100%;
     padding: var(--pulse-pad);
 }
 .event-pulse-grid {
     display: flex;
     /* Whole weeks only, so a scrolled year never shows half a column. */
-    max-width: calc(round(down, 100% + var(--pulse-gap) + 1px, var(--pulse-cell) + var(--pulse-gap)) - var(--pulse-gap) + 1px);
+    box-sizing: border-box;
+    max-width: calc(round(down, 100% - 2 * var(--pulse-pad) + var(--pulse-gap) + 1px, var(--pulse-cell) + var(--pulse-gap)) - var(--pulse-gap) + 1px + 2 * var(--pulse-pad));
     margin-inline-start: auto;
+    /* Room inside the scrollport for the outline of a square at its edge. */
+    padding: var(--pulse-pad);
     overflow-x: auto;
     overscroll-behavior-inline: contain;
     scrollbar-width: thin;
@@ -1139,6 +1142,7 @@ main.event-board-page { position: relative; }
     justify-content: flex-end;
     gap: 4px;
     min-height: 30px;
+    margin: 0 var(--pulse-pad) var(--pulse-pad);
 }
 .event-pulse .event-pulse-year-button {
     min-width: 0;

@@ -25,7 +25,8 @@ public sealed class HighlightsFeedWidthBrowserTests(
         {
             ViewportSize = new() { Width = width, Height = 760 }, ReducedMotion = ReducedMotion.Reduce
         });
-        var weeks = Enumerable.Range(0, 42).Select(i => new
+        // Weekly Highlights since 2024, so that 2025 is a whole year.
+        var weeks = Enumerable.Range(0, 120).Select(i => new
         {
             Id = $"calendar-week-{i}", Type = 4, Text = "count[256]",
             OccurredAt = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc).AddDays(-7 * i), Relevance = 5
