@@ -53,17 +53,7 @@ public class XImageService
 
     public async Task<Stream?> BuildNewcomersImageAsync(IReadOnlyList<string>? slugs = null)
     {
-        var sourceSlugs = slugs?.Where(s => !string.IsNullOrWhiteSpace(s)).ToList() ?? _athletes.GetRecentNewcomersForX().ToList();
-        if (sourceSlugs.Count == 0)
-            return null;
-
-        var athletes = sourceSlugs
-            .Select(TryGetAthleteInfo)
-            .Where(a => a is { ProfilePath: not null })
-            .Select(a => a!)
-            .Take(4)
-            .ToList();
-
+        var athletes = GetPortraits(slugs ?? _athletes.GetRecentNewcomersForX(), limit: 4);
         if (athletes.Count == 0)
             return null;
 
@@ -113,7 +103,7 @@ public class XImageService
                 : stripX + stripWidth - 20f;
             var maxNameWidth = MathF.Max(86f, rightBoundary - nameX);
 
-            await DrawRoundedProfileAsync(image, athlete.ProfilePath!, portraitX, portraitY, portraitSize, portraitSize, 18, GreenAccent, 4f);
+            await DrawRoundedProfileAsync(image, athlete.ProfilePath, portraitX, portraitY, portraitSize, portraitSize, 18, GreenAccent, 4f);
 
             image.Mutate(ctx =>
             {
@@ -139,11 +129,16 @@ public class XImageService
 
     public async Task<Stream?> BuildNewRankImageAsync(string winnerSlug, string prevSlug)
     {
-        var winner = TryGetAthleteInfo(winnerSlug);
-        var previous = TryGetAthleteInfo(prevSlug);
-        if (winner?.ProfilePath is null || previous?.ProfilePath is null)
+        if (string.IsNullOrWhiteSpace(winnerSlug) || string.IsNullOrWhiteSpace(prevSlug))
             return null;
 
+        var snapshot = _athletes.GetAthletesSnapshot();
+        var winner = FindPortrait(snapshot, winnerSlug);
+        var previous = FindPortrait(snapshot, prevSlug);
+        if (winner is null || previous is null)
+            return null;
+
+        var (rank, _) = FindStanding(snapshot, winner.Slug);
         using var image = CreateCanvas(GreenAccent);
         var fonts = GetFontFamilies();
         await DrawBrandAsync(image, fonts.Bold);
@@ -153,7 +148,7 @@ public class XImageService
 
         image.Mutate(ctx =>
         {
-            var title = winner.Rank > 0 ? $"New #{winner.Rank}" : "New rank";
+            var title = rank > 0 ? $"New #{rank}" : "New rank";
             var titleFont = ImageTextLayout.FitFontToWidth(fonts.Bold, title, 78f, 56f, 420f);
             var winnerFont = ImageTextLayout.FitFontToWidth(fonts.Bold, winner.Name, 44f, 32f, 420f);
             var previousFont = ImageTextLayout.FitFontToWidth(fonts.Bold, previous.Name, 30f, 22f, 180f);
@@ -174,10 +169,17 @@ public class XImageService
 
     public async Task<Stream?> BuildSingleAthleteImageAsync(string slug)
     {
-        var athlete = TryGetAthleteInfo(slug);
-        if (athlete?.ProfilePath is null)
+        if (string.IsNullOrWhiteSpace(slug))
             return null;
 
+        var snapshot = _athletes.GetAthletesSnapshot();
+        var athlete = FindPortrait(snapshot, slug);
+        if (athlete is null)
+            return null;
+
+        var (rank, ageReduction) = FindStanding(snapshot, athlete.Slug);
+        var rankValue = rank > 0 ? $"#{rank}" : "Ranked";
+        var reductionValue = ageReduction.HasValue ? FormatReduction(ageReduction.Value) : "-";
         using var image = CreateCanvas(PinkAccent);
         var fonts = GetFontFamilies();
         await DrawBrandAsync(image, fonts.Bold);
@@ -192,8 +194,8 @@ public class XImageService
 
             DrawTextShadow(ctx, athlete.Name, titleFont, new PointF(454f, 188f), HorizontalAlignment.Left, 3f);
             ImageTextLayout.DrawWrappedText(ctx, athlete.Name, titleFont, TextColor, new PointF(454f, 188f), 620f, 1, 72f);
-            DrawScoreboardMetricRow(ctx, BuildRankValue(athlete), "Current rank", valueFont, labelFont, PinkAccent, 454f, 318f, 574f, 82f);
-            DrawScoreboardMetricRow(ctx, BuildReductionValue(athlete), "Age Reduction", valueFont, labelFont, GreenAccent, 454f, 422f, 574f, 82f);
+            DrawScoreboardMetricRow(ctx, rankValue, "Current rank", valueFont, labelFont, PinkAccent, 454f, 318f, 574f, 82f);
+            DrawScoreboardMetricRow(ctx, reductionValue, "Age Reduction", valueFont, labelFont, GreenAccent, 454f, 422f, 574f, 82f);
         });
 
         return await SaveToStreamAsync(image);
@@ -201,14 +203,7 @@ public class XImageService
 
     public async Task<Stream?> BuildTop3LeaderboardPodiumImageAsync(IReadOnlyList<string> top3Slugs)
     {
-        var athletes = (top3Slugs ?? Array.Empty<string>())
-            .Where(s => !string.IsNullOrWhiteSpace(s))
-            .Select(TryGetAthleteInfo)
-            .Where(a => a is { ProfilePath: not null })
-            .Select(a => a!)
-            .Take(3)
-            .ToList();
-
+        var athletes = GetPortraits(top3Slugs ?? Array.Empty<string>(), limit: 3);
         if (athletes.Count == 0)
             return null;
 
@@ -247,7 +242,7 @@ public class XImageService
 
             await DrawPortraitAsync(
                 image,
-                athlete.ProfilePath!,
+                athlete.ProfilePath,
                 row.X + 34,
                 row.Y + ((row.Height - row.PortraitSize) / 2),
                 row.PortraitSize,
@@ -577,7 +572,7 @@ public class XImageService
         }
     }
 
-    private static bool HasLongNewcomerName(IReadOnlyList<AthleteRenderInfo> athletes, FontFamily family)
+    private static bool HasLongNewcomerName(IReadOnlyList<AthletePortrait> athletes, FontFamily family)
     {
         var probeFont = family.CreateFont(24f, FontStyle.Bold);
         return athletes.Any(a => TextMeasurer.MeasureSize(a.Name, new RichTextOptions(probeFont)).Width > 170f);
@@ -762,32 +757,48 @@ public class XImageService
         }
     }
 
-    private AthleteRenderInfo? TryGetAthleteInfo(string slug)
+    private IReadOnlyList<AthletePortrait> GetPortraits(IReadOnlyList<string> slugs, int limit)
     {
-        if (string.IsNullOrWhiteSpace(slug))
+        if (slugs.Count == 0)
+            return [];
+
+        var portraits = new List<AthletePortrait>();
+        JsonArray? snapshot = null;
+        foreach (var slug in slugs)
+        {
+            if (string.IsNullOrWhiteSpace(slug))
+                continue;
+
+            snapshot ??= _athletes.GetAthletesSnapshot();
+            if (FindPortrait(snapshot, slug) is { } portrait)
+            {
+                portraits.Add(portrait);
+                if (portraits.Count == limit)
+                    break;
+            }
+        }
+
+        return portraits;
+    }
+
+    private AthletePortrait? FindPortrait(JsonArray snapshot, string slug)
+    {
+        var normalized = AthleteSlug.Normalize(slug);
+        var athlete = snapshot.OfType<JsonObject>().FirstOrDefault(row =>
+            AthleteSlug.Normalize(row["AthleteSlug"]?.GetValue<string>()) == normalized);
+        var path = FindProfilePath(normalized, athlete?["ProfilePic"]?.GetValue<string>());
+        if (path is null)
             return null;
 
-        var normalized = AthleteSlug.Normalize(slug);
-        var snapshot = _athletes.GetAthletesSnapshot();
-        var athlete = snapshot
-            .OfType<JsonObject>()
-            .FirstOrDefault(o => string.Equals(
-                AthleteSlug.Normalize(o["AthleteSlug"]?.GetValue<string>()),
-                normalized,
-                StringComparison.Ordinal));
+        var name = athlete?["DisplayName"]?.GetValue<string>() ?? athlete?["Name"]?.GetValue<string>();
+        name = string.IsNullOrWhiteSpace(name) ? AthleteSlug.ToDisplayName(normalized) : name.Trim();
+        return new AthletePortrait(normalized, name, path);
+    }
 
-        var name = athlete is not null
-            ? (athlete["DisplayName"]?.GetValue<string>() ?? athlete["Name"]?.GetValue<string>())
-            : null;
-        if (string.IsNullOrWhiteSpace(name))
-            name = AthleteSlug.ToDisplayName(normalized);
-        else
-            name = name.Trim();
-
-        var rank = 0;
+    private static (int Rank, double? AgeReduction) FindStanding(JsonArray snapshot, string normalizedSlug)
+    {
+        var rankings = AthleteDataService.BuildRankingsOrder(snapshot, DateTime.UtcNow);
         var position = 0;
-        double? ageReduction = null;
-        var rankings = _athletes.GetRankingsOrder();
         foreach (var row in rankings.OfType<JsonObject>())
         {
             var rowSlug = AthleteSlug.Normalize(row["AthleteSlug"]?.GetValue<string>());
@@ -795,40 +806,15 @@ public class XImageService
                 continue;
 
             position++;
-            if (!string.Equals(rowSlug, normalized, StringComparison.Ordinal))
-                continue;
-
-            rank = position;
-            ageReduction = GetDouble(row, "AgeDifference");
-            break;
+            if (rowSlug == normalizedSlug)
+                return (position, GetDouble(row, "AgeDifference"));
         }
 
-        return TryGetProfilePath(normalized, out var profilePath)
-            ? new AthleteRenderInfo(normalized, name, profilePath, rank, ageReduction)
-            : new AthleteRenderInfo(normalized, name, null, rank, ageReduction);
+        return (0, null);
     }
 
-    private bool TryGetProfilePath(string slug, out string fullPath)
+    private string? FindProfilePath(string normalizedSlug, string? url)
     {
-        fullPath = "";
-        if (string.IsNullOrWhiteSpace(slug)) return false;
-
-        var snapshot = _athletes.GetAthletesSnapshot();
-        var bySlug = snapshot
-            .OfType<JsonObject>()
-            .Select(o => new
-            {
-                Slug = AthleteSlug.Normalize(o["AthleteSlug"]?.GetValue<string>()),
-                ProfilePic = o["ProfilePic"]?.GetValue<string>()
-            })
-            .Where(x => !string.IsNullOrWhiteSpace(x.Slug))
-            .GroupBy(x => x.Slug, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.First().ProfilePic, StringComparer.Ordinal);
-
-        var normalizedSlug = AthleteSlug.Normalize(slug);
-        if (!bySlug.TryGetValue(normalizedSlug, out var url))
-            url = null;
-
         if (!string.IsNullOrWhiteSpace(url))
         {
             var relativeUrl = url.Trim();
@@ -837,34 +823,25 @@ public class XImageService
                 relativeUrl = relativeUrl[..queryStart];
 
             var rel = relativeUrl.TrimStart('/').Replace('/', IOPath.DirectorySeparatorChar);
-            fullPath = IOPath.Combine(_env.WebRootPath, rel);
+            var fullPath = IOPath.Combine(_env.WebRootPath, rel);
             if (File.Exists(fullPath))
-                return true;
+                return fullPath;
         }
 
         var athleteDir = IOPath.Combine(_env.WebRootPath, "athletes", normalizedSlug);
         if (!Directory.Exists(athleteDir))
-            return false;
+            return null;
 
         var direct = IOPath.Combine(athleteDir, normalizedSlug + ".webp");
         if (File.Exists(direct))
-        {
-            fullPath = direct;
-            return true;
-        }
+            return direct;
 
-        var fallback = Directory.EnumerateFiles(athleteDir)
+        return Directory.EnumerateFiles(athleteDir)
             .FirstOrDefault(p =>
                 p.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) ||
                 p.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
                 p.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ||
                 p.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase));
-
-        if (string.IsNullOrWhiteSpace(fallback))
-            return false;
-
-        fullPath = fallback;
-        return true;
     }
 
     private static async Task<Stream> SaveToStreamAsync(Image<Rgba32> image)
@@ -873,20 +850,6 @@ public class XImageService
         await image.SaveAsPngAsync(output);
         output.Position = 0;
         return output;
-    }
-
-    private static string BuildRankValue(AthleteRenderInfo athlete)
-    {
-        return athlete.Rank > 0
-            ? $"#{athlete.Rank}"
-            : "Ranked";
-    }
-
-    private static string BuildReductionValue(AthleteRenderInfo athlete)
-    {
-        return athlete.AgeReduction.HasValue
-            ? FormatReduction(athlete.AgeReduction.Value)
-            : "-";
     }
 
     private static string FormatReduction(double value)
@@ -1032,7 +995,7 @@ public class XImageService
         return new Rgba32(pixel.R, pixel.G, pixel.B, alpha);
     }
 
-    private sealed record AthleteRenderInfo(string Slug, string Name, string? ProfilePath, int Rank, double? AgeReduction);
+    private sealed record AthletePortrait(string Slug, string Name, string ProfilePath);
     private sealed record WrappedText(IReadOnlyList<string> Lines, bool Truncated);
     private readonly record struct LeaderboardRow(int Rank, int X, int Y, int Width, int Height, int PortraitSize);
 }
