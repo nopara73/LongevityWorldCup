@@ -2,10 +2,13 @@ using System.Net;
 using System.Text.Json;
 using LongevityWorldCup.Website;
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Jobs;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging.Abstractions;
+using Quartz;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
@@ -26,6 +29,73 @@ public sealed class AgeImprovementTop10EventTests
             var athlete = snapshot.Single(a => a!["AthleteSlug"]!.GetValue<string>() == slug);
             Assert.Equal(placements, athlete!["Placements"]!.ToJsonString());
             Assert.Equal(placements, JsonSerializer.Serialize(fixture.Athletes.GetPlacements(slug)));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OverlappingSnapshotsOnlyReplaceTheirOwnPlacementPeriods(bool yearly)
+    {
+        using var fixture = StartupFixture.Create("[31,32]");
+        var daily = new DailyJob(NullLogger<DailyJob>.Instance, fixture.Athletes);
+        IJob longerPeriod = yearly
+            ? new YearlyJob(NullLogger<YearlyJob>.Instance, fixture.Athletes)
+            : new MonthlyJob(NullLogger<MonthlyJob>.Instance, fixture.Athletes);
+
+        await Task.WhenAll(
+            Task.Run(async () => await daily.Execute(null!)),
+            Task.Run(async () => await longerPeriod.Execute(null!)));
+
+        foreach (var athlete in fixture.Athletes.GetAthletesSnapshot())
+        {
+            var slug = athlete!["AthleteSlug"]!.GetValue<string>();
+            var rank = athlete["CurrentPlacement"]!.GetValue<int>();
+            int?[] expected = slug == "nopara73" ? [rank, 32, null, null] : [rank, 12, 13, 14];
+            expected[yearly ? 3 : 2] = rank;
+            Assert.Equal(expected, fixture.Athletes.GetPlacements(slug));
+            Assert.Equal(JsonSerializer.Serialize(expected), athlete["Placements"]!.ToJsonString());
+        }
+    }
+
+    [Fact]
+    public async Task FailedWeeklySnapshotRollsBackEveryAthleteAndCanBeRetried()
+    {
+        using var fixture = StartupFixture.Create("[11,12,13,14]");
+        var job = new WeeklyJob(NullLogger<WeeklyJob>.Instance, fixture.Athletes);
+        fixture.Database.Run(sqlite =>
+        {
+            using var command = sqlite.CreateCommand();
+            command.CommandText = """
+                CREATE TEMP TRIGGER fail_second_placement BEFORE UPDATE OF Placements ON Athletes
+                WHEN EXISTS (SELECT 1 FROM Athletes WHERE Placements <> '[11,12,13,14]')
+                BEGIN SELECT RAISE(ABORT, 'second placement write failed'); END;
+                """;
+            command.ExecuteNonQuery();
+        });
+
+        var failure = await Record.ExceptionAsync(async () => await job.Execute(null!));
+        foreach (var athlete in fixture.Athletes.GetAthletesSnapshot())
+        {
+            var slug = athlete!["AthleteSlug"]!.GetValue<string>();
+            Assert.Equal(new int?[] { 11, 12, 13, 14 }, fixture.Athletes.GetPlacements(slug));
+            Assert.Equal("[11,12,13,14]", athlete["Placements"]!.ToJsonString());
+        }
+        Assert.IsType<SqliteException>(failure);
+
+        fixture.Database.Run(sqlite =>
+        {
+            using var command = sqlite.CreateCommand();
+            command.CommandText = "DROP TRIGGER fail_second_placement";
+            command.ExecuteNonQuery();
+        });
+        await job.Execute(null!);
+        foreach (var athlete in fixture.Athletes.GetAthletesSnapshot())
+        {
+            var slug = athlete!["AthleteSlug"]!.GetValue<string>();
+            int?[] expected = [11, athlete["CurrentPlacement"]!.GetValue<int>(), 13, 14];
+            Assert.Equal(expected, fixture.Athletes.GetPlacements(slug));
+            Assert.Equal(JsonSerializer.Serialize(expected), athlete["Placements"]!.ToJsonString());
         }
     }
 
