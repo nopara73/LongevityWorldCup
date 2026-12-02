@@ -104,13 +104,16 @@ interface Window {
         return null;
     }
 
-    // Which card a link unfurls into, so the preview can wait in that card's layout.
-    function cardKind(url: URL, routeImage: string | null, leaderboard: boolean): string {
-        if (url.pathname.startsWith("/athlete/")) return "athlete";
-        if (!routeImage?.startsWith("/og/leaderboard")) return "page";
+    // History changes when filters change. The server metadata belongs to the original navigation.
+    const documentImage = imageForUrl(new URL(performance.getEntriesByType("navigation")[0]?.name || window.location.href));
+
+    function cardKind(url: URL, image: string | null, leaderboard: boolean): string {
+        if (image?.startsWith("/og/athlete/")) return "athlete";
+        if (image?.startsWith("/og/page/")) return "page";
+        if (!image?.startsWith("/og/leaderboard.png") && !image?.startsWith("/og/league/")) return "generic";
         const emblem = leaderboard ? document.querySelector(".league-emblem") : null;
-        const singleFlag = emblem ? emblem.hasAttribute("data-single-flag") : url.pathname.startsWith("/flag/");
-        return singleFlag ? "flag" : "board";
+        if (emblem) return emblem.getAttribute("data-share-card") || "board";
+        return url.pathname.startsWith("/flag/") ? "flag" : "board";
     }
 
     function readPayload(trigger: HTMLElement): LwcSharePayload {
@@ -135,14 +138,16 @@ interface Window {
         const metadataImage = localImage(meta("og:image"));
         // Keep the server's signed card when it still represents this selection.
         const originalShareUrl = new URL(meta("og:url") || canonical || window.location.pathname, canonicalOrigin());
-        const sameSelection = originalShareUrl.pathname === url.pathname && originalShareUrl.search === url.search;
-        const image = metadataImage && (sameSelection || !routeImage) ? metadataImage : routeImage;
+        const sameSelection = (originalShareUrl.pathname === url.pathname && originalShareUrl.search === url.search)
+            || (leaderboard && routeImage === documentImage);
+        const selectedImage = metadataImage && (sameSelection || !routeImage) ? metadataImage : routeImage;
+        const image = localImage(data["shareImage"] || "") || selectedImage;
         return {
             url: url.toString(),
             title,
             text: data["shareText"] || title,
-            image: localImage(data["shareImage"] || "") || image,
-            card: cardKind(url, routeImage, leaderboard)
+            image,
+            card: cardKind(url, image, leaderboard)
         };
     }
 

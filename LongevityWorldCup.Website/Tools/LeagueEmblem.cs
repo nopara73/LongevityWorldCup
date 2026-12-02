@@ -36,7 +36,7 @@ internal static class LeagueEmblem
             var role = index == 0 ? "league-emblem-mark" : "league-emblem-badge";
             return $"""<{tag} class="{value} {role}" aria-hidden="true"></{tag}>""";
         });
-        var flagAttribute = singleFlag ? " data-single-flag" : "";
-        return $"""<span class="league-emblem" aria-hidden="true"{flagAttribute}>{string.Concat(marks)}</span>""";
+        var shareCard = singleFlag ? "flag" : "board";
+        return $"""<span class="league-emblem" aria-hidden="true" data-share-card="{shareCard}">{string.Concat(marks)}</span>""";
     }
 }

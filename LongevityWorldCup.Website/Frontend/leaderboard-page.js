@@ -4563,7 +4563,8 @@ function leagueEmblemClasses(state) {
 
 function updateLeagueMasthead(state, heading, titleChanged, animateLeague) {
     if (!leagueEmblem) return;
-    leagueEmblem.toggleAttribute('data-single-flag', state.flags.length === 1);
+    const card = state.flags.length === 0 ? 'board' : state.flags.length === 1 ? 'flag' : 'generic';
+    if (leagueEmblem.dataset.shareCard !== card) leagueEmblem.dataset.shareCard = card;
     const active = !heading.hidden;
     if (fullLeaderboard.hasAttribute('data-league') !== active) {
         fullLeaderboard.toggleAttribute('data-league', active);

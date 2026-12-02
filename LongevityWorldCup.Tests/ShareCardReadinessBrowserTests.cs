@@ -77,6 +77,34 @@ public sealed class ShareCardReadinessBrowserTests(PlaywrightBrowserFixture brow
     }
 
     [Theory]
+    [InlineData("/leaderboard?filters=Women%27s,Hungary", "flag")]
+    [InlineData("/leaderboard?filters=Hungary,Germany", "generic")]
+    [InlineData("/leaderboard?group=flags&filters=Hungary", "board")]
+    public async Task ColdBoardUsesTheServerSelectedCardBeforeHydration(string path, string kind)
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var hydrate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/api/data/athletes", async route =>
+        {
+            await hydrate.Task;
+            await route.FallbackAsync();
+        });
+        try
+        {
+            var page = await context.NewPageAsync();
+            await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            var metadata = new Uri((await page.Locator("meta[property='og:image']").GetAttributeAsync("content"))!);
+            Assert.Contains("v=", metadata.Query);
+            var card = page.WaitForRequestAsync(request =>
+                new Uri(request.Url).AbsolutePath is "/og/leaderboard.png" or "/assets/og-image.png");
+            await page.Locator("#leaderboardTitle [data-lwc-share]").PressAsync("Enter");
+            Assert.Equal(metadata.PathAndQuery, new Uri((await card).Url).PathAndQuery);
+            await Assertions.Expect(page.Locator(".lwc-share__preview")).ToHaveAttributeAsync("data-card", kind);
+        }
+        finally { hydrate.TrySetResult(); }
+    }
+
+    [Theory]
     [InlineData("/league/millennials", "#leaderboardTitle [data-lwc-share]")]
     [InlineData("/athlete/michael-lustgarten", "#shareAthleteProfile")]
     public async Task PassiveFocusAndPassingPointerStayCold_DeliberateHoverWarmsBothOpenings(string path, string trigger)
