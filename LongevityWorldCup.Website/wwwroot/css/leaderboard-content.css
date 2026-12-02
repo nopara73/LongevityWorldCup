@@ -4819,11 +4819,8 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
    One athlete's ages on one scale, from birth to --age-max: the knob is the
    biological age (--age-low), the tick the calendar age (--age-now) and the bar
    the years between the result (--age-from) and the age at its blood draw
-   (--age-to). A ring marks the crowd's guess, a diamond the visitor's own.
-   --age-count is how far the knob has come from the bar's end while the figure
-   beside it counts in. */
+   (--age-to). A ring marks the crowd's guess, a diamond the visitor's own. */
 .age-lane{
-    --age-progress:var(--age-count, 1);
     --age-unit:calc(100% / var(--age-max, 100));
     position:relative;
     display:block;
@@ -4857,9 +4854,8 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     translate:-50% -50%;
 }
 .age-lane > .age-lane-reduction{
-    --age-end:calc(var(--age-to) + (var(--age-from) - var(--age-to)) * var(--age-progress));
-    left:calc(min(var(--age-end), var(--age-to)) * var(--age-unit));
-    width:calc((max(var(--age-end), var(--age-to)) - min(var(--age-end), var(--age-to))) * var(--age-unit));
+    left:calc(min(var(--age-from), var(--age-to)) * var(--age-unit));
+    width:calc((max(var(--age-from), var(--age-to)) - min(var(--age-from), var(--age-to))) * var(--age-unit));
     height:6px;
     border-radius:6px;
     background:var(--age-lane-accent);
@@ -4894,7 +4890,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     rotate:45deg;
 }
 .age-lane > .age-lane-biological{
-    left:calc((var(--age-to) + (var(--age-low) - var(--age-to)) * var(--age-progress)) * var(--age-unit));
+    left:calc(var(--age-low) * var(--age-unit));
     width:16px;
     height:16px;
     border-radius:50%;
@@ -4981,8 +4977,6 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     white-space:normal;
     overflow-wrap:anywhere;
 }
-/* The counting overlay starts at the top of the figure's own box, not of its line. */
-#detailsModal #athlete-stats .athlete-age-board .age-board-figure[data-lwc-count]::after{ line-height:normal; }
 #detailsModal #athlete-stats .athlete-age-board .unit{ font-size:.82rem; }
 #detailsModal #athlete-stats .athlete-age-board td > .detail-muted,
 #detailsModal #athlete-stats .athlete-age-board td > .age-board-share{
