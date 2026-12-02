@@ -51,12 +51,17 @@ public sealed class IndexNowContentSnapshot(
         var viewRanks = new[] { "/league/bortz", "/league/pheno", "/league/improvement", "/league/bortz-improvement", "/league/crowd" }
             .ToDictionary(path => path, path => SelectRows(path, leaderboard.Rows, stats)
                 .Select((row, index) => (row.Slug, Rank: index + 1)).ToDictionary(row => row.Slug, row => row.Rank));
-        var publicEvents = events.Where(e => e.VisibleOnWebsite && e.OccurredAtUtc <= asOf).OrderBy(e => e.Id, StringComparer.Ordinal).ToArray();
-        var sharedEvents = publicEvents.Where(e => IsSharedEvent(e, leaderboard.Rows, homepage: false))
-            .Select(e => new
+        var publicEvents = events.Where(e => e.VisibleOnWebsite && e.OccurredAtUtc <= asOf)
+            .OrderBy(e => e.Id, StringComparer.Ordinal)
+            .Select(e => (Event: e, Slugs: EventDataService.ExtractReferencedAthleteSlugs(e.Text))).ToArray();
+        var eventsByAthlete = publicEvents
+            .SelectMany(item => item.Slugs, (item, slug) => (Slug: slug, item.Event))
+            .ToLookup(reference => reference.Slug, reference => reference.Event, StringComparer.Ordinal);
+        var sharedEvents = publicEvents.Where(item => IsSharedEvent(item.Event, leaderboard.Rows, homepage: false))
+            .Select(item => new
             {
-                Event = e,
-                Athletes = EventDataService.ExtractReferencedAthleteSlugs(e.Text).Order(StringComparer.Ordinal).Select(slug =>
+                item.Event,
+                Athletes = item.Slugs.Order(StringComparer.Ordinal).Select(slug =>
                 {
                     var row = leaderboard.Rows.FirstOrDefault(row => row.Slug == slug);
                     return new { Slug = slug, row?.DisplayName, row?.Rank, Image = source.GetValueOrDefault(slug)?["ProfileImageId"]?.GetValue<string>() };
@@ -86,7 +91,7 @@ public sealed class IndexNowContentSnapshot(
                     CrowdAge = Rounded(stats[row.Slug].CrowdAge),
                     CrowdCount = CrowdCountBucket(stats[row.Slug].CrowdCount),
                     PublicFacts = trackEveryPublicChange ? PublicFacts(stats[row.Slug]) : null,
-                    Events = publicEvents.Where(e => EventDataService.ExtractReferencedAthleteSlugs(e.Text).Contains(row.Slug, StringComparer.Ordinal)).ToArray() };
+                    Events = eventsByAthlete[row.Slug].ToArray() };
             }
             else if (path == "/" || path == "/leaderboard" || path.StartsWith("/league/", StringComparison.Ordinal) || path.StartsWith("/flag/", StringComparison.Ordinal) || path == "/ai/leaderboard.md")
             {
