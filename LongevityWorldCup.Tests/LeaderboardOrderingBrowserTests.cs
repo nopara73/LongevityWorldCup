@@ -909,7 +909,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         Assert.NotEmpty(conditions);
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         var page = await context.NewPageAsync();
-        await AssertResponsiveContainerBoundariesAsync(page, conditions);
+        await AssertControlBarContainerBoundariesAsync(page, conditions);
     }
 
     [Theory]

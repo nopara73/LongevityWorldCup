@@ -1,3 +1,4 @@
+using LongevityWorldCup.Website.Business;
 using Microsoft.Playwright;
 using Xunit;
 using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
@@ -27,7 +28,8 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
         }
         """;
 
-    private async Task<(IBrowserContext Context, IPage Page)> OpenAsync(int width, int height, bool dark, string path = "/leaderboard")
+    private async Task<(IBrowserContext Context, IPage Page)> OpenAsync(
+        int width, int height, bool dark, string path = "/leaderboard", int? rosterLimit = null)
     {
         var context = await NewContextAsync(Browser, App, new()
         {
@@ -35,6 +37,11 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
             ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
             ReducedMotion = ReducedMotion.Reduce
         });
+        if (rosterLimit is int limit)
+            await RouteAthleteFixtureAsync(context, athletes =>
+            {
+                while (athletes.Count > limit) athletes.RemoveAt(athletes.Count - 1);
+            });
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, path);
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
@@ -191,13 +198,18 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
     [InlineData("/", 768, 200)]
     public async Task NativeSelections_KeepEveryCatalogLabelReadableAtEnlargedText(string path, int width, int textPercent)
     {
-        var (context, page) = await OpenAsync(width, 844, true, path);
+        // The catalog is shared by all athletes. Keep the real sort and render a small board for each label.
+        const int rosterLimit = 6;
+        var (context, page) = await OpenAsync(width, 844, true, path, rosterLimit);
         await using var _ = context;
+        var visibleRows = page.Locator("#athleteLeaderboard tbody tr[data-athlete-name]:visible");
+        Assert.InRange(await visibleRows.CountAsync(), 1, rosterLimit);
         await page.EvaluateAsync("size => document.documentElement.style.fontSize = `${size}%`", textPercent);
         await page.Locator("#leaderboardOrderToggle").ClickAsync();
         var primary = page.Locator("#leaderboardOrderPrimary");
         await Assertions.Expect(primary).ToHaveAccessibleNameAsync("Order by");
         var values = await primary.Locator("option").EvaluateAllAsync<string[]>("options => options.map(option => option.value)");
+        Assert.Equal(LeaderboardOrdering.Fields.Select(field => field.Key).Order(), values.Order());
         foreach (var value in values)
         {
             await primary.SelectOptionAsync(value);
