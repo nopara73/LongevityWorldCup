@@ -433,6 +433,13 @@ interface MediaContactLink {
     readonly hostname: string;
 }
 
+interface HighlightsFiguresApi {
+    ladder(place: number, start: number | null): string;
+    gain(years: number, longest: number): string;
+    flag(value: unknown): string;
+    watch(rows: Iterable<Element>): void;
+}
+
 interface StashedBadge { readonly text: string; readonly html: string; }
 
 interface Window {
@@ -443,6 +450,7 @@ interface Window {
     TryGetLeagueTrackFaIcon?: ((leagueTrack: string | null | undefined) => string) | undefined;
     TryGetGenerationFaIcon?: ((generation: string) => string) | undefined;
     LwcFlags?: LwcFlagsApi;
+    highlightsFigures?: HighlightsFiguresApi;
     CustomEventMarkup?: CustomEventMarkupApi;
     __lwcPlayFlowScrollInitialized?: boolean;
     LwcFlowActionDock?: LwcFlowActionDockApi;
