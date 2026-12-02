@@ -346,7 +346,8 @@ interface Window {
     });
 
     document.addEventListener("pointerout", event => {
-        if (!tipOwner) return;
+        // Dismissing a tapped tip can retarget a parked mouse before the next tip opens.
+        if (!tipOwner || (event.pointerType === "mouse" && modality === "touch")) return;
         const next = event.relatedTarget;
         if (next instanceof Node && (tipOwner.contains(next) || tip.contains(next))) return;
         if (tipSource === "keyboard" && document.activeElement === tipOwner) return;
