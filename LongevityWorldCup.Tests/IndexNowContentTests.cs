@@ -37,6 +37,21 @@ public sealed class IndexNowContentTests : IDisposable
     }
 
     [Fact]
+    public void RankEventsAffectPreviousAthletesAndKeepStableOrderOnProfiles()
+    {
+        var athletes = Athletes();
+        var overtaken = new EventItem("z", EventType.NewRank, "slug[alpha] rank[42] prev[beta]", Now, 5, true);
+        var tied = new EventItem("a", EventType.NewRank, "slug[alpha] rank[41] prevs[beta,alpha]", Now, 5, true);
+        var profiles = new[] { Url("/athlete/alpha"), Url("/athlete/beta") };
+
+        var first = Build(athletes, [overtaken]);
+        var both = Build(athletes, [overtaken, tied]);
+        Assert.Equal(profiles, Changed(Build(athletes), first));
+        Assert.Equal(profiles, Changed(first, both));
+        Assert.Equal(both, Build(athletes, [tied, overtaken]));
+    }
+
+    [Fact]
     public void SharedHighlightUpdatesOnlyItsDestinations()
     {
         var athletes = Athletes();

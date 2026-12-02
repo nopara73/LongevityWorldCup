@@ -16,12 +16,14 @@ public sealed class LegacyUrlCompatibilityTests(TestWebApplicationFactory factor
     public static TheoryData<string, string[]> PageRoutes => new()
     {
         { "/", ["/index.html"] },
+        { "/contribute", [] },
         { "/events", ["/event-board", "/event-board/event-board", "/event-board/event-board.html"] },
         { "/leaderboard", ["/leaderboard/leaderboard", "/leaderboard/leaderboard.html"] },
         { "/longevitymaxxing", ["/longevitymaxxing/longevitymaxxing", "/longevitymaxxing/longevitymaxxing.html"] },
         { "/media", ["/misc-pages/media", "/misc-pages/media.html"] },
         { "/about", ["/misc-pages/about", "/misc-pages/about.html"] },
         { "/history", ["/misc-pages/history", "/misc-pages/history.html"] },
+        { "/rejuvenation-olympics", ["/misc-pages/rejuvenation-olympics.html"] },
         { "/ruleset", ["/rules", "/misc-pages/ruleset", "/misc-pages/ruleset.html"] },
         { "/privacy", ["/privacy-policy", "/privacy-policy.html"] },
         { "/play", ["/play/menu", "/play/menu.html"] },

@@ -1426,11 +1426,12 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         => BuildRankingsOrder(GetAthletesSnapshot(), asOfUtc ?? DateTime.UtcNow);
 
     internal static JsonArray BuildRankingsOrder(JsonArray athletesSnapshot, DateTime asOfUtc)
-    {
-        var asOf = asOfUtc.Date;
-        var results = new List<(CompetitionRankCandidate Candidate, JsonObject Obj)>();
+        => BuildRankingsOrder(athletesSnapshot, PhenoStatsCalculator.BuildAll(athletesSnapshot, asOfUtc.Date));
 
-        var statsMap = PhenoStatsCalculator.BuildAll(athletesSnapshot, asOf);
+    internal static JsonArray BuildRankingsOrder(JsonArray athletesSnapshot,
+        Dictionary<string, PhenoStatsCalculator.Result> statsMap)
+    {
+        var results = new List<(CompetitionRankCandidate Candidate, JsonObject Obj)>();
 
         foreach (var athlete in athletesSnapshot.OfType<JsonObject>())
         {

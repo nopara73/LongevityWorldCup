@@ -9,6 +9,7 @@ public sealed class FlagRouteCatalogTests
     [InlineData("Hungary", "hungary", "/flag/hungary")]
     [InlineData("New Zealand", "new-zealand", "/flag/new-zealand")]
     [InlineData("U.S. Virgin Islands", "u-s-virgin-islands", "/flag/u-s-virgin-islands")]
+    [InlineData("São Tomé & Príncipe", "sao-tome-principe", "/flag/sao-tome-principe")]
     public void TryCreate_BuildsStableFlagRoute(string flag, string expectedSlug, string expectedPath)
     {
         var created = FlagRouteCatalog.TryCreate(flag, out var route);
@@ -43,6 +44,19 @@ public sealed class FlagRouteCatalogTests
         Assert.Equal("Hungary", route.Name);
         Assert.Equal("hungary", route.Slug);
         Assert.Equal("/flag/hungary", route.Path);
+    }
+
+    [Theory]
+    [InlineData("Alpha Beta", "ALPHA BETA")]
+    [InlineData("ALPHA BETA", "Alpha Beta")]
+    public void TryResolve_UsesTheCatalogDisplayNameWhenSpellingsShareASlug(string first, string second)
+    {
+        string?[] flags = ["Álpha Beta", "Alpha-Beta", first, second, null, "---"];
+        var listed = Assert.Single(FlagRouteCatalog.BuildRoutes(flags));
+        Assert.Equal(new FlagRouteInfo(first, "alpha-beta", "/flag/alpha-beta"), listed);
+
+        Assert.True(FlagRouteCatalog.TryResolve("Alpha%20Beta", flags, out var resolved));
+        Assert.Equal(listed, resolved);
     }
 
     [Fact]

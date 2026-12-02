@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Xml.Linq;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
@@ -24,14 +23,5 @@ internal static class SeoAssertions
     {
         Assert.Equal(Origin + path, page.GetProperty("url").GetString());
         Assert.False(string.IsNullOrWhiteSpace(page.GetProperty("name").GetString()));
-    }
-
-    public static void SitemapPublicPages(string xml)
-    {
-        XNamespace ns = "http://www.sitemaps.org/schemas/sitemap/0.9";
-        var locations = XDocument.Parse(xml).Elements(ns + "urlset").Elements(ns + "url")
-            .Elements(ns + "loc").Select(location => location.Value).ToArray();
-        foreach (var path in new[] { "/", "/leaderboard" })
-            Assert.Single(locations, location => location == Origin + path);
     }
 }

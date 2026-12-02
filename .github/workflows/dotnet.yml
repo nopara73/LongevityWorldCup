@@ -31,7 +31,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 env:
-  TEST_SHARDS: 12
+  TEST_SHARDS: 10
 
 jobs:
   prepare:
@@ -212,10 +212,13 @@ jobs:
       shell: bash
       run: |
         mkdir -p .artifacts/ci-tests
-        dotnet vstest LongevityWorldCup.Tests/bin/Debug/net10.0/LongevityWorldCup.Tests.dll \
+        assembly=LongevityWorldCup.Tests/bin/Debug/net10.0/LongevityWorldCup.Tests.dll
+        dotnet vstest "$assembly" \
           /ListFullyQualifiedTests /ListTestsTargetPath:.artifacts/ci-tests/discovered.txt
+        pwsh -NoProfile -File .github/scripts/get-test-collections.ps1 "$assembly" > "$RUNNER_TEMP/lwc-ci-collections.json"
         python3 .github/scripts/ci_tests.py plan \
           --discovery .artifacts/ci-tests/discovered.txt \
+          --collections "$RUNNER_TEMP/lwc-ci-collections.json" \
           --timings "$RUNNER_TEMP/lwc-ci-timings.json" \
           --output .artifacts/ci-tests --revision "$GITHUB_SHA" --shards "$TEST_SHARDS"
         echo "matrix=$(jq -c '{shard: [.shards[].index]}' .artifacts/ci-tests/plan.json)" >> "$GITHUB_OUTPUT"
@@ -291,7 +294,7 @@ jobs:
         dotnet test LongevityWorldCup.Tests/bin/Debug/net10.0/LongevityWorldCup.Tests.dll
         --settings ".artifacts/ci-tests/shard-$SHARD.runsettings"
         --test-adapter-path .artifacts/ci-tests/coverlet
-        --collect "XPlat Code Coverage;Format=json,cobertura"
+        --collect "XPlat Code Coverage;Format=json"
         --logger "trx;LogFileName=tests.trx"
         --results-directory "$RUNNER_TEMP/test-results"
         --blame-hang-timeout 10m --blame-hang-dump-type none

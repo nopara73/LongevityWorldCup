@@ -6,7 +6,7 @@ namespace LongevityWorldCup.Tests;
 
 // The Highlights page is one card: the title band sits on the feed, and the feed
 // reads as a timeline grouped by month.
-[Collection(BrowserTestCollections.WorkloadB)]
+[Collection(BrowserTestCollections.WorkloadD)]
 public sealed partial class HighlightsTimelineBrowserTests(
     PlaywrightBrowserFixture browserFixture,
     BrowserTestAppFixture appFixture)

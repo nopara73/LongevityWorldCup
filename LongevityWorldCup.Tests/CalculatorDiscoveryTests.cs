@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
@@ -14,12 +15,13 @@ public sealed class CalculatorDiscoveryTests(TestWebApplicationFactory factory)
     [InlineData("/bortz-age", "Bortz Age Calculator")]
     public async Task PublicCalculator_IsIndexableWithItsOwnStructuredData(string path, string name)
     {
-        using var client = factory.CreateClient();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         using var response = await client.GetAsync(path);
         var html = await response.Content.ReadAsStringAsync();
         var canonical = "https://longevityworldcup.com" + path;
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Null(response.Headers.Location);
         Assert.Equal("index, follow", Assert.Single(response.Headers.GetValues("X-Robots-Tag")));
         Assert.Contains("<meta name=\"robots\" content=\"index, follow\"", html);
         Assert.Contains($"<title>{name} | Longevity World Cup</title>", html);

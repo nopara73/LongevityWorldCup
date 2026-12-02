@@ -82,15 +82,14 @@ public static class PhenoStatsCalculator
             chrono = (asOf.Date - dob.Value.Date).TotalDays / 365.2425;
 
         int submissionCount = 0;
-        int bortzSubmissionCount = 0;
         double lowestPheno = double.PositiveInfinity;
         DateTime? lowestPhenoDateUtc = null;
         double chronoAtLowest = double.NaN;
         double lowestBortz = double.PositiveInfinity;
         DateTime? lowestBortzDateUtc = null;
         double chronoAtLowestBortz = double.NaN;
-        var phenoSubmissions = new List<(DateTime DateUtc, int Index, double Age)>();
-        var bortzSubmissions = new List<(DateTime DateUtc, int Index, double Age)>();
+        var phenoHistory = new SubmissionHistory();
+        var bortzHistory = new SubmissionHistory();
         // Rank each whole panel by its age reduction. Absolute-age records and
         // their existing pace/badge metrics are tracked independently.
         RankedResult? phenoRankResult = null;
@@ -101,10 +100,8 @@ public static class PhenoStatsCalculator
 
         if (o["Biomarkers"] is JsonArray biomArr)
         {
-            var biomarkerIndex = 0;
             foreach (var entry in biomArr.OfType<JsonObject>())
             {
-                var currentIndex = biomarkerIndex++;
                 var entryDate = asOf;
                 var ds = entry["Date"]?.GetValue<string>();
                 if (!string.IsNullOrWhiteSpace(ds) && DateTime.TryParse(ds, null, DateTimeStyles.RoundtripKind, out var parsed))
@@ -119,8 +116,7 @@ public static class PhenoStatsCalculator
                     var bortzAge = BortzAgeHelper.CalculateBortzAgeFromRaw(ageAtEntry, bortzInput);
                     if (!double.IsNaN(bortzAge) && !double.IsInfinity(bortzAge))
                     {
-                        bortzSubmissionCount++;
-                        bortzSubmissions.Add((entryDate, currentIndex, bortzAge));
+                        bortzHistory.Add(entryDate, bortzAge);
                         bortzRankResult = BestForRanking(bortzRankResult, new(entryDate, bortzAge, ageAtEntry));
                         if (bortzAge < lowestBortz)
                         {
@@ -150,7 +146,7 @@ public static class PhenoStatsCalculator
 
                     if (!double.IsNaN(ph) && !double.IsInfinity(ph))
                     {
-                        phenoSubmissions.Add((entryDate, currentIndex, ph));
+                        phenoHistory.Add(entryDate, ph);
                         phenoRankResult = BestForRanking(phenoRankResult, new(entryDate, ph, ageAtEntry));
                         if (ph < lowestPheno)
                         {
@@ -220,9 +216,6 @@ public static class PhenoStatsCalculator
             };
         }
 
-        var (phenoDiffFromBaseline, phenoImprovementFromWorst) = ComputeAgeChanges(phenoSubmissions);
-        var (bortzDiffFromBaseline, bortzImprovementFromWorst) = ComputeAgeChanges(bortzSubmissions);
-
         double? crowdAge = null;
         int crowdCount = 0;
         try
@@ -254,31 +247,39 @@ public static class PhenoStatsCalculator
             PhenoPaceOfAging = phenoPaceOfAging,
             BortzPaceOfAging = bortzPaceOfAging,
             SubmissionCount = submissionCount,
-            BortzSubmissionCount = bortzSubmissionCount,
+            BortzSubmissionCount = bortzHistory.Count,
             Division = division,
             Generation = generation,
             Exclusive = exclusive,
             BestMarkerValues = bestMarkerValues,
-            PhenoAgeDiffFromBaseline = phenoDiffFromBaseline,
-            PhenoAgeImprovementFromWorst = phenoImprovementFromWorst,
-            BortzAgeDiffFromBaseline = bortzDiffFromBaseline,
-            BortzAgeImprovementFromWorst = bortzImprovementFromWorst,
+            PhenoAgeDiffFromBaseline = phenoHistory.FromBaseline,
+            PhenoAgeImprovementFromWorst = phenoHistory.FromWorst,
+            BortzAgeDiffFromBaseline = bortzHistory.FromBaseline,
+            BortzAgeImprovementFromWorst = bortzHistory.FromWorst,
             CrowdAge = crowdAge,
             CrowdCount = crowdCount,
             BestBortzValues = bestBortzValues
         };
     }
 
-    private static (double? FromBaseline, double? FromWorst) ComputeAgeChanges(
-        IReadOnlyList<(DateTime DateUtc, int Index, double Age)> submissions)
+    private struct SubmissionHistory
     {
-        if (submissions.Count == 0)
-            return (null, null);
+        private (DateTime DateUtc, double Age) _first;
+        private (DateTime DateUtc, double Age) _latest;
+        private double _worstAge;
 
-        var ordered = submissions.OrderBy(s => s.DateUtc).ThenBy(s => s.Index).ToArray();
-        var latest = ordered[^1].Age;
-        return (latest - ordered[0].Age,
-            submissions.Count >= 2 ? latest - submissions.Max(s => s.Age) : null);
+        public int Count { get; private set; }
+        public readonly double? FromBaseline => Count > 0 ? _latest.Age - _first.Age : null;
+        public readonly double? FromWorst => Count >= 2 ? _latest.Age - _worstAge : null;
+
+        public void Add(DateTime dateUtc, double age)
+        {
+            // For tied dates, the first submission supplies the baseline and the last supplies the latest age.
+            if (Count == 0 || dateUtc < _first.DateUtc) _first = (dateUtc, age);
+            if (Count == 0 || dateUtc >= _latest.DateUtc) _latest = (dateUtc, age);
+            if (Count == 0 || age > _worstAge) _worstAge = age;
+            Count++;
+        }
     }
 
     private static bool TryBuildBortzInput(JsonObject entry, double ageAtEntry, out double[] values)

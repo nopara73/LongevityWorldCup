@@ -29,6 +29,18 @@ class TestCiIntegrity(unittest.TestCase):
         self.assertEqual(8, count)
         self.assertEqual(set(self.names), set(timings))
 
+    def test_serial_collections_shared_by_different_classes_are_balanced(self):
+        collections = {"Suite.Profile": "browser A", "Suite.Header": "browser A",
+                       "Suite.Search": "browser B", "Suite.Board": "browser B"}
+        timings = {name: dict(seconds=seconds) for name, seconds in [
+            ("Suite.Profile.Open", 9), ("Suite.Search.Filter", 8),
+            ("Suite.Board.Sort", 7), ("Suite.Header.Scroll", 6)]}
+        # Balancing only total time gives each runner 15s in one collection.
+        plan = plan_tests(timings, timings, 2, "revision", collections)
+        for shard in plan["shards"]:
+            self.assertCountEqual(["browser A", "browser B"],
+                                  [collections[name.rsplit(".", 1)[0]] for name in shard["methods"]])
+
     def test_missing_shard_fails(self):
         del self.reports[0]
         with self.assertRaisesRegex(ValueError, "shard reports"):
