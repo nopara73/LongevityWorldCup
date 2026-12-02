@@ -6004,8 +6004,8 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     }
 }
 
-/* Athlete preview shared by the homepage and the full standings. */
-.lb-peek-region{ position:fixed; z-index:40; }
+/* The preview follows the sticky header in its layer, below menus and dialogs. */
+.lb-peek-region{ position:fixed; z-index:999; }
 /* Bridge the gap toward the row. Taper the corner so scanning down nearby
    portraits can drift a few pixels without hitting an invisible card edge. */
 .lb-peek-region::before{

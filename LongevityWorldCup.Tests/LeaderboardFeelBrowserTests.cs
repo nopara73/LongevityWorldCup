@@ -427,6 +427,43 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         await Assertions.Expect(row.Locator(".athlete-name")).ToBeFocusedAsync();
     }
 
+    [Fact]
+    public async Task TallRowPreview_KeepsItsProfileLinkTouchableUnderTheStickyHeader()
+    {
+        // CSS viewport of a 390 × 844 window at 200% browser zoom.
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 195, Height = 422 },
+            HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        await context.AddInitScriptAsync("localStorage.setItem('gmaSkipAll','true')");
+        await RouteAthleteFixtureAsync(context, athletes =>
+        {
+            var athlete = athletes.Single(a => (string?)a!["Name"] == "Vishwamithra Shashishekara")!;
+            athlete["CrowdAge"] = 33.5;
+            athlete["CrowdCount"] = 120;
+            athlete["Placements"] = new System.Text.Json.Nodes.JsonArray(126, 126, 126, 125);
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/leaderboard");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var row = page.Locator(Rows + "[data-athlete-name='Vishwamithra Shashishekara']");
+        await row.EvaluateAsync("r => r.scrollIntoView({block:'center', behavior:'instant'})");
+        await Assertions.Expect(page.Locator(".site-sticky-header")).ToBeInViewportAsync();
+        await row.Locator(".rank-td").TapAsync();
+        var link = page.Locator("#leaderboard-peek .lb-peek-top");
+        await Assertions.Expect(link).ToBeVisibleAsync();
+        Assert.True(await link.EvaluateAsync<bool>("""
+            link => {
+                const r = link.getBoundingClientRect();
+                return link.contains(document.elementFromPoint(r.left + r.width / 2, r.top + 2));
+            }
+            """), "The upper part of the preview link must receive touches.");
+        await link.TapAsync();
+        await Assertions.Expect(page.Locator("#detailsModal .modal-content"))
+            .ToHaveAttributeAsync("data-athlete-slug", "vishwamithra-shashishekara");
+    }
+
     [Theory]
     [InlineData("/leaderboard?search=markus", false)]
     [InlineData("/?search=markus", true)]
