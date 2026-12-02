@@ -5471,59 +5471,72 @@ function setShareButtonState(button, label, disabled) {
     button.innerHTML = `<i class="fa ${icon}" aria-hidden="true"></i> ${escapeHtml(label)}`;
 }
 
-async function loadAthleteSharePreview(state, shareUrl) {
-    const previous = getRuntimeElementById('athleteSharePreview');
-    const figure = previous?.closest('.athlete-share-preview');
-    const menu = getRuntimeElementById('athleteShareMenu');
-    if (!previous || !figure || !menu) return;
-
-    // A distinct element binds load/error events to this opening, including when
-    // the same profile is reopened while an older image request is still in flight.
-    const image = document.createElement('img');
-    image.id = 'athleteSharePreview';
-    image.alt = '';
-    image.width = 1200;
-    image.height = 630;
-    previous.replaceWith(image);
-    figure.classList.remove('is-loaded');
-    figure.hidden = false;
-    const menuVersion = state.menuVersion;
-    const current = () => isCurrentAthleteShare(state) && state.menuVersion === menuVersion
-        && !menu.hidden && image.isConnected;
-    const recovery = getRuntimeElementById('athleteShareRecovery');
-    image.onload = () => {
-        if (!current() || (recovery && !recovery.hidden)) return;
-        figure.classList.add('is-loaded');
-        keepAthleteShareMenuInView(menu);
-    };
-    image.onerror = () => {
-        if (!current()) return;
-        figure.hidden = true;
-        keepAthleteShareMenuInView(menu);
-    };
-
+// The profile's card address. A request made while reaching for Share serves the
+// opening that follows; every other opening asks again, so the card stays current.
+function getAthleteShareCard(state, shareUrl) {
+    if (state.card) return state.card;
+    const slug = new URL(shareUrl).pathname.match(/^\/athlete\/([^/]+)$/)?.[1];
+    if (!slug) return Promise.reject(new Error('Missing profile'));
     const abort = new AbortController();
     state.previewAbort = abort;
     const deadline = window.setTimeout(() => abort.abort(), 10000);
+    // Sharing always uses the canonical athlete URL. The containing page's
+    // og:image may belong to another athlete, clock, league or data revision.
+    const request = state.card = fetch(`/og/athlete/${slug}/preview`, { cache: 'no-store', signal: abort.signal })
+        .then(response => {
+            if (!response.ok) throw new Error('Preview unavailable');
+            return response.json();
+        })
+        .then(preview => {
+            const url = new URL(preview.imageUrl, window.location.origin);
+            if (url.origin !== window.location.origin || url.pathname !== `/og/athlete/${slug}.png`)
+                throw new Error('Invalid preview');
+            return url.toString();
+        })
+        .finally(() => {
+            window.clearTimeout(deadline);
+            if (state.previewAbort === abort) state.previewAbort = null;
+        });
+    request.catch(() => { if (state.card === request) state.card = null; });
+    return request;
+}
+
+// Reaching for Share fetches the profile's card, so it is usually ready when the menu opens.
+function warmAthleteShareCard(state, shareUrl) {
+    if (!window.LwcShare?.warm || !isCurrentAthleteShare(state)) return;
+    getAthleteShareCard(state, shareUrl)
+        .then(image => { if (isCurrentAthleteShare(state)) return window.LwcShare.warm(image); })
+        .catch(() => { /* The menu shows its waiting card, then hides it. */ });
+}
+
+async function loadAthleteSharePreview(state, shareUrl) {
+    const image = getRuntimeElementById('athleteSharePreview');
+    const figure = image?.closest('.athlete-share-preview');
+    const menu = getRuntimeElementById('athleteShareMenu');
+    if (!image || !figure || !menu) return;
+
+    figure.classList.remove('is-loaded', 'is-instant');
+    figure.hidden = false;
+    const menuVersion = state.menuVersion;
+    const recovery = getRuntimeElementById('athleteShareRecovery');
+    const current = () => isCurrentAthleteShare(state) && state.menuVersion === menuVersion
+        && !menu.hidden && (!recovery || recovery.hidden);
+    // The waiting card already holds this athlete's portrait where the card has it.
+    const portrait = getRuntimeElementById('modalProfilePic');
+    const face = portrait?.currentSrc || portrait?.src || '';
     try {
-        // Sharing always uses the canonical athlete URL. The containing page's
-        // og:image may belong to another athlete, clock, league or data revision.
-        const slug = new URL(shareUrl).pathname.match(/^\/athlete\/([^/]+)$/)?.[1];
-        if (!slug) throw new Error('Missing profile');
-        const response = await fetch(`/og/athlete/${slug}/preview`, { cache: 'no-store', signal: abort.signal });
-        if (!response.ok) throw new Error('Preview unavailable');
-        const preview = await response.json();
+        const request = getAthleteShareCard(state, shareUrl);
+        state.card = null;
+        const card = await request;
         if (!current()) return;
-        const url = new URL(preview.imageUrl, window.location.origin);
-        if (url.origin !== window.location.origin || url.pathname !== `/og/athlete/${slug}.png`)
-            throw new Error('Invalid preview');
-        image.src = url.toString();
+        const shown = window.LwcShare?.show
+            ? await window.LwcShare.show(figure, card, current, 'athlete', /^(https?:|\/)/.test(face) ? face : '')
+            : false;
+        if (!shown && current()) figure.hidden = true;
     } catch (error) {
         if (current()) figure.hidden = true;
-    } finally {
-        window.clearTimeout(deadline);
-        if (state.previewAbort === abort) state.previewAbort = null;
     }
+    if (current()) keepAthleteShareMenuInView(menu);
 }
 
 function isCurrentAthleteShare(state) {
@@ -5533,6 +5546,7 @@ function isCurrentAthleteShare(state) {
 
 function resetAthleteShareState() {
     if (athleteShareState?.feedbackTimer) window.clearTimeout(athleteShareState.feedbackTimer);
+    athleteShareState?.previewAbort?.abort();
     closeAthleteShareMenu();
     athleteShareState = null;
     setShareButtonState(getRuntimeElementById('shareAthleteProfile'), 'Share', false);
@@ -5596,18 +5610,15 @@ function closeAthleteShareMenu(options) {
     const menu = getRuntimeElementById('athleteShareMenu');
     if (!menu) return false;
     const wasOpen = !menu.hidden;
-    if (athleteShareState) athleteShareState.menuVersion++;
-    athleteShareState?.previewAbort?.abort();
-    const image = getRuntimeElementById('athleteSharePreview');
-    if (image) {
-        image.onload = null;
-        image.onerror = null;
-        image.removeAttribute('src');
-        const figure = image.closest('.athlete-share-preview');
-        if (figure) {
-            figure.hidden = true;
-            figure.classList.remove('is-loaded');
-        }
+    if (athleteShareState) {
+        athleteShareState.menuVersion++;
+        athleteShareState.previewAbort?.abort();
+        athleteShareState.card = null;
+    }
+    const figure = menu.querySelector('.athlete-share-preview');
+    if (figure) {
+        figure.hidden = true;
+        figure.classList.remove('is-loaded', 'is-instant');
     }
 
     menu.hidden = true;
@@ -5839,6 +5850,10 @@ function configureAthleteShareButton(displayName, athleteSlug, ultimateRank) {
     button.dataset.shareText = text;
     button.setAttribute('aria-label', `Share ${displayName}'s athlete profile`);
     setShareButtonState(button, 'Share', false);
+
+    button.onpointerenter = button.onpointerdown = button.onfocus = () => {
+        if (!shouldUseNativeAthleteShare(getAthleteSharePayload(button))) warmAthleteShareCard(state, url);
+    };
 
     button.onclick = async (event) => {
         event.preventDefault();
