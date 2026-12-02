@@ -37,7 +37,7 @@ public sealed class HighlightsFeedWidthBrowserTests(
         }));
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/events");
-        await page.Locator(".event-pulse button").First.WaitForAsync();
+        await page.Locator(".event-pulse-year-button").First.WaitForAsync();
         // A whole year: it fits a wide card, and on a narrower one only its squares scroll, sideways.
         await page.GetByRole(AriaRole.Button, new() { Name = "2025", Exact = true }).ClickAsync();
         var fit = await page.Locator(".event-pulse").EvaluateAsync<double[]>(
@@ -47,7 +47,7 @@ public sealed class HighlightsFeedWidthBrowserTests(
                 const card = document.querySelector('.event-board-heading').getBoundingClientRect();
                 return [grid.scrollWidth - grid.clientWidth, grid.scrollHeight - grid.clientHeight,
                     calendar.scrollWidth - calendar.clientWidth, calendar.scrollHeight - calendar.clientHeight,
-                    card.right - calendar.getBoundingClientRect().right, document.documentElement.scrollWidth - innerWidth];
+                    card.right - calendar.getBoundingClientRect().right, document.documentElement.scrollWidth - document.documentElement.clientWidth];
             }
             """);
         Assert.InRange(fit[1], 0, 1);
