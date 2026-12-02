@@ -181,7 +181,10 @@
                     target = days.filter(x => monday(x.day) === week).sort((a,b) => Math.abs(a.day - desired) - Math.abs(b.day - desired))[0];
                 }
             } else {
-                target = days[days.indexOf(entry) - direction];
+                const step = direction > 0 ? 'nextElementSibling' : 'previousElementSibling';
+                let cell = entry.cell[step];
+                while (cell && !cell.matches('button')) cell = cell[step];
+                target = entries.get(cell?.dataset.day);
             }
         } else return;
         e.preventDefault();
