@@ -1015,165 +1015,167 @@ main.event-board-page {
     }
 }
 
-/* The phone strip occupies its space before data arrives. On wide screens the
-   same controls move into the gutter and stay beside the reader. */
+/* The calendar is a year of days under the title: weeks run left to right,
+   weekdays top to bottom, as on GitHub. Its place is kept before the days
+   arrive. Where the year is wider than the card it scrolls inside, open at today. */
 main.event-board-page { position: relative; }
 .event-pulse-slot {
-    --pulse-strip-height: calc(7 * 24px + 20px);
+    --pulse-gap: 3px;
+    --pulse-pad: 6px;
     flex: 0 0 100%;
     min-width: 0;
-    height: var(--pulse-strip-height);
+    container-type: inline-size;
 }
-.event-pulse-rail, .event-pulse-slot[hidden], .event-pulse[hidden] { display: none; }
-/* While the feed loads, its calendar holds empty days. */
-.event-pulse-slot[data-waiting]::before,
-.event-pulse-rail[data-waiting]::before {
-    content: '';
-    display: block;
+.event-pulse-slot[hidden], .event-pulse[hidden], .event-pulse-year[hidden] { display: none; }
+.event-pulse,
+.event-pulse-slot[data-waiting]::before {
+    /* Fifty-three weeks fill the card; never smaller than GitHub's squares. */
+    --pulse-cell: clamp(10px, calc((100cqi - 2 * var(--pulse-pad) - 2px - 52 * var(--pulse-gap)) / 53), 14px);
+    --pulse-height: calc(7 * var(--pulse-cell) + 6 * var(--pulse-gap));
+    --event-pulse-month: color-mix(in srgb, var(--lwc-border-strong) 70%, transparent);
     box-sizing: border-box;
-    height: 100%;
-    padding: 3px;
     border: 1px solid var(--lwc-border);
     border-radius: var(--lwc-radius-md, 8px);
+    background: var(--lwc-surface);
+}
+/* While the feed loads, the year holds its empty days. */
+.event-pulse-slot[data-waiting]::before {
+    content: '';
+    display: block;
+    height: calc(2px + 2 * var(--pulse-pad) + var(--pulse-height) + 6px + var(--pulse-years));
+    padding: var(--pulse-pad) var(--pulse-pad) calc(var(--pulse-pad) + 6px + var(--pulse-years));
     background:
-        repeating-linear-gradient(var(--lwc-surface) 0 4px, transparent 4px 20px, var(--lwc-surface) 20px 24px) content-box,
-        repeating-linear-gradient(90deg, var(--lwc-surface) 0 4px, transparent 4px 20px, var(--lwc-surface) 20px 24px) content-box,
+        repeating-linear-gradient(90deg, transparent 0 var(--pulse-cell), var(--lwc-surface) 0 calc(var(--pulse-cell) + var(--pulse-gap))) content-box,
+        repeating-linear-gradient(transparent 0 var(--pulse-cell), var(--lwc-surface) 0 calc(var(--pulse-cell) + var(--pulse-gap))) content-box,
         linear-gradient(var(--lwc-surface-muted), var(--lwc-surface-muted)) content-box,
         var(--lwc-surface);
 }
+.event-pulse-slot { --pulse-years: 30px; }
 .event-pulse {
-    --event-pulse-month: color-mix(in srgb, var(--lwc-border-strong) 70%, transparent);
     position: relative;
-    box-sizing: border-box;
-    width: fit-content;
-    max-width: 100%;
-    height: 100%;
-    padding: 3px;
-    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+    padding: var(--pulse-pad);
+}
+.event-pulse-grid {
+    display: flex;
+    /* Whole weeks only, so a scrolled year never shows half a column. */
+    max-width: calc(round(down, 100% + var(--pulse-gap) + 1px, var(--pulse-cell) + var(--pulse-gap)) - var(--pulse-gap) + 1px);
+    margin-inline-start: auto;
+    overflow-x: auto;
     overscroll-behavior-inline: contain;
     scrollbar-width: thin;
     scrollbar-color: var(--lwc-border-strong, #8a9a9f) transparent;
-    border: 1px solid var(--lwc-border);
-    border-radius: var(--lwc-radius-md, 8px);
-    background: var(--lwc-surface);
 }
-.event-pulse-grid, .event-pulse-week { display: flex; width: max-content; }
-.event-pulse-week { flex-direction: column; }
-.event-pulse-gap {
+.event-pulse-year,
+.event-pulse-week {
+    display: flex;
     flex: none;
-    display: grid;
-    place-items: center;
-    width: 24px;
-    height: 168px;
-    background: linear-gradient(var(--lwc-border), var(--lwc-border)) center / 1px 100% no-repeat;
+    gap: var(--pulse-gap);
 }
-.event-pulse-gap::before {
-    content: '';
-    width: 6px;
-    height: 14px;
-    border-inline: 2px solid var(--lwc-border-strong);
-    background: var(--lwc-surface);
-    box-shadow: 0 0 0 3px var(--lwc-surface);
-    transform: skew(-20deg);
-}
+.event-pulse-week { flex-direction: column; }
 .event-pulse .event-pulse-cell {
     appearance: none;
-    display: grid;
-    place-items: center;
+    position: relative;
+    display: block;
     flex: none;
     box-sizing: border-box;
-    width: 24px;
-    height: 24px;
+    width: var(--pulse-cell);
+    height: var(--pulse-cell);
     min-width: 0;
     min-height: 0;
     margin: 0;
     padding: 0;
-    background: transparent;
     border: 0;
-    border-radius: 4px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--secondary-color) var(--pulse-level, 26%), var(--lwc-surface-muted));
     opacity: 1;
     box-shadow: none;
     transform: none;
     cursor: pointer;
 }
-.event-pulse-cell::before {
-    content: '';
-    box-sizing: border-box;
-    width: 16px;
-    height: 16px;
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--secondary-color) var(--pulse-level, 26%), var(--lwc-surface-muted));
-}
-.event-pulse .event-pulse-cell[aria-hidden] { cursor: default; }
-.event-pulse-cell[aria-hidden]::before {
+.event-pulse .event-pulse-cell[aria-hidden] {
     background: var(--lwc-surface-muted);
     box-shadow: inset 0 0 0 1px var(--lwc-border);
+    cursor: default;
 }
-/* One stepped line divides two months: past the first week's days, and before the first. */
-.event-pulse-cell.is-month-week { position: relative; }
+.event-pulse .event-pulse-cell.is-outside {
+    background: none;
+    box-shadow: none;
+}
+/* One stepped line divides two months: before the first week's days, and above the first. */
 .event-pulse-cell.is-month-week::after {
     content: '';
     position: absolute;
-    inset: -1px 0 0 -1px;
-    border: solid var(--event-pulse-month);
-    border-width: 0 1px 0 0;
+    inset: -2px auto -2px -2px;
+    width: 1px;
+    background: var(--event-pulse-month);
     pointer-events: none;
 }
-.event-pulse-cell.is-month-start:not(:first-child)::after { border-top-width: 1px; }
-.event-pulse-cell[aria-current]::before {
+.event-pulse-cell.is-month-start:not(:first-child)::before {
+    content: '';
+    position: absolute;
+    inset: -2px -2px auto -2px;
+    height: 1px;
+    background: var(--event-pulse-month);
+    pointer-events: none;
+}
+.event-pulse-week:last-child .event-pulse-cell.is-month-start::before { right: 0; }
+.event-pulse-cell[aria-current] {
     outline: 2px solid var(--secondary-color);
     outline-offset: 1px;
 }
 .event-pulse .event-pulse-cell:focus-visible {
     outline: 2px solid var(--lwc-ink);
-    outline-offset: -2px;
+    outline-offset: 1px;
 }
 @media (hover: hover) {
-    .event-pulse-cell:enabled:hover::before { box-shadow: inset 0 0 0 2px var(--secondary-color); }
+    .event-pulse-cell:enabled:hover { box-shadow: inset 0 0 0 2px var(--secondary-color); }
+}
+.event-pulse-years {
+    display: flex;
+    justify-content: flex-end;
+    gap: 4px;
+    min-height: 30px;
+}
+.event-pulse .event-pulse-year-button {
+    min-width: 0;
+    min-height: 30px;
+    margin: 0;
+    padding: 0 10px;
+    border: 1px solid var(--lwc-border);
+    border-radius: var(--lwc-radius-pill, 999px);
+    background: var(--lwc-surface);
+    color: var(--secondary-color, #087685);
+    font: inherit;
+    font-size: var(--lwc-type-xs, .75rem);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+.event-pulse .event-pulse-year-button[aria-pressed="true"] {
+    border-color: var(--secondary-color, #087685);
+    background: var(--secondary-color, #087685);
+    color: var(--lwc-on-accent, #fff);
+}
+.event-pulse .event-pulse-year-button:focus-visible {
+    outline: 2px solid var(--secondary-color, #087685);
+    outline-offset: 2px;
+}
+@media (hover: hover) {
+    .event-pulse .event-pulse-year-button:not([aria-pressed="true"]):hover { border-color: var(--secondary-color, #087685); }
+}
+@media (max-width: 600px) {
+    .event-pulse-slot { --pulse-years: 34px; }
+    .event-pulse,
+    .event-pulse-slot[data-waiting]::before { --pulse-cell: 14px; }
+    .event-pulse-years,
+    .event-pulse .event-pulse-year-button { min-height: 34px; }
 }
 .event-board-page #eventsTable tr.main-row {
     scroll-margin-block-start: var(--event-month-height, 40px);
-}
-@media (min-width: 1280px) {
-    /* The feed and the calendar beside it fill the site's own column, edge to edge. */
-    main.event-board-page {
-        --feed-calendar: 196px;
-        --feed-width: calc(1152px - var(--feed-calendar));
-    }
-    .event-board-heading,
-    .event-board-page .events-board,
-    .event-board-page .options-container {
-        margin-inline: calc((100% - 1152px) / 2) auto;
-    }
-    .event-pulse-slot { display: none; }
-    .event-pulse-rail {
-        display: block;
-        position: absolute;
-        inset-block: var(--feed-clearance) 0;
-        right: calc((100% - 1152px) / 2);
-    }
-    .event-pulse {
-        position: sticky;
-        top: calc(max(3.25rem, var(--site-sticky-height, 0px)) + 0.75rem);
-        height: auto;
-        max-height: calc(100dvh - max(3.25rem, var(--site-sticky-height, 0px)) - 1.5rem);
-        padding: 5px;
-        box-shadow: var(--lwc-shadow-sm);
-    }
-    .event-pulse-rail[data-waiting]::before {
-        position: sticky;
-        top: calc(max(3.25rem, var(--site-sticky-height, 0px)) + 0.75rem);
-        width: 180px;
-        height: calc(100dvh - max(3.25rem, var(--site-sticky-height, 0px)) - 1.5rem);
-        padding: 5px;
-    }
-    main.event-board-page.has-no-calendar { --feed-calendar: 0px; }
-    .event-pulse-grid { flex-direction: column; }
-    .event-pulse-week { flex-direction: row; }
-    .event-pulse-cell.is-month-week::after { border-width: 0 0 1px; }
-    .event-pulse-cell.is-month-start:not(:first-child)::after { border-width: 0 0 1px 1px; }
-    .event-pulse-gap { width: 168px; height: 24px; background-size: 100% 1px; }
-    .event-pulse-gap::before { transform: rotate(90deg) skew(-20deg); }
 }
 
 /* ===== What happened =====

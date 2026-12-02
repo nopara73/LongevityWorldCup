@@ -13,7 +13,7 @@ public sealed class HighlightsFeedWidthBrowserTests(
     [Theory]
     [InlineData(1440)]
     [InlineData(768)]
-    public async Task Calendar_WithNativeScrollbars_FitsItsColumnAndScrollsInOneDirection(int width)
+    public async Task Calendar_WithNativeScrollbars_FitsItsCardAndScrollsOnlySideways(int width)
     {
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.LaunchAsync(new()
@@ -37,22 +37,25 @@ public sealed class HighlightsFeedWidthBrowserTests(
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/events");
         await page.Locator(".event-pulse button").First.WaitForAsync();
+        // A whole year: it fits a wide card, and on a narrower one only its squares scroll, sideways.
+        await page.GetByRole(AriaRole.Button, new() { Name = "2025", Exact = true }).ClickAsync();
         var fit = await page.Locator(".event-pulse").EvaluateAsync<double[]>(
             """
-            calendar => [calendar.scrollWidth - calendar.clientWidth, calendar.scrollHeight - calendar.clientHeight,
-                calendar.getBoundingClientRect().right - document.querySelector('#lwc-site-header .site-header-actions').getBoundingClientRect().right]
+            calendar => {
+                const grid = calendar.querySelector('.event-pulse-grid');
+                const card = document.querySelector('.event-board-heading').getBoundingClientRect();
+                return [grid.scrollWidth - grid.clientWidth, grid.scrollHeight - grid.clientHeight,
+                    calendar.scrollWidth - calendar.clientWidth, calendar.scrollHeight - calendar.clientHeight,
+                    card.right - calendar.getBoundingClientRect().right, document.documentElement.scrollWidth - innerWidth];
+            }
             """);
-        if (width >= 1280)
-        {
-            Assert.InRange(fit[0], 0, 1);
-            Assert.True(fit[1] > 0);
-            Assert.InRange(Math.Abs(fit[2]), 0, 1);
-        }
-        else
-        {
-            Assert.True(fit[0] > 0);
-            Assert.InRange(fit[1], 0, 1);
-        }
+        Assert.InRange(fit[1], 0, 1);
+        Assert.InRange(fit[2], 0, 1);
+        Assert.InRange(fit[3], 0, 1);
+        Assert.True(fit[4] >= 0, $"the calendar runs {-fit[4]}px past its card");
+        Assert.InRange(fit[5], 0, 0);
+        if (width >= 1280) Assert.InRange(fit[0], 0, 1);
+        else Assert.True(fit[0] > 0);
     }
 
     [Theory]
@@ -80,22 +83,10 @@ public sealed class HighlightsFeedWidthBrowserTests(
                 const board = document.querySelector('.event-board-page .events-board').getBoundingClientRect();
                 const heading = document.querySelector('.event-board-heading').getBoundingClientRect();
                 const avatar = document.querySelector('.event-board-page .events-board tr.main-row:not(.is-moment) .avatar, .event-board-page .events-board tr.main-row:not(.is-moment) .avatar-fallback').getBoundingClientRect();
-                const calendar = document.querySelector('.event-pulse-rail .event-pulse')?.getBoundingClientRect();
-                const menu = document.querySelector('#lwc-site-header .site-header-actions')?.getBoundingClientRect();
-                // Wide, the feed and its calendar fill the site's column; narrower, the feed stands alone.
-                const right = calendar ? calendar.right : board.right;
-                return [board.width, (board.left + right) / 2, innerWidth / 2, avatar.width, heading.width, right - board.left, calendar ? 1 : 0, menu ? menu.right - right : 0];
+                return [board.width, (board.left + board.right) / 2, innerWidth / 2, avatar.width, heading.width];
             }
             """);
-        if (layout[6] == 1)
-        {
-            Assert.InRange(layout[5], 1151, 1153);
-            Assert.InRange(Math.Abs(layout[7]), 0, 1);
-        }
-        else
-        {
-            Assert.True(layout[0] <= 862, $"{width}px: the feed is {layout[0]}px wide; it should read at a column's width.");
-        }
+        Assert.True(layout[0] <= 862, $"{width}px: the feed is {layout[0]}px wide; it should read at a column's width.");
         Assert.InRange(Math.Abs(layout[1] - layout[2]), 0, 2);
         Assert.InRange(layout[3], 31, 33);
         Assert.InRange(Math.Abs(layout[4] - layout[0]), 0, 2);
