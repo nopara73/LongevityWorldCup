@@ -1968,7 +1968,7 @@ interface Window {
         const previousValue = liveResultValues.get(resultElement);
         liveResultValues.set(resultElement, finalAge);
         if (isLiveInstrumentBound()) {
-            syncGapMeter(resultElement);
+            syncAgeLane(resultElement);
             // Place an explicitly requested live result before its number reveal
             // starts; a smooth scroll can outlast the bounded animation start and
             // race the instant alignment performed by that animation.
@@ -1983,9 +1983,10 @@ interface Window {
             setBioageResultStage(resultElement, arriving ? 'age' : 'rank');
             if (!arriving) pulseClass(container, 'bioage-result-reveal--nudge', 520);
             visualValue.textContent = formatBioageResultVisualValue(from);
+            syncAgeLane(resultElement, from);
             tweenRollingValue(visualValue, from, finalAge, state, generation, () => {
                 if (arriving) scheduleBioageResultDetails(resultElement, state, generation);
-            });
+            }, value => syncAgeLane(resultElement, value));
             return;
         }
         container.classList.remove('bioage-result-reveal--live');
@@ -1998,6 +1999,10 @@ interface Window {
         }
 
         visualValue.textContent = '0.0';
+        const followLane = (value?: number): void => {
+            if (isLiveInstrumentBound()) syncAgeLane(resultElement, value);
+        };
+        followLane(0);
         let startedAt = 0;
         let lastRenderedBucket = 0;
         let visibilityAttempts = 0;
@@ -2007,6 +2012,7 @@ interface Window {
 
             state.frame = 0;
             visualValue.textContent = finalText;
+            followLane();
             container.classList.remove('bioage-result-reveal--waiting', 'bioage-result-reveal--counting');
             if (!settle) {
                 container.classList.remove('bioage-result-reveal--settling');
@@ -2050,6 +2056,7 @@ interface Window {
                 lastRenderedBucket = renderedBucket;
                 const displayedProgress = renderedBucket / (visualUpdateBudget - 1);
                 visualValue.textContent = formatBioageResultVisualValue(finalAge * displayedProgress);
+                followLane(finalAge * displayedProgress);
             }
 
             state.frame = window.requestAnimationFrame(countFrame);
@@ -2374,7 +2381,6 @@ interface Window {
     // away from the field being typed in.
     const BIOAGE_LIVE_INPUT_IDLE_MS = 420;
     const BIOAGE_LIVE_COMMIT_IDLE_MS = 90;
-    const BIOAGE_LIVE_GAP_SPAN_YEARS = 12;
     let liveInstrumentOptions: BioageLiveInstrumentOptions | null = null;
     let liveRunActive = false;
     let liveFirstArrival = false;
@@ -2457,7 +2463,8 @@ interface Window {
         to: number,
         state: BioageResultAnimationState,
         generation: number,
-        onDone?: () => void
+        onDone?: () => void,
+        onValue?: (value: number) => void
     ): void {
         const direction = to >= from ? 1 : -1;
         const distance = Math.abs(to - from);
@@ -2471,6 +2478,7 @@ interface Window {
             if (progress >= 1) {
                 state.frame = 0;
                 renderRollingText(element, formatBioageResultVisualValue(to), direction);
+                onValue?.(to);
                 onDone?.();
                 return;
             }
@@ -2478,6 +2486,7 @@ interface Window {
             if (now - lastWrite >= 55) {
                 lastWrite = now;
                 renderRollingText(element, formatBioageResultVisualValue(from + (to - from) * eased), direction);
+                onValue?.(from + (to - from) * eased);
             }
             state.frame = window.requestAnimationFrame(step);
         };
@@ -2492,33 +2501,43 @@ interface Window {
         return match[1] === '-' ? -magnitude : magnitude;
     }
 
-    function ensureGapMeter(resultElement: HTMLElement): HTMLElement | null {
+    // Both ages on one scale from birth, as on an athlete's profile: the knob is the
+    // biological age, the upright tick the age at the blood draw, and the bar between
+    // them the years the result is younger or older. A tick stands every ten years.
+    // While the figure above counts, the knob stands at the figure it shows.
+    function ensureAgeLane(resultElement: HTMLElement): HTMLElement | null {
         const difference = resultElement.querySelector<HTMLElement>('[data-bioage-result-difference]');
         if (!difference) return null;
-        let meter = resultElement.querySelector<HTMLElement>('.bioage-gap-meter');
-        if (!meter) {
-            meter = document.createElement('div');
-            meter.className = 'bioage-gap-meter';
-            meter.setAttribute('aria-hidden', 'true');
-            ['track', 'fill', 'origin', 'needle'].forEach(part => {
+        let lane = resultElement.querySelector<HTMLElement>('.bioage-age-lane');
+        if (!lane) {
+            lane = document.createElement('div');
+            lane.className = 'bioage-age-lane';
+            lane.setAttribute('aria-hidden', 'true');
+            ['bar', 'tick', 'knob'].forEach(part => {
                 const piece = document.createElement('span');
-                piece.className = `bioage-gap-meter__${part}`;
-                meter?.appendChild(piece);
+                piece.className = `bioage-age-lane__${part}`;
+                lane?.appendChild(piece);
             });
-            difference.insertAdjacentElement('afterend', meter);
+            difference.insertAdjacentElement('afterend', lane);
         }
-        return meter;
+        return lane;
     }
 
-    function syncGapMeter(resultElement: HTMLElement): void {
-        const meter = ensureGapMeter(resultElement);
-        const gap = readResultGap(resultElement);
-        if (!meter || gap === null) return;
-        const ratio = Math.max(-1, Math.min(1, gap / BIOAGE_LIVE_GAP_SPAN_YEARS));
-        meter.style.setProperty('--bioage-gap-start', `${50 + Math.min(0, ratio) * 50}%`);
-        meter.style.setProperty('--bioage-gap-size', `${Math.abs(ratio) * 50}%`);
-        meter.style.setProperty('--bioage-gap-needle', `${50 + ratio * 50}%`);
-        meter.dataset.bioageGapTone = gap < -2 ? 'excellent' : gap < 0 ? 'good' : 'average';
+    function syncAgeLane(resultElement: HTMLElement, shown?: number): void {
+        const lane = ensureAgeLane(resultElement);
+        const age = liveResultValues.get(resultElement);
+        const chronological = Number(resultElement.dataset.chronologicalAge);
+        if (!lane || age === undefined || !Number.isFinite(age) || !Number.isFinite(chronological)) return;
+        const end = Math.max(10, Math.ceil((Math.max(age, chronological) + 1) / 10) * 10);
+        const knob = shown !== undefined && Number.isFinite(shown) ? shown : age;
+        const at = (years: number): string => `${(Math.min(end, Math.max(0, years)) / end * 100).toFixed(3)}%`;
+        lane.style.setProperty('--lane-decades', String(end / 10));
+        lane.style.setProperty('--lane-age', at(knob));
+        lane.style.setProperty('--lane-chronological', at(chronological));
+        lane.style.setProperty('--lane-from', at(Math.min(knob, chronological)));
+        lane.style.setProperty('--lane-gap', at(Math.abs(knob - chronological)));
+        const gap = age - chronological;
+        setAttributeIfChanged(lane, 'data-bioage-gap-tone', gap < -2 ? 'excellent' : gap < 0 ? 'good' : 'average');
     }
 
     function ensureLiveReadout(): HTMLButtonElement {
@@ -2751,7 +2770,7 @@ interface Window {
         liveProgress.setAttribute('aria-hidden', 'true');
         liveProgress.append(document.createElement('span'));
         entryActions?.append(liveProgress);
-        ensureGapMeter(resultElement);
+        ensureAgeLane(resultElement);
         syncLiveReadout(0);
         controller.form.addEventListener('input', event => {
             if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) scheduleLiveInstrument(false);

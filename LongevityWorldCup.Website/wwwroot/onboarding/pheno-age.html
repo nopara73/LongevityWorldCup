@@ -1782,6 +1782,7 @@
             }
             
             resultElement.classList.add('show');
+            resultElement.dataset.chronologicalAge = String(chronologicalAgeAtTimeOfTest);
             bioageFlow.announceBioageResult(
                 resultElement,
                 `Your biological age is ${phenoAge.toFixed(1)} years.`);
