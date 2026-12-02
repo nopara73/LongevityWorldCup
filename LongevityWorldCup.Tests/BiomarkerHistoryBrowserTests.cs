@@ -9,7 +9,7 @@ using static Microsoft.Playwright.Assertions;
 
 namespace LongevityWorldCup.Tests;
 
-[Collection(BrowserTestCollections.WorkloadB)]
+[Collection(BrowserTestCollections.WorkloadA)]
 public sealed class BiomarkerHistoryBrowserTests(
     PlaywrightBrowserFixture browserFixture,
     BrowserTestAppFixture appFixture)

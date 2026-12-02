@@ -12,7 +12,7 @@ namespace LongevityWorldCup.Tests;
 /// and scroll land where the visitor expects. Reduced motion keeps the landing
 /// without any of the movement.
 /// </summary>
-[Collection(BrowserTestCollections.WorkloadB)]
+[Collection(BrowserTestCollections.WorkloadD)]
 public sealed class PlayFlowMotionBrowserTests(
     PlaywrightBrowserFixture browserFixture,
     BrowserTestAppFixture appFixture)
