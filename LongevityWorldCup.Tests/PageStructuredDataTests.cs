@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using LongevityWorldCup.Website.Business;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -55,6 +56,27 @@ public sealed class PageStructuredDataTests(TestWebApplicationFactory factory)
         Assert.Equal(list.GetProperty("@id").GetString(), page.GetProperty("mainEntity").GetProperty("@id").GetString());
         Assert.Equal("https://schema.org/ItemListOrderAscending", list.GetProperty("itemListOrder").GetString());
         Assert.Equal(graph.Length, graph.Select(n => n.TryGetProperty("@id", out var id) ? id.GetString() : Type(n)).Distinct().Count());
+    }
+
+    [Theory]
+    [InlineData("/leaderboard", "?sort=name&dir=desc")]
+    [InlineData("/league/pheno", "?group=flags")]
+    public async Task SortedAthletesAndFlagTeams_PublishTheDisplayedOrderBeforeHydration(string path, string query)
+    {
+        using var client = factory.CreateClient();
+        var list = Single(ReadGraph(await client.GetStringAsync(path + query)), "ItemList");
+        var items = list.GetProperty("itemListElement").EnumerateArray().Select(entry => entry.GetProperty("item")).ToArray();
+
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        var selection = new PublicLeaderboardSnapshot(athletes.GetAthletesSnapshot(), DateTime.UtcNow.Date)
+            .Select(path, new QueryString(query).ToQuery());
+        var listUrl = list.GetProperty("url").GetString();
+        var expected = selection.ByFlag
+            ? selection.FlagTeams.Select(team => ("Thing", listUrl + "#flag-team-" + team.Flag.Slug))
+            : selection.Snapshot.Rows.Select(row => ("Person", row.AthleteUrl));
+
+        Assert.NotEmpty(items);
+        Assert.Equal(expected, items.Select(item => (Type(item)!, item.GetProperty("url").GetString()!)));
     }
 
     [Fact]
