@@ -2,7 +2,8 @@
  * Longevity World Cup share sheet
  *
  * One way to share an athlete, a result or the site: the sheet grows out of the
- * button that opened it, the link-preview card develops in like a print, the
+ * button that opened it, the link-preview card waits in its own layout and settles
+ * into it whole, the
  * copy action's chain link closes into a check, and the destinations rise in
  * one after another. On narrow screens the same sheet rises from the bottom
  * edge and follows a downward drag.
@@ -151,10 +152,13 @@
     display: none;
 }
 
-/* 3) Preview: the 1200x630 card, waiting as a dark card with a travelling sheen,
- * then developing from left to right with a soft focus pull. */
+/* 3) Preview: the 1200x630 card. While it is on its way the preview draws that
+ * card's layout (portrait and figures, standings rows, or a title) under a
+ * travelling sheen; the card then settles over it with a short focus pull. A card
+ * that is already here simply is. */
 :is(.lwc-share__preview, #detailsModal .athlete-share-preview) {
     position: relative;
+    container-type: inline-size;
     margin: 0;
     aspect-ratio: 1200 / 630;
     overflow: hidden;
@@ -216,22 +220,72 @@
     height: 100%;
     object-fit: cover;
     opacity: 0;
-    clip-path: inset(0 100% 0 0);
-    filter: blur(6px) saturate(0.6);
-    transform: scale(1.04);
+    filter: blur(5px);
 }
 
 :is(.lwc-share__preview, #detailsModal .athlete-share-preview).is-loaded img {
     opacity: 1;
-    clip-path: inset(0 0 0 0);
     filter: none;
-    transform: none;
     transition:
-        opacity 120ms linear,
-        clip-path 420ms var(--lwc-share-ease-out),
-        filter 520ms var(--lwc-share-ease-out),
-        transform 620ms var(--lwc-share-ease-out);
+        opacity 200ms linear,
+        filter 340ms var(--lwc-share-ease-out);
 }
+
+:is(.lwc-share__preview, #detailsModal .athlete-share-preview).is-instant img {
+    transition: none;
+}
+
+/* The card's layout, in its own proportions. Each shape is a soft plate. */
+.lwc-share__ghost {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+}
+
+.lwc-share__ghost > span {
+    position: absolute;
+    display: none;
+    box-sizing: border-box;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.05);
+}
+
+:is(.lwc-share__preview, #detailsModal .athlete-share-preview).is-loaded .lwc-share__ghost {
+    visibility: hidden;
+    transition: visibility 0s 340ms;
+}
+
+/* Athlete: the portrait in its ring, the name, rank and age reduction. */
+[data-card="athlete"] .lwc-share__ghost > span:nth-child(1) {
+    display: block;
+    left: 6.2%;
+    top: 31.7%;
+    width: 26%;
+    aspect-ratio: 1;
+    border: max(2px, 0.55cqi) solid rgba(255, 255, 255, 0.16);
+    border-radius: 50%;
+    background: var(--lwc-share-face, none) center / cover rgba(255, 255, 255, 0.05);
+    filter: saturate(0.7) brightness(0.85);
+}
+
+[data-card="athlete"] .lwc-share__ghost > span:nth-child(2) { display: block; left: 37.7%; top: 37.6%; width: 52%; height: 7.6%; border-radius: 3px; }
+[data-card="athlete"] .lwc-share__ghost > span:nth-child(3) { display: block; left: 37.7%; top: 52.4%; width: 27.7%; height: 24.8%; }
+[data-card="athlete"] .lwc-share__ghost > span:nth-child(4) { display: block; left: 67%; top: 52.4%; width: 27.7%; height: 24.8%; }
+
+/* Leaderboard, league and flag: the title and the first three rows. */
+:is([data-card="board"], [data-card="flag"]) .lwc-share__ghost > span:nth-child(1) { display: block; left: 5.3%; top: 21%; width: 36%; height: 7.6%; border-radius: 3px; }
+:is([data-card="board"], [data-card="flag"]) .lwc-share__ghost > span:nth-child(2) { display: block; left: 5.3%; top: 40.6%; width: 91%; height: 15.2%; }
+:is([data-card="board"], [data-card="flag"]) .lwc-share__ghost > span:nth-child(3) { display: block; left: 5.3%; top: 58.9%; width: 91%; height: 15.2%; }
+:is([data-card="board"], [data-card="flag"]) .lwc-share__ghost > span:nth-child(4) { display: block; left: 5.3%; top: 76.2%; width: 91%; height: 15.2%; }
+[data-card="flag"] .lwc-share__ghost > span:nth-child(1) { left: 14.3%; width: 33%; }
+[data-card="flag"] .lwc-share__ghost > span:nth-child(5) { display: block; left: 5.3%; top: 20.4%; width: 7%; height: 9.8%; border-radius: 2px; }
+[data-card="flag"] .lwc-share__ghost > span:nth-child(n + 2):nth-child(-n + 4) { width: 89.4%; }
+
+/* A page: the accent stroke and its title. */
+[data-card="page"] .lwc-share__ghost > span:nth-child(1) { display: block; left: 5.3%; top: 45.7%; width: 10%; height: 1.2%; border: 0; background: rgba(255, 255, 255, 0.22); }
+[data-card="page"] .lwc-share__ghost > span:nth-child(2) { display: block; left: 5.3%; top: 53%; width: 62%; height: 11%; border-radius: 3px; }
 
 /* A single glint crosses the finished card, once. */
 .lwc-share__glint {
@@ -243,7 +297,7 @@
     opacity: 0;
 }
 
-.lwc-share__preview.is-loaded .lwc-share__glint {
+.lwc-share__preview.is-loaded:not(.is-instant) .lwc-share__glint {
     animation: lwc-share-glint 700ms 380ms var(--lwc-share-ease-out) both;
 }
 
@@ -584,10 +638,12 @@
 
     :is(.lwc-share__preview, #detailsModal .athlete-share-preview) img,
     :is(.lwc-share__preview, #detailsModal .athlete-share-preview).is-loaded img {
-        clip-path: none;
         filter: none;
-        transform: none;
-        transition: opacity 1ms;
+        transition: none;
+    }
+
+    :is(.lwc-share__preview, #detailsModal .athlete-share-preview).is-loaded .lwc-share__ghost {
+        transition: none;
     }
 
     .lwc-share *,

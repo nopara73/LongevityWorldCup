@@ -7,7 +7,11 @@
 // trigger (a bottom sheet on narrow screens) with the 1200x630 card developing in,
 // one copy action whose link glyph morphs into a check, and the usual destinations.
 //
-// The athlete dialog keeps its own share menu and only borrows this file's styles.
+// A card is fetched and decoded as soon as someone reaches for Share, so it is usually
+// ready when the sheet opens. Until it is, the preview draws the card's own layout and
+// the card settles into it whole.
+//
+// The athlete dialog uses the same card loader and intent handling in its own menu.
 // Motion follows motion.css and switches off under prefers-reduced-motion.
 
 interface LwcSharePayload {
@@ -15,12 +19,16 @@ interface LwcSharePayload {
     title: string;
     text: string;
     image: string | null;
+    card: string;
 }
 
 interface LwcShareApi {
     readonly open: (trigger: HTMLElement) => void;
     readonly close: (restoreFocus?: boolean) => void;
     readonly mount: (host: Element, position?: InsertPosition) => HTMLButtonElement;
+    readonly onIntent: (trigger: HTMLElement, prepare: (pressed: boolean) => void) => void;
+    readonly warm: (image: string) => Promise<HTMLImageElement>;
+    readonly show: (figure: HTMLElement, image: string | Promise<string>, isCurrent: () => boolean, kind: string, face?: string) => Promise<boolean>;
 }
 
 interface Window {
@@ -96,6 +104,18 @@ interface Window {
         return null;
     }
 
+    // History changes when filters change. The server metadata belongs to the original navigation.
+    const documentImage = imageForUrl(new URL(performance.getEntriesByType("navigation")[0]?.name || window.location.href));
+
+    function cardKind(url: URL, image: string | null, leaderboard: boolean): string {
+        if (image?.startsWith("/og/athlete/")) return "athlete";
+        if (image?.startsWith("/og/page/")) return "page";
+        if (!image?.startsWith("/og/leaderboard.png") && !image?.startsWith("/og/league/")) return "generic";
+        const emblem = leaderboard ? document.querySelector(".league-emblem") : null;
+        if (emblem) return emblem.getAttribute("data-share-card") || "board";
+        return url.pathname.startsWith("/flag/") ? "flag" : "board";
+    }
+
     function readPayload(trigger: HTMLElement): LwcSharePayload {
         const data = trigger.dataset;
         const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.href;
@@ -118,13 +138,16 @@ interface Window {
         const metadataImage = localImage(meta("og:image"));
         // Keep the server's signed card when it still represents this selection.
         const originalShareUrl = new URL(meta("og:url") || canonical || window.location.pathname, canonicalOrigin());
-        const sameSelection = originalShareUrl.pathname === url.pathname && originalShareUrl.search === url.search;
-        const image = metadataImage && (sameSelection || !routeImage) ? metadataImage : routeImage;
+        const sameSelection = (originalShareUrl.pathname === url.pathname && originalShareUrl.search === url.search)
+            || (leaderboard && routeImage === documentImage);
+        const selectedImage = metadataImage && (sameSelection || !routeImage) ? metadataImage : routeImage;
+        const image = localImage(data["shareImage"] || "") || selectedImage;
         return {
             url: url.toString(),
             title,
             text: data["shareText"] || title,
-            image: localImage(data["shareImage"] || "") || image
+            image,
+            card: cardKind(url, image, leaderboard)
         };
     }
 
@@ -250,33 +273,117 @@ interface Window {
         return sheet ??= build();
     }
 
-    // ---- Preview --------------------------------------------------------------
+    // ---- Cards ----------------------------------------------------------------
 
-    function loadPreview(root: HTMLElement, image: string | null, openVersion: number): void {
-        const figure = root.querySelector<HTMLElement>(".lwc-share__preview");
-        if (!figure) return;
-        figure.querySelector("img")?.remove();
-        figure.classList.remove("is-loaded");
-        figure.hidden = !image;
-        if (!image) return;
+    // Decoded cards by address. A card painted before it has decoded arrives in strips.
+    interface Card {
+        decoded: boolean;
+        loaded: Promise<HTMLImageElement>;
+    }
+    const cards = new Map<string, Card>();
 
-        const img = document.createElement("img");
+    function getCard(image: string): Card {
+        const cached = cards.get(image);
+        if (cached) return cached;
+        const img = new Image();
         img.alt = "";
         img.width = 1200;
         img.height = 630;
         img.decoding = "async";
-        img.addEventListener("load", () => {
-            if (current?.version !== openVersion) return;
-            // A cached card still "develops", one frame after the sheet has painted.
-            requestAnimationFrame(() => {
-                if (current?.version === openVersion && img.isConnected) figure.classList.add("is-loaded");
-            });
-        });
-        img.addEventListener("error", () => {
-            if (current?.version === openVersion) figure.hidden = true;
-        });
-        figure.insertBefore(img, figure.firstChild);
         img.src = image;
+        const loaded = typeof img.decode === "function"
+            ? img.decode()
+            : new Promise<void>((resolve, reject) => {
+                img.addEventListener("load", () => resolve(), { once: true });
+                img.addEventListener("error", () => reject(new Error("Card unavailable")), { once: true });
+            });
+        const card: Card = {
+            decoded: false,
+            loaded: loaded.then(() => {
+                card.decoded = true;
+                return img;
+            })
+        };
+        card.loaded.catch(() => {
+            if (cards.get(image) === card) cards.delete(image);
+        });
+        cards.set(image, card);
+        // A visitor shares a handful of things at most; keep the latest few.
+        if (cards.size > 8) {
+            const oldest = cards.keys().next().value as string;
+            cards.delete(oldest);
+        }
+        return card;
+    }
+
+    function warm(image: string): Promise<HTMLImageElement> {
+        return getCard(image).loaded;
+    }
+
+    // The waiting card: the masthead, foot and the shapes the card will fill.
+    function ghost(figure: HTMLElement, kind: string, face?: string): void {
+        let shapes = figure.querySelector<HTMLElement>(".lwc-share__ghost");
+        if (!shapes) {
+            shapes = document.createElement("span");
+            shapes.className = "lwc-share__ghost";
+            shapes.setAttribute("aria-hidden", "true");
+            for (let i = 0; i < 5; i++) shapes.appendChild(document.createElement("span"));
+            figure.appendChild(shapes);
+        }
+        figure.dataset["card"] = kind;
+        if (face) figure.style.setProperty("--lwc-share-face", `url("${face.replace(/["\\\n\r]/g, "")}")`);
+        else figure.style.removeProperty("--lwc-share-face");
+    }
+
+    // Shows the card in a preview figure: at once when it is ready, otherwise over its
+    // waiting layout and then whole. Resolves false when the card cannot be shown.
+    async function show(figure: HTMLElement, image: string | Promise<string>, isCurrent: () => boolean, kind: string, face?: string): Promise<boolean> {
+        figure.classList.remove("is-loaded", "is-instant");
+        figure.hidden = false;
+        ghost(figure, kind, face);
+        let ready: boolean;
+        let card: HTMLImageElement;
+        try {
+            const url = typeof image === "string" ? image : await image;
+            if (!isCurrent()) return true;
+            const entry = getCard(url);
+            ready = entry.decoded;
+            card = await entry.loaded;
+        } catch {
+            return false;
+        }
+        if (!isCurrent()) return true;
+        // The decoded card itself goes into the figure, taking the place (and name) of the
+        // figure's image: no second request, and nothing half decoded can paint in strips.
+        const img = figure.querySelector<HTMLImageElement>("img");
+        if (img !== card) {
+            if (img) {
+                card.id = img.id;
+                img.replaceWith(card);
+            } else {
+                figure.insertBefore(card, figure.firstChild);
+            }
+        }
+        figure.classList.toggle("is-instant", ready || reduced.matches);
+        // One frame on the waiting layout, so the card settles into it rather than replacing it.
+        if (ready) figure.classList.add("is-loaded");
+        else requestAnimationFrame(() => { if (isCurrent()) figure.classList.add("is-loaded"); });
+        return true;
+    }
+
+    // ---- Preview --------------------------------------------------------------
+
+    function loadPreview(root: HTMLElement, image: string | null, kind: string, openVersion: number): void {
+        const figure = root.querySelector<HTMLElement>(".lwc-share__preview");
+        if (!figure) return;
+        figure.querySelector("img")?.remove();
+        if (!image) {
+            figure.hidden = true;
+            return;
+        }
+        void show(figure, image, () => current?.version === openVersion, kind).then(shown => {
+            if (!shown && current?.version === openVersion) figure.hidden = true;
+        });
     }
 
     // ---- Position -------------------------------------------------------------
@@ -388,7 +495,7 @@ interface Window {
         const manual = root.querySelector<HTMLInputElement>(".lwc-share__manual");
         if (manual) manual.hidden = true;
         links(root, payload);
-        loadPreview(root, payload.image, version);
+        loadPreview(root, payload.image, payload.card, version);
 
         root.hidden = false;
         root.scrollTop = 0;
@@ -421,6 +528,7 @@ interface Window {
             scrim?.classList.remove("is-closing");
             root.style.removeProperty("--lwc-share-drag");
             root.querySelector(".lwc-share__preview img")?.remove();
+            root.querySelector(".lwc-share__preview")?.classList.remove("is-loaded", "is-instant");
             if (scrim) scrim.hidden = true;
         };
         if (reduced.matches) {
@@ -593,6 +701,31 @@ interface Window {
         openSheet(trigger, payload);
     }
 
+    function onIntent(trigger: HTMLElement, prepare: (pressed: boolean) => void): void {
+        let hoverTimer = 0;
+        const cancelHover = () => window.clearTimeout(hoverTimer);
+        const press = () => {
+            cancelHover();
+            if (trigger.getAttribute("aria-expanded") !== "true") prepare(true);
+        };
+        trigger.onpointerenter = event => {
+            if (event.pointerType !== "mouse" || event.buttons !== 0) return;
+            hoverTimer = window.setTimeout(() => {
+                if (trigger.matches(":hover") && trigger.getAttribute("aria-expanded") !== "true") prepare(false);
+            }, 180);
+        };
+        trigger.onpointerleave = cancelHover;
+        trigger.onpointerdown = event => { if (event.isPrimary && event.button === 0) press(); };
+        trigger.onkeydown = event => { if (!event.repeat && (event.key === "Enter" || event.key === " ")) press(); };
+    }
+
+    function preparePageShare(trigger: HTMLElement): void {
+        onIntent(trigger, () => {
+            const payload = readPayload(trigger);
+            if (payload.image && !wantsNative(payload)) void warm(payload.image).catch(() => {});
+        });
+    }
+
     function mount(host: Element, position: InsertPosition = "beforeend"): HTMLButtonElement {
         const button = document.createElement("button");
         button.type = "button";
@@ -602,6 +735,7 @@ interface Window {
         button.setAttribute("aria-haspopup", "dialog");
         button.setAttribute("aria-expanded", "false");
         button.append(icon("fa fa-share-nodes lwc-share-trigger__share"), icon("fa fa-check lwc-share-trigger__done"));
+        preparePageShare(button);
         host.insertAdjacentElement(position, button);
         return button;
     }
@@ -619,6 +753,7 @@ interface Window {
         }
     });
     document.addEventListener("keydown", onKeydown, true);
+
     window.addEventListener("popstate", () => close(false));
     reduced.addEventListener("change", () => {
         if (reduced.matches && sheet?.classList.contains("is-closing")) {
@@ -641,6 +776,7 @@ interface Window {
 
     // Result pages share what they show: the leaderboard, a league or a flag.
     function mountPageEntries(): void {
+        document.querySelectorAll<HTMLElement>("[data-lwc-share]").forEach(preparePageShare);
         const title = document.getElementById("leaderboardTitle");
         if (title && !title.querySelector("[data-lwc-share]")) {
             title.classList.add("lwc-share-host");
@@ -648,7 +784,7 @@ interface Window {
         }
     }
 
-    window.LwcShare = { open, close, mount };
+    window.LwcShare = { open, close, mount, onIntent, warm, show };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mountPageEntries, { once: true });
     else mountPageEntries();
 })();
