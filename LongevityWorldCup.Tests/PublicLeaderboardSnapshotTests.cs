@@ -33,11 +33,16 @@ public sealed class PublicLeaderboardSnapshotTests
         second["Flag"] = "United States";
         var third = Athlete("third", 1990);
         third["Flag"] = "Hungary";
-        var snapshot = new PublicLeaderboardSnapshot(new JsonArray(first, second, third), Today);
+        var snapshot = new PublicLeaderboardSnapshot(new JsonArray(first, second, third, Athlete("unflagged", 1995)), Today);
         Assert.Equal(2, snapshot.Select("/flag/united-states", QueryCollection.Empty).Snapshot.Rows.Count);
         var selected = snapshot.Select("/flag/united-states", QueryString.Create("filters", "hungary").ToQuery());
         Assert.Equal("third", Assert.Single(selected.Snapshot.Rows).Slug);
         Assert.Equal(1, selected.Snapshot.Rows[0].Rank);
+
+        var combined = snapshot.Select("/leaderboard", QueryString.Create("filters", "USA,United States,Magyarország,---").ToQuery());
+        Assert.Equal(["Hungary", "United States"], combined.Filters);
+        Assert.Equal("2 Flags", combined.RailTitle);
+        Assert.Equal(["first", "second", "third"], combined.Snapshot.Rows.Select(row => row.Slug).Order(StringComparer.Ordinal));
     }
 
     [Theory]

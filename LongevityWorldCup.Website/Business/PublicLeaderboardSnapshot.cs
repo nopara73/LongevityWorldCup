@@ -60,7 +60,7 @@ public sealed class PublicLeaderboardSnapshot
             ? filtersParam.Split(',').Select(DecodeFilter).ToArray()
             : LeagueFilters.TryGetValue(slug, out var label) ? [label] : Array.Empty<string>();
         if (string.IsNullOrEmpty(filtersParam) && path.StartsWith("/flag/", StringComparison.OrdinalIgnoreCase)
-            && FlagRouteCatalog.TryResolve(path[6..].Trim('/'), Athletes.Select(a => a.Row.Flag), out var flag))
+            && FlagRouteCatalog.TryResolve(path[6..].Trim('/'), DistinctFlagNames(), out var flag))
             filters = [flag.Name];
 
         var divisions = MatchValues(filters, a => a.Row.Division, ["Women's", "Men's", "Open"]);
@@ -69,14 +69,14 @@ public sealed class PublicLeaderboardSnapshot
         var byFlag = string.Equals(query["group"].FirstOrDefault(), "flags", StringComparison.OrdinalIgnoreCase);
         var ordering = LeaderboardOrderState.Parse(query);
         // Flag competitions compare the whole cohort, even on an old flag-filtered URL.
-        HashSet<string> flags = byFlag ? [] : Athletes.Select(a => FlagKey(a.Row.Flag)).Where(key => key.Length > 0 && filters.Any(f => FlagKey(f) == key)).ToHashSet();
+        var (flagNames, selectedFlags) = MatchFlags(byFlag ? [] : filters);
         var tracks = filters.Where(f => f.Equals("professional", StringComparison.OrdinalIgnoreCase) || f.Equals("amateur", StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var cohort = Order(view!).Where(a =>
             (tracks.Length != 1 || a.IsPro == tracks[0].Equals("professional", StringComparison.OrdinalIgnoreCase)) &&
             (divisions.Count == 0 || divisions.Contains(a.Row.Division)) &&
             (generations.Count == 0 || generations.Contains(a.Row.Generation)) &&
             (exclusive.Count == 0 || exclusive.Contains(a.Row.ExclusiveLeague)) &&
-            (flags.Count == 0 || flags.Contains(FlagKey(a.Row.Flag)))).ToList();
+            (flagNames is null || flagNames.Contains(a.Row.Flag))).ToList();
         var rows = cohort.Select((athlete, index) => athlete.Row with
         {
             Rank = index + 1,
@@ -90,11 +90,9 @@ public sealed class PublicLeaderboardSnapshot
             "improvement" => "Pheno Improvement League", "bortz-improvement" => "Bortz Improvement League",
             "crowd" => "Crowd Age League", _ => "Ultimate League"
         };
-        var selectedFlags = flags.Count > 0
-            ? FlagRouteCatalog.BuildRoutes(Athletes.Select(a => a.Row.Flag)).Where(flag => flags.Contains(flag.Slug)).ToArray() : [];
-        var flagLabel = flags.Count == 1
+        var flagLabel = selectedFlags.Count == 1
             ? selectedFlags[0].Name
-            : flags.Count > 1 ? $"{flags.Count} Flags" : "";
+            : selectedFlags.Count > 1 ? $"{selectedFlags.Count} Flags" : "";
         var cohortTitle = string.Join(' ', new[]
         {
             flagLabel,
@@ -108,13 +106,13 @@ public sealed class PublicLeaderboardSnapshot
         {
             documentTitle = view == "ultimate" ? leagueTitle : leagueTitle + " · " + railTitle[..^7];
             railTitle = leagueTitle;
-            if (view == "ultimate" && flags.Count > 0 && exclusive.Count == 0 && generations.Count == 0 && divisions.Count == 0 && tracks.Length != 1)
+            if (view == "ultimate" && selectedFlags.Count > 0 && exclusive.Count == 0 && generations.Count == 0 && divisions.Count == 0 && tracks.Length != 1)
             {
                 railTitle = flagLabel;
-                documentTitle = flags.Count == 1 ? "Leaderboard: " + flagLabel : flagLabel + " Leaderboard";
+                documentTitle = selectedFlags.Count == 1 ? "Leaderboard: " + flagLabel : flagLabel + " Leaderboard";
             }
         }
-        var isDefault = view == "ultimate" && divisions.Count == 0 && generations.Count == 0 && exclusive.Count == 0 && flags.Count == 0 && tracks.Length != 1;
+        var isDefault = view == "ultimate" && divisions.Count == 0 && generations.Count == 0 && exclusive.Count == 0 && selectedFlags.Count == 0 && tracks.Length != 1;
         if (byFlag)
         {
             var cohortLabel = string.Join(' ', new[] { GenerationLabel(generations), DivisionLabel(divisions) }.Where(s => s.Length > 0));
@@ -129,7 +127,7 @@ public sealed class PublicLeaderboardSnapshot
             Filters = divisions.Concat(generations).Concat(exclusive)
                 .Concat(selectedFlags.Select(flag => flag.Name))
                 .Concat(tracks.Length == 1 ? new[] { tracks[0].Equals("professional", StringComparison.OrdinalIgnoreCase) ? "Professional" : "Amateur" } : []).Order(StringComparer.OrdinalIgnoreCase).ToArray(),
-            Flag = selectedFlags.Length == 1 ? selectedFlags[0] : null,
+            Flag = selectedFlags.Count == 1 ? selectedFlags[0] : null,
             Ordering = ordering,
             LeagueTitle = leagueTitle,
             EmblemClasses = leagueTitle.Length == 0 ? [] : LeagueEmblem.Classes(
@@ -168,6 +166,21 @@ public sealed class PublicLeaderboardSnapshot
 
     private HashSet<string> MatchValues(string[] filters, Func<PublicAthlete, string> getValue, string[] namedValues) =>
         Athletes.Select(getValue).Concat(namedValues).Where(value => !string.IsNullOrEmpty(value) && filters.Contains(value, StringComparer.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    private IEnumerable<string> DistinctFlagNames() => Athletes.Select(a => a.Row.Flag).Distinct(StringComparer.Ordinal);
+
+    private (HashSet<string>? Names, IReadOnlyList<FlagRouteInfo> Routes) MatchFlags(string[] filters)
+    {
+        if (filters.Length == 0 || Athletes.Count == 0) return (null, []);
+
+        var requestedSlugs = filters.Select(FlagKey).ToHashSet(StringComparer.Ordinal);
+        requestedSlugs.Remove(string.Empty);
+        var names = DistinctFlagNames().Where(name => requestedSlugs.Contains(FlagKey(name))).ToArray();
+        if (names.Length == 0) return (null, []);
+
+        // Match rows by their original spelling, while aliases share one public route and label.
+        return (names.ToHashSet(StringComparer.Ordinal), FlagRouteCatalog.BuildRoutes(names));
+    }
 
     private static string FlagKey(string value) => FlagRouteCatalog.TryCreate(value, out var route) ? route.Slug : "";
     private static string SelectionKey(HashSet<string> values) => string.Join('|', values.Select(v => v.ToLowerInvariant()).Order(StringComparer.Ordinal));
