@@ -14,6 +14,7 @@
 
 interface LwcLmxDiscussionApi {
     readonly measure: () => void;
+    readonly rememberPosts: (permalinks: readonly string[]) => void;
 }
 
 interface Window {
@@ -34,10 +35,13 @@ interface Window {
         };
         const avatar = note.querySelector<HTMLElement>(":scope > .lmx-discussion-post-header .lmx-discussion-author-avatar");
         const replies = note.querySelector<HTMLElement>(":scope > .lmx-discussion-replies");
-        if (!visible(avatar) || !visible(replies)) return;
+        const quick = note.querySelector<HTMLElement>(":scope > .lmx-discussion-quick-reply");
         // Advice has its own nested branches and archived conversations.
         // Only the flat reply list has the geometry described by this rail.
-        if (replies.classList.contains("lmx-advice-replies")) return;
+        if (!visible(avatar) || !visible(replies) || replies.classList.contains("lmx-advice-replies")) {
+            if (quick?.hasAttribute("data-lmx-line")) writes.push(() => quick.removeAttribute("data-lmx-line"));
+            return;
+        }
         const ar = avatar.getBoundingClientRect();
         const rr = replies.getBoundingClientRect();
         // On phones the post text runs under the author row, so the line starts
@@ -75,6 +79,16 @@ interface Window {
             if (node) { const nr = node.getBoundingClientRect(); endY = nr.top + nr.height / 2; }
         }
         style(replies, "--lmx-rail-tail", `${Math.max(0, rr.bottom - endY)}px`);
+        if (visible(quick)) {
+            // The line runs on to your own, still empty, bubble.
+            const qr = quick.getBoundingClientRect();
+            style(quick, "--lmx-quick-x", `${railCenter - 1 - qr.left - quick.clientLeft}px`);
+            style(quick, "--lmx-quick-y", `${endY - qr.top - quick.clientTop}px`);
+            style(quick, "--lmx-quick-w", stacked ? "2px" : `${Math.max(6, qr.left - railCenter + 2)}px`);
+            style(quick, "--lmx-quick-h", `${Math.max(0, (stacked ? qr.top : qr.top + qr.height / 2) - endY)}px`);
+            const reach = stacked ? "above" : "beside";
+            if (quick.dataset.lmxLine !== reach) writes.push(() => { quick.dataset.lmxLine = reach; });
+        }
         if (!replies.hasAttribute("data-lmx-thread")) writes.push(() => { replies.dataset.lmxThread = ""; });
     }
 
@@ -143,7 +157,12 @@ interface Window {
         const anim = el.animate(frames, { duration: kind === "post" ? 340 : 260, delay: Math.min(index, 8) * 45, easing: EASE, fill: "backwards" });
         arrivals.add(anim);
         // Lines are measured against settled boxes, so re-measure once it lands.
-        anim.onfinish = anim.oncancel = () => { arrivals.delete(anim); el.classList.remove("lmx-arriving"); measure(); };
+        anim.onfinish = anim.oncancel = () => {
+            arrivals.delete(anim);
+            el.classList.remove("lmx-arriving");
+            const note = el.closest<HTMLElement>("article.lmx-note");
+            if (note) queueNote(note);
+        };
     }
 
     function onMutations(records: MutationRecord[]): void {
@@ -164,7 +183,7 @@ interface Window {
             }
         }
         const notes = document.getElementById("lmxNotes");
-        if (!settled || reduced.matches) {
+        if (!settled) {
             // Network timing cannot turn the first populated render into arrivals.
             if (notes) { remember(notes); settled = !!notes.querySelector("article.lmx-note"); }
             return;
@@ -183,14 +202,14 @@ interface Window {
                     const key = keyOf(el);
                     if (!key || seen.has(key)) continue;
                     seen.add(key);
-                    if (!visible(el)) continue;
+                    if (reduced.matches || !visible(el)) continue;
                     if (el.matches(".lmx-note")) pendingArrivals.push({ element: el, index: postIndex++, kind: "post" });
                     else pendingArrivals.push({ element: el, index: replyIndex++, kind: "reply" });
                 }
                 const slot = node.parentElement;
                 if (slot?.matches(".lmx-discussion-reply-slot, .lmx-discussion-reply-editor-slot") && node.matches("[data-discussion-draft]") && !composers.has(node)) {
                     composers.add(node);
-                    pendingArrivals.push({ element: node, index: 0, kind: "composer" });
+                    if (!reduced.matches) pendingArrivals.push({ element: node, index: 0, kind: "composer" });
                 }
                 remember(node);
             });
@@ -210,7 +229,10 @@ interface Window {
         notes.querySelectorAll<HTMLElement>(":scope > article.lmx-note").forEach(note => noteResizeObserver!.observe(note));
         window.addEventListener("resize", measure, { passive: true });
         document.fonts?.ready.then(measure).catch(() => {});
-        notes.addEventListener("load", measure, true);
+        notes.addEventListener("load", event => {
+            const note = event.target instanceof Element && event.target.closest<HTMLElement>("article.lmx-note");
+            if (note) queueNote(note);
+        }, true);
         measure();
     }
 
@@ -221,5 +243,5 @@ interface Window {
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
     else start();
 
-    window.LwcLmxDiscussion = { measure };
+    window.LwcLmxDiscussion = { measure, rememberPosts: permalinks => permalinks.forEach(key => seen.add(key)) };
 })();

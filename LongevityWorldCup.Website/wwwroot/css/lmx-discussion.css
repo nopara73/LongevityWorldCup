@@ -8,20 +8,73 @@
     --lmx-thread-live: var(--lmx-accent);
 }
 
-/* ------------------------------------------------------------ post rhythm */
-.lmx-page .lmx-note {
-    position: relative;
-    transition: background-color 220ms var(--lwc-ease-standard, ease);
+/* ---------------------------------------------------------- conversations */
+/* Each conversation is a sheet of its own in one reading column. */
+.lmx-page .lmx-notes {
+    gap: var(--lwc-space-4);
+    padding: var(--lwc-space-5) var(--lmx-pad) 0;
+    background: var(--lmx-canvas);
 }
-/* Posts read as separate conversations: more air and a softer divider. */
-.lmx-page .lmx-note + .lmx-note {
-    border-top-color: color-mix(in srgb, var(--lmx-border) 70%, transparent);
+.lmx-page .lmx-note {
+    --lmx-note-pad: var(--lwc-space-5);
+    position: relative;
+    /* The thread's lines pass behind its bubbles, never behind the sheet. */
+    isolation: isolate;
+    box-sizing: border-box;
+    width: min(100%, 46rem);
+    margin-inline: auto;
+    padding: var(--lmx-note-pad);
+    border: 1px solid var(--lmx-border);
+    border-radius: var(--lwc-radius-lg);
+    background: var(--lmx-surface);
+    box-shadow: var(--lwc-shadow-sm);
+    transition: border-color 220ms var(--lwc-ease-standard, ease), box-shadow 220ms var(--lwc-ease-standard, ease);
+}
+.lmx-page .lmx-note.lmx-announcement {
+    border-left: 1px solid var(--lmx-border);
+    background: var(--lmx-surface-accent);
+    box-shadow: inset 4px 0 0 var(--lmx-accent);
 }
 @media (hover: hover) {
     .lmx-page .lmx-note:not(.lmx-announcement, .lmx-needs-advice):hover {
-        background: color-mix(in srgb, var(--lmx-surface-accent) 38%, var(--lmx-surface));
+        border-color: color-mix(in srgb, var(--lmx-accent) 45%, var(--lmx-border));
+        box-shadow: var(--lwc-shadow-md);
     }
 }
+.lmx-page .lmx-feed-footer {
+    padding: var(--lwc-space-4) var(--lmx-pad) var(--lwc-space-5);
+    background: var(--lmx-canvas);
+}
+.lmx-page .lmx-feed-sentinel { background: var(--lmx-canvas); }
+
+/* A remark of one line speaks up; a few emoji say it louder. */
+.lmx-page .lmx-note > p.lmx-short-remark {
+    font-size: clamp(1.15rem, 1rem + .6vw, 1.35rem);
+    line-height: 1.4;
+}
+.lmx-page .lmx-note p.lmx-emoji-remark {
+    font-size: 1.9rem;
+    line-height: 1.35;
+}
+.lmx-page p.lmx-emoji-remark .lmx-note-mention { font-size: var(--lwc-type-body); vertical-align: middle; }
+
+/* Photos fill the sheet: one at its own shape, more as an even mosaic. */
+.lmx-page .lmx-note > .lmx-note-photo-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--lwc-space-2);
+    margin-top: var(--lwc-space-3);
+}
+.lmx-page .lmx-note > .lmx-note-photo-grid[data-photos="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* Its shape is known before it loads, so nothing moves when it does. */
+.lmx-page :is(.lmx-note > .lmx-note-photo-grid, .lmx-reply-photos) > .lmx-note-photo:only-child {
+    --photo-shape: clamp(.6, var(--photo-ratio, 1.3333), 2.4);
+    grid-column: 1 / -1;
+    width: min(100%, calc(var(--photo-height, 22rem) * var(--photo-shape)));
+    aspect-ratio: var(--photo-shape);
+}
+.lmx-page .lmx-note > .lmx-note-photo-grid > .lmx-note-photo:not(:only-child) img { object-fit: cover; }
+.lmx-page .lmx-reply-photos { --photo-height: 14rem; grid-template-columns: repeat(auto-fill, minmax(min(8rem, 100%), 1fr)); margin-top: var(--lwc-space-2); margin-bottom: 0; }
+.lmx-page .lmx-reply-photos > .lmx-note-photo:not(:only-child) img { object-fit: cover; }
 
 /* The author's face anchors the thread: a ring that the line grows out of. */
 .lmx-page .lmx-discussion-post-header .lmx-discussion-author-avatar {
@@ -41,6 +94,22 @@
     .lmx-page .lmx-discussion-reply-item:hover > .lmx-discussion-reply-meta .lmx-discussion-author-avatar { box-shadow: 0 0 0 2px var(--lmx-thread-live); scale: 1.06; }
 }
 
+/* Someone joined: a small mark on their face says so. */
+.lmx-page .lmx-joined-mark {
+    position: absolute;
+    left: 26px;
+    top: 24px;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--lmx-accent);
+    color: var(--lmx-surface);
+    font-size: 10px;
+    box-shadow: 0 0 0 2px var(--lmx-surface);
+}
+
 /* Name, then a quiet meta line with the challenge day as a small chip. */
 .lmx-page .lmx-note .lmx-discussion-post-author strong { letter-spacing: -.005em; }
 .lmx-page .lmx-day-chip {
@@ -55,6 +124,15 @@
     letter-spacing: .02em;
     line-height: 1.5;
 }
+
+/* Nothing to count yet, nothing to say. */
+.lmx-page .lmx-discussion-count-item { display: inline-flex; align-items: center; gap: .3rem; }
+.lmx-page .lmx-discussion-count-item[data-empty] { display: none; }
+
+.lmx-page .lmx-note > .lmx-post-editor { margin-top: var(--lwc-space-3); }
+
+/* Post actions share the name's line without making it taller. */
+.lmx-page .lmx-note:not(.lmx-advice-post) .lmx-discussion-post-actions { margin: -10px -8px -10px 0; }
 
 /* Text keeps a readable measure beside the avatar column. */
 .lmx-page .lmx-note > p,
@@ -86,6 +164,67 @@
     100% { scale: 1; box-shadow: 0 0 0 10px transparent; }
 }
 
+/* ---------------------------------------------------------------- bubbles */
+/* Replies are bubbles on the thread; your own carry the page's accent. */
+.lmx-page .lmx-discussion-replies:not(.lmx-advice-replies) .lmx-discussion-reply-list { gap: var(--lwc-space-2); }
+.lmx-page .lmx-discussion-replies:not(.lmx-advice-replies) .lmx-discussion-reply-item {
+    --lmx-bubble: color-mix(in srgb, var(--lmx-surface-muted) 72%, var(--lmx-surface));
+    padding: min(.55rem, 9px) min(.75rem, 12px) min(.65rem, 11px);
+    border-radius: 4px 14px 14px;
+    background: var(--lmx-bubble);
+    transition: background-color 200ms var(--lwc-ease-standard, ease);
+}
+/* An announcement's sheet is tinted, so its bubbles are plain. */
+.lmx-page .lmx-announcement .lmx-discussion-replies:not(.lmx-advice-replies) .lmx-discussion-reply-item { --lmx-bubble: var(--lmx-surface); }
+.lmx-page .lmx-note:not(.lmx-announcement) .lmx-discussion-replies:not(.lmx-advice-replies) .lmx-discussion-reply-item.is-own {
+    --lmx-bubble: color-mix(in srgb, var(--lmx-surface-accent) 78%, var(--lmx-surface));
+}
+.lmx-page .lmx-note .lmx-discussion-replies:not(.lmx-advice-replies) .lmx-discussion-reply-item:is(.lmx-unread-message, .lmx-discussion-just-saved) { --lmx-bubble: var(--lmx-accent-soft); }
+.lmx-page .lmx-discussion-replies:not(.lmx-advice-replies) .lmx-discussion-reply-item.lmx-unread-message { box-shadow: inset 3px 0 0 var(--lmx-accent); }
+/* The actions ride on the name's line without making the bubble taller. */
+.lmx-page .lmx-discussion-replies:not(.lmx-advice-replies) .lmx-discussion-reply-footer { margin-block: -7px; margin-right: -8px; }
+
+/* Advice keeps its ranked branches; each voice in them is a bubble too. */
+.lmx-page .lmx-advice-replies .lmx-discussion-reply-item {
+    position: relative;
+    margin: var(--lwc-space-2) 0 0;
+    padding: min(.55rem, 9px) min(.75rem, 12px) min(.65rem, 11px);
+    border: 0;
+}
+.lmx-page .lmx-advice-replies .lmx-discussion-reply-item::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: 4px 14px 14px;
+    background: color-mix(in srgb, var(--lmx-surface-muted) 72%, var(--lmx-surface));
+    pointer-events: none;
+}
+.lmx-page .lmx-advice-replies .lmx-discussion-reply-item.is-own::after { background: color-mix(in srgb, var(--lmx-surface-accent) 78%, var(--lmx-surface)); }
+.lmx-page .lmx-advice-replies .lmx-discussion-reply-item.lmx-unread-message { border-radius: 4px 14px 14px; }
+.lmx-page .lmx-advice-branch.is-active > .lmx-discussion-reply-item::after { box-shadow: inset 3px 0 0 var(--lmx-accent); }
+.lmx-page .lmx-advice-conversation > .lmx-discussion-reply-item { margin-left: 1.25rem; }
+.lmx-page .lmx-advice-replies .lmx-discussion-reply-footer { margin-block: -7px; margin-right: -8px; }
+.lmx-page .lmx-advice-branch + .lmx-advice-branch { margin-top: var(--lwc-space-2); border-top: 0; }
+
+/* The next bubble is yours: hollow until you write in it. */
+.lmx-page .lmx-discussion-quick-reply {
+    position: relative;
+    min-height: 48px;
+    padding: .4rem .75rem;
+    border: 1px solid var(--lmx-border);
+    border-radius: 4px 14px 14px;
+    background: var(--lmx-surface);
+}
+.lmx-page .lmx-discussion-quick-reply > i { transition: color 160ms ease, transform 220ms var(--lwc-ease-pop, ease); }
+@media (hover: hover) {
+    .lmx-page .lmx-discussion-quick-reply:hover {
+        border-color: var(--lmx-accent);
+        background: color-mix(in srgb, var(--lmx-surface-accent) 60%, var(--lmx-surface));
+    }
+    .lmx-page .lmx-discussion-quick-reply:hover > i { color: var(--lmx-accent-hover); transform: translate(2px, -2px) rotate(-8deg); }
+}
+
 /* ------------------------------------------------------------ thread line */
 .lmx-page .lmx-discussion-replies[data-lmx-thread] {
     position: relative;
@@ -107,10 +246,11 @@
 }
 /* Each reply hooks into the line with its own curve. */
 .lmx-page .lmx-discussion-replies[data-lmx-thread] .lmx-discussion-reply-item { position: relative; }
-.lmx-page .lmx-discussion-replies[data-lmx-thread] .lmx-discussion-reply-item::before {
+.lmx-page .lmx-discussion-replies[data-lmx-thread] .lmx-discussion-reply-item::before,
+.lmx-page .lmx-discussion-quick-reply[data-lmx-line]::before {
     content: "";
     position: absolute;
-    z-index: 0;
+    z-index: -1;
     left: var(--lmx-elbow-x, -1.5rem);
     top: calc(var(--lmx-elbow-y, 1rem) - 14px);
     width: var(--lmx-elbow-w, 1rem);
@@ -122,6 +262,14 @@
     transition: border-color 220ms var(--lwc-ease-standard, ease);
     pointer-events: none;
 }
+/* And runs on to your own, still empty, bubble. */
+.lmx-page .lmx-discussion-quick-reply[data-lmx-line]::before {
+    left: var(--lmx-quick-x, 0);
+    top: var(--lmx-quick-y, 0);
+    width: var(--lmx-quick-w, 1rem);
+    height: var(--lmx-quick-h, 0);
+}
+.lmx-page .lmx-discussion-quick-reply[data-lmx-line="above"]::before { border-bottom: 0; border-radius: 0; }
 /* The thread in play lights up; the reply under the pointer lights its own curve. */
 @media (hover: hover) {
     .lmx-page .lmx-note:hover > .lmx-discussion-replies[data-lmx-thread]::before { background: color-mix(in srgb, var(--lmx-thread-live) 55%, var(--lmx-thread)); }
@@ -198,7 +346,41 @@
 
 /* ------------------------------------------------------------ phones */
 @media (max-width: 600px) {
+    /* Sheets run edge to edge; the wall shows between them. */
+    .lmx-page .lmx-notes { gap: var(--lwc-space-2); padding: 0; }
+    .lmx-page .lmx-note {
+        --lmx-note-pad: min(var(--lwc-space-4), 16px);
+        padding: var(--lmx-note-pad) var(--lmx-pad);
+        border-width: 1px 0;
+        border-radius: 0;
+        box-shadow: none;
+    }
+    .lmx-page .lmx-note:first-child { border-top: 0; }
+    /* Name and actions on one line, the meta line under them at full width. */
+    .lmx-page .lmx-note:not(.lmx-advice-post) .lmx-discussion-post-author { display: contents; }
+    .lmx-page .lmx-note:not(.lmx-advice-post) .lmx-discussion-post-author > .lmx-discussion-author-identity { flex: 1 1 8rem; min-width: min-content; }
+    .lmx-page .lmx-note:not(.lmx-advice-post) .lmx-discussion-post-author > small { order: 1; flex: 1 0 100%; }
+    .lmx-page .lmx-note:not(.lmx-advice-post) .lmx-discussion-post-header { gap: 0 var(--lwc-space-2); }
+    .lmx-page .lmx-note:not(.lmx-advice-post) .lmx-discussion-post-actions { margin-block: -12px 0; }
+    .lmx-page .lmx-note .lmx-discussion-replies .lmx-discussion-reply-item > .lmx-discussion-reply-footer { margin: 0 -8px -8px; }
+    /* A bubble being edited opens up, so its editor keeps the sheet's full width. */
+    .lmx-page .lmx-note .lmx-discussion-replies .lmx-discussion-reply-item:has(> .lmx-discussion-reply-editor-slot:not([hidden])) {
+        padding-inline: 0;
+        background: none;
+    }
+    .lmx-page .lmx-note .lmx-discussion-replies .lmx-discussion-reply-item:has(> .lmx-discussion-reply-editor-slot:not([hidden])) > .lmx-discussion-reply-footer { margin-right: 0; }
+    .lmx-page .lmx-note .lmx-discussion-replies .lmx-discussion-reply-item:has(> .lmx-discussion-reply-editor-slot:not([hidden]))::after { background: none; }
+    .lmx-page .lmx-advice-conversation > .lmx-discussion-reply-item { margin-left: .75rem; }
+    .lmx-page .lmx-advice-post .lmx-discussion-post-header .lmx-discussion-author-avatar { top: 6px; }
+    /* Three photos: one leads, two follow. */
+    .lmx-page .lmx-note > .lmx-note-photo-grid[data-photos="3"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .lmx-page .lmx-note > .lmx-note-photo-grid[data-photos="3"] > .lmx-note-photo:first-child { grid-column: 1 / -1; }
     .lmx-page .lmx-discussion-replies[data-lmx-thread] .lmx-discussion-reply-item::before { height: 10px; top: calc(var(--lmx-elbow-y, 1rem) - 10px); border-bottom-left-radius: 10px; }
+}
+
+/* A finger's taller meta line leaves the buttons room above its words. */
+@media (max-width: 600px) and (pointer: coarse) {
+    .lmx-page .lmx-note:not(.lmx-advice-post) .lmx-discussion-post-actions { margin-block: -12px -8px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -208,5 +390,6 @@
     .lmx-page .lmx-feed-new:not([hidden]) > i,
     .lmx-page .lmx-discussion-reply-item.lmx-arriving::before,
     .lmx-page .lmx-discussion-replies-toggle::before { animation: none; }
-    .lmx-page .lmx-discussion-author-avatar { transition: none; }
+    .lmx-page .lmx-discussion-author-avatar,
+    .lmx-page .lmx-discussion-quick-reply > i { transition: none; }
 }
