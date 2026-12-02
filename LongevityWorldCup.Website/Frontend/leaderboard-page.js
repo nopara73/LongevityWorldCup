@@ -1064,10 +1064,12 @@ function syncLeaderboardRankTarget({ scroll = false } = {}) {
     // in view too, including any intervening track separator or wrapped names.
     let previous = row.previousElementSibling;
     while (previous && !previous.matches('tr[id^="rank-"]')) previous = previous.previousElementSibling;
-    const headHeight = row.closest('main[data-leaderboard-page="full"]') ? row.closest('table').tHead.getBoundingClientRect().height : 0;
+    const head = row.closest('main[data-leaderboard-page="full"]') && row.closest('table').tHead;
+    const headHeight = head ? head.getBoundingClientRect().height : 0;
     // The document's scroll-padding already accounts for the sticky site header.
     const sitePadding = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
-    const toolsHeight = parseFloat(getComputedStyle(row).getPropertyValue('--lb-result-clearance')) || 0;
+    const deckHeight = head ? parseFloat(getComputedStyle(head).getPropertyValue('--lb-deck-height')) || 0 : 0;
+    const toolsHeight = (parseFloat(getComputedStyle(row).getPropertyValue('--lb-result-clearance')) || 0) + deckHeight;
     const box = row.getBoundingClientRect();
     const roomAbove = Math.max(0, document.documentElement.clientHeight - sitePadding - toolsHeight - headHeight - box.height);
     const contextHeight = previous ? Math.min(box.top - previous.getBoundingClientRect().top, roomAbove) : 0;
@@ -1995,7 +1997,14 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                         const returning = performance.getEntriesByType('navigation')[0]?.type === 'back_forward';
                         if (!returning && canAutoScroll() && window.scrollY === incomingScrollY &&
                             !filtersPanel?.matches(':hover, .expanded') && document.activeElement !== searchInput) {
-                            searchInput.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            if (isMobileDrawerViewport()) {
+                                searchInput.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            } else {
+                                // Stop before the toolbar docks, so it covers none of the league's masthead.
+                                const top = searchInput.closest('.leaderboard-toolbar').getBoundingClientRect().top;
+                                const header = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 52;
+                                window.scrollTo({ top: Math.floor(window.scrollY + top - header), behavior: 'smooth' });
+                            }
                         }
                     }, 1000);
                 }
@@ -3386,11 +3395,20 @@ function updateActiveFilterSections() {
 
 function updateFilterCountLabel(label, count, available) {
     const countSpan = label.querySelector('.filter-count');
-    if (countSpan) {
+    const previousCount = parseInt(countSpan?.textContent, 10);
+    if (countSpan && countSpan.textContent !== String(count)) {
         countSpan.textContent = count;
     }
 
     const input = label.querySelector('input[type="checkbox"]');
+    // A changed count arrives from the direction it moved. The long flag list just changes.
+    if (Number.isFinite(previousCount) && previousCount !== count && input?.name !== 'flag' && sidebar?.classList.contains('expanded')
+        && document.documentElement.dataset.lwcMotion === 'on' && !leaderboardReducedMotion.matches) {
+        countSpan.animate?.([
+            { opacity: 0, transform: `translateY(${count > previousCount ? '' : '-'}7px)` },
+            { opacity: 1, transform: 'none' }
+        ], { duration: 240, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+    }
     label.classList.toggle('is-zero-count', !available);
     if (input) {
         input.disabled = !available && !input.checked;
@@ -3992,9 +4010,10 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     }
     runtimeRoot.querySelector('.leaderboard')?.classList.toggle('leaderboard--flags', selectedState.byFlag);
     const searchInput = getRuntimeElementById('athleteSearch');
-    searchInput.placeholder = selectedState.byFlag ? 'Search flags or athletes' : 'Search athletes';
-    searchInput.setAttribute('aria-label', searchInput.placeholder);
-    runtimeRoot.querySelector('label[for="athleteSearch"]').textContent = searchInput.placeholder;
+    const searchLabel = selectedState.byFlag ? 'Search flags or athletes' : 'Search athletes';
+    searchInput.placeholder = selectedState.byFlag ? searchLabel : 'Search';
+    searchInput.setAttribute('aria-label', searchLabel);
+    runtimeRoot.querySelector('label[for="athleteSearch"]').textContent = searchLabel;
     if (!orderingSnapshot) {
         syncAgingClockFilters(currentLeaderboardView);
         updateActiveFilterSections();
@@ -4649,11 +4668,18 @@ function updateFilterCounts(state, getMatchingEntries, currentEntries) {
         });
         updateFilterCountLabel(label, count, count > 0 || changesResults);
     });
+    // A tile fills to its share of the field: everyone who matches once its own
+    // group is left open, so the options of a group share one scale.
     runtimeRoot.querySelectorAll('.sidebar .filter-section').forEach(section => {
         const labels = [...section.querySelectorAll('li > label')];
-        const counts = labels.map(label => parseInt(label.querySelector('.filter-count')?.textContent, 10) || 0);
-        const max = Math.max(1, ...counts);
-        labels.forEach((label, index) => label.style.setProperty('--tile-share', String(counts[index] / max)));
+        const name = labels[0]?.querySelector('input')?.name;
+        if (!name || (state.byFlag && name === 'flag')) return;
+        const open = getMatchingEntries({ ...state, ...(fields[name] ? { [fields[name][0]]: [] } : { view: 'ultimate' }) });
+        const field = state.byFlag ? new Set(open.map(entry => entry.athlete.flagFilterKey)).size : open.length;
+        labels.forEach(label => {
+            const count = parseInt(label.querySelector('.filter-count')?.textContent, 10) || 0;
+            label.style.setProperty('--tile-share', String(Math.min(1, count / Math.max(1, field))));
+        });
     });
 }
 
@@ -7427,6 +7453,8 @@ let leaderboardTableHeightFrame = 0;
 let leaderboardTableResizeObserver = null;
 let sidebarDrawerCloseTimer = 0;
 let sidebarDeckCloseAnimation = null;
+let sidebarDealTimer = 0;
+let stopResultsGlide = () => {};
 let flowDeckOpenY = null;
 
 function isMobileDrawerViewport() {
@@ -7880,6 +7908,34 @@ function markFlagSearchReasons(terms, teams, badgeTextByName) {
     });
 }
 
+// The results travel with the deck's lower edge instead of jumping past it.
+// Only what the window can show moves: the whole board is one huge layer.
+function glideResults(height, closing) {
+    const results = runtimeRoot.querySelector('.leaderboard--flags > .flag-leaderboard') || runtimeRoot.querySelector('.leaderboard > table');
+    if (!results?.animate) return;
+    const moved = [];
+    for (const part of results.tHead ? [results.tHead, ...results.tBodies[0].rows] : results.children) {
+        const box = part.getBoundingClientRect();
+        if (!box.height) continue;
+        if (box.top - height >= innerHeight) break;
+        moved.push(part);
+    }
+    if (!moved.length) return;
+    const away = { transform: `translateY(-${height}px)` };
+    const rest = { transform: 'none' };
+    // The table clips to its corners; on their way its rows stand above it.
+    results.style.overflow = 'visible';
+    const animations = moved.map(part => part.animate(closing ? [rest, away] : [away, rest], closing
+        ? { duration: 180, easing: 'ease-in', fill: 'forwards' }
+        : { duration: 320, easing: 'cubic-bezier(0.2, 0, 0, 1)' }));
+    stopResultsGlide = () => {
+        stopResultsGlide = () => {};
+        animations.forEach(animation => animation.cancel());
+        results.style.removeProperty('overflow');
+    };
+    if (!closing) animations[0].onfinish = stopResultsGlide;
+}
+
 function toggleSidebar(options = {}) {
     if (!hasLeaderboardSidebar) return;
     if (sidebar.classList.contains('expanded') && !sidebar.classList.contains('is-closing')) {
@@ -7894,6 +7950,8 @@ function openSidebar(options = {}) {
     if (!hasLeaderboardSidebar) return;
     sidebarDeckCloseAnimation?.cancel();
     sidebarDeckCloseAnimation = null;
+    stopResultsGlide();
+    const opening = !sidebar.classList.contains('expanded');
     sidebar.classList.remove('is-closing');
     const isMobileDrawer = isMobileDrawerViewport();
     const drawerScrollX = window.scrollX;
@@ -7912,7 +7970,11 @@ function openSidebar(options = {}) {
     sidebar.classList.toggle('docked-deck', dockedDeck);
     sidebar.classList.remove('button-collapsed', 'collapsed');
 
-    if (!sidebar.classList.contains('expanded')) {
+    if (opening) {
+        // Only opening deals the tiles; refreshed or returning ones are simply there.
+        clearTimeout(sidebarDealTimer);
+        sidebar.dataset.dealing = '';
+        sidebarDealTimer = setTimeout(() => delete sidebar.dataset.dealing, 1200);
         flowDeckOpenY = fullDesktopBoard && !dockedDeck ? drawerScrollY : null;
         sidebar.classList.add('expanded');
     }
@@ -7936,6 +7998,17 @@ function openSidebar(options = {}) {
             if (top < stickyHeight || top >= innerHeight) {
                 window.scrollTo({ top: scrollY + sidebar.getBoundingClientRect().top - stickyHeight, behavior: 'instant' });
             }
+            // A deck that ends below the screen comes up with its tools, at most until they meet the header.
+            const below = sidebarPanel.getBoundingClientRect().bottom + 8 - innerHeight;
+            const room = runtimeRoot.querySelector('.leaderboard-toolbar').getBoundingClientRect().top - stickyHeight;
+            const rise = Math.floor(Math.min(below, room));
+            if (opening && rise > 0) {
+                window.scrollBy({ top: rise, behavior: leaderboardReducedMotion.matches ? 'instant' : 'smooth' });
+                if (flowDeckOpenY !== null) flowDeckOpenY += rise;
+            }
+            if (opening && !leaderboardReducedMotion.matches) {
+                glideResults(sidebarPanel.offsetHeight, false);
+            }
         }
         if (options.focusDrawerClose) focusSidebarControl(sidebarClose, options.focusVisible);
     }
@@ -7952,6 +8025,7 @@ function openSidebar(options = {}) {
 function closeSidebar(options = {}) {
     if (!hasLeaderboardSidebar) return;
     if (sidebar.classList.contains('is-closing')) return;
+    stopResultsGlide();
     const restoreFocus = options.restoreFocus ?? sidebar.contains(document.activeElement);
     const focusVisible = options.focusVisible ?? (options.restoreFocus === true);
     const collapse = () => {
@@ -7983,7 +8057,7 @@ function closeSidebar(options = {}) {
     sidebarToggle.setAttribute('aria-expanded', 'false');
     sidebarRail?.setAttribute('aria-expanded', 'false');
 
-    if (!options.applied && !isMobileDrawerViewport() && sidebar.classList.contains('expanded') && !leaderboardReducedMotion.matches) {
+    if (!options.applied && !isMobileDrawerViewport() && sidebar.classList.contains('expanded') && !leaderboardReducedMotion.matches && sidebarPanel.animate) {
         sidebar.classList.add('is-closing');
         syncSidebarPanelInteractivity();
         const animation = sidebarPanel.animate([
@@ -7996,7 +8070,12 @@ function closeSidebar(options = {}) {
             sidebarDeckCloseAnimation = null;
             collapse();
             animation.cancel();
+            stopResultsGlide();
         }, () => {});
+        // Where closing moves the results up, they follow the deck. Elsewhere the visible row stays put.
+        if (flowDeckOpenY !== null && Math.abs(scrollY - flowDeckOpenY) <= 1) {
+            glideResults(sidebarPanel.offsetHeight, true);
+        }
     } else {
         collapse();
     }
