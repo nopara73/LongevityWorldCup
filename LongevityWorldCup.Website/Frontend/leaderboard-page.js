@@ -7914,8 +7914,7 @@ function glideResults(height, closing) {
     const results = runtimeRoot.querySelector('.leaderboard--flags > .flag-leaderboard') || runtimeRoot.querySelector('.leaderboard > table');
     if (!results?.animate) return;
     const moved = [];
-    // Column headings stay attached to the filter panel while the rows move.
-    for (const part of results.tHead ? results.tBodies[0].rows : results.children) {
+    for (const part of results.tHead ? [results.tHead, ...results.tBodies[0].rows] : results.children) {
         const box = part.getBoundingClientRect();
         if (!box.height) continue;
         if (box.top - height >= innerHeight) break;
@@ -7929,11 +7928,15 @@ function glideResults(height, closing) {
     const animations = moved.map(part => part.animate(closing ? [rest, away] : [away, rest], closing
         ? { duration: 180, easing: 'ease-in', fill: 'forwards' }
         : { duration: 320, easing: 'cubic-bezier(0.2, 0, 0, 1)' }));
-    stopResultsGlide = () => {
+    stopResultsGlide = function stop() {
+        if (stopResultsGlide !== stop) return;
+        window.removeEventListener('scroll', stop);
         stopResultsGlide = () => {};
         animations.forEach(animation => animation.cancel());
         results.style.removeProperty('overflow');
     };
+    // Let native sticky headings follow the reader from the first scroll frame.
+    window.addEventListener('scroll', stopResultsGlide, { passive: true });
     if (!closing) animations[0].onfinish = stopResultsGlide;
 }
 
