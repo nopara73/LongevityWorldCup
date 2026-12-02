@@ -295,6 +295,35 @@ public sealed class PointerLayerBrowserTests(PlaywrightBrowserFixture browserFix
     }
 
     [Fact]
+    public async Task SwitchingTouchExplanations_IgnoresTheStationaryMousesDeparture()
+    {
+        await using var context = await ContextAsync(390, touch: true);
+        var page = await FixtureAsync(context);
+        var tip = page.GetByRole(AriaRole.Tooltip);
+        await page.EvaluateAsync("""
+            () => {
+                for (const id of ['one', 'two']) {
+                    const button = document.getElementById(id);
+                    button.dataset.lwcTip = button.title;
+                }
+            }
+            """);
+        await page.Locator("#one").TapAsync();
+        await Expect(tip).ToHaveTextAsync("First tip");
+        // Removing the first popover exposes whatever was under a parked mouse.
+        await page.EvaluateAsync("""
+            () => document.addEventListener('click', () => {
+                document.querySelector('.lwc-tip-text').dispatchEvent(new PointerEvent('pointerout', {
+                    bubbles: true, pointerType: 'mouse', relatedTarget: document.querySelector('#plain')
+                }));
+            }, { once: true })
+            """);
+        await page.Locator("#two").TapAsync();
+        await Expect(tip).ToHaveTextAsync("Second tip");
+        await Expect(tip).ToBeVisibleAsync();
+    }
+
+    [Fact]
     public async Task HybridInput_CancelsTouchTipsAndRestoresMouseHoverWithoutAButtonPress()
     {
         await using var context = await ContextAsync();
