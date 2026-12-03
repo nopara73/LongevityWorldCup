@@ -16,7 +16,8 @@ public sealed class ProofPreviewService(IWebHostEnvironment environment, ILogger
     private readonly SemaphoreSlim _generation = new(2, 2);
     private readonly string _athletes = Path.Combine(environment.WebRootPath, "athletes");
     private readonly string _cache = Path.Combine(environment.WebRootPath, "generated", "thumbs", "proofs");
-    private long _lastPrunedTicks;
+    private readonly Lock _cacheMaintenance = new();
+    private DateTime _nextPruneUtc;
 
     public static bool IsProofFile(string filename) =>
         filename.StartsWith("proof_", StringComparison.OrdinalIgnoreCase)
@@ -55,8 +56,7 @@ public sealed class ProofPreviewService(IWebHostEnvironment environment, ILogger
             // Bump this recipe suffix when preview dimensions/encoding change.
             var path = Path.Combine(_cache, $"{revision}-640-v1.webp");
             Directory.CreateDirectory(_cache);
-            PruneUnusedPreviews();
-            if (!File.Exists(path) || new FileInfo(path).Length == 0)
+            if (!TryUseCachedPreview(path))
             {
                 using var input = new MemoryStream(bytes, 0, length, writable: false);
                 var info = ImageInput.Identify(input);
@@ -87,8 +87,6 @@ public sealed class ProofPreviewService(IWebHostEnvironment environment, ILogger
                 catch (IOException) when (File.Exists(path) && new FileInfo(path).Length > 0) { }
                 catch (UnauthorizedAccessException) when (File.Exists(path) && new FileInfo(path).Length > 0) { }
             }
-            if (File.GetLastWriteTimeUtc(path) < DateTime.UtcNow.AddDays(-1))
-                File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
             return new ProofPreview(path, revision + "-640-v1", lastModified);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
@@ -110,17 +108,31 @@ public sealed class ProofPreviewService(IWebHostEnvironment environment, ILogger
         }
     }
 
-    private void PruneUnusedPreviews()
+    private bool TryUseCachedPreview(string path)
     {
-        var now = DateTime.UtcNow;
-        var previous = Interlocked.Read(ref _lastPrunedTicks);
-        if (previous > now.AddDays(-1).Ticks
-            || Interlocked.CompareExchange(ref _lastPrunedTicks, now.Ticks, previous) != previous) return;
+        lock (_cacheMaintenance)
+        {
+            var now = DateTime.UtcNow;
+            var preview = new FileInfo(path);
+            var cached = preview.Exists && preview.Length > 0;
+            if (cached && preview.LastWriteTimeUtc < now.AddDays(-1))
+                preview.LastWriteTimeUtc = now;
+            if (now >= _nextPruneUtc)
+            {
+                _nextPruneUtc = now.AddDays(1);
+                PruneUnusedPreviews(now.AddDays(-30));
+            }
+            return cached;
+        }
+    }
+
+    private void PruneUnusedPreviews(DateTime cutoff)
+    {
         foreach (var path in Directory.EnumerateFiles(_cache))
         {
             try
             {
-                if (File.GetLastWriteTimeUtc(path) < now.AddDays(-30)) File.Delete(path);
+                if (File.GetLastWriteTimeUtc(path) < cutoff) File.Delete(path);
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }

@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging.Abstractions;
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.Metadata.Profiles.Exif;
 using SixLabors.ImageSharp.PixelFormats;
 using Xunit;
@@ -66,6 +67,28 @@ public sealed class ProofPreviewTests : IDisposable
         Assert.NotEqual(first.Path, changed.Path);
         File.Delete(Source);
         Assert.Null(await service.GetAsync("preview_test", "proof_1.png", default));
+    }
+
+    [Fact]
+    public async Task FirstRequestAfterRestartRetainsItsCachedPreviewAndRemovesUnusedPreviews()
+    {
+        WriteImage(Color.Blue, 120, 160);
+        using var original = CreateService();
+        var preview = Assert.IsType<ProofPreview>(await original.GetAsync("preview_test", "proof_1.png", default));
+        using (var image = Image.Load(Source))
+            image.SaveAsWebp(preview.Path, new WebpEncoder { FileFormat = WebpFileFormatType.Lossless });
+        var cached = await File.ReadAllBytesAsync(preview.Path);
+        var unused = Path.Combine(Path.GetDirectoryName(preview.Path)!, "unused.webp");
+        File.Copy(preview.Path, unused);
+        var old = DateTime.UtcNow.AddDays(-31);
+        File.SetLastWriteTimeUtc(preview.Path, old);
+        File.SetLastWriteTimeUtc(unused, old);
+
+        using var restarted = CreateService();
+        Assert.Equal(preview, await restarted.GetAsync("preview_test", "proof_1.png", default));
+        Assert.Equal(cached, await File.ReadAllBytesAsync(preview.Path));
+        Assert.True(File.GetLastWriteTimeUtc(preview.Path) > old);
+        Assert.False(File.Exists(unused));
     }
 
     [Fact]
