@@ -58,19 +58,23 @@ public static class LeaderboardViewCatalog
             "/league/crowd" => rows.Where(row => stats[row.Slug].CrowdCount >= 100 && Finite(stats[row.Slug].CrowdAge)),
             _ => rows
         };
-        var candidates = selected.Select(row => stats[row.Slug]).Where(s => s.DobUtc.HasValue).ToArray();
+        PhenoStatsCalculator.Result[] RankCandidates(IEnumerable<LeaderboardSnapshotRow> field) =>
+            field.Select(row => stats[row.Slug]).Where(s => s.DobUtc.HasValue).ToArray();
+
         IEnumerable<string>? ordered = path switch
         {
-            "/league/bortz" or "/league/pheno" => CompetitionRanking.SortByCompetitionRules(candidates.Select(s => new CompetitionRankCandidate(
+            "/league/bortz" or "/league/pheno" => CompetitionRanking.SortByCompetitionRules(RankCandidates(selected).Select(s => new CompetitionRankCandidate(
                 s.Slug, s.Name, false, (path == "/league/pheno" ? s.AgeReduction : s.BortzAgeReduction) ?? 0, s.DobUtc!.Value))).Select(s => s.Slug),
             "/league/improvement" or "/league/bortz-improvement" => AgeImprovementRanking.Rank(
-                candidates, path == "/league/improvement" ? "pheno" : "bortz").Select(row => row.Slug),
-            "/league/crowd" => CompetitionRanking.SortByCrowdAgeRules(candidates.Select(s => new CrowdAgeRankCandidate(
+                RankCandidates(selected), path == "/league/improvement" ? "pheno" : "bortz").Select(row => row.Slug),
+            "/league/crowd" => CompetitionRanking.SortByCrowdAgeRules(RankCandidates(selected).Select(s => new CrowdAgeRankCandidate(
                 s.Slug, s.Name, s.CrowdAge!.Value, s.CrowdAge.Value - (s.ChronoAge ?? 0), s.CrowdCount, s.DobUtc!.Value))).Select(s => s.Slug),
             _ => null
         };
+        if (ordered is null) return selected.ToArray();
+
         var bySlug = rows.ToDictionary(row => row.Slug, StringComparer.Ordinal);
-        return ordered is null ? selected.ToArray() : ordered.Select(slug => bySlug[slug]).ToArray();
+        return ordered.Select(slug => bySlug[slug]).ToArray();
     }
 
     public static double? Metric(string path, LeaderboardSnapshotRow row, PhenoStatsCalculator.Result stats) => path switch

@@ -32,36 +32,43 @@ public sealed class AssetVersionProvider
             return assetPath;
         }
 
-        var queryIndex = assetPath.IndexOf('?');
-        var cleanPath = queryIndex >= 0 ? assetPath[..queryIndex] : assetPath;
-        var relativePath = cleanPath.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
+        var fragmentIndex = assetPath.IndexOf('#');
+        var resource = fragmentIndex < 0 ? assetPath.AsSpan() : assetPath.AsSpan(0, fragmentIndex);
+        var queryIndex = resource.IndexOf('?');
+        var cleanPath = queryIndex < 0 ? resource : resource[..queryIndex];
+        var relativePath = cleanPath.TrimStart('/').ToString().Replace('/', Path.DirectorySeparatorChar);
         var fullPath = Path.GetFullPath(Path.Combine(_webRootPath, relativePath));
 
-        if (!fullPath.StartsWith(_webRootPath, PathComparison) || !File.Exists(fullPath))
+        if (!fullPath.StartsWith(_webRootPath, PathComparison))
         {
             return assetPath;
         }
 
-        var lastWriteUtc = File.GetLastWriteTimeUtc(fullPath);
-        var version = _cache.AddOrUpdate(
-            fullPath,
-            _ => new CacheEntry(lastWriteUtc, ComputeHash(fullPath)),
-            (_, existing) => existing.LastWriteUtc == lastWriteUtc
-                ? existing
-                : new CacheEntry(lastWriteUtc, ComputeHash(fullPath)))
-            .Version;
+        var file = new FileInfo(fullPath);
+        if (!file.Exists)
+            return assetPath;
 
-        return queryIndex >= 0
-            ? $"{assetPath}&v={version}"
-            : $"{assetPath}?v={version}";
+        var lastWriteUtc = file.LastWriteTimeUtc;
+        var length = file.Length;
+        if (!_cache.TryGetValue(fullPath, out var entry) || entry.LastWriteUtc != lastWriteUtc || entry.Length != length)
+        {
+            var replacement = new CacheEntry(lastWriteUtc, length, ComputeHash(fullPath));
+            if (entry is null)
+                _cache.TryAdd(fullPath, replacement);
+            else
+                _cache.TryUpdate(fullPath, replacement, entry);
+            entry = replacement;
+        }
+
+        return string.Concat(resource, queryIndex < 0 ? "?v=" : "&v=", entry.Version, assetPath.AsSpan(resource.Length));
     }
 
     private static string ComputeHash(string fullPath)
     {
         using var stream = File.OpenRead(fullPath);
         var hash = SHA256.HashData(stream);
-        return Convert.ToHexString(hash[..8]).ToLowerInvariant();
+        return Convert.ToHexStringLower(hash.AsSpan(0, 8));
     }
 
-    private sealed record CacheEntry(DateTime LastWriteUtc, string Version);
+    private sealed record CacheEntry(DateTime LastWriteUtc, long Length, string Version);
 }

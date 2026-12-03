@@ -91,28 +91,24 @@ public static class CompetitionRanking
             biologicalAge - chronologicalAge,
             dobUtc.Date);
 
-        var sorted = SortByCompetitionRules(currentField.Append(hypothetical)).ToList();
-        var index = sorted.FindIndex(x => string.Equals(x.Slug, HypotheticalSlug, StringComparison.Ordinal));
+        var sorted = SortByCompetitionRules(currentField.Append(hypothetical)).ToArray();
+        var index = Array.FindIndex(sorted, row => ReferenceEquals(row, hypothetical));
         if (index < 0)
             throw new InvalidOperationException("Hypothetical result was not found in the ranked field.");
 
         var start = Math.Max(0, index - 2);
-        var count = Math.Min(sorted.Count - start, 5);
-        var nearby = sorted
-            .Skip(start)
-            .Take(count)
-            .Select((x, i) => new HypotheticalRankNeighbor(
-                start + i + 1,
-                x.Name,
-                x.HasBortz ? "Pro" : "Amateur",
-                x.EffectiveReduction,
-                string.Equals(x.Slug, HypotheticalSlug, StringComparison.Ordinal)))
-            .ToList();
+        var nearby = new HypotheticalRankNeighbor[Math.Min(sorted.Length - start, 5)];
+        for (var i = 0; i < nearby.Length; i++)
+        {
+            var position = start + i;
+            var row = sorted[position];
+            nearby[i] = new(position + 1, row.Name, row.HasBortz ? "Pro" : "Amateur", row.EffectiveReduction, position == index);
+        }
 
         return new HypotheticalRankResult(
             index + 1,
-            sorted.Count,
-            sorted.Count - 1,
+            sorted.Length,
+            sorted.Length - 1,
             "Ultimate League",
             hasBortz ? "Pro" : "Amateur",
             hypothetical.EffectiveReduction,

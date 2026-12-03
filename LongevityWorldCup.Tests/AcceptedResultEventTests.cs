@@ -157,6 +157,44 @@ public sealed class AcceptedResultEventTests
         Assert.Single(events.GetEvents(EventType.TestResultAccepted));
     }
 
+    [Fact]
+    public async Task FailedRegistrationKeepsPublishedRosterAndRetriesBothJoins()
+    {
+        using var workspace = new TestWorkspace();
+        using var factory = workspace.CreateFactory();
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        var events = factory.Services.GetRequiredService<EventDataService>();
+        var database = factory.Services.GetRequiredService<DatabaseManager>();
+        var reload = typeof(AthleteDataService).GetMethod("ReloadFromSourceAsync",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        Task Reload() => (Task)reload.Invoke(athletes, [CancellationToken.None])!;
+        object? Execute(string sql) => database.Run(sqlite =>
+        {
+            using var command = sqlite.CreateCommand();
+            command.CommandText = sql;
+            return command.ExecuteScalar();
+        });
+
+        Execute("""
+            CREATE TRIGGER FailSecondJoin BEFORE INSERT ON Athletes
+            WHEN NEW.Key IN ('new_one', 'new_two') AND EXISTS (
+                SELECT 1 FROM Athletes WHERE Key IN ('new_one', 'new_two'))
+            BEGIN SELECT RAISE(ABORT, 'Simulated second registration failure'); END;
+            """);
+        workspace.PublishTogether("new_one", "new_two");
+        await Assert.ThrowsAsync<SqliteException>(Reload);
+
+        Assert.Equal(0L, Execute("SELECT COUNT(*) FROM Athletes WHERE Key IN ('new_one', 'new_two');"));
+        Assert.Equal(Slug, Assert.Single(athletes.GetAthletesSnapshot())!["AthleteSlug"]!.GetValue<string>());
+
+        Execute("DROP TRIGGER FailSecondJoin;");
+        await Reload();
+        await Reload();
+        Assert.Equal(3, athletes.GetAthletesSnapshot().Count);
+        foreach (var slug in new[] { "new_one", "new_two" })
+            Assert.Single(events.GetEvents(EventType.Joined), e => e.Text == $"slug[{slug}]");
+    }
+
     private static void AssertNoSocialDelivery(TestWebApplicationFactory factory, string eventId)
     {
         factory.Services.GetRequiredService<DatabaseManager>().Run(sqlite =>
@@ -193,9 +231,19 @@ public sealed class AcceptedResultEventTests
 
         public void WriteAthlete(params JsonObject[] results) => WriteAthleteFor(Slug, results);
 
-        public void WriteAthleteFor(string slug, params JsonObject[] results)
+        public void WriteAthleteFor(string slug, params JsonObject[] results) =>
+            WriteAthleteFile(Path.Combine(WebRoot, "athletes"), slug, results);
+
+        public void PublishTogether(params string[] slugs)
         {
-            var directory = Path.Combine(WebRoot, "athletes", slug);
+            var batch = Path.Combine(_root, "incoming");
+            foreach (var slug in slugs) WriteAthleteFile(batch, slug, [Result("2026-08-31")]);
+            Directory.Move(batch, Path.Combine(WebRoot, "athletes", "incoming"));
+        }
+
+        private static void WriteAthleteFile(string parent, string slug, JsonObject[] results)
+        {
+            var directory = Path.Combine(parent, slug);
             Directory.CreateDirectory(directory);
             var athlete = Snapshot(results)[0]!.DeepClone().AsObject();
             athlete["Name"] = slug;

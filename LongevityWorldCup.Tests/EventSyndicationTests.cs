@@ -19,6 +19,16 @@ public sealed class EventSyndicationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void FeedTitlesPreserveSupplementaryCharactersAndReplaceUnpairedSurrogates(bool atom)
+    {
+        var item = Item("unicode", EventType.General, "Medal 🏆\u0001\uD800!\uDC00\uFFFE end\nSecond line");
+        var entry = Assert.Single(Entries(XDocument.Parse(EventSyndication.Build([item], [], atom)), atom));
+        Assert.Equal("Medal 🏆\uFFFD!\uFFFD end", entry.Element(atom ? Atom + "title" : "title")!.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void Formats_PublicEventsAsReadableHistoryWithoutPrivatePayloads(bool atom)
     {
         var items = new[]

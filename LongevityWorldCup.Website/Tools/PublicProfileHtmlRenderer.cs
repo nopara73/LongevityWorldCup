@@ -5,8 +5,14 @@ using LongevityWorldCup.Website.Business;
 namespace LongevityWorldCup.Website.Tools;
 
 /// <summary>Fills the existing dialog; its client controller enhances these same elements.</summary>
-public static class PublicProfileHtmlRenderer
+public static partial class PublicProfileHtmlRenderer
 {
+    private static readonly (string View, string Label)[] AlternateRankings =
+    [
+        ("bortz", "Bortz Age"), ("pheno", "Pheno Age"), ("bortz-improvement", "Bortz Improvement"),
+        ("improvement", "Pheno Improvement"), ("crowd", "Crowd Age")
+    ];
+
     public static string RenderLoading(string html, string slug)
     {
         html = html.Replace("id=\"detailsModal\" class=\"modal\"", "id=\"detailsModal\" class=\"modal\" style=\"display: block;\"", StringComparison.Ordinal);
@@ -52,23 +58,13 @@ public static class PublicProfileHtmlRenderer
 
         // Match the existing title rule: Ultimate rank in the title unless a
         // different ranking view is strictly better.
-        var viewRanks = new[] { "bortz", "pheno", "bortz-improvement", "improvement", "crowd" }
-            .Select(view => (View: view, Rank: snapshot.Order(view).ToList().FindIndex(a => a.Row.Slug == row.Slug) + 1))
-            .Where(candidate => candidate.Rank > 0 && candidate.Rank < row.Rank)
-            .OrderBy(candidate => candidate.Rank).ToList();
-        if (viewRanks.Count == 0)
+        if (BetterStanding(snapshot, row) is not { } best)
             html = SetContent(html, "athleteName", Encode(row.DisplayName) + $"<span class=\"modal-rank-text\"> (#{row.Rank})</span>");
         else
         {
-            var best = viewRanks[0];
-            var labels = new Dictionary<string, string>
-            {
-                ["bortz"] = "Bortz Age", ["pheno"] = "Pheno Age", ["improvement"] = "Pheno Improvement",
-                ["bortz-improvement"] = "Bortz Improvement", ["crowd"] = "Crowd Age"
-            };
             html = SetContent(html, "athleteRankings",
                 RankingLink("ultimate", "Ultimate League", row.Rank, "/leaderboard") +
-                RankingLink(best.View == "improvement" ? "pheno-improvement" : best.View, labels[best.View], best.Rank, $"/league/{best.View}"));
+                RankingLink(best.View == "improvement" ? "pheno-improvement" : best.View, best.Label, best.Rank, $"/league/{best.View}"));
             html = html.Replace("id=\"athleteRankings\" aria-label=\"Competition rankings\" hidden", "id=\"athleteRankings\" aria-label=\"Competition rankings\"", StringComparison.Ordinal);
         }
 
@@ -170,19 +166,70 @@ public static class PublicProfileHtmlRenderer
             match.Groups["content"].Value + "</template>" + match.Groups["closing"].Value,
         RegexOptions.Singleline);
 
-    public static string SetContent(string html, string id, string content) => Regex.Replace(html,
-        $"(?<opening><(?<tag>[a-z][a-z0-9]*)\\b[^>]*\\bid=\"{Regex.Escape(id)}\"[^>]*>).*?(?<closing></\\k<tag>>)",
-        match => match.Groups["opening"].Value + content + match.Groups["closing"].Value, RegexOptions.Singleline);
+    public static string SetContent(string html, string id, string content)
+    {
+        var attribute = $"id=\"{id}\"";
+        var index = html.IndexOf(attribute, StringComparison.Ordinal);
+        if (index < 0) return html;
+
+        // Template IDs are unique. Start at the containing tag instead of matching every tag on the page.
+        if (index > 0 && char.IsWhiteSpace(html[index - 1]) &&
+            html.IndexOf(attribute, index + attribute.Length, StringComparison.Ordinal) < 0)
+        {
+            var afterPreviousTag = html.LastIndexOf('>', index) + 1;
+            var opening = html.IndexOf('<', afterPreviousTag, index - afterPreviousTag);
+            if (opening >= 0)
+            {
+                var match = TemplateElement().Match(html, opening);
+                var body = match.Groups["body"];
+                if (match.Success && index + attribute.Length <= body.Index)
+                    return string.Concat(html.AsSpan(0, body.Index), content, html.AsSpan(body.Index + body.Length));
+            }
+        }
+
+        return Regex.Replace(html,
+            $"(?<opening><(?<tag>[a-z][a-z0-9]*)\\b[^>]*\\bid=\"{Regex.Escape(id)}\"[^>]*>).*?(?<closing></\\k<tag>>)",
+            match => match.Groups["opening"].Value + content + match.Groups["closing"].Value, RegexOptions.Singleline);
+    }
+
+    [GeneratedRegex(@"\G<(?<tag>[a-z][a-z0-9]*)\b[^>]*>(?<body>.*?)</\k<tag>>", RegexOptions.Singleline)]
+    private static partial Regex TemplateElement();
 
     private static string ShowRow(string html, string id) => Regex.Replace(html,
         $"(<[^>]*\\bid=\"{Regex.Escape(id)}\"[^>]*?) hidden(?=[\\s>])", "$1");
+
+    private static (string View, string Label, int Rank)? BetterStanding(PublicLeaderboardSnapshot snapshot, LeaderboardSnapshotRow row)
+    {
+        (string View, string Label, int Rank)? best = null;
+        var rankToBeat = row.Rank;
+        foreach (var (view, label) in AlternateRankings)
+        {
+            if (rankToBeat <= 1) break;
+            var rank = FindRank(snapshot.Order(view), row.Slug, rankToBeat);
+            if (rank == 0) continue;
+            best = (view, label, rank);
+            rankToBeat = rank;
+        }
+        return best;
+    }
+
+    private static int FindRank(IEnumerable<PublicAthlete> order, string slug, int beforeRank = int.MaxValue)
+    {
+        var rank = 0;
+        foreach (var athlete in order)
+        {
+            if (++rank >= beforeRank) break;
+            if (athlete.Row.Slug == slug) return rank;
+        }
+        return 0;
+    }
 
     private static string PopulatePace(string html, string id, double? pace, IEnumerable<PublicAthlete> order, string slug)
     {
         if (pace is not double value || !double.IsFinite(value)) return html;
         html = ShowRow(html, id + "Container");
         html = SetContent(html, id, PublicHtmlFormat.Fixed(value, 2));
-        var rank = order.ToList().FindIndex(a => a.Row.Slug == slug) + 1;
+        var rank = FindRank(order, slug);
         return SetContent(html, id + "Rank", rank > 0 ? $"#{rank}" : "");
     }
 

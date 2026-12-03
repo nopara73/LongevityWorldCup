@@ -50,7 +50,7 @@ public sealed class LeaderboardFactsService(
         var source = athletes.GetAthletesSnapshot();
         var day = _clock.GetUtcNow().UtcDateTime.Date;
         var key = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ":" +
-            PublicGetCacheHeaders.BuildWeakContentETag(source.ToJsonString());
+            PublicGetCacheHeaders.BuildWeakJsonETag(source);
         lock (_gate)
         {
             if (_snapshotKey == key) return _snapshot!;

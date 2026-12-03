@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Tools;
@@ -17,6 +20,8 @@ public sealed class IndexNowContentSnapshot(
         "Name", "DisplayName", "DateOfBirth", "Division", "Generation", "ExclusiveLeague", "Flag",
         "Why", "PersonalLink", "PodcastLink", "ProfileImageId", "Biomarkers", "Badges", "Placements", "IndexNowProofHash"
     ];
+    private static readonly string[] ProfileRankPaths =
+        ["/league/bortz", "/league/pheno", "/league/improvement", "/league/bortz-improvement", "/league/crowd"];
 
     public IReadOnlyDictionary<string, string> Build(CancellationToken cancellationToken, bool trackEveryPublicChange = false)
     {
@@ -48,16 +53,28 @@ public sealed class IndexNowContentSnapshot(
     {
         var source = athletes.OfType<JsonObject>().ToDictionary(a => a["AthleteSlug"]!.GetValue<string>(), StringComparer.Ordinal);
         var stats = PhenoStatsCalculator.BuildAll(athletes, asOf.Date);
-        var viewRanks = new[] { "/league/bortz", "/league/pheno", "/league/improvement", "/league/bortz-improvement", "/league/crowd" }
-            .ToDictionary(path => path, path => SelectRows(path, leaderboard.Rows, stats)
-                .Select((row, index) => (row.Slug, Rank: index + 1)).ToDictionary(row => row.Slug, row => row.Rank));
-        var publicEvents = events.Where(e => e.VisibleOnWebsite && e.OccurredAtUtc <= asOf)
+        var hasProfiles = pageHashes.Keys.Any(path => path.StartsWith("/athlete/", StringComparison.Ordinal));
+        var hasSharedEvents = pageHashes.ContainsKey("/") || pageHashes.ContainsKey("/events");
+        var rankedViews = hasProfiles
+            ? ProfileRankPaths.ToDictionary(path => path, path =>
+            {
+                var rows = LeaderboardViewCatalog.SelectRows(path, leaderboard.Rows, stats);
+                var ranks = new Dictionary<string, int>(rows.Count, StringComparer.Ordinal);
+                for (var i = 0; i < rows.Count; i++) ranks.Add(rows[i].Slug, i + 1);
+                return (Rows: rows, Ranks: ranks);
+            }) : [];
+        var flagMembers = pageHashes.Count > 1 && pageHashes.Keys.Where(path => path.StartsWith("/flag/", StringComparison.Ordinal)).Skip(1).Any()
+            ? leaderboard.Rows.ToLookup(row => FlagRouteCatalog.TryCreate(row.Flag, out var flag) ? flag.Path : null, StringComparer.Ordinal)
+            : null;
+        var publicEvents = hasProfiles || hasSharedEvents
+            ? events.Where(e => e.VisibleOnWebsite && e.OccurredAtUtc <= asOf)
             .OrderBy(e => e.Id, StringComparer.Ordinal)
-            .Select(e => (Event: e, Slugs: EventDataService.ExtractReferencedAthleteSlugs(e.Text))).ToArray();
+            .Select(e => (Event: e, Slugs: EventDataService.ExtractReferencedAthleteSlugs(e.Text))).ToArray() : [];
         var eventsByAthlete = publicEvents
             .SelectMany(item => item.Slugs, (item, slug) => (Slug: slug, item.Event))
             .ToLookup(reference => reference.Slug, reference => reference.Event, StringComparer.Ordinal);
-        var sharedEvents = publicEvents.Where(item => IsSharedEvent(item.Event, leaderboard.Rows, homepage: false))
+        var sharedEvents = hasSharedEvents
+            ? publicEvents.Where(item => IsSharedEvent(item.Event, leaderboard.Rows, homepage: false))
             .Select(item => new
             {
                 item.Event,
@@ -66,7 +83,7 @@ public sealed class IndexNowContentSnapshot(
                     var row = leaderboard.Rows.FirstOrDefault(row => row.Slug == slug);
                     return new { Slug = slug, row?.DisplayName, row?.Rank, Image = source.GetValueOrDefault(slug)?["ProfileImageId"]?.GetValue<string>() };
                 }).ToArray()
-            }).ToArray();
+            }).ToArray() : [];
         var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
 
         foreach (var (path, pageHash) in pageHashes)
@@ -76,17 +93,17 @@ public sealed class IndexNowContentSnapshot(
             {
                 var row = leaderboard.Rows.FirstOrDefault(row => row.AthletePath == path);
                 if (row is null || !source.TryGetValue(row.Slug, out var athlete)) continue;
-                var profile = new JsonObject(ProfileFields.Select(field => KeyValuePair.Create(field,
+                var profile = ProfileFields.ToDictionary(field => field, field =>
                     field is "Biomarkers" or "Badges" && athlete[field] is JsonArray array
-                        ? new JsonArray(array.Select(Normalize).OrderBy(value => value?.ToJsonString(), StringComparer.Ordinal).ToArray())
-                        : Normalize(athlete[field]))));
+                        ? array.OrderBy(CanonicalSortKey, StringComparer.Ordinal).ToArray()
+                        : (object?)athlete[field]);
                 profile["MediaContact"] = row.MediaContact;
                 // Proof versions use file timestamps. Names/presence are public profile content;
                 // these storage URLs never enter the notification URL list.
-                profile["Proofs"] = new JsonArray((athlete["Proofs"]?.AsArray() ?? [])
-                    .Select(proof => (JsonNode?)JsonValue.Create(proof?.GetValue<string>().Split('?')[0])).ToArray());
+                profile["Proofs"] = (athlete["Proofs"]?.AsArray() ?? [])
+                    .Select(proof => proof?.GetValue<string>().Split('?')[0]).ToArray();
                 content = new { profile, row.Rank, row.Track, Score = Rounded(row.EffectiveAgeReductionYears),
-                    OtherRanks = viewRanks.ToDictionary(view => view.Key, view => view.Value.GetValueOrDefault(row.Slug)),
+                    OtherRanks = rankedViews.ToDictionary(view => view.Key, view => view.Value.Ranks.GetValueOrDefault(row.Slug)),
                     Age = stats[row.Slug].ChronoAge is { } age ? (int)age : (int?)null,
                     CrowdAge = Rounded(stats[row.Slug].CrowdAge),
                     CrowdCount = CrowdCountBucket(stats[row.Slug].CrowdCount),
@@ -95,7 +112,7 @@ public sealed class IndexNowContentSnapshot(
             }
             else if (path == "/" || path == "/leaderboard" || path.StartsWith("/league/", StringComparison.Ordinal) || path.StartsWith("/flag/", StringComparison.Ordinal) || path == "/ai/leaderboard.md")
             {
-                var rows = SelectRows(path, leaderboard.Rows, stats).Select(row => new
+                var rows = RowsForPage(path).Select(row => new
                 {
                     row.Slug, row.DisplayName, row.Track, row.Division, row.Generation, row.Flag, row.ExclusiveLeague,
                     row.MediaContact, Image = source.GetValueOrDefault(row.Slug)?["ProfileImageId"]?.GetValue<string>(),
@@ -116,6 +133,13 @@ public sealed class IndexNowContentSnapshot(
             if (IsCanonicalUrl(url)) hashes[url] = Fingerprint(new { Page = pageHash, Content = content });
         }
         return hashes;
+
+        IEnumerable<LeaderboardSnapshotRow> RowsForPage(string path)
+        {
+            if (rankedViews.TryGetValue(path, out var view)) return view.Rows;
+            if (flagMembers is not null && path.StartsWith("/flag/", StringComparison.Ordinal)) return flagMembers[path];
+            return LeaderboardViewCatalog.SelectRows(path, leaderboard.Rows, stats);
+        }
     }
 
     // The source is a closed catalog, never URLs supplied by a request, event text, or athlete link.
@@ -162,9 +186,6 @@ public sealed class IndexNowContentSnapshot(
         return !homepage && (label is "pheno pace of aging" or "bortz pace of aging" || label.StartsWith("best domain -", StringComparison.Ordinal));
     }
 
-    private static IReadOnlyList<LeaderboardSnapshotRow> SelectRows(string path, IReadOnlyList<LeaderboardSnapshotRow> rows,
-        IReadOnlyDictionary<string, PhenoStatsCalculator.Result> stats) => LeaderboardViewCatalog.SelectRows(path, rows, stats);
-
     private static double? Metric(string path, LeaderboardSnapshotRow row, PhenoStatsCalculator.Result stats) => Rounded(path switch
     {
         "/league/pheno" => stats.AgeReduction,
@@ -189,13 +210,44 @@ public sealed class IndexNowContentSnapshot(
     };
     private static double? Finite(double? value) => value.HasValue && double.IsFinite(value.Value) ? value : null;
     private static int CrowdCountBucket(int count) => count < 20 ? count : count < 100 ? count / 5 * 5 : count < 1000 ? count / 10 * 10 : count / 100 * 100;
-    internal static string Fingerprint(object? content) => IndexNowPageContent.Hash(Normalize(JsonSerializer.SerializeToNode(content))?.ToJsonString() ?? "null");
+    internal static string Fingerprint(object? content) =>
+        Convert.ToHexStringLower(SHA256.HashData(CanonicalJson(JsonSerializer.SerializeToNode(content)).Span));
 
-    private static JsonNode? Normalize(JsonNode? node) => node switch
+    private static string? CanonicalSortKey(JsonNode? node) =>
+        node is null ? null : Encoding.UTF8.GetString(CanonicalJson(node).Span);
+
+    private static ReadOnlyMemory<byte> CanonicalJson(JsonNode? node)
     {
-        JsonObject obj => new JsonObject(obj.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-            .Select(pair => KeyValuePair.Create(pair.Key, Normalize(pair.Value)))),
-        JsonArray array => new JsonArray(array.Select(Normalize).ToArray()),
-        _ => node?.DeepClone()
-    };
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+            WriteCanonical(writer, node);
+        return buffer.WrittenMemory;
+    }
+
+    private static void WriteCanonical(Utf8JsonWriter writer, JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                writer.WriteStartObject();
+                foreach (var (name, value) in obj.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                {
+                    writer.WritePropertyName(name);
+                    WriteCanonical(writer, value);
+                }
+                writer.WriteEndObject();
+                break;
+            case JsonArray array:
+                writer.WriteStartArray();
+                foreach (var item in array) WriteCanonical(writer, item);
+                writer.WriteEndArray();
+                break;
+            case null:
+                writer.WriteNullValue();
+                break;
+            default:
+                node.WriteTo(writer);
+                break;
+        }
+    }
 }
