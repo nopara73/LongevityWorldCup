@@ -29,7 +29,7 @@ public static class PublicGetCacheHeaders
     internal static string BuildWeakJsonETag<T>(T value)
         => BuildWeakContentETag(JsonSerializer.SerializeToUtf8Bytes(value));
 
-    private static string BuildWeakContentETag(ReadOnlySpan<byte> content)
+    internal static string BuildWeakContentETag(ReadOnlySpan<byte> content)
         => $"W/\"sha256-{Convert.ToHexStringLower(SHA256.HashData(content))}\"";
 
     public static void Apply(HttpResponse response, string cacheControl, int maxAgeSeconds, string? eTag = null, DateTimeOffset? lastModified = null)

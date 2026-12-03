@@ -1,4 +1,3 @@
-using System.Text;
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.Http.Timeouts;
@@ -9,7 +8,7 @@ namespace LongevityWorldCup.Website.Controllers;
 [ApiController]
 [ApiExplorerSettings(IgnoreApi = true)]
 [RequestTimeout(PublicRequestTimeoutPolicies.PublicWork)]
-public sealed class EventFeedsController(EventDataService events, IAthleteSnapshotProvider athletes) : ControllerBase
+public sealed class EventFeedsController(EventDataService events, AthleteDataService athletes) : ControllerBase
 {
     [HttpGet(EventSyndication.RssPath)]
     [HttpHead(EventSyndication.RssPath)]
@@ -21,19 +20,19 @@ public sealed class EventFeedsController(EventDataService events, IAthleteSnapsh
 
     private IActionResult Render(bool atom)
     {
-        var xml = EventSyndication.Build(events.GetEvents(visibleOnWebsite: true), athletes.GetAthletesSnapshot(), atom);
+        var xml = EventSyndication.Build(events.GetEvents(visibleOnWebsite: true), athletes.GetEventFeedAthleteNames(), atom);
         var eTag = PublicGetCacheHeaders.BuildWeakContentETag(xml);
         PublicGetCacheHeaders.Apply(Response, PublicGetCacheHeaders.AthleteSnapshotCacheControl,
             PublicGetCacheHeaders.AthleteSnapshotMaxAgeSeconds, eTag);
         if (PublicGetCacheHeaders.RequestHasMatchingETag(Request.Headers, eTag))
             return StatusCode(StatusCodes.Status304NotModified);
-        var mediaType = atom ? "application/atom+xml" : "application/rss+xml";
+        var mediaType = atom ? "application/atom+xml; charset=utf-8" : "application/rss+xml; charset=utf-8";
         if (HttpMethods.IsHead(Request.Method))
         {
-            Response.ContentType = mediaType + "; charset=utf-8";
-            Response.ContentLength = Encoding.UTF8.GetByteCount(xml);
+            Response.ContentType = mediaType;
+            Response.ContentLength = xml.Length;
             return new EmptyResult();
         }
-        return Content(xml, mediaType + "; charset=utf-8");
+        return File(xml, mediaType);
     }
 }

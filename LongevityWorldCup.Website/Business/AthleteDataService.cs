@@ -2460,6 +2460,12 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             return (JsonArray)_athletes.DeepClone();
     }
 
+    internal Func<string, string> GetEventFeedAthleteNames()
+    {
+        lock (_athletesJsonLock)
+            return EventFeedText.AthleteNames(_athletes);
+    }
+
     // The caller holds _athletesJsonLock while reading the returned object.
     private JsonObject? FindAthleteBySlugLocked(string slug) =>
         _athletes.OfType<JsonObject>().FirstOrDefault(athlete =>

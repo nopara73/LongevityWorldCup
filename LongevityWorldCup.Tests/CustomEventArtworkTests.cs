@@ -83,7 +83,7 @@ public sealed class CustomEventArtworkTests(TestWebApplicationFactory factory)
     public void StoryFeed_ContainsHeaderAndArticleLink(bool atom)
     {
         var item = new EventItem("story", EventType.CustomEvent, StoryRaw, new DateTime(2026, 10, 12, 6, 0, 0, DateTimeKind.Utc), 15, true);
-        var xml = System.Xml.Linq.XDocument.Parse(EventSyndication.Build([item], [], atom));
+        var xml = System.Xml.Linq.XDocument.Parse(EventSyndicationTests.BuildXml([item], [], atom));
         var html = atom ? xml.Descendants(System.Xml.Linq.XName.Get("content", "http://www.w3.org/2005/Atom")).Single().Value
             : xml.Descendants("item").Single().Element("description")!.Value;
         Assert.Contains("src=\"https://longevityworldcup.com/assets/social/crossfit-vs-hyrox.png\"", html);
@@ -208,7 +208,7 @@ public sealed class CustomEventArtworkTests(TestWebApplicationFactory factory)
     public void FeedAnnouncement_ContainsTheArtworkAndTheLandingLink(bool atom)
     {
         var item = new EventItem("campaign", EventType.CustomEvent, Raw, new DateTime(2026, 10, 23, 15, 0, 0, DateTimeKind.Utc), 15, true);
-        var xml = System.Xml.Linq.XDocument.Parse(EventSyndication.Build([item], [], atom));
+        var xml = System.Xml.Linq.XDocument.Parse(EventSyndicationTests.BuildXml([item], [], atom));
         var html = atom ? xml.Descendants(System.Xml.Linq.XName.Get("content", "http://www.w3.org/2005/Atom")).Single().Value
             : xml.Descendants("item").Single().Element("description")!.Value;
         Assert.Contains("src=\"https://longevityworldcup.com/assets/social/rejuvenation-olympics.png\"", html);

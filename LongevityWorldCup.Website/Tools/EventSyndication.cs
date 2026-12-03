@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Net;
 using System.Text;
-using System.Text.Json.Nodes;
 using System.Xml;
 using LongevityWorldCup.Website.Business;
 
@@ -19,12 +18,11 @@ internal static class EventSyndication
     // An empty feed keeps the date its definition was introduced, never the request clock.
     private static readonly DateTime IntroducedAtUtc = new(2026, 10, 7, 0, 0, 0, DateTimeKind.Utc);
 
-    internal static string Build(IEnumerable<EventItem> events, JsonArray athletes, bool atom)
+    internal static byte[] Build(IEnumerable<EventItem> events, Func<string, string> athleteName, bool atom)
     {
-        var name = EventFeedText.AthleteNames(athletes);
         var entries = events.Where(e => e.VisibleOnWebsite && !string.IsNullOrWhiteSpace(e.Id))
             .OrderByDescending(e => e.OccurredAtUtc).ThenBy(e => e.Id, StringComparer.Ordinal)
-            .Select(e => (Event: e, Text: EventFeedText.Describe(e, name)))
+            .Select(e => (Event: e, Text: EventFeedText.Describe(e, athleteName)))
             .Where(e => !string.IsNullOrWhiteSpace(e.Text)).DistinctBy(e => e.Event.Id)
             .Take(ItemLimit).ToArray();
         var updated = entries.Length == 0 ? IntroducedAtUtc : Utc(entries[0].Event.OccurredAtUtc);
@@ -122,7 +120,7 @@ internal static class EventSyndication
                 writer.WriteEndElement();
             }
         }
-        return Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length);
+        return output.ToArray();
     }
 
     private static DateTime Utc(DateTime date) => date.Kind == DateTimeKind.Local

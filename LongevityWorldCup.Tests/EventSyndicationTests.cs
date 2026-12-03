@@ -22,7 +22,7 @@ public sealed class EventSyndicationTests
     public void FeedTitlesPreserveSupplementaryCharactersAndReplaceUnpairedSurrogates(bool atom)
     {
         var item = Item("unicode", EventType.General, "Medal 🏆\u0001\uD800!\uDC00\uFFFE end\nSecond line");
-        var entry = Assert.Single(Entries(XDocument.Parse(EventSyndication.Build([item], [], atom)), atom));
+        var entry = Assert.Single(Entries(XDocument.Parse(BuildXml([item], [], atom)), atom));
         Assert.Equal("Medal 🏆\uFFFD!\uFFFD end", entry.Element(atom ? Atom + "title" : "title")!.Value);
     }
 
@@ -52,7 +52,7 @@ public sealed class EventSyndicationTests
             Item("malformed", EventType.NewRank, "slug[ada_lovelace] rank[nope]")
         };
 
-        var xml = EventSyndication.Build(items, Athletes(), atom);
+        var xml = BuildXml(items, Athletes(), atom);
         var document = XDocument.Parse(xml);
         var entries = Entries(document, atom);
         Assert.Equal(13, entries.Length);
@@ -102,8 +102,8 @@ public sealed class EventSyndicationTests
         items.Add(Item("hidden-latest", EventType.CustomEvent, "Hidden") with { OccurredAtUtc = Occurred.AddDays(1), VisibleOnWebsite = false });
         items.Add(Item("profile-latest", EventType.TestResultAccepted, "slug[ada_lovelace]") with { OccurredAtUtc = Occurred.AddDays(1) });
         items.Add(items[0]);
-        var before = EventSyndication.Build(items, Athletes(), atom);
-        Assert.Equal(before, EventSyndication.Build(items.AsEnumerable().Reverse(), Athletes(), atom));
+        var before = BuildXml(items, Athletes(), atom);
+        Assert.Equal(before, BuildXml(items.AsEnumerable().Reverse(), Athletes(), atom));
         var entries = Entries(XDocument.Parse(before), atom);
         Assert.Equal(EventSyndication.ItemLimit, entries.Length);
         Assert.Equal("https://longevityworldcup.com/events?event=event%3A118%26%C3%A9", Identity(entries[0], atom));
@@ -112,7 +112,7 @@ public sealed class EventSyndicationTests
         Assert.DoesNotContain("hidden-latest", before);
 
         items[118] = items[118] with { Text = "Corrected update" };
-        var after = EventSyndication.Build(items, Athletes(), atom);
+        var after = BuildXml(items, Athletes(), atom);
         Assert.NotEqual(before, after);
         Assert.Equal(entries.Select(e => Identity(e, atom)), Entries(XDocument.Parse(after), atom).Select(e => Identity(e, atom)));
         var date = entries[0].Element(atom ? Atom + "updated" : "pubDate")!.Value;
@@ -124,8 +124,8 @@ public sealed class EventSyndicationTests
     [InlineData(true)]
     public void EmptyFeedsHaveStableValidMetadata(bool atom)
     {
-        var first = EventSyndication.Build([], [], atom);
-        Assert.Equal(first, EventSyndication.Build([], [], atom));
+        var first = BuildXml([], [], atom);
+        Assert.Equal(first, BuildXml([], [], atom));
         var document = XDocument.Parse(first);
         Assert.Empty(Entries(document, atom));
         Assert.NotNull(document.Root!.Element(atom ? Atom + "title" : "channel"));
@@ -237,6 +237,9 @@ public sealed class EventSyndicationTests
             command.ExecuteNonQuery();
         });
     }
+
+    internal static string BuildXml(IEnumerable<EventItem> events, JsonArray athletes, bool atom) =>
+        Encoding.UTF8.GetString(EventSyndication.Build(events, EventFeedText.AthleteNames(athletes), atom));
 
     private static EventItem Item(string id, EventType type, string text) => new(id, type, text, Occurred, 1, true);
     private static JsonArray Athletes() =>

@@ -62,7 +62,7 @@ public sealed class ByFlagArtworkTests(TestWebApplicationFactory factory)
     public void Feed_ContainsScreenshotAndExactFlagLink(bool atom)
     {
         var item = new EventItem("flags", EventType.CustomEvent, Title, DateTime.UtcNow, 15, true);
-        var xml = System.Xml.Linq.XDocument.Parse(EventSyndication.Build([item], [], atom));
+        var xml = System.Xml.Linq.XDocument.Parse(EventSyndicationTests.BuildXml([item], [], atom));
         var html = atom ? xml.Descendants(System.Xml.Linq.XName.Get("content", "http://www.w3.org/2005/Atom")).Single().Value
             : xml.Descendants("item").Single().Element("description")!.Value;
         Assert.Contains("https://longevityworldcup.com/assets/social/by-flag-20261017.png", html);
