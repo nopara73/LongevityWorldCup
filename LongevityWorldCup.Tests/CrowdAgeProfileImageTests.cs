@@ -36,6 +36,35 @@ public sealed class CrowdAgeProfileImageTests
     }
 
     [Fact]
+    public void RefreshClearsRemovedVotesAndIgnoresHistoryOutsideTheCurrentRoster()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.WriteProfileImage(CreateProfileImage(new Rgba32(35, 120, 210)));
+        workspace.SeedLegacyGuesses(40, 42);
+        using var factory = CreateFactory(workspace);
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        var before = Assert.Single(athletes.GetAthletesSnapshot().OfType<JsonObject>());
+        Assert.Equal(2, before["CrowdCount"]!.GetValue<int>());
+
+        factory.Services.GetRequiredService<DatabaseManager>().Run(sqlite =>
+        {
+            using var command = sqlite.CreateCommand();
+            command.CommandText = """
+                UPDATE Athletes SET Key = upper(Key) WHERE Key = @slug;
+                INSERT INTO Athletes (Key, AgeGuesses) VALUES (@slug, '[]'), ('retired', 'invalid');
+                """;
+            command.Parameters.AddWithValue("@slug", AthleteSlug);
+            command.ExecuteNonQuery();
+        });
+
+        athletes.ReloadCrowdStats();
+        var after = Assert.Single(athletes.GetAthletesSnapshot().OfType<JsonObject>());
+        Assert.Equal(0, after["CrowdCount"]!.GetValue<int>());
+        Assert.Equal(0d, after["CrowdAge"]!.GetValue<double>());
+        Assert.Equal((0d, 0), athletes.GetCrowdStats(AthleteSlug));
+    }
+
+    [Fact]
     public async Task ConcurrentGuessesCompeteAgainstOnlyTheEarlierVotesForTheirPhoto()
     {
         using var workspace = new TestWorkspace();

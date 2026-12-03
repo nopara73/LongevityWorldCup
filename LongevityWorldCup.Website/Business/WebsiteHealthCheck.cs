@@ -21,7 +21,7 @@ public sealed class WebsiteHealthCheck(DatabaseManager database, AthleteDataServ
             if (databaseResult != 1)
                 return Task.FromResult(HealthCheckResult.Unhealthy("SQLite health query returned an unexpected result."));
 
-            var athleteCount = _athletes.GetAthletesSnapshot().Count;
+            var athleteCount = _athletes.AthleteCount;
             if (athleteCount <= 0)
                 return Task.FromResult(HealthCheckResult.Unhealthy("Athlete snapshot is empty."));
 

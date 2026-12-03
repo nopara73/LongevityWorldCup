@@ -1170,9 +1170,9 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                     return false;
 
                 var ageArray = JsonSerializer.Deserialize<List<JsonObject>>(existingJson) ?? [];
-                var prior = CalculateCrowdStats(ageArray, currentProfileImageId);
-                if (prior.Count > 0)
-                    priorMedian = prior.Median;
+                var ages = GetSortedGuesses(ageArray, currentProfileImageId);
+                if (ages.Count > 0)
+                    priorMedian = GetMedian(ages);
 
                 ageArray.Add(new JsonObject
                 {
@@ -1193,7 +1193,10 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                     return false;
 
                 transaction.Commit();
-                (median, cnt) = CalculateCrowdStats(ageArray, currentProfileImageId);
+                var index = ages.BinarySearch(ageGuess);
+                ages.Insert(index < 0 ? ~index : index, ageGuess);
+                median = GetMedian(ages);
+                cnt = ages.Count;
                 return true;
             });
 
@@ -1248,32 +1251,31 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     private void ReloadCrowdStatsCore()
     {
-        List<string> slugs;
-        lock (_athletesJsonLock)
+        var currentImageIds = GetCurrentProfileImageIds(StringComparer.Ordinal);
+        var histories = _db.Run(sqlite =>
         {
-            slugs = _athletes
-                .OfType<JsonObject>()
-                .Select(a => a["AthleteSlug"]!.GetValue<string>())
-                .ToList();
-        }
-
-        var stats = new Dictionary<string, (double Median, int Count)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var slug in slugs)
-        {
-            var (median, count) = GetCrowdStats(slug);
-            stats[slug] = (median, count);
-        }
+            using var command = sqlite.CreateCommand();
+            command.CommandText = "SELECT Key, AgeGuesses FROM Athletes WHERE AgeGuesses <> '[]'";
+            using var reader = command.ExecuteReader();
+            var rows = new List<(string Slug, string ImageId, string Guesses)>();
+            while (reader.Read())
+            {
+                var slug = reader.GetString(0);
+                if (currentImageIds.TryGetValue(slug, out var imageId) && !string.IsNullOrWhiteSpace(imageId))
+                    rows.Add((slug, imageId, reader.GetString(1)));
+            }
+            return rows;
+        });
+        var stats = histories.ToDictionary(row => row.Slug, row => CalculateCrowdStats(row.Guesses, row.ImageId));
 
         lock (_athletesJsonLock)
         {
             foreach (var athleteJson in _athletes.OfType<JsonObject>())
             {
                 var slug = athleteJson["AthleteSlug"]!.GetValue<string>();
-                if (stats.TryGetValue(slug, out var s))
-                {
-                    athleteJson["CrowdAge"] = s.Median;
-                    athleteJson["CrowdCount"] = s.Count;
-                }
+                var (median, count) = stats.GetValueOrDefault(slug);
+                athleteJson["CrowdAge"] = median;
+                athleteJson["CrowdCount"] = count;
             }
         }
     }
@@ -1324,16 +1326,15 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         string canonicalAthleteSlug,
         string profileImageId)
     {
-        return _db.Run(sqlite =>
+        var agesJson = _db.Run(sqlite =>
         {
             using var selectAgesJson = sqlite.CreateCommand();
             selectAgesJson.CommandText =
                 "SELECT AgeGuesses FROM Athletes WHERE Key = @key";
             selectAgesJson.Parameters.AddWithValue("@key", canonicalAthleteSlug);
-            var agesJsonText = (selectAgesJson.ExecuteScalar() as string) ?? "[]";
-            var allGuesses = JsonSerializer.Deserialize<List<JsonObject>>(agesJsonText)!;
-            return CalculateCrowdStats(allGuesses, profileImageId);
+            return selectAgesJson.ExecuteScalar() as string;
         });
+        return agesJson is null ? default : CalculateCrowdStats(agesJson, profileImageId);
     }
 
     public bool TryGetProfileImageId(string athleteSlug, out string profileImageId)
@@ -1365,7 +1366,14 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         }
     }
 
-    private static (double Median, int Count) CalculateCrowdStats(
+    private static (double Median, int Count) CalculateCrowdStats(string agesJson, string profileImageId)
+    {
+        var guesses = JsonSerializer.Deserialize<List<JsonObject>>(agesJson) ?? [];
+        var ages = GetSortedGuesses(guesses, profileImageId);
+        return (GetMedian(ages), ages.Count);
+    }
+
+    private static List<int> GetSortedGuesses(
         IEnumerable<JsonObject> guesses,
         string profileImageId)
     {
@@ -1375,18 +1383,13 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 imageIdValue.TryGetValue<string>(out var guessProfileImageId) &&
                 string.Equals(guessProfileImageId, profileImageId, StringComparison.Ordinal))
             .Select(node => node["AgeGuess"]!.GetValue<int>())
-            .OrderBy(val => val)
             .ToList();
-
-        var count = ages.Count;
-        if (count == 0)
-            return (0, 0);
-
-        var median = count % 2 == 1
-            ? ages[count / 2]
-            : (ages[count / 2 - 1] + ages[count / 2]) / 2.0;
-        return (median, count);
+        ages.Sort();
+        return ages;
     }
+
+    private static double GetMedian(List<int> sortedAges) => sortedAges.Count == 0 ? 0 :
+        ((double)sortedAges[(sortedAges.Count - 1) / 2] + sortedAges[sortedAges.Count / 2]) / 2;
 
     public int GetActualAge(string athleteSlug)
     {
@@ -1643,10 +1646,14 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     private IReadOnlyList<CrowdAgeRankCandidate> GetCrowdAgeRankCandidates()
     {
-        var snapshot = GetAthletesSnapshot();
-        var asOf = DateTime.UtcNow.Date;
+        lock (_athletesJsonLock)
+            return BuildCrowdAgeRankCandidates(_athletes, DateTime.UtcNow.Date);
+    }
+
+    private static List<CrowdAgeRankCandidate> BuildCrowdAgeRankCandidates(JsonArray athletes, DateTime asOf)
+    {
         var list = new List<CrowdAgeRankCandidate>();
-        foreach (var o in snapshot.OfType<JsonObject>())
+        foreach (var o in athletes.OfType<JsonObject>())
         {
             var slug = o["AthleteSlug"]?.GetValue<string>();
             if (string.IsNullOrWhiteSpace(slug)) continue;
@@ -2460,6 +2467,15 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             return (JsonArray)_athletes.DeepClone();
     }
 
+    internal int AthleteCount
+    {
+        get
+        {
+            lock (_athletesJsonLock)
+                return _athletes.Count;
+        }
+    }
+
     internal Func<string, string> GetEventFeedAthleteNames()
     {
         lock (_athletesJsonLock)
@@ -2549,12 +2565,11 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         return newlyJoined;
     }
 
-    private void SyncAgeGuessProfileImageIds(bool migrateLegacyGuesses)
+    private Dictionary<string, string> GetCurrentProfileImageIds(StringComparer comparer)
     {
-        Dictionary<string, string> currentImageIds;
         lock (_athletesJsonLock)
         {
-            currentImageIds = _athletes
+            return _athletes
                 .OfType<JsonObject>()
                 .Select(athlete => (
                     Slug: athlete["AthleteSlug"]?.GetValue<string>() ?? "",
@@ -2563,9 +2578,13 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                         ? imageId
                         : ""))
                 .Where(item => !string.IsNullOrWhiteSpace(item.Slug))
-                .ToDictionary(item => item.Slug, item => item.ImageId, StringComparer.OrdinalIgnoreCase);
+                .ToDictionary(item => item.Slug, item => item.ImageId, comparer);
         }
+    }
 
+    private void SyncAgeGuessProfileImageIds(bool migrateLegacyGuesses)
+    {
+        var currentImageIds = GetCurrentProfileImageIds(StringComparer.OrdinalIgnoreCase);
         _db.Run(sqlite =>
         {
             // Acquire the write reservation before reading whole-row JSON so a
