@@ -6,6 +6,32 @@ namespace LongevityWorldCup.Tests;
 public sealed class DatabaseFileWatcherTests
 {
     [Fact]
+    public async Task SustainedWritesDeliverChangesBeforeTrafficStops()
+    {
+        var root = Directory.CreateTempSubdirectory("lwc-db-watcher-");
+        var path = Path.Combine(root.FullName, "test.db");
+        try
+        {
+            await File.WriteAllTextAsync(path, "initial");
+            using var watcher = new DatabaseFileWatcher(path, TimeSpan.FromMilliseconds(50));
+            var observed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            watcher.DatabaseChanged += () => observed.TrySetResult();
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (!observed.Task.IsCompleted && !timeout.IsCancellationRequested)
+            {
+                await File.AppendAllTextAsync(path, ".");
+                await Task.WhenAny(observed.Task, Task.Delay(35));
+            }
+            Assert.True(observed.Task.IsCompleted, "No database change was delivered during continuous writes.");
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task SlowSubscriber_DoesNotOverlapAndReceivesChangesMadeWhileItWasBlocked()
     {
         var root = Path.Combine(Path.GetTempPath(), "lwc-db-watcher-" + Guid.NewGuid().ToString("N"));

@@ -8,6 +8,7 @@ namespace LongevityWorldCup.Website.Tools;
 public sealed class DatabaseFileWatcher : IDisposable
 {
     private const int DebounceMs = 250;
+    private const int MaximumDebounceMs = 1000;
 
     private readonly string _dbPath;
     private readonly string _walPath;
@@ -40,8 +41,11 @@ public sealed class DatabaseFileWatcher : IDisposable
     private DateTime _lastJournalWriteUtc;
     private long _lastJournalLength;
 
-    private int _scheduled;
-    private int _firing;
+    private readonly object _notificationLock = new();
+    private bool _scheduled;
+    private bool _firing;
+    private long _firstSignalMs;
+    private long _lastSignalMs;
     private int _disposed;
 
     public event Action? DatabaseChanged;
@@ -108,29 +112,37 @@ public sealed class DatabaseFileWatcher : IDisposable
 
     private void ScheduleFire()
     {
-        if (Volatile.Read(ref _disposed) != 0) return;
-        Interlocked.Exchange(ref _scheduled, 1);
-        try
+        lock (_notificationLock)
         {
-            _debounceTimer.Change(DebounceMs, Timeout.Infinite);
-        }
-        catch
-        {
+            if (Volatile.Read(ref _disposed) != 0) return;
+            _lastSignalMs = Environment.TickCount64;
+            if (_scheduled) return;
+            _scheduled = true;
+            _firstSignalMs = _lastSignalMs;
+            if (!_firing) _debounceTimer.Change(DebounceMs, Timeout.Infinite);
         }
     }
 
     private void DebouncedFire()
     {
-        if (Volatile.Read(ref _disposed) != 0) return;
-        // A timer can fire again while subscribers are still processing a change.
-        // Keep one pending signal instead of blocking another thread on their locks.
-        if (Interlocked.CompareExchange(ref _firing, 1, 0) != 0) return;
+        lock (_notificationLock)
+        {
+            if (Volatile.Read(ref _disposed) != 0 || _firing || !_scheduled) return;
+            // Wait for a quiet window during a burst. Sustained writes must
+            // still reach subscribers while the site is busy.
+            var due = Math.Min(_lastSignalMs + DebounceMs, _firstSignalMs + MaximumDebounceMs);
+            var remaining = due - Environment.TickCount64;
+            if (remaining > 0)
+            {
+                _debounceTimer.Change(remaining, Timeout.Infinite);
+                return;
+            }
+            _scheduled = false;
+            _firing = true;
+        }
 
         try
         {
-            if (Volatile.Read(ref _disposed) != 0) return;
-            if (Interlocked.Exchange(ref _scheduled, 0) == 0) return;
-
             (_lastDbWriteUtc, _lastDbLength) = SafeGetWriteAndLength(_dbPath);
             (_lastWalWriteUtc, _lastWalLength) = SafeGetWriteAndLength(_walPath);
             (_lastShmWriteUtc, _lastShmLength) = SafeGetWriteAndLength(_shmPath);
@@ -146,16 +158,11 @@ public sealed class DatabaseFileWatcher : IDisposable
         }
         finally
         {
-            Volatile.Write(ref _firing, 0);
-            if (Volatile.Read(ref _scheduled) != 0 && Volatile.Read(ref _disposed) == 0)
+            lock (_notificationLock)
             {
-                try
-                {
-                    _debounceTimer.Change(DebounceMs, Timeout.Infinite);
-                }
-                catch (ObjectDisposedException)
-                {
-                }
+                _firing = false;
+                if (_scheduled && Volatile.Read(ref _disposed) == 0)
+                    _debounceTimer.Change(0, Timeout.Infinite);
             }
         }
     }
@@ -247,7 +254,8 @@ public sealed class DatabaseFileWatcher : IDisposable
 
         try
         {
-            _debounceTimer.Dispose();
+            lock (_notificationLock)
+                _debounceTimer.Dispose();
         }
         catch
         {
