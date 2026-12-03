@@ -337,7 +337,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         ReloadCrowdStatsCore();
         SyncCrowdAgeTop10Placements(emitEvents: false);
         HydrateAgeImprovementIntoAthletesJson();
-        HydrateNewFlagsIntoAthletesJson();
+        var joinDates = ReadAthleteJoinDates();
+        HydrateNewFlagsIntoAthletesJson(joinDates);
         var (rankedRows, currentRanks) = HydrateCurrentPlacementIntoAthletesJson();
         HydrateBadgesIntoAthletesJson();           // badges into athlete JSON
 
@@ -375,7 +376,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             newcomerSlugs: newlyJoined.Select(x => x.Athlete["AthleteSlug"]!.GetValue<string>())
         );
 
-        DetectAndEmitAthleteCountMilestones(); // emit milestones retroactively and at startup
+        DetectAndEmitAthleteCountMilestones(joinDates);
 
         PushAthleteDirectoryToEvents();
     }
@@ -416,7 +417,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             SyncCrowdAgeTop10Placements(emitEvents: false);
             HydrateAgeImprovementIntoAthletesJson();
             HydratePlacementsIntoAthletesJson();
-            HydrateNewFlagsIntoAthletesJson();
+            HydrateNewFlagsIntoAthletesJson(ReadAthleteJoinDates());
             HydrateCurrentPlacementIntoAthletesJson(); // NOTE: no DB persist here
             HydrateBadgesIntoAthletesJson();           // badges refresh when DB changed
         }
@@ -438,27 +439,30 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             .Where(t => !string.IsNullOrWhiteSpace(t.Slug))
             .ToDictionary(t => t.Slug, t => t.Obj, StringComparer.OrdinalIgnoreCase);
 
-        var result = new List<(JsonObject, DateTime)>();
-        _db.Run(sqlite =>
+        return ReadAthleteJoinDates()
+            .Where(joined => bySlug.ContainsKey(joined.Key))
+            .Select(joined => (bySlug[joined.Key], joined.Value))
+            .ToList();
+    }
+
+    private Dictionary<string, DateTime> ReadAthleteJoinDates()
+    {
+        return _db.Run(sqlite =>
         {
             using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = "SELECT Key, JoinedAt FROM Athletes";
+            cmd.CommandText = "SELECT Key, JoinedAt FROM Athletes WHERE JoinedAt IS NOT NULL";
 
+            var dates = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {
-                var key = reader.GetString(0);
-                if (reader.IsDBNull(1))
-                    continue;
-
-                var joinedAt = DateTime.Parse(reader.GetString(1), null, DateTimeStyles.RoundtripKind);
-
-                if (bySlug.TryGetValue(key, out var athleteJson))
-                    result.Add((athleteJson, joinedAt));
+                var value = reader.GetString(1);
+                var culture = value.Length > 4 && value[4] == '-' ? CultureInfo.InvariantCulture : CultureInfo.CurrentCulture;
+                if (DateTime.TryParse(value, culture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var joined))
+                    dates[reader.GetString(0)] = joined;
             }
+            return dates;
         });
-
-        return result;
     }
 
     private async Task<JsonArray> LoadInitialAthletesAsync(List<FailedThumbnail> failedThumbnails)
@@ -982,23 +986,17 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     // Detect and emit athlete-count milestones (retroactive + ongoing).
     // Uses the N-th athlete's JoinedAt timestamp as the event time.
-    private void DetectAndEmitAthleteCountMilestones()
+    private void DetectAndEmitAthleteCountMilestones(IReadOnlyDictionary<string, DateTime> joinDates)
     {
-        var joined = GetAthletesJoinedData()
-            .OrderBy(x => x.JoinedAt)
-            .ToList();
-
-        if (joined.Count == 0)
-            return;
+        var active = GetActiveAthleteSlugs();
+        var joined = joinDates.Where(row => active.Contains(row.Key)).Select(row => row.Value).Order().ToArray();
 
         var payload = new List<(int Count, DateTime OccurredAtUtc)>();
-        foreach (var t in AthleteCountMilestoneThresholds)
+        foreach (var threshold in AthleteCountMilestoneThresholds)
         {
-            if (joined.Count >= t)
-            {
-                var when = DateTime.SpecifyKind(joined[t - 1].JoinedAt, DateTimeKind.Utc);
-                payload.Add((t, when));
-            }
+            if (threshold > joined.Length)
+                break;
+            payload.Add((threshold, joined[threshold - 1]));
         }
 
         if (payload.Count > 0)
@@ -1039,7 +1037,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 SyncCrowdAgeTop10Placements(emitEvents: false);
                 HydrateAgeImprovementIntoAthletesJson();
                 HydratePlacementsIntoAthletesJson();
-                HydrateNewFlagsIntoAthletesJson();
+                var joinDates = ReadAthleteJoinDates();
+                HydrateNewFlagsIntoAthletesJson(joinDates);
                 var (rankedRows, currentRanks) = HydrateCurrentPlacementIntoAthletesJson();
                 HydrateBadgesIntoAthletesJson();           // badges into athlete JSON
 
@@ -1075,7 +1074,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                     newcomerSlugs: newlyJoined.Select(x => x.Athlete["AthleteSlug"]!.GetValue<string>())
                 );
 
-                DetectAndEmitAthleteCountMilestones(); // emit milestones on reload/new joins
+                DetectAndEmitAthleteCountMilestones(joinDates);
             }
         }
         finally
@@ -1901,32 +1900,12 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     public IReadOnlyList<string> GetRecentNewcomersForX()
     {
-        const int windowDays = 7;
-        var cutoff = DateTime.UtcNow.AddDays(-windowDays);
-        var slugs = new List<string>();
-        _db.Run(sqlite =>
-        {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = "SELECT Key, JoinedAt FROM Athletes WHERE JoinedAt >= @cutoff";
-            cmd.Parameters.AddWithValue("@cutoff", cutoff.ToString("o"));
-            using var r = cmd.ExecuteReader();
-            while (r.Read())
-            {
-                var key = r.GetString(0);
-                slugs.Add(key);
-            }
-        });
-
-        if (slugs.Count == 0) return Array.Empty<string>();
-
-        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var o in GetAthletesSnapshot().OfType<JsonObject>())
-        {
-            var slug = o["AthleteSlug"]?.GetValue<string>();
-            if (!string.IsNullOrWhiteSpace(slug)) existing.Add(slug);
-        }
-
-        return slugs.Where(s => existing.Contains(s)).ToList();
+        var cutoff = DateTime.UtcNow.AddDays(-7);
+        var active = GetActiveAthleteSlugs();
+        return ReadAthleteJoinDates()
+            .Where(row => row.Value >= cutoff && active.Contains(row.Key))
+            .Select(row => row.Key)
+            .ToList();
     }
 
     public string? GetBestDomainWinnerSlug(string domainKey)
@@ -2306,31 +2285,9 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     }
 
     // compute IsNew from SQLite JoinedAt using the NewAthleteWindow
-    private void HydrateNewFlagsIntoAthletesJson()
+    private void HydrateNewFlagsIntoAthletesJson(IReadOnlyDictionary<string, DateTime> joinedByKey)
     {
         var cutoffUtc = DateTime.UtcNow - NewAthleteWindow;
-
-        var joinedByKey = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
-        _db.Run(sqlite =>
-        {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = "SELECT Key, JoinedAt FROM Athletes";
-
-            using (var reader = cmd.ExecuteReader())
-            {
-                while (reader.Read())
-                {
-                    var key = reader.GetString(0);
-                    var joinedAtText = reader.IsDBNull(1) ? null : reader.GetString(1);
-                    if (string.IsNullOrWhiteSpace(joinedAtText)) continue;
-
-                    if (DateTime.TryParse(joinedAtText, null, DateTimeStyles.RoundtripKind, out var joinedAt))
-                    {
-                        joinedByKey[key] = joinedAt;
-                    }
-                }
-            }
-        });
 
         lock (_athletesJsonLock)
         {

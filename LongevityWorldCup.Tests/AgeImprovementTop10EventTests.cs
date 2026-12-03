@@ -16,6 +16,29 @@ namespace LongevityWorldCup.Tests;
 public sealed class AgeImprovementTop10EventTests
 {
     [Fact]
+    public void HistoricalJoinDatesUseUtcAndSkipProfilesWithoutADate()
+    {
+        using var fixture = StartupFixture.Create();
+        var joined = DateTimeOffset.UtcNow.AddDays(-2);
+        fixture.Database.Run(sqlite =>
+        {
+            using var command = sqlite.CreateCommand();
+            command.CommandText = """
+                UPDATE Athletes SET JoinedAt = @joined WHERE Key = 'nopara73';
+                UPDATE Athletes SET JoinedAt = 'unknown' WHERE Key = 'majoros_gabor';
+                INSERT INTO Athletes (Key, AgeGuesses, JoinedAt) VALUES ('inactive', '[]', '');
+                """;
+            command.Parameters.AddWithValue("@joined", joined.ToOffset(TimeSpan.FromHours(7)).ToString("o"));
+            command.ExecuteNonQuery();
+        });
+        var row = Assert.Single(fixture.Athletes.GetAthletesJoinedData());
+        Assert.Equal("nopara73", row.Athlete["AthleteSlug"]!.GetValue<string>());
+        Assert.Equal(DateTimeKind.Utc, row.JoinedAt.Kind);
+        Assert.Equal(joined.UtcDateTime, row.JoinedAt);
+        Assert.Equal(["nopara73"], fixture.Athletes.GetRecentNewcomersForX());
+    }
+
+    [Fact]
     public void SavingCurrentPlacementsWritesOnlyChangesAndKeepsTheLastScoreWhenAnAthleteLeaves()
     {
         using var db = new SqliteConnection("Data Source=:memory:");
