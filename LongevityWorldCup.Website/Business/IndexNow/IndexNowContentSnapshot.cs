@@ -20,6 +20,8 @@ public sealed class IndexNowContentSnapshot(
         "Name", "DisplayName", "DateOfBirth", "Division", "Generation", "ExclusiveLeague", "Flag",
         "Why", "PersonalLink", "PodcastLink", "ProfileImageId", "Biomarkers", "Badges", "Placements", "IndexNowProofHash"
     ];
+    private static readonly string[] ProfileRankPaths =
+        ["/league/bortz", "/league/pheno", "/league/improvement", "/league/bortz-improvement", "/league/crowd"];
 
     public IReadOnlyDictionary<string, string> Build(CancellationToken cancellationToken, bool trackEveryPublicChange = false)
     {
@@ -51,16 +53,28 @@ public sealed class IndexNowContentSnapshot(
     {
         var source = athletes.OfType<JsonObject>().ToDictionary(a => a["AthleteSlug"]!.GetValue<string>(), StringComparer.Ordinal);
         var stats = PhenoStatsCalculator.BuildAll(athletes, asOf.Date);
-        var viewRanks = new[] { "/league/bortz", "/league/pheno", "/league/improvement", "/league/bortz-improvement", "/league/crowd" }
-            .ToDictionary(path => path, path => SelectRows(path, leaderboard.Rows, stats)
-                .Select((row, index) => (row.Slug, Rank: index + 1)).ToDictionary(row => row.Slug, row => row.Rank));
-        var publicEvents = events.Where(e => e.VisibleOnWebsite && e.OccurredAtUtc <= asOf)
+        var hasProfiles = pageHashes.Keys.Any(path => path.StartsWith("/athlete/", StringComparison.Ordinal));
+        var hasSharedEvents = pageHashes.ContainsKey("/") || pageHashes.ContainsKey("/events");
+        var rankedViews = hasProfiles
+            ? ProfileRankPaths.ToDictionary(path => path, path =>
+            {
+                var rows = LeaderboardViewCatalog.SelectRows(path, leaderboard.Rows, stats);
+                var ranks = new Dictionary<string, int>(rows.Count, StringComparer.Ordinal);
+                for (var i = 0; i < rows.Count; i++) ranks.Add(rows[i].Slug, i + 1);
+                return (Rows: rows, Ranks: ranks);
+            }) : [];
+        var flagMembers = pageHashes.Count > 1 && pageHashes.Keys.Where(path => path.StartsWith("/flag/", StringComparison.Ordinal)).Skip(1).Any()
+            ? leaderboard.Rows.ToLookup(row => FlagRouteCatalog.TryCreate(row.Flag, out var flag) ? flag.Path : null, StringComparer.Ordinal)
+            : null;
+        var publicEvents = hasProfiles || hasSharedEvents
+            ? events.Where(e => e.VisibleOnWebsite && e.OccurredAtUtc <= asOf)
             .OrderBy(e => e.Id, StringComparer.Ordinal)
-            .Select(e => (Event: e, Slugs: EventDataService.ExtractReferencedAthleteSlugs(e.Text))).ToArray();
+            .Select(e => (Event: e, Slugs: EventDataService.ExtractReferencedAthleteSlugs(e.Text))).ToArray() : [];
         var eventsByAthlete = publicEvents
             .SelectMany(item => item.Slugs, (item, slug) => (Slug: slug, item.Event))
             .ToLookup(reference => reference.Slug, reference => reference.Event, StringComparer.Ordinal);
-        var sharedEvents = publicEvents.Where(item => IsSharedEvent(item.Event, leaderboard.Rows, homepage: false))
+        var sharedEvents = hasSharedEvents
+            ? publicEvents.Where(item => IsSharedEvent(item.Event, leaderboard.Rows, homepage: false))
             .Select(item => new
             {
                 item.Event,
@@ -69,7 +83,7 @@ public sealed class IndexNowContentSnapshot(
                     var row = leaderboard.Rows.FirstOrDefault(row => row.Slug == slug);
                     return new { Slug = slug, row?.DisplayName, row?.Rank, Image = source.GetValueOrDefault(slug)?["ProfileImageId"]?.GetValue<string>() };
                 }).ToArray()
-            }).ToArray();
+            }).ToArray() : [];
         var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
 
         foreach (var (path, pageHash) in pageHashes)
@@ -89,7 +103,7 @@ public sealed class IndexNowContentSnapshot(
                 profile["Proofs"] = (athlete["Proofs"]?.AsArray() ?? [])
                     .Select(proof => proof?.GetValue<string>().Split('?')[0]).ToArray();
                 content = new { profile, row.Rank, row.Track, Score = Rounded(row.EffectiveAgeReductionYears),
-                    OtherRanks = viewRanks.ToDictionary(view => view.Key, view => view.Value.GetValueOrDefault(row.Slug)),
+                    OtherRanks = rankedViews.ToDictionary(view => view.Key, view => view.Value.Ranks.GetValueOrDefault(row.Slug)),
                     Age = stats[row.Slug].ChronoAge is { } age ? (int)age : (int?)null,
                     CrowdAge = Rounded(stats[row.Slug].CrowdAge),
                     CrowdCount = CrowdCountBucket(stats[row.Slug].CrowdCount),
@@ -98,7 +112,7 @@ public sealed class IndexNowContentSnapshot(
             }
             else if (path == "/" || path == "/leaderboard" || path.StartsWith("/league/", StringComparison.Ordinal) || path.StartsWith("/flag/", StringComparison.Ordinal) || path == "/ai/leaderboard.md")
             {
-                var rows = SelectRows(path, leaderboard.Rows, stats).Select(row => new
+                var rows = RowsForPage(path).Select(row => new
                 {
                     row.Slug, row.DisplayName, row.Track, row.Division, row.Generation, row.Flag, row.ExclusiveLeague,
                     row.MediaContact, Image = source.GetValueOrDefault(row.Slug)?["ProfileImageId"]?.GetValue<string>(),
@@ -119,6 +133,13 @@ public sealed class IndexNowContentSnapshot(
             if (IsCanonicalUrl(url)) hashes[url] = Fingerprint(new { Page = pageHash, Content = content });
         }
         return hashes;
+
+        IEnumerable<LeaderboardSnapshotRow> RowsForPage(string path)
+        {
+            if (rankedViews.TryGetValue(path, out var view)) return view.Rows;
+            if (flagMembers is not null && path.StartsWith("/flag/", StringComparison.Ordinal)) return flagMembers[path];
+            return LeaderboardViewCatalog.SelectRows(path, leaderboard.Rows, stats);
+        }
     }
 
     // The source is a closed catalog, never URLs supplied by a request, event text, or athlete link.
@@ -164,9 +185,6 @@ public sealed class IndexNowContentSnapshot(
             "bortz age - lowest" or "phenoage best improvement" or "bortz age best improvement") return true;
         return !homepage && (label is "pheno pace of aging" or "bortz pace of aging" || label.StartsWith("best domain -", StringComparison.Ordinal));
     }
-
-    private static IReadOnlyList<LeaderboardSnapshotRow> SelectRows(string path, IReadOnlyList<LeaderboardSnapshotRow> rows,
-        IReadOnlyDictionary<string, PhenoStatsCalculator.Result> stats) => LeaderboardViewCatalog.SelectRows(path, rows, stats);
 
     private static double? Metric(string path, LeaderboardSnapshotRow row, PhenoStatsCalculator.Result stats) => Rounded(path switch
     {
