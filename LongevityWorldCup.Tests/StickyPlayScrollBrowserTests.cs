@@ -378,6 +378,10 @@ public sealed partial class StickyPlayScrollBrowserTests(
             }
             """);
         Assert.Empty(evidence);
+        Assert.False(await page.Locator("#lwc-site-header").EvaluateAsync<bool>("""
+            banner => banner.getAnimations({ subtree: true }).some(animation =>
+                animation.timeline === document.timeline && animation.playState === 'paused')
+            """), "The settled header left an unfinished clock animation on the page.");
     }
 
     [Fact]

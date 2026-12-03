@@ -2757,95 +2757,71 @@ html:has(#site-menu[open][data-page-scrollbar]) { scrollbar-gutter: stable; }
     from { transform: scale(0.6); }
 }
 
-/* Both sets of controls keep their resting layout. These transforms move
-   the banner's actual links and focus rings onto their compact counterparts. */
+/* Both sets keep their layout. The one progress value moves the real links,
+   their ink and their focus rings without putting a clock on the document. */
 @supports (animation-timeline: scroll(root block)) and (animation-range: 0px 1px) {
     @media (prefers-reduced-motion: no-preference) {
+        /* The scroll response already controls translate and scale. Keep the
+           shared controls' hover, press and focus feedback on their own properties,
+           including while measuring an untransformed header. */
+        header[role="banner"] :is(.header-link, .site-menu-toggle) {
+            transition-property: background-color, border-color, color, box-shadow, opacity, transform, outline-color, outline-offset;
+        }
+
         html[data-header-condense] header[role="banner"] {
-            /* Sample the paused transform keyframes. Only this small subtree
-               changes during travel; the invitation keeps its own clock. */
-            --condense-phase: var(--condense-progress, 0);
-            --condense-time: calc(-1s * var(--condense-progress, 0));
-            --condense-shape: calc(var(--condense-phase) * var(--condense-phase) * (3 - 2 * var(--condense-phase)));
-            --condense-piece-time: calc(-1s * var(--condense-shape));
+            --header-progress: var(--condense-progress, 0);
+            --header-phase: var(--header-progress);
+            --header-shape: calc(var(--header-phase) * var(--header-phase) * (3 - 2 * var(--header-phase)));
+            --header-trim: calc(var(--condense-range) * max(0, (var(--header-progress) - .04) / .96));
+            --header-glow-space: calc(40px * max(0, 1 - var(--header-progress) / .04));
             position: sticky;
             top: 0;
             z-index: 998;
-            animation: site-condense-bar 1s linear var(--condense-time, 0s) both paused;
+            clip-path: inset(0 0 calc(var(--header-trim) - var(--header-glow-space)));
         }
 
         html[data-header-condense="stacked"] header[role="banner"] {
-            --condense-phase: clamp(0, calc(2 * var(--condense-progress, 0) - 1), 1);
-            animation-name: site-condense-stacked-bar;
+            --header-lift-phase: min(1, calc(2 * var(--header-progress)));
+            --header-phase: max(0, calc(2 * var(--header-progress) - 1));
+            --header-trim: calc(var(--condense-trim) * var(--header-phase));
+            --header-glow-space: calc(40px * (1 - var(--header-lift-phase)));
+            translate: 0 calc(var(--condense-lift) * var(--header-lift-phase));
         }
 
-        html[data-header-condense] header[role="banner"] :is(.header-link, .main-logo-image, .bannertext, .site-menu-toggle),
+        html[data-header-condense] header[role="banner"] :is(.header-link, .main-logo-image, .bannertext, .site-menu-toggle, .join-game),
         html[data-header-condense] header[role="banner"] .join-game > strong:first-child,
         html[data-header-condense] header[role="banner"] .header-link::before {
+            --header-piece: var(--header-shape);
+            --header-clear-y: 0px;
             transform-origin: left center;
-            animation: site-condense-piece 1s linear var(--condense-piece-time) both paused;
+            translate: calc(var(--condense-x, 0px) * var(--header-piece)) calc(var(--condense-y, 0px) * var(--header-piece) + var(--header-clear-y));
+            scale: calc(1 + (var(--condense-sx, 1) - 1) * var(--header-piece)) calc(1 + (var(--condense-sy, 1) - 1) * var(--header-piece));
+        }
+
+        html[data-header-condense] header[role="banner"] .header-link::before {
+            --condense-x: var(--divider-x);
+            --condense-y: var(--divider-y);
+            --condense-sx: var(--divider-sx);
+            --condense-sy: var(--divider-sy);
         }
 
         html[data-header-condense="stacked"] header[role="banner"] .header-link {
-            animation-name: site-condense-piece, site-condense-brand-clearance;
-            animation-delay: var(--condense-piece-time), var(--condense-time);
+            /* The wordmark clears the wide invitation before entering its row. */
+            --header-clearance: max(0, min((var(--header-progress) - .5) / .34, (1 - var(--header-progress)) / .16));
+            --header-clear-y: calc(var(--condense-lift) * .65 * var(--header-clearance));
         }
 
         html[data-header-condense] header[role="banner"] .join-game > strong:first-child {
             /* Cancel the button's horizontal scaling at every intermediate size. */
-            --play-scale: calc(1 + (var(--condense-play-ratio) - 1) * var(--condense-shape));
-            animation-delay: calc(var(--condense-piece-time) * var(--condense-play-ratio) / var(--play-scale));
-        }
-
-        html[data-header-condense] header[role="banner"] .header-link::before {
-            --condense-translate: var(--divider-translate);
-            --condense-scale: var(--divider-scale);
+            --header-button-scale: calc(1 + (var(--condense-play-ratio) - 1) * var(--header-shape));
+            --header-piece: calc(var(--header-shape) * var(--condense-play-ratio) / var(--header-button-scale));
         }
 
         html[data-header-condense] header[role="banner"] :is(.tagline, .join-game-middle, .join-game-end) {
-            animation: site-condense-fold 1s linear var(--condense-piece-time) both paused;
-        }
-
-        /* The independent time-based glow runs its original three pulses. */
-        html[data-header-condense] header[role="banner"] .join-game:not(.scrolled-button) {
-            transform-origin: left center;
-            animation:
-                play-invitation calc(var(--lwc-duration-normal, 220ms) * 4) var(--lwc-ease, ease) 3,
-                site-condense-play 1s linear var(--condense-piece-time) both paused;
+            opacity: max(0, calc(1 - 4 * var(--header-shape)));
         }
     }
 }
-
-@keyframes site-condense-bar {
-    from { clip-path: inset(0 0 -40px); }
-    4% { clip-path: inset(0); }
-    to { clip-path: inset(0 0 var(--condense-range)); }
-}
-
-@keyframes site-condense-stacked-bar {
-    from { translate: 0 0; clip-path: inset(0 0 -40px); }
-    50% { translate: 0 var(--condense-lift); clip-path: inset(0); }
-    to { translate: 0 var(--condense-lift); clip-path: inset(0 0 var(--condense-trim)); }
-}
-
-/* Keep the returning wordmark above the wide invitation until it clears. */
-@keyframes site-condense-brand-clearance {
-    from, 50%, to { transform: translateY(0); }
-    84% { transform: translateY(calc(var(--condense-lift) * 0.65)); }
-}
-
-@keyframes site-condense-piece {
-    to { translate: var(--condense-translate); scale: var(--condense-scale); }
-}
-
-@keyframes site-condense-play {
-    to { translate: var(--condense-translate); scale: var(--condense-scale); }
-}
-
-@keyframes site-condense-fold {
-    25%, to { opacity: 0; }
-}
-
 
 /* On the common phone widths the wordmark keeps to one line beside PLAY, as it
    does in the bar it condenses into. Narrower screens and enlarged text still

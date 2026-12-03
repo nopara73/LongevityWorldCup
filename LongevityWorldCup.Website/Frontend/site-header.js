@@ -52,7 +52,11 @@ let condenseProgress = 0;
 let condenseTarget = 0;
 let condenseFrame = 0;
 let lastCondenseTime = 0;
-let restoringHeaderScroll = performance.getEntriesByType('navigation')[0]?.type === 'back_forward';
+function arrivedFromHistory() {
+    return window.navigation?.activation?.navigationType === 'traverse'
+        || performance.getEntriesByType('navigation')[0]?.type === 'back_forward';
+}
+let restoringHeaderScroll = arrivedFromHistory();
 
 // Only a layout change refits the controls. Ordinary scrolling beyond the
 // handoff leaves the header at rest.
@@ -86,7 +90,7 @@ for (const element of [mainSiteHeader, stickySiteHeader, mainSiteHeader?.querySe
 }
 window.addEventListener('resize', queueHeaderFit);
 window.addEventListener('pageshow', event => {
-    if (event.persisted || restoringHeaderScroll) {
+    if (event.persisted || restoringHeaderScroll || arrivedFromHistory()) {
         restoringHeaderScroll = true;
         if (window.scrollY) restoreHeaderScroll();
         else requestAnimationFrame(() => {
@@ -149,6 +153,7 @@ function handleScroll(scrollPos) {
 // Pin the actual controls and limit how far they can travel in a single frame.
 // Small steps meet the finger directly. Reversals continue from the last paint.
 function followHeaderScroll(scrollPos, fitted = false) {
+    if (!Number.isFinite(stickyVisibilityThreshold)) return;
     condenseTarget = condenseFit ? Math.min(1, Math.max(0, scrollPos / condenseFit.travel)) : 0;
     // A viewport resize (including mobile browser chrome) can refit mid-flight.
     // Keep the painted position while motion is still available.
@@ -246,8 +251,10 @@ function measureHeaderMotion(banner, bar, play) {
             play, targetPlay, targetPlay.width / play.width, targetPlay.height / play.height);
     }
     for (const { element, prefix, x, y, scaleX, scaleY } of moves) {
-        setHeaderProperty(element.style, prefix + 'translate', x.toFixed(3) + 'px ' + y.toFixed(3) + 'px');
-        setHeaderProperty(element.style, prefix + 'scale', scaleX.toFixed(5) + ' ' + scaleY.toFixed(5));
+        setHeaderProperty(element.style, prefix + 'x', x.toFixed(3) + 'px');
+        setHeaderProperty(element.style, prefix + 'y', y.toFixed(3) + 'px');
+        setHeaderProperty(element.style, prefix + 'sx', scaleX.toFixed(5));
+        setHeaderProperty(element.style, prefix + 'sy', scaleY.toFixed(5));
     }
     if (play) setHeaderProperty(joinGameBtn.style, '--condense-play-ratio', String(targetPlay.width / play.width));
     if (lift) {

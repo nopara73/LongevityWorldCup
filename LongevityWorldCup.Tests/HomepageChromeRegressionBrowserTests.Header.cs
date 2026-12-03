@@ -130,15 +130,9 @@ public sealed class HomepageHeaderBrowserTests(
         Assert.Equal("400", cues.MiddleWeight);
         Assert.Equal("700", cues.GameWeight);
         Assert.NotEqual("none", cues.BoxShadow);
-        // The invitation keeps its own three pulses; the banner's scroll-linked
-        // condensing (site-header.css) may run beside it, never in its place.
-        var animationNames = cues.AnimationName.Split(", ");
-        var invitation = Array.IndexOf(animationNames, "play-invitation");
-        Assert.True(invitation >= 0, $"The invitation cue is missing from '{cues.AnimationName}'.");
-        Assert.Equal("0.88s", cues.AnimationDuration.Split(", ")[invitation]);
-        Assert.Equal("3", cues.AnimationIterationCount.Split(", ")[invitation]);
-        Assert.All(animationNames.Where((_, index) => index != invitation),
-            name => Assert.Equal("site-condense-play", name));
+        Assert.Equal("play-invitation", cues.AnimationName);
+        Assert.Equal("0.88s", cues.AnimationDuration);
+        Assert.Equal("3", cues.AnimationIterationCount);
         Assert.Equal("block", cues.HaloDisplay);
         Assert.Equal("none", cues.HaloPointerEvents);
 
