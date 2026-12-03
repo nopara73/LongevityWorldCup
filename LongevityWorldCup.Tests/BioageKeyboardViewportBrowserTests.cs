@@ -58,11 +58,8 @@ public sealed class BioageKeyboardViewportBrowserTests(
         var page = await context.NewPageAsync();
         await page.GotoAsync(path, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.EvaluateAsync("() => document.fonts.ready");
-        await page.WaitForFunctionAsync("""
-            () => !document.documentElement.hasAttribute('data-initial-view')
-                && document.getAnimations().filter(a => a.timeline === document.timeline && Number.isFinite(a.effect?.getComputedTiming().endTime))
-                    .every(a => !a.pending && ['finished', 'idle'].includes(a.playState))
-            """);
+        await page.WaitForFunctionAsync("() => !document.documentElement.hasAttribute('data-initial-view')");
+        await WaitForFiniteAnimationsAsync(page);
         if (delayedController)
         {
             // A function can be compiled once; re-evaluating a string on later

@@ -270,6 +270,10 @@ public sealed class SiteNavigationBrowserTests(
             () => {
                 window.testClockAnimation = document.querySelector('.play-join-card').animate(
                     [{ opacity: 0.5 }, { opacity: 1 }], { duration: 200, fill: 'forwards' });
+                window.testPausedAnimation = document.querySelector('.play-join-card').animate(
+                    [{ outlineOffset: '0px' }, { outlineOffset: '2px' }], 200);
+                window.testPausedAnimation.pause();
+                window.testPausedAnimation.currentTime = 75;
                 window.testScrollAnimation = document.querySelector('header[role="banner"]').animate(
                     [{ opacity: 1 }, { opacity: 0.9 }],
                     { timeline: new ScrollTimeline({ source: document.documentElement }), fill: 'both' });
@@ -277,6 +281,7 @@ public sealed class SiteNavigationBrowserTests(
             """);
         await WaitForFiniteAnimationsAsync(page);
         Assert.Equal("finished", await page.EvaluateAsync<string>("window.testClockAnimation.playState"));
+        Assert.True(await page.EvaluateAsync<bool>("window.testPausedAnimation.playState === 'paused' && window.testPausedAnimation.currentTime === 75"));
         Assert.True(await page.EvaluateAsync<bool>("""
             () => window.testScrollAnimation.timeline !== document.timeline
                 && window.testScrollAnimation.playState === 'running'
