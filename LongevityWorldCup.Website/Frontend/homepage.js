@@ -1082,154 +1082,111 @@ window.addEventListener('resize', adjustBitcoinAddressDisplay);
     });
 })();
 
-// ===== The board stays under you =====
-// Searching, choosing another ranking or filtering hides the podium above the
-// board, and clearing them brings it back. The controls in use stay where they
-// are: the page scrolls by the podium's height when it can. Near the top of the
-// page, where it cannot, the stage steps aside instead of vanishing: its athletes
-// step down as the board glides up into its place, and when the selection clears
-// they step back up, champion last, as the board makes room again. Reduced motion
-// keeps the controls in place and the podium simply comes and goes.
+// Move the board only when a filter actually changes podium visibility.
 (function () {
     const main = document.querySelector('main.homepage-main');
-    const podium = main && main.querySelector('.podium');
-    const controls = main && main.querySelector('.leaderboard-controls');
-    const board = main && main.querySelector('#athleteLeaderboard');
-    if (!podium || !controls || !board || !Element.prototype.animate) return;
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-    const easing = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-        || 'cubic-bezier(0.2, 0, 0, 1)';
-    const isShown = () => podium.style.display !== 'none' && !podium.classList.contains('podium--leaving')
-        && podium.getClientRects().length > 0;
-    // The leaderboard decides whether the podium belongs on screen; this is its last word.
-    let requested = podium.style.display;
-    const wanted = () => requested !== 'none';
-    const order = { first: 2, second: 1, third: 0 };
-    const place = item => order[['first', 'second', 'third'].find(name => item.classList.contains(name))] ?? 0;
-    let shown = isShown();
-    let gliding = [];
-    let leaving = null;
-    let settleLeaving = () => {};
-    // Where the controls and the podium stood when the visitor last reached for the board.
-    let held = null;
-    let stage = null;
-    let heldUntil = 0;
-    const measure = () => {
-        held = controls.getBoundingClientRect().top;
-        const box = isShown() ? podium.getBoundingClientRect() : null;
-        stage = box ? { top: box.top + scrollY, bottom: box.bottom + scrollY, left: box.left + scrollX, width: box.width } : null;
-    };
-    const hold = event => {
-        const target = event.target instanceof Element ? event.target : null;
-        if (!target || !(controls.contains(target) || board.contains(target))) return;
-        measure();
-        heldUntil = performance.now() + 1500;
-    };
-    ['input', 'click', 'change', 'keydown'].forEach(name => document.addEventListener(name, hold, { capture: true, passive: true }));
-    // A scroll between the press and the change moves what "in place" means.
-    window.addEventListener('scroll', () => {
-        if (held !== null && performance.now() < heldUntil && !gliding.length && !leaving) measure();
-    }, { passive: true });
+    const podium = main?.querySelector('.podium');
+    const controls = main?.querySelector('.leaderboard-controls');
+    if (!podium || !controls) return;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    let boardMotion = [];
+    let stageMotion = [];
 
-    // Everything after the podium in reading order moves with the board.
-    function following() {
-        const moving = [];
-        for (let node = podium; node && node !== main; node = node.parentElement) {
-            for (let sibling = node.nextElementSibling; sibling; sibling = sibling.nextElementSibling) {
-                if (sibling.getClientRects().length && getComputedStyle(sibling).position !== 'fixed') moving.push(sibling);
-            }
-        }
-        return moving;
+    function settleStage() {
+        stageMotion.forEach(animation => animation.cancel());
+        stageMotion = [];
+        podium.classList.remove('podium--leaving');
+        podium.style.removeProperty('width');
+        podium.inert = false;
     }
 
-    function glide(offset) {
-        gliding.forEach(animation => animation.cancel());
-        const timing = { duration: 340, easing: easing('--lwc-ease-standard') };
-        gliding = following().map(element => element.animate(
-            [{ transform: `translateY(${offset}px)` }, { transform: 'none' }], timing));
-        const done = gliding;
-        Promise.all(done.map(animation => animation.finished.catch(() => {}))).then(() => {
-            if (gliding === done) gliding = [];
-        });
+    function settle() {
+        boardMotion.forEach(animation => animation.cancel());
+        boardMotion = [];
+        settleStage();
     }
+    reduced.addEventListener('change', () => { if (reduced.matches) settle(); });
+    window.addEventListener('pagehide', settle);
 
-    let observer;
-    const quietly = change => { change(); observer.takeRecords(); };
-
-    // The hidden podium keeps its old spot, out of the flow, while its athletes step down.
-    function stepAside(from) {
-        quietly(() => {
-            podium.classList.add('podium--leaving');
-            podium.style.display = 'flex';
-            podium.style.width = `${from.width}px`;
-        });
-        const parent = (podium.offsetParent || document.body).getBoundingClientRect();
-        quietly(() => {
-            podium.style.top = `${from.top - (parent.top + scrollY)}px`;
-            podium.style.left = `${from.left - (parent.left + scrollX)}px`;
-        });
-        const exit = easing('--lwc-ease-exit');
-        const animations = [...podium.querySelectorAll('.podium-item')].map(item => item.animate(
-            [{ transform: 'none', opacity: 1 }, { transform: 'translateY(28px)', opacity: 0 }],
-            { duration: 220, delay: (2 - place(item)) * 40, easing: exit, fill: 'forwards' }));
-        animations.push(podium.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: exit, fill: 'forwards' }));
-        leaving = animations;
-        const done = () => {
-            if (leaving !== animations) return;
-            leaving = null;
-            settleLeaving = () => {};
-            animations.forEach(animation => animation.cancel());
-            quietly(() => {
-                podium.classList.remove('podium--leaving');
-                ['top', 'left', 'width'].forEach(property => podium.style.removeProperty(property));
-                if (!wanted()) podium.style.display = 'none';
+    function step(show, items, poses, style) {
+        const ease = style.getPropertyValue(show ? '--lwc-ease-enter' : '--lwc-ease-exit').trim() || 'ease';
+        const down = { transform: 'translateY(28px)', opacity: 0 };
+        const up = { transform: 'none', opacity: 1 };
+        const animations = items.map((item, index) => {
+            const place = item.classList.contains('first') ? 2 : item.classList.contains('second') ? 1 : 0;
+            return item.animate([poses?.[index] || (show ? down : up), show ? up : down], {
+                duration: show ? 360 : 220, delay: show ? 80 + place * 70 : (2 - place) * 40, easing: ease, fill: 'both'
             });
-            shown = isShown();
-        };
-        Promise.all(animations.map(animation => animation.finished.catch(() => {}))).then(done);
-        return done;
+        });
+        animations.push(podium.animate([
+            { opacity: poses?.at(-1).opacity ?? (show ? 0 : 1) }, { opacity: show ? 1 : 0 }
+        ], { duration: show ? 240 : 300, easing: ease, fill: 'both' }));
+        stageMotion = animations;
+        Promise.all(animations.map(a => a.finished)).then(() => {
+            if (stageMotion === animations) settleStage();
+        }, () => {});
     }
 
-    function stepUp() {
-        const enter = easing('--lwc-ease-enter');
-        podium.querySelectorAll('.podium-item').forEach(item => item.animate(
-            [{ transform: 'translateY(28px)', opacity: 0 }, { transform: 'none', opacity: 1 }],
-            { duration: 360, delay: 80 + place(item) * 70, easing: enter, fill: 'backwards' }));
-        podium.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: enter, fill: 'backwards' });
-    }
-
-    observer = new MutationObserver(() => {
-        requested = podium.style.display;
-        if (leaving) {
-            // Further typing keeps the athletes stepping down; a cleared selection calls them back.
-            if (requested === 'none') {
-                quietly(() => { podium.style.display = 'flex'; });
-                return;
+    // Only siblings crossing the viewport need a compositor animation.
+    function glide(offset, style) {
+        const layers = [];
+        for (let node = podium; node !== main; node = node.parentElement) {
+            for (let next = node.nextElementSibling; next; next = next.nextElementSibling) {
+                if (next.matches('script, link, style, template, noscript')) continue;
+                const box = next.getBoundingClientRect();
+                if (box.height && Math.min(box.top, box.top + offset) < innerHeight
+                    && Math.max(box.bottom, box.bottom + offset) > 0 && getComputedStyle(next).position !== 'fixed') layers.push(next);
             }
-            settleLeaving();
         }
-        const now = isShown();
-        if (now === shown) return;
-        shown = now;
-        const before = held !== null && performance.now() < heldUntil ? held : null;
-        const from = stage;
-        if (before === null) return;
-        gliding.forEach(animation => animation.cancel());
-        gliding = [];
-        const moved = controls.getBoundingClientRect().top - before;
-        if (Math.abs(moved) < 1) return;
-        const returning = now && podium.getBoundingClientRect().top >= 0;
-        if (!returning) {
-            // Keep the controls put; the page can scroll back by at most scrollY.
-            window.scrollBy({ top: moved, behavior: 'instant' });
+        const timing = { duration: 340, easing: style.getPropertyValue('--lwc-ease-standard').trim() || 'ease' };
+        const animations = layers.map(element => element.animate([
+            { translate: `0 ${offset}px` }, { translate: '0 0' }
+        ], timing));
+        boardMotion = animations;
+        Promise.all(animations.map(a => a.finished)).then(() => {
+            if (boardMotion === animations) boardMotion = [];
+        }, () => {});
+    }
+
+    window.setHomepagePodiumVisible = (show, fromControls) => {
+        const display = show ? 'flex' : 'none';
+        if (!fromControls || !podium.animate) {
+            if (boardMotion.length || stageMotion.length) settle();
+            podium.style.display = display;
+            return false;
         }
-        const left = controls.getBoundingClientRect().top - before;
-        measure();
-        if (Math.abs(left) < 1 || reduce.matches) return;
-        // Only a podium that was still in view steps aside; one scrolled away just goes.
-        if (!now && from && from.bottom > scrollY) settleLeaving = stepAside(from);
-        glide(-left);
-        if (returning) stepUp();
-    });
-    observer.observe(podium, { attributes: true, attributeFilter: ['style'] });
+        if ((podium.style.display !== 'none') === show) return boardMotion.length > 0;
+
+        // Read the painted position before canceling an interrupted glide.
+        const before = controls.getBoundingClientRect().top;
+        const scrolled = scrollY > 0;
+        const stage = show ? null : podium.getBoundingClientRect();
+        const items = Array.from(podium.querySelectorAll('.podium-item'));
+        const poses = stageMotion.length ? [...items, podium].map(element => {
+            const style = getComputedStyle(element);
+            return { transform: style.transform, opacity: style.opacity };
+        }) : null;
+        settle();
+        podium.style.display = display;
+        const after = controls.getBoundingClientRect().top;
+        let offset = before - after;
+        if (scrolled && Math.abs(offset) >= 1) {
+            const start = scrollY;
+            window.scrollBy({ top: -offset, behavior: 'instant' });
+            offset += scrollY - start;
+        }
+        if (Math.abs(offset) < 1 || reduced.matches) return false;
+
+        if (!show && stage.bottom > 0) {
+            // Keep the outgoing stage at its static position. Its inline display
+            // still records the selection, even while the last athlete steps down.
+            podium.style.width = `${stage.width}px`;
+            podium.inert = true;
+            podium.classList.add('podium--leaving');
+        }
+        const style = getComputedStyle(document.documentElement);
+        glide(offset, style);
+        if (show || podium.classList.contains('podium--leaving')) step(show, items, poses, style);
+        return boardMotion.length > 0;
+    };
 })();

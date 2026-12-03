@@ -109,6 +109,7 @@ html body main.homepage-main :is(.podium[style*="none"], .podium.podium--leaving
 /* A podium stepping aside keeps its old spot out of the flow while the board
    glides up over it, and takes no presses on the way out. */
 html body main.homepage-main .podium.podium--leaving {
+    display: flex !important;
     position: absolute;
     z-index: 0;
     margin: 0;
