@@ -147,7 +147,7 @@ public sealed class LeaderboardFactsService(
         sb.AppendLine();
         sb.AppendLine($"Track: {row.Track}. Division: {Value(row.Division)}. Generation: {Value(row.Generation)}. Flag: {Value(row.Flag)}. Exclusive league: {Value(row.ExclusiveLeague)}.");
         sb.AppendLine();
-        sb.AppendLine($"Current chronological age: {Number(stats.ChronoAge)} years, as of {snapshot.AsOf:yyyy-MM-dd} UTC.");
+        sb.AppendLine($"Current chronological age: {Number(stats.ChronoAge)} years, as of {Date(snapshot.AsOf)} UTC.");
         sb.AppendLine($"Crowd age: {(stats.CrowdCount > 0 ? Number(stats.CrowdAge) : "Not available")} years; accepted guesses for the current image: {stats.CrowdCount.ToString(CultureInfo.InvariantCulture)}; Crowd Age League qualification: {(stats.CrowdCount >= 100 && stats.CrowdAge is { } crowdAge && double.IsFinite(crowdAge) ? "qualified" : "not qualified (100 guesses required)")}.");
         sb.AppendLine();
         if (athlete["Why"]?.GetValue<string>() is { Length: > 0 } why)
@@ -190,8 +190,9 @@ public sealed class LeaderboardFactsService(
             }
             var isolated = new JsonObject { ["DateOfBirth"] = athlete["DateOfBirth"]?.DeepClone(), ["Biomarkers"] = new JsonArray(test.DeepClone()) };
             var result = PhenoStatsCalculator.Compute(isolated, snapshot.AsOf);
-            acceptedEvents.TryGetValue($"accepted-result:{row.Slug}:{date:yyyy-MM-dd}", out var publication);
-            sb.AppendLine($"| {date:yyyy-MM-dd} | {(publication is null ? "Not available" : publication.OccurredAtUtc.ToString("O", CultureInfo.InvariantCulture))} | {(result.LowestPhenoAgeDateUtc.HasValue ? Number(result.LowestPhenoAge) : "Not available")} | {(result.BortzSubmissionCount > 0 ? Number(result.LowestBortzAge) : "Not available")} |");
+            var isoDate = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            acceptedEvents.TryGetValue($"accepted-result:{row.Slug}:{isoDate}", out var publication);
+            sb.AppendLine($"| {isoDate} | {(publication is null ? "Not available" : publication.OccurredAtUtc.ToString("O", CultureInfo.InvariantCulture))} | {(result.LowestPhenoAgeDateUtc.HasValue ? Number(result.LowestPhenoAge) : "Not available")} | {(result.BortzSubmissionCount > 0 ? Number(result.LowestBortzAge) : "Not available")} |");
         }
         sb.AppendLine();
         sb.AppendLine("Scores are derived from submitted public biomarkers using the site's current calculators. Missing or incomplete panels have unavailable clock results. These measures do not establish a treatment's causal effect or years of life gained.");
@@ -216,7 +217,7 @@ public sealed class LeaderboardFactsService(
         sb.AppendLine("- Age reduction is biological age minus chronological age at the test. Each clock selects the eligible test with the lowest age reduction, not the lowest biological age. Crowd age reduction uses the current-image median minus current chronological age.");
         sb.AppendLine("- Clock ages and test dates in ranking tables describe the result with the best reduction for that clock. Not available means no eligible value was recorded, not zero.");
         if (includesCurrentAgeComparison)
-            sb.AppendLine($"- Current chronological age and Crowd Age comparisons are evaluated as of {snapshot.AsOf:yyyy-MM-dd} UTC.");
+            sb.AppendLine($"- Current chronological age and Crowd Age comparisons are evaluated as of {Date(snapshot.AsOf)} UTC.");
         sb.AppendLine("- facts_changed_at_utc records an observed change to this document's facts. Unknown means no historical change date has been verified. Cache refresh and response-generation times are not publication or test dates.");
         sb.AppendLine($"- Competition rules: {SiteBaseUrl}/ruleset. Completed-season results: {SiteBaseUrl}/history.");
         sb.AppendLine();

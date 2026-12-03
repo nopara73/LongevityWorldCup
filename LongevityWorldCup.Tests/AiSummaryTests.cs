@@ -130,6 +130,19 @@ public sealed class AiSummaryTests(TestWebApplicationFactory factory) : IClassFi
         Assert.DoesNotContain("private@example.com", document.Markdown);
         Assert.DoesNotContain("NaN", document.Markdown);
         Assert.DoesNotContain("Infinity", document.Markdown);
+        var signature = AthleteDataService.ComputeBiomarkerSignature(data[0]!.AsObject());
+        var culture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("th-TH");
+            var localizedFacts = new LeaderboardFactsService(new MutableAthleteSnapshot(data), new ContentRevisionStore(), events, clock);
+            Assert.Equal(document, localizedFacts.GetAthleteMarkdown("alpha"));
+            Assert.Equal(signature, AthleteDataService.ComputeBiomarkerSignature(data[0]!.AsObject()));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
         Assert.Null(facts.GetAthleteMarkdown("missing-athlete"));
         Assert.Null(facts.GetLeagueMarkdown("missing-league"));
         Assert.Contains("Current leaders are not declared season winners", facts.GetLeaderboardMarkdown().Markdown);

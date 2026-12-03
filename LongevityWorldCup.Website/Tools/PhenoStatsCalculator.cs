@@ -91,10 +91,7 @@ public static class PhenoStatsCalculator
         {
             foreach (var entry in biomArr.OfType<JsonObject>())
             {
-                var entryDate = asOf;
-                var ds = entry["Date"]?.GetValue<string>();
-                if (!string.IsNullOrWhiteSpace(ds) && DateTime.TryParse(ds, null, DateTimeStyles.RoundtripKind, out var parsed))
-                    entryDate = DateTime.SpecifyKind(parsed.Date, DateTimeKind.Utc);
+                var entryDate = ReadTestDateUtc(entry) ?? asOf;
 
                 double AgeAt(DateTime d) => dob.HasValue ? (d.Date - dob.Value.Date).TotalDays / 365.2425 : double.NaN;
 
@@ -269,6 +266,17 @@ public static class PhenoStatsCalculator
             if (Count == 0 || age > _worstAge) _worstAge = age;
             Count++;
         }
+    }
+
+    internal static DateTime? ReadTestDateUtc(JsonObject panel)
+    {
+        var text = (panel["Date"]?.GetValue<string>()).AsSpan().Trim();
+        // Stored ISO dates use the Gregorian calendar. Older local date strings
+        // retain the culture in which they were previously interpreted.
+        var culture = text.Length > 4 && text[4] == '-' && text[..4].IndexOfAnyExceptInRange('0', '9') < 0
+            ? CultureInfo.InvariantCulture : CultureInfo.CurrentCulture;
+        return DateTime.TryParse(text, culture, DateTimeStyles.RoundtripKind, out var parsed)
+            ? DateTime.SpecifyKind(parsed.Date, DateTimeKind.Utc) : null;
     }
 
     private static bool TryBuildBortzInput(JsonObject entry, double ageAtEntry, out double[] values)

@@ -946,9 +946,9 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             foreach (var key in keys)
             {
                 var val = obj[key];
-                if (val is JsonValue jv && jv.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s) && IsoDateLike.IsMatch(s) && DateTime.TryParse(s, null, DateTimeStyles.RoundtripKind, out var dt))
+                if (CanonicalDate(val) is { } date)
                 {
-                    obj[key] = dt.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                    obj[key] = date;
                 }
                 else if (val is not null)
                 {
@@ -961,9 +961,9 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             for (int i = 0; i < arr.Count; i++)
             {
                 var val = arr[i];
-                if (val is JsonValue jv && jv.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s) && IsoDateLike.IsMatch(s) && DateTime.TryParse(s, null, DateTimeStyles.RoundtripKind, out var dt))
+                if (CanonicalDate(val) is { } date)
                 {
-                    arr[i] = dt.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                    arr[i] = date;
                 }
                 else if (val is not null)
                 {
@@ -971,6 +971,10 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 }
             }
         }
+        static string? CanonicalDate(JsonNode? value) =>
+            value is JsonValue scalar && scalar.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text)
+            && IsoDateLike.IsMatch(text) && DateOnly.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+                ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null;
     }
 
     // Detect and emit athlete-count milestones (retroactive + ongoing).
@@ -3320,15 +3324,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
         foreach (var node in arr.OfType<JsonObject>())
         {
-            string dateStr = "";
-            var ds = node["Date"]?.GetValue<string>();
-            if (!string.IsNullOrWhiteSpace(ds) &&
-                DateTime.TryParse(ds, null, DateTimeStyles.RoundtripKind, out var parsed))
-            {
-                var d = DateTime.SpecifyKind(parsed.Date, DateTimeKind.Utc);
-                dateStr = d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            }
-
+            var dateStr = PhenoStatsCalculator.ReadTestDateUtc(node)?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
             var parts = new List<string> { dateStr };
             foreach (var kv in node.OrderBy(kv => kv.Key, StringComparer.Ordinal))
             {
