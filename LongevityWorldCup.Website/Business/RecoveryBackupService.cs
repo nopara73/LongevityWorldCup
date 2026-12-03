@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace LongevityWorldCup.Website.Business;
@@ -93,6 +94,8 @@ public sealed class RecoveryBackupService(DatabaseManager database, string conte
             {
                 using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
                 {
+                    using var entryHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                    var buffer = new byte[81920];
                     foreach (var source in captured.OrderBy(file => file.ArchivePath, StringComparer.Ordinal))
                     {
                         ct.ThrowIfCancellationRequested();
@@ -100,9 +103,9 @@ public sealed class RecoveryBackupService(DatabaseManager database, string conte
                         await using (var input = new FileStream(source.Path, FileMode.Open, FileAccess.Read,
                             FileShare.Read | FileShare.Delete, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
                         await using (var target = entry.Open())
-                            await input.CopyToAsync(target, ct);
+                            await RecoveryBundle.CopyExactAsync(input, target, source.Length, buffer, ct, entryHash);
                         files.Add(new RecoveryFile(source.ArchivePath, source.Length,
-                            await RecoveryBundle.HashAsync(source.Path, ct), source.LastWriteTimeUtc));
+                            Convert.ToHexStringLower(entryHash.GetHashAndReset()), source.LastWriteTimeUtc));
                     }
                     var manifest = new RecoveryManifest(1, created,
                         typeof(RecoveryBackupService).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown",

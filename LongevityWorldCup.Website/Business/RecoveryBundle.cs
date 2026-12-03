@@ -158,13 +158,15 @@ public static class RecoveryBundle
         return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct));
     }
 
-    private static async Task CopyExactAsync(Stream source, Stream target, long expected, byte[] buffer, CancellationToken ct)
+    internal static async Task CopyExactAsync(Stream source, Stream target, long expected, byte[] buffer, CancellationToken ct,
+        IncrementalHash? hash = null)
     {
         long copied = 0;
         int read;
         while ((read = await source.ReadAsync(buffer, ct)) != 0)
         {
             if (read > expected - copied) throw new InvalidDataException("Archive entry exceeds its declared size.");
+            hash?.AppendData(buffer, 0, read);
             await target.WriteAsync(buffer.AsMemory(0, read), ct);
             copied += read;
         }
