@@ -33,14 +33,14 @@ public sealed class IndexNowStateStore
 
     public IndexNowState Read()
     {
-        lock (_gate) return Clone(_state);
+        lock (_gate) return _state.Copy();
     }
 
     public void Update(Func<IndexNowState, bool> update)
     {
         lock (_gate)
         {
-            var next = Clone(_state);
+            var next = _state.Copy();
             if (!update(next)) return;
             Save(next, overwrite: true);
             _state = next;
@@ -49,9 +49,6 @@ public sealed class IndexNowStateStore
 
     public static bool IsValidKey(string? key) => key is { Length: >= 8 and <= 128 } &&
         key.All(c => char.IsAsciiLetterOrDigit(c) || c == '-');
-
-    private static IndexNowState Clone(IndexNowState state) =>
-        JsonSerializer.Deserialize<IndexNowState>(JsonSerializer.SerializeToUtf8Bytes(state))!;
 
     private void Save(IndexNowState state, bool overwrite)
     {
@@ -88,6 +85,16 @@ public sealed class IndexNowState
     public int LastBatchSize { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IndexNowRejectionReceipt? LastRejection { get; set; }
+
+    internal IndexNowState Copy()
+    {
+        var copy = (IndexNowState)MemberwiseClone();
+        if (Urls is not null)
+            copy.Urls = Urls.ToDictionary(pair => pair.Key, pair => pair.Value?.Copy()!, StringComparer.Ordinal);
+        if (LastRejection is { RequestIds: { } ids } receipt)
+            copy.LastRejection = receipt with { RequestIds = new Dictionary<string, string>(ids, StringComparer.Ordinal) };
+        return copy;
+    }
 }
 
 public sealed class IndexNowUrlState
@@ -101,4 +108,6 @@ public sealed class IndexNowUrlState
     public int? LastStatusCode { get; set; }
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Pending => ContentHash != SubmittedHash;
+
+    internal IndexNowUrlState Copy() => (IndexNowUrlState)MemberwiseClone();
 }

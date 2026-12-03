@@ -43,6 +43,38 @@ public sealed class IndexNowTests : IDisposable
     }
 
     [Fact]
+    public void SnapshotEditsAndAbandonedUpdatesLeaveTheLedgerIntact()
+    {
+        var store = new IndexNowStateStore(StatePath);
+        const string url = Origin + "/events";
+        store.Update(state =>
+        {
+            state.Urls[url] = new() { ContentHash = "original" };
+            state.LastRejection = new(Now, 403, 1, null, null, null,
+                new Dictionary<string, string> { ["Request-Id"] = "first" }, null, false, null);
+            return true;
+        });
+        var saved = File.ReadAllBytes(StatePath);
+
+        static bool DiscardEdits(IndexNowState state)
+        {
+            state.Urls[url].ContentHash = "changed";
+            state.Urls.Clear();
+            Assert.IsAssignableFrom<IDictionary<string, string>>(state.LastRejection!.RequestIds).Clear();
+            state.LastOutcome = "changed";
+            return false;
+        }
+
+        DiscardEdits(store.Read());
+        store.Update(DiscardEdits);
+        var current = store.Read();
+        Assert.Equal("original", current.Urls[url].ContentHash);
+        Assert.Equal("first", current.LastRejection!.RequestIds["Request-Id"]);
+        Assert.Null(current.LastOutcome);
+        Assert.Equal(saved, File.ReadAllBytes(StatePath));
+    }
+
+    [Fact]
     public async Task BrokenLedgerDoesNotBreakOrdinaryRequestsOrRegenerateKey()
     {
         Directory.CreateDirectory(_root);

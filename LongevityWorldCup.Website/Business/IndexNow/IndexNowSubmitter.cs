@@ -135,6 +135,7 @@ public sealed class IndexNowSubmitter(
         int? status, string outcome, bool permanent = false, DateTimeOffset? retryAfter = null,
         IndexNowRejectionReceipt? rejection = null)
     {
+        DateTimeOffset? nextAttemptUtc = null;
         store.Update(state =>
         {
             state.LastSubmissionUtc = now;
@@ -154,6 +155,7 @@ public sealed class IndexNowSubmitter(
                 state.NotBeforeUtc = retryAfter > backoff ? retryAfter : backoff;
             }
 
+            nextAttemptUtc = state.NotBeforeUtc;
             foreach (var (url, submittedHash) in batch)
             {
                 var entry = state.Urls[url];
@@ -170,6 +172,6 @@ public sealed class IndexNowSubmitter(
             logger.LogError("IndexNow paused: HTTP {Status}; {Count} URLs retained. Inspect indexnow-state.json and correct the error before changing IndexNow:RetryVersion.", status, batch.Count);
         else
             logger.LogInformation("IndexNow HTTP {Status}: {Outcome}; batch {Count}, next attempt no earlier than {NextAttemptUtc}.",
-                status, outcome, batch.Count, store.Read().NotBeforeUtc);
+                status, outcome, batch.Count, nextAttemptUtc);
     }
 }
