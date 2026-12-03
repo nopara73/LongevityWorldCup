@@ -210,8 +210,10 @@ public sealed class EventLivingFeedBrowserTests(
         await Assertions.Expect(page.Locator(".main-row[data-event-id='item-11'] .custom-event-expander")).ToBeFocusedAsync();
     }
 
-    [Fact]
-    public async Task HistoryReturn_RestoresExpandedStoriesAndTheNativeReadingPosition()
+    [Theory]
+    [InlineData("/events", 1440)]
+    [InlineData("/events?event=item-5", 390)]
+    public async Task HistoryReturn_RestoresExpandedStoriesAndTheNativeReadingPosition(string route, int width)
     {
         var events = Enumerable.Range(0, 60).Select(i => new
         {
@@ -220,8 +222,14 @@ public sealed class EventLivingFeedBrowserTests(
             OccurredAt = new DateTime(2026, 10, 24, 0, 0, 0, DateTimeKind.Utc).AddDays(-i).ToString("O")
         });
         // The clock double omits PerformanceNavigationTiming; exercise native history.
-        await using var context = await OpenAsync(events: JsonSerializer.Serialize(events), freezeTime: false);
+        await using var context = await OpenAsync(route, events: JsonSerializer.Serialize(events), width: width, freezeTime: false);
         var page = context.Pages[0];
+        var linkedStory = page.Locator(".main-row[data-event-id='item-5'] .custom-event-expander");
+        if (route.Contains('?'))
+        {
+            await Assertions.Expect(linkedStory).ToHaveAttributeAsync("aria-expanded", "true");
+            await linkedStory.ClickAsync();
+        }
         // Browser Find also exposes later chunks; returning must retain that
         // extent so the browser has room to restore its native scroll offset.
         await page.Keyboard.PressAsync("Control+f");
@@ -265,6 +273,7 @@ public sealed class EventLivingFeedBrowserTests(
         await Assertions.Expect(page.Locator(".main-row[data-event-id='item-45'] .custom-event-expander"))
             .ToHaveAttributeAsync("aria-expanded", "true");
         await Assertions.Expect(page.Locator(".main-row[data-event-id='item-45'] .custom-event-expander")).ToBeFocusedAsync();
+        await Assertions.Expect(linkedStory).ToHaveAttributeAsync("aria-expanded", "false");
         Assert.Equal("preserved", await page.EvaluateAsync<string>("history.state.auditMarker"));
     }
 

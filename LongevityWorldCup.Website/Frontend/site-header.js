@@ -861,6 +861,7 @@ function fetchWithTimeout(url, options = {}, timeout = 10000) {
         const current = body.querySelector('.site-menu-pages [aria-current="page"]')
             || (fromKeyboard ? body.querySelector('.footer-link') : null);
         (current || panel).focus({ preventScroll: true });
+        body.scrollTop = 0;
         if (current) {
             const link = current.getBoundingClientRect(), viewport = body.getBoundingClientRect();
             body.scrollTop += Math.max(0, link.bottom - viewport.bottom) + Math.min(0, link.top - viewport.top);

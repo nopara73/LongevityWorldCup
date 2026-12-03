@@ -91,20 +91,25 @@ public sealed class SiteNavigationBrowserTests(
     [InlineData(390)]
     public async Task UnlistedPage_KeyboardOpensOnFirstTileAndPointerReopensWithoutSelection(int width)
     {
-        await using var context = await ContextAsync(width, 844);
+        await using var context = await ContextAsync(width, 430);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/about");
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '160%'");
         var toggle = page.Locator("header .site-menu-toggle");
         await page.Keyboard.PressAsync("Tab");
         await toggle.FocusAsync();
         await page.Keyboard.PressAsync("Enter");
         var first = page.Locator("#site-menu .site-menu-pages a").First;
         await Assertions.Expect(first).ToBeFocusedAsync();
+        await page.Locator("#site-menu a").Last.FocusAsync();
+        var body = page.Locator(".site-menu-body");
+        Assert.True(await body.EvaluateAsync<bool>("e => e.scrollTop > 0"));
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(toggle).ToBeFocusedAsync();
         if (width == 390) await toggle.TapAsync();
         else await toggle.ClickAsync();
         await Assertions.Expect(page.Locator(".site-menu-panel")).ToBeFocusedAsync();
+        Assert.Equal(0, await body.EvaluateAsync<int>("e => e.scrollTop"));
         await Assertions.Expect(page.Locator("#site-menu .nav-glide.is-shown")).ToHaveCountAsync(0);
     }
 

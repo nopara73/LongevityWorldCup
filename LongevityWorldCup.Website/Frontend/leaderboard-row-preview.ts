@@ -1,6 +1,7 @@
 // The homepage and full standings share the same athlete preview.
 function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElement, body: HTMLTableSectionElement): void {
     type PeekAthlete = {
+        readonly ultimateRank: number;
         readonly chronologicalAge: number;
         readonly bortzRankResult: { readonly bio: number; readonly chrono: number } | null;
         readonly phenoRankResult: { readonly bio: number; readonly chrono: number } | null;
@@ -198,7 +199,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             if (age !== null && (bio !== null || crowd !== null)) content.append(ageLane(age, bio, crowd));
         }
         if (athlete && view === "ultimate") {
-            const spark = sparkline(athlete.placements, Number(row.dataset["rank"]));
+            const spark = sparkline(athlete.placements, athlete.ultimateRank);
             if (spark) content.append(spark);
         }
         const focused = peek.contains(document.activeElement) ? document.activeElement?.classList[0] : null;

@@ -2582,7 +2582,9 @@ const eventsPageAssets = document.currentScript.dataset;
         tickRelativeLabels();
 
         const requestedEventId = getRequestedEventId();
-        if (requestedEventId && window.CSS && typeof window.CSS.escape === "function") {
+        // Back restores the reader's place and any stories they opened or closed.
+        // Only follow the original link if this entry hasn't displayed its feed yet.
+        if (requestedEventId && !restoredFeed?.rendered && window.CSS && typeof window.CSS.escape === "function") {
             const targetRow = table.querySelector(`tr.main-row[data-event-id="${window.CSS.escape(requestedEventId)}"]`);
             if (targetRow && !timelineRows.some(row => row.dataset.eventId === requestedEventId)) {
                 if (targetRow.classList.contains("custom-event-row") && !targetRow.classList.contains("is-open")) {

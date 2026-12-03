@@ -166,13 +166,29 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
 
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.Reduce });
         var page = await context.NewPageAsync();
-        await page.GotoAsync($"/athlete/{slug}");
+        var releaseDirectory = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/api/data/athletes", async route =>
+        {
+            await releaseDirectory.Task;
+            await route.ContinueAsync();
+        });
+        var card = page.Locator("#detailsModal .modal-content");
+        try
+        {
+            await page.GotoAsync($"/athlete/{slug}", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await card.EvaluateAsync("card => card.scrollTo({ top: 400, behavior: 'instant' })");
+            Assert.Equal(400, await card.EvaluateAsync<int>("card => card.scrollTop"));
+        }
+        finally { releaseDirectory.TrySetResult(); }
         await page.WaitForFunctionAsync("() => !document.querySelector('#detailsModal .modal-content').hasAttribute('data-server-rendered-profile') && document.querySelector('#modalProfilePic').hasAttribute('data-full-src')");
+        // Additional facts can shift the native scroll anchor as they arrive.
+        Assert.True(await card.EvaluateAsync<bool>("card => card.scrollTop >= 350"));
         Assert.Equal(initial, await ProfileFacts(page));
         Assert.Equal(initialGroupRanks, await page.Locator(groupRanks).AllTextContentsAsync());
         Assert.Equal(initialPortrait, await page.Locator("#modalProfilePic").GetAttributeAsync("src"));
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeVisibleAsync();
         Assert.False(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth > innerWidth"));
+        await card.EvaluateAsync("card => card.scrollTo({ top: 0, behavior: 'instant' })");
         await CaptureProfile(page, $"{slug}-{width}-interactive");
         await page.Locator("#closeAthleteDetailsModal").ClickAsync();
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();

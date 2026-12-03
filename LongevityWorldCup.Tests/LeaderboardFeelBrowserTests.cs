@@ -465,7 +465,7 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
     }
 
     [Theory]
-    [InlineData("/leaderboard?search=markus", false)]
+    [InlineData("/flag/sweden?search=markus", false)]
     [InlineData("/?search=markus", true)]
     public async Task Peek_ExplainsTheAthletesNumbersAndOpensTheirProfile(string path, bool touch)
     {
@@ -506,7 +506,9 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         await ReadFact(".lb-peek-metric", magnitude + " below");
         await ReadFact(".lb-peek-ages", "bortz clock estimated a biological age of " + await card.Locator(".is-bio").InnerTextAsync());
         await ReadFact(".lb-peek-crowd", "median of 123 accepted guesses is 46.0 years");
-        await ReadFact(".lb-peek-history", "A year ago #21 · A month ago #13 · A week ago (no record) · Yesterday #9 · Today #");
+        var ultimateRank = await page.EvaluateAsync<int>("() => window.getLeaderboardStanding('Markus Mattiasson').rank");
+        await ReadFact(".lb-peek-history", $"A year ago #21 · A month ago #13 · A week ago (no record) · Yesterday #9 · Today #{ultimateRank}.");
+        await Assertions.Expect(card.Locator(".lb-peek-rank")).ToHaveTextAsync(await row.Locator(".rank").InnerTextAsync());
         if (!touch)
         {
             await tip.HoverAsync();

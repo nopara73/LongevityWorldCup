@@ -886,7 +886,9 @@ interface Window {
         if (control instanceof HTMLSelectElement) {
             if (field.manualUnit === true) manuallySelectedUnits.add(control);
             const selectedIndex = Number(field.selectedIndex);
-            if (Number.isInteger(selectedIndex) && selectedIndex >= 0 && selectedIndex < control.options.length) {
+            // Unit labels can share a value. Retain the exact option when it
+            // still matches, and follow the saved value when options move.
+            if (Number.isInteger(selectedIndex) && control.options[selectedIndex]?.value === field.value) {
                 control.selectedIndex = selectedIndex;
             } else {
                 control.value = typeof field.value === 'string' ? field.value : '';

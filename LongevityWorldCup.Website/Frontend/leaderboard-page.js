@@ -2791,9 +2791,12 @@ function resetAthleteEventsFrame(athleteSlug) {
 function resetModalForLoading(athleteSlug, allowPaging = false) {
     const modalContent = runtimeRoot.querySelector('.modal-content');
     if (!modalContent) return null;
-    // Reset the old scroll before changing content/styles; writing scrollTop
-    // after those changes synchronously laid out the whole new profile.
-    if (modalContent.scrollTop !== 0) modalContent.scrollTo({ top: 0, behavior: 'instant' });
+    // A direct profile is already readable while its directory loads. Keep
+    // the reader's place when enhancing it; start a different profile at the top.
+    const hydratingVisibleProfile = modalContent.dataset.serverRenderedProfile === athleteSlug;
+    if (!hydratingVisibleProfile && modalContent.scrollTop !== 0) {
+        modalContent.scrollTo({ top: 0, behavior: 'instant' });
+    }
     // Read the page's scrollbar/background before rebuilding the card. Doing
     // this after showing the loading state forced an intermediate full layout.
     lockBodyScroll();
@@ -2813,7 +2816,7 @@ function resetModalForLoading(athleteSlug, allowPaging = false) {
 
     modalContent.inert = false;
 
-    if (modalContent.dataset.serverRenderedProfile === athleteSlug) {
+    if (hydratingVisibleProfile) {
         modalContent.classList.add('is-loading');
         modal.style.display = 'block';
         getRuntimeElementById('shareAthleteProfile').disabled = true;
@@ -6027,7 +6030,6 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
 
             // Populate the modal with athlete data
             populateModal(fullAthleteData, athleteData, rankSummary);
-            delete modalContent.dataset.serverRenderedProfile;
             modalContent.querySelectorAll('[data-profile-pending]').forEach(element => {
                 restoreInactiveProfileContent(element);
                 element.hidden = false;
@@ -6058,6 +6060,9 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
             }
             modalContent.removeAttribute('data-server-rendered-loading');
             modalContent.classList.remove('is-loading');
+            // Keep the readable layout in place until loading ends. The compact
+            // loading card can clamp native scroll even within a single frame.
+            delete modalContent.dataset.serverRenderedProfile;
 
             modalContent.dataset.athleteSlug = athleteSlug;
             if (profileImageId) modalContent.dataset.profileImageId = profileImageId;
@@ -8339,6 +8344,7 @@ window.getLeaderboardPeek = name => {
     const athlete = athleteResults.find(item => item.name === name);
     if (!athlete) return null;
     return Object.freeze({
+        ultimateRank: athlete.rank,
         chronologicalAge: athlete.chronologicalAge,
         bortzRankResult: athlete.bortzRankResult,
         phenoRankResult: athlete.phenoRankResult,

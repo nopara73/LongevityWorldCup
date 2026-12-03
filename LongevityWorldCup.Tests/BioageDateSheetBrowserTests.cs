@@ -27,6 +27,7 @@ public sealed class BioageDateSheetBrowserTests(
             ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
+        await page.Clock.SetFixedTimeAsync(new DateTime(2026, 12, 31, 12, 0, 0, DateTimeKind.Utc));
         await page.GotoAsync(path);
         await page.WaitForSelectorAsync(".bioage-biomarker-entry-ready");
         var day = page.Locator("#dob-day");
@@ -37,7 +38,9 @@ public sealed class BioageDateSheetBrowserTests(
         await Assertions.Expect(day).ToHaveValueAsync("15");
         await page.SelectOptionAsync("#dob-year", "1981");
         await Assertions.Expect(day).ToHaveValueAsync("15");
+        await page.Clock.SetFixedTimeAsync(new DateTime(2027, 1, 1, 12, 0, 0, DateTimeKind.Utc));
         await page.ReloadAsync();
+        await Assertions.Expect(page.Locator("#dob-year")).ToHaveValueAsync("1981");
         await Assertions.Expect(day).ToHaveValueAsync("15");
         await page.SelectOptionAsync("#dob-month", "1");
         await day.SelectOptionAsync("31");
