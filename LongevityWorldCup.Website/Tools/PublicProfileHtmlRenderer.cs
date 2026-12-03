@@ -5,7 +5,7 @@ using LongevityWorldCup.Website.Business;
 namespace LongevityWorldCup.Website.Tools;
 
 /// <summary>Fills the existing dialog; its client controller enhances these same elements.</summary>
-public static class PublicProfileHtmlRenderer
+public static partial class PublicProfileHtmlRenderer
 {
     private static readonly (string View, string Label)[] AlternateRankings =
     [
@@ -166,9 +166,34 @@ public static class PublicProfileHtmlRenderer
             match.Groups["content"].Value + "</template>" + match.Groups["closing"].Value,
         RegexOptions.Singleline);
 
-    public static string SetContent(string html, string id, string content) => Regex.Replace(html,
-        $"(?<opening><(?<tag>[a-z][a-z0-9]*)\\b[^>]*\\bid=\"{Regex.Escape(id)}\"[^>]*>).*?(?<closing></\\k<tag>>)",
-        match => match.Groups["opening"].Value + content + match.Groups["closing"].Value, RegexOptions.Singleline);
+    public static string SetContent(string html, string id, string content)
+    {
+        var attribute = $"id=\"{id}\"";
+        var index = html.IndexOf(attribute, StringComparison.Ordinal);
+        if (index < 0) return html;
+
+        // Template IDs are unique. Start at the containing tag instead of matching every tag on the page.
+        if (index > 0 && char.IsWhiteSpace(html[index - 1]) &&
+            html.IndexOf(attribute, index + attribute.Length, StringComparison.Ordinal) < 0)
+        {
+            var afterPreviousTag = html.LastIndexOf('>', index) + 1;
+            var opening = html.IndexOf('<', afterPreviousTag, index - afterPreviousTag);
+            if (opening >= 0)
+            {
+                var match = TemplateElement().Match(html, opening);
+                var body = match.Groups["body"];
+                if (match.Success && index + attribute.Length <= body.Index)
+                    return string.Concat(html.AsSpan(0, body.Index), content, html.AsSpan(body.Index + body.Length));
+            }
+        }
+
+        return Regex.Replace(html,
+            $"(?<opening><(?<tag>[a-z][a-z0-9]*)\\b[^>]*\\bid=\"{Regex.Escape(id)}\"[^>]*>).*?(?<closing></\\k<tag>>)",
+            match => match.Groups["opening"].Value + content + match.Groups["closing"].Value, RegexOptions.Singleline);
+    }
+
+    [GeneratedRegex(@"\G<(?<tag>[a-z][a-z0-9]*)\b[^>]*>(?<body>.*?)</\k<tag>>", RegexOptions.Singleline)]
+    private static partial Regex TemplateElement();
 
     private static string ShowRow(string html, string id) => Regex.Replace(html,
         $"(<[^>]*\\bid=\"{Regex.Escape(id)}\"[^>]*?) hidden(?=[\\s>])", "$1");

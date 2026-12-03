@@ -70,6 +70,8 @@ public sealed partial class SiteStatisticsService : IHostedService
     private readonly ILogger<SiteStatisticsService> _logger;
     private readonly ConcurrentQueue<QueuedSiteStatisticEvent> _queuedEvents = new();
     private readonly SemaphoreSlim _flushGate = new(1, 1);
+    // Only the flush gate's owner accesses this batch. Keep it until SQLite commits.
+    private readonly List<QueuedSiteStatisticEvent> _pendingWrite = new();
     private readonly object _initLock = new();
     private CancellationTokenSource? _backgroundCts;
     private Task? _backgroundTask;
@@ -741,7 +743,7 @@ public sealed partial class SiteStatisticsService : IHostedService
         var metadataJson = metadata.Count == 0 ? null : JsonSerializer.Serialize(metadata, JsonOptions);
         if (metadataJson is { Length: > MaxMetadataJsonLength })
         {
-            metadataJson = metadataJson[..MaxMetadataJsonLength];
+            metadataJson = CompleteMetadataPrefix(metadataJson);
         }
 
         var referrerDomain = SafeDomain(request.ReferrerDomain) ?? SafeDomain(context?.Request.Headers.Referer.FirstOrDefault());
@@ -796,7 +798,7 @@ public sealed partial class SiteStatisticsService : IHostedService
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex, "Site statistics queued events were dropped.");
+                _logger.LogDebug(ex, "Site statistics flush failed.");
             }
         }
     }
@@ -808,25 +810,30 @@ public sealed partial class SiteStatisticsService : IHostedService
         await _flushGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (Volatile.Read(ref _queuedEventCount) <= 0)
+            if (_pendingWrite.Count == 0 && Volatile.Read(ref _queuedEventCount) <= 0)
                 return;
 
             EnsureInitialized();
-            var batch = new List<QueuedSiteStatisticEvent>(FlushBatchSize);
-            while (_queuedEvents.TryDequeue(out var item))
+            while (true)
             {
-                Interlocked.Decrement(ref _queuedEventCount);
-                batch.Add(item);
-                if (batch.Count >= FlushBatchSize)
+                while (_pendingWrite.Count < FlushBatchSize && _queuedEvents.TryDequeue(out var item))
                 {
-                    await WriteQueuedEventsAsync(batch, ct).ConfigureAwait(false);
-                    batch.Clear();
+                    Interlocked.Decrement(ref _queuedEventCount);
+                    _pendingWrite.Add(item);
                 }
-            }
+                if (_pendingWrite.Count == 0) return;
 
-            if (batch.Count > 0)
-            {
-                await WriteQueuedEventsAsync(batch, ct).ConfigureAwait(false);
+                try
+                {
+                    await WriteQueuedEventsAsync(_pendingWrite, ct).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && ex is not SqliteException { SqliteErrorCode: 5 or 6 })
+                {
+                    // A permanent failure in this batch must not block later events.
+                    _pendingWrite.Clear();
+                    throw;
+                }
+                _pendingWrite.Clear();
             }
         }
         finally
@@ -1278,6 +1285,18 @@ public sealed partial class SiteStatisticsService : IHostedService
         return value;
     }
 
+    private static string CompleteMetadataPrefix(string json)
+    {
+        // Reserve the closing brace and keep only complete string properties, including their JSON escapes.
+        var prefix = Encoding.UTF8.GetBytes(json[..(MaxMetadataJsonLength - 1)]);
+        var reader = new Utf8JsonReader(prefix, isFinalBlock: false, state: default);
+        var end = 1;
+        while (reader.Read())
+            if (reader.TokenType == JsonTokenType.String && reader.CurrentDepth == 1)
+                end = (int)reader.BytesConsumed;
+        return Encoding.UTF8.GetString(prefix, 0, end) + "}";
+    }
+
     private static IReadOnlyDictionary<string, string> ReadMetadata(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
@@ -1285,6 +1304,9 @@ public sealed partial class SiteStatisticsService : IHostedService
 
         try
         {
+            // Earlier versions cut serialized metadata at the character limit, sometimes partway through a value.
+            if (json.Length == MaxMetadataJsonLength && json[0] == '{' && json[^1] != '}')
+                json = CompleteMetadataPrefix(json);
             var raw = JsonSerializer.Deserialize<Dictionary<string, string>>(json, JsonOptions)
                 ?? new Dictionary<string, string>();
             var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

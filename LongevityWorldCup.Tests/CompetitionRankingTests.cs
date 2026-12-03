@@ -45,6 +45,17 @@ public class CompetitionRankingTests
     }
 
     [Fact]
+    public void CalculateHypothetical_HighlightsOnlyTheSubmittedResultWhenAnExistingAthleteHasTheSameSlug()
+    {
+        var dob = new DateTime(1970, 1, 1);
+        var existing = new CompetitionRankCandidate(CompetitionRanking.HypotheticalSlug, CompetitionRanking.HypotheticalName, true, -10, dob);
+        var result = CompetitionRanking.CalculateHypothetical([existing], 60, 50, dob, hasBortz: true);
+
+        Assert.Equal(2, result.Rank);
+        Assert.Equal([false, true], result.Nearby.Select(row => row.IsHypothetical));
+    }
+
+    [Fact]
     public void CalculateHypothetical_PhenoOnlyStaysBehindProField()
     {
         var rows = new[]

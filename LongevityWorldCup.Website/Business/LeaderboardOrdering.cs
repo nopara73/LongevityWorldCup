@@ -163,14 +163,19 @@ public static class LeaderboardOrdering
     public static List<LeaderboardSnapshotRow> Apply(IEnumerable<LeaderboardSnapshotRow> rows, LeaderboardOrderState state)
     {
         var ordered = rows.ToList();
-        if (state.IsCustom) ordered.Sort((a, b) =>
+        Sort(ordered, state);
+        return ordered;
+    }
+
+    internal static void Sort(List<LeaderboardSnapshotRow> rows, LeaderboardOrderState state)
+    {
+        if (state.IsCustom) rows.Sort((a, b) =>
         {
             var result = Compare(Value(a, state.Sort), Value(b, state.Sort), state.Direction);
             if (result == 0 && state.Then is not null) result = Compare(Value(a, state.Then), Value(b, state.Then), state.ThenDirection);
             if (result == 0) result = a.Rank.CompareTo(b.Rank);
             return result == 0 ? StringComparer.Ordinal.Compare(a.Slug, b.Slug) : result;
         });
-        return ordered;
     }
 
     public static LeaderboardOrderValue Value(LeaderboardSnapshotRow row, string key) => key switch

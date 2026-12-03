@@ -23,14 +23,11 @@ public static class FlagLeaderboard
             .Select(group =>
             {
                 var members = group.Select(item => item.Athlete).ToArray();
-                var clocks = view == "ultimate" ? new[] { "bortz", "pheno" } : [view];
-                return clocks.Select(clock =>
-                {
-                    var top = Order(members.Where(athlete => Eligible(athlete, clock)), clock)
-                        .Take(3).Select(athlete => athlete.Row with { EffectiveAgeReductionYears = athlete.Metric(clock) }).ToArray();
-                    return new FlagLeaderboardTeam(group.First().Flag!, top, members.Length, clock,
-                        top.Sum(row => row.EffectiveAgeReductionYears!.Value), null);
-                }).OrderByDescending(team => team.Athletes.Count).ThenBy(team => team.View == "bortz" ? 0 : 1).First();
+                var clock = view == "ultimate" ? UltimateClock(members) : view;
+                var top = Order(members.Where(athlete => Eligible(athlete, clock)), clock)
+                    .Take(3).Select(athlete => athlete.Row with { EffectiveAgeReductionYears = athlete.Metric(clock) }).ToArray();
+                return new FlagLeaderboardTeam(group.First().Flag!, top, members.Length, clock,
+                    top.Sum(row => row.EffectiveAgeReductionYears!.Value), null);
             })
             .Where(team => team.Athletes.Count > 0)
             .OrderByDescending(team => team.Athletes.Count)
@@ -46,6 +43,18 @@ public static class FlagLeaderboard
             teams[i] = teams[i] with { Rank = rank };
         }
         return teams;
+    }
+
+    private static string UltimateClock(PublicAthlete[] members)
+    {
+        var bortz = 0;
+        var pheno = 0;
+        foreach (var athlete in members)
+        {
+            if (Eligible(athlete, "bortz") && ++bortz == 3) return "bortz";
+            if (Eligible(athlete, "pheno")) pheno++;
+        }
+        return pheno > bortz ? "pheno" : "bortz";
     }
 
     private static bool Eligible(PublicAthlete athlete, string view) => athlete.Metric(view) is double metric && double.IsFinite(metric) && view switch
