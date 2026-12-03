@@ -822,14 +822,25 @@ public sealed partial class SiteStatisticsService : IHostedService
                 try
                 {
                     await WriteQueuedEventsAsync(_pendingWrite, ct).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException && ex is not SqliteException { SqliteErrorCode: 5 or 6 })
-                {
-                    // A permanent failure in this batch must not block later events.
                     _pendingWrite.Clear();
-                    throw;
                 }
-                _pendingWrite.Clear();
+                catch (SqliteException ex) when (IsRejectedEvent(ex))
+                {
+                    // The transaction rolled back. Isolate the rejected row and keep
+                    // the remaining batch if SQLite becomes unavailable during recovery.
+                    while (_pendingWrite.Count > 0)
+                    {
+                        try
+                        {
+                            await WriteQueuedEventsAsync([_pendingWrite[0]], ct).ConfigureAwait(false);
+                        }
+                        catch (SqliteException rowError) when (IsRejectedEvent(rowError))
+                        {
+                            _logger.LogWarning("SQLite rejected a site statistics event (code {ErrorCode}).", rowError.SqliteExtendedErrorCode);
+                        }
+                        _pendingWrite.RemoveAt(0);
+                    }
+                }
             }
         }
         finally
@@ -837,6 +848,9 @@ public sealed partial class SiteStatisticsService : IHostedService
             _flushGate.Release();
         }
     }
+
+    // SQLITE_TOOBIG, SQLITE_CONSTRAINT and SQLITE_MISMATCH can arise from a single row.
+    private static bool IsRejectedEvent(SqliteException error) => error.SqliteErrorCode is 18 or 19 or 20;
 
     private Task WriteQueuedEventsAsync(IReadOnlyList<QueuedSiteStatisticEvent> events, CancellationToken ct)
     {

@@ -13,6 +13,40 @@ namespace LongevityWorldCup.Tests;
 public sealed class SiteStatisticsServiceTests
 {
     [Fact]
+    public async Task FailedAnalyticsWritesRetainValidEventsAcrossRecovery()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), "LongevityWorldCup.Tests", $"{Guid.NewGuid():N}.db");
+        await using var cleanup = new TempDatabaseCleanup(dbPath);
+        using var database = new DatabaseManager(dbPath: dbPath);
+        var service = new SiteStatisticsService(database, NullLogger<SiteStatisticsService>.Instance);
+        var query = new SiteStatisticsDashboardQuery();
+        await service.GetDashboardAsync(query);
+
+        void Execute(string sql) => database.Run(connection =>
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            command.ExecuteNonQuery();
+        });
+        Execute("PRAGMA query_only=ON");
+        await service.RecordServerEventAsync("retained_event", sessionId: "first");
+        var error = await Assert.ThrowsAsync<SqliteException>(() => service.GetDashboardAsync(query));
+        Assert.Equal(8, error.SqliteErrorCode);
+        Execute("PRAGMA query_only=OFF");
+        Assert.Equal("retained_event", Assert.Single((await service.GetDashboardAsync(query)).Events).EventName);
+
+        Execute("""
+            CREATE TRIGGER reject_one_event BEFORE INSERT ON SiteStatisticEvents
+            WHEN NEW.EventName = 'rejected_event' BEGIN SELECT RAISE(ABORT, 'fixture rejection'); END;
+            """);
+        await service.RecordServerEventAsync("before_event", sessionId: "before");
+        await service.RecordServerEventAsync("rejected_event", sessionId: "rejected");
+        await service.RecordServerEventAsync("after_event", sessionId: "after");
+        var events = (await service.GetDashboardAsync(query)).Events;
+        Assert.Equal(new[] { "after_event", "before_event", "retained_event" }, events.Select(e => e.EventName).Order());
+    }
+
+    [Fact]
     public async Task CancelledDashboardRead_PreservesUncommittedEventsForTheNextFlush()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), "LongevityWorldCup.Tests", $"{Guid.NewGuid():N}.db");
