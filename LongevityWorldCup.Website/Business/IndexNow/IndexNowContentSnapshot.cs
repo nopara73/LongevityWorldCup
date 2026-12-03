@@ -87,6 +87,7 @@ public sealed class IndexNowContentSnapshot(
                 }).ToArray()
             }).ToArray() : [];
         var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
+        var canonicalBytes = new ArrayBufferWriter<byte>();
 
         foreach (var (path, pageHash) in pageHashes)
         {
@@ -97,7 +98,7 @@ public sealed class IndexNowContentSnapshot(
                 if (row is null || !source.TryGetValue(row.Slug, out var athlete)) continue;
                 var profile = ProfileFields.ToDictionary(field => field, field =>
                     field is "Biomarkers" or "Badges" && athlete[field] is JsonArray array
-                        ? array.OrderBy(CanonicalSortKey, StringComparer.Ordinal).ToArray()
+                        ? array.OrderBy(node => CanonicalSortKey(node, canonicalBytes), StringComparer.Ordinal).ToArray()
                         : (object?)athlete[field]);
                 profile["MediaContact"] = row.MediaContact;
                 // Proof versions use file timestamps. Names/presence are public profile content;
@@ -132,7 +133,7 @@ public sealed class IndexNowContentSnapshot(
                 content = challenge;
 
             var url = SiteBaseUrl + new PathString(path).ToUriComponent();
-            if (IsCanonicalUrl(url)) hashes[url] = Fingerprint(new { Page = pageHash, Content = content });
+            if (IsCanonicalUrl(url)) hashes[url] = Fingerprint(new { Page = pageHash, Content = content }, canonicalBytes);
         }
         return hashes;
 
@@ -212,40 +213,40 @@ public sealed class IndexNowContentSnapshot(
     };
     private static double? Finite(double? value) => value.HasValue && double.IsFinite(value.Value) ? value : null;
     private static int CrowdCountBucket(int count) => count < 20 ? count : count < 100 ? count / 5 * 5 : count < 1000 ? count / 10 * 10 : count / 100 * 100;
-    internal static string Fingerprint(object? content) =>
-        Convert.ToHexStringLower(SHA256.HashData(CanonicalJson(JsonSerializer.SerializeToNode(content)).Span));
+    internal static string Fingerprint(object? content) => Fingerprint(content, new ArrayBufferWriter<byte>());
 
-    private static string? CanonicalSortKey(JsonNode? node) =>
-        node is null ? null : Encoding.UTF8.GetString(CanonicalJson(node).Span);
+    private static string Fingerprint(object? content, ArrayBufferWriter<byte> buffer) =>
+        Convert.ToHexStringLower(SHA256.HashData(CanonicalJson(JsonSerializer.SerializeToElement(content), buffer)));
 
-    private static ReadOnlyMemory<byte> CanonicalJson(JsonNode? node)
+    private static string? CanonicalSortKey(JsonNode? node, ArrayBufferWriter<byte> buffer) =>
+        node is null ? null : Encoding.UTF8.GetString(CanonicalJson(JsonSerializer.SerializeToElement(node), buffer));
+
+    private static ReadOnlySpan<byte> CanonicalJson(JsonElement node, ArrayBufferWriter<byte> buffer)
     {
-        var buffer = new ArrayBufferWriter<byte>();
+        buffer.ResetWrittenCount();
         using (var writer = new Utf8JsonWriter(buffer))
             WriteCanonical(writer, node);
-        return buffer.WrittenMemory;
+        return buffer.WrittenSpan;
     }
 
-    private static void WriteCanonical(Utf8JsonWriter writer, JsonNode? node)
+    private static void WriteCanonical(Utf8JsonWriter writer, JsonElement node)
     {
-        switch (node)
+        switch (node.ValueKind)
         {
-            case JsonObject obj:
+            case JsonValueKind.Object:
                 writer.WriteStartObject();
-                foreach (var (name, value) in obj.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                foreach (var property in node.EnumerateObject().Select(property => (property.Name, property.Value))
+                    .OrderBy(property => property.Name, StringComparer.Ordinal))
                 {
-                    writer.WritePropertyName(name);
-                    WriteCanonical(writer, value);
+                    writer.WritePropertyName(property.Name);
+                    WriteCanonical(writer, property.Value);
                 }
                 writer.WriteEndObject();
                 break;
-            case JsonArray array:
+            case JsonValueKind.Array:
                 writer.WriteStartArray();
-                foreach (var item in array) WriteCanonical(writer, item);
+                foreach (var item in node.EnumerateArray()) WriteCanonical(writer, item);
                 writer.WriteEndArray();
-                break;
-            case null:
-                writer.WriteNullValue();
                 break;
             default:
                 node.WriteTo(writer);
