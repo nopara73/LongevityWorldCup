@@ -83,7 +83,7 @@ public sealed class PublicLeaderboardSnapshot
             AthleteName = athlete.Stats.Name,
             EffectiveAgeReductionYears = athlete.Metric(view!),
             MetricDecimals = MetricDecimals(cohort, index, view!)
-        }).ToList();
+        });
         var railTitle = view switch
         {
             "bortz" => "Bortz Age League", "pheno" => "Pheno Age League",
@@ -140,6 +140,9 @@ public sealed class PublicLeaderboardSnapshot
 
     public IReadOnlyList<PublicAthlete> Order(string view)
     {
+        // The snapshot already holds the full-precision Ultimate standings.
+        if (view == "ultimate") return Athletes.ToList();
+
         if (view is "improvement" or "bortz-improvement")
         {
             var improvementAthletes = Athletes.ToDictionary(a => a.Row.Slug, StringComparer.OrdinalIgnoreCase);
@@ -164,8 +167,11 @@ public sealed class PublicLeaderboardSnapshot
         return order.Select(slug => bySlug[slug]).ToList();
     }
 
-    private HashSet<string> MatchValues(string[] filters, Func<PublicAthlete, string> getValue, string[] namedValues) =>
-        Athletes.Select(getValue).Concat(namedValues).Where(value => !string.IsNullOrEmpty(value) && filters.Contains(value, StringComparer.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> MatchValues(string[] filters, Func<PublicAthlete, string> getValue, string[] namedValues)
+    {
+        if (filters.Length == 0) return new(StringComparer.OrdinalIgnoreCase);
+        return Athletes.Select(getValue).Concat(namedValues).Where(value => !string.IsNullOrEmpty(value) && filters.Contains(value, StringComparer.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
 
     private IEnumerable<string> DistinctFlagNames() => Athletes.Select(a => a.Row.Flag).Distinct(StringComparer.Ordinal);
 
