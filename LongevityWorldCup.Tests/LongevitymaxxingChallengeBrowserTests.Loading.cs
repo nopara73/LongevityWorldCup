@@ -47,6 +47,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             await page.GotoAsync(access == "stored" ? "/longevitymaxxing" : $"/longevitymaxxing?{access}=browser-token", new() { WaitUntil = WaitUntilState.Commit });
             await scriptRequested.Task.WaitAsync(TimeSpan.FromSeconds(20));
             await Assertions.Expect(page.Locator("#lmx-title")).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator(".lmx-action-card")).ToBeHiddenAsync();
             await Assertions.Expect(page.Locator("#lmxSignupPanel")).ToBeHiddenAsync();
             await Assertions.Expect(page.Locator("#lmxHeroHighlights")).ToBeHiddenAsync();
             await Assertions.Expect(page.Locator("#lmxAccessLoadingPanel")).ToBeVisibleAsync();
@@ -55,6 +56,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             await page.ScreenshotAsync(new() { Path = Path.Combine(screenshots, $"checkin-{width}-{access}-loading.png") });
             releaseScript.TrySetResult();
             await participantRequested.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            await Assertions.Expect(page.Locator(".lmx-action-card")).ToBeHiddenAsync();
             await Assertions.Expect(page.Locator("#lmxSignupPanel")).ToBeHiddenAsync();
             await Assertions.Expect(page.Locator("#lmxHeroHighlights")).ToBeHiddenAsync();
             await Assertions.Expect(page.Locator("#lmxAccessLoadingPanel")).ToBeVisibleAsync();

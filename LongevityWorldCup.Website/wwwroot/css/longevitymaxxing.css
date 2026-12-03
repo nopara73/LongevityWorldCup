@@ -1972,6 +1972,7 @@
     min-width: 0;
     display: grid;
     gap: 1.5rem;
+    padding: 0 var(--lmx-pad) var(--lmx-pad);
 }
 
 .lmx-loading-label {
@@ -5168,27 +5169,17 @@ a.lmx-note-mention:focus-visible {
     min-height: 100svh;
 }
 
-.lmx-page[aria-busy="true"] .lmx-hero {
-    grid-template-columns: 1fr !important;
-}
-
 /* Neutral, but in place: the panel keeps its padding and border width, so the
    title does not jump when the resolved view draws the card around it. */
-.lmx-page[aria-busy="true"] #lmxTitlePanel,
-.lmx-page[aria-busy="true"] .lmx-action-card {
+.lmx-page[aria-busy="true"] #lmxTitlePanel {
     border-color: transparent;
     box-shadow: none;
     background: transparent;
 }
 
-.lmx-page[aria-busy="true"] .lmx-action-card {
-    position: static;
-}
-
+.lmx-access-loading:not(.lmx-hidden) + .lmx-action-card,
+.lmx-page[aria-busy="true"] .lmx-action-card,
 .lmx-page[aria-busy="true"] #lmxTitlePanel > :not(.lmx-title-row),
-.lmx-page[aria-busy="true"] #lmxAccessTabs,
-.lmx-page[aria-busy="true"] #lmxSignupPanel,
-.lmx-page[aria-busy="true"] #lmxResendPanel,
 .lmx-page[aria-busy="true"] #lmxParticipantPanel,
 .lmx-page[aria-busy="true"] #lmxBoardSection,
 .lmx-page[aria-busy="true"] #lmxNotesPanel {
