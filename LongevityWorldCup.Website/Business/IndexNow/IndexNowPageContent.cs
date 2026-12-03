@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.RegularExpressions;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Middleware;
@@ -124,5 +122,5 @@ public sealed class IndexNowPageContent(IWebHostEnvironment environment, string?
         };
     }
 
-    internal static string Hash(string content) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
+    internal static string Hash(string content) => ContentHash.Sha256Hex(content);
 }

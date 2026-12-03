@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Net.Http.Headers;
 
@@ -24,13 +24,25 @@ public static class PublicGetCacheHeaders
     public const string AiFactsCacheControl = "public,max-age=300,must-revalidate";
 
     public static string BuildWeakContentETag(string content)
-        => BuildWeakContentETag(Encoding.UTF8.GetBytes(content));
+        => WeakTag(ContentHash.Sha256Hex(content));
 
     internal static string BuildWeakJsonETag<T>(T value)
         => BuildWeakContentETag(JsonSerializer.SerializeToUtf8Bytes(value));
 
+    internal static string BuildWeakJsonETag(JsonArray? athletes)
+    {
+        // Direct serialization is cheaper for small collections. Stream a full roster into SHA-256.
+        if (athletes is not { Count: >= 32 }) return BuildWeakJsonETag<JsonArray?>(athletes);
+        using var hash = SHA256.Create();
+        using (var stream = new CryptoStream(Stream.Null, hash, CryptoStreamMode.Write))
+            JsonSerializer.Serialize(stream, athletes);
+        return WeakTag(Convert.ToHexStringLower(hash.Hash!));
+    }
+
     internal static string BuildWeakContentETag(ReadOnlySpan<byte> content)
-        => $"W/\"sha256-{Convert.ToHexStringLower(SHA256.HashData(content))}\"";
+        => WeakTag(ContentHash.Sha256Hex(content));
+
+    private static string WeakTag(string digest) => $"W/\"sha256-{digest}\"";
 
     public static void Apply(HttpResponse response, string cacheControl, int maxAgeSeconds, string? eTag = null, DateTimeOffset? lastModified = null)
     {

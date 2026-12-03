@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Tools;
@@ -26,6 +27,17 @@ public sealed class PublicGetCacheHeadersTests
 
         Assert.Equal(expected, PublicGetCacheHeaders.BuildWeakJsonETag(value));
         Assert.Equal(expected, PublicGetCacheHeaders.BuildWeakJsonETag(JsonNode.Parse(json)));
+        var roster = new JsonArray(Enumerable.Range(0, 32).Select(_ => JsonNode.Parse(json)).ToArray());
+        Assert.Equal(PublicGetCacheHeaders.BuildWeakContentETag(JsonSerializer.SerializeToUtf8Bytes(roster)),
+            PublicGetCacheHeaders.BuildWeakJsonETag(roster));
+    }
+
+    [Fact]
+    public void LongTextValidatorsHashOnlyTheEncodedBytes()
+    {
+        var text = new string('é', 1025) + "🏆" + '\uD800';
+        Assert.Equal(PublicGetCacheHeaders.BuildWeakContentETag(Encoding.UTF8.GetBytes(text)),
+            PublicGetCacheHeaders.BuildWeakContentETag(text));
     }
 
     [Theory]
