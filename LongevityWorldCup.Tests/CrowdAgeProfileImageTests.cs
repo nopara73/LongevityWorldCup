@@ -18,6 +18,24 @@ public sealed class CrowdAgeProfileImageTests
     private const string AthleteSlug = "profile_history";
 
     [Fact]
+    public async Task IncompleteBirthDateLeavesGuessUnavailable()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.WriteAthleteJson("Profile History", """{ "Year": 1980, "Month": 1 }""");
+        workspace.WriteProfileImage(CreateProfileImage(new Rgba32(35, 120, 210)));
+        using var factory = CreateFactory(workspace);
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        Assert.True(athletes.TryGetProfileImageId(AthleteSlug, out var imageId));
+
+        using var client = factory.CreateClient();
+        using var response = await client.PostAsync(
+            $"/api/Guess/athlete-age?athleteName={AthleteSlug}&ageGuess=40&profileImageId={imageId}", null);
+
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal((0d, 0), athletes.GetCrowdStats(AthleteSlug));
+    }
+
+    [Fact]
     public async Task ConcurrentGuessesCompeteAgainstOnlyTheEarlierVotesForTheirPhoto()
     {
         using var workspace = new TestWorkspace();
@@ -511,7 +529,7 @@ public sealed class CrowdAgeProfileImageTests
         public string WebRoot { get; }
         public string DatabasePath { get; }
 
-        public void WriteAthleteJson(string displayName)
+        public void WriteAthleteJson(string displayName, string dateOfBirth = """{ "Year": 1980, "Month": 1, "Day": 2 }""")
         {
             File.WriteAllText(
                 Path.Combine(_athleteDirectory, "athlete.json"),
@@ -519,7 +537,7 @@ public sealed class CrowdAgeProfileImageTests
                 {
                   "Name": "Profile History",
                   "DisplayName": "{{displayName}}",
-                  "DateOfBirth": { "Year": 1980, "Month": 1, "Day": 2 },
+                  "DateOfBirth": {{dateOfBirth}},
                   "Biomarkers": [],
                   "Division": "Open",
                   "Flag": "Earth"

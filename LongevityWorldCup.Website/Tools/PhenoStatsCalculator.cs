@@ -64,18 +64,7 @@ public static class PhenoStatsCalculator
         var slug = o["AthleteSlug"]?.GetValue<string>() ?? "";
         var name = o["Name"]?.GetValue<string>() ?? slug;
 
-        DateTime? dob = null;
-        if (o["DateOfBirth"] is JsonObject dobNode)
-        {
-            try
-            {
-                int y = dobNode["Year"]!.GetValue<int>();
-                int m = dobNode["Month"]!.GetValue<int>();
-                int d = dobNode["Day"]!.GetValue<int>();
-                dob = new DateTime(y, m, d, 0, 0, 0, DateTimeKind.Utc);
-            }
-            catch { }
-        }
+        var dob = AthleteBirthDate.ReadUtc(o);
 
         double? chrono = null;
         if (dob.HasValue)

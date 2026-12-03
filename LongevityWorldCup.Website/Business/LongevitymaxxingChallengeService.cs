@@ -3161,7 +3161,7 @@ public sealed partial class LongevitymaxxingChallengeService
             var tieBreak = new AthleteTieBreak(
                 placement is not null,
                 placement,
-                TryReadDateOfBirthUtc(athlete))
+                AthleteBirthDate.ReadUtc(athlete))
             {
                 AthletesBehind = placement is { } rank ? placements.Count(otherRank => otherRank > rank) : 0
             };
@@ -3207,28 +3207,6 @@ public sealed partial class LongevitymaxxingChallengeService
             placement > 0
                 ? placement
                 : null;
-    }
-
-    private static DateTime? TryReadDateOfBirthUtc(JsonObject athlete)
-    {
-        if (athlete["DateOfBirth"] is not JsonObject dob)
-            return null;
-
-        try
-        {
-            return new DateTime(
-                dob["Year"]!.GetValue<int>(),
-                dob["Month"]!.GetValue<int>(),
-                dob["Day"]!.GetValue<int>(),
-                0,
-                0,
-                0,
-                DateTimeKind.Utc);
-        }
-        catch
-        {
-            return null;
-        }
     }
 
     private IReadOnlyList<string> BuildBadges(

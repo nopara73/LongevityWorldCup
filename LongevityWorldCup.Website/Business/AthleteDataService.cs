@@ -1390,18 +1390,12 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     public int GetActualAge(string athleteSlug)
     {
-        DateTime dob;
+        DateTime? birthDate;
         lock (_athletesJsonLock)
-        {
-            var dobNode = FindAthleteBySlugLocked(athleteSlug)?["DateOfBirth"]?.AsObject();
-            if (dobNode is null)
-                return 0;
+            birthDate = AthleteBirthDate.ReadUtc(FindAthleteBySlugLocked(athleteSlug));
 
-            int year = dobNode["Year"]!.GetValue<int>();
-            int month = dobNode["Month"]!.GetValue<int>();
-            int day = dobNode["Day"]!.GetValue<int>();
-            dob = new DateTime(year, month, day, 0, 0, 0, DateTimeKind.Utc);
-        }
+        if (birthDate is not { } dob)
+            return 0;
         var today = DateTime.UtcNow.Date;
         int age = today.Year - dob.Year;
         if (today < dob.AddYears(age))
@@ -1666,25 +1660,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             if (crowdCount < CrowdAgeLeaderboardMinimumGuessCount) continue;
 
             var name = o["DisplayName"]?.GetValue<string>() ?? o["Name"]?.GetValue<string>() ?? slug;
-            if (o["DateOfBirth"] is not JsonObject dobNode)
+            if (AthleteBirthDate.ReadUtc(o) is not { } dobUtc)
                 continue;
-
-            DateTime dobUtc;
-            try
-            {
-                dobUtc = new DateTime(
-                    dobNode["Year"]!.GetValue<int>(),
-                    dobNode["Month"]!.GetValue<int>(),
-                    dobNode["Day"]!.GetValue<int>(),
-                    0,
-                    0,
-                    0,
-                    DateTimeKind.Utc);
-            }
-            catch
-            {
-                continue;
-            }
 
             var chronologicalAge = CalculateAgeAtDate(dobUtc, asOf);
             var crowdAgeReduction = crowdAge - chronologicalAge;
