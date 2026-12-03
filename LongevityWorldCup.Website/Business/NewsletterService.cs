@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace LongevityWorldCup.Website.Business
 {
     public static class NewsletterService
@@ -31,26 +33,24 @@ namespace LongevityWorldCup.Website.Business
                             FileShare.None
                         );
 
-                        // Read existing emails
-                        stream.Seek(0, SeekOrigin.Begin);
-                        var existingEmails = new List<string>();
-                        using (var reader = new StreamReader(stream, leaveOpen: true))
+                        using var reader = new StreamReader(stream, new UTF8Encoding(false), leaveOpen: true);
+                        bool hasLines = reader.Peek() >= 0;
+                        while (reader.ReadLine() is { } line)
                         {
-                            string? line;
-                            while ((line = reader.ReadLine()) != null)
-                            {
-                                existingEmails.Add(line.Trim());
-                            }
+                            if (string.Equals(line.Trim(), email, StringComparison.OrdinalIgnoreCase))
+                                return "This email is already subscribed.";
                         }
 
-                        if (existingEmails.Contains(email, StringComparer.OrdinalIgnoreCase))
+                        var encoding = reader.CurrentEncoding;
+                        using var writer = new StreamWriter(stream, encoding, leaveOpen: true);
+                        if (hasLines)
                         {
-                            return "This email is already subscribed.";
+                            // ReadLine hides whether the final address had a line ending.
+                            stream.Seek(-encoding.GetByteCount("\n"), SeekOrigin.End);
+                            reader.DiscardBufferedData();
+                            if (reader.Read() is not ('\r' or '\n'))
+                                writer.WriteLine();
                         }
-
-                        // Append the new email
-                        stream.Seek(0, SeekOrigin.End);
-                        using var writer = new StreamWriter(stream, leaveOpen: true);
                         writer.WriteLine(email);
                     }
 

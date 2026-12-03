@@ -1,3 +1,4 @@
+using System.Text;
 using LongevityWorldCup.Website.Business;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.FileProviders;
@@ -28,6 +29,24 @@ public sealed class NewsletterServiceTests
         Assert.Null(firstResult);
         Assert.Equal("This email is already subscribed.", duplicateResult);
         Assert.Equal(["Reader@example.com"], File.ReadAllLines(root.SubscriptionsPath));
+    }
+
+    [Theory]
+    [InlineData(false, "")]
+    [InlineData(true, "")]
+    [InlineData(true, "\n")]
+    [InlineData(false, "\r")]
+    public async Task SubscribeAsync_AppendsASeparateAddressInTheExistingEncoding(bool utf16, string ending)
+    {
+        using var root = TempContentRoot.Create();
+        Directory.CreateDirectory(root.AppDataPath);
+        var encoding = utf16 ? Encoding.Unicode : new UTF8Encoding(false);
+        File.WriteAllText(root.SubscriptionsPath, "renée@example.com" + ending, encoding);
+
+        var result = await NewsletterService.SubscribeAsync("next@example.com", NullLogger.Instance, new TestWebHostEnvironment(root.Path));
+
+        Assert.Null(result);
+        Assert.Equal(["renée@example.com", "next@example.com"], File.ReadAllLines(root.SubscriptionsPath, encoding));
     }
 
     [Fact]
