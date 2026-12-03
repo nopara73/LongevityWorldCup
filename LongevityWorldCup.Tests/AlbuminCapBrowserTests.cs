@@ -23,7 +23,7 @@ public sealed class AlbuminCapBrowserTests(
     {
         await using var context = await Browser.NewContextAsync(new BrowserNewContextOptions
         {
-            BaseURL = App.BaseAddress.ToString(), Locale = "en-GB", TimezoneId = "UTC",
+            BaseURL = App.BaseAddress.ToString(), Locale = "en-GB", TimezoneId = "America/Los_Angeles",
             ReducedMotion = ReducedMotion.Reduce
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);

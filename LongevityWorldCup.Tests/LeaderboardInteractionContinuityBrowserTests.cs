@@ -91,6 +91,39 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         }
     }
 
+    [Fact]
+    public async Task SearchingWhileTheDirectoryLoads_PreservesTheFlagAndItsStandings()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/api/data/athletes", async route =>
+        {
+            await release.Task;
+            await route.ContinueAsync();
+        });
+        var page = await context.NewPageAsync();
+        var rows = page.Locator("#athleteLeaderboard tbody tr[data-athlete-name]:visible");
+        try
+        {
+            await page.GotoAsync("/flag/sweden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            var standingCount = await rows.CountAsync();
+            Assert.True(standingCount > 0);
+            await page.Locator("#athleteSearch").FillAsync("markus");
+            await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.get('search') === 'markus'");
+            Assert.Equal("/flag/sweden", new Uri(page.Url).AbsolutePath);
+            Assert.Equal(standingCount, await rows.CountAsync());
+        }
+        finally { release.TrySetResult(); }
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await Assertions.Expect(page.Locator("input[name='flag'][value='Sweden']")).ToBeCheckedAsync();
+        await Assertions.Expect(rows).ToHaveCountAsync(1);
+        await Assertions.Expect(rows).ToHaveAttributeAsync("data-athlete-name", "Markus Mattiasson");
+        await Assertions.Expect(rows.Locator(".rank")).ToHaveTextAsync("1");
+    }
+
     [Theory]
     [InlineData("/", 390)]
     [InlineData("/leaderboard", 1440)]

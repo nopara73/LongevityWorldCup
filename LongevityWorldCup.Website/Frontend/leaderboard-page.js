@@ -23,6 +23,7 @@ const isAthleteDialogOnlyRuntime = runtimeRoot.dataset.athleteDialogOnly === 'tr
 let athleteResultsReady = false;
 let athleteResultsLoadPromise = null;
 let renderedLeaderboardSelection = '';
+let pendingLeaderboardEdits = false;
 let renderedStandingsComparable = false;
 let athleteDialogReturnFocus = null;
 const defaultProfilePic = leaderboardPageAssets.defaultProfilePic;
@@ -1374,7 +1375,8 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
             // A pull refresh can finish before the initial request. Only the
             // latest load owns the visible board, including failure handling.
             if (athleteResultsLoadPromise !== currentLoadPromise) return;
-            const selectedFilters = refresh ? new Set(Array.from(runtimeRoot.querySelectorAll('.sidebar input:checked'))
+            const refreshingRenderedBoard = refresh && Boolean(renderedLeaderboardSelection);
+            const selectedFilters = refreshingRenderedBoard ? new Set(Array.from(runtimeRoot.querySelectorAll('.sidebar input:checked'))
                 .map(input => `${input.name}\n${input.value}`)) : null;
             const refreshFocus = refresh ? document.activeElement : null;
             const refreshScroll = refresh ? window.scrollY : null;
@@ -1905,7 +1907,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
             const leagueRouteState = getLeagueRouteState(window.location.pathname);
             const flagRouteState = getFlagRouteState(window.location.pathname);
             const athleteParam = getInitialAthleteSlug();
-            if (refresh) {
+            if (refreshingRenderedBoard) {
                 // Current inputs remain authoritative during a refresh.
             } else if (athleteParam) {
                 // A profile selected while the index was loading takes priority
@@ -2013,7 +2015,8 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
             if (!isAthleteDialogOnlyRuntime) {
                 // Apply the complete incoming selection before locating its athlete.
                 // Hydration must not remove the rank fragment or rewrite the shared URL.
-                performFilter({ updateUrl: false });
+                performFilter({ updateUrl: pendingLeaderboardEdits && !athleteParam });
+                pendingLeaderboardEdits = false;
                 if (!refresh && performance.getEntriesByType('navigation')[0]?.type !== 'back_forward') {
                     syncLeaderboardRankTarget({ scroll: true });
                 }
@@ -3293,7 +3296,8 @@ function closeModal(options) {
 
 function debounceFilterAthletes() {
     toggleClearIcon();
-    debouncedFilter();
+    if (!athleteResultsReady && !renderedLeaderboardSelection) performFilter();
+    else debouncedFilter();
 }
 
 function toggleClearIcon() {
@@ -3314,10 +3318,6 @@ function clearSearch() {
     clearIcon.classList.remove('visible');
     window.removeAllHighlights();
     performFilter(); // Reapply filters without search terms
-
-    const url = new URL(window.location.href);
-    url.searchParams.delete('search');
-    history.replaceState(history.state || {}, "", url.toString());
 }
 
 // Coalesce typing within a frame without leaving the previous results on
@@ -3620,7 +3620,7 @@ function clearSidebarFilters() {
         ultimateView.checked = true;
     }
 
-    performFilter();
+    performFilter({ clearFilters: true });
 }
 
 function showAllAthletes() {
@@ -3986,10 +3986,36 @@ function leaderboardSearchEntry(athlete) {
     return entry;
 }
 
-function performFilter({ updateUrl = true, orderingOnly = false, animateLeague = false } = {}) {
+function performFilter({ updateUrl = true, orderingOnly = false, animateLeague = false, clearFilters = false } = {}) {
     // Immediate filter changes already consume the current query. A stale timer
     // must not rewrite a profile URL opened from those freshly filtered rows.
     debouncedFilter.cancel();
+    if (!athleteResultsReady && !renderedLeaderboardSelection) {
+        // The visible clock, group, and search controls are already usable. The
+        // cohort checkboxes only exist after the directory arrives, so their
+        // original route must survive an early edit (and a retry or reload).
+        if (updateUrl) {
+            const url = new URL(location.href);
+            const view = runtimeRoot.querySelector('input[name="leaderboardView"]:checked')?.value || 'ultimate';
+            const group = getRuntimeElementById('group-flags').checked;
+            const search = getRuntimeElementById('athleteSearch').value.trim();
+            const route = getLeagueRouteState(url.pathname);
+            if (clearFilters) url.searchParams.delete('filters');
+            if ((route.view && route.view !== view) || (clearFilters && route.filterLabel)
+                || ((clearFilters || group) && getFlagRouteState(url.pathname).flagKey)) {
+                url.pathname = originalLeaguelessURL.pathname;
+            }
+            if (view === 'ultimate' || url.pathname === `/league/${view}`) url.searchParams.delete('view');
+            else url.searchParams.set('view', view);
+            if (group) url.searchParams.set('group', 'flags');
+            else url.searchParams.delete('group');
+            if (search) url.searchParams.set('search', encodeURIComponent(search));
+            else url.searchParams.delete('search');
+            history.replaceState(history.state || {}, '', url);
+            pendingLeaderboardEdits = true;
+        }
+        return;
+    }
     const rowMotion = renderedLeaderboardSelection ? captureLeaderboardRowMotion() : null;
     const selectedState = getSelectedLeaderboardState();
     const query = window.normalizeString(getRuntimeElementById('athleteSearch').value.trim().toLowerCase());

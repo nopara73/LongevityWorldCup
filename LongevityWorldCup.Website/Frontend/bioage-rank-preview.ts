@@ -200,7 +200,11 @@ declare global {
         return hasFiniteProperties(set, properties);
     }
 
-    function calculateAgeAtDate(dob: Date, date: Date): number {
+    function ageAtLabDate(dob: Date, value: string): number {
+        // A lab result has a calendar day. The shared age calculator reads
+        // local date fields, so give it the same day shown on the standings.
+        const timestamp = new Date(value);
+        const date = new Date(timestamp.getUTCFullYear(), timestamp.getUTCMonth(), timestamp.getUTCDate());
         var sharedCalculator = Reflect.get(window, 'calculateAgeAtDate');
         if (typeof sharedCalculator === 'function') {
             return (sharedCalculator as (dob: Date, date: Date) => number).call(window, dob, date);
@@ -250,7 +254,7 @@ declare global {
         athlete.Biomarkers.forEach(function (entry: unknown) {
             if (!isCompletePhenoBiomarkerSet(entry)) return;
 
-            var ageAtEntry = calculateAgeAtDate(dob, new Date(entry.Date));
+            var ageAtEntry = ageAtLabDate(dob, entry.Date);
             var values = [
                 ageAtEntry,
                 entry.AlbGL,
@@ -283,7 +287,7 @@ declare global {
         athlete.Biomarkers.forEach(function (entry: unknown) {
             if (!isCompleteBortzBiomarkerSet(entry)) return;
 
-            var ageAtEntry = calculateAgeAtDate(dob, new Date(entry.Date));
+            var ageAtEntry = ageAtLabDate(dob, entry.Date);
             var wbc = entry.Wbc1000cellsuL;
             var values = [
                 ageAtEntry,
