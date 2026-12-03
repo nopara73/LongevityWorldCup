@@ -1844,6 +1844,20 @@ public sealed partial class EventDataService : IDisposable
         });
     }
 
+    internal IReadOnlyList<EventItem> GetFeedCandidates() => _db.Run(sqlite =>
+    {
+        using var command = sqlite.CreateCommand();
+        // The feed orders parsed timestamps and ordinal IDs, then takes the
+        // first readable entries. Profile-only Events never enter that selection.
+        command.CommandText = """
+            SELECT Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite FROM Events
+            WHERE VisibleOnWebsite = 1 AND Type NOT IN (@accepted, @seasonResult);
+            """;
+        command.Parameters.AddWithValue("@accepted", (int)EventType.TestResultAccepted);
+        command.Parameters.AddWithValue("@seasonResult", (int)EventType.SeasonFinalResult);
+        return ReadEventRows(command);
+    });
+
     public IReadOnlyList<EventItem> GetEvents(
         EventType? type = null,
         DateTime? fromUtc = null,
@@ -1908,11 +1922,16 @@ public sealed partial class EventDataService : IDisposable
                 cmd.Parameters.AddWithValue("@offset", Math.Max(0, offset));
             }
 
-            var list = new List<EventItem>();
-            using var r = cmd.ExecuteReader();
-            while (r.Read()) list.Add(Map(r));
-            return list;
+            return ReadEventRows(cmd);
         });
+    }
+
+    private static List<EventItem> ReadEventRows(SqliteCommand command)
+    {
+        var events = new List<EventItem>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read()) events.Add(Map(reader));
+        return events;
     }
 
     public int CleanupEventsForMissingAthletes(IReadOnlySet<string> activeAthleteSlugs)
