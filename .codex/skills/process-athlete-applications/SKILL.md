@@ -161,6 +161,8 @@ For ordinary/full-application replies, prefer requester `Reply-To` or `Account e
 
 Continue the latest direct exchange in a warm, concise human voice. The conversation and user-approved wording take precedence over a generic welcome template. Match demonstrated sender style from actual correspondence (brevity, punctuation, emoji, headings, calls to action). Avoid stacked prose praise; repeated completion emoji may fit established style. Greet only in the first direct human reply in a thread. Acknowledge relevant supplied proof/corrections, not unrelated side topics. Before saving, compare the reply with the latest inbound and prior human replies, including related threads; remove repeated introductions, already-covered requests, and unrelated promotional copy.
 
+When the review confirms an improvement or shows something specific the athlete did well, give one short, casual compliment in the reply. Name the result or action and match the language and tone of the exchange. For example, "Nice move up the bortz leaderboard" or "Good call labeling the reports by test date."
+
 For simple informational or pre-application questions, answer only the question and relevant eligibility condition. Do not turn them into an application review by adding document requests, missing-attachment commentary, payment instructions, or other next steps unless explicitly requested or necessary for an actual active submission. A general inquiry without an attachment is not a proof-blocked application.
 
 Do not mention successful payment or receipt of an entry fee when there is no payment issue. Include payment details only when they address an actual payment/refund question or problem, or the user explicitly asks.
