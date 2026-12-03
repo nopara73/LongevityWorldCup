@@ -94,24 +94,28 @@ public sealed class AthleteDataCorrections
 
     internal static IReadOnlyList<PendingBadgeBaseline> PendingForSnapshot(DatabaseManager database, JsonArray athletes)
     {
+        var pending = database.Run(sqlite => ReadPendingBaselines(sqlite));
+        if (pending.Count == 0) return pending;
+
         var bySlug = athletes.OfType<JsonObject>()
             .Where(a => a["AthleteSlug"] is JsonValue)
             .ToDictionary(a => a["AthleteSlug"]!.GetValue<string>(), StringComparer.OrdinalIgnoreCase);
-        return database.Run(sqlite =>
+        return pending.Where(row => bySlug.TryGetValue(row.AthleteSlug, out var athlete) &&
+            AthleteDataService.ComputeBiomarkerSignature(athlete) == row.CorrectedSignature).ToList();
+    }
+
+    internal static List<PendingBadgeBaseline> ReadPendingBaselines(SqliteConnection sqlite, SqliteTransaction? transaction = null)
+    {
+        using var command = sqlite.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT AthleteSlug, CorrectedSignature FROM AthleteCorrectionBaselines WHERE BadgeBaselinePending=1;";
+        var pending = new List<PendingBadgeBaseline>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
         {
-            var pending = new List<PendingBadgeBaseline>();
-            using var command = sqlite.CreateCommand();
-            command.CommandText = "SELECT AthleteSlug, CorrectedSignature FROM AthleteCorrectionBaselines WHERE BadgeBaselinePending=1;";
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
-            {
-                var slug = reader.GetString(0);
-                var signature = reader.GetString(1);
-                if (bySlug.TryGetValue(slug, out var athlete) && AthleteDataService.ComputeBiomarkerSignature(athlete) == signature)
-                    pending.Add(new(slug, signature));
-            }
-            return pending;
-        });
+            pending.Add(new(reader.GetString(0), reader.GetString(1)));
+        }
+        return pending;
     }
 
     internal static void CompleteBadgeBaselines(SqliteConnection sqlite, SqliteTransaction transaction, IReadOnlyList<PendingBadgeBaseline> pending)

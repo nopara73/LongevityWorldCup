@@ -2,7 +2,6 @@ using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using LongevityWorldCup.Website.Tools;
 using System.Text.Json;
-using System.Text;
 using System.Security.Cryptography;
 using System.Diagnostics;
 using System.Globalization;
@@ -343,9 +342,10 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         HydrateBadgesIntoAthletesJson();           // badges into athlete JSON
 
         // persist biomarker/test signature for all athletes (so we can detect new/changed tests later)
-        var (changedSigsAtStartup, correctedAtStartup) = SyncBiomarkerSignatures();
+        var signatures = GetBiomarkerSignatures();
+        var (changedSigsAtStartup, correctedAtStartup) = SyncBiomarkerSignatures(signatures);
         SyncAgeImprovementTop10Placements(emitEvents: true, eventSubjectSlugs: changedSigsAtStartup);
-        SyncPhenoAgeTop10Placements(correctedAtStartup);
+        SyncPhenoAgeTop10Placements(signatures, correctedAtStartup);
         HydratePlacementsIntoAthletesJson();
         var becameProAtStartup = SyncProTrackStates(newlyJoined.Select(x => x.Athlete["AthleteSlug"]!.GetValue<string>()));
         becameProAtStartup.RemoveAll(item => correctedAtStartup.Contains(item.AthleteSlug));
@@ -1043,9 +1043,10 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 HydrateBadgesIntoAthletesJson();           // badges into athlete JSON
 
                 // recompute and persist biomarker/test signatures after reload
-                var (changedSigs, correctedSlugs) = SyncBiomarkerSignatures();
+                var signatures = GetBiomarkerSignatures();
+                var (changedSigs, correctedSlugs) = SyncBiomarkerSignatures(signatures);
                 SyncAgeImprovementTop10Placements(emitEvents: true, eventSubjectSlugs: changedSigs);
-                SyncPhenoAgeTop10Placements(correctedSlugs);
+                SyncPhenoAgeTop10Placements(signatures, correctedSlugs);
                 var becamePro = SyncProTrackStates(newlyJoined.Select(x => x.Athlete["AthleteSlug"]!.GetValue<string>()));
                 becamePro.RemoveAll(item => correctedSlugs.Contains(item.AthleteSlug));
                 var bioAgeImprovements = SyncBestBioAgeStates(
@@ -1596,13 +1597,11 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         return false;
     }
 
-    private void SyncPhenoAgeTop10Placements(IReadOnlySet<string> correctedSlugs)
+    private void SyncPhenoAgeTop10Placements(IReadOnlyDictionary<string, string> signatures, IReadOnlySet<string> correctedSlugs)
     {
-        var signatures = GetAthletesSnapshot().OfType<JsonObject>()
-            .ToDictionary(athlete => NormalizeAthleteSlug(athlete["AthleteSlug"]?.GetValue<string>()),
-                ComputeBiomarkerSignature, StringComparer.OrdinalIgnoreCase);
+        var byEventSlug = signatures.ToDictionary(row => NormalizeAthleteSlug(row.Key), row => row.Value, StringComparer.OrdinalIgnoreCase);
         _eventDataService.SyncPhenoAgeTop10Events(
-            GetBiologicalAgeLeaderboard("pheno"), signatures, correctedSlugs, DateTime.UtcNow);
+            GetBiologicalAgeLeaderboard("pheno"), byEventSlug, correctedSlugs, DateTime.UtcNow);
     }
 
     public bool TryGetBiologicalAgeLeaderboardEntry(string athleteSlug, string clock, out BiologicalAgeLeaderboardEntry entry)
@@ -3201,64 +3200,66 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     // ===== biomarker/test signature helpers (single-column persistence) =====
 
-    private (List<string> Changed, HashSet<string> Corrected) SyncBiomarkerSignatures()
+    private Dictionary<string, string> GetBiomarkerSignatures()
     {
-        // Computes a deterministic signature from Biomarkers and stores it in Athletes.TestSig.
-        // If nothing changed, no write occurs. This is called on startup and after reloads.
-        var athletesSnapshot = GetAthletesSnapshot();
-        var changed = new List<string>();
-        var corrected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        _db.Run(sqlite =>
+        lock (_athletesJsonLock)
+        {
+            return _athletes.OfType<JsonObject>().ToDictionary(
+                athlete => athlete["AthleteSlug"]!.GetValue<string>(), ComputeBiomarkerSignature, StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    private (List<string> Changed, HashSet<string> Corrected) SyncBiomarkerSignatures(IReadOnlyDictionary<string, string> signatures)
+    {
+        var signatureJson = JsonSerializer.Serialize(signatures);
+        return _db.Run(sqlite =>
         {
             using var tx = sqlite.BeginTransaction();
             AthleteDataCorrections.EnsureTrackingTable(sqlite, tx);
 
-            foreach (var athlete in athletesSnapshot.OfType<JsonObject>())
+            using var select = sqlite.CreateCommand();
+            select.Transaction = tx;
+            select.CommandText = $"""
+                SELECT desired.key, stored.{TestSigColumn}
+                FROM json_each(@signatures) AS desired
+                LEFT JOIN Athletes AS stored ON stored.Key = desired.key
+                WHERE stored.{TestSigColumn} IS NOT desired.value;
+                """;
+            select.Parameters.AddWithValue("@signatures", signatureJson);
+            var transitions = new List<(string Slug, string? Previous)>();
+            using (var reader = select.ExecuteReader())
             {
-                var slug = athlete["AthleteSlug"]?.GetValue<string>();
-                if (string.IsNullOrWhiteSpace(slug)) continue;
-
-                var newSig = ComputeBiomarkerSignature(athlete);
-                string? oldSig;
-
-                using (var sel = sqlite.CreateCommand())
-                {
-                    sel.Transaction = tx;
-                    sel.CommandText = $"SELECT {TestSigColumn} FROM Athletes WHERE Key=@k";
-                    sel.Parameters.AddWithValue("@k", slug);
-                    var o = sel.ExecuteScalar();
-                    oldSig = o is DBNull or null ? null : (string)o;
-                }
-
-                if (!string.Equals(oldSig, newSig, StringComparison.Ordinal))
-                {
-                    using var upd = sqlite.CreateCommand();
-                    upd.Transaction = tx;
-                    upd.CommandText = $"UPDATE Athletes SET {TestSigColumn}=@s WHERE Key=@k";
-                    upd.Parameters.AddWithValue("@s", newSig);
-                    upd.Parameters.AddWithValue("@k", slug);
-                    upd.ExecuteNonQuery();
-
-                    if (_corrections.IsSilentTransition(slug, oldSig, newSig))
-                    {
-                        AthleteDataCorrections.RememberPending(sqlite, tx, slug, newSig);
-                        corrected.Add(slug);
-                    }
-                    else
-                    {
-                        changed.Add(slug);
-                    }
-                }
+                while (reader.Read())
+                    transitions.Add((reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1)));
             }
 
-            tx.Commit();
-        });
+            using var update = sqlite.CreateCommand();
+            update.Transaction = tx;
+            update.CommandText = $"UPDATE Athletes SET {TestSigColumn}=@signature WHERE Key=@slug";
+            var key = update.Parameters.Add("@slug", SqliteType.Text);
+            var signature = update.Parameters.Add("@signature", SqliteType.Text);
+            var changed = new List<string>();
+            foreach (var (slug, previous) in transitions)
+            {
+                var current = signatures[slug];
+                key.Value = slug;
+                signature.Value = current;
+                update.ExecuteNonQuery();
+                if (_corrections.IsSilentTransition(slug, previous, current))
+                    AthleteDataCorrections.RememberPending(sqlite, tx, slug, current);
+                else
+                    changed.Add(slug);
+            }
 
-        // A restart may happen after signatures are committed but before all
-        // derived state has been rebased. Keep that same batch silent on retry.
-        corrected.UnionWith(AthleteDataCorrections.PendingForSnapshot(_db, athletesSnapshot).Select(c => c.AthleteSlug));
-        changed.RemoveAll(corrected.Contains);
-        return (changed, corrected);
+            // A restart can occur after signatures are committed but before awards are rebased.
+            var corrected = AthleteDataCorrections.ReadPendingBaselines(sqlite, tx)
+                .Where(row => signatures.TryGetValue(row.AthleteSlug, out var current) && current == row.CorrectedSignature)
+                .Select(row => row.AthleteSlug)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            changed.RemoveAll(corrected.Contains);
+            tx.Commit();
+            return (changed, corrected);
+        });
     }
 
     internal static string ComputeBiomarkerSignature(JsonObject athlete)
@@ -3267,7 +3268,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         // Date + numeric biomarker key/value pairs sorted by key.
         // This keeps signatures stable when new optional biomarker fields are introduced.
         if (athlete["Biomarkers"] is not JsonArray arr || arr.Count == 0)
-            return Sha256Hex(string.Empty);
+            return ContentHash.Sha256Hex(string.Empty);
 
         var lines = new List<string>(arr.Count);
 
@@ -3292,14 +3293,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
         lines.Sort(StringComparer.Ordinal);
         var canonical = string.Join("\n", lines);
-        return Sha256Hex(canonical);
-    }
-
-    private static string Sha256Hex(string input)
-    {
-        var bytes = Encoding.UTF8.GetBytes(input ?? "");
-        var hash = SHA256.HashData(bytes);
-        return Convert.ToHexString(hash).ToLowerInvariant();
+        return ContentHash.Sha256Hex(canonical);
     }
 
     private static string NormalizeAthleteSlug(string? slug)
