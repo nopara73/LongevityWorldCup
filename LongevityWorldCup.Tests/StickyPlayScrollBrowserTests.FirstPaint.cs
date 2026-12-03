@@ -8,6 +8,31 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class StickyPlayScrollBrowserTests
 {
+    [Fact]
+    public async Task HistoryScrollAfterPageShow_RestoresTheCompactControlsByFirstPaint()
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(),
+            ViewportSize = new() { Width = 390, Height = 844 }
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/ruleset");
+        await page.EvaluateAsync("() => document.fonts.ready");
+        await page.WaitForFunctionAsync("() => document.documentElement.hasAttribute('data-header-condense')");
+        var restored = await page.EvaluateAsync<ScrollState>($$"""
+            () => new Promise(resolve => requestAnimationFrame(() => {
+                // WebKit can report pageshow at the top, then restore scroll before paint.
+                dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+                scrollTo({ top: 700, behavior: 'instant' });
+                requestAnimationFrame(() => resolve(({{Snapshot}})()));
+            }))
+            """);
+        Assert.True(restored.PastBanner);
+        AssertScrolledState(restored);
+    }
+
     [Theory]
     [InlineData(1440, false)]
     [InlineData(1440, true)]

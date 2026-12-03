@@ -52,11 +52,13 @@ let condenseProgress = 0;
 let condenseTarget = 0;
 let condenseFrame = 0;
 let lastCondenseTime = 0;
+let restoringHeaderScroll = performance.getEntriesByType('navigation')[0]?.type === 'back_forward';
 
 // Only a layout change refits the controls. Ordinary scrolling beyond the
 // handoff leaves the header at rest.
 window.addEventListener('scroll', () => {
-    followHeaderScroll(window.scrollY);
+    if (restoringHeaderScroll) restoreHeaderScroll();
+    else followHeaderScroll(window.scrollY);
     // Text enlargement can precede both the header and the board's resize
     // notifications. Only a changed font needs another geometry measurement.
     if (!headerFontFrame) headerFontFrame = requestAnimationFrame(() => {
@@ -83,13 +85,32 @@ for (const element of [mainSiteHeader, stickySiteHeader, mainSiteHeader?.querySe
     if (element) headerResizeObserver.observe(element);
 }
 window.addEventListener('resize', queueHeaderFit);
-window.addEventListener('pageshow', queueHeaderFit);
+window.addEventListener('pageshow', event => {
+    if (event.persisted || restoringHeaderScroll) {
+        restoringHeaderScroll = true;
+        if (window.scrollY) restoreHeaderScroll();
+        else requestAnimationFrame(() => {
+            // WebKit can apply the saved position after pageshow, before paint.
+            if (restoringHeaderScroll) restoreHeaderScroll();
+        });
+    }
+    queueHeaderFit();
+});
 headerMotion.addEventListener('change', queueHeaderFit);
 document.fonts?.ready.then(queueHeaderFit);
 handleScroll(window.scrollY);
 
 function setHeaderProperty(style, name, value) {
     if (style.getPropertyValue(name) !== value) style.setProperty(name, value);
+}
+
+// History restores the reader's position without a gesture. It can deliver
+// the restored scroll before pageshow when the page is still loading.
+function restoreHeaderScroll() {
+    restoringHeaderScroll = false;
+    cancelAnimationFrame(condenseFrame);
+    condenseFrame = 0;
+    followHeaderScroll(window.scrollY, true);
 }
 
 function handleScroll(scrollPos) {

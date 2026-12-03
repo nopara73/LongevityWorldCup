@@ -52,7 +52,8 @@ public sealed class HomepagePlayActionBrowserTests(
                             DescribeActions(atTopActions));
                         Assert.All(atTop, action => AssertActionInsideViewport(path, viewport, action));
 
-                        if (phases.StickyHeaderVisible)
+                        Assert.Contains(phases.AtStickyBoundary, action => IsActionFullyInsideViewport(viewport, action));
+                        if (phases.AtStickyBoundary.Any(action => action.StickyHeaderVisible))
                         {
                             var stickyAction = Assert.Single(
                                 phases.AtStickyBoundary,
@@ -132,16 +133,13 @@ public sealed class HomepagePlayActionBrowserTests(
         var atTop = await MeasurePlayActionsAsync(page);
         await ScrollToStablePositionAsync(page, 52);
         var atStickyBoundary = await MeasurePlayActionsAsync(page);
-        var stickyHeaderVisible = await page.EvaluateAsync<bool>(
-            "() => document.getElementById('site-sticky-header')?.classList.contains('visible') === true");
         await ScrollToStablePositionAsync(page, 700);
         var afterScroll = await MeasurePlayActionsAsync(page);
         return new ScrollPhaseDiagnostics
         {
             AtTop = atTop,
             AtStickyBoundary = atStickyBoundary,
-            AfterScroll = afterScroll,
-            StickyHeaderVisible = stickyHeaderVisible
+            AfterScroll = afterScroll
         };
     }
 
@@ -150,7 +148,6 @@ public sealed class HomepagePlayActionBrowserTests(
         public VisibleActionDiagnostics[] AtTop { get; set; } = [];
         public VisibleActionDiagnostics[] AtStickyBoundary { get; set; } = [];
         public VisibleActionDiagnostics[] AfterScroll { get; set; } = [];
-        public bool StickyHeaderVisible { get; set; }
     }
 
 }

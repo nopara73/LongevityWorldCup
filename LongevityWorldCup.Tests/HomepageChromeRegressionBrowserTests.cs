@@ -522,7 +522,15 @@ public sealed class HomepageChromeRegressionBrowserTests(
                     const brand = action.classList.contains('scrolled-button')
                         ? document.querySelector('.site-sticky-header-link')
                         : document.querySelector('header[role="banner"] .header-link');
-                    const brandRect = brand?.getBoundingClientRect();
+                    // During the handoff the flex link keeps its wide layout box.
+                    // Compare PLAY with the logo and each rendered line of the wordmark.
+                    const brandRects = Array.from(brand?.querySelectorAll('img') ?? [], image => image.getBoundingClientRect());
+                    const wordmark = brand?.querySelector('.bannertext, .site-sticky-header-title');
+                    if (wordmark) {
+                        const range = document.createRange();
+                        range.selectNodeContents(wordmark);
+                        brandRects.push(...range.getClientRects());
+                    }
                     const background = style.backgroundColor.match(/[\d.]+/g)?.map(Number) ?? [];
                     return {
                         Name: action.getAttribute('aria-label'),
@@ -530,6 +538,7 @@ public sealed class HomepageChromeRegressionBrowserTests(
                         Foreground: style.color,
                         BackgroundImage: style.backgroundImage,
                         IsScrolled: action.classList.contains('scrolled-button'),
+                        StickyHeaderVisible: !!action.closest('#site-sticky-header.visible'),
                         Display: style.display,
                         Visibility: style.visibility,
                         ScrollY: scrollY,
@@ -545,10 +554,8 @@ public sealed class HomepageChromeRegressionBrowserTests(
                         Bottom: rect.bottom,
                         Width: rect.width,
                         Height: rect.height,
-                        OverlapsBrand: brandRect
-                            ? rect.left < brandRect.right && rect.right > brandRect.left
-                                && rect.top < brandRect.bottom && rect.bottom > brandRect.top
-                            : false,
+                        OverlapsBrand: brandRects.some(part => rect.left < part.right && rect.right > part.left
+                            && rect.top < part.bottom && rect.bottom > part.top),
                         BackgroundAlpha: background[3] ?? 1
                     };
                 })
@@ -638,6 +645,7 @@ public sealed class HomepageChromeRegressionBrowserTests(
         public string Foreground { get; set; } = "";
         public string BackgroundImage { get; set; } = "";
         public bool IsScrolled { get; set; }
+        public bool StickyHeaderVisible { get; set; }
         public string Display { get; set; } = "";
         public string Visibility { get; set; } = "";
         public double ScrollY { get; set; }
