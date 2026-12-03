@@ -373,6 +373,114 @@ public sealed class LeaderboardPodiumBrowserTests(
         }
     }
 
+    [Theory]
+    [InlineData(390, 844)]
+    [InlineData(1440, 900)]
+    public async Task PodiumSteppingAside_EndsHiddenOrBackAndKeepsScrolledControlsInPlace(int width, int height)
+    {
+        await using var context = await Browser.NewContextAsync(new BrowserNewContextOptions
+        {
+            BaseURL = App.BaseAddress.ToString(),
+            Locale = "en-US",
+            ReducedMotion = ReducedMotion.NoPreference,
+            ViewportSize = new ViewportSize { Width = width, Height = height }
+        });
+        await context.AddInitScriptAsync("localStorage.setItem('gmaSkipAll', 'true');");
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var podium = page.Locator(".podium");
+        await Assertions.Expect(podium).ToBeVisibleAsync();
+        const string settled = "() => !document.querySelector('.podium').classList.contains('podium--leaving') && !document.getAnimations().some(a => a.playState === 'running' && !(a instanceof CSSAnimation) && !(a instanceof CSSTransition) && a.effect?.target?.closest?.('.podium, .leaderboard-controls'))";
+
+        // From the top of the page the podium steps aside and ends hidden, out of the way.
+        var search = page.Locator("#athleteSearch");
+        await search.FillAsync("ben");
+        await page.WaitForFunctionAsync("() => document.querySelector('.podium').style.display === 'none'");
+        await page.WaitForFunctionAsync(settled);
+        await Assertions.Expect(podium).ToBeHiddenAsync();
+        Assert.Equal("", await podium.EvaluateAsync<string>("element => element.style.top + element.style.left + element.style.width"));
+
+        // Clearing brings it back, also straight after typing.
+        await page.Locator(".clear-icon").ClickAsync();
+        await page.WaitForFunctionAsync(settled);
+        await Assertions.Expect(podium).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".podium-item.first .athlete-name")).ToBeInViewportAsync();
+        await search.FillAsync("ben");
+        await page.Locator(".clear-icon").ClickAsync();
+        await page.WaitForFunctionAsync(settled);
+        await Assertions.Expect(podium).ToBeVisibleAsync();
+        Assert.Equal(1d, await podium.EvaluateAsync<double>("element => Number(getComputedStyle(element).opacity)"));
+
+        // Scrolled to the board, the controls stay under the visitor as the podium goes.
+        await page.EvaluateAsync("() => { const top = document.querySelector('.leaderboard-controls').getBoundingClientRect().top + scrollY; scrollTo({ top: top - 120, behavior: 'instant' }); }");
+        var before = await page.EvaluateAsync<double>("() => document.querySelector('.leaderboard-controls').getBoundingClientRect().top");
+        await search.FillAsync("wen");
+        await page.WaitForFunctionAsync("() => document.querySelector('.podium').style.display === 'none'");
+        await page.WaitForFunctionAsync(settled);
+        var after = await page.EvaluateAsync<double>("() => document.querySelector('.leaderboard-controls').getBoundingClientRect().top");
+        Assert.InRange(after, before - 2, before + 2);
+        await search.FillAsync("");
+        await page.WaitForFunctionAsync(settled);
+        await Assertions.Expect(podium).ToBeVisibleAsync();
+        Assert.InRange(await page.Locator(".leaderboard-controls").EvaluateAsync<double>("e => e.getBoundingClientRect().top"), before - 2, before + 2);
+    }
+
+    [Theory]
+    [InlineData(390, 844)]
+    [InlineData(1440, 900)]
+    public async Task RankingSwitch_ReversesFromThePaintedBoardAndPlacesTheChipInTheSummary(int width, int height)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(),
+            ViewportSize = new() { Width = width, Height = height },
+            ReducedMotion = ReducedMotion.NoPreference
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await page.Keyboard.PressAsync("Shift"); // Open the site's trusted-input motion gate.
+        await page.EvaluateAsync("""
+            () => {
+                const animate = Element.prototype.animate;
+                window.sampleAt = 115;
+                Element.prototype.animate = function(...args) {
+                    const animation = animate.apply(this, args);
+                    if (this.matches('.leaderboard-controls,.podium,.podium-item,.leaderboard-selection-chip--ghost')) {
+                        animation.pause();
+                        animation.currentTime = sampleAt;
+                    }
+                    return animation;
+                };
+                window.boardTop = () => document.querySelector('.leaderboard-controls').getBoundingClientRect().top;
+            }
+            """);
+        var resting = await page.EvaluateAsync<double>("boardTop()");
+        await page.Locator("label[for=view-pheno]").ClickAsync();
+        await Assertions.Expect(page.Locator("#leaderboardSelectionChips [data-chip-key='view:pheno']")).ToBeVisibleAsync();
+        var flyingChips = await page.Locator(".leaderboard-selection-chip--ghost.is-flying").CountAsync();
+        var outgoing = await page.EvaluateAsync<double>("boardTop()");
+        Assert.True(outgoing < resting - 10);
+
+        // Deliver the next selection while the board is still moving. An automation
+        // click would wait for the target to become stationary before sending it.
+        await page.EvaluateAsync("() => { window.sampleAt = 0; document.querySelector('label[for=view-ultimate]').click(); }");
+        Assert.InRange(await page.EvaluateAsync<double>("boardTop()"), outgoing - 2, outgoing + 2);
+        var returning = await page.EvaluateAsync<double>("""
+            () => {
+                for (const a of document.querySelector('.leaderboard-controls').getAnimations()) {
+                    if (a.playState === 'paused') a.currentTime = 180;
+                }
+                return boardTop();
+            }
+            """);
+        Assert.InRange(returning, outgoing + 10, resting - 1);
+        Assert.Equal(0, flyingChips);
+    }
+
     private sealed class PodiumLayout
     {
         public string Rank { get; set; } = "";

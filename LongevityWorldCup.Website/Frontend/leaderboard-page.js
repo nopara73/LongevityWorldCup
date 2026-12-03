@@ -3307,16 +3307,10 @@ function toggleClearIcon() {
 function clearSearch() {
     const searchInput = getRuntimeElementById('athleteSearch');
     const clearIcon = runtimeRoot.querySelector('.clear-icon');
-    const podium = runtimeRoot.querySelector('.podium');
-
     searchInput.value = '';
     clearIcon.classList.remove('visible');
     window.removeAllHighlights();
     performFilter(); // Reapply filters without search terms
-
-    if (podium) {
-        podium.style.display = includePodiumGlobal && !hasActiveLeaderboardState() ? 'flex' : 'none';
-    }
 
     const url = new URL(window.location.href);
     url.searchParams.delete('search');
@@ -3341,14 +3335,13 @@ const debouncedFilter = (() => {
     return debounced;
 })();
 
-function hasActiveLeaderboardState() {
+function hasActiveLeaderboardState(state = getSelectedLeaderboardState()) {
     const searchInput = getRuntimeElementById('athleteSearch');
     const hasSearch = !!(searchInput && searchInput.value.trim().length > 0);
-    return hasActiveLeaderboardFilterState() || hasSearch || (!getSelectedLeaderboardState().byFlag && window.LwcLeaderboardOrder.getState().sort !== 'rank');
+    return hasActiveLeaderboardFilterState(state) || hasSearch || (!state.byFlag && state.ordering.sort !== 'rank');
 }
 
-function hasActiveLeaderboardFilterState() {
-    const state = getSelectedLeaderboardState();
+function hasActiveLeaderboardFilterState(state = getSelectedLeaderboardState()) {
     return state.divisions.length > 0 || state.flags.length > 0 || state.generations.length > 0
         || state.exclusiveLeagues.length > 0 || state.leagueTracks.length === 1 || state.view !== 'ultimate' || state.byFlag;
 }
@@ -3427,8 +3420,8 @@ function getViewAllAthletesButton() {
     return document.getElementById('viewAllAthletesBtn');
 }
 
-function updateViewAllAthletesButton(count, updateSummary = true, allowMotion = true) {
-    if (updateSummary) updateLeaderboardSelectionSummary(count, allowMotion);
+function updateViewAllAthletesButton(count, updateSummary = true, allowMotion = true, boardGliding = false) {
+    if (updateSummary) updateLeaderboardSelectionSummary(count, allowMotion, boardGliding);
     const button = getViewAllAthletesButton();
     if (!button) return;
 
@@ -3466,7 +3459,7 @@ function selectionGhost(chip, rect, flight) {
     return ghost;
 }
 
-function updateLeaderboardSelectionSummary(count, allowMotion) {
+function updateLeaderboardSelectionSummary(count, allowMotion, boardGliding) {
     const summary = getRuntimeElementById('leaderboardSelectionSummary');
     if (!summary || !Number.isFinite(count)) return;
     const state = getSelectedLeaderboardState();
@@ -3498,11 +3491,14 @@ function updateLeaderboardSelectionSummary(count, allowMotion) {
         && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const sheetOpen = changed && isMobileDrawerViewport() && runtimeRoot.querySelector('.sidebar.expanded');
     const moveChips = motion && changed && !sheetOpen;
+    const canMoveChip = key => !boardGliding || !key.startsWith('view:');
     const before = new Map();
     if (changed) {
         for (const animation of selectionAnimations) animation.cancel();
         if (moveChips) {
-            for (const chip of previous.values()) before.set(chip, chip.getBoundingClientRect());
+            for (const [key, chip] of previous) {
+                if (canMoveChip(key)) before.set(chip, chip.getBoundingClientRect());
+            }
         }
     }
 
@@ -3560,10 +3556,12 @@ function updateLeaderboardSelectionSummary(count, allowMotion) {
     if (!moveChips) return;
 
     // Read final positions together before attaching or animating any copies.
-    const moves = Array.from(chips.children, (chip, index) => ({
-        chip, rect: chip.getBoundingClientRect(), old: before.get(chip),
-        source: before.has(chip) ? null : choices[index].source?.getBoundingClientRect()
-    }));
+    const moves = choices.flatMap((choice, index) => {
+        if (!canMoveChip(choice.key)) return [];
+        const chip = chips.children[index];
+        return [{ chip, rect: chip.getBoundingClientRect(), old: before.get(chip),
+            source: before.has(chip) ? null : choice.source?.getBoundingClientRect() }];
+    });
     const visible = rect => rect?.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
     for (const { chip, rect, old, source } of moves) {
         if (!visible(rect)) continue;
@@ -3993,6 +3991,14 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     const selectedState = getSelectedLeaderboardState();
     const query = window.normalizeString(getRuntimeElementById('athleteSearch').value.trim().toLowerCase());
     const filterKey = JSON.stringify({ ...selectedState, ordering: undefined, search: getRuntimeElementById('athleteSearch').value });
+    const podium = runtimeRoot.querySelector('.podium');
+    const showPodium = includePodiumGlobal && !hasActiveLeaderboardState(selectedState);
+    let boardGliding = false;
+    if (window.setHomepagePodiumVisible) {
+        boardGliding = window.setHomepagePodiumVisible(showPodium, Boolean(renderedLeaderboardSelection && (updateUrl || orderingOnly)));
+    } else if (podium) {
+        podium.style.display = showPodium ? 'flex' : 'none';
+    }
     const orderingSnapshot = orderingOnly && !selectedState.byFlag && leaderboardOrderingSnapshot?.athletes === athleteResults
         && leaderboardOrderingSnapshot.key === filterKey ? leaderboardOrderingSnapshot : null;
     if (!orderingSnapshot) syncFlagFilters(selectedState.byFlag);
@@ -4005,9 +4011,6 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
 
     // Get leaderboard view (ultimate | bortz | pheno | improvement | bortz-improvement | crowd)
     const currentLeaderboardView = selectedState.view;
-    if (runtimeRoot.querySelector('.leaderboard--flags') && !selectedState.byFlag) {
-        runtimeRoot.querySelector('.podium')?.style.setProperty('display', includePodiumGlobal && !hasActiveLeaderboardState() ? 'flex' : 'none');
-    }
     runtimeRoot.querySelector('.leaderboard')?.classList.toggle('leaderboard--flags', selectedState.byFlag);
     const searchInput = getRuntimeElementById('athleteSearch');
     const searchLabel = selectedState.byFlag ? 'Search flags or athletes' : 'Search athletes';
@@ -4079,7 +4082,6 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         metricHeader.textContent = metricLabel;
     }
     window.LwcLeaderboardOrder.sync(selectedState.ordering, selectedState.byFlag, metricLabel);
-    runtimeRoot.querySelector('.podium')?.style.setProperty('display', includePodiumGlobal && !hasActiveLeaderboardState() ? 'flex' : 'none');
 
     // Cache each view's order for both the table and proposed sidebar selections.
     const athletesByView = new Map([['ultimate', athleteResults]]);
@@ -4176,10 +4178,9 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         const { cohort, matching: matchingTeams } = getMatchingFlagTeams(selectedState);
         renderFlagTeams(matchingTeams.slice(0, maxAthletesGlobal), currentLeaderboardView, cohort);
         markFlagSearchReasons(uniqueSearchTerms, matchingTeams, athleteBadgeTextByName);
-        updateViewAllAthletesButton(matchingTeams.length, true, updateUrl);
+        updateViewAllAthletesButton(matchingTeams.length, true, updateUrl, boardGliding);
         updateFilterCounts(selectedState, getMatchingFlagEntries, getMatchingFlagEntries(selectedState));
         updateLeaderboardTitles(selectedState, animateLeague);
-        runtimeRoot.querySelector('.podium')?.style.setProperty('display', 'none');
         updateLeaderboardStructuredData(matchingTeams.slice(0, maxAthletesGlobal));
         finishLeaderboardFilter(selectedState, query, { updateUrl, orderingOnly });
         return;
@@ -4198,7 +4199,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     const unslicedFilteredAthletes = matchingEntries.map(entry => entry.athlete);
     athleteDialogBoardSequence = unslicedFilteredAthletes;
     const filteredAthletes = unslicedFilteredAthletes.slice(0, maxAthletesGlobal);
-    updateViewAllAthletesButton(unslicedFilteredAthletes.length, !orderingSnapshot, updateUrl);
+    updateViewAllAthletesButton(unslicedFilteredAthletes.length, !orderingSnapshot, updateUrl, boardGliding);
 
     for (const athlete of filteredAthletes) {
         if (rowsByName.has(athlete.name)) continue;
