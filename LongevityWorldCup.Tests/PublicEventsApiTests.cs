@@ -11,6 +11,38 @@ namespace LongevityWorldCup.Tests;
 public sealed class PublicEventsApiTests
 {
     [Fact]
+    public async Task FeedRevalidatesWithoutABodyUntilPublishedEventsChange()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient();
+        factory.Services.GetRequiredService<AthleteDataService>().Dispose();
+        var events = factory.Services.GetRequiredService<EventDataService>();
+        using var first = await client.GetAsync("/api/events");
+        first.EnsureSuccessStatusCode();
+        var tag = Assert.IsType<System.Net.Http.Headers.EntityTagHeaderValue>(first.Headers.ETag);
+        Assert.True(first.Headers.CacheControl?.NoCache);
+
+        using var unchanged = await Revalidate();
+        Assert.Equal(HttpStatusCode.NotModified, unchanged.StatusCode);
+        Assert.Equal(tag, unchanged.Headers.ETag);
+        Assert.Empty(await unchanged.Content.ReadAsByteArrayAsync());
+
+        var id = events.CreateCustomEvent("New result", "Visible feed change");
+        using var changed = await Revalidate();
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+        Assert.NotEqual(tag, changed.Headers.ETag);
+        using var document = JsonDocument.Parse(await changed.Content.ReadAsStringAsync());
+        Assert.Contains(document.RootElement.EnumerateArray(), item => item.GetProperty("Id").GetString() == id);
+
+        async Task<HttpResponseMessage> Revalidate()
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/events");
+            request.Headers.IfNoneMatch.Add(tag);
+            return await client.SendAsync(request);
+        }
+    }
+
+    [Fact]
     public void FeedRefreshIgnoresDeliveryWritesAndSeesCommittedContentChangesFromAnotherConnection()
     {
         using var factory = new TestWebApplicationFactory();

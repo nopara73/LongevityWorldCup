@@ -138,7 +138,15 @@ public sealed partial class EventDataService : IDisposable
     private readonly Dictionary<string, int> _customEventRetryCount = new();
     private readonly object _retryCountLock = new();
 
-    public JsonArray Events { get; private set; } = [];
+    internal sealed class PublicFeedSnapshot(JsonArray events)
+    {
+        public JsonArray Events { get; } = events;
+        public string ETag { get; } = $"W/\"{Guid.NewGuid():N}\"";
+    }
+
+    private PublicFeedSnapshot _publicFeed = new([]);
+    internal PublicFeedSnapshot PublicFeed => Volatile.Read(ref _publicFeed);
+    public JsonArray Events => PublicFeed.Events;
 
     public EventDataService(IWebHostEnvironment env, SlackEventService slackEvents, XEventService xEvents, ThreadsEventService threadsEvents, FacebookEventService facebookEvents, DatabaseManager db, ILogger<EventDataService> log, IConfiguration configuration, AthleteDataCorrections? corrections = null, Config? config = null)
     {
@@ -2178,7 +2186,7 @@ public sealed partial class EventDataService : IDisposable
             var arr = new JsonArray();
             foreach (var e in GetEvents(visibleOnWebsite: true))
                 arr.Add(e.ToJson());
-            Events = arr;
+            Volatile.Write(ref _publicFeed, new PublicFeedSnapshot(arr));
             _cachedPublicRevision = revision;
         });
     }

@@ -21,7 +21,16 @@ public sealed class EventsController(EventDataService events) : ControllerBase
     /// Event type catalog for payload formats and historical date semantics.
     /// </remarks>
     /// <response code="200">All website-visible Events, or an empty array when none exist.</response>
+    /// <response code="304">The supplied validator matches the current Event snapshot.</response>
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<PublicEventApiDocument>), StatusCodes.Status200OK)]
-    public IActionResult Get() => Ok(_events.Events);
+    [ProducesResponseType(StatusCodes.Status304NotModified)]
+    public IActionResult Get()
+    {
+        var feed = _events.PublicFeed;
+        PublicGetCacheHeaders.Apply(Response, "public,no-cache", 0, feed.ETag);
+        if (PublicGetCacheHeaders.RequestHasMatchingETag(Request.Headers, feed.ETag))
+            return StatusCode(StatusCodes.Status304NotModified);
+        return Ok(feed.Events);
+    }
 }
