@@ -23,6 +23,10 @@
     let timer;
     let clockTimer;
     let clock;
+    // Today's runner rides the leg that is under way, between the last deadline passed and the next.
+    const runner = document.createElement('span');
+    runner.className = 'ro-strip-runner';
+    runner.setAttribute('aria-hidden', 'true');
 
     // The clock is a row of single characters so only the digits that change roll.
     const renderClock = (host, text) => {
@@ -93,6 +97,9 @@
             const leg = i + 1 < ends.length ? (now - ends[i]) / (ends[i + 1] - ends[i]) : 0;
             item.style.setProperty('--ro-leg', String(Math.min(1, Math.max(0, leg))));
         });
+        const running = next > 0 ? items[next - 1] : null;
+        if (!running) runner.remove();
+        else if (runner.parentElement !== running) running.prepend(runner);
         list.dataset.roLive = '';
         tick();
         // Refresh progress while open, and meet the next deadline exactly.
@@ -267,6 +274,7 @@
         frames.clear();
         standings.classList.remove('is-playing');
         standings.classList.add('is-settled', 'is-in');
+        standings.querySelectorAll('.is-overtaking').forEach(row => row.classList.remove('is-overtaking'));
         // Commit final styles before canceling transitions created by settling.
         void standings.offsetWidth;
         standings.getAnimations({ subtree: true }).forEach(animation => animation.cancel());
@@ -296,7 +304,7 @@
     const settle = 'cubic-bezier(0.34, 1.4, 0.64, 1)';
 
     const playEntrance = (rows, steps, boardRows) => {
-        if (!moving() || standings.classList.contains('is-settled') || document.hidden) {
+        if (!moving() || typeof Element.prototype.animate !== 'function' || standings.classList.contains('is-settled') || document.hidden) {
             settleEntrance();
             return;
         }
@@ -341,7 +349,12 @@
                 { duration: offset ? 760 : 460, delay, easing: ease, fill: 'backwards' });
             const score = item.querySelector('.ro-row-score');
             if (score) countUp(score, delay + 200);
-            later(() => item.classList.add('is-landed'), delay + (offset ? 760 : 460));
+            // A climber passes over the rows it overtakes.
+            if (offset > 0) later(() => item.classList.add('is-overtaking'), delay);
+            later(() => {
+                item.classList.remove('is-overtaking');
+                item.classList.add('is-landed');
+            }, delay + (offset ? 760 : 460));
         });
         later(settleEntrance, 520 + boardRows.length * 70 + 900);
     };

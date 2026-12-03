@@ -59,6 +59,58 @@ public sealed class RejuvenationOlympicsRaceStripBrowserTests(
         Assert.All(timeline.NextHalo, shadow => Assert.NotEqual("none", shadow));
     }
 
+    [Theory]
+    [InlineData("2026-10-21T12:00:00Z", -1, 0, 1440)]
+    [InlineData("2027-01-14T12:00:00Z", 0, 0.5, 1440)]
+    [InlineData("2027-04-08T00:00:00Z", 1, 0.5, 1440)]
+    [InlineData("2027-05-01T12:00:00Z", -1, 0, 1440)]
+    [InlineData("2027-01-14T12:00:00Z", 0, 0.5, 390)]
+    public async Task Runner_StandsAtTodayOnTheLegUnderWayAndTheColumnsShareRows(string now, int leg, double progress, int width)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.Clock.SetFixedTimeAsync(DateTime.Parse(now, null, System.Globalization.DateTimeStyles.AdjustToUniversal));
+        await page.GotoAsync("/rejuvenation-olympics");
+        await Assertions.Expect(page.Locator(".ro-milestones[data-ro-live]")).ToHaveCountAsync(1);
+        var runner = page.Locator(".ro-strip-runner");
+        if (leg < 0)
+        {
+            await Assertions.Expect(runner).ToHaveCountAsync(0);
+            return;
+        }
+
+        await Assertions.Expect(page.Locator($".ro-milestones > li:nth-child({leg + 1}) > .ro-strip-runner")).ToHaveCountAsync(1);
+        var offsets = await runner.EvaluateAsync<double[]>("""
+            (runner, progress) => {
+                const item = runner.parentElement.getBoundingClientRect();
+                const next = runner.parentElement.nextElementSibling.getBoundingClientRect();
+                const node = parseFloat(getComputedStyle(runner.closest('.ro-milestones')).getPropertyValue('--ro-node'));
+                const box = runner.getBoundingClientRect();
+                const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+                const vertical = next.top >= item.bottom - 1;
+                // The fill runs from the end of this node to the start of the next one.
+                const nodeTop = vertical ? parseFloat(getComputedStyle(runner.parentElement, '::before').top) : 0;
+                const expected = vertical
+                    ? [item.left + node / 2, item.top + nodeTop + node + progress * (next.top - item.top - node)]
+                    : [item.left + node + progress * (next.left - item.left - node), item.top + node / 2];
+                return [x - expected[0], y - expected[1]];
+            }
+            """, progress);
+        Assert.All(offsets, offset => Assert.InRange(offset, -1, 1));
+        if (width < 1000) return;
+
+        var rows = await page.EvaluateAsync<double[]>("""
+            () => ['time', 'h3', 'p'].map(tag => {
+                const tops = [...document.querySelectorAll(`.ro-milestones > li > ${tag}`)].map(e => e.getBoundingClientRect().top);
+                return Math.max(...tops) - Math.min(...tops);
+            })
+            """);
+        Assert.All(rows, spread => Assert.InRange(spread, 0, 1));
+    }
+
     [Fact]
     public async Task OpenTimeline_AdvancesAtTheInclusiveDeadlineAndWhenRestored()
     {

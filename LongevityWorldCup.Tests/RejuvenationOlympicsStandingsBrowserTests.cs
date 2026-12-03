@@ -85,6 +85,39 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
     }
 
     [Theory]
+    [InlineData(1440, 900)]
+    [InlineData(390, 844)]
+    [InlineData(320, 640)]
+    public async Task Podium_StaysAPodiumOnPhonesAndEveryLaneRunsFromNameToScore(int width, int height)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/rejuvenation-olympics");
+        await Assertions.Expect(page.Locator(".ro-standings")).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-settled"));
+        await page.EvaluateAsync("() => document.fonts.ready");
+        var issues = await page.Locator(".ro-standings").EvaluateAsync<string[]>("""
+            standings => {
+                const issues = [];
+                const box = e => e.getBoundingClientRect();
+                const [first, second, third] = [1, 2, 3].map(place => box(standings.querySelector(`.ro-step[data-place='${place}'] .ro-step-block`)));
+                if (!(second.right <= first.left + 1 && first.right <= third.left + 1)) issues.push('steps are not side by side as 2-1-3');
+                if (Math.abs(first.bottom - second.bottom) > 1 || Math.abs(first.bottom - third.bottom) > 1) issues.push('steps do not stand on one floor');
+                if (!(first.top < second.top && second.top < third.top)) issues.push('steps do not rise to the champion');
+                for (const row of standings.querySelectorAll('.ro-row-link')) {
+                    const [name, score, bar] = ['.ro-row-name', '.ro-row-score', '.ro-row-bar'].map(s => box(row.querySelector(s)));
+                    if (Math.abs(bar.left - name.left) > 1 || Math.abs(bar.right - score.right) > 1) issues.push(`${row.textContent.trim()}: lane does not run from name to score`);
+                    if (bar.top < Math.max(name.bottom, score.bottom) - 1) issues.push(`${row.textContent.trim()}: lane is not under the name and score`);
+                }
+                return issues;
+            }
+            """);
+        Assert.True(issues.Length == 0, $"{width}px: {string.Join("; ", issues)}");
+    }
+
+    [Theory]
     [InlineData(ColorScheme.Light)]
     [InlineData(ColorScheme.Dark)]
     public async Task Chase_ShowsTheGapWithoutHoverOnTouchScreens(ColorScheme theme)
