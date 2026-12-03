@@ -674,8 +674,8 @@
             return { panelName, dashboardAthlete: null };
         }
 
-        const dashboardAthlete = athleteSelection.getCurrentAthlete()
-            || flow.getStoredSelectedAthlete();
+        // A history traversal can follow an unconfirmed preview on the selection screen.
+        const dashboardAthlete = flow.getStoredSelectedAthlete();
         if (!dashboardAthlete || !dashboardAthlete.Name) {
             if (window.location.pathname.toLowerCase() === getPlayRoute('dashboard')) {
                 window.location.replace(getPlayRoute('selection'));

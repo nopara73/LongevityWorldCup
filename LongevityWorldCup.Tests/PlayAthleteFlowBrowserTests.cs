@@ -384,6 +384,11 @@ public sealed class PlayAthleteFlowBrowserTests(
             window.localStorage.setItem('selectedAthleteName', athlete.Name);
             window.localStorage.setItem('hasApplication', 'true');
             """);
+        await context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """[{"Name":"Unconfirmed Preview"}]"""
+        }));
 
         var page = await context.NewPageAsync();
         var errors = new List<string>();
@@ -425,6 +430,9 @@ public sealed class PlayAthleteFlowBrowserTests(
         Assert.Equal("Browser Test Athlete", await page.Locator("#playAthleteInput").InputValueAsync());
         Assert.True(await page.Locator("#playConfirmAthleteBtn").IsEnabledAsync());
 
+        await page.Locator("#playAthleteInput").FillAsync("Unconfirmed");
+        await page.GetByRole(AriaRole.Option, new() { Name = "Unconfirmed Preview" }).ClickAsync();
+        await Assertions.Expect(page.Locator("#athleteSelectionTitle")).ToHaveTextAsync("Unconfirmed Preview");
         await page.GoForwardAsync();
         await page.WaitForDomContentLoadedUrlAsync("**/dashboard");
         await ExpectActivePlayPanelAsync(page, "athleteDashboardPanel");
