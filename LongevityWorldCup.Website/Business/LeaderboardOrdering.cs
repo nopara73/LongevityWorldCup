@@ -106,7 +106,7 @@ public static class LeaderboardOrdering
         var stats = athlete.Stats;
         var hasPheno = stats.SubmissionCount > 0 && stats.LowestPhenoAgeDateUtc.HasValue;
         var hasCrowd = stats.CrowdCount > 0;
-        var values = new Dictionary<string, LeaderboardOrderValue>
+        var values = new Dictionary<string, LeaderboardOrderValue>(Fields.Count)
         {
             ["age"] = Number(stats.ChronoAge),
             ["bortz"] = Number(stats.LowestBortzAge),
@@ -130,16 +130,23 @@ public static class LeaderboardOrdering
         };
         var panels = (athlete.Source["Biomarkers"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
         values["tests"] = Number(panels.Count);
-        var dated = panels.Select((panel, index) => (Panel: panel, Index: index, Date: ExplicitDate(panel["Date"])))
-            .Where(item => item.Date is not null).OrderBy(item => item.Date, StringComparer.Ordinal).ThenBy(item => item.Index).ToList();
+        var dated = panels.Select(panel => (Panel: panel, Date: ExplicitDate(panel["Date"])))
+            .Where(item => item.Date is not null).OrderBy(item => item.Date, StringComparer.Ordinal).ToArray();
         values["firstTest"] = new(Text: dated.FirstOrDefault().Date);
         values["lastTest"] = new(Text: dated.LastOrDefault().Date);
         foreach (var field in Fields.Where(field => field.SourceKey is not null))
         {
-            values[field.Key] = default;
-            foreach (var item in dated)
+            LeaderboardOrderValue latest = default;
+            for (var i = dated.Length - 1; i >= 0; i--)
+            {
+                var item = dated[i];
                 if (item.Panel[field.SourceKey!] is JsonValue number && number.TryGetValue<double>(out var value) && double.IsFinite(value))
-                    values[field.Key] = new(value, TestDate: item.Date);
+                {
+                    latest = new(value, TestDate: item.Date);
+                    break;
+                }
+            }
+            values[field.Key] = latest;
         }
         return values;
     }
@@ -148,9 +155,9 @@ public static class LeaderboardOrdering
     {
         if (node is not JsonValue value || !value.TryGetValue<string>(out var text) || text.Length < 10) return null;
         if (text.Length > 10 && text[10] != 'T') return null;
-        return DateOnly.TryParseExact(text[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+        return DateOnly.TryParseExact(text.AsSpan(0, 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
             && (text.Length == 10 || DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out _))
-            ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null;
+            ? text[..10] : null;
     }
 
     public static List<LeaderboardSnapshotRow> Apply(IEnumerable<LeaderboardSnapshotRow> rows, LeaderboardOrderState state)

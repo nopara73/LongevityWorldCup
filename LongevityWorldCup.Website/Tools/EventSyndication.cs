@@ -68,7 +68,8 @@ internal static class EventSyndication
             {
                 var url = Origin + "/events?event=" + Uri.EscapeDataString(item.Id);
                 var plain = XmlText(text!);
-                var title = plain.Split('\n')[0].Trim();
+                var firstNewline = plain.IndexOf('\n');
+                var title = (firstNewline < 0 ? plain : plain[..firstNewline]).Trim();
                 if (title.Length == 0) title = "Longevity World Cup update";
                 var html = "<p>" + WebUtility.HtmlEncode(plain).Replace("\n", "<br />", StringComparison.Ordinal) + "</p>";
                 if (item.Type is EventType.CustomEvent or EventType.General)
@@ -121,7 +122,7 @@ internal static class EventSyndication
                 writer.WriteEndElement();
             }
         }
-        return Encoding.UTF8.GetString(output.ToArray());
+        return Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length);
     }
 
     private static DateTime Utc(DateTime date) => date.Kind == DateTimeKind.Local
@@ -129,10 +130,23 @@ internal static class EventSyndication
     private static string AtomDate(DateTime date) => date.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", CultureInfo.InvariantCulture);
     private static string XmlText(string text)
     {
-        var result = new StringBuilder(text.Length);
-        foreach (var rune in CustomEventMarkup.NormalizeNewlines(text).EnumerateRunes())
-            if (rune.Value is 9 or 10 or 13 || rune.Value >= 32 && rune.Value is not 0xFFFE and not 0xFFFF)
-                result.Append(rune.ToString());
-        return result.ToString();
+        text = CustomEventMarkup.NormalizeNewlines(text);
+        StringBuilder? result = null;
+        var start = 0;
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (XmlConvert.IsXmlChar(text[i])) continue;
+            if (char.IsSurrogatePair(text, i))
+            {
+                i++;
+                continue;
+            }
+
+            result ??= new StringBuilder(text.Length);
+            result.Append(text, start, i - start);
+            if (char.IsSurrogate(text[i])) result.Append('\uFFFD');
+            start = i + 1;
+        }
+        return result is null ? text : result.Append(text, start, text.Length - start).ToString();
     }
 }

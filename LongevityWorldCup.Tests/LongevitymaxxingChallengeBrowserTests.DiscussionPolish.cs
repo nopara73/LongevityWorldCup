@@ -112,6 +112,75 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(page.Locator("#lmxNotes > article")).ToHaveCountAsync(6);
     }
 
+    [Theory]
+    [InlineData(1440)]
+    [InlineData(390)]
+    public async Task DiscussionPolish_ReplyLinkOpenedDuringFeedLoadReusesPendingReplyPage(int width)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 900 },
+            IsMobile = width < 600, HasTouch = width < 600
+        });
+        var state = DiscussionWorkspaceState()["public"]!;
+        var post = state["notes"]!.AsArray().Single(note => note!["participantId"]!.GetValue<string>() == "p7");
+        var stateRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseState = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var replyPageRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseReplyPage = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseDuplicate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var replyPageRequests = 0;
+        await context.RouteAsync("**/api/longevitymaxxing/state", async route =>
+        {
+            stateRequested.TrySetResult();
+            await releaseState.Task;
+            await FulfillJsonAsync(route, state.ToJsonString());
+        });
+        await context.RouteAsync("**/api/longevitymaxxing/discussion/thread?*", route =>
+            FulfillJsonAsync(route, JsonSerializer.Serialize(new { note = post, systemPost = (object?)null })));
+        await context.RouteAsync("**/api/longevitymaxxing/discussion/replies/page", async route =>
+        {
+            var firstRequest = Interlocked.Increment(ref replyPageRequests) == 1;
+            if (firstRequest) replyPageRequested.TrySetResult();
+            await (firstRequest ? releaseReplyPage.Task : releaseDuplicate.Task);
+            await FulfillJsonAsync(route, EarlierPolishReplies());
+        });
+
+        try
+        {
+            var page = await context.NewPageAsync();
+            await page.GotoAsync("/longevitymaxxing", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await stateRequested.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await page.GotoAsync("/longevitymaxxing#discussion/post/p7/5/reply/r2");
+            await replyPageRequested.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await page.EvaluateAsync("window.firstLinkStatus = document.getElementById('lmxDiscussionLinkStatus')");
+
+            // Finishing startup reapplies the current hash while the first reply page is still pending.
+            releaseState.TrySetResult();
+            await page.WaitForFunctionAsync("""
+                () => {
+                    const status = document.getElementById('lmxDiscussionLinkStatus');
+                    return status !== window.firstLinkStatus && status?.textContent === 'Loading reply…';
+                }
+                """);
+            var reply = DiscussionThread(page, "p7", 5).Locator("[data-discussion-reply-id='r2']");
+            releaseReplyPage.TrySetResult();
+            await reply.WaitForAsync(new() { State = WaitForSelectorState.Attached });
+            releaseDuplicate.TrySetResult();
+
+            await Assertions.Expect(reply).ToBeFocusedAsync();
+            await Assertions.Expect(reply).ToBeInViewportAsync();
+            await Assertions.Expect(page.Locator("#lmxDiscussionLinkStatus")).ToHaveCountAsync(0);
+            Assert.Equal(1, replyPageRequests);
+        }
+        finally
+        {
+            releaseState.TrySetResult();
+            releaseReplyPage.TrySetResult();
+            releaseDuplicate.TrySetResult();
+        }
+    }
+
     [Fact]
     public async Task DiscussionPolish_ReplyCountsKeepDraftsAndEarlierPagingOffersRetryWithoutLosingPosition()
     {

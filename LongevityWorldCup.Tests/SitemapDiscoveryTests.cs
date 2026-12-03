@@ -45,7 +45,8 @@ public sealed class SitemapDiscoveryTests(TestWebApplicationFactory sharedFactor
             new SitemapUrlEntry("/Leaderboard/", new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), "weekly", 0.1m),
             new SitemapUrlEntry("leaderboard", new DateTime(2026, 5, 30, 0, 0, 0, DateTimeKind.Utc), "daily", 0.9m),
             new SitemapUrlEntry("/league/Amateur/", new DateTime(2026, 5, 20, 0, 0, 0, DateTimeKind.Utc), "daily", 0.8m),
-            new SitemapUrlEntry("/league/amateur", new DateTime(2026, 5, 21, 0, 0, 0, DateTimeKind.Utc), "daily", 0.8m)
+            new SitemapUrlEntry("/league/amateur", new DateTime(2026, 5, 21, 0, 0, 0, DateTimeKind.Utc), "daily", 0.8m),
+            new SitemapUrlEntry("///", null, "daily", 1m)
         ]);
 
         var doc = XDocument.Parse(xml);
@@ -62,6 +63,7 @@ public sealed class SitemapDiscoveryTests(TestWebApplicationFactory sharedFactor
         Assert.Equal("2026-05-30T00:00:00Z", leaderboard.LastModified);
         var amateur = Assert.Single(urls, url => url.Loc == "https://longevityworldcup.com/league/amateur");
         Assert.Equal("2026-05-21T00:00:00Z", amateur.LastModified);
+        Assert.Equal(["https://longevityworldcup.com/", leaderboard.Loc, amateur.Loc], urls.Select(url => url.Loc));
     }
 
     [Fact]

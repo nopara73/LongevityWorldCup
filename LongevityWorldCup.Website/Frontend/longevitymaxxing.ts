@@ -874,6 +874,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     let profileTimeZoneDraft: ProfileTimeZoneDraft | null = null;
     const handledTimeZoneSuggestions = new Set<string>();
     const discussionReplyCache = new Map<string, DiscussionReplyCacheEntry>();
+    const pendingDiscussionReplyPages = new WeakMap<HTMLButtonElement, Promise<boolean>>();
     const collapsedDiscussionThreads = new Set<string>();
     const discussionDrafts = new Map<string, DiscussionDraft>();
     const discardedDiscussionDrafts = new Map<string, DiscussionDraft>();
@@ -7481,7 +7482,18 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         updateDiscussionDraftControls();
     }
 
-    async function loadEarlierDiscussionReplies(button: HTMLButtonElement, preservePosition = true): Promise<boolean> {
+    function loadEarlierDiscussionReplies(button: HTMLButtonElement, preservePosition = true): Promise<boolean> {
+        const pending = pendingDiscussionReplyPages.get(button);
+        if (pending) return pending;
+
+        // Concurrent links can need the same page. One load owns the current button and cursor.
+        const load = loadDiscussionReplyPage(button, preservePosition)
+            .finally(() => pendingDiscussionReplyPages.delete(button));
+        pendingDiscussionReplyPages.set(button, load);
+        return load;
+    }
+
+    async function loadDiscussionReplyPage(button: HTMLButtonElement, preservePosition: boolean): Promise<boolean> {
         const tokenAtStart = accessToken;
         const ownerAtStart = participantState?.participant.id;
         const article = button.closest<HTMLElement>("article[data-discussion-post-participant-id]");

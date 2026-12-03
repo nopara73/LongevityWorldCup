@@ -55,6 +55,13 @@ public sealed class PublicLeaderboardSnapshotTests
     public void Metrics_MatchJavascriptToFixed(double value, int decimals, string expected) =>
         Assert.Equal(expected, PublicHtmlFormat.Fixed(value, decimals));
 
+    [Theory]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    [InlineData(double.NaN)]
+    public void UnavailableMetricsHaveNoSign(double value) =>
+        Assert.Equal("", PublicHtmlFormat.Signed(value));
+
     [Fact]
     public void Profile_EncodesAthleteText_WithoutPublishingSourceData()
     {

@@ -47,7 +47,7 @@ public sealed class IndexNowPageContent(IWebHostEnvironment environment, string?
         // A missing manifest is an incomplete deployment, not a change/removal of every page.
         var backend = File.ReadAllLines(_manifestPath).Order(StringComparer.Ordinal).ToArray();
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        var fileHashes = new Dictionary<string, string>(StringComparer.Ordinal);
+        var templates = new Dictionary<string, (string HashEntry, string[] Partials)?>(StringComparer.Ordinal);
         foreach (var path in paths.Distinct(StringComparer.Ordinal))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -58,9 +58,8 @@ public sealed class IndexNowPageContent(IWebHostEnvironment environment, string?
             else if (path.StartsWith("/league/", StringComparison.Ordinal) || path.StartsWith("/flag/", StringComparison.Ordinal))
                 template = "leaderboard/leaderboard.html";
 
-            if (template is not null && !File.Exists(Path.Combine(_webRoot, template))) continue;
-            var files = new SortedSet<string>(StringComparer.Ordinal);
-            if (template is not null) AddTemplate(template, files);
+            var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            if (template is not null && !AddTemplate(template, files)) continue;
             if (template?.EndsWith(".html", StringComparison.Ordinal) == true)
             {
                 AddTemplate("partials/head.html", files);
@@ -68,22 +67,35 @@ public sealed class IndexNowPageContent(IWebHostEnvironment environment, string?
                 if (IsRankingPage(path)) AddTemplate("partials/leaderboard-content.html", files);
             }
 
-            var parts = files.Select(file => fileHashes.TryGetValue(file, out var hash)
-                ? file + ":" + hash
-                : file + ":" + (fileHashes[file] = Hash(File.ReadAllText(Path.Combine(_webRoot, file)).Replace("\r\n", "\n", StringComparison.Ordinal))))
-                .ToList();
-            parts.AddRange(backend.Where(line => AppliesTo(path, line)));
+            var parts = files.Values.Concat(backend.Where(line => AppliesTo(path, line)));
             result[path] = Hash(string.Join('\n', parts));
         }
         return result;
+
+        bool AddTemplate(string relativePath, SortedDictionary<string, string> files)
+        {
+            if (!templates.TryGetValue(relativePath, out var template))
+            {
+                template = ReadTemplate(relativePath);
+                templates.Add(relativePath, template);
+            }
+            if (template is not { } entry) return false;
+            if (files.TryAdd(relativePath, entry.HashEntry))
+            {
+                foreach (var partial in entry.Partials) AddTemplate(partial, files);
+            }
+            return true;
+        }
     }
 
-    private void AddTemplate(string relativePath, ISet<string> files)
+    private (string HashEntry, string[] Partials)? ReadTemplate(string relativePath)
     {
-        if (!File.Exists(Path.Combine(_webRoot, relativePath)) || !files.Add(relativePath)) return;
-        var content = File.ReadAllText(Path.Combine(_webRoot, relativePath));
-        foreach (Match partial in Partial.Matches(content))
-            AddTemplate("partials/" + partial.Groups[1].Value.ToLowerInvariant() + ".html", files);
+        var path = Path.Combine(_webRoot, relativePath);
+        if (!File.Exists(path)) return null;
+        var content = File.ReadAllText(path);
+        var partials = Partial.Matches(content)
+            .Select(match => "partials/" + match.Groups[1].Value.ToLowerInvariant() + ".html").ToArray();
+        return (relativePath + ":" + Hash(content.Replace("\r\n", "\n", StringComparison.Ordinal)), partials);
     }
 
     private static bool IsRankingPage(string path) => path == "/" || path == "/leaderboard" ||

@@ -82,6 +82,15 @@ public sealed class IndexNowTests : IDisposable
     public void SubmissionsRequireExplicitProductionOptIn(string environment, bool enabled, bool expected) =>
         Assert.Equal(expected, IndexNowOptions.CanSubmit(new TestEnvironment(_root) { EnvironmentName = environment }, new() { Enabled = enabled }));
 
+    [Fact]
+    public void FingerprintsKeepTheCanonicalBytesUsedByExistingLedgers()
+    {
+        using var document = JsonDocument.Parse("""{"z":[{"b":true,"a":1.50},null],"a":"é"}""");
+        const string canonical = """{"a":"\u00E9","z":[{"a":1.50,"b":true},null]}""";
+
+        Assert.Equal(IndexNowPageContent.Hash(canonical), IndexNowContentSnapshot.Fingerprint(document.RootElement));
+    }
+
     [Theory]
     [InlineData("/")]
     [InlineData("/events")]

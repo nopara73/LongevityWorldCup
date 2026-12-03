@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Mvc;
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.Http.Timeouts;
-using System.Text.Json;
 
 namespace LongevityWorldCup.Website.Controllers
 {
@@ -40,7 +39,7 @@ namespace LongevityWorldCup.Website.Controllers
             var address = _btc.GetDonationAddress();
             if (string.IsNullOrWhiteSpace(address)) return NoContent();
 
-            var eTag = PublicGetCacheHeaders.BuildWeakContentETag(JsonSerializer.Serialize(new { address }));
+            var eTag = PublicGetCacheHeaders.BuildWeakJsonETag(new { address });
             PublicGetCacheHeaders.Apply(Response, PublicGetCacheHeaders.StaticReferenceCacheControl, PublicGetCacheHeaders.StaticReferenceMaxAgeSeconds, eTag);
             if (PublicGetCacheHeaders.RequestHasMatchingETag(Request.Headers, eTag))
                 return StatusCode(StatusCodes.Status304NotModified);

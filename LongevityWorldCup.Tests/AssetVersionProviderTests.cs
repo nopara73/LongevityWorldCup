@@ -35,6 +35,34 @@ public sealed class AssetVersionProviderTests
     }
 
     [Theory]
+    [InlineData("/icons.svg#play", "/icons.svg?v={0}#play")]
+    [InlineData("/icons.svg?theme=dark#play", "/icons.svg?theme=dark&v={0}#play")]
+    [InlineData("/icons.svg#play?theme=dark", "/icons.svg?v={0}#play?theme=dark")]
+    public void AppendVersion_InsertsVersionBeforeFragment(string path, string expected)
+    {
+        using var temp = new TempDirectory();
+        WriteAsset(temp.Path, "wwwroot/icons.svg", "<svg/>");
+        var provider = CreateProvider(Path.Combine(temp.Path, "wwwroot"));
+
+        Assert.Equal(string.Format(expected, ExpectedVersion("<svg/>")), provider.AppendVersion(path));
+    }
+
+    [Fact]
+    public void AppendVersion_RehashesResizedAssetWithPreservedTimestamp()
+    {
+        using var temp = new TempDirectory();
+        var file = WriteAsset(temp.Path, "wwwroot/site.css", "body{}");
+        var modified = File.GetLastWriteTimeUtc(file);
+        var provider = CreateProvider(Path.Combine(temp.Path, "wwwroot"));
+        Assert.Equal($"/site.css?v={ExpectedVersion("body{}")}", provider.AppendVersion("/site.css"));
+
+        File.WriteAllText(file, "body{color:red}");
+        File.SetLastWriteTimeUtc(file, modified);
+
+        Assert.Equal($"/site.css?v={ExpectedVersion("body{color:red}")}", provider.AppendVersion("/site.css"));
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("css/site.css")]
     [InlineData("/css/missing.css")]

@@ -1,13 +1,13 @@
 using System.Globalization;
 using System.Text;
-using System.Xml.Linq;
+using System.Xml;
 
 namespace LongevityWorldCup.Website.Business;
 
 public sealed class SitemapService(LeaderboardFactsService leaderboardFacts, PublicContentFreshness freshness)
 {
     public const string SiteBaseUrl = "https://longevityworldcup.com";
-    private static readonly XNamespace SitemapNamespace = "http://www.sitemaps.org/schemas/sitemap/0.9";
+    private const string SitemapNamespace = "http://www.sitemaps.org/schemas/sitemap/0.9";
 
     public static readonly IReadOnlyList<SitemapRoute> StaticRoutes =
     [
@@ -73,41 +73,43 @@ public sealed class SitemapService(LeaderboardFactsService leaderboardFacts, Pub
 
     public static string BuildXml(IEnumerable<SitemapUrlEntry> entries)
     {
-        var distinctEntries = entries
-            .Where(e => !string.IsNullOrWhiteSpace(e.Path))
-            .GroupBy(e => NormalizePath(e.Path), StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.OrderByDescending(e => e.LastModifiedUtc).First())
-            .OrderBy(e => RouteOrder(e.Path))
-            .ThenBy(e => e.Path, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        var newestByPath = new Dictionary<string, SitemapUrlEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in entries)
+        {
+            if (string.IsNullOrWhiteSpace(entry.Path)) continue;
+            var path = NormalizePath(entry.Path);
+            if (newestByPath.TryGetValue(path, out var previous) &&
+                Nullable.Compare(entry.LastModifiedUtc, previous.LastModifiedUtc) <= 0) continue;
+            newestByPath[path] = entry.Path == path ? entry : entry with { Path = path };
+        }
 
-        var doc = new XDocument(
-            new XDeclaration("1.0", "UTF-8", null),
-            new XElement(
-                SitemapNamespace + "urlset",
-                distinctEntries.Select(entry =>
-                    new XElement(
-                        SitemapNamespace + "url",
-                        new XElement(SitemapNamespace + "loc", $"{SiteBaseUrl}{NormalizePath(entry.Path)}"),
-                        entry.LastModifiedUtc is { } modified ? new XElement(SitemapNamespace + "lastmod", modified.ToString("yyyy-MM-ddTHH:mm:ss'Z'", CultureInfo.InvariantCulture)) : null,
-                        new XElement(SitemapNamespace + "changefreq", entry.ChangeFrequency),
-                        new XElement(SitemapNamespace + "priority", entry.Priority.ToString("0.0", CultureInfo.InvariantCulture))))));
-
-        var builder = new StringBuilder();
-        builder.AppendLine(doc.Declaration?.ToString() ?? "<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
-        builder.Append(doc);
-        return builder.ToString();
+        var xml = new StringBuilder();
+        xml.AppendLine("""<?xml version="1.0" encoding="UTF-8"?>""");
+        using (var writer = XmlWriter.Create(xml, new XmlWriterSettings { Indent = true, OmitXmlDeclaration = true }))
+        {
+            writer.WriteStartElement("urlset", SitemapNamespace);
+            foreach (var entry in newestByPath.Values.OrderBy(e => RouteOrder(e.Path)).ThenBy(e => e.Path, StringComparer.OrdinalIgnoreCase))
+            {
+                writer.WriteStartElement("url", SitemapNamespace);
+                writer.WriteElementString("loc", SitemapNamespace, SiteBaseUrl + entry.Path);
+                if (entry.LastModifiedUtc is { } modified)
+                    writer.WriteElementString("lastmod", SitemapNamespace, modified.ToString("yyyy-MM-ddTHH:mm:ss'Z'", CultureInfo.InvariantCulture));
+                writer.WriteStartElement("changefreq", SitemapNamespace);
+                if (entry.ChangeFrequency is not null) writer.WriteString(entry.ChangeFrequency);
+                writer.WriteEndElement();
+                writer.WriteElementString("priority", SitemapNamespace, entry.Priority.ToString("0.0", CultureInfo.InvariantCulture));
+                writer.WriteEndElement();
+            }
+            writer.WriteEndElement();
+        }
+        return xml.ToString();
     }
 
     private static string NormalizePath(string path)
     {
-        var normalized = path.Trim();
-        if (!normalized.StartsWith('/'))
-        {
-            normalized = "/" + normalized;
-        }
-
-        return (normalized.Length > 1 ? normalized.TrimEnd('/') : normalized).ToLowerInvariant();
+        var normalized = path.Trim().TrimEnd('/');
+        if (normalized.Length == 0) return "/";
+        return (normalized.StartsWith('/') ? normalized : "/" + normalized).ToLowerInvariant();
     }
 
     private static int RouteOrder(string path)

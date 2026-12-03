@@ -16,51 +16,60 @@ public sealed record AgeImprovementLeaderboardEntry(
 /// </summary>
 public static class AgeImprovementRanking
 {
-    public static double? Metric(PhenoStatsCalculator.Result stats, string clock) => clock.ToLowerInvariant() switch
+    public static double? Metric(PhenoStatsCalculator.Result stats, string clock) =>
+        Improvement(stats, UsesBortz(clock));
+
+    private static bool UsesBortz(string clock) => clock.ToLowerInvariant() switch
     {
-        "pheno" => stats.PhenoAgeImprovementFromWorst,
-        "bortz" => stats.BortzAgeImprovementFromWorst,
+        "pheno" => false,
+        "bortz" => true,
         _ => throw new ArgumentOutOfRangeException(nameof(clock), clock, "Unknown improvement clock.")
     };
 
+    private static double? Improvement(PhenoStatsCalculator.Result stats, bool useBortz) =>
+        useBortz ? stats.BortzAgeImprovementFromWorst : stats.PhenoAgeImprovementFromWorst;
+
     public static IReadOnlyList<AgeImprovementLeaderboardEntry> Rank(
-        IEnumerable<PhenoStatsCalculator.Result> stats, string clock)
+        IEnumerable<PhenoStatsCalculator.Result> stats, string clock) => Rank(stats, clock, holdersOnly: false);
+
+    public static IReadOnlyList<AgeImprovementLeaderboardEntry> RedemptionArcHolders(
+        IEnumerable<PhenoStatsCalculator.Result> stats, string clock) => Rank(stats, clock, holdersOnly: true);
+
+    private static IReadOnlyList<AgeImprovementLeaderboardEntry> Rank(
+        IEnumerable<PhenoStatsCalculator.Result> stats, string clock, bool holdersOnly)
     {
         clock = clock.ToLowerInvariant();
-        var useBortz = clock switch
+        var useBortz = UsesBortz(clock);
+        ArgumentNullException.ThrowIfNull(stats);
+        var candidates = new List<(PhenoStatsCalculator.Result Stats, double Improvement, double AgeReduction)>();
+        var best = 0d;
+        foreach (var athlete in stats)
         {
-            "pheno" => false,
-            "bortz" => true,
-            _ => throw new ArgumentOutOfRangeException(nameof(clock), clock, "Unknown improvement clock.")
-        };
-        return stats.Select(s => new
+            var count = useBortz ? athlete.BortzSubmissionCount : athlete.SubmissionCount;
+            var reduction = useBortz ? athlete.BortzAgeReduction : athlete.AgeReduction;
+            if (!athlete.DobUtc.HasValue || count < 2 || reduction is not { } ageReduction || !double.IsFinite(ageReduction) ||
+                Improvement(athlete, useBortz) is not { } improvement || !double.IsFinite(improvement)) continue;
+
+            if (holdersOnly)
             {
-                Stats = s,
-                Improvement = Metric(s, clock),
-                AgeReduction = useBortz ? s.BortzAgeReduction : s.AgeReduction,
-                SubmissionCount = useBortz ? s.BortzSubmissionCount : s.SubmissionCount
-            })
-            .Where(row => row.Stats.DobUtc.HasValue && row.SubmissionCount >= 2 &&
-                row.Improvement is { } improvement && double.IsFinite(improvement) &&
-                row.AgeReduction is { } reduction && double.IsFinite(reduction))
-            .OrderBy(row => row.Improvement!.Value)
-            .ThenBy(row => row.AgeReduction!.Value)
+                // Only negative scores earn the badge. All ties share it.
+                if (improvement >= 0 || improvement > best) continue;
+                if (improvement < best)
+                {
+                    best = improvement;
+                    candidates.Clear();
+                }
+            }
+            candidates.Add((athlete, improvement, ageReduction));
+        }
+        if (holdersOnly && candidates.Count == 0) return [];
+        return candidates.OrderBy(row => row.Improvement)
+            .ThenBy(row => row.AgeReduction)
             .ThenBy(row => row.Stats.DobUtc!.Value)
             .ThenBy(row => row.Stats.Name, StringComparer.Ordinal)
             .Select((row, index) => new AgeImprovementLeaderboardEntry(
                 row.Stats.Slug, row.Stats.Name, clock, index + 1,
-                row.Improvement!.Value, row.AgeReduction!.Value))
+                row.Improvement, row.AgeReduction))
             .ToList();
-    }
-
-    public static IReadOnlyList<AgeImprovementLeaderboardEntry> RedemptionArcHolders(
-        IEnumerable<PhenoStatsCalculator.Result> stats, string clock)
-    {
-        var ranked = Rank(stats, clock);
-        if (ranked.Count == 0 || ranked[0].Improvement >= 0)
-            return [];
-
-        // The badge shares the best score; leaderboard tie-breakers only order those holders.
-        return ranked.TakeWhile(row => row.Improvement == ranked[0].Improvement).ToList();
     }
 }

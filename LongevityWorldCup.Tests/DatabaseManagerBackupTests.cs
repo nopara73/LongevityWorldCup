@@ -1,4 +1,5 @@
 using LongevityWorldCup.Website.Business;
+using Microsoft.Data.Sqlite;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
@@ -38,12 +39,47 @@ public sealed class DatabaseManagerBackupTests
         Directory.CreateDirectory(backupDir);
         var unrelatedDatabase = Path.Combine(backupDir, "manual-snapshot.db");
         File.WriteAllText(unrelatedDatabase, "not managed by DatabaseManager");
+        var manualCopy = Path.Combine(backupDir, "LongevityWC_before-import.db");
+        File.WriteAllText(manualCopy, "operator copy");
+        var legacyBackup = Path.Combine(backupDir, "LongevityWC_20250501_123000.db");
+        File.WriteAllText(legacyBackup, "earlier timestamp-only filename");
 
         database.BackupDatabase(backupDir, maxBackupFiles: 1);
-        database.BackupDatabase(backupDir, maxBackupFiles: 1);
+        var latest = database.BackupDatabase(backupDir, maxBackupFiles: 1);
 
         Assert.True(File.Exists(unrelatedDatabase));
-        Assert.Single(Directory.GetFiles(backupDir, "LongevityWC_*.db", SearchOption.TopDirectoryOnly));
+        Assert.Equal("operator copy", File.ReadAllText(manualCopy));
+        Assert.False(File.Exists(legacyBackup));
+        Assert.Equal([latest, manualCopy, unrelatedDatabase], Directory.GetFiles(backupDir).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void BackupDatabase_IncludesCommittedWalChangesWhileAnOlderReaderIsOpen()
+    {
+        using var temp = new TempDirectory();
+        var path = Path.Combine(temp.Path, "live.db");
+        using var database = new DatabaseManager(dbPath: path, busyTimeoutMs: 50);
+        database.Run(sqlite => Scalar(sqlite, "CREATE TABLE Sample (Value INTEGER); INSERT INTO Sample VALUES (1);"));
+        using var reader = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        reader.Open();
+        using var transaction = reader.BeginTransaction(deferred: true);
+        Assert.Equal(1L, Scalar(reader, "SELECT Value FROM Sample;", transaction));
+        database.Run(sqlite => Scalar(sqlite, "UPDATE Sample SET Value = 2;"));
+
+        var backup = database.BackupDatabase(Path.Combine(temp.Path, "backups"));
+        using var restored = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = backup, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+        restored.Open();
+        Assert.Equal(2L, Scalar(restored, "SELECT Value FROM Sample;"));
+        Assert.Equal("ok", Scalar(restored, "PRAGMA integrity_check;"));
+        Assert.Equal(1L, Scalar(reader, "SELECT Value FROM Sample;", transaction));
+
+        static object? Scalar(SqliteConnection connection, string sql, SqliteTransaction? transaction = null)
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = sql;
+            return command.ExecuteScalar();
+        }
     }
 
     private sealed class TempDirectory : IDisposable

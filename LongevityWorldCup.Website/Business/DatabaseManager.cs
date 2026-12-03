@@ -137,47 +137,52 @@ public sealed class DatabaseManager : IDisposable
         Directory.CreateDirectory(backupDir);
 
         var backupFile = Path.Combine(backupDir, $"{filePrefix}{DateTime.UtcNow:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}.db");
-
         Run(sqlite =>
         {
-            using (var chk = sqlite.CreateCommand())
+            var expired = FindExpiredBackups(backupDir, filePrefix, maxBackupFiles);
+            try
             {
-                chk.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
-                chk.ExecuteNonQuery();
+                var destination = new SqliteConnectionStringBuilder { DataSource = backupFile, Pooling = false };
+                using var dest = new SqliteConnection(destination.ToString());
+                dest.Open();
+                // The online backup reads committed WAL data even while an older reader is active.
+                sqlite.BackupDatabase(dest);
             }
-
-            var backupConnectionString = new SqliteConnectionStringBuilder
+            catch
             {
-                DataSource = backupFile,
-                Pooling = false
-            }.ToString();
-
-            using var dest = new SqliteConnection(backupConnectionString);
-            dest.Open();
-            sqlite.BackupDatabase(dest);
+                if (File.Exists(backupFile)) File.Delete(backupFile);
+                throw;
+            }
+            foreach (var file in expired)
+            {
+                try { file.Delete(); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
         });
+        return backupFile;
+    }
 
+    private static FileInfo[] FindExpiredBackups(string backupDir, string prefix, int maxBackupFiles)
+    {
         try
         {
-            var files = new List<FileInfo>();
-            foreach (var f in Directory.GetFiles(backupDir, "*.db"))
-            {
-                if (Path.GetFileName(f).StartsWith(filePrefix, StringComparison.Ordinal))
-                    files.Add(new FileInfo(f));
-            }
-
-            files.Sort((a, b) => b.CreationTimeUtc.CompareTo(a.CreationTimeUtc));
-
-            for (var i = maxBackupFiles; i < files.Count; i++)
-            {
-                try { files[i].Delete(); } catch { }
-            }
+            return new DirectoryInfo(backupDir).EnumerateFiles("*.db")
+                .Where(file => IsManagedBackupName(file.Name, prefix))
+                .OrderByDescending(file => file.CreationTimeUtc).ThenByDescending(file => file.Name, StringComparer.Ordinal)
+                .Skip(maxBackupFiles - 1).ToArray();
         }
-        catch
-        {
-        }
+        catch (IOException) { return []; }
+        catch (UnauthorizedAccessException) { return []; }
+    }
 
-        return backupFile;
+    private static bool IsManagedBackupName(string fileName, string prefix)
+    {
+        var stem = Path.GetFileNameWithoutExtension(fileName.AsSpan());
+        if (!stem.StartsWith(prefix, StringComparison.Ordinal)) return false;
+        var id = stem[prefix.Length..];
+        // Older backups use the UTC timestamp alone. Newer ones append a GUID.
+        return (id.Length == 15 || id.Length == 48 && id[15] == '_' && Guid.TryParseExact(id[16..], "N", out _))
+            && id[8] == '_' && id[..8].IndexOfAnyExceptInRange('0', '9') < 0
+            && id[9..15].IndexOfAnyExceptInRange('0', '9') < 0;
     }
 
     public void Dispose()

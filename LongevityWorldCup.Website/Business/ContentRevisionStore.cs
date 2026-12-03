@@ -18,8 +18,16 @@ public sealed class ContentRevisionStore
             : new(StringComparer.Ordinal);
     }
 
-    public DateTimeOffset? Observe(string key, string contentHash, DateTimeOffset observedAtUtc) =>
-        Observe(new Dictionary<string, string> { [key] = contentHash }, observedAtUtc)[key];
+    public DateTimeOffset? Observe(string key, string contentHash, DateTimeOffset observedAtUtc)
+    {
+        lock (_gate)
+        {
+            Dictionary<string, ContentRevision>? updated = null;
+            var revision = ObserveRevision(key, contentHash, observedAtUtc, ref updated);
+            Commit(updated);
+            return revision.ChangedAtUtc;
+        }
+    }
 
     public IReadOnlyDictionary<string, DateTimeOffset?> GetChangeDates(string prefix)
     {
@@ -33,21 +41,9 @@ public sealed class ContentRevisionStore
         lock (_gate)
         {
             Dictionary<string, ContentRevision>? updated = null;
-            var result = new Dictionary<string, DateTimeOffset?>(StringComparer.Ordinal);
+            var result = new Dictionary<string, DateTimeOffset?>(content.Count, StringComparer.Ordinal);
             foreach (var (key, hash) in content)
-            {
-                _revisions.TryGetValue(key, out var previous);
-                var revision = previous;
-                if (previous is null || previous.Hash != hash)
-                {
-                    // The first observation establishes a baseline, not a publication date.
-                    // Unknown historical dates stay unknown until a real change is observed.
-                    revision = new ContentRevision(hash, previous is null ? null : observedAtUtc.ToUniversalTime());
-                    updated ??= new Dictionary<string, ContentRevision>(_revisions, StringComparer.Ordinal);
-                    updated[key] = revision;
-                }
-                result[key] = revision!.ChangedAtUtc;
-            }
+                result[key] = ObserveRevision(key, hash, observedAtUtc, ref updated).ChangedAtUtc;
             if (completePrefix is not null)
             {
                 foreach (var (key, previous) in _revisions)
@@ -57,13 +53,29 @@ public sealed class ContentRevisionStore
                     updated[key] = new ContentRevision("unpublished", observedAtUtc.ToUniversalTime());
                 }
             }
-            if (updated is not null)
-            {
-                Save(updated);
-                _revisions = updated;
-            }
+            Commit(updated);
             return result;
         }
+    }
+
+    private ContentRevision ObserveRevision(string key, string hash, DateTimeOffset observedAtUtc,
+        ref Dictionary<string, ContentRevision>? updated)
+    {
+        _revisions.TryGetValue(key, out var previous);
+        if (previous is not null && previous.Hash == hash) return previous;
+
+        // The first observation establishes a baseline. Only a later change has a known date.
+        var revision = new ContentRevision(hash, previous is null ? null : observedAtUtc.ToUniversalTime());
+        updated ??= new Dictionary<string, ContentRevision>(_revisions, StringComparer.Ordinal);
+        updated[key] = revision;
+        return revision;
+    }
+
+    private void Commit(Dictionary<string, ContentRevision>? updated)
+    {
+        if (updated is null) return;
+        Save(updated);
+        _revisions = updated;
     }
 
     private void Save(Dictionary<string, ContentRevision> revisions)
