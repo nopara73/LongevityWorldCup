@@ -81,6 +81,42 @@ public sealed class SiteStatisticsServiceTests
         }
     }
 
+    [Fact]
+    public async Task AnalyticsShutdownHonorsTheDeadlineWhileWaitingForTheFirstWrite()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), "LongevityWorldCup.Tests", $"{Guid.NewGuid():N}.db");
+        await using var cleanup = new TempDatabaseCleanup(dbPath);
+        using var database = new DatabaseManager(dbPath: dbPath);
+        var service = new SiteStatisticsService(database, NullLogger<SiteStatisticsService>.Instance);
+        await service.StartAsync(default);
+        await service.RecordServerEventAsync("pending_event", sessionId: "shutdown");
+
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var owner = database.RunAsync(_ => release.Task);
+        using var deadline = new CancellationTokenSource();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopping = Task.Run(() =>
+        {
+            var result = service.StopAsync(deadline.Token);
+            started.SetResult();
+            return result;
+        });
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            deadline.Cancel();
+            await stopping.WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        finally
+        {
+            deadline.Cancel();
+            release.SetResult();
+            await owner;
+            await stopping;
+        }
+        Assert.Equal("pending_event", Assert.Single((await service.GetDashboardAsync(new())).Events).EventName);
+    }
+
     [Theory]
     [InlineData("direct", false)]
     [InlineData("direct", true)]

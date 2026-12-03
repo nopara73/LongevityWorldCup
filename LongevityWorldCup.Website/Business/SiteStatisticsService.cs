@@ -72,7 +72,6 @@ public sealed partial class SiteStatisticsService : IHostedService
     private readonly SemaphoreSlim _flushGate = new(1, 1);
     // Only the flush gate's owner accesses this batch. Keep it until SQLite commits.
     private readonly List<QueuedSiteStatisticEvent> _pendingWrite = new();
-    private readonly object _initLock = new();
     private CancellationTokenSource? _backgroundCts;
     private Task? _backgroundTask;
     private int _queuedEventCount;
@@ -96,19 +95,15 @@ public sealed partial class SiteStatisticsService : IHostedService
         _backgroundCts?.Cancel();
 
         if (_backgroundTask is not null)
-        {
-            try
-            {
-                await Task.WhenAny(_backgroundTask, Task.Delay(TimeSpan.FromSeconds(2), cancellationToken)).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-            }
-        }
+            await Task.WhenAny(_backgroundTask, Task.Delay(TimeSpan.FromSeconds(2), cancellationToken)).ConfigureAwait(false);
 
         try
         {
-            await FlushQueuedEventsAsync(CancellationToken.None).ConfigureAwait(false);
+            await FlushQueuedEventsAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogDebug("Site statistics flush reached the shutdown deadline.");
         }
         catch (Exception ex)
         {
@@ -185,7 +180,7 @@ public sealed partial class SiteStatisticsService : IHostedService
 
     public async Task<SiteStatisticsDashboardResponse> GetDashboardAsync(SiteStatisticsDashboardQuery query, CancellationToken ct = default)
     {
-        EnsureInitialized();
+        await EnsureInitializedAsync(ct).ConfigureAwait(false);
         await FlushQueuedEventsAsync(ct).ConfigureAwait(false);
 
         var now = DateTimeOffset.UtcNow;
@@ -227,7 +222,7 @@ public sealed partial class SiteStatisticsService : IHostedService
         SiteStatisticsDashboardEventsPageQuery query,
         CancellationToken ct = default)
     {
-        EnsureInitialized();
+        await EnsureInitializedAsync(ct).ConfigureAwait(false);
         await FlushQueuedEventsAsync(ct).ConfigureAwait(false);
 
         if (query.FromUtc is null || query.ToUtc is null)
@@ -809,7 +804,7 @@ public sealed partial class SiteStatisticsService : IHostedService
             if (_pendingWrite.Count == 0 && Volatile.Read(ref _queuedEventCount) <= 0)
                 return;
 
-            EnsureInitialized();
+            await EnsureInitializedAsync(ct).ConfigureAwait(false);
             while (true)
             {
                 while (_pendingWrite.Count < FlushBatchSize && _queuedEvents.TryDequeue(out var item))
@@ -932,6 +927,7 @@ public sealed partial class SiteStatisticsService : IHostedService
 
             foreach (var item in events)
             {
+                ct.ThrowIfCancellationRequested();
                 sessionHashParam.Value = item.SessionHash;
                 firstSeenParam.Value = item.OccurredAtUtc;
                 landingRouteParam.Value = item.LandingRoute ?? (object)DBNull.Value;
@@ -971,17 +967,14 @@ public sealed partial class SiteStatisticsService : IHostedService
         }, ct);
     }
 
-    private void EnsureInitialized()
+    private Task EnsureInitializedAsync(CancellationToken ct)
     {
-        if (_initialized)
-            return;
+        if (Volatile.Read(ref _initialized))
+            return Task.CompletedTask;
 
-        lock (_initLock)
+        return _database.RunAsync(sqlite =>
         {
-            if (_initialized)
-                return;
-
-            _database.Run(sqlite =>
+            if (!_initialized)
             {
                 sqlite.CreateFunction<string?, string?, string?, string>("stats_source", NormalizeSource, isDeterministic: true);
                 sqlite.CreateFunction<string?, string?, string?>("stats_ai_provider", (host, tag) => AiReferralPolicy.Classify(host, tag)?.Provider, isDeterministic: true);
@@ -1057,10 +1050,10 @@ public sealed partial class SiteStatisticsService : IHostedService
                     migrate.CommandText = "ALTER TABLE SiteStatisticSessions ADD COLUMN FirstTouchCaptured INTEGER NOT NULL DEFAULT 1;";
                     migrate.ExecuteNonQuery();
                 }
-            });
-
-            _initialized = true;
-        }
+                Volatile.Write(ref _initialized, true);
+            }
+            return Task.CompletedTask;
+        }, ct);
     }
 
     private static SessionFirstTouch BuildFirstTouch(
