@@ -384,11 +384,16 @@ public sealed class PlayAthleteFlowBrowserTests(
             window.localStorage.setItem('selectedAthleteName', athlete.Name);
             window.localStorage.setItem('hasApplication', 'true');
             """);
-        await context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
+        var releaseDirectory = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/api/data/athletes", async route =>
         {
-            ContentType = "application/json",
-            Body = """[{"Name":"Unconfirmed Preview"}]"""
-        }));
+            await releaseDirectory.Task;
+            await route.FulfillAsync(new()
+            {
+                ContentType = "application/json",
+                Body = """[{"Name":"Unconfirmed Preview"}]"""
+            });
+        });
 
         var page = await context.NewPageAsync();
         var errors = new List<string>();
@@ -431,6 +436,8 @@ public sealed class PlayAthleteFlowBrowserTests(
         Assert.True(await page.Locator("#playConfirmAthleteBtn").IsEnabledAsync());
 
         await page.Locator("#playAthleteInput").FillAsync("Unconfirmed");
+        try { await Assertions.Expect(page.Locator("#playConfirmAthleteBtn")).ToBeDisabledAsync(); }
+        finally { releaseDirectory.TrySetResult(); }
         await page.GetByRole(AriaRole.Option, new() { Name = "Unconfirmed Preview" }).ClickAsync();
         await Assertions.Expect(page.Locator("#athleteSelectionTitle")).ToHaveTextAsync("Unconfirmed Preview");
         await page.GoForwardAsync();

@@ -1067,9 +1067,7 @@ function createAthleteSelectionController(
         input.addEventListener("input", () => {
             hasUserEditedInput = true;
             retryAthleteLoad();
-            if (athleteAutocompleteReady) {
-                renderAthleteMatches();
-            }
+            renderAthleteMatches();
         });
 
         input.addEventListener("keydown", event => {

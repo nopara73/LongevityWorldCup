@@ -115,6 +115,12 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         var saved = await page.EvaluateAsync<string>("sessionStorage.getItem('lmx-discussion-drafts:p1')");
         Assert.DoesNotContain("browser-token", saved);
         Assert.Matches("^[a-f0-9]{32}$", payloads[0]["replyId"]!.GetValue<string>());
+        const string updatedParent = "I tried the smaller version again today.";
+        foreach (var notes in new[] { state["notes"]!, state["public"]!["notes"]! })
+        {
+            var parent = notes.AsArray()[0]!["replies"]!.AsArray().Single(reply => (string?)reply!["id"] == "r3")!;
+            parent["body"] = updatedParent;
+        }
         page.Dialog += (_, modal) => _ = modal.AcceptAsync();
         await page.ReloadAsync();
         thread = DiscussionThread(page, "p7", 5);
@@ -122,6 +128,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(textarea).ToHaveValueAsync("@Dee I’ll try the smaller version tomorrow.");
         Assert.Equal(new[] { 5, 15 }, await textarea.EvaluateAsync<int[]>("e => [e.selectionStart, e.selectionEnd]"));
         await Assertions.Expect(thread.Locator(".lmx-discussion-composer-heading label")).ToHaveTextAsync("Reply to Dee");
+        await Assertions.Expect(thread.Locator("[data-discussion-compose-context]")).ToContainTextAsync(updatedParent);
         await thread.Locator("[data-reply-submit]").ClickAsync();
         var accepted = thread.Locator($"[data-discussion-reply-id='{payloads[0]["replyId"]!.GetValue<string>()}']");
         await Assertions.Expect(accepted).ToBeFocusedAsync();
@@ -189,6 +196,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         page.Dialog += (_, dialog) => _ = dialog.AcceptAsync();
         await parentItem.Locator("[data-discussion-reply-delete]").ClickAsync();
         await Assertions.Expect(childContext).ToHaveTextAsync("Original reply unavailable");
+        await Assertions.Expect(thread.Locator(".lmx-discussion-composer-heading label")).ToHaveTextAsync("Reply");
         await Assertions.Expect(thread.Locator("[data-discussion-compose-context]")).ToContainTextAsync("Original reply unavailable");
         await Assertions.Expect(thread.Locator("textarea")).ToHaveValueAsync("Keep my response draft.");
     }
