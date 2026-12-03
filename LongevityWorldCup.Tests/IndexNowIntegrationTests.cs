@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Business.IndexNow;
@@ -40,5 +41,44 @@ public sealed class IndexNowIntegrationTests(TestWebApplicationFactory factory)
         Assert.Equal(expected, first.Keys.Order(StringComparer.Ordinal).ToArray());
         Assert.True(first.Count > 100);
         Assert.DoesNotContain(first.Keys, url => url.Contains("/athletes/", StringComparison.Ordinal) || url.Contains('?'));
+    }
+
+    [Fact]
+    public void CatalogDocumentsAndProfileRoutesUseTheSameRosterDuringAnUpdate()
+    {
+        var events = factory.Services.GetRequiredService<EventDataService>();
+        var clock = new SummaryClock();
+        var roster = new UpdatingRoster();
+        var revisions = new ContentRevisionStore();
+        var facts = new LeaderboardFactsService(roster, revisions, events, clock);
+        var content = new IndexNowContentSnapshot(facts, events,
+            factory.Services.GetRequiredService<LongevitymaxxingChallengeService>(),
+            factory.Services.GetRequiredService<IndexNowPageContent>(), clock);
+
+        var urls = content.Build(default);
+        var initial = new LeaderboardFactsService(new MutableAthleteSnapshot(AiSummaryTests.Athletes()),
+            new ContentRevisionStore(), events, clock);
+        Assert.Contains(SitemapService.SiteBaseUrl + "/athlete/alpha", urls.Keys);
+        Assert.Equal(IndexNowPageContent.Hash(initial.GetAthleteNamesMarkdown().Markdown),
+            urls[SitemapService.SiteBaseUrl + "/ai/athlete-names.md"]);
+        Assert.Equal(1, roster.Reads);
+
+        using var freshness = new PublicContentFreshness(content, revisions, facts, clock);
+        var sitemap = new SitemapService(facts, freshness).BuildXml();
+        Assert.Contains("/athlete/beta", sitemap);
+        Assert.DoesNotContain("/athlete/alpha", sitemap);
+        Assert.Equal(2, roster.Reads);
+    }
+
+    private sealed class UpdatingRoster : IAthleteSnapshotProvider
+    {
+        public int Reads { get; private set; }
+
+        public JsonArray GetAthletesSnapshot()
+        {
+            var data = AiSummaryTests.Athletes();
+            if (++Reads > 1) data.RemoveAt(0);
+            return data;
+        }
     }
 }

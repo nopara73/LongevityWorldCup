@@ -16,10 +16,18 @@ public sealed class LeaderboardFactsService(
 
     public LeaderboardSnapshot GetLeaderboardSnapshot() => Locked(() => GetSnapshot().Leaderboard);
 
-    internal FactsSnapshot Capture(DateTime? asOf = null) => Locked(() =>
+    internal (FactsSnapshot Facts, IReadOnlyDictionary<string, LeaderboardFactsDocument> Documents) CaptureCatalog(
+        DateTime? asOf = null, CancellationToken cancellationToken = default) => Locked(() =>
     {
         var snapshot = GetSnapshot(asOf);
-        return snapshot with { Athletes = snapshot.Athletes.DeepClone().AsArray() };
+        var documents = new Dictionary<string, LeaderboardFactsDocument>(StringComparer.Ordinal);
+        foreach (var route in SitemapService.StaticRoutes)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (BuildDocumentForPath(route.Path, snapshot) is { } document)
+                documents.Add(route.Path, document);
+        }
+        return (snapshot with { Athletes = snapshot.Athletes.DeepClone().AsArray() }, documents);
     });
 
     private T Locked<T>(Func<T> build)
@@ -29,17 +37,25 @@ public sealed class LeaderboardFactsService(
         lock (_gate) return build();
     }
 
-    public LeaderboardFactsDocument? GetDocumentForPath(string path) => path switch
+    public LeaderboardFactsDocument? GetDocumentForPath(string path) => path.StartsWith("/ai/", StringComparison.Ordinal)
+        ? Locked(() => BuildDocumentForPath(path, null)) : DiscoveryDocument(path);
+
+    private LeaderboardFactsDocument? BuildDocumentForPath(string path, FactsSnapshot? snapshot) => path switch
     {
-        "/ai/leaderboard.md" => GetLeaderboardMarkdown(),
-        "/ai/athlete-names.md" => GetAthleteNamesMarkdown(),
+        "/ai/leaderboard.md" => BuildLeaderboardMarkdown(snapshot ?? GetSnapshot()),
+        "/ai/athlete-names.md" => BuildAthleteNamesMarkdown(snapshot ?? GetSnapshot()),
+        _ when path.StartsWith("/ai/league/", StringComparison.Ordinal) && path.EndsWith(".md", StringComparison.Ordinal)
+            => BuildLeagueMarkdown(path["/ai/league/".Length..^3], snapshot),
+        _ when path.StartsWith("/ai/athlete/", StringComparison.Ordinal) && path.EndsWith(".md", StringComparison.Ordinal)
+            => BuildAthleteMarkdown(path["/ai/athlete/".Length..^3]),
+        _ => DiscoveryDocument(path)
+    };
+
+    private LeaderboardFactsDocument? DiscoveryDocument(string path) => path switch
+    {
         "/llms.txt" or "/ai/index.md" => Document(path, "/", AiDiscoveryCatalog.Markdown(false), false),
         "/llms-full.txt" => Document(path, "/", AiDiscoveryCatalog.Markdown(true), false),
         "/.well-known/agent-card.json" => Document(path, "/", AiDiscoveryCatalog.AgentCard(), false),
-        _ when path.StartsWith("/ai/league/", StringComparison.Ordinal) && path.EndsWith(".md", StringComparison.Ordinal)
-            => GetLeagueMarkdown(path["/ai/league/".Length..^3]),
-        _ when path.StartsWith("/ai/athlete/", StringComparison.Ordinal) && path.EndsWith(".md", StringComparison.Ordinal)
-            => GetAthleteMarkdown(path["/ai/athlete/".Length..^3]),
         _ => null
     };
 
@@ -51,22 +67,18 @@ public sealed class LeaderboardFactsService(
         var day = asOf?.Date ?? _clock.GetUtcNow().UtcDateTime.Date;
         var key = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ":" +
             PublicGetCacheHeaders.BuildWeakJsonETag(source);
-        lock (_gate)
-        {
-            if (_snapshotKey == key) return _snapshot!;
-            var stats = PhenoStatsCalculator.BuildAll(source, day);
-            var leaderboard = LeaderboardSnapshotBuilder.Build(AthleteDataService.BuildRankingsOrder(source, stats), source, SiteBaseUrl);
-            _snapshot = new FactsSnapshot(source, leaderboard, stats, day);
-            _snapshotKey = key;
-            return _snapshot;
-        }
+        if (_snapshotKey == key) return _snapshot!;
+        var stats = PhenoStatsCalculator.BuildAll(source, day);
+        var leaderboard = LeaderboardSnapshotBuilder.Build(AthleteDataService.BuildRankingsOrder(source, stats), source, SiteBaseUrl);
+        _snapshot = new FactsSnapshot(source, leaderboard, stats, day);
+        _snapshotKey = key;
+        return _snapshot;
     }
 
-    public LeaderboardFactsDocument GetLeaderboardMarkdown() => Locked(BuildLeaderboardMarkdown);
+    public LeaderboardFactsDocument GetLeaderboardMarkdown() => Locked(() => BuildLeaderboardMarkdown(GetSnapshot()));
 
-    private LeaderboardFactsDocument BuildLeaderboardMarkdown()
+    private LeaderboardFactsDocument BuildLeaderboardMarkdown(FactsSnapshot snapshot)
     {
-        var snapshot = GetSnapshot();
         var sb = new StringBuilder("# Longevity World Cup Leaderboard Facts\n\n");
         sb.AppendLine($"Public standings: {SiteBaseUrl}/leaderboard. Current leaders are not declared season winners; completed-season records are at {SiteBaseUrl}/history.");
         sb.AppendLine();
@@ -91,12 +103,12 @@ public sealed class LeaderboardFactsService(
 
     public LeaderboardFactsDocument? GetLeagueMarkdown(string slug) => Locked(() => BuildLeagueMarkdown(slug));
 
-    private LeaderboardFactsDocument? BuildLeagueMarkdown(string slug)
+    private LeaderboardFactsDocument? BuildLeagueMarkdown(string slug, FactsSnapshot? snapshot = null)
     {
         var view = LeaderboardViewCatalog.Find(slug);
         if (view is null) return null;
-        if (view.Slug == "ultimate") return GetLeaderboardMarkdown();
-        var snapshot = GetSnapshot();
+        snapshot ??= GetSnapshot();
+        if (view.Slug == "ultimate") return BuildLeaderboardMarkdown(snapshot);
         var rows = LeaderboardViewCatalog.SelectRows(view.HtmlPath, snapshot.Leaderboard.Rows, snapshot.Stats);
         var sb = new StringBuilder($"# {view.Name}\n\n");
         sb.AppendLine($"Canonical HTML source: {SiteBaseUrl}{view.HtmlPath}");
@@ -110,12 +122,12 @@ public sealed class LeaderboardFactsService(
         return Document(view.MarkdownPath, view.HtmlPath, sb.ToString());
     }
 
-    public LeaderboardFactsDocument GetAthleteNamesMarkdown() => Locked(BuildAthleteNamesMarkdown);
+    public LeaderboardFactsDocument GetAthleteNamesMarkdown() => Locked(() => BuildAthleteNamesMarkdown(GetSnapshot()));
 
-    private LeaderboardFactsDocument BuildAthleteNamesMarkdown()
+    private LeaderboardFactsDocument BuildAthleteNamesMarkdown(FactsSnapshot snapshot)
     {
         var sb = new StringBuilder();
-        foreach (var row in GetSnapshot().Leaderboard.Rows)
+        foreach (var row in snapshot.Leaderboard.Rows)
             sb.AppendLine($"{row.Rank.ToString(CultureInfo.InvariantCulture)}. {Text(row.DisplayName)}");
         return Document("/ai/athlete-names.md", "/leaderboard", sb.ToString(), includeMetadata: false);
     }

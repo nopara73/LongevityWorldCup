@@ -26,7 +26,7 @@ public sealed class IndexNowContentSnapshot(
     public IReadOnlyDictionary<string, string> Build(CancellationToken cancellationToken, bool trackEveryPublicChange = false)
     {
         var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
-        var capture = facts.Capture(now.UtcDateTime);
+        var (capture, documents) = facts.CaptureCatalog(now.UtcDateTime, cancellationToken);
         var snapshot = capture.Athletes;
         var leaderboard = capture.Leaderboard;
         foreach (var athlete in snapshot.OfType<JsonObject>())
@@ -43,9 +43,8 @@ public sealed class IndexNowContentSnapshot(
             pageHashes, JsonSerializer.SerializeToNode(challenge.GetPublicState(now)), now.UtcDateTime, trackEveryPublicChange, capture.Stats).ToDictionary();
         // Machine documents include all advertised views and use exact content validators.
         // Their dependencies are broader than the Ultimate-only HTML leaderboard.
-        foreach (var route in SitemapService.StaticRoutes)
-            if (facts.GetDocumentForPath(route.Path) is { } document)
-                result[SiteBaseUrl + route.Path] = IndexNowPageContent.Hash(document.Markdown);
+        foreach (var (path, document) in documents)
+            result[SiteBaseUrl + path] = IndexNowPageContent.Hash(document.Markdown);
         return result;
     }
 

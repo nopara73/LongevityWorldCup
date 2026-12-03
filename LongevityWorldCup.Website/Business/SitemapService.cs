@@ -57,9 +57,11 @@ public sealed class SitemapService(LeaderboardFactsService leaderboardFacts, Pub
 
     public string BuildXml()
     {
+        var (facts, documents) = leaderboardFacts.CaptureCatalog();
         var entries = StaticRoutes.Select(route => new SitemapUrlEntry(route.Path,
-            GetLastModifiedUtcForPath(route.Path), route.ChangeFrequency, route.Priority)).ToList();
-        var snapshot = leaderboardFacts.GetLeaderboardSnapshot();
+            documents.TryGetValue(route.Path, out var document) ? document.LastModifiedUtc?.UtcDateTime : GetLastModifiedUtcForPath(route.Path),
+            route.ChangeFrequency, route.Priority)).ToList();
+        var snapshot = facts.Leaderboard;
         foreach (var path in PublicLeaguePaths)
             entries.Add(new SitemapUrlEntry(path, GetLastModifiedUtcForPath(path), "daily", 0.8m));
         foreach (var flag in FlagRouteCatalog.BuildRoutes(snapshot.Rows.Select(row => row.Flag)))

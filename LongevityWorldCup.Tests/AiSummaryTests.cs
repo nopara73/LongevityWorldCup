@@ -74,7 +74,7 @@ public sealed class AiSummaryTests(TestWebApplicationFactory factory) : IClassFi
     {
         var athletes = factory.Services.GetRequiredService<AthleteDataService>();
         var facts = factory.Services.GetRequiredService<LeaderboardFactsService>();
-        var snapshot = facts.Capture();
+        var (snapshot, documents) = facts.CaptureCatalog();
         var stats = PhenoStatsCalculator.BuildAll(snapshot.Athletes, DateTime.UtcNow.Date);
         Assert.Equal(SitemapService.PublicLeaguePaths.Order(), LeaderboardViewCatalog.Views.Where(v => v.Slug != "ultimate").Select(v => v.HtmlPath).Order());
         foreach (var view in LeaderboardViewCatalog.Views)
@@ -82,6 +82,7 @@ public sealed class AiSummaryTests(TestWebApplicationFactory factory) : IClassFi
             var rows = LeaderboardViewCatalog.SelectRows(view.HtmlPath, snapshot.Leaderboard.Rows, stats);
             Assert.Equal(athletes.GetLeagueSlugsInRankOrder(view.Slug), rows.Select(row => row.Slug));
             var document = facts.GetLeagueMarkdown(view.Slug)!;
+            Assert.Equal(document, documents[view.MarkdownPath]);
             Assert.Contains(SitemapService.SiteBaseUrl + view.HtmlPath, document.Markdown);
             Assert.Contains(view.Rules, document.Markdown);
         }
