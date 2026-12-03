@@ -26,8 +26,13 @@ interface Window {
     function start(): void {
         // Returning athletes enter biomarkers directly; their date field moves
         // into that step and keeps its existing compact presentation.
-        if (window.LwcBioageFlow.isUpdateMode()) return;
         const form = document.querySelector<HTMLFormElement>("#phenoAgeForm, #bortzAgeForm");
+        const page = form?.querySelector<HTMLElement>(".bioage-cal");
+        if (window.LwcBioageFlow.isUpdateMode()) {
+            form?.removeAttribute("data-bioage-dates");
+            page?.remove();
+            return;
+        }
         const step = form?.querySelector<HTMLElement>("#lwc-step-1");
         const dob = step?.querySelector<HTMLFieldSetElement>("#dobFieldset");
         const year = document.getElementById("dob-year") as HTMLSelectElement | null;
@@ -36,8 +41,7 @@ interface Window {
         const draw = document.getElementById("blood-draw-date") as HTMLInputElement | null;
         const drawSet = draw?.closest("fieldset") as HTMLFieldSetElement | null;
         const next = document.getElementById("lwcToStep2Btn");
-        if (!form || !step || !dob || !year || !month || !day || !draw || !drawSet) return;
-        form.dataset.bioageDates = "";
+        if (!form || !step || !dob || !year || !month || !day || !draw || !drawSet || !page) return;
 
         // ------------------------------------------------ glide under the strip
         const glide = document.createElement("span");
@@ -79,15 +83,11 @@ interface Window {
         }
 
         // ------------------------------------------------ calendar page
-        const page = document.createElement("span");
-        page.className = "bioage-cal";
-        page.setAttribute("aria-hidden", "true");
         page.innerHTML = '<span class="bioage-cal-ring"></span><span class="bioage-cal-month"></span><span class="bioage-cal-day"></span>';
-        drawSet.appendChild(page);
         const monthFmt = new Intl.DateTimeFormat(document.documentElement.lang || undefined, { month: "short", timeZone: "UTC" });
         let shown: string | null = null;
         let flip: Animation | null = null;
-        function paintCalendar(animate: boolean): void {
+        const paintCalendar = (animate: boolean): void => {
             const value = draw!.value;
             // A date input represents a calendar day, independent of local DST.
             const date = draw!.valueAsDate;
@@ -113,7 +113,7 @@ interface Window {
                 out.cancel();
                 flip.onfinish = () => { flip = null; };
             };
-        }
+        };
 
         // ------------------------------------------------ completion pips + arming
         let armed = false;

@@ -54,6 +54,27 @@ public sealed class ProofReaderRecoveryBrowserTests(
         await ExpectStateAsync(viewer, "ready");
         await viewer.Locator(".lwc-viewer-zoom-out").ClickAsync(new() { Position = new() { X = 2, Y = 22 } });
         await Assertions.Expect(viewer.Locator(".lwc-viewer-zoom-status")).ToHaveTextAsync("150%");
+
+        var stage = viewer.Locator(".lwc-viewer-stage");
+        await stage.FocusAsync();
+        await page.Keyboard.PressAsync("ArrowDown");
+        const string readingPosition = """
+            stage => {
+                const page = stage.querySelector('img').getBoundingClientRect();
+                const room = stage.getBoundingClientRect();
+                return [(room.top + room.height / 2 - page.top) / page.height, page.width / room.width];
+            }
+            """;
+        var before = await stage.EvaluateAsync<double[]>(readingPosition);
+        await page.SetViewportSizeAsync(height, width);
+        await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        var landscape = await stage.EvaluateAsync<double[]>(readingPosition);
+        Assert.InRange(landscape[0], before[0] - .01, before[0] + .01);
+        Assert.InRange(landscape[1], 1.49, 1.51);
+        await viewer.Locator(".lwc-viewer-zoom-in").ClickAsync();
+        var enlarged = await stage.EvaluateAsync<double[]>(readingPosition);
+        Assert.InRange(enlarged[0], before[0] - .01, before[0] + .01);
+        Assert.InRange(enlarged[1], 1.99, 2.01);
     }
 
     [Theory]

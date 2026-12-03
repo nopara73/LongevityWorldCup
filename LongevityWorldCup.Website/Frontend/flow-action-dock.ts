@@ -630,6 +630,8 @@ interface FlowActionDockApi {
     }
 
     function init(): void {
+        document.removeEventListener('lwc:flow-actions-ready', init);
+        document.removeEventListener('DOMContentLoaded', init);
         if ('ResizeObserver' in window) resizeObserver = new ResizeObserver(scheduleRefresh);
         ensureRegisteredElements();
 
@@ -686,6 +688,8 @@ interface FlowActionDockApi {
     }
 
     if (document.readyState === 'loading') {
+        // A visible calculator can place its actions as soon as their markup is complete.
+        document.addEventListener('lwc:flow-actions-ready', init, { once: true });
         document.addEventListener('DOMContentLoaded', init, { once: true });
     } else {
         init();

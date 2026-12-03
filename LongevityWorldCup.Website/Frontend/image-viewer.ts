@@ -189,9 +189,15 @@ interface Window {
         }
     }
 
-    function proofPose(): Pose {
+    function proofPose(previousFit?: Box): Pose {
         const room = stage.getBoundingClientRect();
-        const z = proofZoom === 1 ? 1 : Math.max(1, room.width / fit.width * proofZoom);
+        const z = proofZoom === 1 ? 1 : Math.min(maxZoom, Math.max(1, room.width / fit.width * proofZoom));
+        if (previousFit && pose.z > 1.01 && z > 1) {
+            // Pan offsets are measured from the page center. Scale them with the
+            // printed page to keep the same line in view when its size changes.
+            const scale = (fit.width * z) / (previousFit.width * pose.z);
+            return clampPose({ x: pose.x * scale, y: pose.y * scale, z });
+        }
         return clampPose({ x: 0, y: Math.max(0, (fit.height * z - room.height) / 2), z });
     }
 
@@ -211,7 +217,7 @@ interface Window {
             proofZoom = direction === 'fit' ? 1 : direction === 'in'
                 ? proofZoomLevels.find(level => level > proofZoom + .01) ?? 3
                 : [...proofZoomLevels].reverse().find(level => level < proofZoom - .01) ?? 1;
-            target = proofPose();
+            target = proofPose(fit);
         } else {
             const z = direction === 'fit' ? 1 : pose.z * (direction === 'in' ? 1.5 : 1 / 1.5);
             target = zoomAt(fit.left + fit.width / 2, fit.top + fit.height / 2, z);
@@ -789,8 +795,9 @@ interface Window {
         if (!dialog?.open || busy) return;
         const image = loadedImage ?? set[index];
         if (!image) return;
+        const previousFit = fit;
         measureFit(image);
-        apply(clampPose(pose));
+        apply(loadedImage && options.kind === 'proof' ? proofPose(previousFit) : clampPose(pose));
     });
 
     // ---- entry points -------------------------------------------------------------------

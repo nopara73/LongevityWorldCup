@@ -1,8 +1,8 @@
 /* Calculator date step (pheno and Bortz): two matched date cards.
-   Frontend/bioage-dates.ts adds the glide bar, change pulses, the calendar
-   page and Continue arming. The shared sheet owns band pips. Colours come only from --lwc-* and
-   the form's --bioage-* tokens. Scoped through [data-bioage-dates] so the
-   step keeps its previous look until the script runs. */
+   Frontend/bioage-dates.ts fills the calendar and adds the glide bar, change
+   pulses and Continue arming. The shared sheet owns band pips. Colours come only from --lwc-* and
+   the form's --bioage-* tokens. The date cards and calendar space are
+   present at first paint. */
 
 /* ------------------------------------------------------------ the two cards */
 html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1.lwc-step--active {
@@ -170,6 +170,9 @@ html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] .bioage-cal-day {
 }
 html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] .bioage-cal-ring { display: none; }
 html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] .bioage-cal.is-empty { visibility: hidden; }
+@media (scripting: none) {
+    html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] .bioage-cal { display: none; }
+}
 html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] .bioage-cal.is-empty .bioage-cal-month { background: var(--lwc-border-strong, #71808d); }
 
 /* ------------------------------------------------------------ feedback */

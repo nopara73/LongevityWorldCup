@@ -8,6 +8,47 @@ public sealed class BioageDateCardsBrowserTests(PlaywrightBrowserFixture browser
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
+    [InlineData("/pheno-age", 1440, 900)]
+    [InlineData("/bortz-age", 390, 844)]
+    public async Task FreshDatesAndActions_KeepTheirFirstPaintPositions(string path, int width, int height)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = width, Height = height },
+            IsMobile = width < 600, HasTouch = width < 600, ReducedMotion = ReducedMotion.Reduce
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/js/bioage-dates.js*", async route =>
+        {
+            await release.Task;
+            await route.ContinueAsync();
+        });
+        var page = await context.NewPageAsync();
+        const string positions = """
+            () => ['#dobFieldset', '#blood-draw-date', '#bioageStepOneBackButton', '#lwcToStep2Btn']
+                .flatMap(selector => {
+                    const box = document.querySelector(selector).getBoundingClientRect();
+                    return [box.x, box.y, box.width, box.height].map(Math.round);
+                })
+            """;
+        int[] before;
+        try
+        {
+            await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.Commit });
+            await page.WaitForFunctionAsync("() => document.readyState === 'interactive'");
+            await Assertions.Expect(page.Locator("#lwcToStep2Btn")).ToBeVisibleAsync();
+            await page.EvaluateAsync("() => document.fonts.ready");
+            before = await page.EvaluateAsync<int[]>(positions);
+        }
+        finally { release.TrySetResult(); }
+
+        await page.WaitForFunctionAsync("() => !!window.LwcBioageDates && !!document.querySelector('.bioage-cal-day')?.textContent");
+        var after = await page.EvaluateAsync<int[]>(positions);
+        for (var i = 0; i < before.Length; i++) Assert.InRange(Math.Abs(after[i] - before[i]), 0, 1);
+    }
+
+    [Theory]
     [InlineData("/pheno-age")]
     [InlineData("/bortz-age")]
     public async Task UpdateMode_KeepsItsCompactDateFieldWithoutTheEntryCalendar(string path)
