@@ -17,7 +17,7 @@ public sealed class BadgeDataService : IDisposable
 {
     private readonly AthleteDataService _athletes;
     private readonly DatabaseManager _db;
-    private readonly DateTime _asOfUtc;
+    private readonly TimeProvider _clock;
     private readonly EventDataService _events; // NEW: event sink for BadgeAward events via DI
     private readonly ILogger<BadgeDataService> _log;
     private readonly AthleteDataCorrections _corrections;
@@ -28,14 +28,14 @@ public sealed class BadgeDataService : IDisposable
     private readonly SemaphoreSlim _athletesChangedRecomputeGate = new SemaphoreSlim(1, 1);
     private int _athletesChangedRecomputeAgain;
 
-    public BadgeDataService(AthleteDataService athletes, EventDataService events, DatabaseManager db, ILogger<BadgeDataService> log, AthleteDataCorrections? corrections = null)
+    public BadgeDataService(AthleteDataService athletes, EventDataService events, DatabaseManager db, ILogger<BadgeDataService> log, AthleteDataCorrections? corrections = null, TimeProvider? timeProvider = null)
     {
         _athletes = athletes ?? throw new ArgumentNullException(nameof(athletes));
         _events = events ?? throw new ArgumentNullException(nameof(events));
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _log = log;
         _corrections = corrections ?? new AthleteDataCorrections();
-        _asOfUtc = DateTime.UtcNow.Date;
+        _clock = timeProvider ?? TimeProvider.System;
 
         EnsureTables();
         ComputeAndPersistAwards();
@@ -101,9 +101,10 @@ CREATE TABLE IF NOT EXISTS {AwardsTable} (
     /// </summary>
     public void ComputeAndPersistAwards()
     {
+        var now = _clock.GetUtcNow().UtcDateTime;
         var snapshot = _athletes.GetAthletesSnapshot();
         var silentCorrections = AthleteDataCorrections.PendingForSnapshot(_db, snapshot);
-        var stats = BuildAthleteStats(_asOfUtc, snapshot);
+        var stats = BuildAthleteStats(now.Date, snapshot);
         HydrateComputedStatsIntoAthletes(stats);
         var awards = BuildAwards(stats);
 
@@ -115,14 +116,14 @@ CREATE TABLE IF NOT EXISTS {AwardsTable} (
         _events.CleanupAmateurAgeReductionGraduationLinks(currentProSlugs);
         var changedRules = ChangedScoringRules(previous, awards);
         var correctedSlots = new HashSet<string>(StringComparer.Ordinal);
-        var badgeEvents = BuildBadgeAwardEventsForCurrentSnapshotChange(previous, awards, DateTime.UtcNow, currentProSlugs);
+        var badgeEvents = BuildBadgeAwardEventsForCurrentSnapshotChange(previous, awards, now, currentProSlugs);
         if (silentCorrections.Count > 0)
         {
             // Keep genuine changes in this same reload. Reverting only the approved
             // fields identifies which award slots were affected by the correction,
             // including collateral changes to another athlete's placement or tie.
             var uncorrected = _corrections.RevertPendingCorrections(snapshot, silentCorrections);
-            var uncorrectedAwards = BuildAwards(BuildAthleteStats(_asOfUtc, uncorrected));
+            var uncorrectedAwards = BuildAwards(BuildAthleteStats(now.Date, uncorrected));
             correctedSlots = ChangedAwardSlots(uncorrectedAwards, awards);
             var suppressed = badgeEvents.RemoveAll(e => correctedSlots.Contains(AwardSlotKey(e.BadgeLabel, e.LeagueCategory, e.LeagueValue, e.Place)));
             _log.LogInformation("Rebaselining {CorrectionCount} approved athlete correction(s) silently; suppressed {BadgeEventCount} correction-related badge event(s).", silentCorrections.Count, suppressed);
@@ -1530,8 +1531,8 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
         var mostGuessedHash = BuildCrowdRuleHash("Crowd – most guessed", "CrowdCount", "desc", true, 0);
         AddTier(withGuesses, topCounts, s => s.CrowdCount, "Crowd – most guessed", mostGuessedHash, awards);
 
-        var positiveGaps = withGuesses
-            .Where(s => s.ChronoAge.HasValue && s.CrowdAge.HasValue)
+        var withKnownAge = withGuesses.Where(s => s.ChronoAge.HasValue).ToList();
+        var positiveGaps = withKnownAge
             .Select(s => Math.Round(s.ChronoAge!.Value - s.CrowdAge!.Value, 2, MidpointRounding.AwayFromZero))
             .Where(g => g > 0)
             .Distinct()
@@ -1539,7 +1540,7 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
             .Take(3)
             .ToList();
         var ageGapHash = BuildCrowdRuleHash("Crowd – age gap (chrono−crowd)", "ChronoMinusCrowdAge", "desc", true, 2);
-        AddTier(withGuesses, positiveGaps, s => Math.Round(s.ChronoAge!.Value - s.CrowdAge!.Value, 2, MidpointRounding.AwayFromZero), "Crowd – age gap (chrono−crowd)", ageGapHash, awards);
+        AddTier(withKnownAge, positiveGaps, s => Math.Round(s.ChronoAge!.Value - s.CrowdAge!.Value, 2, MidpointRounding.AwayFromZero), "Crowd – age gap (chrono−crowd)", ageGapHash, awards);
 
         var lowestAgeSlots = withGuesses
             .Select(s => (
