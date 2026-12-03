@@ -27,7 +27,7 @@ public sealed class LeaderboardRouteShellTests(TestWebApplicationFactory sharedF
         var mark = emblem is null ? "<span class=\"league-emblem\" aria-hidden=\"true\" hidden></span>" : $"class=\"{emblem} league-emblem-mark\"";
         Assert.Contains(main, html, StringComparison.Ordinal);
         Assert.Contains(mark, html, StringComparison.Ordinal);
-        Assert.Contains("<h1 id=\"leaderboardTitle\">", html, StringComparison.Ordinal);
+        Assert.Contains("<h1 id=\"leaderboardTitle\" class=\"lwc-share-host\">", html, StringComparison.Ordinal);
         Assert.Contains("LoadLeaderboard(false, Infinity);", html, StringComparison.Ordinal);
         Assert.DoesNotContain("id=\"viewAllAthletesBtn\"", html, StringComparison.Ordinal);
     }

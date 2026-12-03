@@ -20,6 +20,7 @@
     --lwc-share-ease-pop: var(--lwc-ease-pop, cubic-bezier(0.34, 1.4, 0.64, 1));
     --lwc-share-card-dark: #05080b;
     --lwc-share-card-dark-2: #15181b;
+    --lwc-share-trigger-size: max(44px, 2.5rem);
 }
 
 /* 1) Entry point: a quiet round icon button that sits beside a title or result. */
@@ -28,8 +29,8 @@
     display: inline-grid;
     place-items: center;
     flex: 0 0 auto;
-    width: max(44px, 2.5rem);
-    height: max(44px, 2.5rem);
+    width: var(--lwc-share-trigger-size);
+    height: var(--lwc-share-trigger-size);
     margin: 0;
     padding: 0;
     border: 1px solid var(--lwc-border);
@@ -99,6 +100,15 @@
     align-items: center;
     flex-wrap: wrap;
     column-gap: 0.75rem;
+}
+
+/* Reserve the share button's line, including when it wraps on narrow screens. */
+@media (scripting: enabled) {
+    #leaderboardTitle:not(:has([data-lwc-share]))::after {
+        content: "";
+        flex: 0 0 var(--lwc-share-trigger-size);
+        height: var(--lwc-share-trigger-size);
+    }
 }
 
 .lwc-share-host > .lwc-share-trigger {

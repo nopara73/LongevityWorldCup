@@ -780,7 +780,6 @@ interface Window {
         document.querySelectorAll<HTMLElement>("[data-lwc-share]").forEach(preparePageShare);
         const title = document.getElementById("leaderboardTitle");
         if (title && !title.querySelector("[data-lwc-share]")) {
-            title.classList.add("lwc-share-host");
             mount(title);
         }
     }
