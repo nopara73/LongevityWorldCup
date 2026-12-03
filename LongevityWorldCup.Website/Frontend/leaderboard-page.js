@@ -2018,7 +2018,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 performFilter({ updateUrl: pendingLeaderboardEdits && !athleteParam });
                 pendingLeaderboardEdits = false;
                 if (!refresh && returningFromReloadedProfile) {
-                    restoreLeaderboardAfterProfileReload();
+                    restorePageAfterProfileReload();
                 } else if (!refresh && performance.getEntriesByType('navigation')[0]?.type !== 'back_forward') {
                     syncLeaderboardRankTarget({ scroll: true });
                 }
@@ -2663,6 +2663,11 @@ function getServerRenderedAthleteDialog() {
 const initialServerDialog = getServerRenderedAthleteDialog();
 const reloadedProfileReturn = initialServerDialog && history.state?.athleteBoardOrigin;
 const returningFromReloadedProfile = history.state?.restoreAthleteBoard;
+if (isAthleteDialogOnlyRuntime && returningFromReloadedProfile) {
+    // The calling page and its links don't depend on the athlete directory.
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', restorePageAfterProfileReload, { once: true });
+    else restorePageAfterProfileReload();
+}
 if (initialServerDialog) {
     initialServerDialog.classList.add('is-loading');
     lockBodyScroll();
@@ -5968,18 +5973,20 @@ function handleAthleteModalLoadFailure(modalContent, athleteSlug, options, error
     console.error('Error fetching full athlete data:', error);
 }
 
-function captureLeaderboardForProfile() {
-    if (isAthleteDialogOnlyRuntime) return null;
+function captureAthleteDialogOrigin() {
     const opener = athleteDialogReturnFocus?.element;
+    const href = opener?.getAttribute('href');
     return {
         scrollY: document.body.classList.contains('no-scroll') ? savedBodyScroll : window.scrollY,
-        href: opener?.getAttribute('href'),
+        href,
+        documentLinkIndex: isAthleteDialogOnlyRuntime && href
+            ? [...document.links].filter(link => link.getAttribute('href') === href).indexOf(opener) : null,
         portrait: opener?.matches('a.athlete-profile-link'),
         teams: [...runtimeRoot.querySelectorAll('#flagLeaderboard details[open]')].map(team => team.id)
     };
 }
 
-function restoreLeaderboardAfterProfileReload() {
+function restorePageAfterProfileReload() {
     const { restoreAthleteBoard: saved, ...state } = history.state || {};
     if (!saved) return;
     history.replaceState(state, '');
@@ -5998,7 +6005,9 @@ function restoreLeaderboardAfterProfileReload() {
     const links = [...runtimeRoot.querySelectorAll(select)].filter(link => link.getClientRects().length);
     const last = !saved.teams.length && links.find(link => link.getAttribute('href') === saved.lastProfile && link.matches('.athlete-name'));
     const opener = links.find(link => link.getAttribute('href') === saved.href && link.matches('.athlete-profile-link') === Boolean(saved.portrait));
-    const target = (saved.lastProfile !== saved.href && last) || opener;
+    const target = isAthleteDialogOnlyRuntime
+        ? [...document.links].filter(link => link.getAttribute('href') === saved.href)[saved.documentLinkIndex]
+        : (saved.lastProfile !== saved.href && last) || opener;
     window.scrollTo({ top: saved.scrollY, behavior: 'instant' });
     if (target) {
         target.focus({ preventScroll: true });
@@ -6032,7 +6041,7 @@ function syncAthleteDialogHistory(athleteSlug, options) {
                 ? previousDepth + (previousState.modal === 'enlarged' ? 2 : 1)
                 : 0)
             : 1;
-        const athleteBoardOrigin = previousIsProfile ? previousState.athleteBoardOrigin : captureLeaderboardForProfile();
+        const athleteBoardOrigin = previousIsProfile ? previousState.athleteBoardOrigin : captureAthleteDialogOrigin();
         history.pushState({ modal: 'details', athlete: athleteSlug, athleteDialogDepth: depth, athleteBoardOrigin }, '', `/athlete/${athleteSlug}`);
     }
 
@@ -7528,7 +7537,7 @@ window.addEventListener('popstate', function (event) {
 
     if (reloadedProfileReturn) {
         // Reloading a canonical profile fetched the homepage template. Back
-        // can still be a same-document traversal to its original leaderboard.
+        // can still be a same-document traversal to its original page.
         const lastProfile = '/athlete/' + modal.querySelector('.modal-content')?.dataset.athleteSlug;
         const scrollMode = history.scrollRestoration;
         history.replaceState({ ...event.state, restoreAthleteBoard: { ...reloadedProfileReturn, lastProfile, scrollMode } }, '');

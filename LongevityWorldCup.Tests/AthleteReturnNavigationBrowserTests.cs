@@ -88,6 +88,31 @@ public sealed class AthleteReturnNavigationBrowserTests(
         await Assertions.Expect(returned).ToBeInViewportAsync();
     }
 
+    [Fact]
+    public async Task BackAfterReloadingAProfile_RestoresTheCallingArticleAndItsLink()
+    {
+        await using var context = await CreateContextAsync();
+        var page = await context.NewPageAsync();
+        await NavigateToDocumentAsync(page, "/about");
+        var link = page.Locator($"main.documentation-page a[href='/athlete/{Michael}']").First;
+        await link.EvaluateAsync("el => el.scrollIntoView({ block: 'center', behavior: 'instant' })");
+        await link.FocusAsync();
+        await link.ClickAsync();
+        await WaitForProfileAsync(page, Michael);
+        var offset = await page.EvaluateAsync<double>("() => -parseFloat(document.body.style.top)");
+        Assert.True(offset > 0);
+        await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await WaitForProfileAsync(page, Michael);
+        await page.GoBackAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await Assertions.Expect(link).ToBeFocusedAsync();
+        Assert.Equal(offset, await page.EvaluateAsync<double>("scrollY"), 1);
+        await page.GoForwardAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await WaitForProfileAsync(page, Michael);
+        await page.GoBackAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await Assertions.Expect(link).ToBeFocusedAsync();
+        Assert.Equal("/about", new Uri(page.Url).AbsolutePath);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
