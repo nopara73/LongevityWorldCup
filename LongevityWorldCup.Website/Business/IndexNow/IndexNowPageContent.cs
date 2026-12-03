@@ -45,9 +45,11 @@ public sealed class IndexNowPageContent(IWebHostEnvironment environment, string?
     {
         if (!Directory.Exists(_webRoot)) throw new DirectoryNotFoundException(_webRoot);
         // A missing manifest is an incomplete deployment, not a change/removal of every page.
-        var backend = File.ReadAllLines(_manifestPath).Order(StringComparer.Ordinal).ToArray();
+        var backend = File.ReadAllLines(_manifestPath).Order(StringComparer.Ordinal)
+            .Select(line => (Group: line.Split('|', 2)[0], Line: line)).ToArray();
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         var templates = new Dictionary<string, (string HashEntry, string[] Partials)?>(StringComparer.Ordinal);
+        var pageHashes = new Dictionary<(string? Template, PageDependencies Dependencies), string?>();
         foreach (var path in paths.Distinct(StringComparer.Ordinal))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -58,19 +60,30 @@ public sealed class IndexNowPageContent(IWebHostEnvironment environment, string?
             else if (path.StartsWith("/league/", StringComparison.Ordinal) || path.StartsWith("/flag/", StringComparison.Ordinal))
                 template = "leaderboard/leaderboard.html";
 
+            var dependencies = PageDependencies.For(path);
+            if (!pageHashes.TryGetValue((template, dependencies), out var hash))
+            {
+                hash = HashPage(template, dependencies);
+                pageHashes.Add((template, dependencies), hash);
+            }
+            if (hash is not null) result[path] = hash;
+        }
+        return result;
+
+        string? HashPage(string? template, PageDependencies dependencies)
+        {
             var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
-            if (template is not null && !AddTemplate(template, files)) continue;
+            if (template is not null && !AddTemplate(template, files)) return null;
             if (template?.EndsWith(".html", StringComparison.Ordinal) == true)
             {
                 AddTemplate("partials/head.html", files);
                 // Dynamically injected profile dialogs and leaderboard modules are shared dependencies.
-                if (IsRankingPage(path)) AddTemplate("partials/leaderboard-content.html", files);
+                if (dependencies.Ranking) AddTemplate("partials/leaderboard-content.html", files);
             }
 
-            var parts = files.Values.Concat(backend.Where(line => AppliesTo(path, line)));
-            result[path] = Hash(string.Join('\n', parts));
+            var parts = files.Values.Concat(backend.Where(entry => dependencies.Includes(entry.Group)).Select(entry => entry.Line));
+            return Hash(string.Join('\n', parts));
         }
-        return result;
 
         bool AddTemplate(string relativePath, SortedDictionary<string, string> files)
         {
@@ -98,22 +111,23 @@ public sealed class IndexNowPageContent(IWebHostEnvironment environment, string?
         return (relativePath + ":" + Hash(content.Replace("\r\n", "\n", StringComparison.Ordinal)), partials);
     }
 
-    private static bool IsRankingPage(string path) => path == "/" || path == "/leaderboard" ||
-        path.StartsWith("/athlete/", StringComparison.Ordinal) || path.StartsWith("/league/", StringComparison.Ordinal) ||
-        path.StartsWith("/flag/", StringComparison.Ordinal) || path.StartsWith("/ai/", StringComparison.Ordinal);
-
-    private static bool AppliesTo(string path, string line)
+    private readonly record struct PageDependencies(bool Html, bool Ranking, bool Events, bool Challenge, bool Pheno, bool Bortz, bool Api)
     {
-        var group = line.Split('|', 2)[0];
-        return group switch
+        public static PageDependencies For(string path)
         {
-            "html" => !path.Contains('.') || path == "/swagger/index.html",
-            "ranking" => IsRankingPage(path),
-            "events" => path is "/" or "/events" || path.StartsWith("/athlete/", StringComparison.Ordinal),
-            "challenge" => path == "/longevitymaxxing",
-            "pheno" => path == "/pheno-age" || IsRankingPage(path),
-            "bortz" => path == "/bortz-age" || IsRankingPage(path),
-            "api" => path.StartsWith("/swagger", StringComparison.Ordinal),
+            var profile = path.StartsWith("/athlete/", StringComparison.Ordinal);
+            var ranking = path is "/" or "/leaderboard" || profile || path.StartsWith("/league/", StringComparison.Ordinal)
+                || path.StartsWith("/flag/", StringComparison.Ordinal) || path.StartsWith("/ai/", StringComparison.Ordinal);
+            return new(Html: !path.Contains('.') || path == "/swagger/index.html", Ranking: ranking,
+                Events: path is "/" or "/events" || profile, Challenge: path == "/longevitymaxxing",
+                Pheno: ranking || path == "/pheno-age", Bortz: ranking || path == "/bortz-age",
+                Api: path.StartsWith("/swagger", StringComparison.Ordinal));
+        }
+
+        public bool Includes(string group) => group switch
+        {
+            "html" => Html, "ranking" => Ranking, "events" => Events, "challenge" => Challenge,
+            "pheno" => Pheno, "bortz" => Bortz, "api" => Api,
             _ => false
         };
     }

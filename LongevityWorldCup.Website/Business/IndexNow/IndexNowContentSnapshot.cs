@@ -25,7 +25,10 @@ public sealed class IndexNowContentSnapshot(
 
     public IReadOnlyDictionary<string, string> Build(CancellationToken cancellationToken, bool trackEveryPublicChange = false)
     {
-        var (snapshot, leaderboard) = facts.Capture();
+        var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
+        var capture = facts.Capture(now.UtcDateTime);
+        var snapshot = capture.Athletes;
+        var leaderboard = capture.Leaderboard;
         foreach (var athlete in snapshot.OfType<JsonObject>())
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -36,9 +39,8 @@ public sealed class IndexNowContentSnapshot(
             .Concat(FlagRouteCatalog.BuildRoutes(leaderboard.Rows.Select(row => row.Flag)).Select(flag => flag.Path))
             .Concat(leaderboard.Rows.Select(row => row.AthletePath));
         var pageHashes = pages.Build(paths, cancellationToken);
-        var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
         var result = Build(snapshot, leaderboard, events.GetEvents(visibleOnWebsite: true, toUtc: now.UtcDateTime),
-            pageHashes, JsonSerializer.SerializeToNode(challenge.GetPublicState(now)), now.UtcDateTime, trackEveryPublicChange).ToDictionary();
+            pageHashes, JsonSerializer.SerializeToNode(challenge.GetPublicState(now)), now.UtcDateTime, trackEveryPublicChange, capture.Stats).ToDictionary();
         // Machine documents include all advertised views and use exact content validators.
         // Their dependencies are broader than the Ultimate-only HTML leaderboard.
         foreach (var route in SitemapService.StaticRoutes)
@@ -49,10 +51,10 @@ public sealed class IndexNowContentSnapshot(
 
     internal static IReadOnlyDictionary<string, string> Build(JsonArray athletes, LeaderboardSnapshot leaderboard,
         IReadOnlyList<EventItem> events, IReadOnlyDictionary<string, string> pageHashes, JsonNode? challenge, DateTime asOf,
-        bool trackEveryPublicChange = false)
+        bool trackEveryPublicChange = false, IReadOnlyDictionary<string, PhenoStatsCalculator.Result>? stats = null)
     {
         var source = athletes.OfType<JsonObject>().ToDictionary(a => a["AthleteSlug"]!.GetValue<string>(), StringComparer.Ordinal);
-        var stats = PhenoStatsCalculator.BuildAll(athletes, asOf.Date);
+        stats ??= PhenoStatsCalculator.BuildAll(athletes, asOf.Date);
         var hasProfiles = pageHashes.Keys.Any(path => path.StartsWith("/athlete/", StringComparison.Ordinal));
         var hasSharedEvents = pageHashes.ContainsKey("/") || pageHashes.ContainsKey("/events");
         var rankedViews = hasProfiles

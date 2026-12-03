@@ -16,10 +16,10 @@ public sealed class LeaderboardFactsService(
 
     public LeaderboardSnapshot GetLeaderboardSnapshot() => Locked(() => GetSnapshot().Leaderboard);
 
-    internal (JsonArray Athletes, LeaderboardSnapshot Leaderboard) Capture() => Locked(() =>
+    internal FactsSnapshot Capture(DateTime? asOf = null) => Locked(() =>
     {
-        var snapshot = GetSnapshot();
-        return (snapshot.Athletes.DeepClone().AsArray(), snapshot.Leaderboard);
+        var snapshot = GetSnapshot(asOf);
+        return snapshot with { Athletes = snapshot.Athletes.DeepClone().AsArray() };
     });
 
     private T Locked<T>(Func<T> build)
@@ -43,12 +43,12 @@ public sealed class LeaderboardFactsService(
         _ => null
     };
 
-    private FactsSnapshot GetSnapshot()
+    private FactsSnapshot GetSnapshot(DateTime? asOf = null)
     {
         // One captured dataset drives both the order and its displayed facts. Rebuild on
         // actual data changes or a UTC date boundary, never on an arbitrary cache timeout.
         var source = athletes.GetAthletesSnapshot();
-        var day = _clock.GetUtcNow().UtcDateTime.Date;
+        var day = asOf?.Date ?? _clock.GetUtcNow().UtcDateTime.Date;
         var key = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ":" +
             PublicGetCacheHeaders.BuildWeakJsonETag(source);
         lock (_gate)
@@ -237,7 +237,7 @@ public sealed class LeaderboardFactsService(
         .Replace("|", "\\|", StringComparison.Ordinal).Replace("[", "\\[", StringComparison.Ordinal).Replace("]", "\\]", StringComparison.Ordinal)
         .Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal).Trim();
 
-    private sealed record FactsSnapshot(JsonArray Athletes, LeaderboardSnapshot Leaderboard,
+    internal sealed record FactsSnapshot(JsonArray Athletes, LeaderboardSnapshot Leaderboard,
         IReadOnlyDictionary<string, PhenoStatsCalculator.Result> Stats, DateTime AsOf);
 }
 
