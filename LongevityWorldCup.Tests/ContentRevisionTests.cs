@@ -48,6 +48,24 @@ public sealed class ContentRevisionTests : IDisposable
         Assert.Throws<System.Text.Json.JsonException>(() => new ContentRevisionStore(path));
     }
 
+    [Fact]
+    public void FailedSaveDoesNotAdvanceTheDocumentRevision()
+    {
+        Directory.CreateDirectory(_root);
+        var parent = Path.Combine(_root, "ledger");
+        File.WriteAllText(parent, "blocks directory creation");
+        var path = Path.Combine(parent, "revisions.json");
+        var store = new ContentRevisionStore(path);
+
+        Assert.ThrowsAny<IOException>(() => store.Observe("document:a", "first", Baseline));
+        Assert.Empty(store.GetChangeDates("document:"));
+
+        File.Delete(parent);
+        Assert.Null(store.Observe("document:a", "retry", Baseline.AddDays(1)));
+        Assert.True(File.Exists(path));
+        Assert.Null(new ContentRevisionStore(path).Observe("document:a", "retry", Baseline.AddDays(2)));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
