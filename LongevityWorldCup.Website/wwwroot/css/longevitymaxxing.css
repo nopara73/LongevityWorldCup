@@ -4947,10 +4947,14 @@ a.lmx-note-mention:focus-visible {
     box-shadow: none;
 }
 
+html[data-header-condense] .lmx-notes-header {
+    --lmx-feed-header-travel: var(--condense-range);
+}
+
 .lmx-notes-header:has(> .lmx-feed-new:not([hidden])) {
     position: sticky;
     /* Keep the tap target below the navigation while the two headers hand off. */
-    top: var(--site-sticky-height, 3.25rem);
+    top: calc(var(--site-sticky-height, 3.25rem) + var(--lmx-feed-header-travel, 0px));
     z-index: 2;
 }
 
