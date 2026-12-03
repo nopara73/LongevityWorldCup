@@ -7806,17 +7806,19 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         });
     }
 
+    function refreshDiscussionDraftQuote(draft: DiscussionDraft): void {
+        if (!draft.replyToId) return;
+        const key = discussionPermalink({ participantId: draft.postParticipantId, challengeDay: draft.challengeDay, systemPostId: draft.systemPostId });
+        const thread = discussionFeedNotes.get(key);
+        const parent = thread?.replies?.find(reply => reply.id === draft.replyToId)
+            ?? thread?.advice?.replies.find(reply => reply.id === draft.replyToId);
+        // A resumed draft can carry an older quote. Only infer removal when
+        // the thread contains its entire history; earlier pages may be unloaded.
+        if (parent) draft.replyTo = parent.isDeleted ? null : { displayName: parent.displayName, body: parent.body };
+        else if (thread?.replies && thread.replyCount === thread.replies.length) draft.replyTo = null;
+    }
+
     function updateDiscussionComposerContext(composer: HTMLElement, draft: DiscussionDraft): void {
-        if (draft.replyToId) {
-            const key = composer.closest<HTMLElement>("article[data-feed-key]")?.dataset.feedKey;
-            const thread = key ? discussionFeedNotes.get(key) : null;
-            const parent = thread?.replies?.find(reply => reply.id === draft.replyToId)
-                ?? thread?.advice?.replies.find(reply => reply.id === draft.replyToId);
-            // A resumed draft can carry an older quote. Only infer removal when
-            // the thread contains its entire history; earlier pages may be unloaded.
-            if (parent) draft.replyTo = parent.isDeleted ? null : { displayName: parent.displayName, body: parent.body };
-            else if (thread?.replies && thread.replyCount === thread.replies.length) draft.replyTo = null;
-        }
         const label = composer.querySelector<HTMLElement>(".lmx-discussion-composer-heading label");
         const recipient = draft.replyToId ? draft.replyTo?.displayName : draft.displayName;
         if (label) label.textContent = draft.editReplyId ? "Edit reply" : recipient ? `Reply to ${recipient}` : "Reply";
@@ -8491,6 +8493,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             article.querySelectorAll<HTMLButtonElement>("[data-discussion-reply], [data-discussion-quick-reply], [data-discussion-reply-to], [data-discussion-reply-edit], [data-discussion-reply-delete], [data-discussion-replies-page]")
                 .forEach(button => { button.disabled = true; });
         });
+        const activeDraft = activeDiscussionDraft && discussionDrafts.get(activeDiscussionDraft.key);
+        if (activeDraft) refreshDiscussionDraftQuote(activeDraft);
+        persistDiscussionDrafts();
         renderDiscussionDiscardUndo(articles);
         root.querySelectorAll<HTMLElement>("[data-discussion-draft]").forEach(composer => {
             const draft = discussionDrafts.get(composer.dataset.discussionDraft || "");
@@ -8499,7 +8504,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 updateDiscussionComposerControls(composer, draft);
             }
         });
-        persistDiscussionDrafts();
     }
 
     function updateDiscussionComposerInput(composer: HTMLElement, draft: DiscussionDraft): void {
