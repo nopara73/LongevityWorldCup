@@ -77,13 +77,8 @@ public sealed class PublicLeaderboardSnapshot
             (generations.Count == 0 || generations.Contains(a.Row.Generation)) &&
             (exclusive.Count == 0 || exclusive.Contains(a.Row.ExclusiveLeague)) &&
             (flagNames is null || flagNames.Contains(a.Row.Flag))).ToList();
-        var rows = cohort.Select((athlete, index) => athlete.Row with
-        {
-            Rank = index + 1,
-            AthleteName = athlete.Stats.Name,
-            EffectiveAgeReductionYears = athlete.Metric(view!),
-            MetricDecimals = MetricDecimals(cohort, index, view!)
-        });
+        var rows = RankedRows(cohort, view!);
+        if (!byFlag) LeaderboardOrdering.Sort(rows, ordering);
         var railTitle = view switch
         {
             "bortz" => "Bortz Age League", "pheno" => "Pheno Age League",
@@ -122,7 +117,7 @@ public sealed class PublicLeaderboardSnapshot
             var clockLabel = view == "ultimate" && cohortLabel.Length > 0 ? "" : FlagLeaderboard.Label(view!);
             railTitle = string.Join(' ', new[] { cohortLabel, clockLabel, view == "ultimate" ? "Flag League" : "by Flag" }.Where(s => s.Length > 0));
         }
-        return new PublicLeaderboardSelection(view!, new LeaderboardSnapshot(LeaderboardOrdering.Apply(rows, byFlag ? new() : ordering)), railTitle, isDefault && !byFlag && !ordering.IsCustom)
+        return new PublicLeaderboardSelection(view!, new LeaderboardSnapshot(rows), railTitle, isDefault && !byFlag && !ordering.IsCustom)
         {
             Filters = divisions.Concat(generations).Concat(exclusive)
                 .Concat(selectedFlags.Select(flag => flag.Name))
@@ -212,11 +207,31 @@ public sealed class PublicLeaderboardSnapshot
         return value.Trim();
     }
 
-    private static int MetricDecimals(IReadOnlyList<PublicAthlete> cohort, int index, string view)
+    private static List<LeaderboardSnapshotRow> RankedRows(List<PublicAthlete> cohort, string view)
     {
-        var value = PublicHtmlFormat.Fixed(cohort[index].Metric(view), 1);
-        return (index > 0 && value == PublicHtmlFormat.Fixed(cohort[index - 1].Metric(view), 1)) ||
-               (index + 1 < cohort.Count && value == PublicHtmlFormat.Fixed(cohort[index + 1].Metric(view), 1)) ? 2 : 1;
+        var rows = new List<LeaderboardSnapshotRow>(cohort.Count);
+        if (cohort.Count == 0) return rows;
+        string? previous = null;
+        var metric = cohort[0].Metric(view);
+        string? current = PublicHtmlFormat.Fixed(metric, 1);
+        for (var i = 0; i < cohort.Count; i++)
+        {
+            var athlete = cohort[i];
+            var hasNext = i + 1 < cohort.Count;
+            var nextMetric = hasNext ? cohort[i + 1].Metric(view) : null;
+            var next = hasNext ? PublicHtmlFormat.Fixed(nextMetric, 1) : null;
+            rows.Add(athlete.Row with
+            {
+                Rank = i + 1,
+                AthleteName = athlete.Stats.Name,
+                EffectiveAgeReductionYears = metric,
+                MetricDecimals = current == previous || current == next ? 2 : 1
+            });
+            previous = current;
+            current = next;
+            metric = nextMetric;
+        }
+        return rows;
     }
 }
 
