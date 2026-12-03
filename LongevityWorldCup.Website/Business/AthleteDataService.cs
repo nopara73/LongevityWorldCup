@@ -309,7 +309,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     private void InitializeCompetitionState()
     {
-        var newlyJoined = EnsureDbRowsForNewAthletes(_athletes);
+        var newlyJoined = EnsureDbRowsForNewAthletes(_athletes, _serviceStartUtc);
 
         _eventDataService.SyncAcceptedResultEvents(GetAthletesSnapshot(), _serviceStartUtc);
 
@@ -1026,10 +1026,11 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             // snapshot lock publishes the entire reload as one atomic transition.
             lock (_athletesJsonLock)
             {
-                var newlyJoined = EnsureDbRowsForNewAthletes(reloadedAthletes);
+                var publishedAtUtc = DateTime.UtcNow;
+                var newlyJoined = EnsureDbRowsForNewAthletes(reloadedAthletes, publishedAtUtc);
                 _athletes = reloadedAthletes;
 
-                _eventDataService.SyncAcceptedResultEvents(GetAthletesSnapshot(), DateTime.UtcNow);
+                _eventDataService.SyncAcceptedResultEvents(GetAthletesSnapshot(), publishedAtUtc);
 
                 SyncAgeGuessProfileImageIds(migrateLegacyGuesses: false);
                 ReloadCrowdStatsCore();
@@ -2537,7 +2538,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private List<(JsonObject Athlete, DateTime JoinedAt)> EnsureDbRowsForNewAthletes(JsonArray athletes)
+    private List<(JsonObject Athlete, DateTime JoinedAt)> EnsureDbRowsForNewAthletes(JsonArray athletes, DateTime joinedAtUtc)
     {
         List<string> slugs;
         lock (_athletesJsonLock)
@@ -2556,7 +2557,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             cmd.Transaction = transaction;
             cmd.CommandText = "INSERT OR IGNORE INTO Athletes (Key, AgeGuesses, JoinedAt) VALUES (@k, '[]', @joined)";
             var key = cmd.Parameters.Add("@k", SqliteType.Text);
-            cmd.Parameters.AddWithValue("@joined", _serviceStartUtc.ToString("o"));
+            cmd.Parameters.AddWithValue("@joined", joinedAtUtc.ToString("o"));
             var newSlugs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var slug in slugs)
             {
@@ -2580,7 +2581,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                     continue;
 
                 athleteJson["IsNew"] = true;
-                newlyJoined.Add((athleteJson, _serviceStartUtc));
+                newlyJoined.Add((athleteJson, joinedAtUtc));
             }
         }
 

@@ -187,12 +187,19 @@ public sealed class AcceptedResultEventTests
         Assert.Equal(0L, Execute("SELECT COUNT(*) FROM Athletes WHERE Key IN ('new_one', 'new_two');"));
         Assert.Equal(Slug, Assert.Single(athletes.GetAthletesSnapshot())!["AthleteSlug"]!.GetValue<string>());
 
+        var retryStarted = DateTime.UtcNow;
         Execute("DROP TRIGGER FailSecondJoin;");
         await Reload();
         await Reload();
         Assert.Equal(3, athletes.GetAthletesSnapshot().Count);
+        var joined = athletes.GetAthletesJoinedData()
+            .ToDictionary(row => row.Athlete["AthleteSlug"]!.GetValue<string>(), row => row.JoinedAt);
         foreach (var slug in new[] { "new_one", "new_two" })
-            Assert.Single(events.GetEvents(EventType.Joined), e => e.Text == $"slug[{slug}]");
+        {
+            var announcement = Assert.Single(events.GetEvents(EventType.Joined), e => e.Text == $"slug[{slug}]");
+            Assert.InRange(announcement.OccurredAtUtc, retryStarted, DateTime.UtcNow);
+            Assert.Equal(announcement.OccurredAtUtc, joined[slug]);
+        }
     }
 
     private static void AssertNoSocialDelivery(TestWebApplicationFactory factory, string eventId)
