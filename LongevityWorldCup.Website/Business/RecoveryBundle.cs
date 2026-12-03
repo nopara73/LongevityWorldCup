@@ -21,13 +21,14 @@ public static class RecoveryBundle
     public static async Task<RecoveryVerification> ExtractVerifiedAsync(string archivePath, string destination,
         CancellationToken ct = default)
     {
-        destination = Path.GetFullPath(destination);
+        destination = Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination));
         // Never merge into a running site or overwrite even one existing file.
         if (Directory.Exists(destination) || File.Exists(destination))
             throw new IOException("Recovery destination must not already exist.");
         EnsureNoLinksInParents(destination);
-        CreatePrivateDirectory(destination);
-        var successful = false;
+        // Verify in a private sibling so other restores can only see a complete result.
+        var staging = Path.Combine(Path.GetDirectoryName(destination)!, ".restore-" + Guid.NewGuid().ToString("N"));
+        CreatePrivateDirectory(staging);
         try
         {
             using var archive = ZipFile.OpenRead(archivePath);
@@ -43,14 +44,15 @@ public static class RecoveryBundle
             }
             if (!entries.TryGetValue(ManifestPath, out var manifestEntry) || manifestEntry.Length > 8 * 1024 * 1024)
                 throw new InvalidDataException("Recovery manifest is missing or too large.");
-            RecoveryManifest manifest;
+            var buffer = new byte[81920];
+            var manifestPath = Path.Combine(staging, ManifestPath);
             await using (var stream = manifestEntry.Open())
-            using (var bytes = new MemoryStream())
-            {
-                await CopyExactAsync(stream, bytes, manifestEntry.Length, ct);
-                manifest = JsonSerializer.Deserialize<RecoveryManifest>(bytes.ToArray(), JsonOptions)
+            await using (var target = CreatePrivateFile(manifestPath))
+                await CopyExactAsync(stream, target, manifestEntry.Length, buffer, ct);
+            RecoveryManifest manifest;
+            await using (var file = File.OpenRead(manifestPath))
+                manifest = await JsonSerializer.DeserializeAsync<RecoveryManifest>(file, JsonOptions, ct)
                     ?? throw new InvalidDataException("Recovery manifest is empty.");
-            }
             if (manifest.Version != 1 || manifest.Files is null || manifest.Files.Count == 0 ||
                 manifest.AbsentOptionalPaths is null || string.IsNullOrWhiteSpace(manifest.Release))
                 throw new InvalidDataException("Unsupported or incomplete recovery manifest.");
@@ -75,12 +77,12 @@ public static class RecoveryBundle
             foreach (var file in manifest.Files)
             {
                 ct.ThrowIfCancellationRequested();
-                var output = Path.Combine(destination, file.Path.Replace('/', Path.DirectorySeparatorChar));
+                var output = Path.Combine(staging, file.Path.Replace('/', Path.DirectorySeparatorChar));
                 CreatePrivateDirectory(Path.GetDirectoryName(output)!);
                 await using (var input = entries[file.Path].Open())
                 await using (var target = CreatePrivateFile(output))
                 {
-                    await CopyExactAsync(input, target, file.Bytes, ct);
+                    await CopyExactAsync(input, target, file.Bytes, buffer, ct);
                     await target.FlushAsync(ct);
                 }
                 if (!string.Equals(await HashAsync(output, ct), file.Sha256, StringComparison.OrdinalIgnoreCase))
@@ -92,16 +94,14 @@ public static class RecoveryBundle
                 }
                 File.SetLastWriteTimeUtc(output, file.LastWriteTimeUtc);
             }
-            var rows = ReadDatabase(Path.Combine(destination, DatabasePath.Replace('/', Path.DirectorySeparatorChar)));
-            // Keep the exact manifest as part of the private restored copy.
-            await using (var target = CreatePrivateFile(Path.Combine(destination, ManifestPath)))
-                await JsonSerializer.SerializeAsync(target, manifest, JsonOptions, ct);
-            successful = true;
+            var rows = ReadDatabase(Path.Combine(staging, DatabasePath.Replace('/', Path.DirectorySeparatorChar)));
+            ct.ThrowIfCancellationRequested();
+            Directory.Move(staging, destination);
             return new RecoveryVerification(manifest, rows);
         }
         finally
         {
-            if (!successful) Directory.Delete(destination, recursive: true);
+            if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
         }
     }
 
@@ -158,9 +158,8 @@ public static class RecoveryBundle
         return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct));
     }
 
-    private static async Task CopyExactAsync(Stream source, Stream target, long expected, CancellationToken ct)
+    private static async Task CopyExactAsync(Stream source, Stream target, long expected, byte[] buffer, CancellationToken ct)
     {
-        var buffer = new byte[81920];
         long copied = 0;
         int read;
         while ((read = await source.ReadAsync(buffer, ct)) != 0)

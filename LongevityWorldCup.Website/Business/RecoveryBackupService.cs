@@ -22,7 +22,11 @@ public sealed class RecoveryBackupService(DatabaseManager database, string conte
         for (var attempt = 0; ; attempt++)
         {
             try { return await CreateOnceAsync(ct); }
-            catch (SourceChangedException) when (attempt < 2) { await Task.Delay(250, ct); }
+            // A source may also disappear between enumeration and opening it.
+            catch (IOException ex) when (attempt < 2 && ex is SourceChangedException or FileNotFoundException or DirectoryNotFoundException)
+            {
+                await Task.Delay(250, ct);
+            }
         }
     }
 

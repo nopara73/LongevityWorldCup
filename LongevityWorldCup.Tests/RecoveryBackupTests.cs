@@ -84,9 +84,10 @@ public sealed class RecoveryBackupTests
     }
 
     [Theory]
-    [InlineData("state/indexnow-state.json")]
-    [InlineData("site/wwwroot/athletes/example/proof_2.webp")]
-    public async Task ChangesDuringCaptureAreRetriedAndRestoreTheNewCompleteSource(string relativePath)
+    [InlineData("state/indexnow-state.json", "{\"updated\":true}")]
+    [InlineData("site/wwwroot/athletes/example/proof_2.webp", "new proof")]
+    [InlineData("site/wwwroot/athletes/example/proof_1.webp", null)]
+    public async Task ChangesDuringCaptureAreRetriedAndRestoreTheNewCompleteSource(string relativePath, string? newContent)
     {
         using var fixture = new Fixture();
         using var release = new ManualResetEventSlim();
@@ -102,14 +103,18 @@ public sealed class RecoveryBackupTests
         {
             // Source enumeration completes synchronously before the blocked SQLite capture.
             capturing = fixture.Service.CreateVerifiedAsync();
-            await File.WriteAllTextAsync(Path.Combine(fixture.Root, relativePath), "{\"updated\":true}");
+            var source = Path.Combine(fixture.Root, relativePath);
+            if (newContent is null) File.Delete(source);
+            else await File.WriteAllTextAsync(source, newContent);
         }
         finally { release.Set(); }
         await holdingDatabase;
         var backup = await capturing;
         var destination = Path.Combine(fixture.Root, "retried");
         await RecoveryBundle.ExtractVerifiedAsync(backup.Path, destination);
-        Assert.Equal("{\"updated\":true}", await File.ReadAllTextAsync(Path.Combine(destination, relativePath)));
+        var restored = Path.Combine(destination, relativePath);
+        if (newContent is null) Assert.False(File.Exists(restored));
+        else Assert.Equal(newContent, await File.ReadAllTextAsync(restored));
         Assert.Empty(Directory.GetDirectories(fixture.Service.BackupDirectory, ".pending-*"));
     }
 
@@ -198,6 +203,30 @@ public sealed class RecoveryBackupTests
         await File.WriteAllTextAsync(Path.Combine(existing, "keep.txt"), "keep");
         await Assert.ThrowsAsync<IOException>(() => RecoveryBundle.ExtractVerifiedAsync(backup.Path, existing));
         Assert.Equal("keep", await File.ReadAllTextAsync(Path.Combine(existing, "keep.txt")));
+    }
+
+    [Fact]
+    public async Task ConcurrentRestoresPublishOneCompleteCopyWithTheOriginalManifest()
+    {
+        using var fixture = new Fixture();
+        var backup = await fixture.Service.CreateVerifiedAsync();
+        using (var archive = ZipFile.Open(backup.Path, ZipArchiveMode.Update))
+        await using (var stream = archive.GetEntry(RecoveryBundle.ManifestPath)!.Open())
+        {
+            stream.Seek(0, SeekOrigin.End);
+            await stream.WriteAsync("\n"u8.ToArray());
+        }
+
+        var destination = Path.Combine(fixture.Root, "restored") + Path.DirectorySeparatorChar;
+        Task<Exception?> Restore() => Record.ExceptionAsync(() => RecoveryBundle.ExtractVerifiedAsync(backup.Path, destination));
+        var outcomes = await Task.WhenAll(Restore(), Restore());
+        Assert.Single(outcomes, error => error is null);
+        Assert.Single(outcomes, error => error is IOException);
+        Assert.Equal("original proof bytes", await File.ReadAllTextAsync(Path.Combine(destination, "site/wwwroot/athletes/example/proof_1.webp")));
+        using var original = ZipFile.OpenRead(backup.Path);
+        await using var expected = original.GetEntry(RecoveryBundle.ManifestPath)!.Open();
+        await using var actual = File.OpenRead(Path.Combine(destination, RecoveryBundle.ManifestPath));
+        Assert.Equal(await SHA256.HashDataAsync(expected), await SHA256.HashDataAsync(actual));
     }
 
     [Fact]
