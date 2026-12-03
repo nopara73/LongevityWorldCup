@@ -77,7 +77,7 @@ public sealed class AthleteOgImageService
             return false;
 
         var normalized = AthleteSlug.Normalize(rawSlug);
-        var rankings = _athletes.GetRankingsOrder();
+        var today = DateTime.UtcNow.Date;
         var leagueSlug = ResolveLeagueSlugOrDefault(rawLeagueContext);
 
         var snapshot = _athletes.GetAthletesSnapshot();
@@ -96,11 +96,12 @@ public sealed class AthleteOgImageService
             ? athleteName!.Trim()
             : AthleteSlug.ToDisplayName(rawSlug);
 
-        if (TryBuildSpecialLeaderboardPayload(normalized, rawLeagueContext, athlete, name, out payload))
+        if (TryBuildSpecialLeaderboardPayload(normalized, rawLeagueContext, athlete, name, snapshot, today, out payload))
             return true;
         if (IsSpecialLeaderboardContext(rawLeagueContext))
             return false;
 
+        var rankings = AthleteDataService.BuildRankingsOrder(snapshot, today);
         if (!TryGetRankRowForLeague(normalized, leagueSlug, rankings, snapshot, out var rankingRow, out var rank))
         {
             // Robust fallback for invalid/mismatched context links.
@@ -114,7 +115,7 @@ public sealed class AthleteOgImageService
             name = nameFromRanking!.Trim();
 
         var ageReductionFromRanking = GetDouble(rankingRow, "AgeDifference") ?? 0d;
-        var stats = PhenoStatsCalculator.Compute(athlete, DateTime.UtcNow.Date);
+        var stats = PhenoStatsCalculator.Compute(athlete, today);
         var hasBortzRaw = stats.BortzAgeReduction.HasValue && double.IsFinite(stats.BortzAgeReduction.Value);
         var ageReduction = hasBortzRaw
             ? stats.BortzAgeReduction!.Value
@@ -330,6 +331,8 @@ public sealed class AthleteOgImageService
         string? rawLeagueContext,
         JsonObject athlete,
         string name,
+        JsonArray snapshot,
+        DateTime today,
         out AthleteOgPayload payload)
     {
         payload = null!;
@@ -344,7 +347,7 @@ public sealed class AthleteOgImageService
             string.Equals(context, "chronological-youngest", StringComparison.OrdinalIgnoreCase))
         {
             var oldestFirst = string.Equals(context, "chronological-oldest", StringComparison.OrdinalIgnoreCase);
-            var ranked = PhenoStatsCalculator.BuildAll(_athletes.GetAthletesSnapshot(), DateTime.UtcNow.Date)
+            var ranked = PhenoStatsCalculator.BuildAll(snapshot, today)
                 .Values
                 .Where(result =>
                     result.DobUtc.HasValue &&
