@@ -44,7 +44,7 @@
         ['.media-kit-group', 'handoff'],
         ['.media-kit-tiles', 'stagger', ':scope > li'],
         // Long-form pages: the cover image is the hero and drifts gently.
-        ['.documentation-document > p:has(> img:only-child)', 'parallax'],
+        ['.documentation-document > p > img:only-child', 'parallax'],
         // Longevitymaxxing landing
         ['.lmx-card, .lmx-board-wrap', 'enter'],
     ];
@@ -201,8 +201,9 @@
 
         recipe.forEach(([selector, kind, value]) => {
             if (kind === 'parallax') {
-                each(selector, hero => {
-                    if (!parallaxAdopted && hero.getBoundingClientRect().top + window.scrollY < window.innerHeight * 1.2) {
+                each(selector, image => {
+                    const hero = image.parentElement;
+                    if (!parallaxAdopted && hero && hero.getBoundingClientRect().top + window.scrollY < window.innerHeight * 1.2) {
                         hero.setAttribute('data-lwc-parallax', '');
                         parallaxAdopted = true;
                     }

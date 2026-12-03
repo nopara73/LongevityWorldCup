@@ -348,7 +348,9 @@ interface Window {
     // Flag rosters are re-rendered as filters change; keep their shares current.
     function refresh(scope: ParentNode = document): void {
         for (const el of running.keys()) if (!el.isConnected) stop(el);
-        scope.querySelectorAll<HTMLElement>(".flag-team > summary:not(:has(> .flag-team-strip))").forEach(drawStrip);
+        scope.querySelectorAll<HTMLElement>(".flag-team > summary").forEach(summary => {
+            if (!summary.querySelector(":scope > .flag-team-strip")) drawStrip(summary);
+        });
     }
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => refresh(), { once: true });
     else refresh();

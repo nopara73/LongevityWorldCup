@@ -125,17 +125,21 @@ interface Window {
     interface SegmentGroup {
         readonly group: string;
         readonly item: string;
-        readonly active: string;
+        readonly isActive: (item: HTMLElement) => boolean;
         readonly skip?: string;
     }
 
     // The options must be direct children of the group. Leaderboard view
     // chips and the profile dialog's clock tabs are adopted separately.
     const segmentGroups: readonly SegmentGroup[] = [
-        { group: ".lmx-tabs", item: '[role="tab"]', active: '[aria-selected="true"]' },
-        { group: ".lmx-identity-options", item: "label", active: ":has(input:checked)" },
-        { group: '.age-clock-switch [role="tablist"]', item: '[role="tab"]', active: '[aria-selected="true"]', skip: "#detailsModal" },
-        { group: "[data-lwc-segment-group]", item: ":scope > :not(.lwc-segment-glide)", active: '[aria-selected="true"], [aria-pressed="true"], [aria-current="true"], .active, :has(> input:checked)' },
+        { group: ".lmx-tabs", item: '[role="tab"]', isActive: item => item.matches('[aria-selected="true"]') },
+        { group: ".lmx-identity-options", item: "label", isActive: item => !!item.querySelector("input:checked") },
+        { group: '.age-clock-switch [role="tablist"]', item: '[role="tab"]', isActive: item => item.matches('[aria-selected="true"]'), skip: "#detailsModal" },
+        {
+            group: "[data-lwc-segment-group]", item: ":scope > :not(.lwc-segment-glide)",
+            isActive: item => item.matches('[aria-selected="true"], [aria-pressed="true"], [aria-current="true"], .active')
+                || !!item.querySelector(":scope > input:checked")
+        },
     ];
 
     const enhanced = new Map<HTMLElement, { glide: HTMLElement; config: SegmentGroup; current: HTMLElement | null }>();
@@ -149,7 +153,7 @@ interface Window {
     }
 
     function activeOf(group: HTMLElement, config: SegmentGroup): HTMLElement | null {
-        return itemsOf(group, config).find(item => !item.hidden && item.matches(config.active)) || null;
+        return itemsOf(group, config).find(item => !item.hidden && config.isActive(item)) || null;
     }
 
     function captureSurface(glide: HTMLElement, item: HTMLElement): void {

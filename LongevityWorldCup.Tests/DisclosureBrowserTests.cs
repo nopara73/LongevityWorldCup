@@ -144,6 +144,11 @@ public sealed class DisclosureBrowserTests(PlaywrightBrowserFixture browserFixtu
                     make('Incomplete', 'pheno', [2, 1])];
                 const board = document.querySelector('#flagLeaderboard');
                 const template = board.querySelector('.flag-team');
+                const query = board.querySelectorAll.bind(board);
+                board.querySelectorAll = selector => {
+                    if (selector.includes(':has(')) throw new DOMException('Unsupported selector', 'SyntaxError');
+                    return query(selector);
+                };
                 board.replaceChildren(...teams.map(t => {
                     const row = template.cloneNode(true);
                     row.id = 'flag-team-' + t.key;

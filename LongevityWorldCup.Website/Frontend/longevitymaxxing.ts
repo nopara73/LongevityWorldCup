@@ -6368,7 +6368,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const draft = collectCheckInDraft(form);
         if (!isCompleteCheckInDraft(draft)) {
             updateCheckInSaveState(form);
-            form.querySelector<HTMLInputElement>(".lmx-question:not(:has(.lmx-answer-input:checked)) .lmx-answer-input")?.focus();
+            const unanswered = Array.from(form.querySelectorAll(".lmx-question"))
+                .find(question => !question.querySelector(".lmx-answer-input:checked"));
+            unanswered?.querySelector<HTMLInputElement>(".lmx-answer-input")?.focus();
             return;
         }
         if (draft.note.length > checkInCharacterLimit(form)) {
