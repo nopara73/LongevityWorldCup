@@ -56,6 +56,39 @@ public sealed class AthleteReturnNavigationBrowserTests(
     }
 
     [Theory]
+    [InlineData(390, false)]
+    [InlineData(1280, true)]
+    public async Task BackAfterReloadingAProfile_RestoresItsLeaderboardAndFocusedAthlete(int width, bool grouped)
+    {
+        await using var context = await CreateContextAsync(width);
+        var page = await context.NewPageAsync();
+        var path = grouped ? "/leaderboard?group=flags&search=sweden" : "/league/millennials?sort=age";
+        await NavigateToDocumentAsync(page, path);
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        if (grouped) await page.Locator("#flagLeaderboard .flag-team summary").First.ClickAsync();
+        var links = page.Locator(grouped ? ".flag-athlete-link:visible" : ".leaderboard tbody .athlete-name:visible");
+        const string readPaths = "links => links.map(link => link.getAttribute('href'))";
+        var results = await links.EvaluateAllAsync<string[]>(readPaths);
+        var index = grouped ? 0 : 12;
+        await links.Nth(index).ClickAsync();
+        await WaitForProfileAsync(page, results[index].Split('/').Last());
+        await page.Locator(".modal-content > .athlete-steps [data-step=next]").ClickAsync();
+        var next = results[index + 1].Split('/').Last();
+        await WaitForProfileAsync(page, next);
+        await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await WaitForProfileAsync(page, next);
+        await page.GoBackAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await Assertions.Expect(page.Locator("main[data-leaderboard-page=full]")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        Assert.Equal(results, await links.EvaluateAllAsync<string[]>(readPaths));
+        var returned = links.Nth(grouped ? index : index + 1);
+        await Assertions.Expect(returned).ToBeFocusedAsync();
+        await page.WaitForLoadStateAsync(LoadState.Load);
+        await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        await Assertions.Expect(returned).ToBeInViewportAsync();
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Close_RestoresKeyboardFocusAfterOpeningOrReturningForward(bool returnForward)

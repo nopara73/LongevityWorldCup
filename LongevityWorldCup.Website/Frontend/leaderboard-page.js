@@ -1997,7 +1997,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     setTimeout(() => {
                         const filtersPanel = runtimeRoot.querySelector('.sidebar');
                         const returning = performance.getEntriesByType('navigation')[0]?.type === 'back_forward';
-                        if (!returning && canAutoScroll() && window.scrollY === incomingScrollY &&
+                        if (!returning && !returningFromReloadedProfile && canAutoScroll() && window.scrollY === incomingScrollY &&
                             !filtersPanel?.matches(':hover, .expanded') && document.activeElement !== searchInput) {
                             if (isMobileDrawerViewport()) {
                                 searchInput.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -2017,7 +2017,9 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 // Hydration must not remove the rank fragment or rewrite the shared URL.
                 performFilter({ updateUrl: pendingLeaderboardEdits && !athleteParam });
                 pendingLeaderboardEdits = false;
-                if (!refresh && performance.getEntriesByType('navigation')[0]?.type !== 'back_forward') {
+                if (!refresh && returningFromReloadedProfile) {
+                    restoreLeaderboardAfterProfileReload();
+                } else if (!refresh && performance.getEntriesByType('navigation')[0]?.type !== 'back_forward') {
                     syncLeaderboardRankTarget({ scroll: true });
                 }
             }
@@ -2659,6 +2661,8 @@ function getServerRenderedAthleteDialog() {
 }
 
 const initialServerDialog = getServerRenderedAthleteDialog();
+const reloadedProfileReturn = initialServerDialog && history.state?.athleteBoardOrigin;
+const returningFromReloadedProfile = history.state?.restoreAthleteBoard;
 if (initialServerDialog) {
     initialServerDialog.classList.add('is-loading');
     lockBodyScroll();
@@ -5964,6 +5968,45 @@ function handleAthleteModalLoadFailure(modalContent, athleteSlug, options, error
     console.error('Error fetching full athlete data:', error);
 }
 
+function captureLeaderboardForProfile() {
+    if (isAthleteDialogOnlyRuntime) return null;
+    const opener = athleteDialogReturnFocus?.element;
+    return {
+        scrollY: document.body.classList.contains('no-scroll') ? savedBodyScroll : window.scrollY,
+        href: opener?.getAttribute('href'),
+        portrait: opener?.matches('a.athlete-profile-link'),
+        teams: [...runtimeRoot.querySelectorAll('#flagLeaderboard details[open]')].map(team => team.id)
+    };
+}
+
+function restoreLeaderboardAfterProfileReload() {
+    const { restoreAthleteBoard: saved, ...state } = history.state || {};
+    if (!saved) return;
+    history.replaceState(state, '');
+    // The browser restores the reloaded profile's top position after pageshow.
+    // Hold its automatic restoration until our saved board position has won.
+    if (saved.scrollMode) {
+        const release = () => { history.scrollRestoration = saved.scrollMode; };
+        if (document.readyState === 'complete') release();
+        else window.addEventListener('pageshow', () => setTimeout(release, 0), { once: true });
+    }
+    for (const id of saved.teams) {
+        const team = document.getElementById(id);
+        if (team instanceof HTMLDetailsElement) team.open = true;
+    }
+    const select = saved.teams.length ? '.flag-athlete-link' : 'a.athlete-name, a.athlete-profile-link';
+    const links = [...runtimeRoot.querySelectorAll(select)].filter(link => link.getClientRects().length);
+    const last = !saved.teams.length && links.find(link => link.getAttribute('href') === saved.lastProfile && link.matches('.athlete-name'));
+    const opener = links.find(link => link.getAttribute('href') === saved.href && link.matches('.athlete-profile-link') === Boolean(saved.portrait));
+    const target = (saved.lastProfile !== saved.href && last) || opener;
+    window.scrollTo({ top: saved.scrollY, behavior: 'instant' });
+    if (target) {
+        target.focus({ preventScroll: true });
+        const rect = target.getBoundingClientRect();
+        if (rect.top < 0 || rect.bottom > innerHeight) target.scrollIntoView({ block: 'center', behavior: 'instant' });
+    }
+}
+
 // Record navigation intent before mutating the profile. History snapshots can
 // otherwise force a layout of half-hydrated content. Each newer intent replaces
 // the pending step immediately; only its request may commit profile content.
@@ -5989,7 +6032,8 @@ function syncAthleteDialogHistory(athleteSlug, options) {
                 ? previousDepth + (previousState.modal === 'enlarged' ? 2 : 1)
                 : 0)
             : 1;
-        history.pushState({ modal: 'details', athlete: athleteSlug, athleteDialogDepth: depth }, '', `/athlete/${athleteSlug}`);
+        const athleteBoardOrigin = previousIsProfile ? previousState.athleteBoardOrigin : captureLeaderboardForProfile();
+        history.pushState({ modal: 'details', athlete: athleteSlug, athleteDialogDepth: depth, athleteBoardOrigin }, '', `/athlete/${athleteSlug}`);
     }
 
 }
@@ -7482,6 +7526,16 @@ window.addEventListener('popstate', function (event) {
         return;
     }
 
+    if (reloadedProfileReturn) {
+        // Reloading a canonical profile fetched the homepage template. Back
+        // can still be a same-document traversal to its original leaderboard.
+        const lastProfile = '/athlete/' + modal.querySelector('.modal-content')?.dataset.athleteSlug;
+        const scrollMode = history.scrollRestoration;
+        history.replaceState({ ...event.state, restoreAthleteBoard: { ...reloadedProfileReturn, lastProfile, scrollMode } }, '');
+        history.scrollRestoration = 'manual';
+        location.reload();
+        return;
+    }
     closeOpenComponents({ fromHistory: true, closeAll: true });
 });
 
