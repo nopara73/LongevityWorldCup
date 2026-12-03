@@ -4949,7 +4949,8 @@ a.lmx-note-mention:focus-visible {
 
 .lmx-notes-header:has(> .lmx-feed-new:not([hidden])) {
     position: sticky;
-    top: var(--site-visible-sticky-height, var(--site-sticky-height, 0px));
+    /* Keep the tap target below the navigation while the two headers hand off. */
+    top: var(--site-sticky-height, 3.25rem);
     z-index: 2;
 }
 
