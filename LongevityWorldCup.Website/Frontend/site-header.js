@@ -47,11 +47,16 @@ let stickyVisibilityThreshold = Infinity;
 let fittedStickyHeight = 0;
 let fittedRootFontSize = '';
 let headerFontFrame = 0;
+let condenseFit = null;
+let condenseProgress = 0;
+let condenseTarget = 0;
+let condenseFrame = 0;
+let lastCondenseTime = 0;
 
-// Fit on layout changes. Scrolling only hands focus and hit testing to the
-// visible controls; their painted geometry follows the native scroll timeline.
+// Only a layout change refits the controls. Ordinary scrolling beyond the
+// handoff leaves the header at rest.
 window.addEventListener('scroll', () => {
-    syncStickyHeaderVisibility(window.scrollY);
+    followHeaderScroll(window.scrollY);
     // Text enlargement can precede both the header and the board's resize
     // notifications. Only a changed font needs another geometry measurement.
     if (!headerFontFrame) headerFontFrame = requestAnimationFrame(() => {
@@ -102,20 +107,56 @@ function handleScroll(scrollPos) {
     const play = hasPlay ? joinGameBtn.getBoundingClientRect() : null;
     fittedRootFontSize = getComputedStyle(root).fontSize;
     const range = banner.height - bar.height;
-    const motion = nativeHeaderHandoffSupported && !headerMotion.matches && range >= 8
-        && measureHeaderMotion(banner, bar, play);
+    condenseFit = nativeHeaderHandoffSupported && !headerMotion.matches && range >= 8
+        ? measureHeaderMotion(banner, bar, play) : null;
     fittedStickyHeight = bar.height;
     const limit = range > 0 ? range : banner.height;
-    stickyVisibilityThreshold = play && !motion ? Math.min(limit, Math.max(0, play.top + window.scrollY - 4)) : limit;
+    const fallback = play ? Math.min(limit, Math.max(0, play.top + window.scrollY - 4)) : limit;
+    stickyVisibilityThreshold = condenseFit?.travel ?? fallback;
     setHeaderProperty(root.style, '--site-sticky-height', bar.height + 'px');
     const nativeHandoff = stickyVisibilityThreshold > 0 && nativeHeaderHandoffSupported;
     if (nativeHandoff) setHeaderProperty(stickySiteHeader.style, '--site-sticky-threshold', stickyVisibilityThreshold + 'px');
-    stickySiteHeader.toggleAttribute('data-scroll-handoff', nativeHandoff);
-    if (motion) {
-        setHeaderProperty(root.style, '--condense-range', range + 'px');
-        root.setAttribute('data-header-condense', '');
+    stickySiteHeader.toggleAttribute('data-scroll-handoff', nativeHandoff && !condenseFit);
+    if (condenseFit) {
+        setHeaderProperty(root.style, '--condense-range', condenseFit.travel + 'px');
+        root.setAttribute('data-header-condense', condenseFit.lift ? 'stacked' : '');
     }
-    syncStickyHeaderVisibility(scrollPos, true);
+    followHeaderScroll(scrollPos, true);
+}
+
+// A wheel notch or a fling can cross the entire fitted range in one paint.
+// Pin the actual controls and limit how far they can travel in a single frame.
+// Small steps meet the finger directly. Reversals continue from the last paint.
+function followHeaderScroll(scrollPos, fitted = false) {
+    condenseTarget = condenseFit ? Math.min(1, Math.max(0, scrollPos / condenseFit.travel)) : 0;
+    // A viewport resize (including mobile browser chrome) can refit mid-flight.
+    // Keep the painted position while motion is still available.
+    if (fitted && (!condenseFit || !condenseFrame)) {
+        cancelAnimationFrame(condenseFrame);
+        condenseFrame = 0;
+        paintHeaderProgress(condenseTarget);
+    } else if (!condenseFrame && condenseTarget !== condenseProgress) {
+        const now = performance.now();
+        lastCondenseTime = Math.max(lastCondenseTime, now - 16);
+        advanceHeader(now);
+        return;
+    }
+    syncStickyHeaderVisibility(scrollPos, fitted);
+}
+
+function paintHeaderProgress(progress) {
+    condenseProgress = progress;
+    setHeaderProperty(mainSiteHeader.style, '--condense-progress', String(progress));
+}
+
+function advanceHeader(time) {
+    const distance = condenseTarget - condenseProgress;
+    const travelTime = condenseFit.lift ? 220 : 140;
+    const step = Math.min(24, Math.max(0, time - lastCondenseTime)) / travelTime;
+    lastCondenseTime = time;
+    paintHeaderProgress(Math.abs(distance) <= step ? condenseTarget : condenseProgress + Math.sign(distance) * step);
+    condenseFrame = condenseProgress === condenseTarget ? 0 : requestAnimationFrame(advanceHeader);
+    syncStickyHeaderVisibility(window.scrollY);
 }
 
 function measureHeaderMotion(banner, bar, play) {
@@ -125,11 +166,20 @@ function measureHeaderMotion(banner, bar, play) {
     const compactLogo = compactBrand?.querySelector('img');
     const word = brand?.querySelector('.bannertext');
     const compactWord = compactBrand?.querySelector('.site-sticky-header-title');
-    if (!logo || !compactLogo || !word || !compactWord) return false;
+    if (!logo || !compactLogo || !word || !compactWord) return null;
     const fromBrand = brand.getBoundingClientRect();
     const toBrand = compactBrand.getBoundingClientRect();
-    // A stacked invitation retains its full row and its ordinary handoff.
-    if (!fromBrand.width || !toBrand.width || (play && play.top >= fromBrand.bottom - 1)) return false;
+    if (!fromBrand.width || !toBrand.width) return null;
+    const targetPlay = play && scrolledJoinButton?.getBoundingClientRect();
+    if (play && (!targetPlay?.width || !play.width)) return null;
+    const stacked = play && play.top >= fromBrand.bottom - 1;
+    if (stacked && !document.body.classList.contains('home-page')) return null;
+    // A stacked invitation scrolls at its full width until its row reaches
+    // the compact bar. Only then does the button give the wordmark its space.
+    const centerY = rect => rect.top + rect.height / 2;
+    const lift = stacked ? (centerY(play) - banner.top) - (centerY(targetPlay) - bar.top) : 0;
+    if (stacked && (lift < 1 || lift > banner.height - bar.height)) return null;
+    const pinned = { left: bar.left, top: bar.top - lift };
     const textBounds = element => {
         const range = document.createRange();
         range.selectNodeContents(element);
@@ -141,13 +191,12 @@ function measureHeaderMotion(banner, bar, play) {
     // Preserve the natural line breaks whenever either wordmark wraps.
     const fromLogo = logo.getBoundingClientRect();
     const toLogo = compactLogo.getBoundingClientRect();
-    if (!fromText?.width || !toText?.width || !fromLogo.width || !toLogo.width) return false;
+    if (!fromText?.width || !toText?.width || !fromLogo.width || !toLogo.width) return null;
 
     // A child of a moving link travels in that link's coordinates. Match its
     // visible ink while moving the enclosing hit target and focus ring with it.
     const moves = [];
-    const centerY = rect => rect.top + rect.height / 2;
-    function fit(element, from, to, parent = banner, targetParent = bar, sx = 1, sy = 1, ink = from, prefix = '--condense-') {
+    function fit(element, from, to, parent = banner, targetParent = pinned, sx = 1, sy = 1, ink = from, prefix = '--condense-') {
         const scaleX = to.width / ink.width / sx;
         const scaleY = to.height / ink.height / sy;
         const x = (to.left - targetParent.left) / sx - (from.left - parent.left) - (ink.left - from.left) * scaleX;
@@ -170,23 +219,26 @@ function measureHeaderMotion(banner, bar, play) {
     const compactMenu = stickySiteHeader.querySelector('.site-menu-toggle');
     if (menu && !menu.hidden && compactMenu) fit(menu, menu.getBoundingClientRect(), compactMenu.getBoundingClientRect());
     if (play) {
-        const target = scrolledJoinButton?.getBoundingClientRect();
-        if (!target?.width || !play.width) return false;
-        fit(joinGameBtn, play, target);
+        fit(joinGameBtn, play, targetPlay);
         const label = joinGameBtn.querySelector('strong');
         fit(label, label.getBoundingClientRect(), scrolledJoinButton.querySelector('strong').getBoundingClientRect(),
-            play, target, target.width / play.width, target.height / play.height);
+            play, targetPlay, targetPlay.width / play.width, targetPlay.height / play.height);
     }
     for (const { element, prefix, x, y, scaleX, scaleY } of moves) {
         setHeaderProperty(element.style, prefix + 'translate', x.toFixed(3) + 'px ' + y.toFixed(3) + 'px');
         setHeaderProperty(element.style, prefix + 'scale', scaleX.toFixed(5) + ' ' + scaleY.toFixed(5));
     }
-    return true;
+    if (play) setHeaderProperty(joinGameBtn.style, '--condense-play-ratio', String(targetPlay.width / play.width));
+    if (lift) {
+        setHeaderProperty(mainSiteHeader.style, '--condense-lift', -lift + 'px');
+        setHeaderProperty(mainSiteHeader.style, '--condense-trim', (banner.height - bar.height - lift) + 'px');
+    }
+    return { travel: lift ? 2 * lift : banner.height - bar.height, lift };
 }
 
 function syncStickyHeaderVisibility(scrollPos, fitted = false) {
     if (!Number.isFinite(stickyVisibilityThreshold) || mainSiteHeader.inert) return;
-    const visible = scrollPos >= stickyVisibilityThreshold;
+    const visible = scrollPos >= stickyVisibilityThreshold && (!condenseFit || condenseProgress === 1);
     const changed = stickySiteHeader.classList.contains('visible') !== visible;
     if (changed || fitted) {
         const incoming = visible ? stickySiteHeader : mainSiteHeader;

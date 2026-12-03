@@ -2762,18 +2762,39 @@ html:has(#site-menu[open][data-page-scrollbar]) { scrollbar-gutter: stable; }
 @supports (animation-timeline: scroll(root block)) and (animation-range: 0px 1px) {
     @media (prefers-reduced-motion: no-preference) {
         html[data-header-condense] header[role="banner"] {
+            /* Sample the paused transform keyframes. Only this small subtree
+               changes during travel; the invitation keeps its own clock. */
+            --condense-phase: var(--condense-progress, 0);
+            --condense-time: calc(-1s * var(--condense-progress, 0));
+            --condense-shape: calc(var(--condense-phase) * var(--condense-phase) * (3 - 2 * var(--condense-phase)));
+            --condense-piece-time: calc(-1s * var(--condense-shape));
+            position: sticky;
+            top: 0;
             z-index: 998;
-            animation: site-condense-bar linear both;
-            animation-timeline: scroll(root block);
-            animation-range: 0px var(--condense-range);
+            animation: site-condense-bar 1s linear var(--condense-time, 0s) both paused;
         }
 
-        html[data-header-condense] header[role="banner"] :is(.header-link, .main-logo-image, .bannertext, .site-menu-toggle, .join-game > strong:first-child),
+        html[data-header-condense="stacked"] header[role="banner"] {
+            --condense-phase: clamp(0, calc(2 * var(--condense-progress, 0) - 1), 1);
+            animation-name: site-condense-stacked-bar;
+        }
+
+        html[data-header-condense] header[role="banner"] :is(.header-link, .main-logo-image, .bannertext, .site-menu-toggle),
+        html[data-header-condense] header[role="banner"] .join-game > strong:first-child,
         html[data-header-condense] header[role="banner"] .header-link::before {
             transform-origin: left center;
-            animation: site-condense-piece linear(0, 0.9 60%, 1) both;
-            animation-timeline: scroll(root block);
-            animation-range: 0px var(--condense-range);
+            animation: site-condense-piece 1s linear var(--condense-piece-time) both paused;
+        }
+
+        html[data-header-condense="stacked"] header[role="banner"] .header-link {
+            animation-name: site-condense-piece, site-condense-brand-clearance;
+            animation-delay: var(--condense-piece-time), var(--condense-time);
+        }
+
+        html[data-header-condense] header[role="banner"] .join-game > strong:first-child {
+            /* Cancel the button's horizontal scaling at every intermediate size. */
+            --play-scale: calc(1 + (var(--condense-play-ratio) - 1) * var(--condense-shape));
+            animation-delay: calc(var(--condense-piece-time) * var(--condense-play-ratio) / var(--play-scale));
         }
 
         html[data-header-condense] header[role="banner"] .header-link::before {
@@ -2782,9 +2803,7 @@ html:has(#site-menu[open][data-page-scrollbar]) { scrollbar-gutter: stable; }
         }
 
         html[data-header-condense] header[role="banner"] :is(.tagline, .join-game-middle, .join-game-end) {
-            animation: site-condense-fold linear both;
-            animation-timeline: scroll(root block);
-            animation-range: 0px var(--condense-range);
+            animation: site-condense-fold 1s linear var(--condense-piece-time) both paused;
         }
 
         /* The independent time-based glow runs its original three pulses. */
@@ -2792,17 +2811,27 @@ html:has(#site-menu[open][data-page-scrollbar]) { scrollbar-gutter: stable; }
             transform-origin: left center;
             animation:
                 play-invitation calc(var(--lwc-duration-normal, 220ms) * 4) var(--lwc-ease, ease) 3,
-                site-condense-play linear(0, 0.9 60%, 1) both;
-            animation-timeline: auto, scroll(root block);
-            animation-range: normal, 0px var(--condense-range);
+                site-condense-play 1s linear var(--condense-piece-time) both paused;
         }
     }
 }
 
 @keyframes site-condense-bar {
-    from { translate: 0 0; clip-path: inset(0 0 -40px); }
+    from { clip-path: inset(0 0 -40px); }
     4% { clip-path: inset(0); }
-    to { translate: 0 var(--condense-range); clip-path: inset(0 0 var(--condense-range)); }
+    to { clip-path: inset(0 0 var(--condense-range)); }
+}
+
+@keyframes site-condense-stacked-bar {
+    from { translate: 0 0; clip-path: inset(0 0 -40px); }
+    50% { translate: 0 var(--condense-lift); clip-path: inset(0); }
+    to { translate: 0 var(--condense-lift); clip-path: inset(0 0 var(--condense-trim)); }
+}
+
+/* Keep the returning wordmark above the wide invitation until it clears. */
+@keyframes site-condense-brand-clearance {
+    from, 50%, to { transform: translateY(0); }
+    84% { transform: translateY(calc(var(--condense-lift) * 0.65)); }
 }
 
 @keyframes site-condense-piece {
@@ -2814,7 +2843,7 @@ html:has(#site-menu[open][data-page-scrollbar]) { scrollbar-gutter: stable; }
 }
 
 @keyframes site-condense-fold {
-    40%, to { opacity: 0; }
+    25%, to { opacity: 0; }
 }
 
 

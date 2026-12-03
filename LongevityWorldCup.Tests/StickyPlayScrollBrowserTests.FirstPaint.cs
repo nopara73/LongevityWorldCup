@@ -25,6 +25,7 @@ public sealed partial class StickyPlayScrollBrowserTests
         var page = await context.NewPageAsync();
         await page.GotoAsync("/about", new() { WaitUntil = WaitUntilState.Load });
         await page.EvaluateAsync("async () => { await document.fonts.ready; await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); }");
+        var startPlay = (await page.Locator("header[role=banner] .join-game").BoundingBoxAsync())!;
         var cdp = await context.NewCDPSessionAsync(page);
         var paints = new ConcurrentQueue<(double Y, byte[] Pixels)>();
         var initialPaint = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -56,23 +57,40 @@ public sealed partial class StickyPlayScrollBrowserTests
             await cdp.DetachAsync();
         }
         var play = (await page.Locator("#site-sticky-header .scrolled-button").BoundingBoxAsync())!;
-        int GreenPixels(byte[] bytes)
+        // Keep the same compact-sized sample and green-pixel threshold throughout.
+        // During a fast scroll that sample travels with PLAY between its two known bounds.
+        int GreenPixels(byte[] bytes, bool moving)
         {
             using var image = Image.Load<Rgba32>(bytes);
-            var count = 0;
-            for (var y = (int)play.Y + 4; y < Math.Min(image.Height, play.Y + play.Height - 4); y++)
-            for (var x = (int)play.X + 4; x < Math.Min(image.Width, play.X + play.Width - 4); x++)
+            var left = (int)(moving ? Math.Min(startPlay.X, play.X) : play.X) + 4;
+            var top = (int)(moving ? Math.Min(startPlay.Y, play.Y) : play.Y) + 4;
+            var right = Math.Min(image.Width, (int)Math.Ceiling(moving
+                ? Math.Max(startPlay.X + startPlay.Width, play.X + play.Width) : play.X + play.Width) - 4);
+            var bottom = Math.Min(image.Height, (int)Math.Ceiling(moving
+                ? Math.Max(startPlay.Y + startPlay.Height, play.Y + play.Height) : play.Y + play.Height) - 4);
+            var sampleWidth = (int)Math.Ceiling(play.X + play.Width) - (int)play.X - 8;
+            var sampleHeight = (int)Math.Ceiling(play.Y + play.Height) - (int)play.Y - 8;
+            // Prefix sums give the count for each possible position without decoding
+            // the image again or counting pixels from outside one button-sized window.
+            var sums = new int[bottom - top + 1, right - left + 1];
+            var best = 0;
+            for (var y = 1; y <= bottom - top; y++)
+            for (var x = 1; x <= right - left; x++)
             {
-                var pixel = image[x, y];
-                if (pixel.G > 85 && pixel.G > pixel.R * 1.35 && pixel.G > pixel.B * 1.2) count++;
+                var pixel = image[left + x - 1, top + y - 1];
+                var green = pixel.G > 85 && pixel.G > pixel.R * 1.35 && pixel.G > pixel.B * 1.2;
+                sums[y, x] = sums[y - 1, x] + sums[y, x - 1] - sums[y - 1, x - 1] + (green ? 1 : 0);
+                if (x >= sampleWidth && y >= sampleHeight)
+                    best = Math.Max(best, sums[y, x] - sums[y, x - sampleWidth]
+                        - sums[y - sampleHeight, x] + sums[y - sampleHeight, x - sampleWidth]);
             }
-            return count;
+            return best;
         }
-        var reference = GreenPixels(settledPixels);
+        var reference = GreenPixels(settledPixels, moving: false);
         Assert.True(reference > 500, "The settled PLAY reference must contain its approved green action surface.");
         var scrolled = paints.Where(frame => frame.Y >= 79).ToArray();
         Assert.NotEmpty(scrolled);
-        Assert.All(scrolled, frame => Assert.True(GreenPixels(frame.Pixels) >= reference * .95,
+        Assert.All(scrolled, frame => Assert.True(GreenPixels(frame.Pixels, moving: true) >= reference * .95,
             $"PLAY disappeared in a native scroll paint at y={frame.Y}; reference contains {reference} green pixels."));
         Assert.True((await page.EvaluateAsync<ScrollState>(Snapshot)).AnyPlay);
     }

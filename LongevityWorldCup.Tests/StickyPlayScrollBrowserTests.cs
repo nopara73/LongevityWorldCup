@@ -266,8 +266,10 @@ public sealed partial class StickyPlayScrollBrowserTests(
         var range = await page.EvaluateAsync<double>("() => parseFloat(document.documentElement.style.getPropertyValue('--condense-range'))");
         Assert.InRange(range, 8, 200);
 
+        var fullPlayWidth = await page.Locator("header[role=banner] .join-game").EvaluateAsync<double>("e => e.getBoundingClientRect().width");
         // At the hand-over the banner has become the bar: every control stands where the bar's does.
         await page.EvaluateAsync("y => scrollTo({ top: y, behavior: 'instant' })", range);
+        await page.WaitForFunctionAsync("() => !document.querySelector('#site-sticky-header').inert");
         var offsets = await page.EvaluateAsync<double[]>("""
             async () => {
                 await new Promise(requestAnimationFrame);
@@ -290,8 +292,92 @@ public sealed partial class StickyPlayScrollBrowserTests(
 
         // Back at the top the banner is whole again.
         await page.EvaluateAsync("() => scrollTo({ top: 0, behavior: 'instant' })");
-        await page.WaitForFunctionAsync("() => getComputedStyle(document.querySelector('header[role=banner]')).translate === 'none' || getComputedStyle(document.querySelector('header[role=banner]')).translate === '0px'");
+        await page.WaitForFunctionAsync(
+            "width => document.querySelector('#site-sticky-header').inert && Math.abs(document.querySelector('header[role=banner] .join-game').getBoundingClientRect().width - width) < 0.25",
+            fullPlayWidth);
         await Assertions.Expect(page.Locator("header[role=banner] .join-game:not(.scrolled-button)")).ToContainTextAsync("PLAY");
+    }
+
+    [Theory]
+    [InlineData(1440, 900)]
+    [InlineData(390, 844)]
+    public async Task FastScroll_ReversesThroughIntermediateFramesWithPlayAndMenuUsable(int width, int height)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = width, Height = height },
+            ReducedMotion = ReducedMotion.NoPreference
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/");
+        await page.EvaluateAsync("() => document.fonts.ready");
+        await page.WaitForFunctionAsync("() => document.querySelector('header .site-menu-toggle') && document.querySelector('#site-sticky-header').style.getPropertyValue('--site-sticky-threshold')");
+        var evidence = await page.EvaluateAsync<string[]>("""
+            async () => {
+                const banner = document.querySelector('header[role=banner]'), bar = document.querySelector('#site-sticky-header');
+                const play = header => header.querySelector('.join-game');
+                const full = play(banner).getBoundingClientRect().width, compact = play(bar).getBoundingClientRect().width;
+                const labelWidth = header => play(header).querySelector('strong').getBoundingClientRect().width;
+                const widestLabel = Math.max(labelWidth(banner), labelWidth(bar));
+                const issues = new Set();
+                const frame = () => new Promise(requestAnimationFrame);
+                const jump = top => scrollTo({ top, behavior: 'instant' });
+                const between = value => value > compact + 1 && value < full - 1;
+                function sample() {
+                    const header = bar.inert ? banner : bar, button = play(header);
+                    for (const control of [button, header.querySelector('.site-menu-toggle')]) {
+                        const r = control.getBoundingClientRect();
+                        if (r.width < 43.9 || r.height < 43.9 || !control.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)))
+                            issues.add('A visible control lost its hit target.');
+                    }
+                    const rect = button.getBoundingClientRect();
+                    if (labelWidth(header) > widestLabel + 1) issues.add('PLAY stretched during the handoff.');
+                    if (innerWidth < 600) {
+                        if (rect.top >= bar.offsetHeight && rect.width < full - 1)
+                            issues.add('The phone invitation narrowed while it still had its own row.');
+                        const glyphs = document.createRange();
+                        glyphs.selectNodeContents(header.querySelector('.bannertext, .site-sticky-header-title'));
+                        const word = glyphs.getBoundingClientRect();
+                        if (word.right > rect.left + 1 && word.bottom > rect.top + 1 && word.top < rect.bottom - 1)
+                            issues.add('The phone wordmark overlapped PLAY.');
+                    }
+                    return rect.width;
+                }
+                async function follow(y, atEnd, expectIntermediate) {
+                    let previous = sample();
+                    jump(y);
+                    const widths = new Set(), deadline = performance.now() + 4000;
+                    do {
+                        await frame();
+                        const w = sample();
+                        if (Math.abs(w - previous) > (full - compact) * .6) issues.add('The button jumped across most of its travel in one frame.');
+                        if (between(w)) widths.add(Math.round(w));
+                        previous = w;
+                        if (atEnd(w)) {
+                            if (expectIntermediate && widths.size < 2) issues.add('No intermediate widths on the way to ' + y);
+                            return;
+                        }
+                    } while (performance.now() < deadline);
+                    issues.add('The header did not reach the requested position at ' + y);
+                }
+                await follow(500, w => !bar.inert && Math.abs(w - compact) < 1, true);
+                // Turn around again before the full banner returns.
+                await follow(0, w => bar.inert && w > compact + (full - compact) * .35, true);
+                await follow(500, w => !bar.inert && Math.abs(w - compact) < 1, false);
+                let resized = false;
+                await follow(0, w => {
+                    if (!resized && between(w)) {
+                        // A mobile browser bar can resize the viewport during the return.
+                        resized = true;
+                        window.dispatchEvent(new Event('resize'));
+                    }
+                    return bar.inert && Math.abs(w - full) < .25;
+                }, true);
+                return [...issues];
+            }
+            """);
+        Assert.Empty(evidence);
     }
 
     [Fact]
