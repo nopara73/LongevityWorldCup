@@ -58,8 +58,8 @@ if (matchMedia('(any-pointer: coarse)').matches) {
         if (finished) return;
         if (startedAt === undefined) {
             if (!pendingFrame && document.querySelector('header .main-logo-image')) {
-                // The timeline can be zero during parsing. Start on the first real frame.
-                pendingFrame = requestAnimationFrame(time => { pendingFrame = null; startedAt = time; enter(); });
+                // A busy frame can predate this callback. Start when the entrance actually runs.
+                pendingFrame = requestAnimationFrame(() => { pendingFrame = null; startedAt = performance.now(); enter(); });
             }
             return;
         }
