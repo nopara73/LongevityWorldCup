@@ -649,10 +649,10 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
         await using var loadingContext = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         await InstallKitFixtureAsync(loadingContext);
         var archive = new TaskCompletionSource();
-        await loadingContext.RouteAsync("**/jszip.min.js", async route => { await archive.Task; await route.FallbackAsync(); });
+        await loadingContext.RouteAsync("**/js/jszip.min.js*", async route => { await archive.Task; await route.FallbackAsync(); });
         await loadingContext.AddInitScriptAsync("window.createImageBitmap = () => new Promise(() => {});");
         var page = await loadingContext.NewPageAsync();
-        await page.GotoAsync("/media", new() { WaitUntil = WaitUntilState.Commit });
+        await page.GotoAsync("/media", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await Assertions.Expect(page.Locator("#loading .media-kit-skeleton span")).ToHaveCountAsync(2);
         await Assertions.Expect(page.Locator("#loading .media-kit-skeleton span").First).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator("#loading")).ToContainTextAsync("Loading…");
@@ -952,7 +952,7 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
         // megapixels in browser toBlob callbacks can exhaust the five-second row wait
         // under parallel CI load. The page still decodes and resizes the large originals.
         var archiveFiles = JsonSerializer.Serialize(kitFiles ?? KitFiles.Value);
-        await context.RouteAsync("**/jszip.min.js", route => route.FulfillAsync(new()
+        await context.RouteAsync("**/js/jszip.min.js*", route => route.FulfillAsync(new()
         {
             ContentType = "application/javascript",
             Body = $$$"""

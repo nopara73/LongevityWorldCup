@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,8 +14,6 @@ public sealed partial class MediaKitBrowserTests
     public async Task Archive_PreviewsAndDownloadsTheVersionedDeployedBytes()
     {
         await using var context = await NewContextAsync(Browser, App, new());
-        await InstallKitFixtureAsync(context);
-        await context.UnrouteAsync("**/MediaKit.zip*");
         var page = await context.NewPageAsync();
         var previewResponse = page.WaitForResponseAsync(response =>
             new Uri(response.Url).AbsolutePath == "/assets/media-kit/MediaKit.zip");
@@ -29,6 +28,11 @@ public sealed partial class MediaKitBrowserTests
             "LongevityWorldCup.Documentation", "MediaKit.zip"));
         var original = await File.ReadAllBytesAsync(source);
         Assert.EndsWith(Convert.ToHexString(SHA256.HashData(original)[..8]).ToLowerInvariant(), href);
+        using var archive = ZipFile.OpenRead(source);
+        var fileCount = archive.Entries.Count(entry => entry.Name.Length > 0);
+        Assert.True(fileCount > 0);
+        var formats = page.Locator(".media-file-row:not(:has(.media-format-switch)), .media-format-switch input");
+        await Assertions.Expect(formats).ToHaveCountAsync(fileCount);
         var response = await previewResponse;
         Assert.True(response.Ok);
         Assert.Equal("application/zip", response.Headers["content-type"]);
@@ -41,6 +45,36 @@ public sealed partial class MediaKitBrowserTests
         Assert.Equal(original, await File.ReadAllBytesAsync((await download.PathAsync())!));
         Assert.Equal(href, await page.EvaluateAsync<string>(
             "() => new URL(performance.getEntriesByType('resource').find(r => r.name.includes('MediaKit.zip')).name).pathname + new URL(performance.getEntriesByType('resource').find(r => r.name.includes('MediaKit.zip')).name).search"));
+    }
+
+    [Fact]
+    public async Task ArchiveReader_StallLeavesNavigationAndFullDownloadAvailable()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var releaseReader = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/js/jszip.min.js*", async route =>
+        {
+            await releaseReader.Task;
+            await route.AbortAsync();
+        });
+        var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
+        try
+        {
+            await page.GotoAsync("/media", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await Assertions.Expect(page.Locator("#loading")).ToBeVisibleAsync();
+            await page.Clock.FastForwardAsync(10001);
+            await Assertions.Expect(page.Locator("#fallback")).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("#loading")).ToBeHiddenAsync();
+            var download = await page.RunAndWaitForDownloadAsync(() => page.Locator(".media-kit-primary-download").ClickAsync());
+            Assert.Equal("MediaKit.zip", download.SuggestedFilename);
+            await page.Locator("header .site-menu-toggle").ClickAsync();
+            await Assertions.Expect(page.Locator("#site-menu a[href='/history']")).ToBeVisibleAsync();
+        }
+        finally
+        {
+            releaseReader.TrySetResult();
+        }
     }
 
     [Fact]

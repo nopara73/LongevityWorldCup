@@ -126,7 +126,8 @@
           BeforeTargets="BeforeBuild"
           Condition="'$(BuildFrontend)' != 'true'">
     <ItemGroup>
-      <ExpectedFrontendAsset Include="$(MSBuildProjectDirectory)/wwwroot/js/chart.umd.js;$(MSBuildProjectDirectory)/wwwroot/js/cropper.min.js;$(MSBuildProjectDirectory)/wwwroot/js/heic-to.js;$(MSBuildProjectDirectory)/wwwroot/js/validator.min.js" />
+      <FrontendVendorScriptName Include="chart.umd.js;cropper.min.js;heic-to.js;jszip.min.js;validator.min.js" />
+      <ExpectedFrontendAsset Include="@(FrontendVendorScriptName->'$(MSBuildProjectDirectory)/wwwroot/js/%(Identity)')" />
       <ExpectedFrontendAsset Include="@(TypeScriptSource->'$(MSBuildProjectDirectory)/wwwroot/js/%(Filename).js')" />
       <ExpectedFrontendAsset Include="@(ClassicScriptSource->'$(MSBuildProjectDirectory)/wwwroot/js/%(Filename).js')" />
     </ItemGroup>

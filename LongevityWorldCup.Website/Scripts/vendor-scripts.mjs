@@ -3,5 +3,6 @@ export const vendorScripts = {
     "chart.umd.js": "chart.js/dist/chart.umd.js",
     "cropper.min.js": "cropperjs/dist/cropper.min.js",
     "heic-to.js": "heic-to/dist/csp/heic-to.js",
+    "jszip.min.js": "jszip/dist/jszip.min.js",
     "validator.min.js": "validator/validator.min.js"
 };

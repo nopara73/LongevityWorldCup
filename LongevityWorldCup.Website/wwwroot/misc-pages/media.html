@@ -2,7 +2,6 @@
 <html lang="en">
 <head>
     <title>Media kit | Longevity World Cup</title>
-    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin="anonymous">
     <!--HEAD-->
     <link rel="stylesheet" href="{{ASSET_LANDING_PAGE_CSS}}">
     <link rel="stylesheet" href="{{ASSET_STANDALONE_FEEL_CSS}}">
@@ -675,8 +674,6 @@
     </main>
 
     <!--FOOTER-->
-    <!-- JSZip (client-side unzip) -->
-    <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" crossorigin="anonymous"></script>
     <script>
         // The deployed archive's content version is shared by previews and downloads.
         const ZIP_URL = document.querySelector('.media-kit-primary-download').href;
@@ -723,6 +720,24 @@
                 if (part === "/" || part === "_" || part === "-") {
                     target.appendChild(document.createElement("wbr"));
                 }
+            }
+        }
+
+        async function loadArchiveReader() {
+            const script = document.createElement('script');
+            script.src = '{{ASSET_JSZIP_JS}}';
+            let deadline;
+            try {
+                await new Promise((resolve, reject) => {
+                    const fail = () => reject(new Error('Media kit archive reader unavailable'));
+                    deadline = setTimeout(fail, 10000);
+                    script.onerror = fail;
+                    script.onload = () => typeof window.JSZip?.loadAsync === 'function' ? resolve() : fail();
+                    document.head.append(script);
+                });
+            } finally {
+                clearTimeout(deadline);
+                script.remove();
             }
         }
 
@@ -804,6 +819,7 @@
 
         async function loadList() {
             try {
+                await loadArchiveReader();
                 let zip;
                 try {
                     zip = await readArchive('default');
