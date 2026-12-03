@@ -338,7 +338,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         SyncCrowdAgeTop10Placements(emitEvents: false);
         HydrateAgeImprovementIntoAthletesJson();
         HydrateNewFlagsIntoAthletesJson();
-        HydrateCurrentPlacementIntoAthletesJson(); // NOTE: no DB persist here
+        var (rankedRows, currentRanks) = HydrateCurrentPlacementIntoAthletesJson();
         HydrateBadgesIntoAthletesJson();           // badges into athlete JSON
 
         // persist biomarker/test signature for all athletes (so we can detect new/changed tests later)
@@ -355,7 +355,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         // Build payload with current rank for each newcomer (after CurrentPlacement is hydrated)
         if (newlyJoined.Count > 0)
         {
-            var payload = BuildJoinedPayloadWithReplaced(newlyJoined);
+            var payload = BuildJoinedPayloadWithReplaced(newlyJoined, currentRanks);
             _eventDataService.CreateJoinedEventsForAthletes(payload, skipIfExists: true);
         }
 
@@ -370,6 +370,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         }
 
         DetectAndEmitRankUpsForSlugs(
+            currentRanks, BuildAgeDiffMap(rankedRows),
             changedSlugs: changedSigsAtStartup,
             newcomerSlugs: newlyJoined.Select(x => x.Athlete["AthleteSlug"]!.GetValue<string>())
         );
@@ -1038,7 +1039,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 HydrateAgeImprovementIntoAthletesJson();
                 HydratePlacementsIntoAthletesJson();
                 HydrateNewFlagsIntoAthletesJson();
-                HydrateCurrentPlacementIntoAthletesJson(); // NOTE: no DB persist here
+                var (rankedRows, currentRanks) = HydrateCurrentPlacementIntoAthletesJson();
                 HydrateBadgesIntoAthletesJson();           // badges into athlete JSON
 
                 // recompute and persist biomarker/test signatures after reload
@@ -1053,7 +1054,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
                 if (newlyJoined.Count > 0)
                 {
-                    var payload = BuildJoinedPayloadWithReplaced(newlyJoined);
+                    var payload = BuildJoinedPayloadWithReplaced(newlyJoined, currentRanks);
                     _eventDataService.CreateJoinedEventsForAthletes(payload, skipIfExists: true);
                 }
 
@@ -1068,6 +1069,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 }
 
                 DetectAndEmitRankUpsForSlugs(
+                    currentRanks, BuildAgeDiffMap(rankedRows),
                     changedSlugs: changedSigs,
                     newcomerSlugs: newlyJoined.Select(x => x.Athlete["AthleteSlug"]!.GetValue<string>())
                 );
@@ -2344,9 +2346,10 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         }
     }
 
-    private void HydrateCurrentPlacementIntoAthletesJson()
+    private (JsonArray Rows, Dictionary<string, int> Ranks) HydrateCurrentPlacementIntoAthletesJson()
     {
-        var map = BuildRankMap();
+        var order = GetRankingsOrder();
+        var map = BuildRankMap(order);
 
         lock (_athletesJsonLock)
         {
@@ -2360,8 +2363,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             }
         }
 
-        // IMPORTANT: we DO NOT persist the snapshot here anymore.
-        // Persistence must only happen AFTER we compare and possibly emit events.
+        return (order, map);
     }
 
     // Public entry-point so other services (e.g., BadgeDataService) can trigger a badges refresh.
@@ -2697,11 +2699,10 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         });
     }
 
-    private Dictionary<string, int> BuildRankMap(int limit = int.MaxValue)
+    private static Dictionary<string, int> BuildRankMap(JsonArray order)
     {
         var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var order = GetRankingsOrder();
-        for (int i = 0; i < order.Count && i < limit; i++)
+        for (int i = 0; i < order.Count; i++)
         {
             if (order[i] is JsonObject o)
             {
@@ -2733,29 +2734,9 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         return map;
     }
 
-    private Dictionary<string, double?> LoadStoredLastAgeDifferences()
-    {
-        var map = new Dictionary<string, double?>(StringComparer.OrdinalIgnoreCase);
-        _db.Run(sqlite =>
-        {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = "SELECT Key, LastAgeDiff FROM Athletes";
-            using var r = cmd.ExecuteReader();
-            while (r.Read())
-            {
-                var key = r.GetString(0);
-                double? val = r.IsDBNull(1) ? (double?)null : r.GetDouble(1);
-                map[key] = val;
-            }
-        });
-
-        return map;
-    }
-
-    private Dictionary<string, double> BuildAgeDiffMap()
+    private static Dictionary<string, double> BuildAgeDiffMap(JsonArray order)
     {
         var map = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-        var order = GetRankingsOrder();
         for (int i = 0; i < order.Count; i++)
         {
             if (order[i] is JsonObject o)
@@ -2999,39 +2980,51 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         return Math.Abs(left.Value - right.Value) < 0.0000001;
     }
 
-    private void PersistCurrentPlacementsSnapshot(Dictionary<string, int> current, Dictionary<string, double> currentAgeDiffs)
+    internal static void SaveCurrentPlacements(SqliteConnection sqlite, Dictionary<string, int> current, Dictionary<string, double> currentAgeDiffs)
     {
-        _db.Run(sqlite =>
+        using var transaction = sqlite.BeginTransaction();
+        using var command = sqlite.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            UPDATE Athletes SET CurrentPlacement = NULL
+            WHERE CurrentPlacement IS NOT NULL AND Key NOT IN (SELECT value FROM json_each(@ranked));
+            """;
+        command.Parameters.AddWithValue("@ranked", JsonSerializer.Serialize(current.Keys));
+        command.ExecuteNonQuery();
+
+        command.CommandText = """
+            SELECT ranked.value, Athletes.CurrentPlacement, Athletes.LastAgeDiff
+            FROM json_each(@ranked) AS ranked JOIN Athletes ON Athletes.Key = ranked.value;
+            """;
+        var changes = new List<(string Slug, int Rank, double? Difference)>();
+        using (var reader = command.ExecuteReader())
         {
-            using var tx = sqlite.BeginTransaction();
-            using (var clear = sqlite.CreateCommand())
+            while (reader.Read())
             {
-                clear.Transaction = tx;
-                clear.CommandText = "UPDATE Athletes SET CurrentPlacement=NULL";
-                clear.ExecuteNonQuery();
+                var key = reader.GetString(0);
+                var place = current[key];
+                double? score = currentAgeDiffs.TryGetValue(key, out var value) ? value : null;
+                var samePlace = reader.GetValue(1) is long previous && previous == place;
+                var sameScore = score.HasValue
+                    ? reader.GetValue(2) is double oldScore && oldScore == score.Value
+                    : reader.IsDBNull(2);
+                if (!samePlace || !sameScore) changes.Add((key, place, score));
             }
+        }
 
-            using (var upd = sqlite.CreateCommand())
-            {
-                upd.Transaction = tx;
-                upd.CommandText = "UPDATE Athletes SET CurrentPlacement=@p, LastAgeDiff=@d WHERE Key=@k";
-                var pP = upd.Parameters.Add("@p", SqliteType.Integer);
-                var pD = upd.Parameters.Add("@d", SqliteType.Real);
-                var pK = upd.Parameters.Add("@k", SqliteType.Text);
-                foreach (var kv in current)
-                {
-                    pP.Value = kv.Value;
-                    pK.Value = kv.Key;
-                    if (currentAgeDiffs.TryGetValue(kv.Key, out var diff))
-                        pD.Value = diff;
-                    else
-                        pD.Value = DBNull.Value;
-                    upd.ExecuteNonQuery();
-                }
-            }
-
-            tx.Commit();
-        });
+        command.Parameters.Clear();
+        command.CommandText = "UPDATE Athletes SET CurrentPlacement = @rank, LastAgeDiff = @difference WHERE Key = @slug;";
+        var rank = command.Parameters.Add("@rank", SqliteType.Integer);
+        var difference = command.Parameters.Add("@difference", SqliteType.Real);
+        var slug = command.Parameters.Add("@slug", SqliteType.Text);
+        foreach (var change in changes)
+        {
+            slug.Value = change.Slug;
+            rank.Value = change.Rank;
+            difference.Value = (object?)change.Difference ?? DBNull.Value;
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
     }
 
     /// <summary>
@@ -3041,7 +3034,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     /// Newcomers are excluded (handled by Join pipeline). Then persist the new snapshot.
     /// If there is no baseline (all NULL) => first run: persist only, do not emit.
     /// </summary>
-    private void DetectAndEmitRankUpsForSlugs(IEnumerable<string> changedSlugs, IEnumerable<string>? newcomerSlugs)
+    private void DetectAndEmitRankUpsForSlugs(Dictionary<string, int> afterAll, Dictionary<string, double> ageDifferences,
+        IEnumerable<string> changedSlugs, IEnumerable<string>? newcomerSlugs)
     {
         var before = LoadStoredCurrentPlacements();
 
@@ -3049,9 +3043,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         var hasAnyBaseline = before.Values.Any(v => v.HasValue);
         if (!hasAnyBaseline)
         {
-            var initialSnapshot = BuildRankMap(); // full table
-            var initialDiffs = BuildAgeDiffMap();
-            PersistCurrentPlacementsSnapshot(initialSnapshot, initialDiffs);
+            _db.Run(sqlite => SaveCurrentPlacements(sqlite, afterAll, ageDifferences));
             return;
         }
 
@@ -3061,7 +3053,6 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                         ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         // AFTER: full ranking (slug -> rank) and helper (rank -> slug)
-        var afterAll = BuildRankMap();
         var afterAllByRank = afterAll.ToDictionary(kv => kv.Value, kv => kv.Key);
 
         // BEFORE: rank -> slug (used to try to find the previous holder at a given rank)
@@ -3139,9 +3130,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         }
 
         // Persist full snapshot AFTER emitting events (always, even if no changes)
-        var afterAllFinal = BuildRankMap(); // full table
-        var afterDiffs = BuildAgeDiffMap(); // persisted for visibility/debug
-        PersistCurrentPlacementsSnapshot(afterAllFinal, afterDiffs);
+        _db.Run(sqlite => SaveCurrentPlacements(sqlite, afterAll, ageDifferences));
     }
 
 
@@ -3149,7 +3138,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     /// Build the joined payload enriched with the previous holder of each newcomer's rank.
     /// </summary>
     private IEnumerable<(string Slug, DateTime JoinedAtUtc, int? Rank, string? ReplacedSlug)>
-        BuildJoinedPayloadWithReplaced(IEnumerable<(JsonObject Athlete, DateTime JoinedAt)> newlyJoined)
+        BuildJoinedPayloadWithReplaced(IEnumerable<(JsonObject Athlete, DateTime JoinedAt)> newlyJoined,
+            Dictionary<string, int> afterAll)
     {
         // Snapshot BEFORE the join (what was persisted last time)
         var before = LoadStoredCurrentPlacements();
@@ -3161,7 +3151,6 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 beforeByRank[r] = kv.Key;
 
         // AFTER maps (current in-memory ranking)
-        var afterAll = BuildRankMap();
         var afterAllByRank = afterAll.ToDictionary(kv => kv.Value, kv => kv.Key);
 
         var newcomerSet = newlyJoined
@@ -3171,9 +3160,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         foreach (var x in newlyJoined)
         {
             var slug = x.Athlete["AthleteSlug"]!.GetValue<string>();
-            int? rank = null;
-            var rp = x.Athlete["CurrentPlacement"];
-            if (rp is JsonValue jv && jv.TryGetValue<int>(out var pos)) rank = pos;
+            int? rank = afterAll.TryGetValue(slug, out var currentRank) ? currentRank : null;
 
             string? replaced = null;
 

@@ -48,7 +48,7 @@ public partial class AthleteDataService
         await _reloadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var ranks = BuildRankMap();
+            var ranks = BuildRankMap(GetRankingsOrder());
             if (ranks.Count == 0) return 0;
 
             var stored = _db.Run(sqlite => SavePlacements(sqlite, ranks, period, cancellationToken));

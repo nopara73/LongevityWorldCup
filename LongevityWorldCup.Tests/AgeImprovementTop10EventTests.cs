@@ -15,6 +15,33 @@ namespace LongevityWorldCup.Tests;
 
 public sealed class AgeImprovementTop10EventTests
 {
+    [Fact]
+    public void SavingCurrentPlacementsWritesOnlyChangesAndKeepsTheLastScoreWhenAnAthleteLeaves()
+    {
+        using var db = new SqliteConnection("Data Source=:memory:");
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE Athletes (Key TEXT PRIMARY KEY, CurrentPlacement INTEGER, LastAgeDiff REAL);
+            INSERT INTO Athletes VALUES ('alpha', 1, -4), ('beta', 2, -3), ('gamma', NULL, -2);
+            """;
+        command.ExecuteNonQuery();
+        var ranks = new Dictionary<string, int> { ["alpha"] = 1, ["gamma"] = 2 };
+        var differences = new Dictionary<string, double> { ["alpha"] = -4.25 };
+        AthleteDataService.SaveCurrentPlacements(db, ranks, differences);
+        command.CommandText = "SELECT total_changes();";
+        var writes = command.ExecuteScalar();
+        AthleteDataService.SaveCurrentPlacements(db, ranks, differences);
+        Assert.Equal(writes, command.ExecuteScalar());
+
+        command.CommandText = "SELECT Key, CurrentPlacement, LastAgeDiff FROM Athletes ORDER BY Key;";
+        using var reader = command.ExecuteReader();
+        var stored = new List<(string, int?, double?)>();
+        while (reader.Read())
+            stored.Add((reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetInt32(1), reader.IsDBNull(2) ? null : reader.GetDouble(2)));
+        Assert.Equal([("alpha", 1, -4.25), ("beta", null, -3d), ("gamma", 2, null)], stored);
+    }
+
     [Theory]
     [InlineData("[2,null,4]", "[2,null,4,null]")]
     [InlineData("[6,5,4,3,2]", "[6,5,4,3]")]
