@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
@@ -39,6 +40,7 @@ public sealed class ProofPreviewTests : IDisposable
         using var service = CreateService();
 
         var preview = Assert.IsType<ProofPreview>(await service.GetAsync("preview_test", "proof_1.png", default));
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(original)) + "-640-v1", preview.Revision);
         using var decoded = Image.Load(preview.Path);
         Assert.Equal(640, decoded.Width);
         Assert.Equal(480, decoded.Height);

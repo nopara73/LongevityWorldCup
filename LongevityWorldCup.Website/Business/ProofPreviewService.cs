@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using LongevityWorldCup.Website.Tools;
 using SixLabors.ImageSharp;
@@ -34,20 +35,30 @@ public sealed class ProofPreviewService(IWebHostEnvironment environment, ILogger
         if (!File.Exists(Path.Combine(folder, "athlete.json")) || !File.Exists(source)) return null;
 
         await _generation.WaitAsync(ct);
+        byte[]? bytes = null;
         string? pending = null;
         try
         {
-            var sourceInfo = new FileInfo(source);
-            if (sourceInfo.Length is <= 0 or > 32 * 1024 * 1024) return null;
-            var bytes = await File.ReadAllBytesAsync(source, ct);
-            var revision = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+            int length;
+            DateTime lastModified;
+            await using (var file = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+                bufferSize: 1, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            {
+                var fileLength = file.Length;
+                if (fileLength is <= 0 or > 32 * 1024 * 1024) return null;
+                length = (int)fileLength;
+                lastModified = File.GetLastWriteTimeUtc(file.SafeFileHandle);
+                bytes = ArrayPool<byte>.Shared.Rent(length);
+                await file.ReadExactlyAsync(bytes.AsMemory(0, length), ct);
+            }
+            var revision = Convert.ToHexStringLower(SHA256.HashData(bytes.AsSpan(0, length)));
             // Bump this recipe suffix when preview dimensions/encoding change.
             var path = Path.Combine(_cache, $"{revision}-640-v1.webp");
             Directory.CreateDirectory(_cache);
             PruneUnusedPreviews();
             if (!File.Exists(path) || new FileInfo(path).Length == 0)
             {
-                using var input = new MemoryStream(bytes, writable: false);
+                using var input = new MemoryStream(bytes, 0, length, writable: false);
                 var info = ImageInput.Identify(input);
                 if ((long)info.Width * info.Height > 40_000_000) return null;
                 input.Position = 0;
@@ -78,7 +89,7 @@ public sealed class ProofPreviewService(IWebHostEnvironment environment, ILogger
             }
             if (File.GetLastWriteTimeUtc(path) < DateTime.UtcNow.AddDays(-1))
                 File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
-            return new ProofPreview(path, revision + "-640-v1", sourceInfo.LastWriteTimeUtc);
+            return new ProofPreview(path, revision + "-640-v1", lastModified);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ImageFormatException or NotSupportedException)
@@ -88,6 +99,7 @@ public sealed class ProofPreviewService(IWebHostEnvironment environment, ILogger
         }
         finally
         {
+            if (bytes is not null) ArrayPool<byte>.Shared.Return(bytes);
             if (pending is not null)
             {
                 try { File.Delete(pending); }
