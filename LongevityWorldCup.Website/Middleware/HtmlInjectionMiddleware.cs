@@ -169,7 +169,11 @@ namespace LongevityWorldCup.Website.Middleware
                     if (usesSharedHead)
                     {
                         var previewTitle = BuildPreviewTitle(seo.OgTitle);
+                        var usesPaymentOffers = context.Request.Path.StartsWithSegments("/play")
+                            || context.Request.Path.StartsWithSegments("/onboarding");
+                        var paymentOffers = await ReadPartialAsync("payment-offers.html", usesPaymentOffers);
                         head = head
+                            .Replace("<!--PAYMENT-OFFERS-->", paymentOffers, StringComparison.Ordinal)
                             .Replace("{{SEO_DESCRIPTION}}", EncodeMeta(seo.Description))
                             .Replace("{{SEO_ROBOTS}}", EncodeMeta(seo.Robots))
                             .Replace("{{SEO_CANONICAL_URL}}", EncodeMeta(seo.CanonicalUrl))
