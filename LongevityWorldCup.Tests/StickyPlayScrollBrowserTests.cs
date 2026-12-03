@@ -294,6 +294,86 @@ public sealed partial class StickyPlayScrollBrowserTests(
         await Assertions.Expect(page.Locator("header[role=banner] .join-game:not(.scrolled-button)")).ToContainTextAsync("PLAY");
     }
 
+    [Fact]
+    public async Task CondensingControls_KeepTheirLayoutAndHandOffKeyboardFocusInBothDirections()
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = 1440, Height = 900 },
+            ReducedMotion = ReducedMotion.NoPreference
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/");
+        await page.EvaluateAsync("() => document.fonts.ready");
+        await page.WaitForFunctionAsync("() => document.documentElement.hasAttribute('data-header-condense')");
+        var range = await page.EvaluateAsync<double>("parseFloat(document.documentElement.style.getPropertyValue('--condense-range'))");
+        var play = page.Locator("#lwc-site-header .join-game");
+        var layoutWidth = await play.EvaluateAsync<int>("el => el.offsetWidth");
+        var bannerMenu = page.Locator("#lwc-site-header .site-menu-toggle");
+        await bannerMenu.FocusAsync();
+        await ScrollAsync(range / 2);
+        var midway = await play.EvaluateAsync<double[]>("""
+            el => {
+                const box = el.getBoundingClientRect();
+                const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+                return [el.offsetWidth, box.width, box.height, Number(el.contains(hit))];
+            }
+            """);
+        Assert.Equal(layoutWidth, midway[0]);
+        Assert.InRange(midway[1], 44, layoutWidth - 1);
+        Assert.True(midway[2] >= 44 && midway[3] == 1);
+        await Assertions.Expect(bannerMenu).ToBeFocusedAsync();
+
+        await ScrollAsync(range + 4);
+        await Assertions.Expect(page.Locator("#site-sticky-header .site-menu-toggle")).ToBeFocusedAsync();
+        Assert.True(await page.Locator("#lwc-site-header").EvaluateAsync<bool>("el => el.inert"));
+        await ScrollAsync(range / 2);
+        await Assertions.Expect(bannerMenu).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#site-menu")).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(bannerMenu).ToBeFocusedAsync();
+
+        async Task ScrollAsync(double y) => await page.EvaluateAsync("""
+            async y => {
+                scrollTo({ top: y, behavior: 'instant' });
+                await new Promise(requestAnimationFrame);
+                await new Promise(requestAnimationFrame);
+            }
+            """, y);
+    }
+
+    [Fact]
+    public async Task PlainHandoff_DoesNotRestartTheCompactPlayInvitation()
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), ReducedMotion = ReducedMotion.NoPreference
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        await context.AddInitScriptAsync("""
+            const supports = CSS.supports.bind(CSS);
+            CSS.supports = (...args) => args[0] !== 'animation-timeline' && supports(...args);
+            window.compactInvitations = 0;
+            document.addEventListener('animationstart', event => {
+                if (event.animationName === 'play-invitation' && event.target.matches('.scrolled-button'))
+                    window.compactInvitations++;
+            });
+            """);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/history");
+        await page.EvaluateAsync("() => document.fonts.ready");
+        foreach (var y in new[] { 150, 0, 150, 0 })
+        {
+            await page.EvaluateAsync("y => scrollTo({ top: y, behavior: 'instant' })", y);
+            await page.WaitForFunctionAsync("y => document.querySelector('#site-sticky-header').inert === (y === 0)", y);
+            await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        }
+        Assert.False(await page.Locator("#site-sticky-header").EvaluateAsync<bool>("bar => bar.hasAttribute('data-scroll-handoff')"));
+        Assert.Equal(1, await page.EvaluateAsync<int>("window.compactInvitations"));
+    }
+
     private static void AssertScrolledState(ScrollState state)
     {
         Assert.True(state.StickyPlay, $"Header PLAY is not painted and hit-testable at y={state.Y}.");

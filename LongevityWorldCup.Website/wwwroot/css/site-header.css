@@ -927,19 +927,21 @@ button.option-button:disabled {
     background: var(--background-color);
     color: var(--light-text-color);
     padding: calc(0.25rem + env(safe-area-inset-top, 0px)) 1rem 0.25rem;
-    display: none;
+    /* Keep its layout and invitation clock through each fallback handoff. */
+    display: flex;
+    visibility: hidden;
     align-items: center;
     justify-content: center;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
 }
 .site-sticky-header.visible {
-    display: flex;
+    visibility: visible;
 }
 /* Paint the same binary handoff in the scroll compositor, before its scroll
    event reaches script. No fade or intermediate half-visible navigation. */
 @supports (animation-timeline: scroll(root block)) and (animation-range: 0px 1px) {
     .site-sticky-header[data-scroll-handoff] {
-        display: flex;
+        visibility: visible;
         opacity: 0;
         pointer-events: none;
         will-change: opacity;
@@ -2746,115 +2748,66 @@ html:has(#site-menu[open][data-page-scrollbar]) { scrollbar-gutter: stable; }
     from { transform: scale(0.6); }
 }
 
-/* The banner condenses: as the page starts to scroll, the banner holds still at
-   the top while its mark, wordmark, hairline, PLAY and menu travel to their
-   places in the sticky bar and the tagline folds away; its lower edge rises to
-   the bar's. The bar then takes over from the same picture. site-header.js
-   measures both bars and sets the distances; until it has, and with reduced
-   motion, the hand-over stays the plain swap. */
+/* Both sets of controls keep their resting layout. These transforms move
+   the banner's actual links and focus rings onto their compact counterparts. */
 @supports (animation-timeline: scroll(root block)) and (animation-range: 0px 1px) {
     @media (prefers-reduced-motion: no-preference) {
-        html[data-header-condense] header[role="banner"],
-        html[data-header-condense] header[role="banner"] .header-link > .main-logo-image,
-        html[data-header-condense] header[role="banner"] .bannertext,
-        html[data-header-condense] header[role="banner"] .tagline,
-        html[data-header-condense] header[role="banner"] .header-link::before,
-        html[data-header-condense] header[role="banner"] .site-menu-toggle {
-            animation-duration: auto;
-            animation-timing-function: linear;
-            animation-fill-mode: both;
+        html[data-header-condense] header[role="banner"] {
+            z-index: 998;
+            animation: site-condense-bar linear both;
             animation-timeline: scroll(root block);
             animation-range: 0px var(--condense-range);
         }
 
-        html[data-header-condense] header[role="banner"] {
-            z-index: 998;
-            animation-name: site-condense-bar;
+        html[data-header-condense] header[role="banner"] :is(.header-link, .main-logo-image, .bannertext, .site-menu-toggle, .join-game > strong:first-child),
+        html[data-header-condense] header[role="banner"] .header-link::before {
+            transform-origin: left center;
+            animation: site-condense-piece linear(0, 0.9 60%, 1) both;
+            animation-timeline: scroll(root block);
+            animation-range: 0px var(--condense-range);
         }
 
-        html[data-header-condense] header[role="banner"] .header-link > .main-logo-image { animation-name: site-condense-logo; }
-        html[data-header-condense] header[role="banner"] .bannertext { animation-name: site-condense-title; }
-        html[data-header-condense] header[role="banner"] .tagline { animation-name: site-condense-tagline; }
-        html[data-header-condense] header[role="banner"] .header-link::before { animation-name: site-condense-divider; }
-        html[data-header-condense] header[role="banner"] .site-menu-toggle { animation-name: site-condense-menu; }
-
-        /* Only PLAY stays: the rest of the invitation folds away as the button narrows. */
-        html[data-header-condense][data-header-condense-play] header[role="banner"] .join-game:not(.scrolled-button) {
-            min-width: 0;
-            box-sizing: border-box;
-            overflow: clip;
-            overflow-clip-margin: 8px;
-            flex-wrap: nowrap;
-            white-space: nowrap;
+        html[data-header-condense] header[role="banner"] .header-link::before {
+            --condense-translate: var(--divider-translate);
+            --condense-scale: var(--divider-scale);
         }
 
-        html[data-header-condense][data-header-condense-play] header[role="banner"] .join-game:not(.scrolled-button) :is(.join-game-middle, .join-game-end) {
+        html[data-header-condense] header[role="banner"] :is(.tagline, .join-game-middle, .join-game-end) {
             animation: site-condense-fold linear both;
             animation-timeline: scroll(root block);
             animation-range: 0px var(--condense-range);
         }
 
-        /* PLAY keeps its invitation; the condensing runs beside it. */
-        html[data-header-condense][data-header-condense-play] header[role="banner"] .join-game:not(.scrolled-button) {
+        /* The independent time-based glow runs its original three pulses. */
+        html[data-header-condense] header[role="banner"] .join-game:not(.scrolled-button) {
+            transform-origin: left center;
             animation:
                 play-invitation calc(var(--lwc-duration-normal, 220ms) * 4) var(--lwc-ease, ease) 3,
-                site-condense-play linear both;
+                site-condense-play linear(0, 0.9 60%, 1) both;
             animation-timeline: auto, scroll(root block);
             animation-range: normal, 0px var(--condense-range);
         }
     }
 }
 
-/* At rest the clip leaves room for the shadows; they give way with the first pixel. */
 @keyframes site-condense-bar {
-    from { translate: 0 0; clip-path: inset(0 0 -40px 0); }
-    4% { clip-path: inset(0 0 0 0); }
-    to { translate: 0 var(--condense-range); clip-path: inset(0 0 var(--condense-clip) 0); }
+    from { translate: 0 0; clip-path: inset(0 0 -40px); }
+    4% { clip-path: inset(0); }
+    to { translate: 0 var(--condense-range); clip-path: inset(0 0 var(--condense-range)); }
 }
 
-/* Mark and wordmark make most of their way early; PLAY and the menu first close
-   in and slide across, then rise, so nothing crosses the wordmark on the way. */
-@keyframes site-condense-logo {
-    60% { translate: calc(var(--condense-logo-x) * 0.9) calc(var(--condense-logo-y) * 0.9); scale: calc(1 + (var(--condense-logo-s) - 1) * 0.9); }
-    to { translate: var(--condense-logo-x) var(--condense-logo-y); scale: var(--condense-logo-s); }
-}
-
-@keyframes site-condense-title {
-    60% { translate: calc(var(--condense-title-x) * 0.9) calc(var(--condense-title-y) * 0.9); scale: calc(1 + (var(--condense-title-s) - 1) * 0.9); }
-    to { translate: var(--condense-title-x) var(--condense-title-y); scale: var(--condense-title-s); }
-}
-
-@keyframes site-condense-fold {
-    from { max-width: 8em; }
-    35%, to { opacity: 0; max-width: 0; margin-left: calc(-1 * var(--condense-play-gap)); }
-}
-
-@keyframes site-condense-tagline {
-    40%, to { opacity: 0; }
-    60% { translate: calc(var(--condense-title-x) * 0.9) calc(var(--condense-title-y) * 0.9); scale: calc(1 + (var(--condense-title-s) - 1) * 0.9); }
-    to { translate: var(--condense-title-x) var(--condense-title-y); scale: var(--condense-title-s); }
-}
-
-@keyframes site-condense-divider {
-    60% { translate: calc(var(--condense-divider-x) * 0.9) calc(var(--condense-divider-y) * 0.9); scale: 1 calc(1 + (var(--condense-divider-sy) - 1) * 0.9); }
-    to { translate: var(--condense-divider-x) var(--condense-divider-y); scale: 1 var(--condense-divider-sy); }
-}
-
-@keyframes site-condense-menu {
-    35% { translate: calc(var(--condense-menu-x) * 0.9) calc(var(--condense-menu-y) * 0.45); }
-    to { translate: var(--condense-menu-x) var(--condense-menu-y); scale: var(--condense-menu-s); }
+@keyframes site-condense-piece {
+    to { translate: var(--condense-translate); scale: var(--condense-scale); }
 }
 
 @keyframes site-condense-play {
-    from { translate: 0 0; scale: 1; width: var(--condense-play-w0); }
-    35% {
-        translate: calc(var(--condense-play-x) * 0.9) calc(var(--condense-play-y) * 0.45);
-        scale: calc(1 + (var(--condense-play-s) - 1) * 0.9);
-        width: calc(var(--condense-play-w0) + (var(--condense-play-w) - var(--condense-play-w0)) * 0.9);
-        flex-grow: 0;
-    }
-    to { translate: var(--condense-play-x) var(--condense-play-y); scale: var(--condense-play-s); width: var(--condense-play-w); flex-grow: 0; }
+    to { translate: var(--condense-translate); scale: var(--condense-scale); }
 }
+
+@keyframes site-condense-fold {
+    40%, to { opacity: 0; }
+}
+
 
 /* On the common phone widths the wordmark keeps to one line beside PLAY, as it
    does in the bar it condenses into. Narrower screens and enlarged text still
