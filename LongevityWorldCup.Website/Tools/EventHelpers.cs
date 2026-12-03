@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
@@ -5,6 +6,8 @@ namespace LongevityWorldCup.Website.Tools;
 
 public static class EventHelpers
 {
+    private static readonly ConcurrentDictionary<string, Regex> FieldPatterns = new(StringComparer.Ordinal);
+
     public static bool TryExtractSlug(string raw, out string slug) => TryExtractField(raw, "slug", out slug);
 
     public static bool TryExtractBadgeLabel(string raw, out string label) => TryExtractField(raw, "badge", out label);
@@ -30,7 +33,7 @@ public static class EventHelpers
     public static bool TryExtractRank(string raw, out int rank)
     {
         rank = 0;
-        if (!TryExtractField(raw, "rank", out var s)) return false;
+        if (!TryExtractFieldSpan(raw, "rank", out var s)) return false;
         return int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out rank);
     }
 
@@ -40,14 +43,14 @@ public static class EventHelpers
     public static bool TryExtractPlace(string raw, out int place)
     {
         place = 0;
-        if (!TryExtractField(raw, "place", out var s)) return false;
+        if (!TryExtractFieldSpan(raw, "place", out var s)) return false;
         return int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out place);
     }
 
     public static bool TryExtractPreviousPlace(string raw, out int previousPlace)
     {
         previousPlace = 0;
-        if (!TryExtractField(raw, "prevPlace", out var s)) return false;
+        if (!TryExtractFieldSpan(raw, "prevPlace", out var s)) return false;
         return int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out previousPlace);
     }
 
@@ -78,7 +81,7 @@ public static class EventHelpers
     public static bool TryExtractCrowdCount(string raw, out int crowdCount)
     {
         crowdCount = 0;
-        if (!TryExtractField(raw, "crowdCount", out var s)) return false;
+        if (!TryExtractFieldSpan(raw, "crowdCount", out var s)) return false;
         return int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out crowdCount);
     }
 
@@ -87,14 +90,14 @@ public static class EventHelpers
     public static bool TryExtractSats(string raw, out long sats)
     {
         sats = 0;
-        if (!TryExtractField(raw, "sats", out var s)) return false;
+        if (!TryExtractFieldSpan(raw, "sats", out var s)) return false;
         return long.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out sats);
     }
 
     public static bool TryExtractAthleteCount(string raw, out int count)
     {
         count = 0;
-        if (!TryExtractField(raw, "athletes", out var s)) return false;
+        if (!TryExtractFieldSpan(raw, "athletes", out var s)) return false;
         return int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out count);
     }
 
@@ -254,15 +257,29 @@ public static class EventHelpers
 
     static bool TryExtractField(string raw, string field, out string value)
     {
-        var m = Regex.Match(raw ?? string.Empty, $@"\b{Regex.Escape(field)}\[(.*?)\]", RegexOptions.CultureInvariant);
-        value = m.Success ? m.Groups[1].Value : string.Empty;
-        return m.Success;
+        var found = TryExtractFieldSpan(raw, field, out var span);
+        value = span.ToString();
+        return found;
+    }
+
+    private static bool TryExtractFieldSpan(string raw, string field, out ReadOnlySpan<char> value)
+    {
+        value = default;
+        if (string.IsNullOrEmpty(raw)) return false;
+        var pattern = FieldPatterns.GetOrAdd(field, static name =>
+            new Regex($@"\b{Regex.Escape(name)}\[.*?\]", RegexOptions.CultureInvariant));
+        var matches = pattern.EnumerateMatches(raw);
+        if (!matches.MoveNext()) return false;
+        var match = matches.Current;
+        // Skip the field name and the surrounding brackets.
+        value = raw.AsSpan(match.Index + field.Length + 1, match.Length - field.Length - 2);
+        return true;
     }
 
     static bool TryExtractDoubleField(string raw, string field, out double value)
     {
         value = 0;
-        if (!TryExtractField(raw, field, out var s)) return false;
+        if (!TryExtractFieldSpan(raw, field, out var s)) return false;
         return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
     }
 
