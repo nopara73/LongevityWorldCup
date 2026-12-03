@@ -7,14 +7,13 @@ using System.Text.RegularExpressions;
 
 namespace LongevityWorldCup.Website.Middleware
 {
-    public class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, LeaderboardFactsService leaderboardFacts, SitemapService sitemap, PageStructuredData pageStructuredData, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots)
+    public class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, SitemapService sitemap, PageStructuredData pageStructuredData, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots)
     {
         private readonly RequestDelegate _next = next;
         private readonly AthleteOgImageService _athleteOgImages = athleteOgImages;
         private readonly LeagueOgImageService _leagueOgImages = leagueOgImages;
         private readonly PageOgImageService _pageOgImages = pageOgImages;
         private readonly AssetVersionProvider _assetVersionProvider = assetVersionProvider;
-        private readonly LeaderboardFactsService _leaderboardFacts = leaderboardFacts;
         private readonly SitemapService _sitemap = sitemap;
         private readonly ILogger<HtmlInjectionMiddleware> _logger = logger;
         private readonly string _webRootPath = ResolveWebRootPath(environment);
@@ -142,12 +141,14 @@ namespace LongevityWorldCup.Website.Middleware
                         bodyContent.Contains("<!--AGE-VISUALIZATION-->", StringComparison.Ordinal) || leaderboardContent.Contains("<!--AGE-VISUALIZATION-->", StringComparison.Ordinal));
                     var seo = GetSeoMeta(context);
                     var leaderboardPath = GetRequestCanonicalPath(context);
+                    PublicLeaderboardSelection? pageSelection = null;
                     if (leaderboardPath == "/leaderboard" || IsLeagueRoute(leaderboardPath) || IsFlagRoute(leaderboardPath)
                         || (leaderboardPath == "/" && !context.Request.Query.ContainsKey("athlete")
                             && new[] { "filters", "view", "group", "search", "sort", "redact", "redacted" }.Any(context.Request.Query.ContainsKey)))
                     {
                         var snapshot = GetPublicLeaderboardSnapshot(context);
                         var selection = snapshot.Select(leaderboardPath, context.Request.Query);
+                        pageSelection = selection;
                         const string fullBoard = "<main data-leaderboard-page=\"full\">";
                         if (selection.EmblemClasses.Count > 0 && bodyContent.Contains(fullBoard, StringComparison.Ordinal))
                         {
@@ -178,7 +179,7 @@ namespace LongevityWorldCup.Website.Middleware
                             .Replace("{{SEO_OG_IMAGE}}", EncodeMeta(seo.OgImageUrl))
                             .Replace("{{SEO_OG_IMAGE_WIDTH}}", seo.OgImageWidth.ToString(CultureInfo.InvariantCulture))
                             .Replace("{{SEO_OG_IMAGE_HEIGHT}}", seo.OgImageHeight.ToString(CultureInfo.InvariantCulture))
-                            .Replace("{{SEO_STRUCTURED_DATA}}", BuildStructuredDataJson(seo, context));
+                            .Replace("{{SEO_STRUCTURED_DATA}}", BuildStructuredDataJson(seo, context, pageSelection));
                         head = ApplyHeadAssets(head, path ?? string.Empty);
                     }
 
@@ -188,7 +189,7 @@ namespace LongevityWorldCup.Website.Middleware
                     string? championPortrait = null;
                     if (containsLeaderboardContent)
                     {
-                        leaderboardContent = ApplyPublicContent(leaderboardContent, context, out championPortrait);
+                        leaderboardContent = ApplyPublicContent(leaderboardContent, context, pageSelection, out championPortrait);
                         leaderboardContent = ApplyLongevitymaxxingPromo(leaderboardContent);
                     }
 
@@ -472,7 +473,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     $"{Environment.NewLine}{content}{Environment.NewLine}");
         }
 
-        private string ApplyPublicContent(string html, HttpContext context, out string? championPortrait)
+        private string ApplyPublicContent(string html, HttpContext context, PublicLeaderboardSelection? pageSelection, out string? championPortrait)
         {
             championPortrait = null;
             try
@@ -480,9 +481,9 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 var path = GetRequestCanonicalPath(context);
                 var asOf = DateTime.UtcNow.Date;
                 var snapshot = GetPublicLeaderboardSnapshot(context);
-                var selection = IsLeaderboardDocument(path)
+                var selection = pageSelection ?? (IsLeaderboardDocument(path)
                     ? snapshot.Select(IsAthleteRoute(path) ? "/" : path, context.Request.Query)
-                    : null;
+                    : null);
                 // Search rows need the client badge index, but the requested
                 // ranking and query are already known before any script runs.
                 if (selection is not null)
@@ -1342,7 +1343,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             }
 
             var rawSlug = canonicalRequestPath["/flag/".Length..].Trim('/');
-            var availableFlags = _leaderboardFacts.GetLeaderboardSnapshot().Rows.Select(row => row.Flag);
+            var availableFlags = GetPublicLeaderboardSnapshot(context).Athletes.Select(athlete => athlete.Row.Flag);
             if (!FlagRouteCatalog.TryResolve(rawSlug, availableFlags, out var flagRoute))
             {
                 return false;
@@ -1509,7 +1510,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 : value.ToLowerInvariant();
         }
 
-        private string BuildStructuredDataJson(SeoMeta seo, HttpContext context)
+        private string BuildStructuredDataJson(SeoMeta seo, HttpContext context, PublicLeaderboardSelection? pageSelection)
         {
             var breadcrumbItems = new List<object>
             {
@@ -1758,7 +1759,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 });
             }
             pageStructuredData.AddSubject(graph, webpage, seo.CanonicalPath, seo.CanonicalUrl,
-                GetRequestCanonicalPath(context), context.Request.Query);
+                GetRequestCanonicalPath(context), context.Request.Query, pageSelection);
 
             if (string.Equals(seo.CanonicalPath, "/", StringComparison.Ordinal))
             {

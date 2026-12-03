@@ -80,6 +80,21 @@ public sealed class PageStructuredDataTests(TestWebApplicationFactory factory)
     }
 
     [Fact]
+    public async Task GenerationListKeepsItsIdentityEvenWhenNoAthletesQualify()
+    {
+        const string path = "/league/gen-alpha";
+        using var client = factory.CreateClient();
+        var list = Single(ReadGraph(await client.GetStringAsync(path)), "ItemList");
+        var athletes = factory.Services.GetRequiredService<AthleteDataService>();
+        var board = new PublicLeaderboardSnapshot(athletes.GetAthletesSnapshot(), DateTime.UtcNow.Date);
+        var expected = board.Select(path, QueryCollection.Empty).Snapshot.Rows;
+
+        Assert.Equal("https://longevityworldcup.com" + path, list.GetProperty("url").GetString());
+        Assert.Equal(expected.Select(row => row.AthleteUrl), list.GetProperty("itemListElement")
+            .EnumerateArray().Select(entry => entry.GetProperty("item").GetProperty("url").GetString()));
+    }
+
+    [Fact]
     public async Task QuerySelection_OverridesRouteFiltersAndKeepsDistinctListIdentity()
     {
         using var client = factory.CreateClient();
