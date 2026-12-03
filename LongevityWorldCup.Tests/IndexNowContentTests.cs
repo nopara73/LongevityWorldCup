@@ -187,6 +187,23 @@ public sealed class IndexNowContentTests : IDisposable
     }
 
     [Fact]
+    public void SharedPartialAddedBetweenScansChangesEveryDependentPage()
+    {
+        var partials = Directory.CreateDirectory(Path.Combine(_root, "partials"));
+        File.WriteAllText(Path.Combine(_root, "index.html"), "<!--SHARED-->");
+        var manifest = Path.Combine(_root, "manifest.txt");
+        File.WriteAllText(manifest, "html|renderer|same-code");
+        var pages = new IndexNowPageContent(new IndexNowTests.TestEnvironment(_root), manifest);
+        string[] paths = ["/athlete/alpha", "/athlete/beta"];
+        var before = pages.Build(paths, default);
+
+        File.WriteAllText(Path.Combine(partials.FullName, "shared.html"), "New section");
+        var after = pages.Build(paths, default);
+        Assert.All(paths, path => Assert.NotEqual(before[path], after[path]));
+        Assert.Equal(after[paths[0]], after[paths[1]]);
+    }
+
+    [Fact]
     public void ProofHashUsesBytesInsteadOfCacheVersionAndRejectsArbitraryPaths()
     {
         Directory.CreateDirectory(Path.Combine(_root, "athletes", "alpha"));
