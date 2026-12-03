@@ -101,9 +101,19 @@ html body main.homepage-main {
     --home-card-inset: 20px;
 }
 
-html body main.homepage-main .podium[style*="none"] ~ .leaderboard-controls {
+html body main.homepage-main :is(.podium[style*="none"], .podium.podium--leaving) ~ .leaderboard-controls {
     border-top-left-radius: 0;
     border-top-right-radius: 0;
+}
+
+/* A podium stepping aside keeps its old spot out of the flow while the board
+   glides up over it, and takes no presses on the way out. */
+html body main.homepage-main .podium.podium--leaving {
+    display: flex !important;
+    position: absolute;
+    z-index: 0;
+    margin: 0;
+    pointer-events: none;
 }
 
 /* The stage: one card, the three athletes on it and their prize steps as its floor. */

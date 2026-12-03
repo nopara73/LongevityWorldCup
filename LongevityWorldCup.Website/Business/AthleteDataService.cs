@@ -1348,12 +1348,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         profileImageId = "";
         lock (_athletesJsonLock)
         {
-            var athlete = _athletes
-                .OfType<JsonObject>()
-                .FirstOrDefault(o => string.Equals(
-                    o["AthleteSlug"]?.GetValue<string>(),
-                    athleteSlug,
-                    StringComparison.OrdinalIgnoreCase));
+            var athlete = FindAthleteBySlugLocked(athleteSlug);
             if (athlete?[ProfileImageIdProperty] is not JsonValue imageIdValue ||
                 !imageIdValue.TryGetValue<string>(out var imageId) ||
                 string.IsNullOrWhiteSpace(imageId))
@@ -1395,25 +1390,18 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     public int GetActualAge(string athleteSlug)
     {
-        var athletesSnapshot = GetAthletesSnapshot();
-        var athleteJson = athletesSnapshot
-            .OfType<JsonObject>()
-            .FirstOrDefault(o => string.Equals(
-                o["AthleteSlug"]?.GetValue<string>(),
-                athleteSlug,
-                StringComparison.OrdinalIgnoreCase));
-        if (athleteJson is null)
-            return 0;
+        DateTime dob;
+        lock (_athletesJsonLock)
+        {
+            var dobNode = FindAthleteBySlugLocked(athleteSlug)?["DateOfBirth"]?.AsObject();
+            if (dobNode is null)
+                return 0;
 
-        var dobNode = athleteJson["DateOfBirth"]?.AsObject();
-        if (dobNode is null)
-            return 0;
-
-        int year = dobNode["Year"]!.GetValue<int>();
-        int month = dobNode["Month"]!.GetValue<int>();
-        int day = dobNode["Day"]!.GetValue<int>();
-
-        var dob = new DateTime(year, month, day, 0, 0, 0, DateTimeKind.Utc);
+            int year = dobNode["Year"]!.GetValue<int>();
+            int month = dobNode["Month"]!.GetValue<int>();
+            int day = dobNode["Day"]!.GetValue<int>();
+            dob = new DateTime(year, month, day, 0, 0, 0, DateTimeKind.Utc);
+        }
         var today = DateTime.UtcNow.Date;
         int age = today.Year - dob.Year;
         if (today < dob.AddYears(age))
@@ -2019,8 +2007,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
         lock (_athletesJsonLock)
         {
-            var athlete = _athletes.OfType<JsonObject>().FirstOrDefault(a =>
-                string.Equals(a["AthleteSlug"]?.GetValue<string>(), slug, StringComparison.OrdinalIgnoreCase));
+            var athlete = FindAthleteBySlugLocked(slug);
             return athlete is not null && athlete.TryGetPropertyValue("CurrentPlacement", out var published)
                 && published?.GetValue<int>() != claimedRank
                 ? SocialEventSkipReason.SupersededUltimateRank : null;
@@ -2495,6 +2482,11 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         lock (_athletesJsonLock)
             return (JsonArray)_athletes.DeepClone();
     }
+
+    // The caller holds _athletesJsonLock while reading the returned object.
+    private JsonObject? FindAthleteBySlugLocked(string slug) =>
+        _athletes.OfType<JsonObject>().FirstOrDefault(athlete =>
+            string.Equals(athlete["AthleteSlug"]?.GetValue<string>(), slug, StringComparison.OrdinalIgnoreCase));
 
     public void Dispose()
     {

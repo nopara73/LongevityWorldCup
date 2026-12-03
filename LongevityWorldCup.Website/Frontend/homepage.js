@@ -1081,3 +1081,112 @@ window.addEventListener('resize', adjustBitcoinAddressDisplay);
         event.viewTransition.finished.then(clearNames, clearNames);
     });
 })();
+
+// Move the board only when a filter actually changes podium visibility.
+(function () {
+    const main = document.querySelector('main.homepage-main');
+    const podium = main?.querySelector('.podium');
+    const controls = main?.querySelector('.leaderboard-controls');
+    if (!podium || !controls) return;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    let boardMotion = [];
+    let stageMotion = [];
+
+    function settleStage() {
+        stageMotion.forEach(animation => animation.cancel());
+        stageMotion = [];
+        podium.classList.remove('podium--leaving');
+        podium.style.removeProperty('width');
+        podium.inert = false;
+    }
+
+    function settle() {
+        boardMotion.forEach(animation => animation.cancel());
+        boardMotion = [];
+        settleStage();
+    }
+    reduced.addEventListener('change', () => { if (reduced.matches) settle(); });
+    window.addEventListener('pagehide', settle);
+
+    function step(show, items, poses, style) {
+        const ease = style.getPropertyValue(show ? '--lwc-ease-enter' : '--lwc-ease-exit').trim() || 'ease';
+        const down = { transform: 'translateY(28px)', opacity: 0 };
+        const up = { transform: 'none', opacity: 1 };
+        const animations = items.map((item, index) => {
+            const place = item.classList.contains('first') ? 2 : item.classList.contains('second') ? 1 : 0;
+            return item.animate([poses?.[index] || (show ? down : up), show ? up : down], {
+                duration: show ? 360 : 220, delay: show ? 80 + place * 70 : (2 - place) * 40, easing: ease, fill: 'both'
+            });
+        });
+        animations.push(podium.animate([
+            { opacity: poses?.at(-1).opacity ?? (show ? 0 : 1) }, { opacity: show ? 1 : 0 }
+        ], { duration: show ? 240 : 300, easing: ease, fill: 'both' }));
+        stageMotion = animations;
+        Promise.all(animations.map(a => a.finished)).then(() => {
+            if (stageMotion === animations) settleStage();
+        }, () => {});
+    }
+
+    // Only siblings crossing the viewport need a compositor animation.
+    function glide(offset, style) {
+        const layers = [];
+        for (let node = podium; node !== main; node = node.parentElement) {
+            for (let next = node.nextElementSibling; next; next = next.nextElementSibling) {
+                if (next.matches('script, link, style, template, noscript')) continue;
+                const box = next.getBoundingClientRect();
+                if (box.height && Math.min(box.top, box.top + offset) < innerHeight
+                    && Math.max(box.bottom, box.bottom + offset) > 0 && getComputedStyle(next).position !== 'fixed') layers.push(next);
+            }
+        }
+        const timing = { duration: 340, easing: style.getPropertyValue('--lwc-ease-standard').trim() || 'ease' };
+        const animations = layers.map(element => element.animate([
+            { translate: `0 ${offset}px` }, { translate: '0 0' }
+        ], timing));
+        boardMotion = animations;
+        Promise.all(animations.map(a => a.finished)).then(() => {
+            if (boardMotion === animations) boardMotion = [];
+        }, () => {});
+    }
+
+    window.setHomepagePodiumVisible = (show, fromControls) => {
+        const display = show ? 'flex' : 'none';
+        if (!fromControls || !podium.animate) {
+            if (boardMotion.length || stageMotion.length) settle();
+            podium.style.display = display;
+            return false;
+        }
+        if ((podium.style.display !== 'none') === show) return boardMotion.length > 0;
+
+        // Read the painted position before canceling an interrupted glide.
+        const before = controls.getBoundingClientRect().top;
+        const scrolled = scrollY > 0;
+        const stage = show ? null : podium.getBoundingClientRect();
+        const items = Array.from(podium.querySelectorAll('.podium-item'));
+        const poses = stageMotion.length ? [...items, podium].map(element => {
+            const style = getComputedStyle(element);
+            return { transform: style.transform, opacity: style.opacity };
+        }) : null;
+        settle();
+        podium.style.display = display;
+        const after = controls.getBoundingClientRect().top;
+        let offset = before - after;
+        if (scrolled && Math.abs(offset) >= 1) {
+            const start = scrollY;
+            window.scrollBy({ top: -offset, behavior: 'instant' });
+            offset += scrollY - start;
+        }
+        if (Math.abs(offset) < 1 || reduced.matches) return false;
+
+        if (!show && stage.bottom > 0) {
+            // Keep the outgoing stage at its static position. Its inline display
+            // still records the selection, even while the last athlete steps down.
+            podium.style.width = `${stage.width}px`;
+            podium.inert = true;
+            podium.classList.add('podium--leaving');
+        }
+        const style = getComputedStyle(document.documentElement);
+        glide(offset, style);
+        if (show || podium.classList.contains('podium--leaving')) step(show, items, poses, style);
+        return boardMotion.length > 0;
+    };
+})();
