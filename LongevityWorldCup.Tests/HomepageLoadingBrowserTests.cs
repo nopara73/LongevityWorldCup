@@ -493,6 +493,47 @@ public sealed class HomepageLoadingBrowserTests(
         await CaptureAsync(page, $"recovered-{width}");
     }
 
+    [Fact]
+    public async Task ProgressingDirectoryDownload_KeepsTheOriginalRequestAndCompletesTheSearch()
+    {
+        await using var context = await NewContextAsync(390);
+        await context.AddInitScriptAsync("""
+            const fetchNormally = window.fetch.bind(window);
+            window.directoryRequests = 0;
+            window.fetch = async (input, options) => {
+                if (new URL(input, location.href).pathname !== '/api/data/athletes') return fetchNormally(input, options);
+                window.directoryRequests++;
+                const response = await fetchNormally(input, options);
+                const bytes = new Uint8Array(await response.arrayBuffer());
+                const first = Math.ceil(bytes.length / 3);
+                const parts = [bytes.subarray(0, first), bytes.subarray(first, first * 2), bytes.subarray(first * 2)];
+                return new Response(new ReadableStream({
+                    start(controller) {
+                        window.deliverDirectoryChunk = () => {
+                            controller.enqueue(parts.shift());
+                            if (!parts.length) controller.close();
+                        };
+                    }
+                }));
+            };
+            """);
+        var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
+        await page.GotoAsync("/flag/sweden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.WaitForFunctionAsync("() => typeof window.deliverDirectoryChunk === 'function'");
+        await page.Locator("#athleteSearch").FillAsync("markus");
+        for (var part = 0; part < 3; part++)
+        {
+            await page.Clock.FastForwardAsync(6000);
+            await page.EvaluateAsync("window.deliverDirectoryChunk()");
+        }
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var matches = page.Locator(".leaderboard tbody .athlete-name:visible");
+        await Assertions.Expect(matches).ToHaveCountAsync(1);
+        await Assertions.Expect(matches).ToContainTextAsync("Markus Mattiasson");
+        Assert.Equal(1, await page.EvaluateAsync<int>("window.directoryRequests"));
+    }
+
     [Theory]
     [InlineData("/api/bitcoin/total-received")]
     [InlineData("/api/bitcoin/btcusd")]

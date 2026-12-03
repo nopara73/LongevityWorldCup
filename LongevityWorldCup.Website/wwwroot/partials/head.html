@@ -75,32 +75,62 @@
             if (initialized) return;
             initialized = true;
 
-            // Public GETs share one request per page. The deadline includes reading
-            // the body: receiving response headers does not mean the JSON is ready.
+            // Give the server ten seconds to send headers or the next body chunk.
             window.fetchPublicJson = async function (url, options = {}) {
                 for (let attempt = 0; attempt < 2; attempt++) {
                     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
                     let timer;
+                    let reader;
+                    let expired = false;
                     let retryable = true;
+                    let resetDeadline;
+                    const timeout = new Promise((_, reject) => {
+                        const expire = () => {
+                            expired = true;
+                            reject(new Error('Public data request timed out'));
+                            controller?.abort();
+                            reader?.cancel().catch(() => {});
+                        };
+                        resetDeadline = () => {
+                            window.clearTimeout(timer);
+                            timer = window.setTimeout(expire, 10000);
+                        };
+                    });
+                    resetDeadline();
                     try {
                         return await Promise.race([
                             fetch(url, {
                                 ...(options.force ? { cache: 'no-store' } : {}),
                                 headers: { accept: 'application/json' },
                                 ...(controller ? { signal: controller.signal } : {})
-                            }).then(response => {
-                                if (!response.ok) {
+                            }).then(async response => {
+                                if (expired || !response.ok) {
+                                    response.body?.cancel?.().catch(() => {});
+                                    if (expired) return;
                                     retryable = response.status >= 500;
                                     throw new Error(`Public data request failed (${response.status})`);
                                 }
-                                return response.json();
+                                resetDeadline();
+                                if (!response.body?.getReader || typeof TextDecoder === 'undefined') return response.json();
+                                reader = response.body.getReader();
+                                const decoder = new TextDecoder();
+                                let text = '';
+                                try {
+                                    while (true) {
+                                        const { done, value } = await reader.read();
+                                        if (expired) return;
+                                        if (done) break;
+                                        if (value.byteLength) {
+                                            resetDeadline();
+                                            text += decoder.decode(value, { stream: true });
+                                        }
+                                    }
+                                    return JSON.parse(text + decoder.decode());
+                                } finally {
+                                    reader.releaseLock();
+                                }
                             }),
-                            new Promise((_, reject) => {
-                                timer = window.setTimeout(() => {
-                                    if (controller) controller.abort();
-                                    reject(new Error('Public data request timed out'));
-                                }, 10000);
-                            })
+                            timeout
                         ]);
                     } catch (error) {
                         if (attempt === 1 || !retryable) throw error;
