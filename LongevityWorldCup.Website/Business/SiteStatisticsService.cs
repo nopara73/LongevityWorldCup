@@ -1023,25 +1023,10 @@ public sealed partial class SiteStatisticsService : IHostedService
                     INSERT OR IGNORE INTO SiteStatisticFeatures VALUES ('ai-funnel-v1', @enabledAtUtc);
                     CREATE INDEX IF NOT EXISTS IX_SiteStatisticSessions_FirstSeenAtUtc ON SiteStatisticSessions(FirstSeenAtUtc);
                     CREATE INDEX IF NOT EXISTS IX_SiteStatisticSessions_FirstSource ON SiteStatisticSessions(FirstSource);
-
-                    INSERT OR IGNORE INTO SiteStatisticSessions
-                    (SessionHash, FirstSeenAtUtc, LandingRoute, FirstReferrerDomain, FirstSource)
-                    SELECT e.SessionHash,
-                           e.OccurredAtUtc,
-                           e.Route,
-                           e.ReferrerDomain,
-                           stats_source(e.Source, e.ReferrerDomain, NULL)
-                    FROM SiteStatisticEvents e
-                    INNER JOIN (
-                        SELECT SessionHash, MIN(OccurredAtUtc) AS FirstSeenAtUtc
-                        FROM SiteStatisticEvents
-                        GROUP BY SessionHash
-                    ) first_events
-                      ON first_events.SessionHash = e.SessionHash
-                     AND first_events.FirstSeenAtUtc = e.OccurredAtUtc;
                     """;
                 Add(cmd, "@enabledAtUtc", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
                 cmd.ExecuteNonQuery();
+                BackfillMissingSessions(sqlite);
                 using var columns = sqlite.CreateCommand();
                 columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('SiteStatisticSessions') WHERE name = 'FirstTouchCaptured';";
                 if (Convert.ToInt64(columns.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
@@ -1054,6 +1039,36 @@ public sealed partial class SiteStatisticsService : IHostedService
             }
             return Task.CompletedTask;
         }, ct);
+    }
+
+    private static void BackfillMissingSessions(SqliteConnection sqlite)
+    {
+        using var command = sqlite.CreateCommand();
+        command.CommandText = "SELECT 1 FROM SiteStatisticSessions LIMIT 1";
+        // On the initial migration, group the full history once. Subsequent starts can
+        // read the session index and visit event rows only for sessions still missing.
+        var firstEvents = command.ExecuteScalar() is null
+            ? """
+              FROM SiteStatisticEvents e
+              JOIN (
+                  SELECT SessionHash, MIN(OccurredAtUtc) AS FirstSeenAtUtc
+                  FROM SiteStatisticEvents GROUP BY SessionHash
+              ) starts ON starts.SessionHash = e.SessionHash AND starts.FirstSeenAtUtc = e.OccurredAtUtc
+              """
+            : """
+              FROM (SELECT DISTINCT SessionHash FROM SiteStatisticEvents) history
+              JOIN SiteStatisticEvents e ON e.rowid = (
+                  SELECT first.rowid FROM SiteStatisticEvents first WHERE first.SessionHash = history.SessionHash
+                  ORDER BY first.OccurredAtUtc, first.rowid LIMIT 1
+              )
+              WHERE NOT EXISTS (SELECT 1 FROM SiteStatisticSessions saved WHERE saved.SessionHash = history.SessionHash)
+              """;
+        command.CommandText = $"""
+            INSERT OR IGNORE INTO SiteStatisticSessions (SessionHash, FirstSeenAtUtc, LandingRoute, FirstReferrerDomain, FirstSource)
+            SELECT e.SessionHash, e.OccurredAtUtc, e.Route, e.ReferrerDomain, stats_source(e.Source, e.ReferrerDomain, NULL)
+            {firstEvents};
+            """;
+        command.ExecuteNonQuery();
     }
 
     private static SessionFirstTouch BuildFirstTouch(

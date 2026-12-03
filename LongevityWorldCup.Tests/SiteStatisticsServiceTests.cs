@@ -13,6 +13,46 @@ namespace LongevityWorldCup.Tests;
 public sealed class SiteStatisticsServiceTests
 {
     [Fact]
+    public async Task RestartBackfillsOnlyMissingSessionsFromTheirEarliestEvent()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), "LongevityWorldCup.Tests", $"{Guid.NewGuid():N}.db");
+        await using var cleanup = new TempDatabaseCleanup(dbPath);
+        using var database = new DatabaseManager(dbPath: dbPath);
+        Task Restart() => new SiteStatisticsService(database, NullLogger<SiteStatisticsService>.Instance)
+            .GetDashboardAsync(new SiteStatisticsDashboardQuery());
+        await Restart();
+        var first = DateTimeOffset.UtcNow.AddHours(-2);
+        InsertDashboardEvent(database, first, "captured", "page_view", "general", route: "/captured");
+        await Restart();
+        database.Run(sqlite =>
+        {
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = """
+                CREATE TRIGGER reject_session_reinsert BEFORE INSERT ON SiteStatisticSessions
+                WHEN EXISTS (SELECT 1 FROM SiteStatisticSessions WHERE SessionHash = NEW.SessionHash)
+                BEGIN SELECT RAISE(ABORT, 'Session was already captured'); END;
+                """;
+            cmd.ExecuteNonQuery();
+        });
+        InsertDashboardEvent(database, first.AddHours(1), "missing", "page_view", "general", route: "/later");
+        InsertDashboardEvent(database, first, "missing", "page_view", "general", route: "/earliest");
+        InsertDashboardEvent(database, first, "missing", "page_view", "general", route: "/same-time");
+        await Restart();
+        await Restart();
+
+        var routes = database.Run(sqlite =>
+        {
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = "SELECT LandingRoute FROM SiteStatisticSessions ORDER BY SessionHash";
+            using var reader = cmd.ExecuteReader();
+            var result = new List<string>();
+            while (reader.Read()) result.Add(reader.GetString(0));
+            return result;
+        });
+        Assert.Equal(["/captured", "/earliest"], routes);
+    }
+
+    [Fact]
     public async Task FailedAnalyticsWritesRetainValidEventsAcrossRecovery()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), "LongevityWorldCup.Tests", $"{Guid.NewGuid():N}.db");
