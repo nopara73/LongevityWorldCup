@@ -763,7 +763,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
 
             if (config.IncludeValidator)
             {
-                sb.AppendLine("<script src=\"https://cdn.jsdelivr.net/npm/validator@13.9.0/validator.min.js\" crossorigin=\"anonymous\" defer></script>");
+                sb.AppendLine($"<script src=\"{_assetVersionProvider.AppendVersion("/js/validator.min.js")}\" defer></script>");
             }
 
             if (config.IncludeSiteStatisticsTracking)
