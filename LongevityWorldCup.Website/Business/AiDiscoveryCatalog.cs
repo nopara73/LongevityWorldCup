@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Text;
 using System.Text.Json;
 
@@ -21,15 +22,23 @@ public static class AiDiscoveryCatalog
         ("Media", "/media", "Public media resources."),
         ("Privacy", "/privacy", "Website and social-integration privacy policy.")
     ];
-    public static readonly IReadOnlyDictionary<string, string> Resources = new Dictionary<string, string>
+    public static readonly IReadOnlyDictionary<string, string> Resources = new ReadOnlyDictionary<string, string>(new Dictionary<string, string>
     {
         ["sitemap"] = Site + "/sitemap.xml", ["llms"] = Site + "/llms.txt", ["llmsFull"] = Site + "/llms-full.txt",
         ["aiIndex"] = Site + "/ai/index.md", ["leaderboardFacts"] = Site + "/ai/leaderboard.md",
         ["athleteNames"] = Site + "/ai/athlete-names.md", ["apiDocs"] = Site + "/swagger/index.html",
         ["openApi"] = Site + "/swagger/v1/swagger.json", ["events"] = Site + "/api/events"
-    };
+    });
 
-    public static string Markdown(bool extended)
+    private static readonly string ConciseMarkdown = BuildMarkdown(false);
+    private static readonly string ExtendedMarkdown = BuildMarkdown(true);
+    private static readonly string AgentCardJson = BuildAgentCard();
+
+    public static string Markdown(bool extended) => extended ? ExtendedMarkdown : ConciseMarkdown;
+
+    public static string AgentCard() => AgentCardJson;
+
+    private static string BuildMarkdown(bool extended)
     {
         var sb = new StringBuilder("# Longevity World Cup\n\n## Definition\n\n");
         sb.AppendLine(Definition);
@@ -61,7 +70,7 @@ public static class AiDiscoveryCatalog
         return sb.ToString().Replace("\r\n", "\n", StringComparison.Ordinal);
     }
 
-    public static string AgentCard() => JsonSerializer.Serialize(new
+    private static string BuildAgentCard() => JsonSerializer.Serialize(new
     {
         schemaVersion = "1.0", name = "Longevity World Cup", description = Definition,
         url = Site + "/", canonicalUrl = Site + "/", contact = new { email = "hi@longevityworldcup.com" },
