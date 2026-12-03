@@ -177,22 +177,21 @@ public sealed class LeaderboardFactsService(
         sb.AppendLine();
         sb.AppendLine("| Test date | First public announcement (UTC) | Pheno age | Bortz age |");
         sb.AppendLine("| --- | --- | ---: | ---: |");
-        var acceptedEvents = events.GetEvents(type: EventType.TestResultAccepted, visibleOnWebsite: true, toUtc: _clock.GetUtcNow().UtcDateTime)
-            .ToDictionary(item => item.Id, StringComparer.Ordinal);
-        foreach (var test in (athlete["Biomarkers"]?.AsArray() ?? []).OfType<JsonObject>()
-            .OrderBy(test => test["Date"]?.GetValue<string>(), StringComparer.Ordinal))
+        var tests = (athlete["Biomarkers"]?.AsArray() ?? []).OfType<JsonObject>()
+            .OrderBy(test => test["Date"]?.GetValue<string>(), StringComparer.Ordinal)
+            .Select(test => (Panel: test, Date: ResultDate(test))).ToArray();
+        var announcements = events.GetPublicResultAnnouncements(row.Slug, tests.Select(test => test.Date).OfType<string>(), _clock.GetUtcNow().UtcDateTime);
+        foreach (var (test, date) in tests)
         {
-            var testDate = test["Date"]?.GetValue<string>();
-            if (!DateOnly.TryParse(testDate, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+            if (date is null)
             {
                 sb.AppendLine("| Not available | Not available | Not available | Not available |");
                 continue;
             }
             var isolated = new JsonObject { ["DateOfBirth"] = athlete["DateOfBirth"]?.DeepClone(), ["Biomarkers"] = new JsonArray(test.DeepClone()) };
             var result = PhenoStatsCalculator.Compute(isolated, snapshot.AsOf);
-            var isoDate = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            acceptedEvents.TryGetValue($"accepted-result:{row.Slug}:{isoDate}", out var publication);
-            sb.AppendLine($"| {isoDate} | {(publication is null ? "Not available" : publication.OccurredAtUtc.ToString("O", CultureInfo.InvariantCulture))} | {(result.LowestPhenoAgeDateUtc.HasValue ? Number(result.LowestPhenoAge) : "Not available")} | {(result.BortzSubmissionCount > 0 ? Number(result.LowestBortzAge) : "Not available")} |");
+            var announced = announcements.TryGetValue(date, out var published) ? published.ToString("O", CultureInfo.InvariantCulture) : "Not available";
+            sb.AppendLine($"| {date} | {announced} | {(result.LowestPhenoAgeDateUtc.HasValue ? Number(result.LowestPhenoAge) : "Not available")} | {(result.BortzSubmissionCount > 0 ? Number(result.LowestBortzAge) : "Not available")} |");
         }
         sb.AppendLine();
         sb.AppendLine("Scores are derived from submitted public biomarkers using the site's current calculators. Missing or incomplete panels have unavailable clock results. These measures do not establish a treatment's causal effect or years of life gained.");
@@ -243,6 +242,9 @@ public sealed class LeaderboardFactsService(
     private static string Link(string text, string url) => $"[{Text(text)}]({url})";
     private static string Value(string? value) => string.IsNullOrWhiteSpace(value) ? "Not available" : Text(value);
     private static string Date(DateTime? value) => value?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "Not available";
+    private static string? ResultDate(JsonObject test) =>
+        DateOnly.TryParse(test["Date"]?.GetValue<string>(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null;
     private static string Number(double? value, bool signed = false) => value.HasValue && double.IsFinite(value.Value)
         ? value.Value.ToString(signed ? "+0.00;-0.00;0.00" : "0.00", CultureInfo.InvariantCulture) : "Not available";
     internal static string Text(string? value) => (value ?? "").Replace("\\", "\\\\", StringComparison.Ordinal)

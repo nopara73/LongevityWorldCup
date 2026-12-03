@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
@@ -1814,6 +1815,33 @@ public sealed partial class EventDataService : IDisposable
         }
 
         return eventId;
+    }
+
+    internal IReadOnlyDictionary<string, DateTime> GetPublicResultAnnouncements(
+        string athleteSlug, IEnumerable<string> testDates, DateTime throughUtc)
+    {
+        var dates = testDates.Distinct(StringComparer.Ordinal).ToArray();
+        if (dates.Length == 0) return new Dictionary<string, DateTime>();
+        return _db.Run(sqlite =>
+        {
+            using var command = sqlite.CreateCommand();
+            // Each date on this profile looks up one Event by primary key.
+            command.CommandText = """
+                SELECT dates.value, e.OccurredAt
+                FROM json_each(@dates) AS dates CROSS JOIN Events AS e
+                WHERE e.Id = @prefix || dates.value AND e.Type = @type
+                  AND e.VisibleOnWebsite = 1 AND e.OccurredAt <= @through;
+                """;
+            command.Parameters.AddWithValue("@dates", JsonSerializer.Serialize(dates));
+            command.Parameters.AddWithValue("@prefix", $"accepted-result:{athleteSlug}:");
+            command.Parameters.AddWithValue("@type", (int)EventType.TestResultAccepted);
+            command.Parameters.AddWithValue("@through", EnsureUtc(throughUtc).ToString("O", CultureInfo.InvariantCulture));
+            var announced = new Dictionary<string, DateTime>(StringComparer.Ordinal);
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+                announced.Add(reader.GetString(0), DateTime.Parse(reader.GetString(1), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
+            return announced;
+        });
     }
 
     public IReadOnlyList<EventItem> GetEvents(

@@ -146,6 +146,17 @@ public sealed class AiSummaryTests(TestWebApplicationFactory factory) : IClassFi
         Assert.Null(facts.GetAthleteMarkdown("missing-athlete"));
         Assert.Null(facts.GetLeagueMarkdown("missing-league"));
         Assert.Contains("Current leaders are not declared season winners", facts.GetLeaderboardMarkdown().Markdown);
+
+        clock.Advance(TimeSpan.FromMinutes(-1));
+        Assert.Contains("| 2026-08-12 | Not available |", facts.GetAthleteMarkdown("alpha")!.Markdown);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        database.Run(connection =>
+        {
+            using var hide = connection.CreateCommand();
+            hide.CommandText = "UPDATE Events SET VisibleOnWebsite = 0 WHERE Id = 'accepted-result:alpha:2026-08-12'";
+            Assert.Equal(1, hide.ExecuteNonQuery());
+        });
+        Assert.Contains("| 2026-08-12 | Not available |", facts.GetAthleteMarkdown("alpha")!.Markdown);
     }
 
     [Fact]
