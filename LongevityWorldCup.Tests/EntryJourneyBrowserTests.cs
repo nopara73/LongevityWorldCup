@@ -451,18 +451,21 @@ public sealed class EntryJourneyBrowserTests(
         var errors = new List<string>();
         page.PageError += (_, error) => errors.Add(error);
         await NavigateAndSettleAsync(page, "/join");
-        await page.EvaluateAsync("""
+        var skipped = await page.EvaluateAsync<bool>("""
             async name => {
                 const transition = document.startViewTransition(() => {});
                 const ready = transition.ready;
                 const event = new Event(name);
                 Object.defineProperty(event, 'viewTransition', { value: transition });
                 dispatchEvent(event);
-                transition.skipTransition();
+                // A pageswap with no activation destination must skip on its own.
+                if (name === 'pagereveal') transition.skipTransition();
                 await transition.finished;
                 await new Promise(resolve => setTimeout(resolve, 0));
+                return ready.then(() => false, error => error.name === 'AbortError');
             }
             """, eventName);
+        Assert.True(skipped);
         Assert.True(errors.Count == 0, string.Join("\n", errors));
     }
 

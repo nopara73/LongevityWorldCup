@@ -771,8 +771,14 @@ function fetchWithTimeout(url, options = {}, timeout = 10000) {
     // Decide at capture time, using the final URL after redirects. A stylesheet
     // change during navigate can miss the browser's transition opt-in snapshot.
     window.addEventListener('pageswap', event => {
+        if (!event.viewTransition) return;
         const url = event.activation?.entry?.url;
-        if (!event.viewTransition || !url) return;
+        if (!url) {
+            // Some WebKit builds expose a transition without its destination.
+            // Capturing that handoff can crash when a calculator opens the application.
+            event.viewTransition.skipTransition();
+            return;
+        }
         const destination = new URL(url);
         const homeBoard = location.pathname === '/' && !location.search && !location.hash
             && !destination.search && !destination.hash && /^\/leaderboard\/?$/i.test(destination.pathname)
