@@ -327,7 +327,9 @@ public sealed partial class StickyPlayScrollBrowserTests(
 
         await ScrollAsync(range + 4);
         await Assertions.Expect(page.Locator("#site-sticky-header .site-menu-toggle")).ToBeFocusedAsync();
-        Assert.True(await page.Locator("#lwc-site-header").EvaluateAsync<bool>("el => el.inert"));
+        await Assertions.Expect(page.Locator("#lwc-site-header")).ToHaveAttributeAsync("aria-hidden", "true");
+        Assert.True(await page.Locator("#lwc-site-header").EvaluateAsync<bool>(
+            "el => [...el.querySelectorAll('a[href], button')].every(control => control.tabIndex < 0)"));
         await ScrollAsync(range / 2);
         await Assertions.Expect(bannerMenu).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Enter");

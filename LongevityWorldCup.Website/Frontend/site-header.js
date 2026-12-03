@@ -45,10 +45,20 @@ const nativeHeaderHandoffSupported = CSS.supports('animation-timeline', 'scroll(
 const headerMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let stickyVisibilityThreshold = Infinity;
 let fittedStickyHeight = 0;
+let fittedRootFontSize = '';
+let headerFontFrame = 0;
 
 // Fit on layout changes. Scrolling only hands focus and hit testing to the
 // visible controls; their painted geometry follows the native scroll timeline.
-window.addEventListener('scroll', () => syncStickyHeaderVisibility(window.scrollY), { passive: true });
+window.addEventListener('scroll', () => {
+    syncStickyHeaderVisibility(window.scrollY);
+    // Text enlargement can precede both the header and the board's resize
+    // notifications. Only a changed font needs another geometry measurement.
+    if (!headerFontFrame) headerFontFrame = requestAnimationFrame(() => {
+        headerFontFrame = 0;
+        if (getComputedStyle(document.documentElement).fontSize !== fittedRootFontSize) handleScroll(window.scrollY);
+    });
+}, { passive: true });
 let headerFitFrame = 0;
 function queueHeaderFit() {
     if (headerFitFrame) return;
@@ -57,6 +67,11 @@ function queueHeaderFit() {
         handleScroll(window.scrollY);
     });
 }
+// Profile and check-in dialogs temporarily isolate both headers. Reconcile the
+// active controls when their owner releases the banner, including after a resize.
+if (mainSiteHeader) new MutationObserver(() => {
+    if (!mainSiteHeader.inert) syncStickyHeaderVisibility(window.scrollY, true);
+}).observe(mainSiteHeader, { attributes: true, attributeFilter: ['inert'] });
 const headerResizeObserver = new ResizeObserver(queueHeaderFit);
 for (const element of [mainSiteHeader, stickySiteHeader, mainSiteHeader?.querySelector('.header-link'),
     stickySiteHeader?.querySelector('.site-sticky-header-link'), joinGameBtn, scrolledJoinButton]) {
@@ -85,6 +100,7 @@ function handleScroll(scrollPos) {
     const banner = mainSiteHeader.getBoundingClientRect();
     const bar = stickySiteHeader.getBoundingClientRect();
     const play = hasPlay ? joinGameBtn.getBoundingClientRect() : null;
+    fittedRootFontSize = getComputedStyle(root).fontSize;
     const range = banner.height - bar.height;
     const motion = nativeHeaderHandoffSupported && !headerMotion.matches && range >= 8
         && measureHeaderMotion(banner, bar, play);
@@ -99,7 +115,7 @@ function handleScroll(scrollPos) {
         setHeaderProperty(root.style, '--condense-range', range + 'px');
         root.setAttribute('data-header-condense', '');
     }
-    syncStickyHeaderVisibility(scrollPos);
+    syncStickyHeaderVisibility(scrollPos, true);
 }
 
 function measureHeaderMotion(banner, bar, play) {
@@ -168,25 +184,34 @@ function measureHeaderMotion(banner, bar, play) {
     return true;
 }
 
-function syncStickyHeaderVisibility(scrollPos) {
-    if (!Number.isFinite(stickyVisibilityThreshold)) return;
+function syncStickyHeaderVisibility(scrollPos, fitted = false) {
+    if (!Number.isFinite(stickyVisibilityThreshold) || mainSiteHeader.inert) return;
     const visible = scrollPos >= stickyVisibilityThreshold;
-    const incoming = visible ? stickySiteHeader : mainSiteHeader;
-    const outgoing = visible ? mainSiteHeader : stickySiteHeader;
-    const focused = document.activeElement;
-    stickySiteHeader.classList.toggle('visible', visible);
-    if (incoming.inert) incoming.inert = false;
-    if (outgoing.contains(focused)) {
-        const selector = focused.matches('.site-menu-toggle') ? '.site-menu-toggle'
-            : focused.matches('.join-game') ? '.join-game' : 'a';
-        (incoming.querySelector(selector) || incoming.querySelector('a'))?.focus({ preventScroll: true });
+    const changed = stickySiteHeader.classList.contains('visible') !== visible;
+    if (changed || fitted) {
+        const incoming = visible ? stickySiteHeader : mainSiteHeader;
+        const outgoing = visible ? mainSiteHeader : stickySiteHeader;
+        const focused = document.activeElement;
+        stickySiteHeader.classList.toggle('visible', visible);
+        if (visible) stickySiteHeader.inert = false;
+        else mainSiteHeader.removeAttribute('aria-hidden');
+        if (outgoing.contains(focused)) {
+            const selector = focused.matches('.site-menu-toggle') ? '.site-menu-toggle'
+                : focused.matches('.join-game') ? '.join-game' : 'a';
+            (incoming.querySelector(selector) || incoming.querySelector('a'))?.focus({ preventScroll: true });
+        }
+        if (!visible) stickySiteHeader.inert = true;
+        stickySiteHeader.setAttribute('aria-hidden', String(!visible));
+        // Keep ordinary and modified pointer activation native when the browser
+        // scrolls a banner link back into view. Only the visible copy is tabbable.
+        if (visible) mainSiteHeader.setAttribute('aria-hidden', 'true');
+        for (const control of mainSiteHeader.querySelectorAll('a[href], button')) {
+            if (visible) control.tabIndex = -1;
+            else control.removeAttribute('tabindex');
+        }
     }
-    if (!outgoing.inert) outgoing.inert = true;
-    const hidden = String(!visible);
-    if (stickySiteHeader.getAttribute('aria-hidden') !== hidden) stickySiteHeader.setAttribute('aria-hidden', hidden);
     setHeaderProperty(document.documentElement.style, '--site-visible-sticky-height', (visible ? fittedStickyHeight : 0) + 'px');
 }
-
 
 const customAlertDialog = document.getElementById('custom-alert');
 const customAlertMessage = document.getElementById('custom-alert-message');
