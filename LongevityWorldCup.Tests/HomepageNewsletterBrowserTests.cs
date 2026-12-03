@@ -13,6 +13,23 @@ public sealed class HomepageNewsletterBrowserTests(
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
+    [InlineData("/", "#newsletter-form")]
+    [InlineData("/unsubscribe", "#unsubscribe-form")]
+    public async Task NewsletterForms_BeforeScriptsCannotNavigateWithTheEnteredAddress(string path, string selector)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { JavaScriptEnabled = false });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(path);
+        var form = page.Locator(selector);
+        await Assertions.Expect(form.Locator("button[type=submit]")).ToBeDisabledAsync();
+        var input = form.Locator("input[type=email]");
+        await input.FillAsync("reader@example.test");
+        await input.PressAsync("Enter");
+        await Assertions.Expect(input).ToHaveValueAsync("reader@example.test");
+        Assert.Equal(path, new Uri(page.Url).PathAndQuery);
+    }
+
+    [Theory]
     [InlineData(390)]
     [InlineData(1280)]
     public async Task TypingAnAddress_PreservesTheSubscribeControl(int width)

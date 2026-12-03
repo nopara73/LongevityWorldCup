@@ -643,6 +643,7 @@ newsletterForm.addEventListener('submit', async function (e) {
         renderNewsletterAction();
     }
 });
+newsletterSubmitButton.disabled = false;
 
 function adjustBitcoinAddressDisplay() {
     const btcAddressLink = document.getElementById("btcAddressLink");

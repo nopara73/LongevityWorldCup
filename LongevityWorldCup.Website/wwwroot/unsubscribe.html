@@ -324,6 +324,7 @@
 
                 <button id="unsubscribe-button"
                         type="submit"
+                        disabled
                         class="unsubscribe-button"
                         aria-describedby="message">
                     Unsubscribe
@@ -333,7 +334,6 @@
         </section>
     </main>
 
-    <!--FOOTER-->
     <script>
         history.replaceState({ modal: "details" }, "", "/unsubscribe");
 
@@ -439,7 +439,9 @@
                     renderAction();
                 }
             });
+            button.disabled = false;
         })();
     </script>
+    <!--FOOTER-->
 </body>
 </html>
