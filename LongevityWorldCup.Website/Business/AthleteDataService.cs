@@ -16,6 +16,8 @@ namespace LongevityWorldCup.Website.Business;
 public interface IAthleteSnapshotProvider
 {
     JsonArray GetAthletesSnapshot();
+
+    JsonObject? GetAthleteSnapshot(string slug) => AthleteDataService.FindAthleteBySlug(GetAthletesSnapshot(), slug);
 }
 
 public sealed record CrowdAgeLeaderboardEntry(
@@ -2464,7 +2466,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             return (JsonArray)_athletes.DeepClone();
     }
 
-    internal JsonObject? GetAthleteSnapshot(string slug)
+    public JsonObject? GetAthleteSnapshot(string slug)
     {
         lock (_athletesJsonLock)
             return (JsonObject?)FindAthleteBySlugLocked(slug)?.DeepClone();
@@ -2499,8 +2501,10 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     }
 
     // The caller holds _athletesJsonLock while reading the returned object.
-    private JsonObject? FindAthleteBySlugLocked(string slug) =>
-        _athletes.OfType<JsonObject>().FirstOrDefault(athlete =>
+    private JsonObject? FindAthleteBySlugLocked(string slug) => FindAthleteBySlug(_athletes, slug);
+
+    internal static JsonObject? FindAthleteBySlug(JsonArray athletes, string slug) =>
+        athletes.OfType<JsonObject>().FirstOrDefault(athlete =>
             string.Equals(athlete["AthleteSlug"]?.GetValue<string>(), slug, StringComparison.OrdinalIgnoreCase));
 
     public void Dispose()

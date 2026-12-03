@@ -25,8 +25,7 @@ public sealed class ApplicationPaymentPolicyTests
             isResultSubmissionOnly: true,
             isEditSubmissionOnly: false,
             existingFields,
-            athleteFolderKey: "ron_example",
-            athletesSnapshot: AthleteSnapshot("ron_example"));
+            existingAthlete: ExistingAthlete());
 
         Assert.True(decision.Success);
         Assert.Equal("pro-upgrade", decision.PricingKind);
@@ -74,8 +73,7 @@ public sealed class ApplicationPaymentPolicyTests
             isResultSubmissionOnly: true,
             isEditSubmissionOnly: false,
             existingFields,
-            athleteFolderKey: "discount_athlete",
-            athletesSnapshot: AthleteSnapshot("discount_athlete", badges));
+            existingAthlete: ExistingAthlete(badges));
 
         Assert.True(decision.Success);
         Assert.Equal(60m, decision.PaymentOffer!.AmountUsd);
@@ -106,8 +104,7 @@ public sealed class ApplicationPaymentPolicyTests
             isResultSubmissionOnly: false,
             isEditSubmissionOnly: false,
             new Dictionary<string, string?>(),
-            athleteFolderKey: "new_pro",
-            athletesSnapshot: null);
+            existingAthlete: null);
 
         Assert.Equal("pro-entry", decision.PricingKind);
         Assert.True(decision.IsPro);
@@ -138,8 +135,7 @@ public sealed class ApplicationPaymentPolicyTests
             isResultSubmissionOnly: false,
             isEditSubmissionOnly: false,
             new Dictionary<string, string?>(),
-            athleteFolderKey: "new_amateur",
-            athletesSnapshot: null);
+            existingAthlete: null);
 
         Assert.Equal("amateur-entry", decision.PricingKind);
         Assert.False(decision.IsPro);
@@ -172,8 +168,7 @@ public sealed class ApplicationPaymentPolicyTests
             isResultSubmissionOnly: true,
             isEditSubmissionOnly: false,
             existingFields,
-            athleteFolderKey: "existing_pro",
-            athletesSnapshot: AthleteSnapshot("existing_pro", lowestBortzAge: 35.4));
+            existingAthlete: ExistingAthlete(lowestBortzAge: 35.4));
 
         Assert.True(decision.Success);
         Assert.Equal("pro-result-update", decision.PricingKind);
@@ -195,8 +190,7 @@ public sealed class ApplicationPaymentPolicyTests
             isResultSubmissionOnly: true,
             isEditSubmissionOnly: false,
             new Dictionary<string, string?>(),
-            athleteFolderKey: "unknown_athlete",
-            athletesSnapshot: null);
+            existingAthlete: null);
 
         Assert.False(decision.Success);
         Assert.Equal("existing_athlete_not_found", decision.ErrorCode);
@@ -224,7 +218,7 @@ public sealed class ApplicationPaymentPolicyTests
             [hasStoredBortzPanel ? CompleteBortzBiomarkers() : CompletePhenoBiomarkers()]);
 
         var decision = ApplicationPaymentPolicy.Evaluate(applicant, isResultSubmissionOnly, !isResultSubmissionOnly,
-            fields, "existing_athlete", AthleteSnapshot("existing_athlete", lowestBortzAge: hasSnapshotBortzResult ? 35.4 : null));
+            fields, ExistingAthlete(lowestBortzAge: hasSnapshotBortzResult ? 35.4 : null));
 
         Assert.True(decision.Success);
         Assert.Equal(hasStoredBortzPanel || hasSnapshotBortzResult, decision.IsPro);
@@ -246,7 +240,7 @@ public sealed class ApplicationPaymentPolicyTests
         };
         var fields = isUpgrade ? ExistingAthleteFields(null, [CompletePhenoBiomarkers()]) : new Dictionary<string, string?>();
 
-        var decision = ApplicationPaymentPolicy.Evaluate(applicant, isUpgrade, false, fields, "invited_pro", null);
+        var decision = ApplicationPaymentPolicy.Evaluate(applicant, isUpgrade, false, fields, null);
 
         Assert.True(decision.Success);
         Assert.True(decision.IsPro);
@@ -268,8 +262,7 @@ public sealed class ApplicationPaymentPolicyTests
             isResultSubmissionOnly: false,
             isEditSubmissionOnly: false,
             new Dictionary<string, string?>(),
-            athleteFolderKey: "invited_amateur",
-            athletesSnapshot: null);
+            existingAthlete: null);
 
         Assert.True(decision.Success);
         Assert.False(decision.PaymentRequired);
@@ -324,22 +317,11 @@ public sealed class ApplicationPaymentPolicyTests
         };
     }
 
-    private static JsonArray AthleteSnapshot(
-        string slug,
-        JsonArray? badges = null,
-        double? lowestBortzAge = null)
+    private static JsonObject ExistingAthlete(JsonArray? badges = null, double? lowestBortzAge = null) => new()
     {
-        return
-        [
-            new JsonObject
-            {
-                ["AthleteSlug"] = slug,
-                ["Name"] = slug.Replace('_', ' '),
-                ["Badges"] = badges ?? [],
-                ["LowestBortzAge"] = lowestBortzAge
-            }
-        ];
-    }
+        ["Badges"] = badges ?? [],
+        ["LowestBortzAge"] = lowestBortzAge
+    };
 
     private static BiomarkerData CompletePhenoBiomarkers()
     {

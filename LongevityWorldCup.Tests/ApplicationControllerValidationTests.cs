@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MimeKit;
 using System.Reflection;
+using System.Text.Json.Nodes;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
@@ -736,8 +737,10 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
         Assert.Equal(expected, resolved);
     }
 
-    [Fact]
-    public void TryReadExistingAthleteFields_ChecksUnderscoreSlugForHyphenatedFolderKey()
+    [Theory]
+    [InlineData("anna-maria", "Submitted Athlete")]
+    [InlineData("stage_name", "Stored Athlete")]
+    public void ExistingAthleteEditsUseTheProfileFromTheMatchedFolder(string folderKey, string submittedName)
     {
         var tempRoot = Path.Combine(Path.GetTempPath(), "LongevityWorldCup.Tests", Guid.NewGuid().ToString("N"));
         try
@@ -754,11 +757,21 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
                 """);
 
             var environment = new TestWebHostEnvironment { WebRootPath = tempRoot };
-            var method = typeof(ApplicationController).GetMethod("TryReadExistingAthleteFields", BindingFlags.Static | BindingFlags.NonPublic);
+            var roster = new MutableAthleteSnapshot(new JsonArray
+            {
+                new JsonObject { ["AthleteSlug"] = "other", ["DisplayName"] = submittedName, ["LowestBortzAge"] = 34 },
+                new JsonObject { ["AthleteSlug"] = "anna_maria", ["Name"] = "Stored Athlete" }
+            });
+            var athlete = Assert.IsType<ApplicationController.ExistingApplicationAthlete>(
+                ApplicationController.ReadExistingAthlete(environment, folderKey, submittedName, roster));
 
-            var fields = Assert.IsType<Dictionary<string, string?>>(method!.Invoke(null, [environment, "anna-maria", "Submitted Athlete"]));
-
-            Assert.Equal("athlete@example.test", fields["MediaContact"]);
+            Assert.Equal("athlete@example.test", athlete.Fields["MediaContact"]);
+            Assert.Equal("anna_maria", athlete.Slug);
+            Assert.Equal(athlete.Slug, athlete.Snapshot!["AthleteSlug"]!.GetValue<string>());
+            var decision = ApplicationPaymentPolicy.Evaluate(new ApplicantData { Name = submittedName },
+                isResultSubmissionOnly: false, isEditSubmissionOnly: true, athlete.Fields, athlete.Snapshot);
+            Assert.True(decision.Success);
+            Assert.False(decision.IsPro);
         }
         finally
         {

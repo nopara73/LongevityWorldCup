@@ -14,6 +14,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace LongevityWorldCup.Website.Controllers
@@ -451,9 +452,11 @@ namespace LongevityWorldCup.Website.Controllers
             try
             {
                 var folderKey = SanitizeFileName(applicantData.Name ?? "noname");
-                var existingAthleteFields = isResultSubmissionOnly || isEditSubmissionOnly
-                    ? TryReadExistingAthleteFields(_environment, folderKey, applicantData.Name)
-                    : new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+                var existingAthlete = isResultSubmissionOnly || isEditSubmissionOnly
+                    ? ReadExistingAthlete(_environment, folderKey, applicantData.Name, _athleteSnapshots)
+                    : null;
+                var existingAthleteFields = existingAthlete?.Fields ?? new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+                var expectedAthleteSlug = existingAthlete?.Slug ?? BuildExpectedAthleteSlug(folderKey);
                 if ((isResultSubmissionOnly || isEditSubmissionOnly) && string.IsNullOrWhiteSpace(accountEmail))
                 {
                     accountEmail = ResolveExistingAthleteContactEmail(existingAthleteFields);
@@ -469,8 +472,7 @@ namespace LongevityWorldCup.Website.Controllers
                     isResultSubmissionOnly,
                     isEditSubmissionOnly,
                     existingAthleteFields,
-                    folderKey,
-                    _athleteSnapshots?.GetAthletesSnapshot());
+                    existingAthlete?.Snapshot);
                 if (!paymentDecision.Success)
                 {
                     return await BadRequestWithStatsAsync(
@@ -735,7 +737,7 @@ namespace LongevityWorldCup.Website.Controllers
                     isResultSubmissionOnly,
                     isEditSubmissionOnly,
                     Request,
-                    _environment);
+                    existingAthlete);
                 builder.TextBody = emailBody;
 
                 message.Body = builder.ToMessageBody();
@@ -827,7 +829,7 @@ namespace LongevityWorldCup.Website.Controllers
                         await TryRecordDiscountSignupAsync(
                             applicantData,
                             accountEmail,
-                            folderKey,
+                            expectedAthleteSlug,
                             submissionId,
                             submissionKind,
                             requestedAmountUsd,
@@ -894,7 +896,7 @@ namespace LongevityWorldCup.Website.Controllers
                         await TryRecordDiscountSignupAsync(
                             applicantData,
                             accountEmail,
-                            folderKey,
+                            expectedAthleteSlug,
                             submissionId,
                             submissionKind,
                             requestedAmountUsd,
@@ -941,7 +943,7 @@ namespace LongevityWorldCup.Website.Controllers
                     await TryRecordDiscountSignupAsync(
                         applicantData,
                         accountEmail,
-                        folderKey,
+                        expectedAthleteSlug,
                         submissionId,
                         submissionKind,
                         requestedAmountUsd,
@@ -1269,7 +1271,7 @@ namespace LongevityWorldCup.Website.Controllers
         private async Task TryRecordDiscountSignupAsync(
             ApplicantData applicantData,
             string? accountEmail,
-            string folderKey,
+            string expectedAthleteSlug,
             string submissionId,
             string submissionKind,
             decimal requestedAmountUsd,
@@ -1294,7 +1296,7 @@ namespace LongevityWorldCup.Website.Controllers
                         ApplicantName: applicantData.Name?.Trim(),
                         DisplayName: string.IsNullOrWhiteSpace(applicantData.DisplayName) ? null : applicantData.DisplayName.Trim(),
                         AccountEmail: accountEmail,
-                        ExpectedAthleteSlug: BuildExpectedAthleteSlug(folderKey),
+                        ExpectedAthleteSlug: expectedAthleteSlug,
                         SubmissionKind: submissionKind,
                         RequestedAmount: requestedAmountUsd < 0m ? 0m : requestedAmountUsd,
                         RequestedCurrency: paymentCurrency,
@@ -1896,9 +1898,9 @@ namespace LongevityWorldCup.Website.Controllers
             bool isResultSubmissionOnly,
             bool isEditSubmissionOnly,
             HttpRequest request,
-            IWebHostEnvironment environment)
+            ExistingApplicationAthlete? existingAthlete)
         {
-            var profileSlug = BuildProfileSlug(applicantData.Name);
+            var profileSlug = existingAthlete?.Slug.Replace('_', '-') ?? BuildProfileSlug(applicantData.Name);
             var profileUrl = BuildProfileUrl(request, profileSlug);
             var submittedAtUtc = DateTimeOffset.UtcNow;
             var updateType = isResultSubmissionOnly
@@ -1913,10 +1915,9 @@ namespace LongevityWorldCup.Website.Controllers
             var changedFields = BuildChangedFieldSummary(
                 applicantData,
                 correctedPersonalLink,
-                folderKey,
                 isResultSubmissionOnly,
                 isEditSubmissionOnly,
-                environment);
+                existingAthlete?.Fields);
 
             var sb = new StringBuilder();
             AppendLegacyApplicationEmailIntro(
@@ -2016,10 +2017,9 @@ namespace LongevityWorldCup.Website.Controllers
         private static string BuildChangedFieldSummary(
             ApplicantData applicantData,
             string? correctedPersonalLink,
-            string folderKey,
             bool isResultSubmissionOnly,
             bool isEditSubmissionOnly,
-            IWebHostEnvironment environment)
+            IReadOnlyDictionary<string, string?>? existing)
         {
             var fields = new List<string>();
 
@@ -2036,13 +2036,10 @@ namespace LongevityWorldCup.Website.Controllers
             }
             else if (isEditSubmissionOnly)
             {
-                var existing = TryReadExistingAthleteFields(environment, folderKey, applicantData.Name);
-                var canCompare = existing.Count > 0;
-
                 if (IsSubmittedImageData(applicantData.ProfilePic))
                     fields.Add("- Profile picture: new image submitted");
 
-                if (canCompare)
+                if (existing is { Count: > 0 })
                 {
                     AddChangedField(fields, "Division", existing.GetValueOrDefault("Division"), applicantData.Division);
                     AddChangedField(fields, "Flag", existing.GetValueOrDefault("Flag"), applicantData.Flag);
@@ -2171,14 +2168,17 @@ namespace LongevityWorldCup.Website.Controllers
                 : string.Join(", ", metrics);
         }
 
-        private static Dictionary<string, string?> TryReadExistingAthleteFields(
+        internal sealed record ExistingApplicationAthlete(string Slug, IReadOnlyDictionary<string, string?> Fields, JsonObject? Snapshot);
+
+        internal static ExistingApplicationAthlete? ReadExistingAthlete(
             IWebHostEnvironment environment,
             string folderKey,
-            string? athleteName)
+            string? athleteName,
+            IAthleteSnapshotProvider? snapshots)
         {
             var athletesRoot = Path.Combine(environment.WebRootPath, "athletes");
             if (!Directory.Exists(athletesRoot))
-                return new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+                return null;
 
             var candidatePaths = new List<string>
             {
@@ -2191,11 +2191,11 @@ namespace LongevityWorldCup.Website.Controllers
             {
                 var fields = TryReadAthleteJsonFields(path);
                 if (fields.Count > 0)
-                    return fields;
+                    return FromFile(path, fields);
             }
 
             if (string.IsNullOrWhiteSpace(athleteName))
-                return new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+                return null;
 
             foreach (var path in Directory.EnumerateFiles(athletesRoot, "athlete.json", SearchOption.AllDirectories))
             {
@@ -2206,11 +2206,17 @@ namespace LongevityWorldCup.Website.Controllers
                 if (string.Equals(fields.GetValueOrDefault("Name"), athleteName.Trim(), StringComparison.OrdinalIgnoreCase)
                     || string.Equals(fields.GetValueOrDefault("DisplayName"), athleteName.Trim(), StringComparison.OrdinalIgnoreCase))
                 {
-                    return fields;
+                    return FromFile(path, fields);
                 }
             }
 
-            return new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+            return null;
+
+            ExistingApplicationAthlete FromFile(string path, Dictionary<string, string?> fields)
+            {
+                var slug = BuildExpectedAthleteSlug(Path.GetFileName(Path.GetDirectoryName(path))!);
+                return new(slug, fields, snapshots?.GetAthleteSnapshot(slug));
+            }
         }
 
         private static Dictionary<string, string?> TryReadAthleteJsonFields(string path)

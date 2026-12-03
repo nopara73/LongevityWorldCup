@@ -37,8 +37,7 @@ internal static partial class ApplicationPaymentPolicy
         bool isResultSubmissionOnly,
         bool isEditSubmissionOnly,
         IReadOnlyDictionary<string, string?> existingAthleteFields,
-        string athleteFolderKey,
-        JsonArray? athletesSnapshot)
+        JsonObject? existingAthlete)
     {
         ArgumentNullException.ThrowIfNull(applicantData);
         ArgumentNullException.ThrowIfNull(existingAthleteFields);
@@ -52,7 +51,6 @@ internal static partial class ApplicationPaymentPolicy
                     "The selected longevity athlete could not be found. Return to the dashboard and select the athlete again.");
             }
 
-            var existingAthlete = FindExistingAthlete(athletesSnapshot, athleteFolderKey, applicantData.Name);
             var existingAthleteIsPro = ExistingAthleteHasBortz(existingAthleteFields, existingAthlete);
 
             if (isEditSubmissionOnly)
@@ -287,32 +285,6 @@ internal static partial class ApplicationPaymentPolicy
             return place switch { 1 => 100m, 2 => 50m, 3 => 20m, _ => 0m };
         return 0m;
     }
-
-    private static JsonObject? FindExistingAthlete(JsonArray? athletesSnapshot, string athleteFolderKey, string? athleteName)
-    {
-        if (athletesSnapshot is null)
-            return null;
-
-        var normalizedFolderKey = NormalizeIdentity(athleteFolderKey);
-        var normalizedName = NormalizeIdentity(athleteName);
-        foreach (var athlete in athletesSnapshot.OfType<JsonObject>())
-        {
-            var candidateSlug = NormalizeIdentity(ReadString(athlete, "AthleteSlug", "athleteSlug"));
-            var candidateName = NormalizeIdentity(ReadString(athlete, "Name", "name"));
-            var candidateDisplayName = NormalizeIdentity(ReadString(athlete, "DisplayName", "displayName"));
-            if ((!string.IsNullOrEmpty(normalizedFolderKey) && candidateSlug == normalizedFolderKey)
-                || (!string.IsNullOrEmpty(normalizedName)
-                    && (candidateName == normalizedName || candidateDisplayName == normalizedName)))
-            {
-                return athlete;
-            }
-        }
-
-        return null;
-    }
-
-    private static string NormalizeIdentity(string? value)
-        => new((value ?? "").Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 
     private static string? ReadString(JsonObject? value, params string[] propertyNames)
     {
