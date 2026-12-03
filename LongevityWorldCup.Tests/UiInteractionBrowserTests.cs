@@ -459,21 +459,19 @@ public sealed class UiInteractionBrowserTests(
         await using var context = await NewContextAsync(1440, 900);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/about");
-        await page.EvaluateAsync("scrollTo(0, 45)");
+        await page.EvaluateAsync("() => document.fonts.ready");
+        await page.EvaluateAsync("() => { document.documentElement.style.overflowAnchor = 'none'; scrollTo({ top: 45, behavior: 'instant' }); }");
         await page.SetViewportSizeAsync(390, 844);
-        await page.WaitForFunctionAsync("""
-            () => {
-                const header = document.querySelector('header'), sticky = document.querySelector('#site-sticky-header');
-                return sticky.classList.contains('visible') === (scrollY >= Math.max(0, header.offsetHeight - (sticky.offsetHeight || 52)));
-            }
-            """);
+        var compactPlay = page.Locator("#site-sticky-header.visible:not([inert]) .scrolled-button");
+        await Assertions.Expect(compactPlay).ToBeInViewportAsync();
+
+        // At the same scroll position the enlarged banner puts its own Play
+        // control back on screen, even when the compact bar is taller than the banner.
         await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
-        await page.WaitForFunctionAsync("""
-            () => {
-                const header = document.querySelector('header'), sticky = document.querySelector('#site-sticky-header');
-                return sticky.classList.contains('visible') === (scrollY >= Math.max(0, header.offsetHeight - (sticky.offsetHeight || 52)));
-            }
-            """);
+        var bannerPlay = page.Locator("header[role=banner]:not([aria-hidden=true]) .join-game");
+        await Assertions.Expect(bannerPlay).ToBeInViewportAsync();
+        await Assertions.Expect(compactPlay).ToHaveCountAsync(0);
+        Assert.Equal(45, await page.EvaluateAsync<int>("scrollY"));
         await page.SetViewportSizeAsync(844, 390);
         await CaptureAsync(page, "header-landscape-enlarged");
     }
