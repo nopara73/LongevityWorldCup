@@ -46,13 +46,27 @@ public sealed class AssetVersionProvider
 
         var file = new FileInfo(fullPath);
         if (!file.Exists)
+        {
+            _cache.TryRemove(fullPath, out _);
             return assetPath;
+        }
 
         var lastWriteUtc = file.LastWriteTimeUtc;
         var length = file.Length;
         if (!_cache.TryGetValue(fullPath, out var entry) || entry.LastWriteUtc != lastWriteUtc || entry.Length != length)
         {
-            var replacement = new CacheEntry(lastWriteUtc, length, ComputeHash(fullPath));
+            CacheEntry replacement;
+            try
+            {
+                using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                replacement = new CacheEntry(File.GetLastWriteTimeUtc(stream.SafeFileHandle), stream.Length,
+                    Convert.ToHexStringLower(SHA256.HashData(stream).AsSpan(0, 8)));
+            }
+            catch (IOException ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                _cache.TryRemove(fullPath, out _);
+                return assetPath;
+            }
             if (entry is null)
                 _cache.TryAdd(fullPath, replacement);
             else
@@ -61,13 +75,6 @@ public sealed class AssetVersionProvider
         }
 
         return string.Concat(resource, queryIndex < 0 ? "?v=" : "&v=", entry.Version, assetPath.AsSpan(resource.Length));
-    }
-
-    private static string ComputeHash(string fullPath)
-    {
-        using var stream = File.OpenRead(fullPath);
-        var hash = SHA256.HashData(stream);
-        return Convert.ToHexStringLower(hash.AsSpan(0, 8));
     }
 
     private sealed record CacheEntry(DateTime LastWriteUtc, long Length, string Version);

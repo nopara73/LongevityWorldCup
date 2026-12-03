@@ -62,6 +62,23 @@ public sealed class AssetVersionProviderTests
         Assert.Equal($"/site.css?v={ExpectedVersion("body{color:red}")}", provider.AppendVersion("/site.css"));
     }
 
+    [Fact]
+    public void AppendVersion_RehashesRecreatedAssetWithOriginalSizeAndTimestamp()
+    {
+        using var temp = new TempDirectory();
+        var file = WriteAsset(temp.Path, "wwwroot/site.css", "body{color:red}");
+        var modified = File.GetLastWriteTimeUtc(file);
+        var provider = CreateProvider(Path.Combine(temp.Path, "wwwroot"));
+        Assert.Equal($"/site.css?v={ExpectedVersion("body{color:red}")}", provider.AppendVersion("/site.css"));
+
+        File.Delete(file);
+        Assert.Equal("/site.css", provider.AppendVersion("/site.css"));
+        File.WriteAllText(file, "body{color:tan}");
+        File.SetLastWriteTimeUtc(file, modified);
+
+        Assert.Equal($"/site.css?v={ExpectedVersion("body{color:tan}")}", provider.AppendVersion("/site.css"));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("css/site.css")]
