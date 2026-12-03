@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { vendorScripts } from "./vendor-scripts.mjs";
 
 const websiteRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const sourceRoot = join(websiteRoot, "Frontend");
@@ -25,7 +26,7 @@ const nestedRuntimeSources = runtimeSources.filter(path => path.includes("/"));
 const expectedOutputs = runtimeSources
     .filter(path => !path.includes("/"))
     .map(path => path.replace(/\.ts$/, ".js"))
-    .concat("heic-to.js")
+    .concat(Object.keys(vendorScripts))
     .sort();
 
 const actualOutputs = existsSync(outputRoot)
@@ -50,9 +51,12 @@ for (const name of runtimeSources.filter(path => path.endsWith(".js") && !path.i
     }
 }
 
-if (!readFileSync(join(websiteRoot, "node_modules/heic-to/dist/csp/heic-to.js")).equals(readFileSync(join(outputRoot, "heic-to.js")))) {
-    console.error("The HEIC decoder differs from the pinned CSP build.");
-    process.exitCode = 1;
+for (const [name, packagePath] of Object.entries(vendorScripts)) {
+    const output = join(outputRoot, name);
+    if (existsSync(output) && !readFileSync(join(websiteRoot, "node_modules", packagePath)).equals(readFileSync(output))) {
+        console.error(`Vendor script differs from its pinned package: ${name}`);
+        process.exitCode = 1;
+    }
 }
 
 if (JSON.stringify(actualOutputs) !== JSON.stringify(expectedOutputs)) {

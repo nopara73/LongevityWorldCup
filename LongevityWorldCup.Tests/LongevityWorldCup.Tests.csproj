@@ -36,10 +36,6 @@
              Link="Fixtures\chart.umd.js"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="Never" />
-    <Content Include="..\LongevityWorldCup.Website\node_modules\cropperjs\dist\cropper.min.js"
-             Link="Fixtures\%(Filename)%(Extension)"
-             CopyToOutputDirectory="PreserveNewest"
-             CopyToPublishDirectory="Never" />
   </ItemGroup>
 
 </Project>

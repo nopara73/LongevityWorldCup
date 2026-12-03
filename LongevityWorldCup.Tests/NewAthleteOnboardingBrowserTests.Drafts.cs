@@ -217,15 +217,6 @@ public sealed partial class NewAthleteOnboardingBrowserTests
     {
         await RunOnboardingBrowserAsync(async (page, errors) =>
         {
-            await page.Context.RouteAsync("**/cropperjs@2.3.1/dist/cropper.min.js", route =>
-            {
-                return route.FulfillAsync(new()
-                {
-                    Path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "cropper.min.js"),
-                    Headers = new Dictionary<string, string> { ["Access-Control-Allow-Origin"] = "*" },
-                    ContentType = "application/javascript"
-                });
-            });
             await page.GotoAsync("/apply");
             await FillApplicationIdentityDraftAsync(page);
             await page.EvaluateAsync("""

@@ -104,15 +104,6 @@ public sealed class ApplyStageLifecycleBrowserTests(
     public async Task UnreadablePortrait_PreservesTheDraftAndAllowsAnotherImage()
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
-        await context.RouteAsync("**/cropperjs@2.3.1/dist/cropper.min.js", route =>
-        {
-            return route.FulfillAsync(new()
-            {
-                Path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "cropper.min.js"),
-                Headers = new Dictionary<string, string> { ["Access-Control-Allow-Origin"] = "*" },
-                ContentType = "application/javascript"
-            });
-        });
         var page = await context.NewPageAsync();
         await page.GotoAsync("/apply?fake=1");
         await ReadyAsync(page);
@@ -228,15 +219,6 @@ public sealed class ApplyStageLifecycleBrowserTests(
         {
             ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true
         });
-        await context.RouteAsync("**/cropperjs@2.3.1/dist/cropper.min.js", route =>
-        {
-            return route.FulfillAsync(new()
-            {
-                Path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "cropper.min.js"),
-                Headers = new Dictionary<string, string> { ["Access-Control-Allow-Origin"] = "*" },
-                ContentType = "application/javascript"
-            });
-        });
         var page = await context.NewPageAsync();
         await page.GotoAsync("/apply?fake=1");
         await ReadyAsync(page);
@@ -268,15 +250,6 @@ public sealed class ApplyStageLifecycleBrowserTests(
     public async Task PortraitReplacement_DisablesCropBeforeTheNewImageInitializes()
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
-        await context.RouteAsync("**/cropperjs@2.3.1/dist/cropper.min.js", route =>
-        {
-            return route.FulfillAsync(new()
-            {
-                Path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "cropper.min.js"),
-                Headers = new Dictionary<string, string> { ["Access-Control-Allow-Origin"] = "*" },
-                ContentType = "application/javascript"
-            });
-        });
         var page = await context.NewPageAsync();
         var errors = CapturePageErrors(page);
         await page.GotoAsync("/apply?fake=1");
@@ -531,15 +504,6 @@ public sealed class ApplyStageLifecycleBrowserTests(
     public async Task PortraitCrop_RemainsPendingAcrossBackAndLateFileReads(bool delayRead)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
-        await context.RouteAsync("**/cropperjs@2.3.1/dist/cropper.min.js", route =>
-        {
-            return route.FulfillAsync(new()
-            {
-                Path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "cropper.min.js"),
-                Headers = new Dictionary<string, string> { ["Access-Control-Allow-Origin"] = "*" },
-                ContentType = "application/javascript"
-            });
-        });
         var page = await context.NewPageAsync();
         await page.GotoAsync("/apply?fake=1");
         await ReadyAsync(page);
@@ -688,15 +652,6 @@ public sealed class ApplyStageLifecycleBrowserTests(
         await using var context = await NewContextAsync(Browser, App, new()
         {
             ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
-        });
-        await context.RouteAsync("**/cropperjs@2.3.1/dist/cropper.min.js", route =>
-        {
-            return route.FulfillAsync(new()
-            {
-                Path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "cropper.min.js"),
-                Headers = new Dictionary<string, string> { ["Access-Control-Allow-Origin"] = "*" },
-                ContentType = "application/javascript"
-            });
         });
         var page = await context.NewPageAsync();
         await page.GotoAsync("/apply?fake=1");

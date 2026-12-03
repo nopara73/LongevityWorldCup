@@ -77,15 +77,6 @@ public sealed class EditProfileLayoutBrowserTests(
     public async Task UnreadablePortrait_PreservesTheDraftAndAllowsAnotherImage()
     {
         await using var context = await CreateContextAsync(390, 844, dark: true);
-        await context.RouteAsync("**/cropperjs@2.3.1/dist/cropper.min.js", route =>
-        {
-            return route.FulfillAsync(new()
-            {
-                Path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "cropper.min.js"),
-                Headers = new Dictionary<string, string> { ["Access-Control-Allow-Origin"] = "*" },
-                ContentType = "application/javascript"
-            });
-        });
         var page = await OpenEditorAsync(context);
         await page.Locator("#whyDisplayInput").FillAsync("Keep this unsent motivation.");
         var before = await page.Locator(".edit-profile-visual .illustration").GetAttributeAsync("src");
@@ -669,17 +660,6 @@ public sealed class EditProfileLayoutBrowserTests(
     public async Task RealCropper_PreservesTheSelectedImageRegionAcrossViewportAndTextReflow()
     {
         await using var context = await CreateContextAsync(1440, 900);
-        // The exact production version is copied before the Node-free publish
-        // check removes node_modules. Keep this a real-library geometry test.
-        await context.RouteAsync("**/cropperjs@2.3.1/dist/cropper.min.js", route =>
-        {
-            return route.FulfillAsync(new()
-            {
-                Path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "cropper.min.js"),
-                Headers = new Dictionary<string, string> { ["Access-Control-Allow-Origin"] = "*" },
-                ContentType = "application/javascript"
-            });
-        });
         var page = await OpenEditorAsync(context);
         var webRoot = App.Services.GetRequiredService<IWebHostEnvironment>().WebRootPath;
         await page.Locator("#profilePicInputModal").SetInputFilesAsync(
