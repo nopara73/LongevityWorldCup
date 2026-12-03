@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using LongevityWorldCup.Website.Business;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -9,6 +10,44 @@ namespace LongevityWorldCup.Tests;
 
 public sealed class PublicEventsApiTests
 {
+    [Fact]
+    public void FeedRefreshIgnoresDeliveryWritesAndSeesCommittedContentChangesFromAnotherConnection()
+    {
+        using var factory = new TestWebApplicationFactory();
+        factory.Services.GetRequiredService<AthleteDataService>().Dispose();
+        var events = factory.Services.GetRequiredService<EventDataService>();
+        var database = factory.Services.GetRequiredService<DatabaseManager>();
+        using var writer = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database.DbPath, Pooling = false }.ToString());
+        writer.Open();
+        using var command = writer.CreateCommand();
+        command.CommandText = """
+            INSERT INTO Events (Id, Type, Text, OccurredAt) VALUES ('cache-check', 0, 'First', '2026-01-01T00:00:00.0000000Z');
+            """;
+        command.ExecuteNonQuery();
+        events.RefreshPublicEvents();
+        var published = events.Events;
+        Assert.Contains(published, item => item!["Text"]!.GetValue<string>() == "First");
+
+        command.CommandText = """
+            UPDATE Events SET XProcessed = 1 WHERE Id = 'cache-check';
+            BEGIN;
+            UPDATE Events SET Text = 'Rolled back' WHERE Id = 'cache-check';
+            ROLLBACK;
+            """;
+        command.ExecuteNonQuery();
+        events.RefreshPublicEvents();
+        Assert.Same(published, events.Events);
+
+        command.CommandText = "UPDATE Events SET Text = 'Corrected' WHERE Id = 'cache-check';";
+        command.ExecuteNonQuery();
+        events.RefreshPublicEvents();
+        Assert.Contains(events.Events, item => item!["Text"]!.GetValue<string>() == "Corrected");
+        command.CommandText = "DELETE FROM Events WHERE Id = 'cache-check';";
+        command.ExecuteNonQuery();
+        events.RefreshPublicEvents();
+        Assert.DoesNotContain(events.Events, item => item!["Id"]!.GetValue<string>() == "cache-check");
+    }
+
     [Theory]
     [InlineData("https://longevityworldcup.com/rejuvenation-olympics", "rejuvenation-olympics.png")]
     [InlineData("https://nopara73.medium.com/crossfit-vs-hyrox-4d151061c611", "crossfit-vs-hyrox.png")]

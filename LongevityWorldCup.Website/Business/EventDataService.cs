@@ -132,6 +132,7 @@ public sealed partial class EventDataService : IDisposable
     private readonly bool _telegramConfigured;
     private readonly AthleteDataCorrections _corrections;
     private int _processingImmediateCustomEvents;
+    private long? _cachedPublicRevision;
 
     // Track failed attempts for custom events per platform: "eventId:platform" -> attempt count
     private readonly Dictionary<string, int> _customEventRetryCount = new();
@@ -283,6 +284,24 @@ public sealed partial class EventDataService : IDisposable
 
                 cmd.CommandText = "CREATE INDEX IF NOT EXISTS IX_Events_Relevance ON Events(Relevance);";
                 cmd.ExecuteNonQuery();
+
+                cmd.CommandText = """
+                    CREATE TABLE IF NOT EXISTS PublicEventFeedRevision (
+                        Id INTEGER PRIMARY KEY CHECK (Id = 1), Revision INTEGER NOT NULL
+                    );
+                    INSERT OR IGNORE INTO PublicEventFeedRevision VALUES (1, 0);
+                    CREATE TRIGGER IF NOT EXISTS TR_PublicEvents_Insert AFTER INSERT ON Events BEGIN
+                        UPDATE PublicEventFeedRevision SET Revision = Revision + 1 WHERE Id = 1;
+                    END;
+                    CREATE TRIGGER IF NOT EXISTS TR_PublicEvents_Delete AFTER DELETE ON Events BEGIN
+                        UPDATE PublicEventFeedRevision SET Revision = Revision + 1 WHERE Id = 1;
+                    END;
+                    CREATE TRIGGER IF NOT EXISTS TR_PublicEvents_Update
+                    AFTER UPDATE OF Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite ON Events BEGIN
+                        UPDATE PublicEventFeedRevision SET Revision = Revision + 1 WHERE Id = 1;
+                    END;
+                    """;
+                cmd.ExecuteNonQuery();
             }
         });
 
@@ -314,7 +333,7 @@ public sealed partial class EventDataService : IDisposable
                 ProcessPendingSlackEvents();
                 ProcessPendingImmediateCustomEvents();
             }
-            ReloadIntoCache();
+            RefreshPublicEvents();
         }
         catch (Exception ex)
         {
@@ -2145,15 +2164,22 @@ public sealed partial class EventDataService : IDisposable
         return updated;
     }
 
-    public void ReloadIntoCache()
+    public void ReloadIntoCache() => RefreshPublicEvents(force: true);
+
+    internal void RefreshPublicEvents(bool force = false)
     {
         // Keep publication in the read's gate so an older refresh cannot replace a newer snapshot.
-        _db.Run(_ =>
+        _db.Run(sqlite =>
         {
+            using var command = sqlite.CreateCommand();
+            command.CommandText = "SELECT Revision FROM PublicEventFeedRevision WHERE Id = 1;";
+            var revision = (long)command.ExecuteScalar()!;
+            if (!force && _cachedPublicRevision == revision) return;
             var arr = new JsonArray();
             foreach (var e in GetEvents(visibleOnWebsite: true))
                 arr.Add(e.ToJson());
             Events = arr;
+            _cachedPublicRevision = revision;
         });
     }
 
