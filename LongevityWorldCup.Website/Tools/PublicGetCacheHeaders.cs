@@ -61,23 +61,17 @@ public static class PublicGetCacheHeaders
         if (!headers.TryGetValue(HeaderNames.IfNoneMatch, out var ifNoneMatchValues))
             return false;
 
-        var strongTag = StripWeakPrefix(eTag);
-        foreach (var headerValue in ifNoneMatchValues)
-        {
-            foreach (var candidate in headerValue?.Split(',') ?? [])
-            {
-                var trimmed = candidate.Trim();
-                if (trimmed == "*")
-                    return true;
+        // Most clients send back the exact validator from the previous response.
+        if (ifNoneMatchValues.Count == 1 && string.Equals(ifNoneMatchValues[0], eTag, StringComparison.Ordinal))
+            return true;
 
-                if (string.Equals(StripWeakPrefix(trimmed), strongTag, StringComparison.Ordinal))
-                    return true;
-            }
-        }
+        if (!EntityTagHeaderValue.TryParse(eTag, out var current) ||
+            !EntityTagHeaderValue.TryParseList(ifNoneMatchValues, out var candidates))
+            return false;
 
+        foreach (var candidate in candidates)
+            if (candidate.Equals(EntityTagHeaderValue.Any) || candidate.Compare(current, useStrongComparison: false))
+                return true;
         return false;
     }
-
-    private static string StripWeakPrefix(string tag)
-        => tag.StartsWith("W/", StringComparison.Ordinal) ? tag[2..] : tag;
 }

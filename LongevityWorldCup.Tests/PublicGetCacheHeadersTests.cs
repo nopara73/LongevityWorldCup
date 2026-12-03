@@ -44,6 +44,7 @@ public sealed class PublicGetCacheHeadersTests
     [InlineData("\"sha256-test\"", "W/\"sha256-test\"")]
     [InlineData("W/\"sha256-test\"", "\"sha256-test\"")]
     [InlineData("\"other\", W/\"sha256-test\"", "\"sha256-test\"")]
+    [InlineData("\"other\", W/\"part,one\"", "\"part,one\"")]
     [InlineData("*", "\"sha256-test\"")]
     public void RequestHasMatchingETag_MatchesWildcardAndWeakOrStrongTags(string ifNoneMatch, string eTag)
     {
@@ -58,6 +59,7 @@ public sealed class PublicGetCacheHeadersTests
     [Theory]
     [InlineData("\"sha256-other\"", "\"sha256-test\"")]
     [InlineData("W/\"sha256-other\"", "\"sha256-test\"")]
+    [InlineData("W/\"first,*,last\"", "\"sha256-test\"")]
     public void RequestHasMatchingETag_RejectsDifferentTags(string ifNoneMatch, string eTag)
     {
         var headers = new HeaderDictionary
@@ -66,6 +68,16 @@ public sealed class PublicGetCacheHeadersTests
         };
 
         Assert.False(PublicGetCacheHeaders.RequestHasMatchingETag(headers, eTag));
+    }
+
+    [Fact]
+    public void RequestHasMatchingETag_ReadsEachHeaderLine()
+    {
+        var headers = new HeaderDictionary();
+        headers.Append(HeaderNames.IfNoneMatch, "\"first,second\"");
+        headers.Append(HeaderNames.IfNoneMatch, "W/\"third,fourth\"");
+
+        Assert.True(PublicGetCacheHeaders.RequestHasMatchingETag(headers, "\"third,fourth\""));
     }
 
     [Fact]
