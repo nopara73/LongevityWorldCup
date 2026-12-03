@@ -1,6 +1,6 @@
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
-using LongevityWorldCup.Website.Business;
 
 namespace LongevityWorldCup.Website.Business
 {
@@ -29,40 +29,25 @@ namespace LongevityWorldCup.Website.Business
                 return cachedUsdRate;
 
             var client = _httpClientFactory.CreateClient();
-            try
-            {
-                var response = await client.GetAsync("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd", ct);
-                if (response.IsSuccessStatusCode)
-                {
-                    var jsonString = await response.Content.ReadAsStringAsync(ct);
-                    using var doc = JsonDocument.Parse(jsonString);
-                    var usd = doc.RootElement.GetProperty("bitcoin").GetProperty("usd").GetDecimal();
-                    _cache.Set(cacheKey, usd, TimeSpan.FromMinutes(1));
-                    return usd;
-                }
-
-                throw new HttpRequestException($"Primary API returned status {response.StatusCode}");
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            async Task<decimal?> TryGetPriceAsync(string url, string currency, string field)
             {
                 try
                 {
-                    var fallbackResponse = await client.GetAsync("https://blockchain.info/ticker", ct);
-                    if (fallbackResponse.IsSuccessStatusCode)
-                    {
-                        var jsonString = await fallbackResponse.Content.ReadAsStringAsync(ct);
-                        using var doc = JsonDocument.Parse(jsonString);
-                        var usd = doc.RootElement.GetProperty("USD").GetProperty("last").GetDecimal();
-                        _cache.Set(cacheKey, usd, TimeSpan.FromMinutes(1));
-                        return usd;
-                    }
+                    var json = await client.GetStringAsync(url, ct);
+                    using var doc = JsonDocument.Parse(json);
+                    return doc.RootElement.GetProperty(currency).GetProperty(field).GetDecimal();
                 }
-                catch (Exception fallbackEx) when (fallbackEx is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
+                    _log.LogDebug(ex, "Bitcoin price request failed for {Url}", url);
+                    return null;
                 }
             }
 
-            throw new InvalidOperationException("Both primary and fallback APIs failed for BTC to USD rate.");
+            var usd = await TryGetPriceAsync("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd", "bitcoin", "usd")
+                ?? await TryGetPriceAsync("https://blockchain.info/ticker", "USD", "last")
+                ?? throw new InvalidOperationException("Both primary and fallback APIs failed for BTC to USD rate.");
+            return _cache.Set(cacheKey, usd, TimeSpan.FromMinutes(1));
         }
 
         public string GetDonationAddress() => DonationAddress;
@@ -88,7 +73,7 @@ namespace LongevityWorldCup.Website.Business
                     var s = (await resp.Content.ReadAsStringAsync(ct)).Trim();
                     return long.TryParse(s, out var sats) ? sats : null;
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
                     _log.LogDebug(ex, "addressbalance primary failed");
                     return null;
@@ -116,7 +101,7 @@ namespace LongevityWorldCup.Website.Business
 
                     return null;
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
                     _log.LogDebug(ex, "BlockCypher balance fallback failed");
                     return null;
@@ -164,30 +149,14 @@ namespace LongevityWorldCup.Website.Business
             // --- Primary: blockchain.info ---
             try
             {
-                // Get current height to compute confirmations from block_height
-                long currentHeight = 0;
-                try
+                var height = await client.GetStringAsync("https://blockchain.info/q/getblockcount", ct);
+                if (long.TryParse(height, CultureInfo.InvariantCulture, out var currentHeight) && currentHeight > 0)
                 {
-                    var hResp = await client.GetAsync("https://blockchain.info/q/getblockcount", ct);
-                    if (hResp.IsSuccessStatusCode)
-                    {
-                        var hStr = await hResp.Content.ReadAsStringAsync(ct);
-                        long.TryParse(hStr.Trim(), out currentHeight);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _log.LogDebug(ex, "Failed to fetch blockchain.info current height");
-                }
-
-                var resp = await client.GetAsync($"https://blockchain.info/rawaddr/{DonationAddress}?limit=50", ct);
-                if (resp.IsSuccessStatusCode)
-                {
-                    var json = await resp.Content.ReadAsStringAsync(ct);
+                    var json = await client.GetStringAsync($"https://blockchain.info/rawaddr/{DonationAddress}?limit=50", ct);
                     return ParseBlockchainInfoRawAddr(json, DonationAddress, currentHeight);
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 _log.LogDebug(ex, "Blockchain.info primary failed");
             }
@@ -195,14 +164,10 @@ namespace LongevityWorldCup.Website.Business
             // --- Fallback: BlockCypher ---
             try
             {
-                var resp = await client.GetAsync($"https://api.blockcypher.com/v1/btc/main/addrs/{DonationAddress}/full?limit=50&txlimit=50", ct);
-                if (resp.IsSuccessStatusCode)
-                {
-                    var json = await resp.Content.ReadAsStringAsync(ct);
-                    return ParseBlockCypherFull(json, DonationAddress);
-                }
+                var json = await client.GetStringAsync($"https://api.blockcypher.com/v1/btc/main/addrs/{DonationAddress}/full?limit=50&txlimit=50", ct);
+                return ParseBlockCypherFull(json, DonationAddress);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 _log.LogDebug(ex, "BlockCypher fallback failed");
             }
@@ -214,9 +179,7 @@ namespace LongevityWorldCup.Website.Business
         {
             var list = new List<DonationTx>();
             using var doc = JsonDocument.Parse(json);
-            if (!doc.RootElement.TryGetProperty("txs", out var txs)) return list;
-
-            foreach (var tx in txs.EnumerateArray())
+            foreach (var tx in doc.RootElement.GetProperty("txs").EnumerateArray())
             {
                 var hash = tx.GetProperty("hash").GetString() ?? "";
                 var time = tx.TryGetProperty("time", out var t) ? t.GetInt64() : 0;
@@ -239,7 +202,7 @@ namespace LongevityWorldCup.Website.Business
                 long blockHeight = tx.TryGetProperty("block_height", out var bh) && bh.ValueKind is JsonValueKind.Number
                     ? bh.GetInt64()
                     : 0;
-                if (blockHeight > 0 && currentHeight > 0)
+                if (blockHeight > 0)
                 {
                     // confirmations = currentHeight - block_height + 1
                     var diff = currentHeight - blockHeight + 1;
@@ -264,23 +227,7 @@ namespace LongevityWorldCup.Website.Business
                 var hash = tx.GetProperty("hash").GetString() ?? "";
 
                 // Prefer first-seen time for OccurredAtUtc to be consistent with blockchain.info's "time"
-                DateTime occurredUtc;
-                if (tx.TryGetProperty("received", out var rec) &&
-                    rec.ValueKind == JsonValueKind.String &&
-                    DateTime.TryParse(rec.GetString(), out var recDt))
-                {
-                    occurredUtc = DateTime.SpecifyKind(recDt, DateTimeKind.Utc);
-                }
-                else if (tx.TryGetProperty("confirmed", out var conf) &&
-                         conf.ValueKind == JsonValueKind.String &&
-                         DateTime.TryParse(conf.GetString(), out var confDt))
-                {
-                    occurredUtc = DateTime.SpecifyKind(confDt, DateTimeKind.Utc);
-                }
-                else
-                {
-                    occurredUtc = DateTime.UtcNow;
-                }
+                var occurredUtc = ReadUtcTimestamp(tx, "received") ?? ReadUtcTimestamp(tx, "confirmed") ?? DateTime.UtcNow;
 
                 int confirmations = tx.TryGetProperty("confirmations", out var c) && c.ValueKind is JsonValueKind.Number
                     ? c.GetInt32()
@@ -306,6 +253,11 @@ namespace LongevityWorldCup.Website.Business
 
             return list;
         }
+
+        private static DateTime? ReadUtcTimestamp(JsonElement tx, string property) =>
+            tx.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String &&
+            DateTime.TryParse(value.GetString(), CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var utc) ? utc : null;
 
         private readonly record struct DonationTx(string TxId, long AmountSatoshis, DateTime OccurredAtUtc, int Confirmations);
     }
