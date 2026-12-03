@@ -199,21 +199,33 @@ const eventsPageAssets = document.currentScript.dataset;
         if(diffDays===1) return 'Yesterday';
         return `${diffDays} days ago`;
     }
-    function formatListDate(iso,{separator=', '}={}){
-        const d=new Date(iso); if(isNaN(d)) return '';
-        const nowYear=new Date().getFullYear();
-        const base=d.toLocaleDateString(undefined,{month:'short',day:'numeric'}).replace(/,/g,'');
-        return d.getFullYear()===nowYear?base:`${base}${separator}${d.getFullYear()}`;
+    function formatListDate(date, formats) {
+        if (isNaN(date)) return '';
+        formats.list ??= new Intl.DateTimeFormat(undefined, {month: 'short', day: 'numeric'});
+        const base = formats.list.format(date).replace(/,/g, '');
+        return date.getFullYear() === formats.currentYear ? base : `${base}, ${date.getFullYear()}`;
     }
     // Chapters use local Gregorian months, with the reader's language and digits.
     // Keep embedded feeds on their existing date format.
-    function formatListDateHtml(iso, compact=false){
-        const date=new Date(iso); if(!iso||isNaN(date)) return '';
-        const historical=date.getFullYear()!==new Date().getFullYear();
-        const formatter=new Intl.DateTimeFormat(undefined,{calendar:'gregory',month:'short',day:'numeric',...(historical?{year:'numeric'}:{})});
-        const html=compact ? esc(formatListDate(iso)) : formatter.formatToParts(date).map(part=>`<span class="${part.type==='day'?'event-date-day':'event-date-rest'}">${esc(historical?part.value:part.value.replace(/,/g,''))}</span>`).join('');
-        const full=date.toLocaleDateString(undefined,{calendar:'gregory',year:'numeric',month:'long',day:'numeric'});
-        return `<time datetime="${esc(iso)}" aria-label="${esc(full)}">${html}</time>`;
+    function formatListDateHtml(iso, compact, formats) {
+        const date = new Date(iso);
+        if (!iso || isNaN(date)) return '';
+        let html;
+        if (compact) {
+            html = esc(formatListDate(date, formats));
+        } else {
+            const historical = date.getFullYear() !== formats.currentYear;
+            const key = historical ? 'historical' : 'current';
+            const formatter = formats[key] ??= new Intl.DateTimeFormat(undefined, {
+                calendar: 'gregory', month: 'short', day: 'numeric', ...(historical ? {year: 'numeric'} : {})
+            });
+            html = formatter.formatToParts(date).map(part => {
+                const value = historical ? part.value : part.value.replace(/,/g, '');
+                return `<span class="${part.type === 'day' ? 'event-date-day' : 'event-date-rest'}">${esc(value)}</span>`;
+            }).join('');
+        }
+        formats.full ??= new Intl.DateTimeFormat(undefined, {calendar: 'gregory', year: 'numeric', month: 'long', day: 'numeric'});
+        return `<time datetime="${esc(iso)}" aria-label="${esc(formats.full.format(date))}">${html}</time>`;
     }
     // A profile's history stamps each day once: its number over the month.
     let stampFormats=null;
@@ -1925,10 +1937,15 @@ const eventsPageAssets = document.currentScript.dataset;
             return `<span class="placement-link">${esc(label)}</span>`;
         };
 
+        // A refresh can pick up a new local year, language, or time zone.
+        const dateFormats = { currentYear: new Date().getFullYear() };
+        const formatRowDate = profile ? formatDayStampHtml
+            : chapters || homepage ? iso => formatListDateHtml(iso, homepage, dateFormats)
+            : iso => esc(formatListDate(new Date(iso), dateFormats));
         rowsToRender.forEach((r, localIdx) => {
             const idx = localIdx;
             const occurredAt = r.displayOccurredAt || r.occurredAt;
-            const dateLabel = occurredAt ? (profile ? formatDayStampHtml(occurredAt) : chapters || homepage ? formatListDateHtml(occurredAt, homepage) : esc(formatListDate(occurredAt))) : "";
+            const dateLabel = occurredAt ? formatRowDate(occurredAt) : "";
             const rel = (r.type === EVENT_TYPE.Joined && occurredAt)
                 ? `<span class="event-rel" data-rel-at="${esc(occurredAt)}">${relativeDayLabel(occurredAt)}</span>`
                 : "";
@@ -2104,7 +2121,7 @@ const eventsPageAssets = document.currentScript.dataset;
                     athletesIndex,
                     afterNameWithCurrentRankFor()
                 );
-                const testDate = r.resultDate ? ` (${esc(formatListDate(`${r.resultDate}T00:00:00`))})` : "";
+                const testDate = r.resultDate ? ` (${esc(formatListDate(new Date(`${r.resultDate}T00:00:00`), dateFormats))})` : "";
                 msgHtml = `${nameWithRank} submitted a new test${testDate}`;
             } else if (r.type === EVENT_TYPE.BiologicalAgeImproved && r.primarySlug) {
                 const nameWithRank = renderTextWithSlugLinks(
