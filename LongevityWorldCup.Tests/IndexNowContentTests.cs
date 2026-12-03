@@ -214,7 +214,15 @@ public sealed class IndexNowContentTests : IDisposable
         File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(1));
         Assert.Equal(before, pages.HashProofs(new JsonArray("/athletes/alpha/proof_1.webp?v=2")));
         File.WriteAllText(path, "corrected bytes");
-        Assert.NotEqual(before, pages.HashProofs(new JsonArray("/athletes/alpha/proof_1.webp?v=3")));
+        var proof = new JsonArray("/athletes/alpha/proof_1.webp?v=3");
+        var corrected = pages.HashProofs(proof);
+        Assert.NotEqual(before, corrected);
+        var modified = File.GetLastWriteTimeUtc(path);
+        File.Delete(path);
+        Assert.Equal(pages.HashProofs([]), pages.HashProofs(proof));
+        File.WriteAllText(path, "different bytes");
+        File.SetLastWriteTimeUtc(path, modified);
+        Assert.NotEqual(corrected, pages.HashProofs(proof));
         Assert.Equal(pages.HashProofs([]), pages.HashProofs(new JsonArray("https://evil.example/proof", "/athletes/../config.json")));
     }
 

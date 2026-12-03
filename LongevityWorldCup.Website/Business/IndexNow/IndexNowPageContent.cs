@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Middleware;
-using System.Collections.Concurrent;
+using LongevityWorldCup.Website.Tools;
 
 namespace LongevityWorldCup.Website.Business.IndexNow;
 
@@ -15,7 +15,8 @@ public sealed class IndexNowPageContent(IWebHostEnvironment environment, string?
     private static readonly Regex Partial = new(@"<!--([A-Z][A-Z-]+)-->", RegexOptions.Compiled);
     private readonly string _webRoot = environment.WebRootPath;
     private readonly string _manifestPath = manifestPath ?? Path.Combine(AppContext.BaseDirectory, "indexnow-content.txt");
-    private readonly ConcurrentDictionary<string, (long Length, DateTime ModifiedUtc, string Hash)> _proofHashes = new(StringComparer.Ordinal);
+    private readonly string _athleteRoot = Path.GetFullPath(Path.Combine(environment.WebRootPath, "athletes")) + Path.DirectorySeparatorChar;
+    private readonly FileContentHashCache _proofHashes = new(StringComparer.Ordinal);
 
     internal string HashProofs(JsonArray proofs)
     {
@@ -26,17 +27,8 @@ public sealed class IndexNowPageContent(IWebHostEnvironment environment, string?
             if (!path.StartsWith("/athletes/", StringComparison.Ordinal) || path.Contains("..", StringComparison.Ordinal) || path.Contains('\\'))
                 continue;
             var filePath = Path.GetFullPath(Path.Combine(_webRoot, path.TrimStart('/')));
-            var root = Path.GetFullPath(Path.Combine(_webRoot, "athletes")) + Path.DirectorySeparatorChar;
-            if (!filePath.StartsWith(root, StringComparison.Ordinal)) continue;
-            var file = new FileInfo(filePath);
-            if (!file.Exists) continue;
-            if (!_proofHashes.TryGetValue(filePath, out var cached) || cached.Length != file.Length || cached.ModifiedUtc != file.LastWriteTimeUtc)
-            {
-                using var stream = file.OpenRead();
-                cached = (file.Length, file.LastWriteTimeUtc, Convert.ToHexStringLower(SHA256.HashData(stream)));
-                _proofHashes[filePath] = cached;
-            }
-            hashes.Add(path + ":" + cached.Hash);
+            if (filePath.StartsWith(_athleteRoot, StringComparison.Ordinal) && _proofHashes.GetHash(filePath) is { } hash)
+                hashes.Add(path + ":" + hash);
         }
         return Hash(string.Join('\n', hashes.Order(StringComparer.Ordinal)));
     }

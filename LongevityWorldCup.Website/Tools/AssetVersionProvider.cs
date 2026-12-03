@@ -1,6 +1,3 @@
-using System.Collections.Concurrent;
-using System.Security.Cryptography;
-
 namespace LongevityWorldCup.Website.Tools;
 
 public sealed class AssetVersionProvider
@@ -13,7 +10,7 @@ public sealed class AssetVersionProvider
         : StringComparer.Ordinal;
 
     private readonly string _webRootPath;
-    private readonly ConcurrentDictionary<string, CacheEntry> _cache = new(PathComparer);
+    private readonly FileContentHashCache _cache = new(PathComparer);
 
     public AssetVersionProvider(IWebHostEnvironment environment)
     {
@@ -44,38 +41,8 @@ public sealed class AssetVersionProvider
             return assetPath;
         }
 
-        var file = new FileInfo(fullPath);
-        if (!file.Exists)
-        {
-            _cache.TryRemove(fullPath, out _);
-            return assetPath;
-        }
-
-        var lastWriteUtc = file.LastWriteTimeUtc;
-        var length = file.Length;
-        if (!_cache.TryGetValue(fullPath, out var entry) || entry.LastWriteUtc != lastWriteUtc || entry.Length != length)
-        {
-            CacheEntry replacement;
-            try
-            {
-                using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-                replacement = new CacheEntry(File.GetLastWriteTimeUtc(stream.SafeFileHandle), stream.Length,
-                    Convert.ToHexStringLower(SHA256.HashData(stream).AsSpan(0, 8)));
-            }
-            catch (IOException ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-            {
-                _cache.TryRemove(fullPath, out _);
-                return assetPath;
-            }
-            if (entry is null)
-                _cache.TryAdd(fullPath, replacement);
-            else
-                _cache.TryUpdate(fullPath, replacement, entry);
-            entry = replacement;
-        }
-
-        return string.Concat(resource, queryIndex < 0 ? "?v=" : "&v=", entry.Version, assetPath.AsSpan(resource.Length));
+        var hash = _cache.GetHash(fullPath);
+        return hash is null ? assetPath
+            : string.Concat(resource, queryIndex < 0 ? "?v=" : "&v=", hash.AsSpan(0, 16), assetPath.AsSpan(resource.Length));
     }
-
-    private sealed record CacheEntry(DateTime LastWriteUtc, long Length, string Version);
 }
