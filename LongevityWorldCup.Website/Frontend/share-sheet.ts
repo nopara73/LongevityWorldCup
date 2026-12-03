@@ -364,9 +364,10 @@ interface Window {
                 figure.insertBefore(card, figure.firstChild);
             }
         }
-        figure.classList.toggle("is-instant", ready || reduced.matches);
+        const instant = ready || reduced.matches;
+        figure.classList.toggle("is-instant", instant);
         // One frame on the waiting layout, so the card settles into it rather than replacing it.
-        if (ready) figure.classList.add("is-loaded");
+        if (instant) figure.classList.add("is-loaded");
         else requestAnimationFrame(() => { if (isCurrent()) figure.classList.add("is-loaded"); });
         return true;
     }

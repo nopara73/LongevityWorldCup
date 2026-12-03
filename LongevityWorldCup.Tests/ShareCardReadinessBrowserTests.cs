@@ -165,6 +165,24 @@ public sealed class ShareCardReadinessBrowserTests(PlaywrightBrowserFixture brow
     }
 
     [Fact]
+    public async Task ReducedMotion_ShowsAColdCardAsSoonAsItDecodes()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard");
+        await page.WaitForFunctionAsync("() => typeof window.LwcShare?.show === 'function'");
+        var visibleAtDecode = await page.EvaluateAsync<bool>("""
+            async () => {
+                const figure = document.createElement('figure');
+                const shown = await window.LwcShare.show(figure, '/assets/og-image.png', () => true, 'board');
+                return shown && figure.querySelector('img')?.naturalWidth > 0 &&
+                    figure.classList.contains('is-instant') && figure.classList.contains('is-loaded');
+            }
+            """);
+        Assert.True(visibleAtDecode);
+    }
+
+    [Fact]
     public async Task SwitchingProfiles_ReplacesTheWaitingPortraitBeforeMetadataArrives()
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
@@ -179,7 +197,11 @@ public sealed class ShareCardReadinessBrowserTests(PlaywrightBrowserFixture brow
         await page.GotoAsync("/athlete/michael-lustgarten");
         var share = page.Locator("#shareAthleteProfile");
         var preview = page.Locator(".athlete-share-preview");
+        var firstCard = page.WaitForResponseAsync(response => new Uri(response.Url).AbsolutePath == "/og/athlete/michael-lustgarten.png");
         await share.ClickAsync();
+        var delivered = await firstCard;
+        Assert.True(delivered.Ok);
+        await delivered.FinishedAsync();
         await Assertions.Expect(preview).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-loaded"));
         await page.Keyboard.PressAsync("Escape");
         await page.EvaluateAsync("() => window.openAthleteModalBySlug('ron-lugbill', {suppressGuessMyAge:true})");
