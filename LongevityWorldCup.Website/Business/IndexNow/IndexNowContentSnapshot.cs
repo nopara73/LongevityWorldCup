@@ -56,6 +56,13 @@ public sealed class IndexNowContentSnapshot(
         stats ??= PhenoStatsCalculator.BuildAll(athletes, asOf.Date);
         var hasProfiles = pageHashes.Keys.Any(path => path.StartsWith("/athlete/", StringComparison.Ordinal));
         var hasSharedEvents = pageHashes.ContainsKey("/") || pageHashes.ContainsKey("/events");
+        var rowsByPath = new Dictionary<string, LeaderboardSnapshotRow>(StringComparer.Ordinal);
+        var rowsBySlug = new Dictionary<string, LeaderboardSnapshotRow>(StringComparer.Ordinal);
+        foreach (var row in leaderboard.Rows)
+        {
+            if (hasProfiles) rowsByPath.TryAdd(row.AthletePath, row);
+            if (hasSharedEvents) rowsBySlug.TryAdd(row.Slug, row);
+        }
         var rankedViews = hasProfiles
             ? ProfileRankPaths.ToDictionary(path => path, path =>
             {
@@ -71,7 +78,7 @@ public sealed class IndexNowContentSnapshot(
             ? events.Where(e => e.VisibleOnWebsite && e.OccurredAtUtc <= asOf)
             .OrderBy(e => e.Id, StringComparer.Ordinal)
             .Select(e => (Event: e, Slugs: EventDataService.ExtractReferencedAthleteSlugs(e.Text))).ToArray() : [];
-        var eventsByAthlete = publicEvents
+        var eventsByAthlete = (hasProfiles ? publicEvents : [])
             .SelectMany(item => item.Slugs, (item, slug) => (Slug: slug, item.Event))
             .ToLookup(reference => reference.Slug, reference => reference.Event, StringComparer.Ordinal);
         var sharedEvents = hasSharedEvents
@@ -81,7 +88,7 @@ public sealed class IndexNowContentSnapshot(
                 item.Event,
                 Athletes = item.Slugs.Order(StringComparer.Ordinal).Select(slug =>
                 {
-                    var row = leaderboard.Rows.FirstOrDefault(row => row.Slug == slug);
+                    var row = rowsBySlug.GetValueOrDefault(slug);
                     return new { Slug = slug, row?.DisplayName, row?.Rank, Image = source.GetValueOrDefault(slug)?["ProfileImageId"]?.GetValue<string>() };
                 }).ToArray()
             }).ToArray() : [];
@@ -93,8 +100,7 @@ public sealed class IndexNowContentSnapshot(
             object? content = null;
             if (path.StartsWith("/athlete/", StringComparison.Ordinal))
             {
-                var row = leaderboard.Rows.FirstOrDefault(row => row.AthletePath == path);
-                if (row is null || !source.TryGetValue(row.Slug, out var athlete)) continue;
+                if (!rowsByPath.TryGetValue(path, out var row) || !source.TryGetValue(row.Slug, out var athlete)) continue;
                 var profile = ProfileFields.ToDictionary(field => field, field =>
                     field is "Biomarkers" or "Badges" && athlete[field] is JsonArray array
                         ? array.OrderBy(node => CanonicalSortKey(node, canonicalBytes), StringComparer.Ordinal).ToArray()
