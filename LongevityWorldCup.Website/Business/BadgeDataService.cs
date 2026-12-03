@@ -25,8 +25,7 @@ public sealed class BadgeDataService : IDisposable
     private const string AwardsTable = "BadgeAwards";
     private const double SuspiciousSnapshotDropRatio = 0.75d;
     private const int MaxBadgeEventsPerRecompute = 12;
-    private readonly SemaphoreSlim _athletesChangedRecomputeGate = new SemaphoreSlim(1, 1);
-    private int _athletesChangedRecomputeAgain;
+    private readonly CoalescingAction _refreshAwards;
 
     public BadgeDataService(AthleteDataService athletes, EventDataService events, DatabaseManager db, ILogger<BadgeDataService> log, AthleteDataCorrections? corrections = null, TimeProvider? timeProvider = null)
     {
@@ -38,39 +37,13 @@ public sealed class BadgeDataService : IDisposable
         _clock = timeProvider ?? TimeProvider.System;
 
         EnsureTables();
-        ComputeAndPersistAwards();
-        _athletes.RefreshBadgesFromDatabase();
-
-        _athletes.AthletesChanged += OnAthletesChanged;
-    }
-
-    private void OnAthletesChanged()
-    {
-        if (!_athletesChangedRecomputeGate.Wait(0))
+        _refreshAwards = new CoalescingAction(() =>
         {
-            Interlocked.Exchange(ref _athletesChangedRecomputeAgain, 1);
-            return;
-        }
-
-        try
-        {
-            while (true)
-            {
-                Interlocked.Exchange(ref _athletesChangedRecomputeAgain, 0);
-
-                // Recompute awards based on the latest athlete data,
-                // then hydrate the latest awards back into athlete JSONs.
-                ComputeAndPersistAwards();
-                _athletes.RefreshBadgesFromDatabase();
-
-                if (Interlocked.CompareExchange(ref _athletesChangedRecomputeAgain, 0, 1) == 0)
-                    break;
-            }
-        }
-        finally
-        {
-            _athletesChangedRecomputeGate.Release();
-        }
+            ComputeAndPersistAwards();
+            _athletes.RefreshBadgesFromDatabase();
+        });
+        _refreshAwards.Invoke();
+        _athletes.AthletesChanged += _refreshAwards.Invoke;
     }
 
     /// <summary>
@@ -1604,7 +1577,7 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
 
     public void Dispose()
     {
-        _athletes.AthletesChanged -= OnAthletesChanged;
+        _athletes.AthletesChanged -= _refreshAwards.Invoke;
         GC.SuppressFinalize(this);
     }
 }
