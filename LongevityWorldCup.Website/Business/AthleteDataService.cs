@@ -314,7 +314,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     private void InitializeCompetitionState()
     {
-        var newlyJoined = EnsureDbRowsForNewAthletes();
+        var newlyJoined = EnsureDbRowsForNewAthletes(_athletes);
 
         _eventDataService.SyncAcceptedResultEvents(GetAthletesSnapshot(), _serviceStartUtc);
 
@@ -1026,8 +1026,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             // snapshot lock publishes the entire reload as one atomic transition.
             lock (_athletesJsonLock)
             {
+                var newlyJoined = EnsureDbRowsForNewAthletes(reloadedAthletes);
                 _athletes = reloadedAthletes;
-                var newlyJoined = EnsureDbRowsForNewAthletes();
 
                 _eventDataService.SyncAcceptedResultEvents(GetAthletesSnapshot(), DateTime.UtcNow);
 
@@ -2524,31 +2524,34 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private List<(JsonObject Athlete, DateTime JoinedAt)> EnsureDbRowsForNewAthletes()
+    private List<(JsonObject Athlete, DateTime JoinedAt)> EnsureDbRowsForNewAthletes(JsonArray athletes)
     {
         List<string> slugs;
         lock (_athletesJsonLock)
         {
-            slugs = _athletes
+            slugs = athletes
                 .OfType<JsonObject>()
                 .Select(a => a["AthleteSlug"]!.GetValue<string>())
                 .ToList();
         }
 
-        var inserted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        _db.Run(sqlite =>
+        if (slugs.Count == 0) return [];
+        var inserted = _db.Run(sqlite =>
         {
+            using var transaction = sqlite.BeginTransaction();
+            using var cmd = sqlite.CreateCommand();
+            cmd.Transaction = transaction;
+            cmd.CommandText = "INSERT OR IGNORE INTO Athletes (Key, AgeGuesses, JoinedAt) VALUES (@k, '[]', @joined)";
+            var key = cmd.Parameters.Add("@k", SqliteType.Text);
+            cmd.Parameters.AddWithValue("@joined", _serviceStartUtc.ToString("o"));
+            var newSlugs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var slug in slugs)
             {
-                using var cmd = sqlite.CreateCommand();
-                cmd.CommandText = "INSERT OR IGNORE INTO Athletes (Key, AgeGuesses, JoinedAt) VALUES (@k, @ages, @joined)";
-                cmd.Parameters.AddWithValue("@k", slug);
-                cmd.Parameters.AddWithValue("@ages", "[]");
-                cmd.Parameters.AddWithValue("@joined", _serviceStartUtc.ToString("o"));
-                var rows = cmd.ExecuteNonQuery();
-                if (rows == 1)
-                    inserted.Add(slug);
+                key.Value = slug;
+                if (cmd.ExecuteNonQuery() == 1) newSlugs.Add(slug);
             }
+            transaction.Commit();
+            return newSlugs;
         });
 
         var newlyJoined = new List<(JsonObject, DateTime)>();
@@ -2557,7 +2560,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
         lock (_athletesJsonLock)
         {
-            foreach (var athleteJson in _athletes.OfType<JsonObject>())
+            foreach (var athleteJson in athletes.OfType<JsonObject>())
             {
                 var slug = athleteJson["AthleteSlug"]!.GetValue<string>();
                 if (!inserted.Contains(slug))
