@@ -12,6 +12,41 @@ namespace LongevityWorldCup.Tests;
 
 public sealed class SiteStatisticsServiceTests
 {
+    [Fact]
+    public async Task CancelledDashboardRead_PreservesUncommittedEventsForTheNextFlush()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), "LongevityWorldCup.Tests", $"{Guid.NewGuid():N}.db");
+        await using var cleanup = new TempDatabaseCleanup(dbPath);
+        using var database = new DatabaseManager(dbPath: dbPath);
+        var service = new SiteStatisticsService(database, NullLogger<SiteStatisticsService>.Instance);
+        var query = new SiteStatisticsDashboardQuery();
+        await service.GetDashboardAsync(query);
+        await service.RecordServerEventAsync("first_event", sessionId: "cancelled-flush");
+
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writer = database.RunAsync(_ => release.Task);
+        try
+        {
+            using var cancel = new CancellationTokenSource();
+            var interrupted = service.GetDashboardAsync(query, cancel.Token);
+            Assert.False(interrupted.IsCompleted);
+            cancel.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => interrupted);
+        }
+        finally
+        {
+            release.SetResult();
+            await writer;
+        }
+
+        await service.RecordServerEventAsync("second_event", sessionId: "cancelled-flush");
+        for (var read = 0; read < 2; read++)
+        {
+            var dashboard = await service.GetDashboardAsync(query);
+            Assert.Equal(["first_event", "second_event"], dashboard.Events.Select(e => e.EventName).Order());
+        }
+    }
+
     [Theory]
     [InlineData("direct", false)]
     [InlineData("direct", true)]

@@ -70,6 +70,8 @@ public sealed partial class SiteStatisticsService : IHostedService
     private readonly ILogger<SiteStatisticsService> _logger;
     private readonly ConcurrentQueue<QueuedSiteStatisticEvent> _queuedEvents = new();
     private readonly SemaphoreSlim _flushGate = new(1, 1);
+    // Only the flush gate's owner accesses this batch. Keep it until SQLite commits.
+    private readonly List<QueuedSiteStatisticEvent> _pendingWrite = new();
     private readonly object _initLock = new();
     private CancellationTokenSource? _backgroundCts;
     private Task? _backgroundTask;
@@ -796,7 +798,7 @@ public sealed partial class SiteStatisticsService : IHostedService
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex, "Site statistics queued events were dropped.");
+                _logger.LogDebug(ex, "Site statistics flush failed.");
             }
         }
     }
@@ -808,25 +810,30 @@ public sealed partial class SiteStatisticsService : IHostedService
         await _flushGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (Volatile.Read(ref _queuedEventCount) <= 0)
+            if (_pendingWrite.Count == 0 && Volatile.Read(ref _queuedEventCount) <= 0)
                 return;
 
             EnsureInitialized();
-            var batch = new List<QueuedSiteStatisticEvent>(FlushBatchSize);
-            while (_queuedEvents.TryDequeue(out var item))
+            while (true)
             {
-                Interlocked.Decrement(ref _queuedEventCount);
-                batch.Add(item);
-                if (batch.Count >= FlushBatchSize)
+                while (_pendingWrite.Count < FlushBatchSize && _queuedEvents.TryDequeue(out var item))
                 {
-                    await WriteQueuedEventsAsync(batch, ct).ConfigureAwait(false);
-                    batch.Clear();
+                    Interlocked.Decrement(ref _queuedEventCount);
+                    _pendingWrite.Add(item);
                 }
-            }
+                if (_pendingWrite.Count == 0) return;
 
-            if (batch.Count > 0)
-            {
-                await WriteQueuedEventsAsync(batch, ct).ConfigureAwait(false);
+                try
+                {
+                    await WriteQueuedEventsAsync(_pendingWrite, ct).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && ex is not SqliteException { SqliteErrorCode: 5 or 6 })
+                {
+                    // A permanent failure in this batch must not block later events.
+                    _pendingWrite.Clear();
+                    throw;
+                }
+                _pendingWrite.Clear();
             }
         }
         finally
