@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Business;
 
 namespace LongevityWorldCup.Website.Middleware;
@@ -36,13 +35,11 @@ public sealed class PublicRouteMiddleware(RequestDelegate next)
             {
                 case "athlete":
                     var athleteSlug = AthleteSlug.Normalize(slug);
-                    if (athletes.GetActiveAthleteSlugs().Contains(athleteSlug))
+                    if (athletes.HasActiveAthlete(athleteSlug))
                         canonicalPath = "/athlete/" + athleteSlug.Replace('_', '-');
                     break;
                 case "flag":
-                    var flags = athletes.GetAthletesSnapshot().OfType<JsonObject>()
-                        .Select(athlete => athlete["Flag"]?.GetValue<string>());
-                    if (FlagRouteCatalog.TryResolve(slug, flags, out var flag))
+                    if (FlagRouteCatalog.TryResolve(slug, athletes.GetActiveAthleteFlags(), out var flag))
                         canonicalPath = flag.Path;
                     break;
                 case "league":

@@ -94,9 +94,7 @@ public sealed class CustomEventPreviewController(
         if (string.IsNullOrWhiteSpace(normalized))
             return "";
 
-        var athlete = _athletes.GetAthletesSnapshot()
-            .OfType<JsonObject>()
-            .FirstOrDefault(x => string.Equals(GetString(x, "AthleteSlug"), normalized, StringComparison.OrdinalIgnoreCase));
+        var athlete = _athletes.GetAthleteSnapshot(normalized);
         if (athlete is not null)
         {
             var name = FirstNonEmpty(GetString(athlete, "DisplayName"), GetString(athlete, "Name"));

@@ -63,14 +63,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     private JsonArray _athletes = []; // Initialize to avoid nullability issue
 
-    public JsonArray Athletes
-    {
-        get
-        {
-            lock (_athletesJsonLock)
-                return (JsonArray)_athletes.DeepClone();
-        }
-    }
+    public JsonArray Athletes => GetAthletesSnapshot();
 
     public IReadOnlySet<string> GetActiveAthleteSlugs()
     {
@@ -2465,6 +2458,25 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     {
         lock (_athletesJsonLock)
             return (JsonArray)_athletes.DeepClone();
+    }
+
+    internal JsonObject? GetAthleteSnapshot(string slug)
+    {
+        lock (_athletesJsonLock)
+            return (JsonObject?)FindAthleteBySlugLocked(slug)?.DeepClone();
+    }
+
+    internal bool HasActiveAthlete(string slug)
+    {
+        lock (_athletesJsonLock)
+            return FindAthleteBySlugLocked(slug) is not null;
+    }
+
+    internal string?[] GetActiveAthleteFlags()
+    {
+        lock (_athletesJsonLock)
+            return _athletes.OfType<JsonObject>().Select(athlete => athlete["Flag"]?.GetValue<string>())
+                .Distinct(StringComparer.Ordinal).ToArray();
     }
 
     internal int AthleteCount
