@@ -35,13 +35,16 @@ public sealed class TelegramAnnouncementService(
     private async Task DispatchPendingAsync(bool customOnly, CancellationToken ct)
     {
         var now = time.GetUtcNow();
+        var candidates = athletes.ReadPublishedEvents(() => deliveries.GetPending(Platform, customOnly, now));
+        if (candidates.Count == 0) return;
+
         var directory = athletes.GetAthletesForX();
         messageComposer.SetAthletesForThreads(directory);
         var names = directory.ToDictionary(athlete => athlete.Slug, athlete => athlete.Name, StringComparer.OrdinalIgnoreCase);
         string ResolveName(string slug) => names.TryGetValue(slug, out var name) && !string.IsNullOrWhiteSpace(name)
             ? name : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(slug.Replace('_', ' ').Replace('-', ' '));
 
-        foreach (var candidate in athletes.ReadPublishedEvents(() => deliveries.GetPending(Platform, customOnly, now)))
+        foreach (var candidate in candidates)
         {
             ct.ThrowIfCancellationRequested();
             var item = candidate.Event;

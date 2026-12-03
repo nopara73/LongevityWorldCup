@@ -26,13 +26,16 @@ public sealed class MastodonAnnouncementService(
         try
         {
             var now = time.GetUtcNow();
+            var candidates = athletes.ReadPublishedEvents(() => deliveries.GetPending(SocialDeliveryStore.Mastodon, customOnly, now));
+            if (candidates.Count == 0) return;
+
             var snapshot = athletes.GetAthletesForX();
             messageComposer.SetAthletesForThreads(snapshot);
             var names = snapshot.ToDictionary(x => x.Slug, x => x.Name, StringComparer.OrdinalIgnoreCase);
             string ResolveName(string slug) => names.TryGetValue(slug, out var name) && !string.IsNullOrWhiteSpace(name)
                 ? name : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(slug.Replace('_', ' ').Replace('-', ' '));
 
-            foreach (var pending in athletes.ReadPublishedEvents(() => deliveries.GetPending(SocialDeliveryStore.Mastodon, customOnly, now)))
+            foreach (var pending in candidates)
             {
                 ct.ThrowIfCancellationRequested();
                 var item = pending.Event;

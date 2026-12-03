@@ -92,12 +92,23 @@ public sealed class SocialDeliveryStore(DatabaseManager db)
             FROM Events e LEFT JOIN SocialDeliveries d ON d.EventId = e.Id AND d.Platform = @platform
             WHERE (d.Status IS NULL OR d.Status = 'pending')
               AND (d.NextAttemptAtUtc IS NULL OR d.NextAttemptAtUtc <= @now)
-              AND (@customOnly = 0 OR e.Type = @custom OR d.RecordJson IS NOT NULL);
             """;
+        if (customOnly)
+        {
+            // Minute polls also pick up prepared retries from the daily queue.
+            cmd.CommandText += """
+
+                  AND e.Id IN (
+                      SELECT Id FROM Events WHERE Type = @custom
+                      UNION ALL
+                      SELECT EventId FROM SocialDeliveries
+                      WHERE Platform = @platform AND Status = 'pending' AND RecordJson IS NOT NULL
+                  )
+                """;
+            cmd.Parameters.AddWithValue("@custom", (int)EventType.CustomEvent);
+        }
         cmd.Parameters.AddWithValue("@platform", platform);
         cmd.Parameters.AddWithValue("@now", Timestamp(now));
-        cmd.Parameters.AddWithValue("@customOnly", customOnly ? 1 : 0);
-        cmd.Parameters.AddWithValue("@custom", (int)EventType.CustomEvent);
         using var reader = cmd.ExecuteReader();
         var pending = new List<PendingSocialDelivery>();
         while (reader.Read())

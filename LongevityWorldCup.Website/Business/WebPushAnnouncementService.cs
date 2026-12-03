@@ -24,10 +24,19 @@ public sealed class WebPushAnnouncementService(EventDataService events, WebPushS
             var now = time.GetUtcNow();
             store.Prune(now);
             store.EnableAutomaticAnnouncements(now);
-            var directory = athletes.GetAthletesForX();
-            messageComposer.SetAthletesForThreads(directory);
-            var names = directory.ToDictionary(a => a.Slug, a => a.Name, StringComparer.OrdinalIgnoreCase);
-            string ResolveName(string slug) => names.TryGetValue(slug, out var name) ? name : slug.Replace('_', ' ');
+            Dictionary<string, string>? names = null;
+            string? BuildMessage(EventType type, string text, string id, bool visible)
+            {
+                if (names is null)
+                {
+                    var directory = athletes.GetAthletesForX();
+                    messageComposer.SetAthletesForThreads(directory);
+                    names = directory.ToDictionary(a => a.Slug, a => a.Name, StringComparer.OrdinalIgnoreCase);
+                }
+                return messageComposer.TryBuildMessage(type, text, id, visible,
+                    slug => names.TryGetValue(slug, out var name) ? name : slug.Replace('_', ' '));
+            }
+
             foreach (var candidate in athletes.ReadPublishedEvents(() => deliveries.GetPending(SocialDeliveryStore.WebPush, false, now)))
             {
                 var item = candidate.Event;
@@ -47,7 +56,7 @@ public sealed class WebPushAnnouncementService(EventDataService events, WebPushS
                 var subject = candidate.Headline.Subject;
                 if (subject is not null && (store.HasPendingSubject(subject)
                         || deliveries.IsSubjectOnCooldown(SocialDeliveryStore.WebPush, subject, now))) continue;
-                if (string.IsNullOrWhiteSpace(messageComposer.TryBuildMessage(item.Type, item.Text, item.Id, item.VisibleOnWebsite, ResolveName)))
+                if (string.IsNullOrWhiteSpace(BuildMessage(item.Type, item.Text, item.Id, item.VisibleOnWebsite)))
                 {
                     deliveries.Skip(SocialDeliveryStore.WebPush, item.Id, "EmptyMessage", now);
                     continue;
@@ -61,8 +70,8 @@ public sealed class WebPushAnnouncementService(EventDataService events, WebPushS
                 if (deliveries.SuppressIfSuperseded(SocialDeliveryStore.WebPush, announcement.Id,
                         athletes.SupersededAnnouncementReason(announcement.Type, announcement.Text), now)) continue;
                 var payload = announcement.Payload ?? store.Prepare(announcement, BuildPayload(announcement, assets,
-                    announcement.Type == EventType.CustomEvent ? null : messageComposer.TryBuildMessage(
-                        announcement.Type, announcement.Text, announcement.Id, announcement.VisibleOnWebsite, ResolveName)), now);
+                    announcement.Type == EventType.CustomEvent ? null : BuildMessage(
+                        announcement.Type, announcement.Text, announcement.Id, announcement.VisibleOnWebsite)), now);
                 var topic = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(announcement.Id)))[..32];
                 foreach (var recipient in store.Recipients(announcement.Id, now))
                 {

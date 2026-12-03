@@ -25,6 +25,9 @@ public sealed class InstagramAnnouncementService(
         {
             await api.EnsureAccessTokenFreshAsync(ct);
             var now = time.GetUtcNow();
+            var candidates = athletes.ReadPublishedEvents(() => deliveries.GetPending(SocialDeliveryStore.Instagram, customOnly, now));
+            if (candidates.Count == 0) return;
+
             var snapshot = athletes.GetAthletesForX();
             var names = snapshot.ToDictionary(x => x.Slug, x => x.Name, StringComparer.OrdinalIgnoreCase);
             string ResolveName(string slug) => names.TryGetValue(slug, out var name) && !string.IsNullOrWhiteSpace(name)
@@ -32,7 +35,7 @@ public sealed class InstagramAnnouncementService(
             var mentions = snapshot.ToDictionary(x => x.Slug, x => x.MentionFor(SocialPlatform.Instagram), StringComparer.OrdinalIgnoreCase);
             string ResolveMention(string slug) => mentions.GetValueOrDefault(slug) ?? ResolveName(slug);
 
-            foreach (var pending in athletes.ReadPublishedEvents(() => deliveries.GetPending(SocialDeliveryStore.Instagram, customOnly, now)))
+            foreach (var pending in candidates)
             {
                 ct.ThrowIfCancellationRequested();
                 var item = pending.Event;
