@@ -743,7 +743,7 @@ public sealed partial class SiteStatisticsService : IHostedService
         var metadataJson = metadata.Count == 0 ? null : JsonSerializer.Serialize(metadata, JsonOptions);
         if (metadataJson is { Length: > MaxMetadataJsonLength })
         {
-            metadataJson = metadataJson[..MaxMetadataJsonLength];
+            metadataJson = CompleteMetadataPrefix(metadataJson);
         }
 
         var referrerDomain = SafeDomain(request.ReferrerDomain) ?? SafeDomain(context?.Request.Headers.Referer.FirstOrDefault());
@@ -1285,6 +1285,18 @@ public sealed partial class SiteStatisticsService : IHostedService
         return value;
     }
 
+    private static string CompleteMetadataPrefix(string json)
+    {
+        // Reserve the closing brace and keep only complete string properties, including their JSON escapes.
+        var prefix = Encoding.UTF8.GetBytes(json[..(MaxMetadataJsonLength - 1)]);
+        var reader = new Utf8JsonReader(prefix, isFinalBlock: false, state: default);
+        var end = 1;
+        while (reader.Read())
+            if (reader.TokenType == JsonTokenType.String && reader.CurrentDepth == 1)
+                end = (int)reader.BytesConsumed;
+        return Encoding.UTF8.GetString(prefix, 0, end) + "}";
+    }
+
     private static IReadOnlyDictionary<string, string> ReadMetadata(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
@@ -1292,6 +1304,9 @@ public sealed partial class SiteStatisticsService : IHostedService
 
         try
         {
+            // Earlier versions cut serialized metadata at the character limit, sometimes partway through a value.
+            if (json.Length == MaxMetadataJsonLength && json[0] == '{' && json[^1] != '}')
+                json = CompleteMetadataPrefix(json);
             var raw = JsonSerializer.Deserialize<Dictionary<string, string>>(json, JsonOptions)
                 ?? new Dictionary<string, string>();
             var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

@@ -93,6 +93,42 @@ public sealed class SiteStatisticsServiceTests
     }
 
     [Fact]
+    public async Task Dashboard_PreservesCompleteMetadataFieldsAtTheSizeLimitIncludingOlderRows()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "LongevityWorldCup.Tests", $"{Guid.NewGuid():N}.db");
+        await using var cleanup = new TempDatabaseCleanup(path);
+        using var database = new DatabaseManager(dbPath: path);
+        var service = new SiteStatisticsService(database, NullLogger<SiteStatisticsService>.Instance);
+        var value = string.Concat(Enumerable.Repeat("測試", 32));
+        var fields = Enumerable.Range(0, 16).ToDictionary(i => $"section{i}", _ => value);
+        await service.RecordClientEventAsync(new SiteStatisticsEventRequest
+        {
+            EventName = "sections_viewed",
+            Metadata = fields.ToDictionary(pair => pair.Key, pair => JsonSerializer.SerializeToElement(pair.Value))
+        }, new DefaultHttpContext());
+
+        var query = new SiteStatisticsDashboardQuery();
+        var current = Assert.Single((await service.GetDashboardAsync(query)).Events).Metadata;
+        Assert.InRange(current.Count, 1, fields.Count - 1);
+        Assert.Equal(fields.Take(current.Count).ToArray(), current.ToArray());
+        database.Run(sqlite =>
+        {
+            using var command = sqlite.CreateCommand();
+            command.CommandText = "SELECT MetadataJson FROM SiteStatisticEvents";
+            var stored = Assert.IsType<string>(command.ExecuteScalar());
+            Assert.InRange(stored.Length, 2, 4096);
+            using var parsed = JsonDocument.Parse(stored);
+            Assert.Equal(current.Count, parsed.RootElement.EnumerateObject().Count());
+
+            command.CommandText = "UPDATE SiteStatisticEvents SET MetadataJson = @legacy";
+            command.Parameters.AddWithValue("@legacy", JsonSerializer.Serialize(fields)[..4096]);
+            command.ExecuteNonQuery();
+        });
+        var legacy = Assert.Single((await service.GetDashboardAsync(query)).Events).Metadata;
+        Assert.Equal(current.ToArray(), legacy.ToArray());
+    }
+
+    [Fact]
     public async Task RecordClientEventAsync_RedactsSensitiveValuesFromDashboardProjection()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), "LongevityWorldCup.Tests", $"{Guid.NewGuid():N}.db");
