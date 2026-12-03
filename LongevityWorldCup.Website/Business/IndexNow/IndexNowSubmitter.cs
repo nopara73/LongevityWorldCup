@@ -85,13 +85,19 @@ public sealed class IndexNowSubmitter(
         try
         {
             using var client = clients.CreateClient(nameof(IndexNowSubmitter));
-            using var response = await client.PostAsJsonAsync(IndexNowOptions.Endpoint, new
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(client.Timeout);
+            using var request = new HttpRequestMessage(HttpMethod.Post, IndexNowOptions.Endpoint)
             {
-                host = new Uri(IndexNowContentSnapshot.SiteBaseUrl).Host,
-                key = store.Key,
-                keyLocation = $"{IndexNowContentSnapshot.SiteBaseUrl}/{store.Key}.txt",
-                urlList = batch.Keys.ToArray()
-            }, cancellationToken);
+                Content = JsonContent.Create(new
+                {
+                    host = new Uri(IndexNowContentSnapshot.SiteBaseUrl).Host,
+                    key = state.Key,
+                    keyLocation = $"{IndexNowContentSnapshot.SiteBaseUrl}/{state.Key}.txt",
+                    urlList = batch.Keys.ToArray()
+                })
+            };
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
 
             var status = (int)response.StatusCode;
             var retryAfter = response.Headers.RetryAfter?.Date ??
@@ -108,7 +114,8 @@ public sealed class IndexNowSubmitter(
                     RecordResult(batch, now, status, "Transient failure; retry pending", retryAfter: retryAfter);
                     break;
                 default:
-                    var rejection = IndexNowRejectionReceipt.Capture(response, now, batch.Count, state.Key);
+                    var rejection = await IndexNowRejectionReceipt.CaptureAsync(response, now, batch.Count, state.Key, deadline.Token);
+                    cancellationToken.ThrowIfCancellationRequested();
                     RecordResult(batch, now, status, "Protocol error; submission paused", permanent: true, rejection: rejection);
                     break;
             }

@@ -297,6 +297,43 @@ public sealed class IndexNowTests : IDisposable
     }
 
     [Fact]
+    public async Task ResponseBodyFailuresPreserveTheProvidersStatus()
+    {
+        var store = new IndexNowStateStore(StatePath);
+        var transport = new FakeTransport(HttpStatusCode.Forbidden)
+        {
+            ConfigureResponse = response => response.Content = new UnreadableContent()
+        };
+        var submitter = Create(store, transport);
+        submitter.Reconcile(new Dictionary<string, string> { [Origin + "/"] = "v1" }, Now);
+        await submitter.SubmitNextBatchAsync(Now, default);
+
+        var rejected = store.Read();
+        Assert.Equal(403, rejected.LastStatusCode);
+        Assert.NotNull(rejected.PausedReason);
+        Assert.NotNull(rejected.LastRejection?.BodyReadError);
+
+        transport.Code = HttpStatusCode.OK;
+        var retry = Create(store, transport, new IndexNowOptions { RetryVersion = "fixed" });
+        retry.Reconcile(new Dictionary<string, string> { [Origin + "/"] = "v1" }, Now.AddDays(1));
+        await retry.SubmitNextBatchAsync(Now.AddDays(1), default);
+        Assert.Equal(200, store.Read().LastStatusCode);
+        Assert.False(store.Read().Urls[Origin + "/"].Pending);
+    }
+
+    private sealed class UnreadableContent : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            Task.FromException(new IOException("Response body interrupted"));
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
+    [Fact]
     public async Task RejectionDetailsSurviveRestartAndSuccessfulRetry()
     {
         var store = new IndexNowStateStore(StatePath);

@@ -24,25 +24,20 @@ public sealed record IndexNowRejectionReceipt(
         "X-Azure-Ref", "X-MSEdge-Ref", "X-BingApis-TraceId", "CF-Ray"
     ];
 
-    internal static IndexNowRejectionReceipt Capture(HttpResponseMessage response, DateTimeOffset submittedAtUtc, int urlCount, string key)
+    internal static async Task<IndexNowRejectionReceipt> CaptureAsync(HttpResponseMessage response, DateTimeOffset submittedAtUtc,
+        int urlCount, string key, CancellationToken ct)
     {
         var ids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var name in RequestIdHeaders)
-        {
-            if (response.Headers.TryGetValues(name, out var values) || response.TrailingHeaders.TryGetValues(name, out values))
-                ids[name] = Limit(Redact(string.Join(", ", values.Take(3)), key), HeaderLimit);
-        }
-
         string? body = null;
         string? readError = null;
         var truncated = false;
         try
         {
-            // PostAsJsonAsync has already buffered the response. Read a bounded prefix, including
-            // enough lookahead to redact a key that straddles the end of the preview.
-            using var reader = new StreamReader(response.Content.ReadAsStream(), Encoding.UTF8);
+            // Include enough lookahead to redact a key that straddles the end of the preview.
+            var stream = await response.Content.ReadAsStreamAsync(ct);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
             var buffer = new char[BodyLimit + key.Length + 1];
-            var length = reader.ReadBlock(buffer, 0, buffer.Length);
+            var length = await reader.ReadBlockAsync(buffer.AsMemory(), ct);
             if (length > 0)
             {
                 var text = new string(buffer, 0, length);
@@ -58,10 +53,20 @@ public sealed record IndexNowRejectionReceipt(
                 if (length <= BodyLimit && text.AsSpan().TrimStart().StartsWith("{", StringComparison.Ordinal))
                     ReadBodyRequestIds(text, key, ids);
             }
+            // A provider can send its request ID in trailers. Reach those without
+            // retaining the rest of a chunked or HTTP/2+ error response in memory.
+            if (length == buffer.Length && (response.Headers.TransferEncodingChunked == true || response.Version.Major >= 2))
+                await stream.CopyToAsync(Stream.Null, ct);
         }
-        catch (Exception ex) when (ex is IOException or HttpRequestException or NotSupportedException or ObjectDisposedException)
+        catch (Exception ex) when (ex is IOException or HttpRequestException or NotSupportedException or ObjectDisposedException or OperationCanceledException)
         {
             readError = ex.GetType().Name;
+        }
+
+        foreach (var name in RequestIdHeaders)
+        {
+            if (response.Headers.TryGetValues(name, out var values) || response.TrailingHeaders.TryGetValues(name, out values))
+                ids[name] = Limit(Redact(string.Join(", ", values.Take(3)), key), HeaderLimit);
         }
 
         var mediaType = response.Content.Headers.ContentType?.MediaType;
