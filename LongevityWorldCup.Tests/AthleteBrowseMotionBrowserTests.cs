@@ -436,7 +436,6 @@ public sealed class AthleteBrowseMotionBrowserTests(
     {
         await using var context = await NewContextAsync(1440, 900, false, false);
         var page = await context.NewPageAsync();
-        await UseChartFixtureAsync(context);
         await page.Clock.InstallAsync();
         await OpenWenProfileAsync(page);
         var figure = page.Locator("#ageRadarCenterBio");
@@ -543,13 +542,6 @@ public sealed class AthleteBrowseMotionBrowserTests(
             """);
         Assert.Empty(failures);
     }
-
-    internal static Task UseChartFixtureAsync(IBrowserContext context) =>
-        context.RouteAsync("https://cdn.jsdelivr.net/npm/chart.js@*", route => route.FulfillAsync(new()
-        {
-            ContentType = "application/javascript",
-            Path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "chart.umd.js")
-        }));
 
     private static async Task OpenWenProfileAsync(IPage page)
     {

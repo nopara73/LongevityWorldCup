@@ -210,9 +210,7 @@ public sealed class AthleteDataAnalyticsBrowserTests(
         }
         var page = await OpenAsync(context);
         await page.WaitForFunctionAsync("() => window.Chart?.getChart(document.getElementById('ageRadarChart'))?.scales?.r?.drawingArea > 0");
-        var fixtureVersion = await page.EvaluateAsync<string>("() => window.Chart.version");
-        await Expect(page.Locator("head script[src^='https://cdn.jsdelivr.net/npm/chart.js@']"))
-            .ToHaveAttributeAsync("src", $"https://cdn.jsdelivr.net/npm/chart.js@{fixtureVersion}");
+        await Expect(page.Locator("head script[src*='/js/chart.umd.js']")).ToHaveCountAsync(1);
         var canvas = page.Locator("#detailsModal .modal-content:not(.is-loading) #ageRadarChart[tabindex]");
         await canvas.ScrollIntoViewIfNeededAsync();
 
@@ -1007,11 +1005,6 @@ public sealed class AthleteDataAnalyticsBrowserTests(
                     "window.analyticsTest = {buildBiomarkerHistory, renderBiomarkerHistory, createResultChange, createBiomarkerSparkline, isBiomarkerHistoryValue};\n")
             });
         });
-        var chartScript = Path.Combine(AppContext.BaseDirectory, "Fixtures", "chart.umd.js");
-        await context.RouteAsync("https://cdn.jsdelivr.net/npm/chart.js@*", route => route.FulfillAsync(new()
-        {
-            ContentType = "application/javascript", Path = chartScript
-        }));
         await context.AddInitScriptAsync("localStorage.setItem('gmaSkipAll', 'true');");
         var athlete = await TwoResultAthleteAsync();
         if (latestDate is not null) athlete["Biomarkers"]!.AsArray()[1]!["Date"] = latestDate;

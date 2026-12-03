@@ -204,7 +204,6 @@ public sealed class AthleteTransitionBrowserTests(
     public async Task PagerCounterUpdates_MeasureFiguresBeforeChangingTheirStyles()
     {
         await using var context = await NewContextAsync(1440, false);
-        await AthleteBrowseMotionBrowserTests.UseChartFixtureAsync(context);
         var page = await OpenAsync(context);
         await page.EvaluateAsync("""
             () => {

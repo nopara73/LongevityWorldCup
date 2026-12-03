@@ -620,7 +620,7 @@ public sealed class BiomarkerHistoryBrowserTests(
     public async Task RadarHistory_DateSelectionStillWorksWithoutTheChartLibrary()
     {
         await using var context = await NewContextAsync(390, true);
-        await context.RouteAsync("https://cdn.jsdelivr.net/npm/chart.js@*", route => route.FulfillAsync(new() { ContentType = "application/javascript", Body = "" }));
+        await context.RouteAsync("**/js/chart.umd.js*", route => route.FulfillAsync(new() { ContentType = "application/javascript", Body = "" }));
         var athlete = await HistoryAthleteAsync("Benjamin Garden", 44, partial: false);
         var earlier = JsonSerializer.SerializeToNode(AlbuminCapTestData.Marker(50))!.AsObject();
         earlier["Date"] = "2025-01-01";
@@ -661,9 +661,8 @@ public sealed class BiomarkerHistoryBrowserTests(
     {
         await using var context = await NewContextAsync(390, true);
         var allowChart = false;
-        var chartScript = ChartScriptPath();
-        await context.RouteAsync("https://cdn.jsdelivr.net/npm/chart.js@*", route => allowChart
-            ? route.FulfillAsync(new() { ContentType = "application/javascript", Path = chartScript })
+        await context.RouteAsync("**/js/chart.umd.js*", route => allowChart
+            ? route.ContinueAsync()
             : route.AbortAsync());
         var athlete = await HistoryAthleteAsync("Benjamin Garden", 44, partial: false);
         await context.AddInitScriptAsync($"window.getSharedAthletes = async () => ([{athlete.ToJsonString()}]);");
@@ -677,14 +676,6 @@ public sealed class BiomarkerHistoryBrowserTests(
         await retry.ClickAsync();
         await WaitForChartAsync(page);
         await Expect(retry).ToHaveCountAsync(0);
-    }
-
-    private static string ChartScriptPath()
-    {
-        var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "chart.umd.js");
-        if (!File.Exists(path))
-            throw new FileNotFoundException("Build the browser test assets after restoring frontend dependencies.", path);
-        return path;
     }
 
     private static async Task WaitForChartAsync(IPage page) => await page.WaitForFunctionAsync("""
@@ -995,11 +986,6 @@ public sealed class BiomarkerHistoryBrowserTests(
             HasTouch = touch, IsMobile = touch
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
-        var chartScript = ChartScriptPath();
-        await context.RouteAsync("https://cdn.jsdelivr.net/npm/chart.js@*", route => route.FulfillAsync(new()
-        {
-            ContentType = "application/javascript", Path = chartScript
-        }));
         await context.AddInitScriptAsync("localStorage.setItem('gmaSkipAll', 'true');");
         return context;
     }
