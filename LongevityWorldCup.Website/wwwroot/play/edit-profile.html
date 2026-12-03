@@ -821,11 +821,29 @@
         }
 
         .profile-crop-stage {
+            position: relative;
             flex: 0 0 auto;
             width: 100%;
             height: min(56dvh, 420px);
             overflow: hidden;
             background: var(--lwc-surface-muted);
+        }
+
+        .profile-crop-stage:not([aria-busy="true"]) > .crop-loading {
+            display: none;
+        }
+
+        .profile-crop-stage[aria-busy="true"] > :not(.crop-loading) {
+            visibility: hidden;
+        }
+
+        .profile-crop-stage > .crop-loading {
+            position: absolute;
+            inset: 0;
+            display: grid;
+            place-items: center;
+            color: var(--lwc-accent);
+            font-size: 1.5rem;
         }
 
         #changeProfileCropperImage {
@@ -1126,7 +1144,8 @@
          hidden>
         <h2 id="changeProfileCropperTitle" class="cropper-dialog-title">Crop profile picture</h2>
         <div class="profile-crop-stage">
-            <img id="changeProfileCropperImage" src="" alt="Profile picture crop preview">
+            <img id="changeProfileCropperImage" alt="Profile picture crop preview">
+            <span class="crop-loading" aria-hidden="true"><i class="fas fa-spinner fa-spin"></i></span>
         </div>
         <div class="options-container flow-action-stack flow-action-stack--flush">
             <button type="button" id="changeProfileCropButton" class="option-button green flow-action">
@@ -2012,6 +2031,7 @@
             cropperModal.hidden = true;
             cropperModal.style.display = 'none';
             cropperModal.removeAttribute('aria-busy');
+            cropperStage.removeAttribute('aria-busy');
             modalOverlay.hidden = true;
             modalOverlay.style.display = 'none';
             document.body.classList.remove('no-scroll');
@@ -2093,7 +2113,7 @@
                 return;
             }
 
-            if (isChangeProfileCropProcessing) return;
+            if (isChangeProfileCropProcessing || isEditProfileSubmitting) return;
             const version = ++profilePictureReadVersion;
             const failProfilePicture = () => {
                 if (version !== profilePictureReadVersion) return;
@@ -2103,6 +2123,11 @@
                     .then(() => { if (failedVersion === profilePictureReadVersion) restoreProfileCropperFocus(); });
             };
             try {
+                // Claim the edit before decoding a phone photo. The previous
+                // portrait is still in the draft until the visitor saves the crop.
+                cropBtn.disabled = true;
+                cropperStage.setAttribute('aria-busy', 'true');
+                openChangeProfileCropperDialog();
                 const source = await LwcUploadPhoto.prepareCrop(file);
                 if (version !== profilePictureReadVersion) return;
                 if (window.changeProfileCropper) {
@@ -2112,8 +2137,6 @@
                 // Cropper's ready callback never runs when image decoding fails.
                 cropperImage.onerror = failProfilePicture;
                 LwcUploadPhoto.setCropImage(cropperImage, source);
-                cropBtn.disabled = true;
-                openChangeProfileCropperDialog();
 
                 // expose globally so crop/cancel buttons can access it
                 window.changeProfileCropper = new LwcPortraitCropper(cropperImage, {
@@ -2124,6 +2147,7 @@
                         requestAnimationFrame(() => {
                             if (version !== profilePictureReadVersion || cropperModal.hidden) return;
                             cropperImage.onerror = null;
+                            cropperStage.removeAttribute('aria-busy');
                             cropBtn.disabled = false;
                             refreshProfileCropperLayout();
                             if (document.activeElement === cropperModal) cropBtn.focus({ preventScroll: true });
@@ -2322,7 +2346,7 @@
                 document.getElementById('resetProfileDraftButton').focus({ preventScroll: true });
             });
             window.addEventListener('beforeunload', event => {
-                if (!hasUnsavedProfileDraft) return;
+                if (!hasUnsavedProfileDraft && cropperModal.hidden) return;
                 event.preventDefault();
                 event.returnValue = '';
             });

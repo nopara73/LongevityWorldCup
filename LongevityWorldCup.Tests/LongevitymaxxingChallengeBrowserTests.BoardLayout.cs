@@ -409,8 +409,9 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await older.FocusAsync();
         await page.Keyboard.PressAsync("Enter");
         await Assertions.Expect(page.Locator("#lmxWeekLabel")).ToHaveTextAsync("Days 1–8");
-        await newer.FocusAsync();
+        await Assertions.Expect(newer).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Enter");
         await Assertions.Expect(page.Locator("#lmxWeekLabel")).ToHaveTextAsync("Days 9–22");
+        await Assertions.Expect(older).ToBeFocusedAsync();
     }
 }

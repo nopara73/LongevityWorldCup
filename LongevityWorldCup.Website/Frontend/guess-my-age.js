@@ -1594,7 +1594,33 @@ function restoreGuessControls(message, focusTarget) {
 }
 
 const gmaSubmitBtn = gmaCard.querySelector('.gma-btn--primary');
+
+function leaveCompletedGmaRound(athleteSlug, profileImageId) {
+    cancelGmaPresentation();
+    updateYourGuess();
+    scheduleGmaExit(athleteSlug, profileImageId, null, 0);
+}
+
+function syncStoredGmaRound() {
+    if (!modalContent.classList.contains('guess-mode') || modalContent.classList.contains('is-loading')
+        || modalContent.classList.contains('gma-result-ready') || gmaCard.classList.contains('gma-done')) return false;
+    const { athleteSlug, profileImageId } = modalContent.dataset;
+    const saved = window.LwcGuessState?.get({ athleteSlug, profileImageId });
+    // A skip in another tab can coexist with our pending guess. A saved answer
+    // can take over immediately, even while this tab's request is still pending.
+    if (gmaSubmitBtn.disabled && saved?.value == null) return false;
+    if (!saved && !window.LwcGuessState?.shouldSkipAll()) return false;
+    leaveCompletedGmaRound(athleteSlug, profileImageId);
+    return true;
+}
+
+window.addEventListener('storage', event => {
+    if (event.key === 'gmaAllGuesses' || event.key === 'gmaSkipAll') syncStoredGmaRound();
+});
+
 gmaSubmitBtn.addEventListener('click', async function () {
+    // Another tab may have finished before its storage event reaches this one.
+    if (gmaCard.classList.contains('gma-done') || syncStoredGmaRound()) return;
     const userGuess = +gmaRange.value;
     const submittedAthleteSlug = modalContent.dataset.athleteSlug || '';
     const submittedProfileImageId = modalContent.dataset.profileImageId || '';
@@ -1680,6 +1706,10 @@ gmaSubmitBtn.addEventListener('click', async function () {
 
         // The accepted result is durable before any presentation work. A reload, tab switch,
         // or newly opened athlete must never lose or misattribute this completed round.
+        if (window.LwcGuessState?.get(presentation)?.value != null) {
+            if (isCurrentGmaPresentation(presentation)) leaveCompletedGmaRound(presentation.athleteSlug, presentation.profileImageId);
+            return;
+        }
         persistGmaGuessState(presentation.athleteSlug, presentation.profileImageId, guessState);
         if (userError === 0
             && window.proDiscounts
@@ -1803,15 +1833,8 @@ function hideCard(e) {
     const modalContent = document.querySelector('#detailsModal .modal-content');
     const athleteSlug = modalContent.dataset.athleteSlug;
     const profileImageId = modalContent.dataset.profileImageId;
-    cancelGmaPresentation();
-    persistGmaGuessState(athleteSlug, profileImageId, {
-        value: null,
-        skipped: true,
-        first: false,
-        exact: false
-    });
-    updateYourGuess();
-    scheduleGmaExit(athleteSlug, profileImageId, null, 0);
+    window.LwcGuessState?.ensureSkipped({ athleteSlug, profileImageId });
+    leaveCompletedGmaRound(athleteSlug, profileImageId);
 }
 
 function popBanner(isExact, isFirst, outcomeDwell) {

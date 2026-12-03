@@ -14,6 +14,38 @@ public sealed class GuessMyAgeReentryBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    [Fact]
+    public async Task CompletingARoundInAnotherTab_RevealsTheSavedGuessInBothProfiles()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var requests = 0;
+        await context.RouteAsync("**/api/Guess/athlete-age**", route =>
+        {
+            Interlocked.Increment(ref requests);
+            return route.FulfillAsync(new()
+            {
+                ContentType = "application/json",
+                Body = """{"previousCrowdAge":40,"crowdAge":41,"crowdCount":12,"actualAge":42,"guessAccepted":true}"""
+            });
+        });
+
+        var guessingTab = await context.NewPageAsync();
+        var otherTab = await context.NewPageAsync();
+        foreach (var page in new[] { guessingTab, otherTab })
+        {
+            await page.GotoAsync("/athlete/patrick-ruff?guessmyage=1", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await Assertions.Expect(page.Locator(".guess-mode #gmaRange")).ToBeVisibleAsync();
+        }
+        await guessingTab.Locator("#gmaRange").FillAsync("42");
+        await guessingTab.GetByRole(AriaRole.Button, new() { Name = "Submit", Exact = true }).ClickAsync();
+        foreach (var page in new[] { otherTab, guessingTab })
+        {
+            await Assertions.Expect(page.Locator("#yourGuess .age-board-figure")).ToHaveTextAsync("42");
+            await Assertions.Expect(page.Locator("#yourGuess .fa-bullseye")).ToBeVisibleAsync(new() { Timeout = 10_000 });
+        }
+        Assert.Equal(1, requests);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

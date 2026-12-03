@@ -3639,8 +3639,13 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         label.textContent = firstDay === lastDay ? `Day ${firstDay}` : `Days ${firstDay}\u2013${lastDay}`;
         label.setAttribute("aria-label", firstDay === lastDay ? `Day ${firstDay}` : `Days ${firstDay} through ${lastDay}`);
 
+        const focused = document.activeElement;
         olderButton.disabled = !visible || dayWindow.pageIndex >= dayWindow.pageCount - 1;
         newerButton.disabled = !visible || dayWindow.pageIndex === 0;
+        if (focused === olderButton && olderButton.disabled && !newerButton.disabled)
+            newerButton.focus({ preventScroll: true });
+        else if (focused === newerButton && newerButton.disabled && !olderButton.disabled)
+            olderButton.focus({ preventScroll: true });
     }
 
     function setBoardDayColumns(board: HTMLElement, dayCount: number, shownDays: number): void {

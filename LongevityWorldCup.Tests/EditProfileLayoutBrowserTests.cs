@@ -613,6 +613,9 @@ public sealed class EditProfileLayoutBrowserTests(
     {
         await using var context = await CreateContextAsync(390, 844);
         var page = await OpenEditorAsync(context);
+        var motivation = page.Locator("#whyDisplayInput");
+        await motivation.FillAsync("Keep my other edit.");
+        await Assertions.Expect(page.Locator("#submitButton")).ToBeEnabledAsync();
         await page.EvaluateAsync("""
             () => {
                 window.profileReads = [];
@@ -639,6 +642,13 @@ public sealed class EditProfileLayoutBrowserTests(
         var bytes = await File.ReadAllBytesAsync(Path.Combine(webRoot, "assets", "content-images", "play-athlete-placeholder.jpg"));
         FilePayload Photo(string name) => new() { Name = name, MimeType = "image/jpeg", Buffer = bytes };
         await page.Locator("#profilePicInputModal").SetInputFilesAsync(Photo("first.jpg"));
+        var dialog = page.Locator("#changeProfileCropperModal");
+        await Assertions.Expect(dialog).ToBeVisibleAsync();
+        Assert.True(await page.Locator("#submitButton").EvaluateAsync<bool>("button => !!button.closest('[inert]')"));
+        Assert.True(await page.EvaluateAsync<bool>("() => !dispatchEvent(new Event('beforeunload', {cancelable:true}))"));
+        await Assertions.Expect(page.Locator("#changeProfileCropButton")).ToBeDisabledAsync();
+        await page.Locator("#changeProfileCancelButton").ClickAsync();
+        await Assertions.Expect(dialog).ToBeHiddenAsync();
         await page.Locator("#profileCameraInputModal").SetInputFilesAsync(Photo("pending.jpg"));
         await page.Locator("#profileCameraInputModal").SetInputFilesAsync(Photo("latest.jpg"));
         await page.EvaluateAsync("() => { profileReads[2](); profileReads[0](); }");
@@ -650,8 +660,9 @@ public sealed class EditProfileLayoutBrowserTests(
         await page.EvaluateAsync("() => profileReads[1]()");
         await Assertions.Expect(page.Locator("#changeProfileCropperModal")).ToBeHiddenAsync();
         Assert.Equal(new[] { "latest.jpg" }, await page.EvaluateAsync<string[]>("() => profileCropSources"));
-        await Assertions.Expect(page.Locator("#submitButton")).ToBeDisabledAsync();
-        Assert.Null(await page.EvaluateAsync<string?>("() => sessionStorage.getItem('tempAthlete')"));
+        await Assertions.Expect(page.Locator("#submitButton")).ToBeEnabledAsync();
+        await Assertions.Expect(motivation).ToHaveValueAsync("Keep my other edit.");
+        Assert.False(await page.EvaluateAsync<bool>("() => !dispatchEvent(new Event('beforeunload', {cancelable:true}))"));
     }
 
     [Fact]
