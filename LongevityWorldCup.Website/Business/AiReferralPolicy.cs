@@ -17,17 +17,34 @@ public static class AiReferralPolicy
         new AiReferralProvider("mistral", "Mistral", ["chat.mistral.ai"], ["mistral", "lechat"])
     });
 
+    private static readonly Dictionary<string, AiReferralAttribution> Campaigns =
+        BuildLookup("campaign", provider => provider.Hosts.Concat(provider.CampaignSources));
+    private static readonly Dictionary<string, AiReferralAttribution> Referrers =
+        BuildLookup("referrer", provider => provider.Hosts);
+
+    private static Dictionary<string, AiReferralAttribution> BuildLookup(
+        string basis, Func<AiReferralProvider, IEnumerable<string>> keys)
+    {
+        var lookup = new Dictionary<string, AiReferralAttribution>(StringComparer.Ordinal);
+        foreach (var provider in Providers)
+        {
+            var attribution = new AiReferralAttribution(provider.Id, basis);
+            foreach (var key in keys(provider)) lookup.TryAdd(key, attribution);
+        }
+        return lookup;
+    }
+
     public static AiReferralAttribution? Classify(string? referrer, string? utmSource)
     {
         // An exact recognized utm_source wins, including when it disagrees with the referrer.
         // These are attribution signals, not authentication of the referring provider.
         var tag = utmSource?.Trim().ToLowerInvariant();
-        var tagged = Providers.FirstOrDefault(p => p.Hosts.Contains(tag) || p.CampaignSources.Contains(tag));
-        if (tagged is not null) return new(tagged.Id, "campaign");
+        if (tag is not null && Campaigns.TryGetValue(tag, out var campaign)) return campaign;
 
+        if (referrer is null) return null;
+        if (Referrers.TryGetValue(referrer, out var referral)) return referral;
         var host = NormalizeHost(referrer);
-        var referred = Providers.FirstOrDefault(p => p.Hosts.Contains(host));
-        return referred is null ? null : new(referred.Id, "referrer");
+        return host is null ? null : Referrers.GetValueOrDefault(host);
     }
 
     public static string? NormalizeHost(string? value)

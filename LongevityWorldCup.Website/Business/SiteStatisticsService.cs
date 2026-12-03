@@ -261,7 +261,7 @@ public sealed partial class SiteStatisticsService : IHostedService
         int limit,
         string? cursor = null)
     {
-        var decodedCursor = DecodeDashboardEventCursor(cursor, from, to, query);
+        var before = GetDashboardPageBoundary(cursor, from, to, query);
         using var cmd = sqlite.CreateCommand();
         cmd.CommandText =
             $$"""
@@ -272,9 +272,7 @@ public sealed partial class SiteStatisticsService : IHostedService
             FROM SiteStatisticEvents e
             LEFT JOIN SiteStatisticSessions s ON s.SessionHash = e.SessionHash
             WHERE e.OccurredAtUtc >= @from
-              AND e.OccurredAtUtc < @to
-              AND (@cursorOccurred = '' OR e.OccurredAtUtc < @cursorOccurred
-                   OR (e.OccurredAtUtc = @cursorOccurred AND e.Id < @cursorId))
+              AND (e.OccurredAtUtc, e.Id) < (@beforeUtc, @beforeId)
               AND (@flow = '' OR e.Flow = @flow)
               AND (@device = '' OR e.DeviceClass = @device)
               AND {{SourceFilterSql}}
@@ -282,23 +280,24 @@ public sealed partial class SiteStatisticsService : IHostedService
             LIMIT @fetchLimit;
             """;
         Add(cmd, "@from", from.ToString("O", CultureInfo.InvariantCulture));
-        Add(cmd, "@to", to.ToString("O", CultureInfo.InvariantCulture));
-        Add(cmd, "@cursorOccurred", decodedCursor?.OccurredAtUtc ?? string.Empty);
-        Add(cmd, "@cursorId", decodedCursor?.Id ?? string.Empty);
+        Add(cmd, "@beforeUtc", before.OccurredAtUtc);
+        Add(cmd, "@beforeId", before.Id);
         Add(cmd, "@flow", NormalizeFilter(query.Flow));
         Add(cmd, "@device", NormalizeFilter(query.Device));
         Add(cmd, "@source", NormalizeFilter(query.Source));
         Add(cmd, "@fetchLimit", limit + 1);
 
-        var rows = new List<DashboardEventRow>();
+        var events = new List<SiteStatisticsDashboardEvent>();
+        string? nextCursor = null;
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
         {
-            var id = ReadString(reader, 0);
             var occurredAtUtc = ReadString(reader, 1);
             var referrerDomain = ReadNullableString(reader, 14);
             var hasSession = !reader.IsDBNull(26);
             var firstReferrerDomain = hasSession ? ReadNullableString(reader, 18) : referrerDomain;
+            var firstUtmSource = ReadNullableString(reader, 21);
+            var aiReferral = AiReferralPolicy.Classify(firstReferrerDomain, firstUtmSource);
             var routeProjection = BuildRouteProjection(ReadNullableString(reader, 6));
             var landingRouteProjection = BuildRouteProjection(ReadNullableString(reader, 17));
             var metadata = ReadMetadata(ReadNullableString(reader, 16));
@@ -310,8 +309,7 @@ public sealed partial class SiteStatisticsService : IHostedService
                 };
             }
 
-            rows.Add(new DashboardEventRow(
-                Event: new SiteStatisticsDashboardEvent(
+            events.Add(new SiteStatisticsDashboardEvent(
                 OccurredAtUtc: RoundToMinute(occurredAtUtc),
                 SessionHash: ReadString(reader, 2),
                 ActorHash: ReadNullableString(reader, 3),
@@ -329,29 +327,27 @@ public sealed partial class SiteStatisticsService : IHostedService
                 Source: NormalizeSource(ReadNullableString(reader, 15), referrerDomain),
                 LandingRoute: landingRouteProjection.Route,
                 FirstReferrerDomain: firstReferrerDomain,
-                FirstSource: NormalizeSource(ReadNullableString(reader, hasSession ? 19 : 15), firstReferrerDomain, ReadNullableString(reader, 21)),
+                FirstSource: NormalizeSource(ReadNullableString(reader, hasSession ? 19 : 15), firstReferrerDomain, firstUtmSource),
                 FirstCampaign: ReadNullableString(reader, 20),
-                FirstUtmSource: ReadNullableString(reader, 21),
+                FirstUtmSource: firstUtmSource,
                 FirstUtmMedium: ReadNullableString(reader, 22),
                 FirstUtmCampaign: ReadNullableString(reader, 23),
                 FirstUtmTerm: ReadNullableString(reader, 24),
                 FirstUtmContent: ReadNullableString(reader, 25),
                 Metadata: metadata,
-                AiProvider: AiReferralPolicy.Classify(firstReferrerDomain, ReadNullableString(reader, 21))?.Provider,
-                AiAttributionBasis: AiReferralPolicy.Classify(firstReferrerDomain, ReadNullableString(reader, 21))?.Basis),
-                Cursor: new DashboardEventPosition(occurredAtUtc, id)));
+                AiProvider: aiReferral?.Provider,
+                AiAttributionBasis: aiReferral?.Basis));
+
+            if (events.Count == limit)
+            {
+                var position = new DashboardEventPosition(occurredAtUtc, ReadString(reader, 0));
+                if (reader.Read()) nextCursor = EncodeDashboardEventCursor(position, from, to, query);
+                break;
+            }
         }
 
-        var hasMore = rows.Count > limit;
-        if (hasMore)
-            rows.RemoveAt(rows.Count - 1);
-
-        var nextCursor = hasMore && rows.Count > 0
-            ? EncodeDashboardEventCursor(rows[^1].Cursor, from, to, query)
-            : null;
         return new DashboardEventPageResult(
-            rows.Select(static row => row.Event).ToList(),
-            new SiteStatisticsDashboardEventPage(HasMore: hasMore, NextCursor: nextCursor));
+            events, new SiteStatisticsDashboardEventPage(HasMore: nextCursor is not null, NextCursor: nextCursor));
     }
 
     private static SiteStatisticsTrafficSummary ReadTrafficSummary(
@@ -1542,14 +1538,15 @@ public sealed partial class SiteStatisticsService : IHostedService
         return WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(cursor, JsonOptions));
     }
 
-    private static DashboardEventCursor? DecodeDashboardEventCursor(
+    private static DashboardEventPosition GetDashboardPageBoundary(
         string? cursor,
         DateTimeOffset from,
         DateTimeOffset to,
         SiteStatisticsDashboardQuery query)
     {
-        if (string.IsNullOrWhiteSpace(cursor))
-            return null;
+        // No event ID sorts before the empty string, so this excludes the end instant.
+        var end = new DashboardEventPosition(to.ToString("O", CultureInfo.InvariantCulture), string.Empty);
+        if (string.IsNullOrWhiteSpace(cursor)) return end;
 
         try
         {
@@ -1564,10 +1561,10 @@ public sealed partial class SiteStatisticsService : IHostedService
                     CultureInfo.InvariantCulture,
                     DateTimeStyles.AssumeUniversal,
                     out _) ||
-                decoded.Id.Length != 32 ||
+                decoded.Id is not { Length: 32 } ||
                 !decoded.Id.All(Uri.IsHexDigit) ||
                 !string.Equals(decoded.FromUtc, from.ToString("O", CultureInfo.InvariantCulture), StringComparison.Ordinal) ||
-                !string.Equals(decoded.ToUtc, to.ToString("O", CultureInfo.InvariantCulture), StringComparison.Ordinal) ||
+                !string.Equals(decoded.ToUtc, end.OccurredAtUtc, StringComparison.Ordinal) ||
                 !string.Equals(decoded.Flow, NormalizeFilter(query.Flow), StringComparison.Ordinal) ||
                 !string.Equals(decoded.Device, NormalizeFilter(query.Device), StringComparison.Ordinal) ||
                 !string.Equals(decoded.Source, NormalizeFilter(query.Source), StringComparison.Ordinal))
@@ -1575,7 +1572,8 @@ public sealed partial class SiteStatisticsService : IHostedService
                 throw new FormatException();
             }
 
-            return decoded;
+            return string.CompareOrdinal(decoded.OccurredAtUtc, end.OccurredAtUtc) < 0
+                ? new DashboardEventPosition(decoded.OccurredAtUtc, decoded.Id) : end;
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or JsonException)
         {
@@ -1652,10 +1650,6 @@ public sealed partial class SiteStatisticsService : IHostedService
         string Source);
 
     private sealed record DashboardEventPosition(string OccurredAtUtc, string Id);
-
-    private sealed record DashboardEventRow(
-        SiteStatisticsDashboardEvent Event,
-        DashboardEventPosition Cursor);
 
     private sealed record DashboardEventPageResult(
         IReadOnlyList<SiteStatisticsDashboardEvent> Events,
