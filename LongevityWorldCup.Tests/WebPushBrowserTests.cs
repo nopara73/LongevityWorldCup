@@ -211,15 +211,17 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
         var rss = page.Locator(".event-feed-link");
 
         // The first check keeps the switch's place, so RSS does not move when it appears.
+        // Measured on the page, not the viewport: the feed's opening scroll can run during the check.
+        const string pagePosition = "e => { const r = e.getBoundingClientRect(); return [r.left + scrollX, r.top + scrollY]; }";
         var first = await next.Task.WaitAsync(TimeSpan.FromSeconds(15));
         await page.EvaluateAsync("() => document.fonts.ready");
         Assert.False(await bell.IsVisibleAsync());
-        var pending = Assert.IsType<LocatorBoundingBoxResult>(await rss.BoundingBoxAsync());
+        var pending = await rss.EvaluateAsync<double[]>(pagePosition);
         await first.ContinueAsync();
         await Assertions.Expect(bell).ToBeVisibleAsync();
-        var shown = Assert.IsType<LocatorBoundingBoxResult>(await rss.BoundingBoxAsync());
-        Assert.InRange(Math.Abs(pending.X - shown.X), 0, 0.5);
-        Assert.InRange(Math.Abs(pending.Y - shown.Y), 0, 0.5);
+        var shown = await rss.EvaluateAsync<double[]>(pagePosition);
+        Assert.InRange(Math.Abs(pending[0] - shown[0]), 0, 0.5);
+        Assert.InRange(Math.Abs(pending[1] - shown[1]), 0, 0.5);
 
         await bell.ClickAsync();
         await Assertions.Expect(bell).ToHaveAttributeAsync("aria-pressed", "true");
