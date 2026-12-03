@@ -88,29 +88,52 @@ public sealed class AthleteReturnNavigationBrowserTests(
         await Assertions.Expect(returned).ToBeInViewportAsync();
     }
 
-    [Fact]
-    public async Task BackAfterReloadingAProfile_RestoresTheCallingArticleAndItsLink()
+    [Theory]
+    [InlineData("/about")]
+    [InlineData("/events")]
+    public async Task BackAfterReloadingAProfile_RestoresTheCallingArticleAndItsLink(string path)
     {
         await using var context = await CreateContextAsync();
+        TaskCompletionSource? feed = null;
+        if (path == "/events")
+        {
+            await context.RouteAsync("**/api/events", async route =>
+            {
+                if (feed is not null) await feed.Task;
+                await route.FulfillAsync(new()
+                {
+                    ContentType = "application/json",
+                    Body = """[{"Id":"article-return","Type":1,"Text":"slug[michael_lustgarten]","OccurredAt":"2026-07-25T08:00:00Z","Relevance":10}]"""
+                });
+            });
+        }
         var page = await context.NewPageAsync();
-        await NavigateToDocumentAsync(page, "/about");
-        var link = page.Locator($"main.documentation-page a[href='/athlete/{Michael}']").First;
+        await NavigateToDocumentAsync(page, path);
+        var container = path == "/events" ? "#eventsTable tbody" : "main.documentation-page";
+        var link = page.Locator($"{container} a[href='/athlete/{Michael}']").First;
         await link.EvaluateAsync("el => el.scrollIntoView({ block: 'center', behavior: 'instant' })");
         await link.FocusAsync();
         await link.ClickAsync();
         await WaitForProfileAsync(page, Michael);
         var offset = await page.EvaluateAsync<double>("() => -parseFloat(document.body.style.top)");
-        Assert.True(offset > 0);
+        if (path == "/about") Assert.True(offset > 0);
         await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await WaitForProfileAsync(page, Michael);
-        await page.GoBackAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        if (path == "/events") feed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            await page.GoBackAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            if (feed is not null)
+                await Assertions.Expect(page.Locator("main.event-board-page #events-root")).ToHaveAttributeAsync("aria-busy", "true");
+        }
+        finally { feed?.TrySetResult(); }
         await Assertions.Expect(link).ToBeFocusedAsync();
         Assert.Equal(offset, await page.EvaluateAsync<double>("scrollY"), 1);
         await page.GoForwardAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await WaitForProfileAsync(page, Michael);
         await page.GoBackAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await Assertions.Expect(link).ToBeFocusedAsync();
-        Assert.Equal("/about", new Uri(page.Url).AbsolutePath);
+        Assert.Equal(path, new Uri(page.Url).AbsolutePath);
     }
 
     [Theory]

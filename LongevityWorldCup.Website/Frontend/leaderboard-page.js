@@ -5973,14 +5973,18 @@ function handleAthleteModalLoadFailure(modalContent, athleteSlug, options, error
     console.error('Error fetching full athlete data:', error);
 }
 
+function documentLinksWithHref(href) {
+    return [...document.links].filter(link => link.getAttribute('href') === href);
+}
+
 function captureAthleteDialogOrigin() {
     const opener = athleteDialogReturnFocus?.element;
     const href = opener?.getAttribute('href');
     return {
         scrollY: document.body.classList.contains('no-scroll') ? savedBodyScroll : window.scrollY,
         href,
-        documentLinkIndex: isAthleteDialogOnlyRuntime && href
-            ? [...document.links].filter(link => link.getAttribute('href') === href).indexOf(opener) : null,
+        documentLinkRegion: isAthleteDialogOnlyRuntime ? opener?.closest('[id][aria-busy]')?.id : null,
+        documentLinkIndex: isAthleteDialogOnlyRuntime && href ? documentLinksWithHref(href).indexOf(opener) : null,
         portrait: opener?.matches('a.athlete-profile-link'),
         teams: [...runtimeRoot.querySelectorAll('#flagLeaderboard details[open]')].map(team => team.id)
     };
@@ -5997,6 +6001,26 @@ function restorePageAfterProfileReload() {
         if (document.readyState === 'complete') release();
         else window.addEventListener('pageshow', () => setTimeout(release, 0), { once: true });
     }
+    if (isAthleteDialogOnlyRuntime) {
+        if (document.activeElement && document.activeElement !== document.body && document.activeElement !== document.documentElement) return;
+        const restoreLink = () => returnToProfileLink(saved.scrollY, documentLinksWithHref(saved.href)[saved.documentLinkIndex]);
+        const region = document.getElementById(saved.documentLinkRegion);
+        if (region?.getAttribute('aria-busy') !== 'true') return restoreLink();
+        // A feed such as Highlights creates its links when its rows arrive.
+        // A visitor who has already resumed reading controls their own focus.
+        const stop = new AbortController();
+        const ready = new MutationObserver(() => {
+            if (region.getAttribute('aria-busy') === 'true') return;
+            stop.abort();
+            restoreLink();
+        });
+        ready.observe(region, { attributes: true, attributeFilter: ['aria-busy'] });
+        stop.signal.addEventListener('abort', () => ready.disconnect(), { once: true });
+        for (const event of ['pointerdown', 'keydown', 'wheel', 'pagehide']) {
+            window.addEventListener(event, () => stop.abort(), { capture: true, signal: stop.signal });
+        }
+        return;
+    }
     for (const id of saved.teams) {
         const team = document.getElementById(id);
         if (team instanceof HTMLDetailsElement) team.open = true;
@@ -6005,10 +6029,11 @@ function restorePageAfterProfileReload() {
     const links = [...runtimeRoot.querySelectorAll(select)].filter(link => link.getClientRects().length);
     const last = !saved.teams.length && links.find(link => link.getAttribute('href') === saved.lastProfile && link.matches('.athlete-name'));
     const opener = links.find(link => link.getAttribute('href') === saved.href && link.matches('.athlete-profile-link') === Boolean(saved.portrait));
-    const target = isAthleteDialogOnlyRuntime
-        ? [...document.links].filter(link => link.getAttribute('href') === saved.href)[saved.documentLinkIndex]
-        : (saved.lastProfile !== saved.href && last) || opener;
-    window.scrollTo({ top: saved.scrollY, behavior: 'instant' });
+    returnToProfileLink(saved.scrollY, (saved.lastProfile !== saved.href && last) || opener);
+}
+
+function returnToProfileLink(scrollY, target) {
+    window.scrollTo({ top: scrollY, behavior: 'instant' });
     if (target) {
         target.focus({ preventScroll: true });
         const rect = target.getBoundingClientRect();
