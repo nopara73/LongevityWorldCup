@@ -107,6 +107,9 @@
         .media-kit-loading {
             display: grid;
             gap: var(--lwc-space-3);
+            position: sticky;
+            top: var(--site-visible-sticky-height, 0px);
+            align-self: start;
             color: var(--lwc-muted);
             text-align: start;
         }
@@ -680,6 +683,12 @@
         const loadingEl = document.getElementById('loading');
         const listEl = document.getElementById('fileList');
         const fallbackEl = document.getElementById('fallback');
+        const previewEl = document.getElementById('zipPreview');
+        const previousLayout = history.state?.mediaKitLayout;
+        if (previousLayout?.width === previewEl.offsetWidth && previousLayout.archive === ZIP_URL
+            && Number.isFinite(previousLayout.height) && previousLayout.height > 0) {
+            previewEl.style.minHeight = previousLayout.height + 'px';
+        }
         // Photo backdrops need their URL for as long as the page is visible.
         // Keep them across bfcache restores; release them on an actual departure.
         const objectUrls = new Set();
@@ -693,6 +702,12 @@
             objectUrls.delete(url);
         }
         window.addEventListener('pagehide', event => {
+            // Give native history restoration the same scroll range while the ZIP reopens.
+            if (listEl.childElementCount) {
+                history.replaceState({ ...history.state, mediaKitLayout: {
+                    archive: ZIP_URL, width: previewEl.offsetWidth, height: previewEl.offsetHeight
+                } }, '');
+            }
             if (event.persisted) return;
             for (const url of objectUrls) releaseFileUrl(url);
         });
@@ -1089,6 +1104,12 @@
                 fallbackEl.style.display = 'flex';
             } finally {
                 loadingEl.style.display = 'none';
+                if (previewEl.style.minHeight) {
+                    // A wide gallery is shorter until its folders balance their columns.
+                    // Finish that layout before releasing the restored scroll range.
+                    listEl.querySelectorAll('.media-kit-tiles').forEach(balanceColumns);
+                    previewEl.style.removeProperty('min-height');
+                }
             }
         }
 

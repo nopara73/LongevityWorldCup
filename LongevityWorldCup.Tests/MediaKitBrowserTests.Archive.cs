@@ -46,11 +46,14 @@ public sealed partial class MediaKitBrowserTests
     [Fact]
     public async Task History_PreservesTheEntryUrlStateAndBackNavigation()
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 640 }, ReducedMotion = ReducedMotion.Reduce
+        });
         await InstallKitFixtureAsync(context);
         await context.AddInitScriptAsync("""
             if (location.pathname === '/media')
-                history.replaceState({ returnTo: 'press-source' }, '', location.href);
+                history.replaceState({ ...history.state, returnTo: 'press-source' }, '', location.href);
             """);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/about");
@@ -59,11 +62,25 @@ public sealed partial class MediaKitBrowserTests
         Assert.EndsWith("/media?source=press#media-kit-title", page.Url);
         Assert.Equal("press-source", await page.EvaluateAsync<string>("history.state.returnTo"));
         Assert.False(await page.EvaluateAsync<bool>("Object.hasOwn(history.state, 'modal')"));
+        await page.Locator(".media-file-row").Last.EvaluateAsync("e => e.scrollIntoView({block:'center', behavior:'instant'})");
+        var position = await page.EvaluateAsync<double>("scrollY");
         await page.GoBackAsync();
         Assert.EndsWith("/about", page.Url);
-        await page.GoForwardAsync();
+        var releaseArchive = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/MediaKit.zip*", async route =>
+        {
+            await releaseArchive.Task;
+            await route.FallbackAsync();
+        });
+        try
+        {
+            await page.GoForwardAsync();
+            await page.WaitForFunctionAsync("y => Math.abs(scrollY - y) < 3", position);
+        }
+        finally { releaseArchive.TrySetResult(); }
         Assert.EndsWith("/media?source=press#media-kit-title", page.Url);
         await Assertions.Expect(page.Locator(".media-file-row")).ToHaveCountAsync(KitFiles.Value.Count);
+        Assert.InRange(Math.Abs(await page.EvaluateAsync<double>("scrollY") - position), 0, 3);
     }
 
     [Fact]
