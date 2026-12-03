@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Net.Http.Headers;
 
@@ -23,11 +24,13 @@ public static class PublicGetCacheHeaders
     public const string AiFactsCacheControl = "public,max-age=300,must-revalidate";
 
     public static string BuildWeakContentETag(string content)
-    {
-        var bytes = Encoding.UTF8.GetBytes(content);
-        var hash = SHA256.HashData(bytes);
-        return $"W/\"sha256-{Convert.ToHexString(hash).ToLowerInvariant()}\"";
-    }
+        => BuildWeakContentETag(Encoding.UTF8.GetBytes(content));
+
+    internal static string BuildWeakJsonETag<T>(T value)
+        => BuildWeakContentETag(JsonSerializer.SerializeToUtf8Bytes(value));
+
+    private static string BuildWeakContentETag(ReadOnlySpan<byte> content)
+        => $"W/\"sha256-{Convert.ToHexStringLower(SHA256.HashData(content))}\"";
 
     public static void Apply(HttpResponse response, string cacheControl, int maxAgeSeconds, string? eTag = null, DateTimeOffset? lastModified = null)
     {

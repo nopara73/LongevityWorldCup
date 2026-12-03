@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Net.Http.Headers;
 using System.ComponentModel.DataAnnotations;
-using System.Text.Json;
 
 namespace LongevityWorldCup.Website.Controllers
 {
@@ -32,7 +31,7 @@ namespace LongevityWorldCup.Website.Controllers
         [ProducesResponseType(StatusCodes.Status304NotModified)]
         public IActionResult GetFlags()
         {
-            var eTag = PublicGetCacheHeaders.BuildWeakContentETag(JsonSerializer.Serialize(Flags.Flag));
+            var eTag = PublicGetCacheHeaders.BuildWeakJsonETag(Flags.Flag);
             PublicGetCacheHeaders.Apply(Response, PublicGetCacheHeaders.StaticReferenceCacheControl, PublicGetCacheHeaders.StaticReferenceMaxAgeSeconds, eTag);
             if (PublicGetCacheHeaders.RequestHasMatchingETag(Request.Headers, eTag))
                 return StatusCode(StatusCodes.Status304NotModified);
@@ -52,7 +51,7 @@ namespace LongevityWorldCup.Website.Controllers
         [ProducesResponseType(StatusCodes.Status304NotModified)]
         public IActionResult GetDivisions()
         {
-            var eTag = PublicGetCacheHeaders.BuildWeakContentETag(JsonSerializer.Serialize(Divisions.Division));
+            var eTag = PublicGetCacheHeaders.BuildWeakJsonETag(Divisions.Division);
             PublicGetCacheHeaders.Apply(Response, PublicGetCacheHeaders.StaticReferenceCacheControl, PublicGetCacheHeaders.StaticReferenceMaxAgeSeconds, eTag);
             if (PublicGetCacheHeaders.RequestHasMatchingETag(Request.Headers, eTag))
                 return StatusCode(StatusCodes.Status304NotModified);
@@ -73,7 +72,7 @@ namespace LongevityWorldCup.Website.Controllers
         public IActionResult GetAthletes()
         {
             var snapshot = _svc.GetAthletesSnapshot();
-            var eTag = PublicGetCacheHeaders.BuildWeakContentETag(snapshot.ToJsonString());
+            var eTag = PublicGetCacheHeaders.BuildWeakJsonETag(snapshot);
 
             PublicGetCacheHeaders.Apply(Response, PublicGetCacheHeaders.AthleteSnapshotCacheControl, PublicGetCacheHeaders.AthleteSnapshotMaxAgeSeconds, eTag);
 

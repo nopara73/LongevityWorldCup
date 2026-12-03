@@ -18,7 +18,7 @@ public sealed class PublicStandingsService(IAthleteSnapshotProvider athletes, Ti
         {
             var source = athletes.GetAthletesSnapshot();
             var day = _clock.GetUtcNow().UtcDateTime.Date;
-            var key = day.ToString("O") + PublicGetCacheHeaders.BuildWeakContentETag(source.ToJsonString());
+            var key = day.ToString("O") + PublicGetCacheHeaders.BuildWeakJsonETag(source);
             if (key == _sourceKey) return _cached!;
 
             var board = new PublicLeaderboardSnapshot(source, day);
@@ -30,7 +30,7 @@ public sealed class PublicStandingsService(IAthleteSnapshotProvider athletes, Ti
                     row.LeaderboardThumbnailUrl, row.EffectiveAgeReductionYears, row.MetricDecimals,
                     LastMonthPlacement(bySlug[row.Slug].Source))).ToArray();
             _cached = new PublicStandings(Array.AsReadOnly(rows),
-                PublicGetCacheHeaders.BuildWeakContentETag(JsonSerializer.Serialize(rows)));
+                PublicGetCacheHeaders.BuildWeakJsonETag(rows));
             _sourceKey = key;
             return _cached;
         }

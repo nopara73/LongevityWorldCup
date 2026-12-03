@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Net.Http.Headers;
@@ -13,6 +15,17 @@ public sealed class PublicGetCacheHeadersTests
         var eTag = PublicGetCacheHeaders.BuildWeakContentETag("hello");
 
         Assert.Equal("W/\"sha256-2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\"", eTag);
+    }
+
+    [Fact]
+    public void JsonValidatorsMatchTheExistingTextValidatorForTypedAndParsedData()
+    {
+        var value = new { Name = "São Tomé & Príncipe", Scores = new decimal?[] { -2.50m, null } };
+        var json = JsonSerializer.Serialize(value);
+        var expected = PublicGetCacheHeaders.BuildWeakContentETag(json);
+
+        Assert.Equal(expected, PublicGetCacheHeaders.BuildWeakJsonETag(value));
+        Assert.Equal(expected, PublicGetCacheHeaders.BuildWeakJsonETag(JsonNode.Parse(json)));
     }
 
     [Theory]
