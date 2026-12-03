@@ -385,6 +385,41 @@ public sealed partial class StickyPlayScrollBrowserTests(
     }
 
     [Fact]
+    public async Task FastScroll_KeepsDockedPhoneSearchHittableDuringTheHeaderHandoff()
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(),
+            ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true, HasTouch = true
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard");
+        await page.WaitForFunctionAsync("() => document.querySelector('main.has-dock-layout tr[data-athlete-name]') && document.fonts.status === 'loaded'");
+        var failure = await page.EvaluateAsync<string?>("""
+            async () => {
+                const toolbar = document.querySelector('.leaderboard-toolbar');
+                const search = document.querySelector('#athleteSearch');
+                const controls = document.querySelector('.leaderboard-controls');
+                scrollTo({top: controls.getBoundingClientRect().bottom + scrollY + 130, behavior: 'instant'});
+                const deadline = performance.now() + 2000;
+                do {
+                    await new Promise(requestAnimationFrame);
+                    if (!toolbar.classList.contains('is-docked') || toolbar.classList.contains('is-away')) continue;
+                    const r = search.getBoundingClientRect();
+                    for (const y of [r.top + 4, r.top + r.height / 2, r.bottom - 4]) {
+                        if (!search.contains(document.elementFromPoint(r.left + 20, y)))
+                            return 'The moving header intercepted a tap on the docked search field.';
+                    }
+                    if (!document.querySelector('#site-sticky-header').inert) return null;
+                } while (performance.now() < deadline);
+                return 'The toolbar and compact header never docked together.';
+            }
+            """);
+        Assert.Null(failure);
+    }
+
+    [Fact]
     public async Task CondensingControls_KeepTheirLayoutAndHandOffKeyboardFocusInBothDirections()
     {
         await using var context = await Browser.NewContextAsync(new()

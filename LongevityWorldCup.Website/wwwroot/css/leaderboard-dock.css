@@ -4,7 +4,8 @@
 :root main[data-leaderboard-page="full"] .leaderboard-controls .is-docked {
     position: fixed;
     z-index: 30;
-    top: var(--site-visible-sticky-height, var(--site-sticky-height, 52px));
+    /* The toolbar docks below the header while its controls are still condensing. */
+    top: var(--site-sticky-height, 52px);
     left: var(--lb-dock-left, 0px);
     width: var(--lb-dock-width, 100%);
     box-sizing: border-box;
