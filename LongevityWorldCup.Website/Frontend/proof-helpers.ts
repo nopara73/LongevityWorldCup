@@ -2257,13 +2257,14 @@ window.setupProofUploadHTML = function (
                 window.customAlert('Some proof files were skipped because proof files must be images or PDFs.')
                     .then(() => focusProofRetryButton(retryButton));
             }
+            const uploadNotices: string[] = [];
             if (failedFiles > 0) {
                 trackProofFileRejected('client_processing_failed', failedFileSamples);
-                window.customAlert(failedFileSamples.some(LwcUploadPhoto.isHeic) ? LwcUploadPhoto.recovery
-                    : 'Some proof files could not be processed. Please try them again as images or PDFs.')
-                    .then(() => focusProofRetryButton(retryButton));
+                const message = failedFileSamples.some(LwcUploadPhoto.isHeic) ? LwcUploadPhoto.recovery
+                    : 'Some proof files could not be processed. Please try them again as images or PDFs.';
+                if (options?.isActive?.() === false) uploadNotices.push(message);
+                else window.customAlert(message).then(() => focusProofRetryButton(retryButton));
             }
-            const uploadNotices: string[] = [];
             if (duplicateProofs > 0) {
                 uploadNotices.push('Duplicate proof images were skipped.');
             }
@@ -2492,6 +2493,8 @@ async function openProofPdf(data: ArrayBuffer, fileName: string, isActive?: () =
     }
 }
 
+let pdfRendererFailures = 0;
+
 function ensurePdfJsReady(): Promise<PdfJsLibrary> {
     if (window.pdfjsLib && typeof window.pdfjsLib.getDocument === 'function') {
         setPdfWorker(window.pdfjsLib);
@@ -2502,24 +2505,32 @@ function ensurePdfJsReady(): Promise<PdfJsLibrary> {
 
     const readiness = new Promise<PdfJsLibrary>((resolve, reject) => {
         const pdfScript = document.createElement('script');
-        pdfScript.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.8.162/pdf.min.js';
+        const rendererUrl = new URL('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.8.162/pdf.min.js');
+        // Removing a script need not cancel its transfer. A retry needs a fresh request.
+        if (pdfRendererFailures) rendererUrl.searchParams.set('retry', String(pdfRendererFailures));
+        pdfScript.src = rendererUrl.href;
         pdfScript.async = true;
         pdfScript.dataset.lwcPdfjs = 'true';
-        pdfScript.onload = () => {
-            const pdfLibrary = window.pdfjsLib;
-            if (!pdfLibrary || typeof pdfLibrary.getDocument !== 'function') {
+        let settled = false;
+        const finish = (pdfLibrary?: PdfJsLibrary): void => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(deadline);
+            pdfScript.onload = pdfScript.onerror = null;
+            if (pdfLibrary && typeof pdfLibrary.getDocument === 'function') {
+                setPdfWorker(pdfLibrary);
+                resolve(pdfLibrary);
+            } else {
+                pdfScript.remove();
+                pdfRendererFailures++;
                 window.__lwcPdfJsReady = null;
                 reject(new Error('PDF renderer failed to load.'));
-                return;
             }
-
-            setPdfWorker(pdfLibrary);
-            resolve(pdfLibrary);
         };
-        pdfScript.onerror = () => {
-            window.__lwcPdfJsReady = null;
-            reject(new Error('PDF renderer failed to load.'));
-        };
+        // A stalled script request can remain pending and lock both upload inputs.
+        const deadline = window.setTimeout(() => finish(), 15_000);
+        pdfScript.onload = () => finish(window.pdfjsLib);
+        pdfScript.onerror = () => finish();
         document.head.appendChild(pdfScript);
     });
     window.__lwcPdfJsReady = readiness;
