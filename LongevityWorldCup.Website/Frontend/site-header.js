@@ -36,139 +36,181 @@
     }).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset'] });
 })();
 
-const scrolledJoinButton = document.querySelector('.scrolled-button');
-const joinGameBtn = document.querySelector('.join-game');
-let lastKnownScrollPosition = 0;
-let ticking = false;
-let measuredStickyHeight = 0;
-let measuredRootFontSize = '';
-let stickyVisibilityThreshold = Infinity;
-let fittedStickyHeight = 0;
+const mainSiteHeader = document.querySelector('header[role="banner"]');
+const stickySiteHeader = document.getElementById('site-sticky-header');
+const scrolledJoinButton = stickySiteHeader?.querySelector('.scrolled-button');
+const joinGameBtn = mainSiteHeader?.querySelector('.join-game');
 const nativeHeaderHandoffSupported = CSS.supports('animation-timeline', 'scroll(root block)')
     && CSS.supports('animation-range', '0px 1px');
+const headerMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let stickyVisibilityThreshold = Infinity;
+let fittedStickyHeight = 0;
+let fittedRootFontSize = '';
+let headerFontFrame = 0;
 
-window.addEventListener('scroll', function () {
-    lastKnownScrollPosition = window.scrollY;
-    // The banner may leave the compositor's viewport before another rAF.
-    // Hand over PLAY now using the last fit; measurements remain batched.
-    syncStickyHeaderVisibility(lastKnownScrollPosition);
-
-    if (!ticking) {
-        window.requestAnimationFrame(function () {
-            handleScroll(lastKnownScrollPosition);
-            ticking = false;
-        });
-
-        ticking = true;
-    }
+// Fit on layout changes. Scrolling only hands focus and hit testing to the
+// visible controls; their painted geometry follows the native scroll timeline.
+window.addEventListener('scroll', () => {
+    syncStickyHeaderVisibility(window.scrollY);
+    // Text enlargement can precede both the header and the board's resize
+    // notifications. Only a changed font needs another geometry measurement.
+    if (!headerFontFrame) headerFontFrame = requestAnimationFrame(() => {
+        headerFontFrame = 0;
+        if (getComputedStyle(document.documentElement).fontSize !== fittedRootFontSize) handleScroll(window.scrollY);
+    });
 }, { passive: true });
-handleScroll(window.scrollY);
-
-// Text and loaded fonts can change both headers without a scroll event.
-const headerResizeObserver = new ResizeObserver(() => {
-    measuredStickyHeight = 0;
-    if (!ticking) {
-        ticking = true;
-        requestAnimationFrame(() => {
-            handleScroll(window.scrollY, true);
-            ticking = false;
-        });
-    }
-});
-for (const element of [document.querySelector('header[role="banner"]'),
-    document.querySelector('header[role="banner"] .header-link'),
-    document.getElementById('site-sticky-header'), joinGameBtn, scrolledJoinButton]) {
+let headerFitFrame = 0;
+function queueHeaderFit() {
+    if (headerFitFrame) return;
+    headerFitFrame = requestAnimationFrame(() => {
+        headerFitFrame = 0;
+        handleScroll(window.scrollY);
+    });
+}
+// Profile and check-in dialogs temporarily isolate both headers. Reconcile the
+// active controls when their owner releases the banner, including after a resize.
+if (mainSiteHeader) new MutationObserver(() => {
+    if (!mainSiteHeader.inert) syncStickyHeaderVisibility(window.scrollY, true);
+}).observe(mainSiteHeader, { attributes: true, attributeFilter: ['inert'] });
+const headerResizeObserver = new ResizeObserver(queueHeaderFit);
+for (const element of [mainSiteHeader, stickySiteHeader, mainSiteHeader?.querySelector('.header-link'),
+    stickySiteHeader?.querySelector('.site-sticky-header-link'), joinGameBtn, scrolledJoinButton]) {
     if (element) headerResizeObserver.observe(element);
 }
-window.addEventListener('resize', () => handleScroll(window.scrollY, true));
-window.addEventListener('pageshow', () => handleScroll(window.scrollY, true));
+window.addEventListener('resize', queueHeaderFit);
+window.addEventListener('pageshow', queueHeaderFit);
+headerMotion.addEventListener('change', queueHeaderFit);
+document.fonts?.ready.then(queueHeaderFit);
+handleScroll(window.scrollY);
 
-function handleScroll(scrollPos, remeasure = false) {
-    const compactLandscape = window.matchMedia('(max-width: 932px) and (max-height: 480px) and (orientation: landscape)').matches;
-    const mainJoinButtonVisible = joinGameBtn && window.getComputedStyle(joinGameBtn).display !== 'none';
-    const mainHeader = document.querySelector('header[role="banner"]');
-    const stickyHeader = document.getElementById('site-sticky-header');
-    if (!mainHeader || !stickyHeader) return;
-    const actionAvailable = Boolean(mainJoinButtonVisible || compactLandscape);
-    if (scrolledJoinButton) scrolledJoinButton.style.display = actionAvailable ? 'inline-flex' : 'none';
-    // Text enlargement can reach a scroll frame before resize callbacks run.
-    const rootFontSize = getComputedStyle(document.documentElement).fontSize;
-
-    // Measure the complete bar before it appears, so the first anchor jump
-    // and keyboard scroll reserve the same space as subsequent ones.
-    // Cache this geometry between layout changes, keeping scrolling cheap.
-    if (remeasure || !measuredStickyHeight || measuredRootFontSize !== rootFontSize) {
-        // Measure synchronously without painting the hidden bar.
-        // A compositor-driven bar already has a layout box while transparent.
-        const measuring = !stickyHeader.classList.contains('visible') && !stickyHeader.hasAttribute('data-scroll-handoff');
-        const visibility = stickyHeader.style.visibility;
-        if (measuring) {
-            stickyHeader.style.visibility = 'hidden';
-            stickyHeader.classList.add('visible');
-        }
-        measuredStickyHeight = fitStickyHeader(stickyHeader);
-        measuredRootFontSize = rootFontSize;
-        if (measuring) {
-            stickyHeader.style.visibility = visibility;
-            stickyHeader.classList.remove('visible');
-        }
-    }
-    // Enlarged text can make the compact bar taller than the banner; avoid
-    // a negative threshold that would cover the primary links at scroll 0.
-    const bannerThreshold = mainHeader.offsetHeight > measuredStickyHeight
-        ? mainHeader.offsetHeight - measuredStickyHeight
-        : mainHeader.offsetHeight;
-    // Hand over before the banner's PLAY is clipped, including enlarged text.
-    const originalTop = joinGameBtn?.getBoundingClientRect().top + scrollPos;
-    const threshold = mainJoinButtonVisible
-        ? Math.min(bannerThreshold, Math.max(0, originalTop - 4)) : bannerThreshold;
-    // Configure compositor presence at scroll zero; the cached semantic handoff
-    // below keeps focus and assistive technology in sync without event-time reads.
-    const nativeHandoff = threshold > 0 && nativeHeaderHandoffSupported;
-    if (nativeHandoff) {
-        const end = `${threshold}px`;
-        if (stickyHeader.style.getPropertyValue('--site-sticky-threshold') !== end) {
-            stickyHeader.style.setProperty('--site-sticky-threshold', end);
-        }
-    }
-    if (stickyHeader.hasAttribute('data-scroll-handoff') !== nativeHandoff) {
-        stickyHeader.toggleAttribute('data-scroll-handoff', nativeHandoff);
-    }
-    stickyVisibilityThreshold = threshold;
-    fittedStickyHeight = measuredStickyHeight;
-    syncStickyHeaderVisibility(scrollPos, mainHeader, stickyHeader);
+function setHeaderProperty(style, name, value) {
+    if (style.getPropertyValue(name) !== value) style.setProperty(name, value);
 }
 
-function syncStickyHeaderVisibility(scrollPos,
-    mainHeader = document.querySelector('header[role="banner"]'),
-    stickyHeader = document.getElementById('site-sticky-header')) {
-    if (!mainHeader || !stickyHeader || !Number.isFinite(stickyVisibilityThreshold)) return;
-    const willBeVisible = scrollPos >= stickyVisibilityThreshold;
-    // A focused sticky link must not disappear from the keyboard's location
-    // when scrolling or resizing brings the original banner back into view.
-    if (!willBeVisible && stickyHeader.contains(document.activeElement)) {
-        const target = document.activeElement === scrolledJoinButton ? joinGameBtn
-            : document.activeElement?.matches('.site-menu-toggle')
-                ? mainHeader.querySelector('.site-menu-toggle') : mainHeader.querySelector('.header-link');
-        target?.focus({ preventScroll: true });
+function handleScroll(scrollPos) {
+    if (!mainSiteHeader || !stickySiteHeader) return;
+    const root = document.documentElement;
+    const hasPlay = joinGameBtn && getComputedStyle(joinGameBtn).display !== 'none';
+    const compactLandscape = matchMedia('(max-width: 932px) and (max-height: 480px) and (orientation: landscape)').matches;
+    if (scrolledJoinButton) scrolledJoinButton.style.display = hasPlay || compactLandscape ? 'inline-flex' : 'none';
+
+    // Read the two normal flex layouts together. All animation frames use
+    // transforms, so neither the fits nor their ResizeObservers depend on scroll.
+    if (root.hasAttribute('data-header-condense')) root.removeAttribute('data-header-condense');
+    const banner = mainSiteHeader.getBoundingClientRect();
+    const bar = stickySiteHeader.getBoundingClientRect();
+    const play = hasPlay ? joinGameBtn.getBoundingClientRect() : null;
+    fittedRootFontSize = getComputedStyle(root).fontSize;
+    const range = banner.height - bar.height;
+    const motion = nativeHeaderHandoffSupported && !headerMotion.matches && range >= 8
+        && measureHeaderMotion(banner, bar, play);
+    fittedStickyHeight = bar.height;
+    const limit = range > 0 ? range : banner.height;
+    stickyVisibilityThreshold = play && !motion ? Math.min(limit, Math.max(0, play.top + window.scrollY - 4)) : limit;
+    setHeaderProperty(root.style, '--site-sticky-height', bar.height + 'px');
+    const nativeHandoff = stickyVisibilityThreshold > 0 && nativeHeaderHandoffSupported;
+    if (nativeHandoff) setHeaderProperty(stickySiteHeader.style, '--site-sticky-threshold', stickyVisibilityThreshold + 'px');
+    stickySiteHeader.toggleAttribute('data-scroll-handoff', nativeHandoff);
+    if (motion) {
+        setHeaderProperty(root.style, '--condense-range', range + 'px');
+        root.setAttribute('data-header-condense', '');
     }
-    stickyHeader.classList.toggle('visible', willBeVisible);
-    if (stickyHeader.inert === willBeVisible) stickyHeader.inert = !willBeVisible;
-    const hidden = String(!willBeVisible);
-    if (stickyHeader.getAttribute('aria-hidden') !== hidden) stickyHeader.setAttribute('aria-hidden', hidden);
-    const visibleHeight = `${willBeVisible ? fittedStickyHeight : 0}px`;
-    if (document.documentElement.style.getPropertyValue('--site-visible-sticky-height') !== visibleHeight) {
-        document.documentElement.style.setProperty('--site-visible-sticky-height', visibleHeight);
-    }
+    syncStickyHeaderVisibility(scrollPos, true);
 }
 
-function fitStickyHeader(stickyHeader) {
-    // The brand and controls share normal flex layout, including wrapping.
-    // Measure that result for anchor clearance and the reading-progress line.
-    const height = stickyHeader.getBoundingClientRect().height;
-    const rootStyle = document.documentElement.style;
-    if (rootStyle.getPropertyValue('--site-sticky-height') !== `${height}px`) rootStyle.setProperty('--site-sticky-height', `${height}px`);
-    return height;
+function measureHeaderMotion(banner, bar, play) {
+    const brand = mainSiteHeader.querySelector('.header-link');
+    const compactBrand = stickySiteHeader.querySelector('.site-sticky-header-link');
+    const logo = brand?.querySelector('img');
+    const compactLogo = compactBrand?.querySelector('img');
+    const word = brand?.querySelector('.bannertext');
+    const compactWord = compactBrand?.querySelector('.site-sticky-header-title');
+    if (!logo || !compactLogo || !word || !compactWord) return false;
+    const fromBrand = brand.getBoundingClientRect();
+    const toBrand = compactBrand.getBoundingClientRect();
+    // A stacked invitation retains its full row and its ordinary handoff.
+    if (!fromBrand.width || !toBrand.width || (play && play.top >= fromBrand.bottom - 1)) return false;
+    const textBounds = element => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const lines = range.getClientRects();
+        return lines.length === 1 ? lines[0] : null;
+    };
+    const fromText = textBounds(word);
+    const toText = textBounds(compactWord);
+    // Preserve the natural line breaks whenever either wordmark wraps.
+    const fromLogo = logo.getBoundingClientRect();
+    const toLogo = compactLogo.getBoundingClientRect();
+    if (!fromText?.width || !toText?.width || !fromLogo.width || !toLogo.width) return false;
+
+    // A child of a moving link travels in that link's coordinates. Match its
+    // visible ink while moving the enclosing hit target and focus ring with it.
+    const moves = [];
+    const centerY = rect => rect.top + rect.height / 2;
+    function fit(element, from, to, parent = banner, targetParent = bar, sx = 1, sy = 1, ink = from, prefix = '--condense-') {
+        const scaleX = to.width / ink.width / sx;
+        const scaleY = to.height / ink.height / sy;
+        const x = (to.left - targetParent.left) / sx - (from.left - parent.left) - (ink.left - from.left) * scaleX;
+        const y = (centerY(to) - targetParent.top) / sy - (centerY(from) - parent.top) - (centerY(ink) - centerY(from)) * scaleY;
+        moves.push({ element, prefix, x, y, scaleX, scaleY });
+    }
+    // The compact brand can flex across the remaining bar. Stretching the
+    // logo through that empty space would distort it between the two layouts.
+    const brandScale = toBrand.height / fromBrand.height;
+    const compactLockup = new DOMRect(toBrand.left, toBrand.top, fromBrand.width * brandScale, toBrand.height);
+    fit(brand, fromBrand, compactLockup);
+    fit(logo, fromLogo, toLogo, fromBrand, compactLockup, brandScale, brandScale);
+    fit(word, word.getBoundingClientRect(), toText, fromBrand, compactLockup, brandScale, brandScale, fromText);
+    const divider = new DOMRect(fromLogo.right + parseFloat(getComputedStyle(brand).columnGap), fromBrand.top, 1, fromBrand.height);
+    const compactTitle = compactWord.getBoundingClientRect();
+    fit(brand, divider, new DOMRect(compactTitle.left, compactTitle.top, 1, compactTitle.height),
+        fromBrand, compactLockup, brandScale, brandScale, divider, '--divider-');
+
+    const menu = mainSiteHeader.querySelector('.site-menu-toggle');
+    const compactMenu = stickySiteHeader.querySelector('.site-menu-toggle');
+    if (menu && !menu.hidden && compactMenu) fit(menu, menu.getBoundingClientRect(), compactMenu.getBoundingClientRect());
+    if (play) {
+        const target = scrolledJoinButton?.getBoundingClientRect();
+        if (!target?.width || !play.width) return false;
+        fit(joinGameBtn, play, target);
+        const label = joinGameBtn.querySelector('strong');
+        fit(label, label.getBoundingClientRect(), scrolledJoinButton.querySelector('strong').getBoundingClientRect(),
+            play, target, target.width / play.width, target.height / play.height);
+    }
+    for (const { element, prefix, x, y, scaleX, scaleY } of moves) {
+        setHeaderProperty(element.style, prefix + 'translate', x.toFixed(3) + 'px ' + y.toFixed(3) + 'px');
+        setHeaderProperty(element.style, prefix + 'scale', scaleX.toFixed(5) + ' ' + scaleY.toFixed(5));
+    }
+    return true;
+}
+
+function syncStickyHeaderVisibility(scrollPos, fitted = false) {
+    if (!Number.isFinite(stickyVisibilityThreshold) || mainSiteHeader.inert) return;
+    const visible = scrollPos >= stickyVisibilityThreshold;
+    const changed = stickySiteHeader.classList.contains('visible') !== visible;
+    if (changed || fitted) {
+        const incoming = visible ? stickySiteHeader : mainSiteHeader;
+        const outgoing = visible ? mainSiteHeader : stickySiteHeader;
+        const focused = document.activeElement;
+        stickySiteHeader.classList.toggle('visible', visible);
+        if (visible) stickySiteHeader.inert = false;
+        else mainSiteHeader.removeAttribute('aria-hidden');
+        if (outgoing.contains(focused)) {
+            const selector = focused.matches('.site-menu-toggle') ? '.site-menu-toggle'
+                : focused.matches('.join-game') ? '.join-game' : 'a';
+            (incoming.querySelector(selector) || incoming.querySelector('a'))?.focus({ preventScroll: true });
+        }
+        if (!visible) stickySiteHeader.inert = true;
+        stickySiteHeader.setAttribute('aria-hidden', String(!visible));
+        // Keep ordinary and modified pointer activation native when the browser
+        // scrolls a banner link back into view. Only the visible copy is tabbable.
+        if (visible) mainSiteHeader.setAttribute('aria-hidden', 'true');
+        for (const control of mainSiteHeader.querySelectorAll('a[href], button')) {
+            if (visible) control.tabIndex = -1;
+            else control.removeAttribute('tabindex');
+        }
+    }
+    setHeaderProperty(document.documentElement.style, '--site-visible-sticky-height', (visible ? fittedStickyHeight : 0) + 'px');
 }
 
 const customAlertDialog = document.getElementById('custom-alert');
@@ -774,7 +816,7 @@ function fetchWithTimeout(url, options = {}, timeout = 10000) {
             toggles.forEach(toggle => toggle.remove());
             menu.remove();
         }
-        handleScroll(window.scrollY, true);
+        handleScroll(window.scrollY);
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initialize, { once: true });
     else initialize();

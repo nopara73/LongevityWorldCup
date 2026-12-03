@@ -927,19 +927,21 @@ button.option-button:disabled {
     background: var(--background-color);
     color: var(--light-text-color);
     padding: calc(0.25rem + env(safe-area-inset-top, 0px)) 1rem 0.25rem;
-    display: none;
+    /* Keep its layout and invitation clock through each fallback handoff. */
+    display: flex;
+    visibility: hidden;
     align-items: center;
     justify-content: center;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
 }
 .site-sticky-header.visible {
-    display: flex;
+    visibility: visible;
 }
 /* Paint the same binary handoff in the scroll compositor, before its scroll
    event reaches script. No fade or intermediate half-visible navigation. */
 @supports (animation-timeline: scroll(root block)) and (animation-range: 0px 1px) {
     .site-sticky-header[data-scroll-handoff] {
-        display: flex;
+        visibility: visible;
         opacity: 0;
         pointer-events: none;
         will-change: opacity;
@@ -2744,4 +2746,74 @@ html:has(#site-menu[open][data-page-scrollbar]) { scrollbar-gutter: stable; }
 
 @keyframes site-menu-icon-in {
     from { transform: scale(0.6); }
+}
+
+/* Both sets of controls keep their resting layout. These transforms move
+   the banner's actual links and focus rings onto their compact counterparts. */
+@supports (animation-timeline: scroll(root block)) and (animation-range: 0px 1px) {
+    @media (prefers-reduced-motion: no-preference) {
+        html[data-header-condense] header[role="banner"] {
+            z-index: 998;
+            animation: site-condense-bar linear both;
+            animation-timeline: scroll(root block);
+            animation-range: 0px var(--condense-range);
+        }
+
+        html[data-header-condense] header[role="banner"] :is(.header-link, .main-logo-image, .bannertext, .site-menu-toggle, .join-game > strong:first-child),
+        html[data-header-condense] header[role="banner"] .header-link::before {
+            transform-origin: left center;
+            animation: site-condense-piece linear(0, 0.9 60%, 1) both;
+            animation-timeline: scroll(root block);
+            animation-range: 0px var(--condense-range);
+        }
+
+        html[data-header-condense] header[role="banner"] .header-link::before {
+            --condense-translate: var(--divider-translate);
+            --condense-scale: var(--divider-scale);
+        }
+
+        html[data-header-condense] header[role="banner"] :is(.tagline, .join-game-middle, .join-game-end) {
+            animation: site-condense-fold linear both;
+            animation-timeline: scroll(root block);
+            animation-range: 0px var(--condense-range);
+        }
+
+        /* The independent time-based glow runs its original three pulses. */
+        html[data-header-condense] header[role="banner"] .join-game:not(.scrolled-button) {
+            transform-origin: left center;
+            animation:
+                play-invitation calc(var(--lwc-duration-normal, 220ms) * 4) var(--lwc-ease, ease) 3,
+                site-condense-play linear(0, 0.9 60%, 1) both;
+            animation-timeline: auto, scroll(root block);
+            animation-range: normal, 0px var(--condense-range);
+        }
+    }
+}
+
+@keyframes site-condense-bar {
+    from { translate: 0 0; clip-path: inset(0 0 -40px); }
+    4% { clip-path: inset(0); }
+    to { translate: 0 var(--condense-range); clip-path: inset(0 0 var(--condense-range)); }
+}
+
+@keyframes site-condense-piece {
+    to { translate: var(--condense-translate); scale: var(--condense-scale); }
+}
+
+@keyframes site-condense-play {
+    to { translate: var(--condense-translate); scale: var(--condense-scale); }
+}
+
+@keyframes site-condense-fold {
+    40%, to { opacity: 0; }
+}
+
+
+/* On the common phone widths the wordmark keeps to one line beside PLAY, as it
+   does in the bar it condenses into. Narrower screens and enlarged text still
+   let it wrap rather than crowd PLAY. */
+@media (min-width: 355px) and (max-width: 413px) {
+    body:not(.home-page) header[role="banner"] .bannertext {
+        font-size: clamp(0.9rem, 4.15vw, 1.2rem);
+    }
 }
