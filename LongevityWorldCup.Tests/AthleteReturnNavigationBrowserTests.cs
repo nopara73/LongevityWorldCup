@@ -1,4 +1,5 @@
 using Microsoft.Playwright;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
@@ -278,6 +279,55 @@ public sealed class AthleteReturnNavigationBrowserTests(
         await page.Locator("#closeAthleteDetailsModal").ClickAsync();
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
         Assert.Equal(FilteredPath, new Uri(page.Url).PathAndQuery);
+    }
+
+    [Theory]
+    [InlineData(390, false)]
+    [InlineData(1280, true)]
+    public async Task ReloadingAProof_RestoresTheSelectedImageAndItsBackPath(int width, bool direct)
+    {
+        await using var context = await CreateContextAsync(width);
+        var page = direct ? await context.NewPageAsync() : await OpenLeaderboardAsync(context);
+        if (direct)
+        {
+            await NavigateToDocumentAsync(page, $"/athlete/{Michael}");
+            await WaitForProfileAsync(page, Michael);
+        }
+        else
+        {
+            await OpenMichaelAsync(page);
+        }
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Enlarge proof image 1", Exact = true }).ClickAsync();
+        var viewer = page.Locator(".lwc-viewer[open]");
+        await Assertions.Expect(viewer).ToHaveAttributeAsync("data-state", "open");
+        await viewer.GetByRole(AriaRole.Button, new() { Name = "Next image" }).ClickAsync();
+        await Assertions.Expect(viewer).ToHaveAttributeAsync("aria-label", new Regex("^Proof 2 of "));
+        await Assertions.Expect(viewer).ToHaveAttributeAsync("data-image-state", "ready");
+        var image = viewer.Locator(".lwc-viewer-stage img");
+        var selectedImage = await image.GetAttributeAsync("src");
+        Assert.False(string.IsNullOrWhiteSpace(selectedImage));
+
+        await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await WaitForProfileAsync(page, Michael);
+        await Assertions.Expect(viewer).ToHaveAttributeAsync("data-image-state", "ready");
+        await Assertions.Expect(image).ToHaveAttributeAsync("src", selectedImage!);
+        await Assertions.Expect(viewer.GetByRole(AriaRole.Button, new() { Name = "Close", Exact = true })).ToBeFocusedAsync();
+
+        await page.GoBackAsync();
+        await Assertions.Expect(viewer).ToBeHiddenAsync();
+        await WaitForProfileAsync(page, Michael);
+        await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Enlarge proof image 2", Exact = true })).ToBeFocusedAsync();
+        await page.GoForwardAsync();
+        await Assertions.Expect(image).ToHaveAttributeAsync("src", selectedImage!);
+        await page.GoBackAsync();
+        await Assertions.Expect(viewer).ToBeHiddenAsync();
+        if (!direct)
+        {
+            await page.GoBackAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await Assertions.Expect(page.Locator(".leaderboard tbody .athlete-name:visible").Filter(new() { HasText = "Michael Lustgarten" })).ToBeFocusedAsync();
+            Assert.Equal(FilteredPath, new Uri(page.Url).PathAndQuery);
+        }
     }
 
     [Fact]
