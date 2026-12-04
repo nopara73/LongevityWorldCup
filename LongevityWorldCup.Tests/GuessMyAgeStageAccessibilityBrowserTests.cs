@@ -293,9 +293,9 @@ public sealed class GuessMyAgeStageAccessibilityBrowserTests(
     }
 
     [Theory]
-    [InlineData(43, true)]
-    [InlineData(100, false)]
-    public async Task ResultBubbles_KeepTheAnswerReadableAndResetOnTheNextAthlete(int guess, bool overlap)
+    [InlineData(43)]
+    [InlineData(100)]
+    public async Task ResultBubbles_KeepTheAnswerReadableAndResetOnTheNextAthlete(int guess)
     {
         await using var context = await Browser.NewContextAsync(new BrowserNewContextOptions
         {
@@ -315,12 +315,16 @@ public sealed class GuessMyAgeStageAccessibilityBrowserTests(
         await GuessMyAgeBrowserTests.PauseClockAsync(page);
         await page.Locator(".gma-btn--primary").ClickAsync();
         await page.WaitForFunctionAsync("() => document.querySelector('#gmaRealBubble.is-settled')");
-        await Assertions.Expect(page.Locator("#gmaBubble")).ToHaveCSSAsync("opacity", overlap ? "0" : "0.4");
+        // The guess waits in its own lane, so its bubble steps aside whether or not it touches the answer.
+        await Assertions.Expect(page.Locator("#gmaBubble")).ToHaveCSSAsync("opacity", "0");
+        await Assertions.Expect(page.Locator("#gmaFinish .gma-finish-lane[data-lane='you'] .gma-finish-chip"))
+            .ToHaveTextAsync(guess.ToString(System.Globalization.CultureInfo.InvariantCulture));
         await Assertions.Expect(page.Locator("#gmaRealBubble")).ToHaveTextAsync("44");
         Assert.Contains($"Your guess: {guess}.", await page.Locator("#gmaStatus").TextContentAsync());
         await page.EvaluateAsync("() => window.openAthleteModalBySlug('aaron')");
         await page.WaitForFunctionAsync("() => document.querySelector('#detailsModal .modal-content.guess-mode:not(.is-loading)')?.dataset.athleteSlug === 'aaron'");
         await Assertions.Expect(page.Locator("#gmaBubble")).ToHaveCSSAsync("opacity", "1");
+        Assert.Equal(0, await page.Locator("#gmaFinish").CountAsync());
     }
 
     [Theory]

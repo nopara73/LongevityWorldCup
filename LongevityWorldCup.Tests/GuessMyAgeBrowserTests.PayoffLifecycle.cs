@@ -22,7 +22,7 @@ public sealed partial class GuessMyAgePayoffBrowserTests
                 const card = document.getElementById('guessAgeContainer');
                 card.style.animation = 'none';
                 card.style.transform = 'scale(1.2)';
-                document.getElementById('gmaGap').getAnimations().forEach(a => a.finish());
+                document.getElementById('gmaFinish').getAnimations({ subtree: true }).forEach(a => a.finish());
                 document.getElementById('gmaRealBubble').getAnimations().forEach(a => a.finish());
                 syncGmaGeometry();
             }
@@ -37,12 +37,14 @@ public sealed partial class GuessMyAgePayoffBrowserTests
                     + (age - Number(range.min)) / (Number(range.max) - Number(range.min)) * (range.offsetWidth - thumb));
                 const guess = document.getElementById('gmaBubble');
                 const real = document.getElementById('gmaRealBubble');
-                const gap = document.getElementById('gmaGap').getBoundingClientRect();
+                const finish = document.getElementById('gmaFinish');
+                const ruler = finish.getBoundingClientRect();
                 const x = element => { const r = element.getBoundingClientRect(); return r.left + r.width / 2; };
                 const gx = expected(Number(guess.dataset.age));
                 const ax = expected(Number(real.dataset.age));
                 return [Math.abs(x(guess) - gx), Math.abs(x(real) - ax),
-                    Math.abs(gap.left - Math.min(gx, ax)), Math.abs(gap.right - Math.max(gx, ax))];
+                    Math.abs(x(finish.querySelector('.gma-finish-needle')) - ax),
+                    Math.abs(ruler.left - rect.left), Math.abs(ruler.right - rect.right)];
             }
             """);
         Assert.All(errors, error => Assert.InRange(error, 0, 2));
@@ -173,7 +175,7 @@ public sealed partial class GuessMyAgePayoffBrowserTests
             () => document.querySelector('#detailsModal .modal-content').classList.add('is-loading')
             """);
         await page.Clock.RunForAsync(100);
-        Assert.Equal(0, await page.Locator(".gma-celebration-spark, .gma-pop-banner, .gma-reaction, #gmaGap").CountAsync());
+        Assert.Equal(0, await page.Locator(".gma-celebration-spark, .gma-pop-banner, .gma-reaction, #gmaFinish, #gmaBubble.gma-bubble-planted").CountAsync());
         Assert.Equal(0, await page.Locator("#gmaRealBubble, #guessAgeContainer.is-submitting, #guessAgeContainer.is-revealing, #guessAgeContainer.celebrate-better").CountAsync());
         Assert.Null(await page.Locator("#guessAgeContainer").GetAttributeAsync("data-gma-reaction"));
         Assert.Equal("", await page.Locator("#guessAgeContainer").EvaluateAsync<string>("e => e.style.getPropertyValue('--gma-exit-height')"));

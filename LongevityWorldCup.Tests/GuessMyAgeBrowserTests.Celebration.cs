@@ -153,9 +153,8 @@ public sealed class GuessMyAgeCelebrationBrowserTests(
         Assert.False(await page.Locator("#closeAthleteDetailsModal").EvaluateAsync<bool>(
             "element => element === document.activeElement"));
         Assert.Equal(0, await page.Locator("#gmaRealBubble").CountAsync());
-        var reactionSnapshot = await page.EvaluateAsync<JsonElement>("() => window.__gmaReactionPromise");
-        Assert.Equal(1, reactionSnapshot.GetProperty("count").GetInt32());
-        Assert.Equal("beside-portrait", reactionSnapshot.GetProperty("placement").GetString());
+        // The reaction waits for the answer to land, so it cannot give away the direction.
+        Assert.Equal(0, await page.Locator(".gma-reaction").CountAsync());
 
         await page.Clock.RunForAsync(1979);
         Assert.Equal(0, await page.Locator("#gmaRealBubble").CountAsync());
@@ -199,7 +198,9 @@ public sealed class GuessMyAgeCelebrationBrowserTests(
         Assert.Equal(0, await page.Locator(".gma-result-actions").CountAsync());
         Assert.True(await page.Locator("#closeAthleteDetailsModal").EvaluateAsync<bool>(
             "element => element === document.activeElement"));
-        Assert.Equal(0, await page.Locator(".gma-reaction").CountAsync());
+        var reactionSnapshot = await page.EvaluateAsync<JsonElement>("() => window.__gmaReactionPromise");
+        Assert.Equal(1, reactionSnapshot.GetProperty("count").GetInt32());
+        Assert.Equal("beside-portrait", reactionSnapshot.GetProperty("placement").GetString());
         await Assertions.Expect(page.Locator("#gmaBubble")).ToHaveCSSAsync("opacity", "0");
         var settledBubbleThumbDelta = await page.EvaluateAsync<double>(
             """
@@ -218,6 +219,7 @@ public sealed class GuessMyAgeCelebrationBrowserTests(
             }
             """);
         Assert.InRange(settledBubbleThumbDelta, 0, 2.5);
+        await page.Clock.RunForAsync(FinishBeatMs);
         await page.GetByText("You beat the crowd!", new PageGetByTextOptions { Exact = true }).WaitForAsync();
 
         var sparkSnapshot = await page.EvaluateAsync<JsonElement>("() => window.__gmaCelebrationSparkPromise");
@@ -569,6 +571,8 @@ public sealed class GuessMyAgeCelebrationBrowserTests(
 
         await PauseClockAsync(page);
         await page.Locator("#guessAgeContainer .gma-btn--primary").ClickAsync();
+        // The verdict follows the finish's zoom-and-score beat on the page clock.
+        await AdvanceRevealUntilAsync(page, "() => !!document.querySelector('.gma-pop-banner')");
         await page.GetByText("Bullseye!", new PageGetByTextOptions { Exact = true }).WaitForAsync();
 
         var statusCopy = await page.Locator("#gmaStatus").InnerTextAsync();

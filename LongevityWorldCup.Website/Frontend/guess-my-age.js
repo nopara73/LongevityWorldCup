@@ -111,7 +111,7 @@ const resetObserver = new MutationObserver(mutations => {
     if (isUnavailable) {
         cancelGmaPresentation();
         clearGmaEphemera();
-        document.getElementById('gmaGap')?.remove();
+        removeGmaFinish();
         document.getElementById('gmaRealBubble')?.remove();
         delete gmaCard.dataset.gmaReaction;
         gmaCard.classList.remove('is-submitting', 'is-revealing', 'celebrate-exact', 'celebrate-better', 'gma-done');
@@ -164,7 +164,7 @@ const resetObserver = new MutationObserver(mutations => {
 
         const oldRealBubble = document.getElementById('gmaRealBubble');
         if (oldRealBubble) oldRealBubble.remove();
-        document.getElementById('gmaGap')?.remove();
+        removeGmaFinish();
         delete gmaCard.dataset.gmaReaction;
         modalContent.classList.remove('gma-handoff');
 
@@ -361,6 +361,7 @@ function positionGmaRevealBubble(realBubble, age) {
 }
 
 function syncGmaGeometry() {
+    layoutGmaFinish();
     const realBubble = document.getElementById('gmaRealBubble');
     if (!realBubble) return;
 
@@ -372,37 +373,198 @@ function syncGmaGeometry() {
 
     const revealedAge = Number.parseFloat(realBubble.dataset.age || realBubble.textContent);
     if (Number.isFinite(revealedAge)) positionGmaBubble(realBubble, revealedAge);
-    positionGmaGap();
 }
 
-// After the reveal, a dimension line under the track spans the guess and the real age,
-// drawn from the guess toward the answer, so the miss reads as a distance.
-function positionGmaGap() {
-    const gap = document.getElementById('gmaGap');
-    if (!gap) return;
-    const guessGeometry = gmaGeometryForAge(Number(gap.dataset.guess));
-    const actualGeometry = gmaGeometryForAge(Number(gap.dataset.actual));
-    if (guessGeometry.bubbleLeft == null || actualGeometry.bubbleLeft == null) return;
-    const left = Math.min(guessGeometry.bubbleLeft, actualGeometry.bubbleLeft);
-    const width = Math.abs(actualGeometry.bubbleLeft - guessGeometry.bubbleLeft);
-    gap.style.left = `${left}px`;
-    gap.style.width = `${width}px`;
-    gap.style.top = `${gmaRange.offsetTop + gmaRange.offsetHeight}px`;
-    gap.dataset.from = guessGeometry.bubbleLeft <= actualGeometry.bubbleLeft ? 'left' : 'right';
+/*
+ * The photo finish. Submitting plants the guess as a pin under the track while the answer
+ * runs above it. Once the answer lands, the ruler zooms in about it: the guess and the
+ * crowd each get a lane, measured against the answer, so a near miss has room to read.
+ */
+const GMA_FINISH_ZOOM_MS = 800;
+const GMA_FINISH_FAST_ZOOM_MS = 560;
+
+function gmaFinishNumber(value) {
+    const rounded = Math.round(value * 10) / 10;
+    return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
-function showGmaGap(guess, actual, tone) {
-    document.getElementById('gmaGap')?.remove();
-    if (Math.round(guess) === Math.round(actual)) return;
-    const gap = document.createElement('span');
-    gap.id = 'gmaGap';
-    gap.className = 'gma-gap';
-    gap.setAttribute('aria-hidden', 'true');
-    gap.dataset.guess = String(clampGmaAge(guess));
-    gap.dataset.actual = String(clampGmaAge(actual));
-    gap.dataset.tone = tone;
-    gmaSliderWrap.insertBefore(gap, gmaBubble);
-    positionGmaGap();
+function createGmaFinishLane(kind, value) {
+    const lane = document.createElement('span');
+    lane.className = 'gma-finish-lane';
+    lane.dataset.lane = kind;
+    lane.dataset.value = String(clampGmaAge(value));
+    const bar = document.createElement('span');
+    bar.className = 'gma-finish-bar';
+    const chip = document.createElement('span');
+    chip.className = 'gma-finish-chip';
+    const icon = document.createElement('i');
+    icon.className = `fas fa-${kind === 'crowd' ? 'people-group' : 'user'}`;
+    icon.setAttribute('aria-hidden', 'true');
+    const number = document.createElement('span');
+    number.textContent = gmaFinishNumber(value);
+    chip.append(icon, number);
+    const miss = document.createElement('span');
+    miss.className = 'gma-finish-miss';
+    lane.append(bar, chip, miss);
+    return lane;
+}
+
+function plantGmaGuess(guess) {
+    removeGmaFinish();
+    const finish = document.createElement('div');
+    finish.id = 'gmaFinish';
+    finish.className = 'gma-finish';
+    finish.setAttribute('aria-hidden', 'true');
+    finish.dataset.state = 'pinned';
+    const ruler = document.createElement('span');
+    ruler.className = 'gma-finish-ruler';
+    const needle = document.createElement('span');
+    needle.className = 'gma-finish-needle';
+    finish.append(ruler, needle, createGmaFinishLane('you', guess));
+    gmaSliderWrap.insertBefore(finish, gmaBubble);
+    gmaCard.dataset.gmaFinish = 'pinned';
+    gmaBubble.classList.add('gma-bubble-planted');
+    layoutGmaFinish();
+    return finish;
+}
+
+function removeGmaFinish() {
+    document.getElementById('gmaFinish')?.remove();
+    delete gmaCard.dataset.gmaFinish;
+    gmaBubble.classList.remove('gma-bubble-planted');
+}
+
+// Every position is laid out from one scale and one fixed point, the answer. Zooming
+// changes only the scale, so the answer and its bubble stay where they landed.
+function layoutGmaFinish() {
+    const finish = document.getElementById('gmaFinish');
+    const width = gmaRange.offsetWidth;
+    if (!finish || width <= 0) return;
+    finish.style.left = `${gmaRange.offsetLeft}px`;
+    finish.style.top = `${gmaRange.offsetTop}px`;
+    finish.style.width = `${width}px`;
+
+    const thumb = Number.parseFloat(getComputedStyle(gmaRange).getPropertyValue('--gma-thumb-size')) || 64;
+    const min = +gmaRange.min;
+    const baseScale = Math.max(0, width - thumb) / Math.max(1, +gmaRange.max - min);
+    const baseX = age => (thumb / 2) + ((clampGmaAge(age) - min) * baseScale);
+    const lanes = [...finish.querySelectorAll('.gma-finish-lane')];
+    const hasAnswer = finish.dataset.actual != null;
+    const anchor = hasAnswer ? Number(finish.dataset.actual) : Number(lanes[0]?.dataset.value);
+    const anchorX = baseX(anchor);
+    let scale = baseScale;
+
+    if (hasAnswer && finish.dataset.state !== 'opening') {
+        const chipHalf = Math.max(...lanes.map(lane => lane.querySelector('.gma-finish-chip').offsetWidth / 2), 0);
+        const pad = chipHalf + 6;
+        const values = lanes.map(lane => Number(lane.dataset.value));
+        const below = Math.max(0, ...values.map(value => anchor - value));
+        const above = Math.max(0, ...values.map(value => value - anchor));
+        // At most about nine years across the lane, so an exact guess still shows a ruler.
+        scale = width / 9;
+        if (below > 0) scale = Math.min(scale, (anchorX - pad) / below);
+        if (above > 0) scale = Math.min(scale, (width - pad - anchorX) / above);
+        scale = Math.max(baseScale, scale);
+    }
+
+    const x = age => anchorX + ((clampGmaAge(age) - anchor) * scale);
+    finish.style.setProperty('--gma-finish-year', `${scale}px`);
+    finish.style.setProperty('--gma-finish-origin', `${anchorX - (anchor * scale)}px`);
+    finish.style.setProperty('--gma-finish-answer', `${anchorX}px`);
+
+    lanes.forEach(lane => {
+        const value = Number(lane.dataset.value);
+        const valueX = x(value);
+        const chip = lane.querySelector('.gma-finish-chip');
+        chip.style.left = `${valueX}px`;
+        if (!hasAnswer) return;
+        const bar = lane.querySelector('.gma-finish-bar');
+        bar.style.left = `${Math.min(valueX, anchorX)}px`;
+        bar.style.width = `${Math.abs(anchorX - valueX)}px`;
+
+        // The miss stands just past the answer, on the side away from its lane's bar, so
+        // the lanes' misses line up beside the finish line. A crowded side flips it.
+        const miss = lane.querySelector('.gma-finish-miss');
+        const chipHalf = chip.offsetWidth / 2;
+        const clearance = Math.max(6, chipHalf + 6 - Math.abs(valueX - anchorX));
+        const missWidth = miss.offsetWidth;
+        let after = value <= anchor;
+        if (after && anchorX + clearance + missWidth > width) after = false;
+        else if (!after && anchorX - clearance - missWidth < 0) after = true;
+        miss.dataset.side = after ? 'after' : 'before';
+        miss.style.left = `${after ? anchorX + clearance : anchorX - clearance}px`;
+    });
+}
+
+// The answer has landed: open the lanes at the ruler's own scale, then zoom in about it.
+function showGmaFinish(guess, actual, crowd, tone) {
+    const finish = document.getElementById('gmaFinish') || plantGmaGuess(guess);
+    finish.dataset.actual = String(clampGmaAge(actual));
+    finish.dataset.tone = tone;
+    const misses = [['you', guess]];
+    if (Number.isFinite(crowd)) {
+        finish.append(createGmaFinishLane('crowd', crowd));
+        misses.push(['crowd', crowd]);
+    }
+    finish.dataset.lanes = String(misses.length);
+    const distances = misses.map(([kind, value]) => [kind, Math.abs(actual - value)]);
+    distances.forEach(([kind, distance]) => {
+        const lane = finish.querySelector(`.gma-finish-lane[data-lane="${kind}"]`);
+        lane.querySelector('.gma-finish-miss').textContent = gmaFinishNumber(distance);
+    });
+    if (distances.length === 2 && distances[0][1] !== distances[1][1]) {
+        const closer = distances[0][1] < distances[1][1] ? 'you' : 'crowd';
+        finish.querySelector(`.gma-finish-lane[data-lane="${closer}"]`).dataset.closer = '';
+    }
+    gmaCard.dataset.gmaFinish = 'open';
+
+    if (prefersReducedGmaMotion()) {
+        finish.dataset.state = 'scored';
+        layoutGmaFinish();
+        return 0;
+    }
+
+    finish.dataset.state = 'opening';
+    layoutGmaFinish();
+    void finish.offsetWidth;
+    finish.dataset.state = 'zoomed';
+    layoutGmaFinish();
+    const zoom = modalContent.classList.contains('gma-fast') ? GMA_FINISH_FAST_ZOOM_MS : GMA_FINISH_ZOOM_MS;
+    finish.style.setProperty('--gma-finish-zoom', `${zoom}ms`);
+    return zoom;
+}
+
+// Holds a beat of the reveal; a newer presentation or a closed dialog ends it early,
+// and turning on reduced motion skips the rest of it, like the prelude and travel.
+function holdGmaBeat(ms, presentation) {
+    if (ms <= 0) return Promise.resolve(isCurrentGmaPresentation(presentation));
+    return new Promise(resolve => {
+        let timer = 0;
+        const motionQuery = typeof window.matchMedia === 'function'
+            ? window.matchMedia('(prefers-reduced-motion: reduce)')
+            : null;
+        const handleMotionChange = event => {
+            if (event.matches) finishBeat(true);
+        };
+        const finishBeat = shouldContinue => {
+            window.clearTimeout(timer);
+            if (typeof motionQuery?.removeEventListener === 'function') {
+                motionQuery.removeEventListener('change', handleMotionChange);
+            } else if (typeof motionQuery?.removeListener === 'function') {
+                motionQuery.removeListener(handleMotionChange);
+            }
+            if (cancelCurrentGmaReveal === cancelBeat) cancelCurrentGmaReveal = null;
+            resolve(shouldContinue && isCurrentGmaPresentation(presentation));
+        };
+        const cancelBeat = () => finishBeat(false);
+        cancelCurrentGmaReveal = cancelBeat;
+        if (typeof motionQuery?.addEventListener === 'function') {
+            motionQuery.addEventListener('change', handleMotionChange);
+        } else if (typeof motionQuery?.addListener === 'function') {
+            motionQuery.addListener(handleMotionChange);
+        }
+        timer = window.setTimeout(() => finishBeat(true), ms);
+    });
 }
 
 window.addEventListener('resize', () => window.requestAnimationFrame(syncGmaGeometry), { passive: true });
@@ -1278,7 +1440,7 @@ function launchGmaExactJackpot(presentation) {
 function gmaStageProtectionClip(layer) {
     const viewport = layer.getBoundingClientRect();
     const regions = [...document.querySelectorAll(
-        '#detailsModal .portrait-wrapper, #detailsModal .pro-badge, #gmaBubble, #gmaRealBubble, #gmaRange, '
+        '#detailsModal .portrait-wrapper, #detailsModal .pro-badge, #gmaBubble, #gmaRealBubble, #gmaRange, #gmaFinish, '
         + '#guessAgeContainer .gma-heading, #guessAgeContainer .chrono-age-heading, '
         + '#gmaPayoffRegion, #closeAthleteDetailsModal')]
         .map(element => {
@@ -1586,7 +1748,7 @@ function restoreGuessControls(message, focusTarget) {
     gmaSubmitBtn.disabled = false;
     gmaBubble.classList.remove('gma-bubble-inactive', 'gma-bubble-overlap');
     document.getElementById('gmaRealBubble')?.remove();
-    document.getElementById('gmaGap')?.remove();
+    removeGmaFinish();
     delete gmaCard.dataset.gmaReaction;
     clearGmaEphemera();
     syncRange();
@@ -1651,6 +1813,13 @@ gmaSubmitBtn.addEventListener('click', async function () {
     gmaRange.style.pointerEvents = 'none';
     setGmaRangeResultState(true);
     gmaSubmitBtn.disabled = true;
+    try {
+        plantGmaGuess(userGuess);
+    } catch (plantError) {
+        // The pin is decoration; the guess itself must still go through.
+        removeGmaFinish();
+        console.warn('Could not plant the Guess My Age pin.', plantError);
+    }
 
     try {
         const query = new URLSearchParams({
@@ -1756,7 +1925,9 @@ gmaSubmitBtn.addEventListener('click', async function () {
         gmaCard.removeAttribute('aria-busy');
         gmaCard.dataset.gmaReaction = reactionKind;
         modalContent.classList.add('gma-result-ready');
-        showGmaReaction(reactionKind);
+        // The exact guess's eyes are part of the feint. Every other reaction waits for the
+        // answer to land, so it cannot give away which way the answer will run.
+        if (reactionKind === 'exact') showGmaReaction(reactionKind);
 
         const preludeCompleted = await preludePromise;
         if (!preludeCompleted || !isCurrentGmaPresentation(presentation)) return;
@@ -1777,8 +1948,22 @@ gmaSubmitBtn.addEventListener('click', async function () {
         if (!revealCompleted || !isCurrentGmaPresentation(presentation)) return;
 
         cancelGmaMotionEphemera();
+        if (reactionKind !== 'exact') showGmaReaction(reactionKind);
         focusGmaCloseControl();
-        showGmaGap(userGuess, realAge, isFirstGuess ? 'first' : beatCrowd ? 'crowd' : 'plain');
+        const finishTone = userError === 0 ? 'exact' : isFirstGuess ? 'first' : beatCrowd ? 'crowd' : 'plain';
+        let zoomMs = 0;
+        try {
+            zoomMs = showGmaFinish(userGuess, realAge, result.previousCrowdAge, finishTone);
+        } catch (finishError) {
+            // Like the celebrations, the finish must never turn a completed round into a retry.
+            removeGmaFinish();
+            console.warn('Could not draw the Guess My Age finish.', finishError);
+        }
+        // The lanes settle first; the misses and the verdict follow once they can be read.
+        if (!await holdGmaBeat(zoomMs, presentation)) return;
+        const finish = document.getElementById('gmaFinish');
+        if (finish) finish.dataset.state = 'scored';
+        if (!await holdGmaBeat(zoomMs > 0 && !prefersReducedGmaMotion() ? 260 : 0, presentation)) return;
 
         const outcomeDwell = userError === 0 && !prefersReducedGmaMotion()
             ? 16000

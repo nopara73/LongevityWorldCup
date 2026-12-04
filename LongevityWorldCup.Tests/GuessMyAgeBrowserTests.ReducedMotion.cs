@@ -87,6 +87,9 @@ public sealed class GuessMyAgeReducedMotionBrowserTests(
             "() => document.getElementById('gmaRealBubble')?.classList.contains('is-settled') === true");
 
         Assert.Equal("41", await page.Locator("#gmaRealBubble").InnerTextAsync());
+        // Reduced motion skips the zoom: the lanes arrive already scored and still.
+        Assert.True(await page.Locator("#gmaFinish").EvaluateAsync<bool>(
+            "finish => finish.dataset.state === 'scored' && finish.getAnimations({ subtree: true }).length === 0"));
         Assert.True(await page.Locator("#guessAgeContainer .gma-actions").EvaluateAsync<bool>(
             "element => getComputedStyle(element).animationName === 'none' && element.getAnimations().length === 0"));
         var reducedMotionOldActions = await page.Locator("#guessAgeContainer .gma-actions").EvaluateAsync<double[]>(
@@ -325,7 +328,8 @@ public sealed class GuessMyAgeReducedMotionBrowserTests(
         Assert.False(await range.EvaluateAsync<bool>("element => element.inert"));
         Assert.True(await page.EvaluateAsync<bool>(
             "() => !JSON.parse(localStorage.getItem('gmaAllGuesses') || '{}')['failed-history-test']"));
-        Assert.Equal(0, await page.Locator("#gmaRealBubble").CountAsync());
+        Assert.Equal(0, await page.Locator("#gmaRealBubble, #gmaFinish, #gmaBubble.gma-bubble-planted").CountAsync());
+        Assert.Null(await page.Locator("#guessAgeContainer").GetAttributeAsync("data-gma-finish"));
         Assert.False(await page.Locator("#detailsModal .modal-content").EvaluateAsync<bool>(
             "element => element.classList.contains('gma-result-ready')"));
         Assert.False(await page.Locator("#closeAthleteDetailsModal").IsVisibleAsync());

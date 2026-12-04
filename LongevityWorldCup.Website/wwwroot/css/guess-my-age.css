@@ -710,52 +710,280 @@
     100% { transform: translateX(-50%) scale(1); }
 }
 
-/* The miss as a dimension line under the track: drawn from the guess to the answer. */
-.gma-gap {
-    --gma-gap-color: var(--athlete-modal-cream, rgba(246,244,237,.92));
+/*
+ * The photo finish. Submitting plants the guess as a pin under the track while the
+ * answer runs above it. When the answer lands, the track opens into lanes (yours, and
+ * the crowd's when there is one) and the ruler zooms in about the answer, so a near
+ * miss has room to read. The misses stand beside the finish line once the lanes settle.
+ */
+.gma-finish {
+    /* The lanes share the track, the ruler room under it and most of the gap above the
+       dock, leaving the banner that lands there a little air. */
+    --gma-finish-room: calc(var(--gma-track, 3rem) + var(--gma-ruler-room, 1.1rem) + var(--gma-slider-gap, 1.1rem) - 0.5rem);
+    --gma-finish-ruler: 0.5rem;
+    --gma-finish-lane-gap: 4px;
+    --gma-lane-h: min(2.75rem, calc((var(--gma-finish-room) - var(--gma-finish-ruler) - 3px - var(--gma-finish-lane-gap)) / 2));
+    --gma-finish-ruler-top: calc(2 * var(--gma-lane-h) + var(--gma-finish-lane-gap) + 3px);
+    /* On short screens a chip may stand 1px proud of its lane, never into the next one. */
+    --gma-chip-h: clamp(min(1.25rem, calc(var(--gma-lane-h) + 2px)), calc(var(--gma-lane-h) - 4px), 2rem);
+    --gma-finish-tone: var(--athlete-modal-cream, rgba(246,244,237,.92));
+    --gma-finish-muted: var(--athlete-modal-cream-border, rgba(246,244,237,.52));
+    /* A camera move: it eases out of the landing, travels, and settles. */
+    --gma-finish-ease: cubic-bezier(.65, 0, .25, 1);
+    --gma-finish-move: var(--gma-finish-zoom, 800ms) var(--gma-finish-ease);
     position: absolute;
-    z-index: 1;
-    height: 6px;
-    margin-top: 6px;
-    border-radius: 999px;
-    background: var(--gma-gap-color);
-    box-shadow: 0 0 0.6rem color-mix(in srgb, var(--gma-gap-color) 45%, transparent);
+    z-index: 3;
+    height: calc(var(--gma-finish-ruler-top) + var(--gma-finish-ruler));
     pointer-events: none;
-    transform-origin: left center;
-    animation: gma-gap-draw calc(var(--lwc-duration-normal, 220ms) * 2.6) cubic-bezier(.2, .8, .2, 1) var(--lwc-duration-fast, 140ms) both;
+    font-variant-numeric: tabular-nums;
 }
 
-.gma-gap[data-from="right"] {
+/* With no banner to follow, the finish is the payoff and takes the dock's room as well. */
+.gma-finish[data-tone="plain"] {
+    --gma-finish-room: calc(var(--gma-track, 3rem) + var(--gma-ruler-room, 1.1rem) + var(--gma-slider-gap, 1.1rem) + var(--gma-dock-height, 3.5rem));
+}
+
+.gma-finish[data-lanes="1"] {
+    --gma-finish-ruler-top: calc(var(--gma-track, 3rem) + 4px);
+}
+
+.gma-finish[data-tone="crowd"] {
+    --gma-finish-tone: var(--lwc-accent-bright, #19c3d1);
+}
+
+.gma-finish:is([data-tone="first"], [data-tone="exact"]) {
+    --gma-finish-tone: #f4d260;
+}
+
+.gma-finish-lane {
+    --gma-lane-tone: var(--gma-finish-tone);
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(var(--gma-track, 3rem) + 3px);
+    height: var(--gma-chip-h);
+    transition: top var(--gma-finish-move), height var(--gma-finish-move);
+}
+
+.gma-finish-lane[data-lane="crowd"] {
+    --gma-lane-tone: var(--gma-finish-muted);
+    top: 0;
+    height: var(--gma-track, 3rem);
+}
+
+.gma-finish-lane::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: rgba(255,255,255,.1);
+    box-shadow: inset 0 1px 3px rgba(0,0,0,.35);
+    opacity: 0;
+    transition: opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), box-shadow var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
+}
+
+/* Two lanes share the track's height and the ruler room under it; a lone lane is the track. */
+.gma-finish:is([data-state="zoomed"], [data-state="scored"])[data-lanes="2"] .gma-finish-lane[data-lane="crowd"] {
+    top: 0;
+    height: var(--gma-lane-h);
+}
+
+.gma-finish:is([data-state="zoomed"], [data-state="scored"])[data-lanes="2"] .gma-finish-lane[data-lane="you"] {
+    top: calc(var(--gma-lane-h) + var(--gma-finish-lane-gap));
+    height: var(--gma-lane-h);
+}
+
+.gma-finish:is([data-state="zoomed"], [data-state="scored"])[data-lanes="1"] .gma-finish-lane {
+    top: 0;
+    height: var(--gma-track, 3rem);
+}
+
+.gma-finish:not([data-state="pinned"]) .gma-finish-lane::before {
+    opacity: 1;
+}
+
+.gma-finish[data-state="scored"] .gma-finish-lane[data-closer]::before {
+    box-shadow: inset 0 1px 3px rgba(0,0,0,.35), 0 0 0 1px color-mix(in srgb, var(--gma-lane-tone) 70%, transparent), 0 0 0.9rem color-mix(in srgb, var(--gma-lane-tone) 30%, transparent);
+}
+
+.gma-finish[data-tone="exact"] .gma-finish-lane[data-lane="you"]::before {
+    background: linear-gradient(90deg, #8a5c00 0%, #d5a928 23%, #fff0a6 48%, #c18b11 70%, #fff1aa 88%, #d1d5db 100%);
+    box-shadow: inset 0 0 0.45rem rgba(72, 48, 0, 0.35), 0 0 1.3rem rgba(255, 215, 0, 0.52);
+}
+
+.gma-finish-chip {
+    position: absolute;
+    z-index: 2;
+    top: 50%;
+    left: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
+    box-sizing: border-box;
+    height: var(--gma-chip-h);
+    padding: 0 0.65em;
+    border: 2px solid var(--gma-lane-tone);
+    border-radius: 999px;
+    background: rgba(10,12,12,.96);
+    color: var(--athlete-modal-cream, rgba(246,244,237,.92));
+    font-size: calc(var(--gma-chip-h) * 0.56);
+    font-weight: 700;
+    line-height: 1;
+    white-space: nowrap;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0.35rem 0.9rem rgba(0,0,0,.35);
+    transition: left var(--gma-finish-move), border-color var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
+}
+
+.gma-finish-chip i {
+    font-size: 0.85em;
+    opacity: 0.8;
+}
+
+/* The guess bubble drops toward the track as the pin it leaves behind pops up under it. */
+#guessAgeContainer #gmaBubble.gma-bubble-planted {
+    opacity: 0;
+    transform: translateX(-50%) translateY(calc(var(--gma-bubble-room, 5rem) * 0.7)) scale(0.36);
+}
+
+/* The pin is planted where the guess was let go; it never slides there from the edge. */
+.gma-finish[data-state="pinned"] .gma-finish-chip {
+    transition: none;
+    animation: gma-finish-plant calc(var(--lwc-duration-normal, 220ms) * 1.6) cubic-bezier(.3, 1.5, .5, 1) var(--lwc-duration-fast, 140ms) both;
+}
+
+@keyframes gma-finish-plant {
+    from {
+        opacity: 0;
+        transform: translate(-50%, -110%) scale(0.5);
+    }
+    to {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1);
+    }
+}
+
+/* The miss, measured from the guess to the answer. */
+.gma-finish-bar {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 0;
+    height: 6px;
+    margin-top: -3px;
+    border-radius: 999px;
+    background: var(--gma-lane-tone);
+    box-shadow: 0 0 0.6rem color-mix(in srgb, var(--gma-lane-tone) 45%, transparent);
+    opacity: 0;
+    transition: left var(--gma-finish-move), width var(--gma-finish-move), opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), background-color var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
+}
+
+.gma-finish:not([data-state="pinned"]) .gma-finish-bar {
+    opacity: 1;
+}
+
+/* The finish line drops from the answer's pointer through every lane to the ruler. */
+.gma-finish-needle {
+    position: absolute;
+    z-index: 1;
+    top: -6px;
+    height: calc(var(--gma-finish-ruler-top) + var(--gma-finish-ruler) + 6px);
+    left: var(--gma-finish-answer, 50%);
+    width: 2px;
+    margin-left: -1px;
+    border-radius: 2px;
+    background: var(--athlete-modal-cream, rgba(246,244,237,.92));
+    box-shadow: 0 0 0.5rem rgba(246,244,237,.55);
+    opacity: 0;
+    transform: scaleY(0);
+    transform-origin: top;
+    transition: opacity var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), transform calc(var(--lwc-duration-normal, 220ms) * 1.6) var(--gma-finish-ease);
+}
+
+.gma-finish[data-tone="exact"] .gma-finish-needle {
+    background: #f4d260;
+    box-shadow: 0 0 0.6rem rgba(255, 215, 0, 0.7);
+}
+
+.gma-finish:not([data-state="pinned"]) .gma-finish-needle {
+    opacity: 1;
+    transform: none;
+}
+
+/* A year per tick and every fifth year taller, re-spaced as the ruler zooms. */
+.gma-finish-ruler {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: var(--gma-finish-ruler-top);
+    height: var(--gma-finish-ruler);
+    background:
+        linear-gradient(90deg, var(--athlete-modal-cream-border, rgba(246,244,237,.52)) 0 2px, transparent 2px) calc(var(--gma-finish-origin, 0px) - 1px) 0 / calc(var(--gma-finish-year, 4px) * 5) 100% repeat-x,
+        linear-gradient(90deg, var(--athlete-modal-border, rgba(246,244,237,.34)) 0 1px, transparent 1px) calc(var(--gma-finish-origin, 0px) - 0.5px) 100% / var(--gma-finish-year, 4px) 50% repeat-x;
+    -webkit-mask: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
+    mask: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
+    opacity: 0;
+    transition: opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), background-size var(--gma-finish-move), background-position var(--gma-finish-move);
+}
+
+.gma-finish:not([data-state="pinned"]) .gma-finish-ruler {
+    opacity: 0.85;
+}
+
+
+
+.gma-finish-miss {
+    position: absolute;
+    z-index: 2;
+    top: 50%;
+    left: 0;
+    color: var(--athlete-modal-cream, rgba(246,244,237,.92));
+    font-size: calc(var(--gma-chip-h) * 0.9);
+    font-weight: 800;
+    line-height: 1;
+    text-shadow: 0 1px 0.5rem rgba(0,0,0,.45);
+    opacity: 0;
+    transform: translateY(-50%) scale(0.6);
+    transform-origin: left center;
+    transition: opacity var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), transform calc(var(--lwc-duration-normal, 220ms) * 1.5) cubic-bezier(.3, 1.5, .5, 1);
+}
+
+.gma-finish:not([data-tone="plain"]) .gma-finish-lane[data-lane="you"] .gma-finish-miss {
+    color: var(--gma-finish-tone);
+}
+
+/* Zero years off sits on the gold lane, so it takes the gold bubble's ink. */
+.gma-finish[data-tone="exact"] .gma-finish-lane[data-lane="you"] .gma-finish-miss {
+    color: #473200;
+    text-shadow: 0 1px 0 rgba(255, 248, 205, 0.6);
+}
+
+.gma-finish-miss[data-side="before"] {
+    translate: -100% 0;
     transform-origin: right center;
 }
 
-.gma-gap::before,
-.gma-gap::after {
-    content: '';
-    position: absolute;
-    top: 50%;
-    width: 3px;
-    height: 16px;
-    border-radius: 2px;
-    background: inherit;
-    transform: translateY(-50%);
+.gma-finish[data-state="scored"] .gma-finish-miss {
+    opacity: 1;
+    transform: translateY(-50%) scale(1);
 }
 
-.gma-gap::before { left: 0; }
-.gma-gap::after { right: 0; }
-
-.gma-gap[data-tone="crowd"] {
-    --gma-gap-color: var(--lwc-accent-bright, #19c3d1);
+.gma-finish[data-state="opening"],
+.gma-finish[data-state="opening"] *,
+.gma-finish[data-state="opening"] *::before {
+    transition: none !important;
 }
 
-.gma-gap[data-tone="first"] {
-    --gma-gap-color: #f4d260;
+/* The finish takes the track's place; the native track and its decade ticks step back. */
+#detailsModal .gma-card[data-gma-finish="open"] #gmaRange,
+#detailsModal .gma-card[data-gma-finish="open"] .gma-slider-wrap::after,
+#detailsModal .gma-card[data-gma-finish="open"] .gma-slider-wrap::before {
+    opacity: 0;
 }
 
-@keyframes gma-gap-draw {
-    from { opacity: 0; transform: scaleX(0); }
-    20% { opacity: 1; }
-    to { opacity: 1; transform: scaleX(1); }
+#detailsModal .gma-slider-wrap::after,
+#detailsModal .guess-mode .gma-slider-wrap::before {
+    transition: opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
 }
 
     #gmaRealBubble::after {
@@ -2004,6 +2232,11 @@
 #detailsModal .gma-btn--primary:focus-visible {
     filter: brightness(1.04);
 }
+/* A press sinks the button, so committing the guess is felt as well as seen. */
+#detailsModal .gma-btn:active:not(:disabled) {
+    transform: translateY(1px) scale(0.97);
+    box-shadow: 0 0.3rem 0.8rem rgba(0,0,0,.24);
+}
 /* The payoff banner lands in the slot the buttons just left, at their height. */
 #detailsModal .gma-pop-banner {
     flex-wrap: wrap;
@@ -2217,6 +2450,7 @@
 #detailsModal .modal-content.gma-motion-stopped #guessAgeContainer,
 #detailsModal .modal-content.gma-motion-stopped #guessAgeContainer *,
 #detailsModal .modal-content.gma-motion-stopped #guessAgeContainer *::after,
+#detailsModal .modal-content.gma-motion-stopped .gma-finish-lane::before,
 #detailsModal .modal-content.gma-motion-stopped .portrait-wrapper,
 #detailsModal .modal-content.gma-motion-stopped .portrait-wrapper::before,
 #detailsModal .modal-content.gma-motion-stopped .portrait-wrapper::after,
@@ -2252,7 +2486,9 @@
     .gma-trollface-container,
     .gma-trollface-container img,
     .gma-pop-banner-mark,
-    .gma-gap,
+    .gma-finish,
+    .gma-finish *,
+    .gma-finish *::before,
     #gmaStatus,
     #detailsModal .modal-content.gma-handoff *,
     #detailsModal .modal-content #athlete-profile,

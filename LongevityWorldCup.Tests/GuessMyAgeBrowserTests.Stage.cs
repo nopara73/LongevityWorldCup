@@ -158,7 +158,7 @@ public sealed class GuessMyAgeStageBrowserTests(
         await PauseClockAsync(page);
         await page.Clock.RunForAsync(2100);
         await page.WaitForFunctionAsync("() => document.getElementById('gmaRealBubble')");
-        await page.Clock.RunForAsync(7400);
+        await page.Clock.RunForAsync(7400 + FinishBeatMs);
         await page.GetByText("You beat the crowd!", new PageGetByTextOptions { Exact = true }).WaitForAsync();
         await page.WaitForFunctionAsync(
             """

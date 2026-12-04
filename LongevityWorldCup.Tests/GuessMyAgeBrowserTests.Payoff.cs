@@ -69,7 +69,7 @@ public sealed partial class GuessMyAgePayoffBrowserTests(
     }
 
     [Fact]
-    public async Task CrowdWin_DrawsTheMissOnTheRulerAndFansSparksAwayFromTheFace()
+    public async Task CrowdWin_ScoresBothLanesAgainstTheAnswerAndFansSparksAwayFromTheFace()
     {
         await using var context = await NewStageContextAsync(
             Browser, App.BaseAddress,
@@ -85,7 +85,9 @@ public sealed partial class GuessMyAgePayoffBrowserTests(
             }
             """);
         await SubmitAndSettleAsync(page);
-        await page.Clock.RunForAsync(100);
+        Assert.Equal("zoomed", await page.Locator("#gmaFinish").GetAttributeAsync("data-state"));
+        Assert.Equal(0, await page.Locator(".gma-pop-banner, .gma-celebration-spark").CountAsync());
+        await page.Clock.RunForAsync(FinishBeatMs + 100);
         // Playwright's clock controls rAF but CSS animations still use compositor
         // time. pause() schedules a compositor task; ready must resolve before
         // the mocked rAF samples the pose or it can retain a mask for the old pose.
@@ -101,30 +103,38 @@ public sealed partial class GuessMyAgePayoffBrowserTests(
         var payoff = await page.EvaluateAsync<JsonElement>(
             """
             () => {
-                const range = document.getElementById('gmaRange');
-                const gap = document.getElementById('gmaGap');
-                const center = age => {
-                    const rect = range.getBoundingClientRect();
-                    const thumb = Number.parseFloat(getComputedStyle(range).getPropertyValue('--gma-thumb-size'));
-                    const ratio = (age - Number(range.min)) / (Number(range.max) - Number(range.min));
-                    return rect.left + (thumb / 2) + (ratio * (rect.width - thumb));
-                };
-                const gapAnimation = gap?.getAnimations().map(animation => animation.animationName).join(',') ?? '';
-                gap?.getAnimations().forEach(animation => animation.finish());
-                const gapRect = gap?.getBoundingClientRect();
-                const style = gap ? getComputedStyle(gap) : null;
+                const finish = document.getElementById('gmaFinish');
+                const real = document.getElementById('gmaRealBubble');
+                [finish, real].forEach(element => element?.getAnimations({ subtree: true })
+                    .forEach(animation => animation.finish()));
+                const centerX = element => { const rect = element.getBoundingClientRect(); return rect.left + rect.width / 2; };
+                const finishRect = finish?.getBoundingClientRect();
+                const needleX = finish ? centerX(finish.querySelector('.gma-finish-needle')) : Number.NaN;
+                const lanes = finish ? [...finish.querySelectorAll('.gma-finish-lane')].map(lane => {
+                    const chip = lane.querySelector('.gma-finish-chip');
+                    const chipRect = chip.getBoundingClientRect();
+                    const bar = lane.querySelector('.gma-finish-bar').getBoundingClientRect();
+                    const chipX = centerX(chip);
+                    return {
+                        lane: lane.dataset.lane,
+                        chip: chip.textContent.trim(),
+                        miss: lane.querySelector('.gma-finish-miss').textContent,
+                        closer: lane.hasAttribute('data-closer'),
+                        barError: Math.max(Math.abs(bar.left - Math.min(chipX, needleX)), Math.abs(bar.right - Math.max(chipX, needleX))),
+                        chipInside: chipRect.left >= finishRect.left - 1 && chipRect.right <= finishRect.right + 1
+                    };
+                }) : [];
                 const layer = document.querySelector('.gma-celebration');
                 const layerRect = layer.getBoundingClientRect();
                 const clip = getComputedStyle(layer).clipPath;
                 const mask = new Path2D(clip.match(/"(.*)"/)[1]);
                 const maskContext = document.createElement('canvas').getContext('2d');
-                const protectedCenters = ['#modalProfilePic', '.chrono-age-heading', '#gmaRealBubble', '#gmaPayoffRegion', '#closeAthleteDetailsModal']
+                const protectedCenters = ['#modalProfilePic', '.chrono-age-heading', '#gmaRealBubble', '#gmaFinish', '#gmaPayoffRegion', '#closeAthleteDetailsModal']
                     .map(selector => document.querySelector(selector).getBoundingClientRect())
                     .filter(rect => rect.width && rect.height)
                     .every(rect => !maskContext.isPointInPath(mask,
                         rect.left + rect.width / 2 - layerRect.left,
                         rect.top + rect.height / 2 - layerRect.top, 'evenodd'));
-                const trackBottom = range.getBoundingClientRect().bottom;
                 const sparks = window.__gmaSparks.map(spark => ({
                     dx: Number.parseFloat(spark.style.getPropertyValue('--gma-spark-dx')),
                     dy: Number.parseFloat(spark.style.getPropertyValue('--gma-spark-dy')),
@@ -133,13 +143,12 @@ public sealed partial class GuessMyAgePayoffBrowserTests(
                 }));
                 return {
                     poseFrozen: document.getAnimations().every(animation => !animation.pending && animation.playState !== 'running'),
-                    hasGap: Boolean(gap),
-                    tone: gap?.dataset.tone ?? '',
-                    gapLeftError: gap ? Math.abs(gapRect.left - center(41)) : -1,
-                    gapWidthError: gap ? Math.abs(gapRect.width - (center(54) - center(41))) : -1,
-                    gapBelowTrack: gap ? gapRect.top >= trackBottom - 1 : false,
-                    gapAnimation,
-                    gapHidden: gap?.getAttribute('aria-hidden') ?? '',
+                    state: finish?.dataset.state ?? '',
+                    tone: finish?.dataset.tone ?? '',
+                    hidden: finish?.getAttribute('aria-hidden') ?? '',
+                    needleError: finish ? Math.abs(needleX - centerX(real)) : -1,
+                    guessBubbleOpacity: Number(getComputedStyle(document.getElementById('gmaBubble')).opacity),
+                    lanes,
                     protectedCenters,
                     sparkCount: sparks.length,
                     sparksAimedAtFace: sparks.filter(spark => spark.dy < 0 && Math.abs(spark.dx) < Math.abs(spark.dy) * 1.2).length,
@@ -150,14 +159,26 @@ public sealed partial class GuessMyAgePayoffBrowserTests(
             }
             """);
         Assert.True(payoff.GetProperty("poseFrozen").GetBoolean(), "The mask and protected geometry must be sampled after the compositor pause completes.");
-        Assert.True(payoff.GetProperty("hasGap").GetBoolean(), "The miss is not drawn on the ruler.");
+        Assert.Equal("scored", payoff.GetProperty("state").GetString());
         Assert.Equal("crowd", payoff.GetProperty("tone").GetString());
-        Assert.InRange(payoff.GetProperty("gapLeftError").GetDouble(), 0, 2);
-        Assert.InRange(payoff.GetProperty("gapWidthError").GetDouble(), 0, 2);
-        Assert.True(payoff.GetProperty("gapBelowTrack").GetBoolean());
-        Assert.Equal("gma-gap-draw", payoff.GetProperty("gapAnimation").GetString());
-        Assert.Equal("true", payoff.GetProperty("gapHidden").GetString());
-        Assert.True(payoff.GetProperty("protectedCenters").GetBoolean(), "Sparks can paint over the face, labels or controls.");
+        Assert.Equal("true", payoff.GetProperty("hidden").GetString());
+        Assert.InRange(payoff.GetProperty("needleError").GetDouble(), 0, 2);
+        Assert.Equal(0, payoff.GetProperty("guessBubbleOpacity").GetDouble());
+        var lanes = payoff.GetProperty("lanes").EnumerateArray()
+            .ToDictionary(lane => lane.GetProperty("lane").GetString()!, lane => lane);
+        Assert.Equal(new[] { "crowd", "you" }, lanes.Keys.Order().ToArray());
+        Assert.Equal("54", lanes["you"].GetProperty("chip").GetString());
+        Assert.Equal("13", lanes["you"].GetProperty("miss").GetString());
+        Assert.True(lanes["you"].GetProperty("closer").GetBoolean(), "The closer lane is not marked.");
+        Assert.Equal("100", lanes["crowd"].GetProperty("chip").GetString());
+        Assert.Equal("59", lanes["crowd"].GetProperty("miss").GetString());
+        Assert.False(lanes["crowd"].GetProperty("closer").GetBoolean());
+        Assert.All(lanes.Values, lane =>
+        {
+            Assert.InRange(lane.GetProperty("barError").GetDouble(), 0, 2);
+            Assert.True(lane.GetProperty("chipInside").GetBoolean(), $"The {lane.GetProperty("lane").GetString()} chip leaves the ruler.");
+        });
+        Assert.True(payoff.GetProperty("protectedCenters").GetBoolean(), "Sparks can paint over the face, labels, finish or controls.");
         Assert.Equal(48, payoff.GetProperty("sparkCount").GetInt32());
         Assert.Equal(0, payoff.GetProperty("sparksAimedAtFace").GetInt32());
         Assert.Equal(0, payoff.GetProperty("sparkDiscs").GetInt32());
@@ -167,8 +188,91 @@ public sealed partial class GuessMyAgePayoffBrowserTests(
         // Replaying another athlete starts from a clean ruler.
         await page.EvaluateAsync(OpenGuessModeScript, new { imageId = ProfileImageB, slug = "payoff-crowd-next" });
         await page.WaitForFunctionAsync("() => document.getElementById('gmaRange')?.disabled === false");
-        Assert.Equal(0, await page.Locator("#gmaGap").CountAsync());
+        Assert.Equal(0, await page.Locator("#gmaFinish, #gmaBubble.gma-bubble-planted").CountAsync());
+        Assert.Null(await page.Locator("#guessAgeContainer").GetAttributeAsync("data-gma-finish"));
         Assert.Null(await page.Locator("#guessAgeContainer").GetAttributeAsync("data-gma-reaction"));
+    }
+
+    [Theory]
+    [InlineData("44", 54, "plain", "13", "3", "crowd")]
+    [InlineData("null", 54, "first", "13", null, null)]
+    [InlineData("49", 41, "exact", "0", "8", "you")]
+    [InlineData("44.5", 47, "plain", "6", "3.5", "crowd")]
+    [InlineData("47", 35, "plain", "6", "6", null)]
+    public async Task Finish_PinsTheGuessThenScoresEachLaneAgainstTheAnswer(
+        string previousCrowdAge, int guess, string tone, string youMiss, string? crowdMiss, string? closer)
+    {
+        await using var context = await NewStageContextAsync(
+            Browser, App.BaseAddress,
+            $$"""{"previousCrowdAge":{{previousCrowdAge}},"crowdAge":44,"crowdCount":12,"actualAge":41,"guessAccepted":true}""");
+        var page = await OpenStageAsync(context, $"payoff-finish-{tone}-{guess}", guess);
+        await PauseClockAsync(page);
+        await page.Locator("#guessAgeContainer .gma-btn--primary").EvaluateAsync("button => button.click()");
+        await page.WaitForFunctionAsync(
+            "() => document.getElementById('gmaStatus')?.textContent?.includes('Actual age:') === true");
+
+        // Before the answer runs, the guess waits on the ruler where it was let go.
+        var pinned = await page.EvaluateAsync<JsonElement>(
+            """
+            () => {
+                const finish = document.getElementById('gmaFinish');
+                const chip = finish?.querySelector('.gma-finish-lane[data-lane="you"] .gma-finish-chip');
+                // The pin is planted in place; a left transition would slide it in from the edge.
+                const slides = chip?.getAnimations().some(animation => animation.transitionProperty === 'left') ?? false;
+                finish?.getAnimations({ subtree: true }).forEach(animation => animation.finish());
+                const range = document.getElementById('gmaRange');
+                const rect = range.getBoundingClientRect();
+                const thumb = Number.parseFloat(getComputedStyle(range).getPropertyValue('--gma-thumb-size'));
+                const age = Number(document.getElementById('gmaBubble').dataset.age);
+                const expected = rect.left + thumb / 2 + (age - Number(range.min)) / (Number(range.max) - Number(range.min)) * (rect.width - thumb);
+                const chipRect = chip?.getBoundingClientRect();
+                return {
+                    slides,
+                    state: finish?.dataset.state ?? '',
+                    chip: chip?.textContent.trim() ?? '',
+                    chipError: chipRect ? Math.abs(chipRect.left + chipRect.width / 2 - expected) : -1,
+                    planted: document.getElementById('gmaBubble').classList.contains('gma-bubble-planted'),
+                    reactions: document.querySelectorAll('.gma-reaction').length
+                };
+            }
+            """);
+        Assert.Equal("pinned", pinned.GetProperty("state").GetString());
+        Assert.False(pinned.GetProperty("slides").GetBoolean(), "The pin slides in from the ruler's edge.");
+        Assert.Equal(guess.ToString(System.Globalization.CultureInfo.InvariantCulture), pinned.GetProperty("chip").GetString());
+        Assert.InRange(pinned.GetProperty("chipError").GetDouble(), 0, 2);
+        Assert.True(pinned.GetProperty("planted").GetBoolean(), "The guess bubble still floats over the pinned guess.");
+        // Only the exact guess's eyes may show early; any other reaction would give away the direction.
+        Assert.Equal(tone == "exact" ? 1 : 0, pinned.GetProperty("reactions").GetInt32());
+
+        await AdvanceRevealUntilAsync(page, "() => !!document.querySelector('#gmaRealBubble.is-settled')");
+        // The exact guess's eyes have already had their moment during the long feint.
+        Assert.Equal(tone == "exact" ? 0 : 1, await page.Locator(".gma-reaction").CountAsync());
+        Assert.Equal("zoomed", await page.Locator("#gmaFinish").GetAttributeAsync("data-state"));
+        await page.Clock.RunForAsync(FinishBeatMs);
+
+        var scored = await page.EvaluateAsync<JsonElement>(
+            """
+            () => {
+                const finish = document.getElementById('gmaFinish');
+                const lane = kind => finish.querySelector(`.gma-finish-lane[data-lane="${kind}"]`);
+                return {
+                    state: finish.dataset.state,
+                    tone: finish.dataset.tone,
+                    lanes: finish.querySelectorAll('.gma-finish-lane').length,
+                    youMiss: lane('you').querySelector('.gma-finish-miss').textContent,
+                    crowdMiss: lane('crowd')?.querySelector('.gma-finish-miss').textContent ?? null,
+                    crowdChip: lane('crowd')?.querySelector('.gma-finish-chip').textContent.trim() ?? null,
+                    closer: [...finish.querySelectorAll('.gma-finish-lane[data-closer]')].map(element => element.dataset.lane).join(',') || null
+                };
+            }
+            """);
+        Assert.Equal("scored", scored.GetProperty("state").GetString());
+        Assert.Equal(tone, scored.GetProperty("tone").GetString());
+        Assert.Equal(crowdMiss is null ? 1 : 2, scored.GetProperty("lanes").GetInt32());
+        Assert.Equal(youMiss, scored.GetProperty("youMiss").GetString());
+        Assert.Equal(crowdMiss, scored.GetProperty("crowdMiss").GetString());
+        Assert.Equal(crowdMiss is null ? null : previousCrowdAge, scored.GetProperty("crowdChip").GetString());
+        Assert.Equal(closer, scored.GetProperty("closer").GetString());
     }
 
     [Fact]

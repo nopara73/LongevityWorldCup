@@ -24,6 +24,9 @@ public sealed class GuessMyAgeBrowserTests(
         await page.Clock.PauseAtAsync(pauseAt);
     }
 
+    // After landing, the finish zooms in about the answer, scores, then the verdict pops.
+    internal const int FinishBeatMs = 800 + 260;
+
     internal static async Task AdvanceRevealUntilAsync(IPage page, string predicate)
     {
         // A slow mocked response must not spend the reveal budget or its request deadline.
@@ -708,13 +711,17 @@ public sealed class GuessMyAgeBrowserTests(
         {
             releaseFirstGuess.TrySetResult(true);
         }
-        var reactionSnapshot = await page.EvaluateAsync<JsonElement>("() => window.__gmaAcceptedResultPromise");
-        Assert.Equal(1, reactionSnapshot.GetProperty("count").GetInt32());
-        Assert.Equal("beside-portrait", reactionSnapshot.GetProperty("placement").GetString());
         await page.Clock.RunForAsync(1980);
         await page.WaitForFunctionAsync("() => document.getElementById('gmaRealBubble')?.dataset.revealPhase === 'detour'");
         Assert.Equal("true", await range.GetAttributeAsync("aria-hidden"));
         Assert.True(await range.EvaluateAsync<bool>("element => element.inert"));
+        // The reaction waits for the answer to land, so it cannot give away the direction.
+        Assert.Equal(0, await page.Locator(".gma-reaction").CountAsync());
+        await page.Clock.RunForAsync(7000);
+        await page.WaitForFunctionAsync("() => document.getElementById('gmaRealBubble')?.classList.contains('is-settled') === true");
+        var reactionSnapshot = await page.EvaluateAsync<JsonElement>("() => window.__gmaAcceptedResultPromise");
+        Assert.Equal(1, reactionSnapshot.GetProperty("count").GetInt32());
+        Assert.Equal("beside-portrait", reactionSnapshot.GetProperty("placement").GetString());
         var phoneReaction = new[]
         {
             reactionSnapshot.GetProperty("fontSize").GetDouble(),
@@ -730,8 +737,6 @@ public sealed class GuessMyAgeBrowserTests(
         Assert.True(phoneReaction[2] <= phoneReaction[5] + 0.5);
         Assert.True(phoneReaction[3] >= -0.5);
         Assert.True(phoneReaction[4] <= phoneReaction[6] + 0.5);
-        await page.Clock.RunForAsync(7000);
-        await page.WaitForFunctionAsync("() => document.getElementById('gmaRealBubble')?.classList.contains('is-settled') === true");
 
         Assert.Equal(1, guessRequests);
         Assert.DoesNotContain("not accepted", await status.InnerTextAsync(), StringComparison.OrdinalIgnoreCase);
@@ -740,14 +745,8 @@ public sealed class GuessMyAgeBrowserTests(
         Assert.True(await page.Locator("#guessAgeContainer .gma-actions").EvaluateAsync<bool>("element => element.inert"));
         Assert.False(await page.Locator("#guessAgeContainer .gma-actions").IsVisibleAsync());
         Assert.Equal("41", await page.Locator("#gmaRealBubble").InnerTextAsync());
-        Assert.True(await page.Locator("#gmaRealBubble").EvaluateAsync<bool>(
-            """
-            real => {
-                const answer = real.getBoundingClientRect();
-                const submitted = document.getElementById('gmaBubble').getBoundingClientRect();
-                return submitted.left < answer.right && submitted.right > answer.left;
-            }
-            """));
+        // The submitted guess waits in its own lane instead of hiding under the answer.
+        await Assertions.Expect(page.Locator("#gmaFinish .gma-finish-lane[data-lane='you'] .gma-finish-chip")).ToHaveTextAsync("54");
         await Assertions.Expect(page.Locator("#gmaBubble")).ToHaveCSSAsync("opacity", "0");
         Assert.Equal(0, await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "See profile", Exact = true }).CountAsync());
         Assert.True(await page.Locator("#detailsModal .modal-content").EvaluateAsync<bool>(
@@ -756,12 +755,8 @@ public sealed class GuessMyAgeBrowserTests(
         Assert.True(await page.EvaluateAsync<bool>(
             """
             () => {
-                const range = document.getElementById('gmaRange').getBoundingClientRect();
-                const submittedGuess = document.getElementById('gmaBubble').getBoundingClientRect();
                 const status = getComputedStyle(document.getElementById('gmaStatus'));
-                return submittedGuess.bottom <= range.top + 2
-                    && status.position === 'absolute'
-                    && status.width === '1px';
+                return status.position === 'absolute' && status.width === '1px';
             }
             """));
         await page.WaitForFunctionAsync(
@@ -825,7 +820,7 @@ public sealed class GuessMyAgeBrowserTests(
 
         await page.SetViewportSizeAsync(390, 844);
         await page.Clock.RunForAsync(50);
-        await page.Clock.RunForAsync(6000);
+        await page.Clock.RunForAsync(6000 + FinishBeatMs);
         await page.WaitForFunctionAsync("() => !document.querySelector('#detailsModal .modal-content')?.classList.contains('guess-mode')");
 
         await page.EvaluateAsync(
