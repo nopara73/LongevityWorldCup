@@ -772,16 +772,35 @@
         }
 
         @media (max-width: 240px) {
-            .convergence-stage-layout {
-                --convergence-card-pad: 8px;
-                max-width: calc(100vw - 1rem);
+            body[data-convergence-stage] {
+                --convergence-page-pad: max(2px, env(safe-area-inset-left), env(safe-area-inset-right));
             }
 
+            .convergence-stage-layout,
             body[data-convergence-stage] > .convergence-actions.flow-action-stack--docked {
-                --convergence-card-pad: 8px;
+                --convergence-card-pad: 2px;
             }
 
-            #division { padding-inline: 0.5rem; }
+            .convergence-stage-layout { max-width: 100%; }
+
+            #division {
+                padding-inline: 2px;
+                flex-wrap: wrap;
+                gap: 2px;
+                white-space: normal;
+                overflow-wrap: anywhere;
+            }
+
+            #division::picker(select) {
+                max-inline-size: calc(100dvw - 4px);
+                padding: 2px;
+            }
+
+            #division option {
+                flex-wrap: wrap;
+                gap: 2px;
+                padding-inline: 2px;
+            }
 
             .convergence-upload-action .flow-action {
                 flex-direction: column;
@@ -921,7 +940,7 @@
     <link rel="stylesheet" href="{{ASSET_FLAG_FIELD_CSS}}">
     <link rel="stylesheet" href="{{ASSET_PORTRAIT_CROP_CSS}}">
 </head>
-<body class="play-flow-route" data-convergence-stage="1">
+<body class="play-flow-route" data-convergence-stage="1" data-journey-stage="3">
     <!--HEADER-->
     <main class="convergence-main initial-view-main">
         <!--MAIN-PROGRESS-BAR-->
@@ -1098,7 +1117,7 @@
                 </fieldset>
     
                 <p id="applicationDraftStatus" role="status" hidden></p>
-                <div class="options-container convergence-actions flow-action-stack" data-flow-dock="auto">
+                <div class="options-container convergence-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.5">
                     <button type="button" class="option-button green flow-action" id="nextButton" aria-label="Proceed to the next stage" disabled>
                         <span class="flow-action__label">Next</span><i class="fas fa-arrow-right" aria-hidden="true"></i>
                     </button>
@@ -2330,25 +2349,29 @@
                 const selectedDivision = divisionSelect.value || applicationDraftDivision;
                 if (selectedDivision && !availableDivisions.includes(selectedDivision)) availableDivisions.unshift(selectedDivision);
 
-                // Clear existing options (if any)
-                divisionSelect.innerHTML = '';
+                const values = ['', ...availableDivisions];
+                const existing = new Map(Array.from(divisionSelect.options, option => [option.value, option]));
+                const focused = document.activeElement;
+                const focusedOption = focused?.parentElement === divisionSelect ? focused : null;
 
-                // Populate divisions into the select element
-                availableDivisions.forEach(function (division) {
-                    const option = document.createElement('option');
-                    option.value = division; // Use lowercase or any appropriate value
-                    option.textContent = division;
-                    divisionSelect.appendChild(option);
+                // Keep native picker options alive when the directory arrives during keyboard navigation.
+                values.forEach((value, index) => {
+                    let option = existing.get(value);
+                    if (!option) {
+                        option = new Option(value || '-- Select division --', value);
+                        option.disabled = !value;
+                    }
+                    const atIndex = divisionSelect.options[index];
+                    if (atIndex !== option) divisionSelect.insertBefore(option, atIndex || null);
                 });
+                while (divisionSelect.length > values.length) divisionSelect.remove(values.length);
+                if (divisionSelect.value !== selectedDivision) divisionSelect.value = selectedDivision;
 
-                // Optionally, set a default value or prompt
-                const defaultOption = document.createElement('option');
-                defaultOption.value = '';
-                defaultOption.textContent = '-- Select division --';
-                defaultOption.disabled = true;
-                defaultOption.selected = true;
-                divisionSelect.insertBefore(defaultOption, divisionSelect.firstChild);
-                if (availableDivisions.includes(selectedDivision)) divisionSelect.value = selectedDivision;
+                // Moving a focused option to a new index can clear focus in native pickers.
+                if (focusedOption && document.activeElement === document.body) {
+                    const target = focusedOption.parentElement === divisionSelect ? focusedOption : divisionSelect;
+                    target.focus({ preventScroll: true });
+                }
                 applicationDraftDivision = '';
 
                 if (currentStage === 1) checkFormValidityStage1();

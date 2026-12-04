@@ -102,6 +102,56 @@ public sealed partial class NewAthleteOnboardingBrowserTests
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ApplicationDivisionPicker_KeepsKeyboardFocusWhenDirectoryArrives(bool reorder)
+    {
+        await RunOnboardingBrowserAsync(async (page, errors) =>
+        {
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var payload = reorder
+                ? """["Women's","Another division","Men's","Open"]"""
+                : """["Men's","Women's","Open"]""";
+            await page.RouteAsync("**/api/data/divisions", async route =>
+            {
+                await release.Task.WaitAsync(TimeSpan.FromSeconds(15));
+                await route.FulfillAsync(new() { ContentType = "application/json", Body = payload });
+            });
+            try
+            {
+                await page.GotoAsync("/apply", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+                var division = page.Locator("#division");
+                await division.SelectOptionAsync("Women's");
+                await division.ClickAsync();
+                var selectedOption = division.Locator("option:checked");
+                await Assertions.Expect(selectedOption).ToBeFocusedAsync();
+                var directory = page.WaitForResponseAsync(response =>
+                    response.Url.EndsWith("/api/data/divisions", StringComparison.Ordinal));
+                release.TrySetResult();
+                var response = await directory;
+                await response.FinishedAsync();
+                await page.EvaluateAsync("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+
+                if (reorder)
+                {
+                    await Assertions.Expect(division.Locator("option")).ToHaveTextAsync(
+                        ["-- Select division --", "Women's", "Another division", "Men's", "Open"]);
+                }
+                await Assertions.Expect(selectedOption).ToBeFocusedAsync();
+                await page.Keyboard.PressAsync("End");
+                await Assertions.Expect(division.Locator("option[value='Open']")).ToBeFocusedAsync();
+                await page.Keyboard.PressAsync("Enter");
+                await Assertions.Expect(division).ToHaveValueAsync("Open");
+                Assert.Empty(errors);
+            }
+            finally
+            {
+                release.TrySetResult();
+            }
+        });
+    }
+
     [Fact]
     public async Task ApplicationDraft_DelayedDivisionOptionsKeepRestoredSelectionAndLaterTyping()
     {

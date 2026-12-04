@@ -134,24 +134,76 @@ function hideMainProgress() {
     document.documentElement.style.scrollPaddingTop = '';
 }
 
-// Function to update main progress bar and sticky row based on the current stage
-function updateMainProgress(currentStage) {
-    var progressFill = document.getElementById('progressFill');
-    var stages = document.querySelectorAll('.progress-container .stage');
+var mainProgressRenderedStage = 0;
 
-    if (stages.length === 0) return;
+// Only a new navigation from the preceding journey page draws an incoming leg.
+function arrivedFromPreviousMainProgressStage(currentStage) {
+    if (!document.referrer || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
+    var navigation = window.performance?.getEntriesByType?.('navigation')[0];
+    var activation = window.navigation?.activation;
+    if ((navigation && navigation.type !== 'navigate')
+        || activation?.navigationType === 'traverse' || activation?.navigationType === 'reload') return false;
 
-    // Update in-page stages
-    stages.forEach(function (s, index) {
-        if (index < currentStage - 1) {
-            s.className = 'stage completed';
-        } else if (index === currentStage - 1) {
-            s.className = 'stage active';
-        } else {
-            s.className = 'stage';
+    var from = new URL(document.referrer);
+    if (from.origin !== location.origin) return false;
+    if (currentStage === 2) return /^\/(?:join|play)\/?$/i.test(from.pathname);
+    return currentStage === 3 && /^\/(?:pheno-age|bortz-age)\/?$/i.test(from.pathname);
+}
+
+// The current station and its sticky counterpart use the same progress value.
+function setMainProgressStationProgress(fraction) {
+    var value = Number(fraction);
+    if (!Number.isFinite(value)) return;
+    var progress = String(Math.max(0, Math.min(1, value)));
+    var active = document.querySelector('#mainProgressBar .stage.active');
+    var sticky = document.getElementById('site-sticky-progress');
+    if (active) active.style.setProperty('--journey-progress', progress);
+    if (sticky) sticky.style.setProperty('--journey-progress', progress);
+}
+
+// Runs once the page is parsed and its first frame is drawn.
+function afterMainProgressFirstFrame(callback) {
+    function frames() {
+        if (typeof window.requestAnimationFrame !== 'function') {
+            window.setTimeout(callback, 0);
+            return;
         }
-    });
+        window.requestAnimationFrame(function () {
+            window.requestAnimationFrame(callback);
+        });
+    }
 
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', frames, { once: true });
+    else frames();
+}
+
+// Draw the actual destination immediately. Only its incoming connector travels.
+function updateMainProgress(currentStage) {
+    var container = document.getElementById('mainProgressBar');
+    var stages = container?.querySelectorAll('.stage');
+    if (!stages?.length || currentStage === mainProgressRenderedStage) return;
+    mainProgressRenderedStage = currentStage;
+
+    stages.forEach(function (station, index) {
+        var stage = index + 1;
+        station.classList.toggle('completed', stage < currentStage);
+        station.classList.toggle('active', stage === currentStage);
+        if (stage === currentStage) station.setAttribute('aria-current', 'step');
+        else station.removeAttribute('aria-current');
+    });
+    container.classList.add('is-drawn');
+    if (currentStage === 2) setMainProgressStationProgress(0.5);
+
+    if (arrivedFromPreviousMainProgressStage(currentStage)) {
+        var previous = stages[currentStage - 2];
+        previous.classList.add('journey-arrival');
+        window.addEventListener('pagehide', function () {
+            previous.classList.remove('journey-arrival');
+        }, { once: true });
+    }
+    afterMainProgressFirstFrame(function () { container.classList.add('is-live'); });
+
+    var progressFill = document.getElementById('progressFill');
     // Progress fill (kept for any code that may rely on it; bar is hidden)
     var mainProgressPercentage = ((currentStage - 1) / (stages.length - 1)) * 100;
     if (progressFill) progressFill.style.width = mainProgressPercentage + '%';
@@ -176,3 +228,58 @@ function updateMainProgress(currentStage) {
         });
     }
 }
+
+// A page names its station on <body data-journey-stage>, so the route is drawn right
+// from the first frame instead of after the page's own scripts run.
+(function () {
+    var declaredStage = document.body ? parseInt(document.body.getAttribute('data-journey-stage'), 10) : 0;
+    if (declaredStage >= 1 && declaredStage <= 3) updateMainProgress(declaredStage);
+})();
+
+// The calculators' station: half done on the personal step, then the biomarker panel fills
+// the other half as values are entered, and a shown result completes it.
+(function () {
+    function initializeCalculatorStation() {
+        var form = document.querySelector('form.bioageform');
+        var stepTwoDot = document.getElementById('lwcDot2');
+        var result = document.querySelector('#phenoAgeResult, #bortzAgeResult');
+        if (!form || !stepTwoDot) return;
+
+        var frame = 0;
+        function measure() {
+            frame = 0;
+            if (result && result.classList.contains('show')) {
+                setMainProgressStationProgress(1);
+                return;
+            }
+            if (!stepTwoDot.classList.contains('lwc-dot--on')) {
+                setMainProgressStationProgress(0.5);
+                return;
+            }
+            var entry = form.classList.contains('bioage-biomarker-entry-ready')
+                ? parseFloat(form.style.getPropertyValue('--bioage-entry-progress')) / 100
+                : 1;
+            setMainProgressStationProgress(0.5 + 0.5 * (isFinite(entry) ? entry : 0));
+        }
+
+        function schedule() {
+            if (frame) return;
+            frame = typeof window.requestAnimationFrame === 'function'
+                ? window.requestAnimationFrame(measure)
+                : window.setTimeout(measure, 0);
+        }
+
+        measure();
+        if (typeof window.MutationObserver !== 'function') return;
+        var observer = new MutationObserver(schedule);
+        observer.observe(form, { attributes: true, attributeFilter: ['style', 'class'] });
+        observer.observe(stepTwoDot, { attributes: true, attributeFilter: ['class'] });
+        if (result) observer.observe(result, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initializeCalculatorStation, { once: true });
+    } else {
+        initializeCalculatorStation();
+    }
+})();

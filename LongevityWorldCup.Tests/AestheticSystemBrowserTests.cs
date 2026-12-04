@@ -1448,7 +1448,7 @@ public sealed class AestheticSystemBrowserTests(
                     else
                     {
                         Assert.Null(condition.Name);
-                        Assert.Contains(condition.Value, new double[] { 12, 28 });
+                        Assert.Contains(condition.Value, new double[] { 12, 14, 16 });
                     }
                     var threshold = condition.Value * fontSize;
                     foreach (var delta in new[] { -1, 0, 1, 0, -1 })
@@ -1472,10 +1472,13 @@ public sealed class AestheticSystemBrowserTests(
                                     const [first, second] = [...container.querySelectorAll('.ro-milestones li')].map(e => e.getBoundingClientRect());
                                     compact = second.top >= first.bottom - 1;
                                     companion = getComputedStyle(container.querySelector('.ro-milestones')).gridTemplateColumns.split(' ').length === 1;
-                                } else if (Boundary === 28) {
+                                } else if (Boundary === 14) {
                                     compact = getComputedStyle(container.querySelector('.ro-podium')).gridTemplateColumns.split(' ').length === 1;
+                                    companion = getComputedStyle(container.querySelector('.ro-step-link')).display === 'grid';
+                                } else if (Boundary === 16) {
                                     const row = container.querySelector('.ro-row-link');
-                                    companion = row.querySelector('.ro-row-score').getBoundingClientRect().top >= row.querySelector('.ro-row-name').getBoundingClientRect().bottom - 1;
+                                    compact = row.querySelector('.ro-row-score').getBoundingClientRect().top >= row.querySelector('.ro-row-name').getBoundingClientRect().bottom - 1;
+                                    companion = getComputedStyle(row).gridTemplateColumns.split(' ').length === 3;
                                 } else {
                                     compact = getComputedStyle(container.querySelector('.ro-step-link')).display === 'flex';
                                     companion = getComputedStyle(container.querySelector('.ro-row-link')).gridTemplateColumns.split(' ').length === 2;

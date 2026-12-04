@@ -9,21 +9,33 @@
 <!--HEADER-->
 <main class="event-board-page">
     <div class="event-board-heading">
-        <h1 id="eventBoardTitle">Highlights</h1>
+        <h1 id="eventBoardTitle" tabindex="-1">Highlights</h1>
         <div class="event-board-actions">
             <a class="event-feed-link" href="/feeds/events.rss" aria-label="Subscribe to Highlights via RSS" title="Subscribe via RSS">
                 <i class="fas fa-rss" aria-hidden="true"></i><span>RSS</span>
             </a>
-            <button id="webPushToggle" class="event-push-toggle" type="button" aria-label="Get announcement notifications" aria-pressed="false" hidden>
-                <i class="fas fa-bell" aria-hidden="true"></i>
+            <button id="webPushToggle" class="event-push-toggle" type="button" aria-label="Get announcement notifications" aria-pressed="false" data-lwc-wait-skip hidden>
+                <span class="event-push-thumb" aria-hidden="true"><i class="fas fa-bell" aria-hidden="true"></i></span>
             </button>
+            <script>
+                // Where the browser can push, hold the switch's place from the first paint so RSS never moves.
+                (function (button) {
+                    if (window.isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window
+                        && 'Notification' in window && window.top === window.self) {
+                        button.dataset.pending = '';
+                        button.hidden = false;
+                    }
+                })(document.getElementById('webPushToggle'));
+            </script>
+        </div>
+        <div class="event-push-feedback">
+            <p id="webPushStatus" class="event-push-status" role="status" aria-live="polite"></p>
         </div>
         <div class="event-pulse-slot" data-waiting>
             <nav class="event-pulse" aria-label="Highlights by day" hidden>
                 <div class="event-pulse-grid" role="toolbar" aria-label="Jump to a day"></div>
             </nav>
         </div>
-        <p id="webPushStatus" class="event-push-status" role="status" aria-live="polite"></p>
     </div>
     <script src="{{ASSET_WEB_PUSH_SYNC_JS}}"></script>
     <script src="{{ASSET_WEB_PUSH_JS}}" data-worker-url="{{ASSET_WEB_PUSH_WORKER_JS}}"></script>
