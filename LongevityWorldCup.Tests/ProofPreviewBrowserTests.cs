@@ -48,6 +48,51 @@ public sealed class ProofPreviewBrowserTests(PlaywrightBrowserFixture browserFix
         Assert.Equal(Original(2), await page.EvaluateAsync<string>("history.state.enlargedImage.source"));
     }
 
+    [Theory]
+    [InlineData(390, false)]
+    [InlineData(1280, true)]
+    public async Task ReaderHoldsTheGalleryPreviewInPlaceUntilTheOriginalSettles(int width, bool originalFails)
+    {
+        var requests = new ConcurrentQueue<string>();
+        await using var context = await CreateContextAsync(width, requests);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync(OriginalPattern, async route =>
+        {
+            await release.Task;
+            if (originalFails) await route.FulfillAsync(new() { Status = 503, ContentType = "text/plain", Body = "" });
+            else await route.FallbackAsync();
+        });
+        try
+        {
+            var page = await OpenAsync(context);
+            await page.WaitForFunctionAsync("() => [...document.querySelectorAll('#proofsGallery img')].every(i => i.complete && i.naturalWidth === 90)");
+            var first = page.Locator("#proofsGallery img").First;
+            var preview = await first.EvaluateAsync<string>("i => i.currentSrc");
+            await first.ClickAsync();
+            var viewer = page.Locator(".lwc-viewer");
+            await Assertions.Expect(viewer).ToHaveAttributeAsync("data-image-state", "loading");
+            var standIn = viewer.Locator(".lwc-viewer-ghost:not([hidden])");
+            await Assertions.Expect(standIn).ToHaveCountAsync(1);
+            await Assertions.Expect(standIn).ToHaveAttributeAsync("data-role", "placeholder");
+            Assert.Contains(preview, await standIn.EvaluateAsync<string>("g => g.style.backgroundImage"));
+            var waiting = await standIn.BoundingBoxAsync();
+            Assert.NotNull(waiting);
+
+            release.TrySetResult();
+            await Assertions.Expect(viewer).ToHaveAttributeAsync("data-image-state", originalFails ? "error" : "ready");
+            await Assertions.Expect(standIn).ToHaveCountAsync(0);
+            if (originalFails) return;
+            // Same proportions, so the original takes the preview's place without a jump.
+            var arrived = await viewer.Locator(".lwc-viewer-stage img").BoundingBoxAsync();
+            Assert.NotNull(arrived);
+            Assert.InRange(arrived.X, waiting.X - 1, waiting.X + 1);
+            Assert.InRange(arrived.Y, waiting.Y - 1, waiting.Y + 1);
+            Assert.InRange(arrived.Width, waiting.Width - 1, waiting.Width + 1);
+            Assert.Equal([Original(1)], requests.Select(u => new Uri(u).PathAndQuery));
+        }
+        finally { release.TrySetResult(); }
+    }
+
     [Fact]
     public async Task FailedPreviewFallsBackToOriginalAndStillOpensInReader()
     {

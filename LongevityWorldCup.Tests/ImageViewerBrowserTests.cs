@@ -501,6 +501,60 @@ public sealed class ImageViewerBrowserTests(
         }
     }
 
+    [Theory]
+    [InlineData(1440, 900)]
+    [InlineData(390, 844)]
+    public async Task AthletePortrait_FlightLeavesAndLandsInItsRoundFrame(int width, int height)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = width, Height = height },
+            ReducedMotion = ReducedMotion.NoPreference
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        // Holds the picture's flight on one end and reads the window of it that shows.
+        await context.AddInitScriptAsync("""
+            window.holdFlight = async atEnd => {
+                const picture = document.querySelector('dialog.lwc-viewer .lwc-viewer-picture');
+                let flight;
+                while (!(flight = picture.getAnimations().filter(a => a.effect.getKeyframes().some(k => k.transform))).length)
+                    await new Promise(requestAnimationFrame);
+                flight.forEach(a => { a.pause(); a.currentTime = atEnd ? a.effect.getComputedTiming().endTime : 0; });
+                const box = picture.getBoundingClientRect(), z = box.width / picture.offsetWidth;
+                const clip = getComputedStyle(picture).clipPath.match(/^inset\(([^)]*?)(?:\s+round\s+([\d.]+)px)?\)$/);
+                const [t = 0, r = t, b = t, l = r] = clip ? clip[1].trim().split(/\s+/).map(parseFloat) : [];
+                const shape = [box.left + l * z, box.top + t * z, box.right - r * z, box.bottom - b * z, parseFloat(clip?.[2] ?? '0') * z];
+                flight.forEach(a => a.play());
+                return shape;
+            };
+            """);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/christopher-yamba", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.WaitForFunctionAsync("() => document.querySelector('#detailsModal .modal-content')?.dataset.athleteSlug === 'christopher-yamba' && !document.querySelector('#detailsModal .modal-content').classList.contains('is-loading')");
+        var portrait = page.Locator("#modalProfilePic");
+        await portrait.EvaluateAsync("async e=>{await document.fonts.ready; await e.decode(); e.scrollIntoView({block:'center',behavior:'instant'});}");
+        var frame = await portrait.EvaluateAsync<double[]>("""
+            e => {
+                const s = getComputedStyle(e), r = e.getBoundingClientRect();
+                const inset = side => parseFloat(s[`border${side}Width`]) + parseFloat(s[`padding${side}`]);
+                return [r.left + inset('Left'), r.top + inset('Top'), r.right - inset('Right'), r.bottom - inset('Bottom')];
+            }
+            """);
+        var viewer = page.Locator("dialog.lwc-viewer");
+
+        AssertRoundFrame(await portrait.EvaluateAsync<double[]>("e => { e.click(); return window.holdFlight(false); }"));
+        await Assertions.Expect(viewer).ToHaveAttributeAsync("data-state", "open");
+        await page.Keyboard.PressAsync("Escape");
+        AssertRoundFrame(await page.EvaluateAsync<double[]>("() => window.holdFlight(true)"));
+        await Assertions.Expect(viewer).ToBeHiddenAsync();
+
+        void AssertRoundFrame(double[] shape)
+        {
+            for (var edge = 0; edge < 4; edge++) Assert.InRange(shape[edge], frame[edge] - 1, frame[edge] + 1);
+            Assert.True(shape[4] >= (frame[2] - frame[0]) / 2 - 1, $"The flight's corner is {shape[4]}px, not round.");
+        }
+    }
+
     private static Task DecodeViewerImageAsync(ILocator viewer) =>
         viewer.Locator("img").EvaluateAsync(
             """
