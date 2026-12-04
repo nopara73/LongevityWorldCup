@@ -966,7 +966,7 @@
     }
 
     .ro-guide .ro-essay {
-        animation: ro-sheet-up 620ms var(--ro-ease-out) 120ms both;
+        animation: ro-sheet-fade 620ms var(--ro-ease-out) 120ms both;
     }
 
     /* Bands below the fold arrive as they scroll in. */
@@ -1178,7 +1178,7 @@
 @keyframes ro-slide-in { from { opacity: 0; translate: -18px 0; } }
 @keyframes ro-spin-in { from { opacity: 0; transform: rotate(-135deg) scale(0.4); } }
 @keyframes ro-fade-in { from { opacity: 0; } }
-@keyframes ro-sheet-up { from { opacity: 0.2; transform: translateY(36px); } }
+@keyframes ro-sheet-fade { from { opacity: 0.2; } }
 /* A changed digit drops into its tile from above, clipped by the tile like a flap. */
 @keyframes ro-roll {
     from { transform: translateY(-100%); }
@@ -1709,7 +1709,7 @@
 
     /* The lane arrives with the sheet it runs beside. */
     .ro-lane {
-        animation: ro-sheet-up 620ms var(--ro-ease-out) 120ms both;
+        animation: ro-sheet-fade 620ms var(--ro-ease-out) 120ms both;
     }
 }
 

@@ -396,6 +396,8 @@
     };
 
     guide.addEventListener('focusin', event => {
+        // Keyboard users need the final positions. A pointer press must keep its target until release.
+        if (!event.target.matches(':focus-visible')) return;
         const band = event.target.closest('.ro-reveal');
         if (band) { band.classList.remove('ro-reveal'); reveal(band); }
         settleEntrance();
@@ -476,8 +478,7 @@
                 return;
             }
 
-            // Layout offsets exclude the sheet's entrance transform. Finish all
-            // geometry reads before positioning the lane or any of its marks.
+            // Finish all geometry reads before positioning the lane or its marks.
             const essayTop = essay.offsetTop;
             const left = essay.offsetLeft;
             const posterEnd = poster ? poster.offsetTop + poster.offsetHeight : 0;
@@ -531,7 +532,7 @@
         if (document.readyState !== 'complete') window.addEventListener('load', remeasure, { once: true });
         requestAnimationFrame(() => {
             // Share the sheet's entrance clock, including when this script loads late.
-            const entrance = element => element.getAnimations?.().find(animation => animation.animationName === 'ro-sheet-up');
+            const entrance = element => element.getAnimations?.().find(animation => animation.animationName === 'ro-sheet-fade');
             const sheetEntrance = entrance(essay);
             const laneEntrance = entrance(lane);
             if (sheetEntrance && laneEntrance) sheetEntrance.ready.then(() => { laneEntrance.startTime = sheetEntrance.startTime; }, () => {});
