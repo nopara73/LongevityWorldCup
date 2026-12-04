@@ -1053,7 +1053,7 @@
         animation: ro-ping 2.4s var(--ro-ease-out) 1.2s infinite both;
     }
 
-    .ro-clock-part > .is-rolling {
+    .ro-clock-part .is-rolling {
         animation: ro-roll 280ms var(--ro-ease-out);
     }
 
@@ -1181,8 +1181,7 @@
 @keyframes ro-sheet-up { from { opacity: 0.2; transform: translateY(36px); } }
 /* A changed digit drops into its tile from above, clipped by the tile like a flap. */
 @keyframes ro-roll {
-    from { color: transparent; text-shadow: 0 -1.2em 0 var(--ro-field-ink); }
-    to { color: transparent; text-shadow: 0 0 0 var(--ro-field-ink); }
+    from { transform: translateY(-100%); }
 }
 @keyframes ro-ping {
     0% { opacity: 0.9; transform: scale(1); }

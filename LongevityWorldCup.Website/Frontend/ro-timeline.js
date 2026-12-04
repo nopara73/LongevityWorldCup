@@ -41,14 +41,16 @@
             clock.addEventListener('animationcancel', finishRoll);
             host.querySelector('time')?.after(clock);
         }
-        const cells = clock.querySelectorAll('.ro-clock-part > span');
-        if (cells.length !== text.replace(' ', '').length) {
+        const glyphs = clock.querySelectorAll('.ro-clock-part > span > span');
+        if (glyphs.length !== text.replace(' ', '').length) {
             clock.replaceChildren(...text.split(' ').map(part => {
                 const group = document.createElement('span');
                 group.className = 'ro-clock-part';
                 group.append(...[...part].map(char => {
                     const cell = document.createElement('span');
-                    cell.textContent = char;
+                    const glyph = document.createElement('span');
+                    glyph.textContent = char;
+                    cell.append(glyph);
                     if (!/\d/.test(char)) cell.className = 'is-sep';
                     return cell;
                 }));
@@ -57,10 +59,10 @@
             return;
         }
         [...text.replace(' ', '')].forEach((char, i) => {
-            const cell = cells[i];
-            if (cell.textContent === char) return;
-            cell.textContent = char;
-            if (moving()) cell.classList.add('is-rolling');
+            const glyph = glyphs[i];
+            if (glyph.textContent === char) return;
+            glyph.textContent = char;
+            if (moving()) glyph.classList.add('is-rolling');
         });
     };
 

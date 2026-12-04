@@ -121,18 +121,27 @@ public sealed class RejuvenationOlympicsRaceStripBrowserTests(
         await page.GotoAsync("/rejuvenation-olympics");
         var clock = page.Locator(".ro-clock");
         await Assertions.Expect(clock).ToHaveTextAsync("116d12:00:00");
+        await clock.ScrollIntoViewIfNeededAsync();
         await clock.EvaluateAsync("""
             clock => {
-                const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth').get;
+                const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
                 clock.testLayoutReads = 0;
-                for (const cell of clock.querySelectorAll('.ro-clock-part > span')) {
-                    Object.defineProperty(cell, 'offsetWidth', {get() { clock.testLayoutReads++; return width.call(cell); }});
-                }
+                Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { ...width, get() {
+                    if (clock.contains(this)) clock.testLayoutReads++;
+                    return width.get.call(this);
+                }});
+                clock.addEventListener('animationstart', event => {
+                    const glyph = event.target, tile = glyph.parentElement;
+                    const frames = glyph.getAnimations().find(a => a.animationName === 'ro-roll')?.effect.getKeyframes() || [];
+                    clock.dataset.glyphRoll = String(tile.matches('.ro-clock-part > span')
+                        && getComputedStyle(tile).overflow === 'hidden' && frames.some(frame => frame.transform));
+                }, { once: true });
             }
             """);
         await page.Clock.SetFixedTimeAsync(noon.AddSeconds(1));
         await Assertions.Expect(clock).ToHaveTextAsync("116d11:59:59");
         Assert.Equal(0, await clock.EvaluateAsync<int>("clock => clock.testLayoutReads"));
+        await Assertions.Expect(clock).ToHaveAttributeAsync("data-glyph-roll", "true");
     }
 
     [Fact]
