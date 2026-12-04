@@ -92,8 +92,6 @@ main.event-board-page {
    that rests at the start while off and at the end while on, waits halfway
    while the browser connects, and turns amber when the preference needs to
    sync. The status rises under it as a toast and steps aside on its own. */
-.event-board-actions { position: relative; }
-
 .event-push-toggle {
     --push-width: 80px;
     --push-thumb: 34px;
@@ -106,6 +104,7 @@ main.event-board-page {
     padding: 0;
     cursor: pointer;
     transition:
+        opacity var(--lwc-motion-base, 200ms) var(--lwc-ease-enter, ease-out),
         background-color var(--lwc-motion-base, 200ms) var(--lwc-ease-standard, ease),
         border-color var(--lwc-motion-fast, 140ms) var(--lwc-ease-standard, ease),
         box-shadow var(--lwc-motion-fast, 140ms) var(--lwc-ease-standard, ease);
@@ -122,7 +121,7 @@ main.event-board-page {
 
 /* The first check keeps the switch's place, so RSS never moves when it appears,
    and its first state is drawn in place rather than slid into. */
-.event-push-toggle[data-pending] { visibility: hidden; }
+.event-push-toggle[data-pending] { visibility: hidden; opacity: 0; }
 
 .event-push-toggle[data-pending],
 .event-push-toggle[data-pending]::before,
@@ -231,17 +230,10 @@ main.event-board-page {
     .event-push-toggle[data-state="on"]:not(:disabled):hover .event-push-thumb { translate: calc(var(--push-travel) - 3px) 0; }
 }
 
-.event-push-toggle:not(:disabled):active .event-push-thumb { scale: .9; }
-
-/* Arriving: the switch fades into the place it held. */
-.event-push-toggle[data-arrived] { animation: event-push-arrive var(--lwc-motion-base, 200ms) var(--lwc-ease-enter, ease-out) both; }
-
-@keyframes event-push-arrive {
-    from { opacity: 0; }
-}
+.event-push-toggle:not([aria-disabled="true"]):active .event-push-thumb { scale: .9; }
 
 /* Turned on: the bell rings once. */
-.event-push-toggle.is-ringing .fa-bell { animation: event-push-ring 680ms var(--lwc-ease-standard, ease) 120ms both; }
+.event-push-toggle.is-ringing[data-state="on"] .fa-bell { animation: event-push-ring 680ms var(--lwc-ease-standard, ease) 120ms both; }
 
 @keyframes event-push-ring {
     0%, 100% { rotate: 0deg; }
@@ -252,22 +244,23 @@ main.event-board-page {
     84% { rotate: 2deg; }
 }
 
-/* Sent here by the footer's bell: the switch calls twice and its bell rings. */
+/* The footer shortcut points out the switch, whether it is on or off. */
 .event-push-toggle.is-calling { animation: event-push-call 900ms var(--lwc-ease-standard, ease) 350ms 2; }
-.event-push-toggle.is-calling .fa-bell { animation: event-push-ring 680ms var(--lwc-ease-standard, ease) 500ms both; }
 
 @keyframes event-push-call {
     from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--push-tone) 45%, transparent); }
     to { box-shadow: 0 0 0 12px color-mix(in srgb, var(--push-tone) 0%, transparent); }
 }
 
+.event-push-feedback { display: contents; }
+
 .event-push-status {
     --lwc-feedback-tone: var(--lwc-accent, #087685);
     --lwc-feedback-soft: var(--lwc-accent-soft, #dff5f7);
     --lwc-feedback-glyph: "i";
     position: absolute;
-    top: calc(100% + 10px);
-    right: 0;
+    top: calc(100% - var(--lwc-space-4, 16px) + 10px);
+    right: var(--feed-pad-x);
     z-index: 4;
     box-sizing: border-box;
     width: max-content;
@@ -283,15 +276,14 @@ main.event-board-page {
     font-weight: 700;
     line-height: 1.35;
     text-align: left;
+    overflow-wrap: anywhere;
     /* It only speaks; the calendar and the feed under it stay clickable. */
     pointer-events: none;
     opacity: 0;
     translate: 0 -4px;
-    visibility: hidden;
     transition:
         opacity var(--lwc-motion-fast, 140ms) var(--lwc-ease-exit, ease-in),
-        translate var(--lwc-motion-fast, 140ms) var(--lwc-ease-exit, ease-in),
-        visibility 0s linear var(--lwc-motion-fast, 140ms);
+        translate var(--lwc-motion-fast, 140ms) var(--lwc-ease-exit, ease-in);
 }
 
 .event-push-status[data-tone="success"] {
@@ -309,15 +301,25 @@ main.event-board-page {
 .event-push-status[data-shown]:not(:empty) {
     opacity: 1;
     translate: none;
-    visibility: visible;
     transition:
         opacity var(--lwc-motion-base, 200ms) var(--lwc-ease-enter, ease-out),
-        translate var(--lwc-motion-base, 200ms) var(--lwc-ease-enter, ease-out),
-        visibility 0s;
+        translate var(--lwc-motion-base, 200ms) var(--lwc-ease-enter, ease-out);
+}
+
+/* When the calendar is below the switch, let the message take its own row. */
+@media (width < 1280px) {
+    .event-push-feedback:has([data-shown]) { display: block; flex: 0 0 100%; min-width: 0; }
+    .event-push-status[data-shown] {
+        position: relative;
+        inset: auto;
+        max-width: min(21rem, 100%);
+        margin-left: auto;
+    }
+    .event-push-status:not([data-shown]) { transition: none; }
 }
 
 /* The mark the site's feedback uses, on the toast's first line. */
-.event-push-status::before {
+.event-push-status:not(:empty)::before {
     content: var(--lwc-feedback-glyph) / "";
     position: absolute;
     top: calc(0.5rem + (var(--lwc-type-sm, .875rem) * 1.35 - 1.25rem) / 2);
@@ -333,7 +335,7 @@ main.event-board-page {
 }
 
 /* A small notch points the toast at the switch it speaks for. */
-.event-push-status::after {
+.event-push-status:not(:empty)::after {
     content: "";
     position: absolute;
     top: -6px;
@@ -355,9 +357,9 @@ main.event-board-page {
         transition: none;
     }
 
-    .event-push-toggle[data-arrived],
     .event-push-toggle.is-calling,
-    .event-push-toggle:is(.is-ringing, .is-calling) .fa-bell {
+    .event-push-toggle.is-ringing[data-state="on"] .fa-bell,
+    .event-push-toggle .fa-spin {
         animation: none;
     }
 }

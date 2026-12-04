@@ -55,11 +55,23 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
         Assert.Equal(["Instagram", "YouTube", "X", "Nostr", "Reddit", "Threads", "Mastodon", "Telegram"], await page.Locator(".footer-follow-links .footer-link").AllTextContentsAsync().ContinueWith(t => t.Result.Select(s => s.Trim()).ToArray()));
         var footerShortcut = page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Get browser notifications on Highlights", Exact = true });
         Assert.Null(await footerShortcut.GetAttributeAsync("aria-current"));
+        await page.EvaluateAsync("""
+            () => {
+                window.pushAnimations = [];
+                document.querySelector('#webPushToggle').addEventListener('animationstart',
+                    event => window.pushAnimations.push(event.animationName));
+            }
+            """);
         await footerShortcut.ClickAsync();
         await Assertions.Expect(page.Locator("#eventBoardTitle")).ToBeInViewportAsync();
+        await Assertions.Expect(bell).ToBeFocusedAsync();
+        await page.WaitForFunctionAsync("() => window.pushAnimations.includes('event-push-call')");
+        Assert.Equal("none", await bell.Locator("i").EvaluateAsync<string>("e => getComputedStyle(e).animationName"));
         Assert.Equal(0, await page.EvaluateAsync<int>("window.pushPermissionRequests"));
         await bell.ClickAsync();
         await Assertions.Expect(bell).ToHaveAttributeAsync("aria-pressed", "true");
+        await page.WaitForFunctionAsync("() => window.pushAnimations.includes('event-push-ring')");
+        await Assertions.Expect(page.Locator("#webPushStatus")).ToHaveAttributeAsync("data-tone", "success");
         Assert.Equal(1, await page.EvaluateAsync<int>("window.pushPermissionRequests"));
         // Reload starts an asynchronous preference refresh after document load.
         // Observe its final configuration response before asserting the restored UI.
@@ -73,6 +85,7 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
         await bell.ClickAsync();
         await Assertions.Expect(bell).ToHaveAttributeAsync("aria-pressed", "false");
         await Assertions.Expect(page.Locator("#webPushStatus")).ToHaveTextAsync("Announcement notifications off.");
+        await Assertions.Expect(page.Locator("#webPushStatus")).ToHaveAttributeAsync("data-tone", "info");
         using var client = app.CreateClient();
         using var worker = await client.GetAsync("/js/web-push-worker.js?v=test");
         Assert.Equal("/", Assert.Single(worker.Headers.GetValues("Service-Worker-Allowed")));
@@ -242,6 +255,7 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
             """);
         var check = await next.Task.WaitAsync(TimeSpan.FromSeconds(15));
         await Assertions.Expect(bell).ToHaveAttributeAsync("aria-busy", "true");
+        await Assertions.Expect(bell).ToBeFocusedAsync();
         Assert.Equal(["on|fas fa-bell|0"], await page.EvaluateAsync<string[]>("() => [...window.testLooks]"));
 
         // A check that runs long shows that it is working.

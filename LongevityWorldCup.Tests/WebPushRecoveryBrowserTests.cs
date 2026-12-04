@@ -11,6 +11,58 @@ public sealed class WebPushRecoveryBrowserTests(PlaywrightBrowserFixture browser
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Fact]
+    public async Task Warning_LeavesCalendarUncoveredAndStaysAccessibleAfterDismissal()
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var unavailable = false;
+        await context.RouteAsync("**/api/web-push/configuration", route => route.FulfillAsync(new()
+        {
+            Status = unavailable ? 200 : 503, ContentType = "application/json", Body = """{"publicKey":null}"""
+        }));
+        await context.RouteAsync("**/api/events", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """[{"Id":"calendar-day","Type":4,"Text":"count[256]","OccurredAt":"2026-12-01T12:00:00Z","Relevance":5}]"""
+        }));
+        var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
+        await page.GotoAsync(App.BaseAddress + "events", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var status = page.Locator("#webPushStatus");
+        var bell = page.Locator("#webPushToggle");
+        await Assertions.Expect(status).ToHaveAttributeAsync("data-shown", "");
+        var calendar = page.Locator(".event-pulse-slot .event-pulse");
+        await Assertions.Expect(calendar).ToBeVisibleAsync();
+        var toast = Assert.IsType<LocatorBoundingBoxResult>(await status.BoundingBoxAsync());
+        var days = Assert.IsType<LocatorBoundingBoxResult>(await calendar.BoundingBoxAsync());
+        Assert.True(toast.Y + toast.Height <= days.Y);
+
+        await page.Clock.FastForwardAsync(9000);
+        Assert.Null(await status.GetAttributeAsync("data-shown"));
+        await Assertions.Expect(page.GetByRole(AriaRole.Status).And(status)).ToHaveTextAsync("Notification preferences could not sync. Try again.");
+        await page.EvaluateAsync("""
+            () => {
+                window.warningChanges = 0;
+                new MutationObserver(records => window.warningChanges += records.length)
+                    .observe(document.querySelector('#webPushStatus'), {childList: true, characterData: true, subtree: true});
+            }
+            """);
+        await page.RunAndWaitForResponseAsync(() => page.EvaluateAsync("dispatchEvent(new Event('online'))"),
+            r => r.Url.EndsWith("/api/web-push/configuration", StringComparison.Ordinal));
+        await Assertions.Expect(bell).ToHaveAttributeAsync("aria-busy", "false");
+        Assert.Equal(0, await page.EvaluateAsync<int>("window.warningChanges"));
+        Assert.Null(await status.GetAttributeAsync("data-shown"));
+
+        unavailable = true;
+        await page.EvaluateAsync("dispatchEvent(new Event('online'))");
+        await Assertions.Expect(bell).ToBeHiddenAsync();
+        await Assertions.Expect(status).ToBeEmptyAsync();
+    }
+
+    [Fact]
     public async Task Bell_ReleasesBusyStateWhenNativePermissionApisThrow()
     {
         await using var context = await Browser.NewContextAsync();

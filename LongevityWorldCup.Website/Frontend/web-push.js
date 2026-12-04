@@ -17,11 +17,9 @@
     let failure = '';
     let retryTimer;
     // A background check keeps the switch as it stands; only a slow one shows its spinner.
-    let quiet = false;
     let quietTimer;
-    let said = '';
     let hideTimer;
-    let show = false;
+    const title = document.getElementById('eventBoardTitle');
     const reduceMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
     function render(message) {
@@ -36,55 +34,59 @@
             : recovery ? 'Retry notification preferences' : 'Get announcement notifications';
         button.setAttribute('aria-label', label);
         button.title = label;
-        button.disabled = busy || blocked;
+        // Native disabling during a background check drops keyboard focus. The
+        // click guard serializes changes while aria-disabled exposes the wait.
+        button.disabled = blocked;
+        button.setAttribute('aria-disabled', busy || blocked ? 'true' : 'false');
         button.setAttribute('aria-busy', busy ? 'true' : 'false');
-        if (!busy || !quiet) {
+        if (!quietTimer) {
             button.querySelector('i').className = busy ? 'fas fa-spinner fa-spin'
                 : blocked ? 'fas fa-bell-slash' : recovery ? 'fas fa-exclamation-circle' : 'fas fa-bell';
             // The thumb rests where the preference stands, and waits halfway while it changes.
             button.dataset.state = busy ? 'busy' : blocked ? 'blocked' : recovery ? 'attention' : enabled ? 'on' : 'off';
             button.dataset.intent = preference.enabled ? 'on' : 'off';
         }
-        if (status) say(failure && preference.enabled
-            ? 'Notifications need syncing. Retrying automatically.'
-            : failure || message || (recovery ? 'Notification preferences need syncing.' : ''),
-            failure || recovery ? 'warning' : enabled ? 'success' : 'info');
+        if (!busy && status) {
+            const text = failure && preference.enabled ? 'Notifications need syncing. Retrying automatically.'
+                : failure || message || (recovery ? 'Notification preferences need syncing.' : '');
+            const tone = failure || recovery ? 'warning' : enabled ? 'success' : 'info';
+            // A background check with the same result leaves the current confirmation alone.
+            if (text || blocked || status.dataset.tone !== tone) say(text, tone);
+        }
     }
 
     // The status reads as a toast from the switch: it rises when its words change
     // and steps aside after a few seconds, leaving the words for assistive technology.
     function say(text, tone) {
+        if (status.textContent === text) return;
         status.textContent = text;
+        clearTimeout(hideTimer);
         if (!text) {
-            said = '';
-            clearTimeout(hideTimer);
             delete status.dataset.shown;
             return;
         }
         status.dataset.tone = tone;
-        if (text === said) return;
-        said = text;
         status.dataset.shown = '';
-        clearTimeout(hideTimer);
         hideTimer = setTimeout(() => { delete status.dataset.shown; }, tone === 'warning' ? 9000 : 4500);
     }
 
-    // One short motion on the switch (a ring of the bell, or a call for attention),
-    // cleared when it ends so it can play again later.
-    const cues = {};
     function cue(name) {
-        if (reduceMotion()) return;
-        clearTimeout(cues[name]);
-        button.classList.remove(name);
-        void button.offsetWidth;
-        button.classList.add(name);
-        cues[name] = setTimeout(() => button.classList.remove(name), 2400);
+        if (!reduceMotion()) button.classList.add(name);
     }
 
-    function arrive() {
-        if (!reduceMotion()) button.dataset.arrived = '';
-        // The footer's bell brings visitors here to find this switch.
-        if (location.hash === '#eventBoardTitle') cue('is-calling');
+    function clearCue(event) {
+        if (event.animationName === 'event-push-call') button.classList.remove('is-calling');
+        if (event.animationName === 'event-push-ring') button.classList.remove('is-ringing');
+    }
+    button.addEventListener('animationend', clearCue);
+    button.addEventListener('animationcancel', clearCue);
+
+    function followShortcut() {
+        if (!title || location.hash !== '#' + title.id || button.hidden || button.hasAttribute('data-pending')) return;
+        // A slow first check must not take focus back from someone already using the page.
+        if (document.activeElement !== document.body && document.activeElement !== title && document.activeElement !== button) return;
+        if (!button.disabled) button.focus({ preventScroll: true });
+        cue('is-calling');
     }
 
     async function registration() {
@@ -99,19 +101,18 @@
         failure = error ? (error instanceof Error ? error.message : 'Notifications could not be updated. Try again.') : '';
         try { preference = await push.state(); } catch { failure ||= 'Notification preferences are unavailable. Try again.'; }
         busy = false;
-        quiet = false;
         clearTimeout(quietTimer);
+        quietTimer = undefined;
         render(message);
-        if ('pending' in button.dataset) {
+        const show = !!(publicKey || preference.enabled || preference.pending.length || failure);
+        const arriving = show && (button.hidden || button.hasAttribute('data-pending'));
+        button.hidden = !show;
+        if (button.hasAttribute('data-pending')) {
             // The first state lands in place; only later changes slide.
-            button.hidden = !show;
-            void button.offsetWidth;
+            if (show) void button.offsetWidth;
             delete button.dataset.pending;
-            if (show) arrive();
-        } else if (show && button.hidden) {
-            button.hidden = false;
-            arrive();
         }
+        if (arriving) followShortcut();
         clearTimeout(retryTimer);
         // Also recover on reload, reconnect and returning to the page. This bounded
         // foreground retry works in browsers without Background Sync.
@@ -121,9 +122,7 @@
     async function refresh() {
         if (busy || document.visibilityState === 'hidden') return;
         busy = true;
-        quiet = true;
-        clearTimeout(quietTimer);
-        quietTimer = setTimeout(() => { quiet = false; if (busy) render(); }, 400);
+        quietTimer = setTimeout(() => { quietTimer = undefined; render(); }, 400);
         render();
         try {
             preference = await push.state();
@@ -133,22 +132,18 @@
                 preference = await push.sync(worker);
             }
             publicKey = (await push.request('configuration')).publicKey;
-            if (workerUrl && (publicKey || preference.enabled || preference.pending.length)) show = true;
             await finish(null);
         } catch (error) {
-            if (workerUrl) show = true;
             await finish(error);
         }
     }
 
     button.addEventListener('click', async () => {
-        if (busy) return;
-        const restoreFocus = document.activeElement === button;
-        const wasOn = button.dataset.state === 'on';
+        if (busy || button.disabled) return;
         busy = true;
-        quiet = false;
-        clearTimeout(quietTimer);
+        if (status) say('', 'info');
         let message;
+        let optedIn = false;
         try {
             // Safari requires the permission request directly in the explicit click.
             const permission = !preference.enabled && !failure && publicKey && Notification.permission === 'default'
@@ -163,20 +158,17 @@
             } else if (await permission === 'granted') {
                 await push.enable(worker || await registration(), publicKey);
                 message = 'Announcement notifications on.';
+                optedIn = true;
             } else {
                 message = 'Announcement notifications were not enabled.';
             }
             await finish(null, message);
+            if (optedIn && button.dataset.state === 'on') cue('is-ringing');
         } catch (error) { await finish(error); }
-        finally {
-            if (restoreFocus && !button.disabled && document.activeElement === document.body) button.focus({ preventScroll: true });
-        }
-        if (!wasOn && button.dataset.state === 'on') cue('is-ringing');
     });
 
-    window.addEventListener('hashchange', () => {
-        if (location.hash === '#eventBoardTitle' && !button.hidden) cue('is-calling');
-    });
+    title?.addEventListener('focus', followShortcut);
+    window.addEventListener('hashchange', followShortcut);
     window.addEventListener('online', refresh);
     push.onChange(refresh);
     window.addEventListener('pageshow', refresh);
