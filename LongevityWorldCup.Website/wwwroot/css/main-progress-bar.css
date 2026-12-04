@@ -2,8 +2,8 @@
    - Finished stations carry a check and the leg behind them is filled.
    - The current station wears the application marker's halo, and the halo fills clockwise
      as the station's own steps are done (the calculator's band, the application's meter).
-   - The route holds its place while the page changes. Arriving one station on, the station
-     just left closes its ring into a check, the leg runs, then the station ahead lights up. */
+   - Arriving one station on, once the page has arrived, the station just left closes its
+     ring into a check, the leg runs, then the station ahead lights up. */
 @property --journey-progress {
     syntax: '<number>';
     inherits: true;
@@ -38,12 +38,6 @@ body[data-journey-stage] .progress-container:not(.is-drawn) .stages {
     position: relative;
     counter-reset: lwc-stage;
     container-type: inline-size;
-}
-
-/* The same route on every page of the journey: it holds its place while the page changes.
-   Named only during a transition, like the site header. */
-:root:active-view-transition #mainProgressBar .stages {
-    view-transition-name: lwc-journey;
 }
 
 .progress-container .stage {
@@ -200,21 +194,6 @@ body[data-journey-stage] .progress-container:not(.is-drawn) .stages {
     from { opacity: 0; transform: scale(0.3) rotate(-30deg); }
     60% { opacity: 1; }
     to { transform: none; }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-    ::view-transition-group(lwc-journey) {
-        animation-duration: var(--lwc-duration-normal, 220ms);
-    }
-
-    /* Entering or leaving the stations, the route moves with the page around it. */
-    ::view-transition-new(lwc-journey):only-child {
-        animation: lwc-journey-arrive 260ms var(--lwc-ease, cubic-bezier(0.2, 0, 0, 1)) 70ms both;
-    }
-
-    ::view-transition-old(lwc-journey):only-child {
-        animation: lwc-journey-leave 150ms cubic-bezier(0.4, 0, 1, 1) both;
-    }
 }
 
 /* Legs join equal columns. When enlarged words widen a column, the stations stand alone
