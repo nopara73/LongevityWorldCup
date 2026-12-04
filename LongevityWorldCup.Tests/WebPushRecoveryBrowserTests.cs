@@ -38,9 +38,11 @@ public sealed class WebPushRecoveryBrowserTests(PlaywrightBrowserFixture browser
         await Assertions.Expect(status).ToHaveAttributeAsync("data-shown", "");
         var calendar = page.Locator(".event-pulse-slot .event-pulse");
         await Assertions.Expect(calendar).ToBeVisibleAsync();
-        var toast = Assert.IsType<LocatorBoundingBoxResult>(await status.BoundingBoxAsync());
-        var days = Assert.IsType<LocatorBoundingBoxResult>(await calendar.BoundingBoxAsync());
-        Assert.True(toast.Y + toast.Height <= days.Y);
+        // The opening scroll can move both elements between two browser calls.
+        var gap = await status.EvaluateAsync<double>("""
+            e => document.querySelector('.event-pulse-slot .event-pulse').getBoundingClientRect().top - e.getBoundingClientRect().bottom
+            """);
+        Assert.True(gap >= 0, $"The notification overlaps the calendar by {-gap}px.");
         Assert.True(await bell.EvaluateAsync<bool>("e => e.getBoundingClientRect().right <= e.parentElement.getBoundingClientRect().right + 0.5"));
 
         await page.Clock.FastForwardAsync(9000);
