@@ -2349,25 +2349,29 @@
                 const selectedDivision = divisionSelect.value || applicationDraftDivision;
                 if (selectedDivision && !availableDivisions.includes(selectedDivision)) availableDivisions.unshift(selectedDivision);
 
-                // Clear existing options (if any)
-                divisionSelect.innerHTML = '';
+                const values = ['', ...availableDivisions];
+                const existing = new Map(Array.from(divisionSelect.options, option => [option.value, option]));
+                const focused = document.activeElement;
+                const focusedOption = focused?.parentElement === divisionSelect ? focused : null;
 
-                // Populate divisions into the select element
-                availableDivisions.forEach(function (division) {
-                    const option = document.createElement('option');
-                    option.value = division; // Use lowercase or any appropriate value
-                    option.textContent = division;
-                    divisionSelect.appendChild(option);
+                // Keep native picker options alive when the directory arrives during keyboard navigation.
+                values.forEach((value, index) => {
+                    let option = existing.get(value);
+                    if (!option) {
+                        option = new Option(value || '-- Select division --', value);
+                        option.disabled = !value;
+                    }
+                    const atIndex = divisionSelect.options[index];
+                    if (atIndex !== option) divisionSelect.insertBefore(option, atIndex || null);
                 });
+                while (divisionSelect.length > values.length) divisionSelect.remove(values.length);
+                if (divisionSelect.value !== selectedDivision) divisionSelect.value = selectedDivision;
 
-                // Optionally, set a default value or prompt
-                const defaultOption = document.createElement('option');
-                defaultOption.value = '';
-                defaultOption.textContent = '-- Select division --';
-                defaultOption.disabled = true;
-                defaultOption.selected = true;
-                divisionSelect.insertBefore(defaultOption, divisionSelect.firstChild);
-                if (availableDivisions.includes(selectedDivision)) divisionSelect.value = selectedDivision;
+                // Moving a focused option to a new index can clear focus in native pickers.
+                if (focusedOption && document.activeElement === document.body) {
+                    const target = focusedOption.parentElement === divisionSelect ? focusedOption : divisionSelect;
+                    target.focus({ preventScroll: true });
+                }
                 applicationDraftDivision = '';
 
                 if (currentStage === 1) checkFormValidityStage1();
