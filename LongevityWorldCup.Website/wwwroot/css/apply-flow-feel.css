@@ -63,6 +63,16 @@ body[data-convergence-stage="7"] .convergence-stage-layout .sub-progress-contain
         animation: apply-marker-hop var(--lwc-motion-slow) 360ms var(--lwc-ease-pop) backwards;
     }
 
+    /* Stepping back, the marker lands from the step it left and the glint runs back with it. */
+    .convergence-stage-layout .sub-progress-container[data-direction="back"] .stage.active::after {
+        animation-name: apply-marker-hop-back;
+        animation-delay: 220ms;
+    }
+
+    .convergence-stage-layout .sub-progress-container[data-direction="back"] .stage.active::before {
+        animation-name: apply-segment-glint-back;
+    }
+
     .convergence-stage-layout .sub-progress-container .stage::before {
         transition-duration: 420ms;
         transition-timing-function: var(--lwc-ease-standard);
@@ -78,6 +88,17 @@ body[data-convergence-stage="7"] .convergence-stage-layout .sub-progress-contain
     0% { opacity: 0; transform: translateX(-10px) scale(0.4); }
     60% { opacity: 1; }
     100% { transform: none; }
+}
+
+@keyframes apply-marker-hop-back {
+    0% { opacity: 0; transform: translateX(10px) scale(0.4); }
+    60% { opacity: 1; }
+    100% { transform: none; }
+}
+
+@keyframes apply-segment-glint-back {
+    from { background-position: -40% 0; }
+    to { background-position: 120% 0; }
 }
 
 /* ---------- Stage travel ---------- */

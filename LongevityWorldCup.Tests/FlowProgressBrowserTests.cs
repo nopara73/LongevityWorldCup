@@ -69,7 +69,7 @@ public sealed class FlowProgressBrowserTests(
         await page.GotoAsync("/apply?fake=1", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
 
         await page.WaitForFunctionAsync("() => !document.getElementById('nextButton')?.disabled");
-        await AssertProgressAsync(1);
+        await AssertProgressAsync(1, null);
 
         for (var stage = 2; stage <= 7; stage++)
         {
@@ -78,7 +78,7 @@ public sealed class FlowProgressBrowserTests(
             await page.WaitForFunctionAsync(
                 "stage => document.body.dataset.convergenceStage === String(stage)", stage);
 
-            await AssertProgressAsync(stage);
+            await AssertProgressAsync(stage, "forward");
         }
 
         for (var stage = 6; stage >= 1; stage--)
@@ -86,16 +86,75 @@ public sealed class FlowProgressBrowserTests(
             await page.Locator("#backButton").ClickAsync();
             await page.WaitForFunctionAsync(
                 "stage => document.body.dataset.convergenceStage === String(stage)", stage);
-            await AssertProgressAsync(stage);
+            await AssertProgressAsync(stage, "back");
         }
 
-        async Task AssertProgressAsync(int stage)
+        async Task AssertProgressAsync(int stage, string? direction)
         {
             Assert.Equal(7, await page.Locator("#subProgressContainerItem .stage").CountAsync());
             Assert.Equal($"subStage{stage}", await page.Locator("#subProgressContainerItem [aria-current=step]").GetAttributeAsync("id"));
             Assert.Equal(stage - 1, await page.Locator("#subProgressContainerItem .completed").CountAsync());
             var markers = await page.Locator("#subProgressContainerItem").AriaSnapshotAsync();
             Assert.Equal("- text: 1 2 3 4 5 6 7", markers.Trim());
+            Assert.Equal(direction, await page.Locator("#subProgressContainerItem").GetAttributeAsync("data-direction"));
+
+            // The journey's Submit station and the sticky row fill with the same steps.
+            Assert.Equal("stage3", await page.Locator("#mainProgressBar [aria-current=step]").GetAttributeAsync("id"));
+            var station = await page.EvaluateAsync<double[]>(
+                "() => ['#stage3', '#site-sticky-progress'].map(s => parseFloat(document.querySelector(s).style.getPropertyValue('--journey-progress')))");
+            Assert.All(station, value => Assert.Equal(stage / 7.0, value, 3));
         }
+    }
+
+    [Theory]
+    [InlineData(1440, 900, false)]
+    [InlineData(390, 844, false)]
+    [InlineData(390, 844, true)]
+    public async Task JourneyRoute_AdvancesOnArrivalButNeverOnReload(int width, int height, bool reducedMotion)
+    {
+        await using var context = await Browser.NewContextAsync(new BrowserNewContextOptions
+        {
+            BaseURL = App.BaseAddress.ToString(),
+            ReducedMotion = reducedMotion ? ReducedMotion.Reduce : ReducedMotion.NoPreference,
+            ViewportSize = new ViewportSize { Width = width, Height = height }
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        // Every drawn frame of the route, from the first one.
+        await context.AddInitScriptAsync("""
+            window.__journey = [];
+            const record = () => {
+                const bar = document.getElementById('mainProgressBar');
+                const stages = bar ? [...bar.querySelectorAll('.stage')] : [];
+                if (stages.length === 3 && bar.classList.contains('is-drawn')) {
+                    const frame = stages.map(s => s.classList.contains('completed') ? 'done' : s.classList.contains('active') ? 'here' : 'next').join(' ')
+                        + (bar.classList.contains('is-advancing') ? ' advancing' : '');
+                    if (window.__journey.at(-1) !== frame) window.__journey.push(frame);
+                }
+                requestAnimationFrame(record);
+            };
+            requestAnimationFrame(record);
+            """);
+        const string settled = """
+            path => location.pathname === path && document.getElementById('mainProgressBar')?.classList.contains('is-live')
+                && !document.getElementById('mainProgressBar').classList.contains('is-advancing')
+            """;
+
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/pheno-age");
+        await page.WaitForFunctionAsync(settled, "/pheno-age");
+        Assert.Equal(["done here next"], await page.EvaluateAsync<string[]>("() => window.__journey"));
+
+        await page.EvaluateAsync("() => { location.href = '/apply?fake=1'; }");
+        await page.WaitForURLAsync("**/apply**");
+        await page.WaitForFunctionAsync(settled, "/apply");
+        // Arriving one station on: Calculate first, then the route advances to Submit.
+        Assert.Equal(
+            reducedMotion ? ["done done here"] : ["done here next", "done done here advancing", "done done here"],
+            await page.EvaluateAsync<string[]>("() => window.__journey"));
+        Assert.Equal("stage3", await page.Locator("#mainProgressBar [aria-current=step]").GetAttributeAsync("id"));
+
+        await page.ReloadAsync();
+        await page.WaitForFunctionAsync(settled, "/apply");
+        Assert.Equal(["done done here"], await page.EvaluateAsync<string[]>("() => window.__journey"));
     }
 }
