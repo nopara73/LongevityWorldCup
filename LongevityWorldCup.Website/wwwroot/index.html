@@ -291,10 +291,7 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
         </p>
         <div class="contribute-panel">
             <div class="btc-status">
-                <div class="btc-status-topline">
-                    <div class="btc-status-title">Prize pool</div>
-                    <div class="btc-status-goal"><span id="goal-btc">—</span> BTC goal</div>
-                </div>
+                <div class="btc-status-title">Prize pool</div>
                 <div class="btc-status-value"><span id="current-btc">—</span> <span class="btc-status-unit">BTC</span></div>
                 <div class="btc-status-meter">
                     <div class="btc-status-track" role="progressbar" aria-label="Bitcoin prize pool progress" aria-valuemin="0" aria-valuemax="100" aria-busy="true">
@@ -302,11 +299,14 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
                     </div>
                     <span class="btc-status-post" aria-hidden="true"><i class="fas fa-trophy"></i></span>
                 </div>
+                <div class="btc-status-goal"><span id="goal-btc">—</span> BTC goal</div>
             </div>
             <div class="btc-ticket">
-            <div class="qr-code-container" data-aos="fade" data-aos-duration="700" data-aos-delay="400">
+            <div class="btc-ticket-card">
+            <div class="qr-code-container">
                 <img src="{{ASSET_DONATION_QR}}" alt="Donate with Bitcoin QR code" class="qr-code-img" width="165" height="165" loading="lazy" fetchpriority="low" decoding="async">
             </div>
+            <span class="btc-ticket-tear" aria-hidden="true"></span>
             <div class="btc-address">
                 <a id="btcAddressLink" href="#" target="_blank" rel="noopener" title="View Bitcoin donations" aria-label="View the Bitcoin donation address on mempool.space">
                 </a>
@@ -318,6 +318,7 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
                 <button type="button" id="bitcoinCopyButton" class="copy-btn" onclick="copyBitcoinAddress()" title="Copy Bitcoin address" aria-label="Copy Bitcoin donation address" disabled aria-disabled="true">
                     <i class="fas fa-copy"></i>
                 </button>
+            </div>
             </div>
             </div>
         </div>

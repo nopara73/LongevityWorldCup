@@ -159,6 +159,78 @@ public sealed class HomepagePrizePoolBrowserTests(
         Assert.InRange(await page.Locator(".btc-status-fill").EvaluateAsync<double>("e => parseFloat(e.style.width)"), 74.85, 74.87);
     }
 
+    [Theory]
+    [InlineData("/", null, "0.0000", 0.0)]
+    [InlineData("/", 500000L, "0.0045", 45.0)]
+    [InlineData("/", 831766L, null, 74.86)]
+    [InlineData("/contribute", null, null, 74.86)]
+    public async Task PoolMeter_CountsOnlyWhatIsNewSinceItWasLastSeen(string path, long? seenSatoshis, string? countFrom, double widthBeforeViewing)
+    {
+        await using var context = await NewContextAsync(Browser, App);
+        await context.RouteAsync("**/api/bitcoin/total-received", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = "{\"totalReceivedSatoshis\":831766}"
+        }));
+        if (seenSatoshis is { } seen)
+            await context.AddInitScriptAsync($"localStorage.setItem('lwc-prize-pool-seen', '{seen}');");
+        // Record every counter that writes over the pool's figures and whether the meter ever counts.
+        await context.AddInitScriptAsync("""
+            window.poolCounters = []; window.poolCounted = false;
+            document.addEventListener('DOMContentLoaded', () => {
+                const status = document.querySelector('.btc-status');
+                new MutationObserver(records => records.forEach(record => {
+                    if (record.attributeName === 'data-lwc-count' && record.target.dataset.lwcCount)
+                        window.poolCounters.push(record.target.id);
+                    if (status.classList.contains('is-counting')) window.poolCounted = true;
+                })).observe(status, { attributes: true, subtree: true });
+            });
+            """);
+        var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
+        await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await Assertions.Expect(page.Locator(".btc-status-track")).ToHaveAttributeAsync("aria-valuetext", "0.0075 of 0.0100 BTC");
+        await GuessMyAgeBrowserTests.PauseClockAsync(page);
+
+        // Like the scoreboard, a linked visit stays still. Before the meter is seen it
+        // already stands where its count will start.
+        var figure = page.Locator("#current-btc");
+        Assert.Equal(countFrom, await figure.GetAttributeAsync("data-pool-count"));
+        Assert.InRange(await page.Locator(".btc-status-fill").EvaluateAsync<double>("e => parseFloat(e.style.width)"),
+            widthBeforeViewing - 0.01, widthBeforeViewing + 0.01);
+        await Assertions.Expect(figure).ToHaveTextAsync("0.0075");
+
+        await page.EvaluateAsync("""
+            () => new IntersectionObserver((entries, observer) => {
+                if (entries.some(entry => entry.intersectionRatio >= 0.6)) { window.poolInView = true; observer.disconnect(); }
+            }, { threshold: 0.6 }).observe(document.querySelector('.btc-status'))
+            """);
+        await page.Locator(".btc-status").ScrollIntoViewIfNeededAsync();
+        await page.WaitForFunctionAsync("() => window.poolInView === true");
+        if (countFrom is not null)
+        {
+            await page.WaitForFunctionAsync("() => document.querySelector('.btc-status').classList.contains('is-counting')");
+            Assert.Equal(countFrom, await figure.GetAttributeAsync("data-pool-count"));
+            Assert.Equal("831766", await page.EvaluateAsync<string>("() => localStorage.getItem('lwc-prize-pool-seen')"));
+        }
+        await page.Clock.RunForAsync(3000);
+
+        Assert.Equal(countFrom is not null, await page.EvaluateAsync<bool>("() => window.poolCounted"));
+        Assert.Equal(countFrom is not null, await page.Locator(".btc-status").EvaluateAsync<bool>("e => e.classList.contains('is-landed')"));
+        Assert.Null(await figure.GetAttributeAsync("data-pool-count"));
+        Assert.InRange(await page.Locator(".btc-status-fill").EvaluateAsync<double>("e => parseFloat(e.style.width)"), 74.85, 74.87);
+        // The notch rises at the end of the fill once the meter rests (its rise is a CSS transition).
+        await page.WaitForFunctionAsync("""
+            () => {
+                const track = document.querySelector('.btc-status-track'), notch = getComputedStyle(track, '::after');
+                const centre = track.getBoundingClientRect().left + parseFloat(notch.left) + parseFloat(notch.width) / 2;
+                return notch.content !== 'none' && notch.opacity === '1'
+                    && Math.abs(centre - track.querySelector('.btc-status-fill').getBoundingClientRect().right) <= 1;
+            }
+            """);
+        // The goal is a fixed target, and only the meter counts its amount.
+        Assert.Empty(await page.EvaluateAsync<string[]>("() => window.poolCounters"));
+    }
+
     [Fact]
     public async Task ReducedMotionBeforeViewing_DoesNotRestartTheCountOnArrival()
     {
@@ -172,6 +244,32 @@ public sealed class HomepagePrizePoolBrowserTests(
         await page.Locator(".btc-status").ScrollIntoViewIfNeededAsync();
         await SettleLayoutAsync(page);
         Assert.False(await page.Locator(".btc-status").EvaluateAsync<bool>("e => e.classList.contains('is-counting')"));
+    }
+
+    [Theory]
+    [InlineData(390)]
+    [InlineData(1440)]
+    public async Task DonationAddress_RefitsWhenTheTicketStylesheetArrivesAfterIt(int width)
+    {
+        await using var context = await NewContextAsync(Browser, App, ReducedMotion.Reduce);
+        // The ticket's stylesheet is deferred. Drop the page's own request so the address is
+        // fitted in the base layout, then add the stylesheet once the address is shown.
+        var stylesheetRequests = 0;
+        await context.RouteAsync("**/css/prize-pool.css*", async route =>
+        {
+            if (Interlocked.Increment(ref stylesheetRequests) == 1) await route.AbortAsync();
+            else await route.ContinueAsync();
+        });
+        var page = await context.NewPageAsync();
+        await page.SetViewportSizeAsync(width, 844);
+        await page.GotoAsync("/contribute", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.WaitForFunctionAsync("() => document.getElementById('btcAddressLink').href.includes('bc1q')");
+        await page.AddStyleTagAsync(new() { Url = "/css/prize-pool.css?late" });
+        await page.WaitForFunctionAsync("() => getComputedStyle(document.querySelector('.contribute-panel')).paddingTop === '0px'");
+        var link = page.Locator("#btcAddressLink");
+        await Assertions.Expect(link).ToHaveTextAsync("bc1qph...w7hxz7");
+        Assert.True(await link.EvaluateAsync<bool>("e => e.scrollWidth <= e.clientWidth + 1"),
+            $"The donation address must fit its stub without clipping at {width}px.");
     }
 
     [Fact]
