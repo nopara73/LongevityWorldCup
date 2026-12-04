@@ -152,6 +152,19 @@ public sealed class FlowProgressBrowserTests(
         {
             await page.Locator("#division").SelectOptionAsync(new SelectOptionValue { Label = "Women's" });
             Assert.True(await page.Locator("#division").EvaluateAsync<bool>("select => select.scrollWidth <= select.clientWidth + 1"));
+
+            var division = page.Locator("#division");
+            await division.ClickAsync();
+            await page.WaitForFunctionAsync("() => document.querySelector('#division').matches(':open')");
+            var splitOptions = await division.Locator("option:enabled").EvaluateAllAsync<string[]>("""
+                options => options.filter(option => {
+                    const text = document.createRange();
+                    text.selectNodeContents(option);
+                    return text.getClientRects().length !== 1;
+                }).map(option => option.textContent)
+                """);
+            Assert.Empty(splitOptions);
+            await page.Keyboard.PressAsync("Escape");
         }
     }
 

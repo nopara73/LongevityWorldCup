@@ -791,6 +791,17 @@
                 overflow-wrap: anywhere;
             }
 
+            #division::picker(select) {
+                max-inline-size: calc(100dvw - 4px);
+                padding: 2px;
+            }
+
+            #division option {
+                flex-wrap: wrap;
+                gap: 2px;
+                padding-inline: 2px;
+            }
+
             .convergence-upload-action .flow-action {
                 flex-direction: column;
                 gap: 0.3em;
