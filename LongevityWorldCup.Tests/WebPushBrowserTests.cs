@@ -55,11 +55,23 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
         Assert.Equal(["Instagram", "YouTube", "X", "Nostr", "Reddit", "Threads", "Mastodon", "Telegram"], await page.Locator(".footer-follow-links .footer-link").AllTextContentsAsync().ContinueWith(t => t.Result.Select(s => s.Trim()).ToArray()));
         var footerShortcut = page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Get browser notifications on Highlights", Exact = true });
         Assert.Null(await footerShortcut.GetAttributeAsync("aria-current"));
+        await page.EvaluateAsync("""
+            () => {
+                window.pushAnimations = [];
+                document.querySelector('#webPushToggle').addEventListener('animationstart',
+                    event => window.pushAnimations.push(event.animationName));
+            }
+            """);
         await footerShortcut.ClickAsync();
         await Assertions.Expect(page.Locator("#eventBoardTitle")).ToBeInViewportAsync();
+        await Assertions.Expect(bell).ToBeFocusedAsync();
+        await page.WaitForFunctionAsync("() => window.pushAnimations.includes('event-push-call')");
+        Assert.Equal("none", await bell.Locator("i").EvaluateAsync<string>("e => getComputedStyle(e).animationName"));
         Assert.Equal(0, await page.EvaluateAsync<int>("window.pushPermissionRequests"));
         await bell.ClickAsync();
         await Assertions.Expect(bell).ToHaveAttributeAsync("aria-pressed", "true");
+        await page.WaitForFunctionAsync("() => window.pushAnimations.includes('event-push-ring')");
+        await Assertions.Expect(page.Locator("#webPushStatus")).ToHaveAttributeAsync("data-tone", "success");
         Assert.Equal(1, await page.EvaluateAsync<int>("window.pushPermissionRequests"));
         // Reload starts an asynchronous preference refresh after document load.
         // Observe its final configuration response before asserting the restored UI.
@@ -73,6 +85,7 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
         await bell.ClickAsync();
         await Assertions.Expect(bell).ToHaveAttributeAsync("aria-pressed", "false");
         await Assertions.Expect(page.Locator("#webPushStatus")).ToHaveTextAsync("Announcement notifications off.");
+        await Assertions.Expect(page.Locator("#webPushStatus")).ToHaveAttributeAsync("data-tone", "info");
         using var client = app.CreateClient();
         using var worker = await client.GetAsync("/js/web-push-worker.js?v=test");
         Assert.Equal("/", Assert.Single(worker.Headers.GetValues("Service-Worker-Allowed")));
@@ -175,6 +188,99 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
             await Assertions.Expect(bell).ToBeEnabledAsync();
             await Assertions.Expect(bell).ToHaveAttributeAsync("aria-pressed", "false");
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Switch_HoldsItsPlaceAndStaysStillThroughQuickBackgroundChecks(bool subscribed)
+    {
+        await using var app = await BrowserTestApp.StartAsync();
+        Configure(app);
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 },
+            ColorScheme = subscribed ? ColorScheme.Light : ColorScheme.Dark,
+            ReducedMotion = subscribed ? ReducedMotion.NoPreference : ReducedMotion.Reduce
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var subscription = JsonSerializer.Serialize(WebPushTests.Subscription(), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        await context.AddInitScriptAsync("""
+            Object.defineProperty(Notification, 'permission', { get: () => 'granted' });
+            Notification.requestPermission = async () => 'granted';
+            const documentSubscription = {
+                toJSON: () => (SUBSCRIPTION),
+                unsubscribe: async () => { window.testSubscription = null; return true; }
+            };
+            PushManager.prototype.getSubscription = async () => window.testSubscription || null;
+            PushManager.prototype.subscribe = async () => (window.testSubscription = documentSubscription);
+            """.Replace("SUBSCRIPTION", subscription));
+        // Hold preference checks so the page can be observed while one is in flight.
+        var holding = true;
+        var next = new TaskCompletionSource<IRoute>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/api/web-push/configuration", async route =>
+        {
+            if (!holding) { await route.ContinueAsync(); return; }
+            holding = false;
+            next.TrySetResult(route);
+        });
+        var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
+        await page.GotoAsync(app.BaseAddress + "events", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var bell = page.Locator("#webPushToggle");
+        var rss = page.Locator(".event-feed-link");
+
+        // The first check keeps the switch's place, so RSS does not move when it appears.
+        // Measured on the page, not the viewport: the feed's opening scroll can run during the check.
+        const string pagePosition = "e => { const r = e.getBoundingClientRect(); return [r.left + scrollX, r.top + scrollY]; }";
+        var first = await next.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        await page.EvaluateAsync("() => document.fonts.ready");
+        Assert.False(await bell.IsVisibleAsync());
+        var pending = await rss.EvaluateAsync<double[]>(pagePosition);
+        await first.ContinueAsync();
+        await Assertions.Expect(bell).ToBeVisibleAsync();
+        var shown = await rss.EvaluateAsync<double[]>(pagePosition);
+        Assert.InRange(Math.Abs(pending[0] - shown[0]), 0, 0.5);
+        Assert.InRange(Math.Abs(pending[1] - shown[1]), 0, 0.5);
+
+        if (subscribed) await bell.ClickAsync();
+        var state = subscribed ? "on" : "off";
+        var pressed = subscribed ? "true" : "false";
+        await Assertions.Expect(bell).ToHaveAttributeAsync("aria-pressed", pressed);
+        await Assertions.Expect(bell).ToHaveAttributeAsync("data-state", state);
+        await bell.FocusAsync();
+        await WaitForFiniteAnimationsAsync(page, "#webPushToggle, #webPushToggle *");
+        const string trackColor = "e => getComputedStyle(e).backgroundColor";
+        var restingColor = await bell.EvaluateAsync<string>(trackColor);
+        await page.Clock.PauseAtAsync(DateTime.UtcNow.AddSeconds(1));
+
+        // Returning to the tab starts a check. While it is quick, the switch stays as it stands.
+        next = new TaskCompletionSource<IRoute>(TaskCreationOptions.RunContinuationsAsynchronously);
+        holding = true;
+        await page.EvaluateAsync("""
+            () => {
+                const bell = document.querySelector('#webPushToggle');
+                const look = () => `${bell.dataset.state}|${bell.querySelector('i').className}|${bell.querySelectorAll('.lwc-wait-fill').length}`;
+                window.testLooks = new Set([look()]);
+                new MutationObserver(() => window.testLooks.add(look())).observe(bell, { attributes: true, childList: true, subtree: true });
+                document.dispatchEvent(new Event('visibilitychange'));
+            }
+            """);
+        var check = await next.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        await Assertions.Expect(bell).ToHaveAttributeAsync("aria-busy", "true");
+        await Assertions.Expect(bell).ToBeFocusedAsync();
+        Assert.Equal([$"{state}|fas fa-bell|0"], await page.EvaluateAsync<string[]>("() => [...window.testLooks]"));
+        Assert.Equal(restingColor, await bell.EvaluateAsync<string>(trackColor));
+
+        // A check that runs long shows that it is working.
+        await page.Clock.FastForwardAsync(400);
+        await Assertions.Expect(bell).ToHaveAttributeAsync("data-state", "busy");
+        await Assertions.Expect(bell.Locator(".fa-spinner.fa-spin")).ToBeVisibleAsync();
+        await check.ContinueAsync();
+        await Assertions.Expect(bell).ToHaveAttributeAsync("aria-busy", "false");
+        await Assertions.Expect(bell).ToHaveAttributeAsync("data-state", state);
+        await Assertions.Expect(bell).ToHaveAttributeAsync("aria-pressed", pressed);
+        Assert.Equal(0, await bell.Locator(".lwc-wait-fill").CountAsync());
     }
 
     [Fact]
