@@ -748,7 +748,7 @@
                         </div>
                         <span class="bioage-cal is-empty" aria-hidden="true"></span>
                     </fieldset>
-                    <div id="lwcStepOneActions" class="lwc-step-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-when="body:not(.bioage-result-ready)">
+                    <div id="lwcStepOneActions" class="lwc-step-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.5" data-flow-dock-when="body:not(.bioage-result-ready)">
                         <button type="button" id="lwcToStep2Btn" class="option-button green flow-action" aria-label="Continue to biomarkers">
                             <span class="flow-action__label">Continue</span><i class="fas fa-arrow-right" aria-hidden="true"></i>
                         </button>
@@ -1102,7 +1102,7 @@
                         </div>
                     </fieldset>
 
-                    <div id="lwcStepTwoActions" class="lwc-step-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-when="body:not(.bioage-result-ready)">
+                    <div id="lwcStepTwoActions" class="lwc-step-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.5" data-flow-dock-when="body:not(.bioage-result-ready)">
                         <button type="submit" id="calculateBioageButton" class="option-button grey flow-action flow-action--secondary bioage-calculate-button" data-flow-dock-label="Calculate" aria-label="Calculate your biological age">
                             <span class="flow-action__label">Calculate my biological&nbsp;age</span><i class="fas fa-heartbeat" aria-hidden="true"></i>
                         </button>
@@ -1137,7 +1137,7 @@
             <div id="bortzAgeRankPreview" class="bioage-rank-preview" data-bioage-result-rank hidden aria-live="polite"></div>
         </div>
 
-        <div class="options-container bioage-result-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-when="body.bioage-result-ready" data-aos="fade" data-aos-duration="700" data-aos-delay="450" hidden>
+        <div class="options-container bioage-result-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.5" data-flow-dock-when="body.bioage-result-ready" data-aos="fade" data-aos-duration="700" data-aos-delay="450" hidden>
             <button type="button" id="continueButton" class="option-button green flow-action" onclick="proceedToNextPage()">
                 <span class="flow-action__label">Next</span><i class="fas fa-arrow-right" aria-hidden="true"></i>
             </button>

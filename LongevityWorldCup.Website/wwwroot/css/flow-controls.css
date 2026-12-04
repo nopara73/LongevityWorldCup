@@ -360,6 +360,26 @@ body.flow-input-keyboard-open::after {
     }
 }
 
+/* At high zoom an oversized dock returns to the form. Give each label the
+   full line there as well, with its icon above or below in reading order. */
+@media (max-width: 240px) {
+    body[data-journey-stage] .flow-action-stack[data-flow-dock] > .flow-action {
+        display: flex;
+        flex-direction: column;
+        gap: 0.2em;
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+        padding-inline: 2px;
+    }
+
+    body[data-journey-stage] .flow-action-stack[data-flow-dock] > .flow-action > :is(i, .flow-action__icon) {
+        position: static;
+        width: auto;
+        transform: none;
+    }
+}
+
 @media (min-width: 960px) {
     .flow-action-stack.flow-action-stack--docked {
         flex-direction: row;

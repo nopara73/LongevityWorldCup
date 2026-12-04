@@ -772,16 +772,24 @@
         }
 
         @media (max-width: 240px) {
-            .convergence-stage-layout {
-                --convergence-card-pad: 8px;
-                max-width: calc(100vw - 1rem);
+            body[data-convergence-stage] {
+                --convergence-page-pad: max(2px, env(safe-area-inset-left), env(safe-area-inset-right));
             }
 
+            .convergence-stage-layout,
             body[data-convergence-stage] > .convergence-actions.flow-action-stack--docked {
-                --convergence-card-pad: 8px;
+                --convergence-card-pad: 2px;
             }
 
-            #division { padding-inline: 0.5rem; }
+            .convergence-stage-layout { max-width: 100%; }
+
+            #division {
+                padding-inline: 2px;
+                flex-wrap: wrap;
+                gap: 2px;
+                white-space: normal;
+                overflow-wrap: anywhere;
+            }
 
             .convergence-upload-action .flow-action {
                 flex-direction: column;
@@ -1098,7 +1106,7 @@
                 </fieldset>
     
                 <p id="applicationDraftStatus" role="status" hidden></p>
-                <div class="options-container convergence-actions flow-action-stack" data-flow-dock="auto">
+                <div class="options-container convergence-actions flow-action-stack" data-flow-dock="auto" data-flow-dock-max-height-ratio="0.5">
                     <button type="button" class="option-button green flow-action" id="nextButton" aria-label="Proceed to the next stage" disabled>
                         <span class="flow-action__label">Next</span><i class="fas fa-arrow-right" aria-hidden="true"></i>
                     </button>

@@ -113,6 +113,49 @@ public sealed class FlowProgressBrowserTests(
     }
 
     [Theory]
+    [InlineData("/apply?fake=1")]
+    [InlineData("/pheno-age")]
+    [InlineData("/bortz-age")]
+    public async Task EnlargedJourneyActions_LeaveTheFormReachable(string path)
+    {
+        await using var context = await Browser.NewContextAsync(new BrowserNewContextOptions
+        {
+            BaseURL = App.BaseAddress.ToString(),
+            ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new ViewportSize { Width = 160, Height = 350 }
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        await context.AddInitScriptAsync("document.addEventListener('DOMContentLoaded', () => document.documentElement.style.fontSize = '32px');");
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(path);
+        await page.WaitForFunctionAsync("() => document.body.classList.contains('flow-action-dock-ready')");
+        var actions = page.Locator("[data-flow-dock]:visible").First;
+        Assert.True(await actions.EvaluateAsync<bool>("""
+            actions => {
+                const rect = actions.getBoundingClientRect();
+                return getComputedStyle(actions).position !== 'fixed' || rect.height <= innerHeight / 2;
+            }
+            """));
+        foreach (var button in await actions.Locator("button:visible").AllAsync())
+        {
+            await button.ScrollIntoViewIfNeededAsync();
+            Assert.True(await button.EvaluateAsync<bool>("""
+                button => {
+                    const rect = button.getBoundingClientRect();
+                    return rect.left >= -1 && rect.right <= document.documentElement.clientWidth + 1
+                        && rect.width >= 44 && rect.height >= 44
+                        && button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+                }
+                """));
+        }
+        if (path.StartsWith("/apply", StringComparison.Ordinal))
+        {
+            await page.Locator("#division").SelectOptionAsync(new SelectOptionValue { Label = "Women's" });
+            Assert.True(await page.Locator("#division").EvaluateAsync<bool>("select => select.scrollWidth <= select.clientWidth + 1"));
+        }
+    }
+
+    [Theory]
     [InlineData("/pheno-age", 9)]
     [InlineData("/bortz-age", 22)]
     public async Task CalculatorStation_TracksTheEnteredPanelAndResult(string path, int total)
