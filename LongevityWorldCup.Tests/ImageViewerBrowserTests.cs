@@ -310,6 +310,45 @@ public sealed class ImageViewerBrowserTests(
     }
 
     [Fact]
+    public async Task ReturningOrHoldingAShortDrag_KeepsTheReaderOnTheSameImage()
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = 390, Height = 844 },
+            HasTouch = true, IsMobile = true, ReducedMotion = ReducedMotion.NoPreference
+        });
+        var page = await OpenDocumentAsync(context);
+        await page.Locator(".history-evidence-card > img").First.TapAsync();
+        var viewer = page.Locator("dialog.lwc-viewer");
+        await Assertions.Expect(viewer).ToHaveAttributeAsync("data-state", "open");
+        var cdp = await context.NewCDPSessionAsync(page);
+        // Explicit input timestamps distinguish a quick reversal from a stationary hold.
+        var time = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000d;
+        foreach (var horizontal in new[] { true, false })
+        foreach (var returned in new[] { true, false })
+        {
+            async Task Touch(string type, int distance, double after)
+            {
+                time += after;
+                await cdp.SendAsync("Input.dispatchTouchEvent", new()
+                {
+                    ["type"] = type, ["timestamp"] = time,
+                    ["touchPoints"] = type == "touchEnd" ? Array.Empty<object>() :
+                        new object[] { new { id = 1, x = 220 - (horizontal ? distance : 0), y = 400 + (horizontal ? 0 : distance) } }
+                });
+            }
+            await Touch("touchStart", 0, 0);
+            await Touch("touchMove", returned ? 120 : 28, .014);
+            if (returned) await Touch("touchMove", 7, .014);
+            await Touch("touchEnd", 0, returned ? .005 : .5);
+            await WaitForFiniteAnimationsAsync(page, ".lwc-viewer, .lwc-viewer *");
+            await Assertions.Expect(viewer).ToHaveAttributeAsync("data-state", "open");
+            await Assertions.Expect(viewer).ToHaveAttributeAsync("aria-label", "Image 1 of 6");
+            await Assertions.Expect(viewer.Locator(".lwc-viewer-ghost:not([hidden])")).ToHaveCountAsync(0);
+        }
+    }
+
+    [Fact]
     public async Task TouchPinchPanSwipeAndFlick_KeepOneReaderAndRestoreTheSelectedSource()
     {
         await using var context = await Browser.NewContextAsync(new()

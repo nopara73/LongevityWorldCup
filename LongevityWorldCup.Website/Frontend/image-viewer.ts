@@ -1037,8 +1037,13 @@ interface Window {
 
             const current = mode;
             mode = 'none';
+            // A held finger has stopped. A flick commits only when it is still
+            // travelling in the direction the picture was pulled.
+            const movingAtRelease = event.timeStamp - lastMove.t <= 100;
+            const vx = movingAtRelease ? lastMove.vx : 0;
+            const vy = movingAtRelease ? lastMove.vy : 0;
             if (current === 'dismiss') {
-                if (Math.abs(dy) > window.innerHeight * 0.16 || Math.abs(lastMove.vy) > 0.6) {
+                if (Math.abs(dy) > window.innerHeight * 0.16 || Math.sign(dy) * vy > 0.6) {
                     if (historyEntry && ownsEntry(history.state)) {
                         pendingDismissPose = pose;
                         requestClose();
@@ -1051,13 +1056,13 @@ interface Window {
             }
             if (current === 'swipe') {
                 const direction = dx < 0 ? 1 : -1;
-                if (Math.abs(dx) > window.innerWidth * 0.18 || Math.abs(lastMove.vx) > 0.5) void step(direction, dx);
+                if (Math.abs(dx) > window.innerWidth * 0.18 || Math.sign(dx) * vx > 0.5) void step(direction, dx);
                 else { unpeek(260); void animatePicture(pose, { x: 0, y: 0, z: 1 }, 260); }
                 return;
             }
             if (current === 'pan') {
                 // A short glide in the direction of the throw, then settle inside the edges.
-                const glide = clampPose({ x: pose.x + lastMove.vx * 120, y: pose.y + lastMove.vy * 120, z: pose.z });
+                const glide = clampPose({ x: pose.x + vx * 120, y: pose.y + vy * 120, z: pose.z });
                 void animatePicture(pose, glide, 320);
                 if (moved) return;
             }
