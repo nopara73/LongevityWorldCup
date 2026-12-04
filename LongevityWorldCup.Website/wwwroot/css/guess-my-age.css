@@ -981,9 +981,11 @@
     opacity: 0;
 }
 
-#detailsModal .gma-slider-wrap::after,
-#detailsModal .guess-mode .gma-slider-wrap::before {
-    transition: opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
+@media (prefers-reduced-motion: no-preference) {
+    #detailsModal .gma-slider-wrap::after,
+    #detailsModal .guess-mode .gma-slider-wrap::before {
+        transition: opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
+    }
 }
 
     #gmaRealBubble::after {
@@ -2449,8 +2451,8 @@
    starts with the next athlete, without replaying the completed effects. */
 #detailsModal .modal-content.gma-motion-stopped #guessAgeContainer,
 #detailsModal .modal-content.gma-motion-stopped #guessAgeContainer *,
+#detailsModal .modal-content.gma-motion-stopped #guessAgeContainer *::before,
 #detailsModal .modal-content.gma-motion-stopped #guessAgeContainer *::after,
-#detailsModal .modal-content.gma-motion-stopped .gma-finish-lane::before,
 #detailsModal .modal-content.gma-motion-stopped .portrait-wrapper,
 #detailsModal .modal-content.gma-motion-stopped .portrait-wrapper::before,
 #detailsModal .modal-content.gma-motion-stopped .portrait-wrapper::after,

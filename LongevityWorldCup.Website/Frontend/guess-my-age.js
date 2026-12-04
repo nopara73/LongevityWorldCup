@@ -382,6 +382,9 @@ function syncGmaGeometry() {
  */
 const GMA_FINISH_ZOOM_MS = 800;
 const GMA_FINISH_FAST_ZOOM_MS = 560;
+const GMA_SCORE_BEAT_MS = 260;
+// .gma-reaction's peek and sob run for five --lwc-duration-normal steps.
+const GMA_REACTION_MS = 1100;
 
 function gmaFinishNumber(value) {
     const rounded = Math.round(value * 10) / 10;
@@ -1963,7 +1966,13 @@ gmaSubmitBtn.addEventListener('click', async function () {
         if (!await holdGmaBeat(zoomMs, presentation)) return;
         const finish = document.getElementById('gmaFinish');
         if (finish) finish.dataset.state = 'scored';
-        if (!await holdGmaBeat(zoomMs > 0 && !prefersReducedGmaMotion() ? 260 : 0, presentation)) return;
+        // The verdict also waits for the landing's reaction to leave: removing it while
+        // the sparks run costs the leaderboard a whole-page style pass mid-celebration.
+        const verdictBeat = zoomMs > 0 && !prefersReducedGmaMotion()
+            ? Math.max(GMA_SCORE_BEAT_MS, reactionKind === 'exact' ? 0 : GMA_REACTION_MS + 40 - zoomMs)
+            : 0;
+        if (!await holdGmaBeat(verdictBeat, presentation)) return;
+        cancelGmaMotionEphemera();
 
         const outcomeDwell = userError === 0 && !prefersReducedGmaMotion()
             ? 16000

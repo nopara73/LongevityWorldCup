@@ -24,8 +24,9 @@ public sealed class GuessMyAgeBrowserTests(
         await page.Clock.PauseAtAsync(pauseAt);
     }
 
-    // After landing, the finish zooms in about the answer, scores, then the verdict pops.
-    internal const int FinishBeatMs = 800 + 260;
+    // After landing, the finish zooms in about the answer (800ms) and scores; the verdict
+    // pops once the landing's 1100ms reaction has left.
+    internal const int FinishBeatMs = 1100 + 40;
 
     internal static async Task AdvanceRevealUntilAsync(IPage page, string predicate)
     {
