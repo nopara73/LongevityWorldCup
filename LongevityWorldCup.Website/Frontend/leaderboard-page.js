@@ -2660,6 +2660,13 @@ function getServerRenderedAthleteDialog() {
     return modal.querySelector('[data-server-rendered-profile], [data-server-rendered-loading]');
 }
 
+function replaceAthleteDialogHistory(athleteSlug) {
+    const state = history.state;
+    // A reloaded proof or portrait still owns this athlete's history entry.
+    if (state?.modal === 'enlarged' && state.athlete === athleteSlug && state.enlargedImage) return;
+    history.replaceState({ ...state, modal: 'details', athlete: athleteSlug }, '');
+}
+
 const initialServerDialog = getServerRenderedAthleteDialog();
 const reloadedProfileReturn = initialServerDialog && history.state?.athleteBoardOrigin;
 const returningFromReloadedProfile = history.state?.restoreAthleteBoard;
@@ -2672,7 +2679,7 @@ if (initialServerDialog) {
     initialServerDialog.classList.add('is-loading');
     lockBodyScroll();
     activateAthleteModal();
-    history.replaceState({ ...history.state, modal: 'details', athlete: initialServerDialog.dataset.athleteSlug }, '', window.location.href);
+    replaceAthleteDialogHistory(initialServerDialog.dataset.athleteSlug);
 }
 
 function adoptSharedCharts(loaded) {
@@ -3220,12 +3227,15 @@ function requestCloseAthleteModal() {
     if (modal.style.display !== 'block' || modal._historyClosePending) return;
     if (isGuessMyAgeDismissBlocked(modal.querySelector('.modal-content'))) return;
     modal.dispatchEvent(new Event('athlete-dialog-close-requested'));
-    const depth = history.state?.athleteDialogDepth;
-    if (history.state?.modal === 'details' && Number.isInteger(depth) && depth > 0 && depth < history.length) {
+    const state = history.state;
+    const depth = state?.athleteDialogDepth;
+    const returnDepth = state?.modal === 'enlarged' ? depth + 1 : depth;
+    if ((state?.modal === 'details' || state?.modal === 'enlarged')
+        && Number.isInteger(depth) && depth > 0 && returnDepth < history.length) {
         // Return past only the profile visits created above the calling page.
-        // Direct profile entries have no such page underneath them.
+        // This includes a proof that is still being restored after a reload.
         modal._historyClosePending = true;
-        history.go(-depth);
+        history.go(-returnDepth);
         return;
     }
 
@@ -6053,7 +6063,7 @@ function syncAthleteDialogHistory(athleteSlug, options) {
     const previousState = history.state;
     if (historyMode === 'replace' || (historyMode === 'push'
         && previousState?.modal === 'details' && previousState.athlete === athleteSlug)) {
-        history.replaceState({ ...previousState, modal: 'details', athlete: athleteSlug }, '', window.location.href);
+        replaceAthleteDialogHistory(athleteSlug);
     } else if (historyMode === 'step') {
         // Stepping swaps the profile in place: Back and Close still return
         // to the page the dialog was opened from.
@@ -6256,8 +6266,7 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
             }
 
             const currentEnlargedState = history.state;
-            if (options?.restoreEnlargedState
-                && currentEnlargedState?.modal === 'enlarged'
+            if (currentEnlargedState?.modal === 'enlarged'
                 && currentEnlargedState.athlete === athleteSlug
                 && !restoreEnlargedViewFromHistory(currentEnlargedState)) {
                 history.replaceState({ ...history.state, modal: 'details', athlete: athleteSlug }, '', window.location.href);
