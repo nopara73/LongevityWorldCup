@@ -135,6 +135,10 @@ public sealed partial class LeaderboardFeelBrowserTests
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/leaderboard?view=crowd&sort=age");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        // Establish the reader's position at the table before hovering. The shared
+        // link otherwise starts scrolling to its toolbar after the rows have loaded.
+        await page.Locator("#athleteLeaderboard > table").EvaluateAsync(
+            "table => table.scrollIntoView({ block: 'start', behavior: 'instant' })");
         async Task<double> ReachAsync(string name)
         {
             var row = page.Locator($"{Rows}[data-athlete-name='{name}']");
