@@ -20,6 +20,14 @@ html body main.homepage-main #contribute .contribute-content {
 
 /* ---------- Panel ---------- */
 
+/* Borrow only the page gutter needed for a six-decimal balance at enlarged
+   text sizes. Keep the two halves of the finale aligned and inside the safe area. */
+html body main.homepage-main > .homepage-panel-pair:last-child {
+    --pool-margin: calc((100% - 10.5rem) / 2);
+    margin-inline-start: clamp(calc(max(2px, env(safe-area-inset-left, 0px)) - var(--lwc-gutter-start)), var(--pool-margin), 0px);
+    margin-inline-end: clamp(calc(max(2px, env(safe-area-inset-right, 0px)) - var(--lwc-gutter-end)), var(--pool-margin), 0px);
+}
+
 /* Phones inset the card's copy by 15px; the meter and ticket follow it. */
 @media (max-width: 639px) {
     html body main.homepage-main #contribute {
@@ -117,9 +125,9 @@ html body main.homepage-main #contribute .btc-status-unit {
 }
 
 /* Leave the amount room at enlarged text sizes, including native scrollbars. */
-@container prize-panel (max-width: 10rem) {
+@container prize-panel (max-width: 11rem) {
     html body main.homepage-main #contribute .btc-status {
-        padding-inline: 8px;
+        padding-inline: 6px;
     }
 }
 

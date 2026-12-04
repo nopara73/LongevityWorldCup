@@ -45,23 +45,25 @@ public sealed class HomepagePrizePoolBrowserTests(
     }
 
     [Theory]
-    [InlineData(305)]
-    [InlineData(320)]
-    [InlineData(390)]
-    [InlineData(640)]
-    [InlineData(768)]
-    [InlineData(1440)]
-    public async Task EnlargedPrizeAmountAndUnit_KeepTheirCharactersTogether(int width)
+    [InlineData(305, 831766, "0.0075")]
+    [InlineData(320, 831766, "0.0075")]
+    [InlineData(390, 831766, "0.0075")]
+    [InlineData(640, 831766, "0.0075")]
+    [InlineData(768, 831766, "0.0075")]
+    [InlineData(1440, 831766, "0.0075")]
+    [InlineData(320, 0, "0.000000")]
+    [InlineData(390, 0, "0.000000")]
+    public async Task EnlargedPrizeAmountAndUnit_KeepTheirCharactersTogether(int width, long satoshis, string amount)
     {
         await using var context = await NewContextAsync(Browser, App, ReducedMotion.Reduce);
         await context.RouteAsync("**/api/bitcoin/total-received", route => route.FulfillAsync(new()
         {
-            ContentType = "application/json", Body = "{\"totalReceivedSatoshis\":831766}"
+            ContentType = "application/json", Body = $"{{\"totalReceivedSatoshis\":{satoshis}}}"
         }));
         var page = await context.NewPageAsync();
         await page.SetViewportSizeAsync(width, 844);
         await page.GotoAsync("/contribute", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Assertions.Expect(page.Locator("#current-btc")).ToHaveTextAsync("0.0075");
+        await Assertions.Expect(page.Locator("#current-btc")).ToHaveTextAsync(amount);
         await page.EvaluateAsync("() => document.documentElement.style.fontSize = '32px'");
         await SettleLayoutAsync(page);
         foreach (var selector in new[] { "#current-btc", ".btc-status-unit" })
