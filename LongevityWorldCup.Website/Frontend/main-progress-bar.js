@@ -134,109 +134,31 @@ function hideMainProgress() {
     document.documentElement.style.scrollPaddingTop = '';
 }
 
-// The journey remembers which station this tab last showed. Arriving one station on,
-// the route first shows the station just left, then advances once the page has arrived.
-var MAIN_PROGRESS_JOURNEY_KEY = 'lwc-journey-stage';
 var mainProgressRenderedStage = 0;
-var mainProgressStationFraction = null;
-var mainProgressPendingAdvance = 0;
-var mainProgressRevealTransition = null;
-var mainProgressAdvanceCleanup = 0;
 
-// The arriving page's own route transition; the advance waits for it to finish.
-window.addEventListener('pagereveal', function (event) {
-    mainProgressRevealTransition = event.viewTransition || null;
-});
+// Only a new navigation from the preceding journey page draws an incoming leg.
+function arrivedFromPreviousMainProgressStage(currentStage) {
+    if (!document.referrer || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
+    var navigation = window.performance?.getEntriesByType?.('navigation')[0];
+    var activation = window.navigation?.activation;
+    if ((navigation && navigation.type !== 'navigate')
+        || activation?.navigationType === 'traverse' || activation?.navigationType === 'reload') return false;
 
-window.addEventListener('pageshow', function (event) {
-    if (event.persisted && mainProgressRenderedStage) writeMainProgressJourneyStage(mainProgressRenderedStage);
-});
-
-function readMainProgressJourneyStage() {
-    try {
-        var stored = parseInt(window.sessionStorage.getItem(MAIN_PROGRESS_JOURNEY_KEY), 10);
-        return stored >= 1 && stored <= 3 ? stored : 0;
-    } catch (error) {
-        return 0;
-    }
+    var from = new URL(document.referrer);
+    if (from.origin !== location.origin) return false;
+    if (currentStage === 2) return /^\/(?:join|play)\/?$/i.test(from.pathname);
+    return currentStage === 3 && /^\/(?:pheno-age|bortz-age)\/?$/i.test(from.pathname);
 }
 
-function writeMainProgressJourneyStage(stage) {
-    try {
-        window.sessionStorage.setItem(MAIN_PROGRESS_JOURNEY_KEY, String(stage));
-    } catch (error) {
-        // Storage is optional: without it the route simply shows where you are.
-    }
-}
-
-function prefersReducedMainProgressMotion() {
-    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-}
-
-function isMainProgressReload() {
-    try {
-        if (window.navigation && window.navigation.activation) return window.navigation.activation.navigationType === 'reload';
-        var entry = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
-        return !!entry && entry.type === 'reload';
-    } catch (error) {
-        return false;
-    }
-}
-
-function cameFromMainProgressTestStation() {
-    try {
-        var from = window.navigation && window.navigation.activation && window.navigation.activation.from
-            ? window.navigation.activation.from.url
-            : document.referrer;
-        if (!from) return false;
-        var url = new URL(from);
-        return url.origin === window.location.origin && /^\/(?:join|play)(?:\/menu(?:\.html)?)?\/?$/i.test(url.pathname);
-    } catch (error) {
-        return false;
-    }
-}
-
-// The station to show first on arrival, or 0 to show the current one at once.
-function mainProgressArrivalStage(currentStage) {
-    if (currentStage < 2 || isMainProgressReload() || prefersReducedMainProgressMotion()) return 0;
-    var stored = readMainProgressJourneyStage();
-    if (stored === currentStage) return 0;
-    if (stored && stored < currentStage) return currentStage - 1;
-    return currentStage === 2 && cameFromMainProgressTestStation() ? 1 : 0;
-}
-
-function renderMainProgressStages(stages, shownStage, currentStage) {
-    var container = document.getElementById('mainProgressBar');
-    if (container) container.classList.add('is-drawn');
-    stages.forEach(function (s, index) {
-        var stage = index + 1;
-        s.classList.toggle('completed', stage < shownStage);
-        s.classList.toggle('active', stage === shownStage);
-        // Assistive technology hears where you are, not the arrival's first frame.
-        if (stage === currentStage) s.setAttribute('aria-current', 'step');
-        else s.removeAttribute('aria-current');
-
-        if (stage < shownStage) s.style.setProperty('--journey-progress', '1');
-        else if (stage > shownStage) s.style.removeProperty('--journey-progress');
-    });
-}
-
-function applyMainProgressStationProgress() {
-    var value = String(mainProgressStationFraction === null ? 0 : mainProgressStationFraction);
-    var stickyRow = document.getElementById('site-sticky-progress');
-    if (stickyRow) stickyRow.style.setProperty('--journey-progress', value);
-    if (mainProgressPendingAdvance) return;
-    var active = document.querySelector('#mainProgressBar .stage.active');
-    if (active) active.style.setProperty('--journey-progress', value);
-}
-
-// How far the current station's own steps have come, from 0 to 1. The station's halo and
-// the sticky row's pill fill to match.
+// The current station and its sticky counterpart use the same progress value.
 function setMainProgressStationProgress(fraction) {
     var value = Number(fraction);
-    if (!isFinite(value)) return;
-    mainProgressStationFraction = Math.max(0, Math.min(1, value));
-    applyMainProgressStationProgress();
+    if (!Number.isFinite(value)) return;
+    var progress = String(Math.max(0, Math.min(1, value)));
+    var active = document.querySelector('#mainProgressBar .stage.active');
+    var sticky = document.getElementById('site-sticky-progress');
+    if (active) active.style.setProperty('--journey-progress', progress);
+    if (sticky) sticky.style.setProperty('--journey-progress', progress);
 }
 
 // Runs once the page is parsed and its first frame is drawn.
@@ -255,105 +177,33 @@ function afterMainProgressFirstFrame(callback) {
     else frames();
 }
 
-// Lets later changes move, without replaying the page's first state on every visit.
-function settleMainProgressContainer(container) {
-    if (!container || container.classList.contains('is-live')) return;
-    afterMainProgressFirstFrame(function () {
-        container.classList.add('is-live');
-    });
-}
-
-// Runs once the arriving page has finished its route transition, if it had one.
-function whenMainProgressPageArrived(callback) {
-    var called = false;
-    function run() {
-        if (called) return;
-        called = true;
-        callback();
-    }
-
-    function waitFor(promises) {
-        Promise.all(promises).then(run, run);
-        window.setTimeout(run, 1500);
-    }
-
-    function check() {
-        var transition = mainProgressRevealTransition || document.activeViewTransition;
-        if (transition && transition.finished) {
-            waitFor([transition.finished]);
-            return;
-        }
-        var running = typeof document.getAnimations === 'function'
-            ? document.getAnimations().filter(function (animation) {
-                return animation.effect && /^::view-transition/.test(animation.effect.pseudoElement || '');
-            })
-            : [];
-        if (running.length === 0) {
-            run();
-            return;
-        }
-        waitFor(running.map(function (animation) {
-            return animation.finished.catch(function () { });
-        }));
-    }
-
-    // The first frame is drawn after the reveal, so its transition is known by then.
-    afterMainProgressFirstFrame(check);
-}
-
-function advanceMainProgress() {
-    var currentStage = mainProgressPendingAdvance;
-    var container = document.getElementById('mainProgressBar');
-    var stages = container ? container.querySelectorAll('.stage') : [];
-    if (!currentStage || stages.length < currentStage) {
-        mainProgressPendingAdvance = 0;
-        return;
-    }
-
-    container.classList.add('is-live', 'is-advancing');
-    stages[currentStage - 2].classList.add('just-done');
-    stages[currentStage - 1].classList.add('just-active');
-    renderMainProgressStages(stages, currentStage, currentStage);
-    mainProgressPendingAdvance = 0;
-    applyMainProgressStationProgress();
-
-    window.clearTimeout(mainProgressAdvanceCleanup);
-    mainProgressAdvanceCleanup = window.setTimeout(function () {
-        container.classList.remove('is-advancing');
-        stages.forEach(function (s) {
-            s.classList.remove('just-done', 'just-active');
-        });
-    }, 1400);
-}
-
-// Function to update main progress bar and sticky row based on the current stage
+// Draw the actual destination immediately. Only its incoming connector travels.
 function updateMainProgress(currentStage) {
-    var progressFill = document.getElementById('progressFill');
     var container = document.getElementById('mainProgressBar');
-    var stages = document.querySelectorAll('.progress-container .stage');
+    var stages = container?.querySelectorAll('.stage');
+    if (!stages?.length || currentStage === mainProgressRenderedStage) return;
+    mainProgressRenderedStage = currentStage;
 
-    if (stages.length === 0) return;
+    stages.forEach(function (station, index) {
+        var stage = index + 1;
+        station.classList.toggle('completed', stage < currentStage);
+        station.classList.toggle('active', stage === currentStage);
+        if (stage === currentStage) station.setAttribute('aria-current', 'step');
+        else station.removeAttribute('aria-current');
+    });
+    container.classList.add('is-drawn');
+    if (currentStage === 2) setMainProgressStationProgress(0.5);
 
-    if (currentStage !== mainProgressRenderedStage) {
-        var arrivalStage = mainProgressRenderedStage ? 0 : mainProgressArrivalStage(currentStage);
-        mainProgressRenderedStage = currentStage;
-        writeMainProgressJourneyStage(currentStage);
-
-        if (arrivalStage) {
-            // The station just left, ringed full, as the page arrives.
-            mainProgressPendingAdvance = currentStage;
-            renderMainProgressStages(stages, arrivalStage, currentStage);
-            stages[arrivalStage - 1].style.setProperty('--journey-progress', '1');
-            whenMainProgressPageArrived(advanceMainProgress);
-        } else {
-            mainProgressPendingAdvance = 0;
-            if (container) container.classList.remove('is-advancing');
-            renderMainProgressStages(stages, currentStage, currentStage);
-            settleMainProgressContainer(container);
-        }
+    if (arrivedFromPreviousMainProgressStage(currentStage)) {
+        var previous = stages[currentStage - 2];
+        previous.classList.add('journey-arrival');
+        window.addEventListener('pagehide', function () {
+            previous.classList.remove('journey-arrival');
+        }, { once: true });
     }
-    applyMainProgressStationProgress();
+    afterMainProgressFirstFrame(function () { container.classList.add('is-live'); });
 
+    var progressFill = document.getElementById('progressFill');
     // Progress fill (kept for any code that may rely on it; bar is hidden)
     var mainProgressPercentage = ((currentStage - 1) / (stages.length - 1)) * 100;
     if (progressFill) progressFill.style.width = mainProgressPercentage + '%';

@@ -12,12 +12,14 @@ public sealed class FlowProgressBrowserTests(
     [Theory]
     [InlineData("/pheno-age", 160, 16)]
     [InlineData("/pheno-age", 195, 16)]
+    [InlineData("/pheno-age", 160, 32)]
     [InlineData("/pheno-age", 320, 32)]
     [InlineData("/bortz-age", 160, 16)]
     [InlineData("/bortz-age", 195, 16)]
     [InlineData("/bortz-age", 320, 32)]
     [InlineData("/apply?fake=1", 160, 16)]
     [InlineData("/apply?fake=1", 195, 16)]
+    [InlineData("/apply?fake=1", 195, 32)]
     [InlineData("/apply?fake=1", 320, 32)]
     public async Task JourneyLabels_KeepWholeWordsAtPhoneZoomAndEnlargedText(string path, int width, int rootSize)
     {
@@ -42,6 +44,7 @@ public sealed class FlowProgressBrowserTests(
                 const failures = [];
                 if (new Set(lines.map(rect => Math.round(rect.top))).size !== 1) failures.push(text + ' splits across lines');
                 if (lines.some(rect => rect.left < box.left - 1 || rect.right > box.right + 1)) failures.push(text + ' overflows its stage');
+                if (lines.some(rect => rect.left < -1 || rect.right > document.documentElement.clientWidth + 1)) failures.push(text + ' falls outside the viewport');
                 if (parseFloat(getComputedStyle(label).fontSize) < parseFloat(getComputedStyle(document.documentElement).fontSize) * .75) failures.push(text + ' shrinks below the existing label size');
                 return failures;
             })
@@ -103,14 +106,53 @@ public sealed class FlowProgressBrowserTests(
             var station = await page.EvaluateAsync<double[]>(
                 "() => ['#stage3', '#site-sticky-progress'].map(s => parseFloat(document.querySelector(s).style.getPropertyValue('--journey-progress')))");
             Assert.All(station, value => Assert.Equal(stage / 7.0, value, 3));
+            var pillFill = await page.Locator("#site-sticky-progress .sticky-dot.active").EvaluateAsync<double>(
+                "pill => parseFloat(getComputedStyle(pill).backgroundSize)");
+            Assert.Equal(100.0 * stage / 7, pillFill, 3);
         }
+    }
+
+    [Theory]
+    [InlineData("/pheno-age", 9)]
+    [InlineData("/bortz-age", 22)]
+    public async Task CalculatorStation_TracksTheEnteredPanelAndResult(string path, int total)
+    {
+        await using var context = await Browser.NewContextAsync(new BrowserNewContextOptions
+        {
+            BaseURL = App.BaseAddress.ToString(),
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(path);
+        await ExpectFractionAsync(0.5);
+        await FlowActionDockBrowserTests.FillBioageStepOneAsync(page, "2026-09-01");
+        await page.Locator("#wbc").FillAsync("6.54");
+        await ExpectFractionAsync(0.5 + Math.Round(100.0 / total) / 200);
+
+        await page.Locator("#lwcToStep1Btn").ClickAsync();
+        await ExpectFractionAsync(0.5);
+        await page.Locator("#lwcToStep2Btn").ClickAsync();
+        await ExpectFractionAsync(0.5 + Math.Round(100.0 / total) / 200);
+        if (path == "/pheno-age") await FlowActionDockBrowserTests.FillPhenoBiomarkersAsync(page);
+        else await FlowActionDockBrowserTests.FillBortzBiomarkersAsync(page);
+        await FlowActionDockBrowserTests.RevealBioageResultAsync(page);
+        await Assertions.Expect(page.Locator("#phenoAgeResult.show, #bortzAgeResult.show")).ToBeVisibleAsync();
+        await ExpectFractionAsync(1);
+
+        Task ExpectFractionAsync(double expected) => page.WaitForFunctionAsync("""
+            fraction => ['#stage2.active', '#site-sticky-progress'].every(selector => {
+                const value = document.querySelector(selector)?.style.getPropertyValue('--journey-progress');
+                return value && Math.abs(Number(value) - fraction) < 0.001;
+            })
+            """, expected);
     }
 
     [Theory]
     [InlineData(1440, 900, false)]
     [InlineData(390, 844, false)]
     [InlineData(390, 844, true)]
-    public async Task JourneyRoute_AdvancesOnArrivalButNeverOnReload(int width, int height, bool reducedMotion)
+    public async Task JourneyRoute_ShowsTheDestinationThroughoutArrivalAndHistory(int width, int height, bool reducedMotion)
     {
         await using var context = await Browser.NewContextAsync(new BrowserNewContextOptions
         {
@@ -119,42 +161,59 @@ public sealed class FlowProgressBrowserTests(
             ViewportSize = new ViewportSize { Width = width, Height = height }
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
-        // Every drawn frame of the route, from the first one.
         await context.AddInitScriptAsync("""
-            window.__journey = [];
-            const record = () => {
+            window.__journeyFrames = [];
+            window.__connectorMoved = false;
+            function sampleJourney() {
                 const bar = document.getElementById('mainProgressBar');
-                const stages = bar ? [...bar.querySelectorAll('.stage')] : [];
-                if (stages.length === 3 && bar.classList.contains('is-drawn')) {
-                    const frame = stages.map(s => s.classList.contains('completed') ? 'done' : s.classList.contains('active') ? 'here' : 'next').join(' ')
-                        + (bar.classList.contains('is-advancing') ? ' advancing' : '');
-                    if (window.__journey.at(-1) !== frame) window.__journey.push(frame);
+                const active = bar?.querySelector('.stage.active');
+                if (active && bar.classList.contains('is-drawn')) {
+                    const halo = getComputedStyle(active.querySelector('.stage-dot'), '::after');
+                    const frame = [active.id, bar.querySelector('[aria-current=step]')?.id, Number(halo.opacity)].join(' ');
+                    if (window.__journeyFrames.at(-1) !== frame) window.__journeyFrames.push(frame);
+                    const leg = active.previousElementSibling && getComputedStyle(active.previousElementSibling, '::after');
+                    window.__connectorFull = !!leg && parseFloat(leg.backgroundSize) >= 99.99;
+                    if (!window.__connectorFull) window.__connectorMoved = true;
                 }
-                requestAnimationFrame(record);
-            };
-            requestAnimationFrame(record);
+                requestAnimationFrame(sampleJourney);
+            }
+            requestAnimationFrame(sampleJourney);
             """);
-        const string settled = """
-            path => location.pathname === path && document.getElementById('mainProgressBar')?.classList.contains('is-live')
-                && !document.getElementById('mainProgressBar').classList.contains('is-advancing')
-            """;
-
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/pheno-age");
-        await page.WaitForFunctionAsync(settled, "/pheno-age");
-        Assert.Equal(["done here next"], await page.EvaluateAsync<string[]>("() => window.__journey"));
-
-        await page.EvaluateAsync("() => { location.href = '/apply?fake=1'; }");
-        await page.WaitForURLAsync("**/apply**");
-        await page.WaitForFunctionAsync(settled, "/apply");
-        // Arriving one station on: Calculate first, then the route advances to Submit.
-        Assert.Equal(
-            reducedMotion ? ["done done here"] : ["done here next", "done done here advancing", "done done here"],
-            await page.EvaluateAsync<string[]>("() => window.__journey"));
-        Assert.Equal("stage3", await page.Locator("#mainProgressBar [aria-current=step]").GetAttributeAsync("id"));
+        await page.GotoAsync("/join");
+        await NavigateAsync("/pheno-age");
+        await ExpectStationAsync("stage2", !reducedMotion);
+        await NavigateAsync("/apply");
+        await ExpectStationAsync("stage3", !reducedMotion);
 
         await page.ReloadAsync();
-        await page.WaitForFunctionAsync(settled, "/apply");
-        Assert.Equal(["done done here"], await page.EvaluateAsync<string[]>("() => window.__journey"));
+        await ExpectStationAsync("stage3", false);
+        await page.GoBackAsync();
+        await ExpectStationAsync("stage2", false);
+        await page.GoForwardAsync();
+        await ExpectStationAsync("stage3", false);
+        await NavigateAsync("/pheno-age");
+        await ExpectStationAsync("stage2", false);
+
+        // A prior calculator visit in this tab must not animate an unrelated link to Apply.
+        await NavigateAsync("/privacy");
+        await NavigateAsync("/apply");
+        await ExpectStationAsync("stage3", false);
+
+        async Task NavigateAsync(string path)
+        {
+            await page.EvaluateAsync("path => { location.assign(path); }", path);
+            await page.WaitForURLAsync($"**{path}");
+        }
+
+        async Task ExpectStationAsync(string stageId, bool connectorShouldMove)
+        {
+            await page.WaitForFunctionAsync("""
+                id => window.__journeyFrames.at(-1) === [id, id, 1].join(' ')
+                    && window.__connectorFull && document.querySelector('#mainProgressBar.is-live')
+                """, stageId);
+            Assert.Equal([$"{stageId} {stageId} 1"], await page.EvaluateAsync<string[]>("() => window.__journeyFrames"));
+            Assert.Equal(connectorShouldMove, await page.EvaluateAsync<bool>("() => window.__connectorMoved"));
+        }
     }
 }

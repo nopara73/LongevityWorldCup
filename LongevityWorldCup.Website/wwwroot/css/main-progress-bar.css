@@ -2,8 +2,7 @@
    - Finished stations carry a check and the leg behind them is filled.
    - The current station wears the application marker's halo, and the halo fills clockwise
      as the station's own steps are done (the calculator's band, the application's meter).
-   - Arriving one station on, once the page has arrived, the station just left closes its
-     ring into a check, the leg runs, then the station ahead lights up. */
+   - On forward arrival the connector fills into the already-active destination. */
 @property --journey-progress {
     syntax: '<number>';
     inherits: true;
@@ -30,9 +29,10 @@ body[data-journey-stage] .progress-container:not(.is-drawn) .stages {
 
 .progress-container .stages {
     display: flex;
+    flex-wrap: wrap;
     justify-content: center;
     align-items: flex-start;
-    gap: 0;
+    gap: 0.75rem 0;
     width: min(100%, 20rem);
     margin-inline: auto;
     position: relative;
@@ -88,7 +88,6 @@ body[data-journey-stage] .progress-container:not(.is-drawn) .stages {
     font-size: 0.75rem;
     font-weight: 700;
     line-height: 1;
-    transition: background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
     position: relative;
     z-index: 2;
 }
@@ -157,13 +156,13 @@ body[data-journey-stage] .progress-container:not(.is-drawn) .stages {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    /* Live once the page's first state is drawn, so arriving never replays it. */
-    .progress-container.is-live .stage:not(:last-child)::after {
-        transition: background-size 520ms var(--lwc-ease-standard, ease);
+    /* Once the first state has painted, fill the leg into the current station. */
+    .progress-container:not(.is-live) .stage.journey-arrival::after {
+        background-size: 0% 100%, auto;
     }
 
-    .progress-container.is-live .stage-label {
-        transition: color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), font-weight var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+    .progress-container.is-live .stage.journey-arrival::after {
+        transition: background-size 620ms var(--lwc-ease-standard, ease) 100ms;
     }
 
     .progress-container.is-live .stage-dot::after {
@@ -172,28 +171,6 @@ body[data-journey-stage] .progress-container:not(.is-drawn) .stages {
             transform 420ms var(--lwc-ease-pop, ease),
             --journey-progress 480ms var(--lwc-ease-standard, ease);
     }
-
-    /* Arriving one station on: the ring just left closes into its check, the leg runs,
-       then the station ahead takes the halo. */
-    .progress-container.is-advancing .stage.just-done .stage-dot::before {
-        animation: journey-check-in 380ms 80ms var(--lwc-ease-pop, ease) both;
-    }
-
-    .progress-container.is-advancing .stage.just-done:not(:last-child)::after {
-        transition-delay: 220ms;
-    }
-
-    .progress-container.is-advancing .stage.just-active .stage-dot,
-    .progress-container.is-advancing .stage.just-active .stage-label,
-    .progress-container.is-advancing .stage.just-active .stage-dot::after {
-        transition-delay: 640ms;
-    }
-}
-
-@keyframes journey-check-in {
-    from { opacity: 0; transform: scale(0.3) rotate(-30deg); }
-    60% { opacity: 1; }
-    to { transform: none; }
 }
 
 /* Legs join equal columns. When enlarged words widen a column, the stations stand alone
@@ -270,7 +247,7 @@ body[data-journey-stage] .progress-container:not(.is-drawn) .stages {
     border-radius: 999px;
     border-color: var(--lwc-accent-bright, #19c3d1);
     background:
-        linear-gradient(var(--lwc-accent-bright, #19c3d1) 0 0) left center / calc(max(var(--journey-progress), 0.18) * 100%) 100% no-repeat,
+        linear-gradient(var(--lwc-accent-bright, #19c3d1) 0 0) left center / calc(var(--journey-progress) * 100%) 100% no-repeat,
         transparent;
 }
 
