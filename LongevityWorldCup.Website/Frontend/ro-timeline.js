@@ -23,6 +23,10 @@
     let timer;
     let clockTimer;
     let clock;
+    // Today's runner rides the leg that is under way, between the last deadline passed and the next.
+    const runner = document.createElement('span');
+    runner.className = 'ro-strip-runner';
+    runner.setAttribute('aria-hidden', 'true');
 
     // The clock is a row of single characters so only the digits that change roll.
     const renderClock = (host, text) => {
@@ -31,31 +35,34 @@
             clock = document.createElement('span');
             clock.className = 'ro-clock';
             clock.setAttribute('aria-hidden', 'true');
+            // Clear the flip when it finishes so the next tick can start it without a layout read.
+            const finishRoll = event => event.target.classList.remove('is-rolling');
+            clock.addEventListener('animationend', finishRoll);
+            clock.addEventListener('animationcancel', finishRoll);
             host.querySelector('time')?.after(clock);
         }
-        const cells = clock.querySelectorAll('.ro-clock-part > span');
-        if (cells.length !== text.replace(' ', '').length) {
+        const glyphs = clock.querySelectorAll('.ro-clock-part > span > span');
+        if (glyphs.length !== text.replace(' ', '').length) {
             clock.replaceChildren(...text.split(' ').map(part => {
                 const group = document.createElement('span');
                 group.className = 'ro-clock-part';
                 group.append(...[...part].map(char => {
-                const cell = document.createElement('span');
-                cell.textContent = char;
-                if (!/\d/.test(char)) cell.className = 'is-sep';
-                return cell;
+                    const cell = document.createElement('span');
+                    const glyph = document.createElement('span');
+                    glyph.textContent = char;
+                    cell.append(glyph);
+                    if (!/\d/.test(char)) cell.className = 'is-sep';
+                    return cell;
                 }));
                 return group;
             }));
             return;
         }
         [...text.replace(' ', '')].forEach((char, i) => {
-            const cell = cells[i];
-            if (cell.textContent === char) return;
-            cell.textContent = char;
-            if (!moving()) return;
-            cell.classList.remove('is-rolling');
-            void cell.offsetWidth;
-            cell.classList.add('is-rolling');
+            const glyph = glyphs[i];
+            if (glyph.textContent === char) return;
+            glyph.textContent = char;
+            if (moving()) glyph.classList.add('is-rolling');
         });
     };
 
@@ -93,6 +100,9 @@
             const leg = i + 1 < ends.length ? (now - ends[i]) / (ends[i + 1] - ends[i]) : 0;
             item.style.setProperty('--ro-leg', String(Math.min(1, Math.max(0, leg))));
         });
+        const running = next > 0 ? items[next - 1] : null;
+        if (!running) runner.remove();
+        else if (runner.parentElement !== running) running.prepend(runner);
         list.dataset.roLive = '';
         tick();
         // Refresh progress while open, and meet the next deadline exactly.
@@ -252,6 +262,10 @@
     // Scores count up from zero in the board's own rhythm, then settle on the exact text.
     const entranceTimers = new Set();
     const frames = new Set();
+    const showScore = (element, value, decimals) => {
+        const text = formatScore(value, decimals);
+        if (element.textContent !== text) element.textContent = text;
+    };
     const later = (callback, delay) => {
         const id = setTimeout(() => { entranceTimers.delete(id); callback(); }, delay);
         entranceTimers.add(id);
@@ -261,42 +275,45 @@
         frames.add(id);
     };
     const settleEntrance = () => {
+        if (standings.classList.contains('is-settled')) return;
         entranceTimers.forEach(clearTimeout);
         entranceTimers.clear();
         frames.forEach(cancelAnimationFrame);
         frames.clear();
         standings.classList.remove('is-playing');
         standings.classList.add('is-settled', 'is-in');
-        // Commit final styles before canceling transitions created by settling.
-        void standings.offsetWidth;
-        standings.getAnimations({ subtree: true }).forEach(animation => animation.cancel());
+        standings.querySelectorAll('.is-overtaking').forEach(row => row.classList.remove('is-overtaking'));
+        if (typeof standings.getAnimations === 'function') {
+            // Commit final styles before canceling transitions created by settling.
+            void standings.offsetWidth;
+            standings.getAnimations({ subtree: true }).forEach(animation => animation.cancel());
+        }
         standings.querySelectorAll('[data-value]').forEach(element => {
-            element.textContent = formatScore(Number(element.dataset.value), Number(element.dataset.decimals));
+            showScore(element, Number(element.dataset.value), Number(element.dataset.decimals));
         });
     };
     const countUp = (element, delay) => {
         if (!element.hasAttribute('data-value')) return;
         const value = Number(element.dataset.value);
-        const decimals = Number(element.dataset.decimals) || 1;
+        const decimals = Number(element.dataset.decimals);
         if (!Number.isFinite(value)) return;
         const duration = 720;
         const start = performance.now() + delay;
-        element.textContent = formatScore(0, decimals);
+        showScore(element, 0, decimals);
         const frame = time => {
             const t = Math.min(1, Math.max(0, (time - start) / duration));
             const eased = 1 - Math.pow(1 - t, 3);
-            element.textContent = formatScore(value * eased, decimals);
+            showScore(element, value * eased, decimals);
             if (t < 1) nextFrame(frame);
-            else element.textContent = formatScore(value, decimals);
         };
-        nextFrame(frame);
+        later(() => nextFrame(frame), delay);
     };
 
     const ease = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
     const settle = 'cubic-bezier(0.34, 1.4, 0.64, 1)';
 
     const playEntrance = (rows, steps, boardRows) => {
-        if (!moving() || standings.classList.contains('is-settled') || document.hidden) {
+        if (!moving() || typeof Element.prototype.animate !== 'function' || standings.classList.contains('is-settled') || document.hidden) {
             settleEntrance();
             return;
         }
@@ -341,7 +358,12 @@
                 { duration: offset ? 760 : 460, delay, easing: ease, fill: 'backwards' });
             const score = item.querySelector('.ro-row-score');
             if (score) countUp(score, delay + 200);
-            later(() => item.classList.add('is-landed'), delay + (offset ? 760 : 460));
+            // A climber passes over the rows it overtakes.
+            if (offset > 0) later(() => item.classList.add('is-overtaking'), delay);
+            later(() => {
+                item.classList.remove('is-overtaking');
+                item.classList.add('is-landed');
+            }, delay + (offset ? 760 : 460));
         });
         later(settleEntrance, 520 + boardRows.length * 70 + 900);
     };
@@ -374,6 +396,8 @@
     };
 
     guide.addEventListener('focusin', event => {
+        // Keyboard users need the final positions. A pointer press must keep its target until release.
+        if (!event.target.matches(':focus-visible')) return;
         const band = event.target.closest('.ro-reveal');
         if (band) { band.classList.remove('ro-reveal'); reveal(band); }
         settleEntrance();
@@ -454,8 +478,7 @@
                 return;
             }
 
-            // Layout offsets exclude the sheet's entrance transform. Finish all
-            // geometry reads before positioning the lane or any of its marks.
+            // Finish all geometry reads before positioning the lane or its marks.
             const essayTop = essay.offsetTop;
             const left = essay.offsetLeft;
             const posterEnd = poster ? poster.offsetTop + poster.offsetHeight : 0;
@@ -509,7 +532,7 @@
         if (document.readyState !== 'complete') window.addEventListener('load', remeasure, { once: true });
         requestAnimationFrame(() => {
             // Share the sheet's entrance clock, including when this script loads late.
-            const entrance = element => element.getAnimations?.().find(animation => animation.animationName === 'ro-sheet-up');
+            const entrance = element => element.getAnimations?.().find(animation => animation.animationName === 'ro-sheet-fade');
             const sheetEntrance = entrance(essay);
             const laneEntrance = entrance(lane);
             if (sheetEntrance && laneEntrance) sheetEntrance.ready.then(() => { laneEntrance.startTime = sheetEntrance.startTime; }, () => {});

@@ -85,6 +85,39 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
     }
 
     [Theory]
+    [InlineData(1440, 900)]
+    [InlineData(390, 844)]
+    [InlineData(320, 640)]
+    public async Task Podium_StaysAPodiumOnPhonesAndEveryLaneRunsFromNameToScore(int width, int height)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/rejuvenation-olympics");
+        await Assertions.Expect(page.Locator(".ro-standings")).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-settled"));
+        await page.EvaluateAsync("() => document.fonts.ready");
+        var issues = await page.Locator(".ro-standings").EvaluateAsync<string[]>("""
+            standings => {
+                const issues = [];
+                const box = e => e.getBoundingClientRect();
+                const [first, second, third] = [1, 2, 3].map(place => box(standings.querySelector(`.ro-step[data-place='${place}'] .ro-step-block`)));
+                if (!(second.right <= first.left + 1 && first.right <= third.left + 1)) issues.push('steps are not side by side as 2-1-3');
+                if (Math.abs(first.bottom - second.bottom) > 1 || Math.abs(first.bottom - third.bottom) > 1) issues.push('steps do not stand on one floor');
+                if (!(first.top < second.top && second.top < third.top)) issues.push('steps do not rise to the champion');
+                for (const row of standings.querySelectorAll('.ro-row-link')) {
+                    const [name, score, bar] = ['.ro-row-name', '.ro-row-score', '.ro-row-bar'].map(s => box(row.querySelector(s)));
+                    if (Math.abs(bar.left - name.left) > 1 || Math.abs(bar.right - score.right) > 1) issues.push(`${row.textContent.trim()}: lane does not run from name to score`);
+                    if (bar.top < Math.max(name.bottom, score.bottom) - 1) issues.push(`${row.textContent.trim()}: lane is not under the name and score`);
+                }
+                return issues;
+            }
+            """);
+        Assert.True(issues.Length == 0, $"{width}px: {string.Join("; ", issues)}");
+    }
+
+    [Theory]
     [InlineData(ColorScheme.Light)]
     [InlineData(ColorScheme.Dark)]
     public async Task Chase_ShowsTheGapWithoutHoverOnTouchScreens(ColorScheme theme)
@@ -251,6 +284,39 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
                 (Number(s.dataset.value)>0?'+':'') + Number(s.dataset.value).toFixed(Number(s.dataset.decimals)) + ' years')
             """));
         if (!reduce) Assert.Equal("1", await page.Locator(":focus").EvaluateAsync<string>("e => getComputedStyle(e).opacity"));
+    }
+
+    [Fact]
+    public async Task SettledBoard_PreservesScoreTextWhenTabbingBetweenAthletes()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/rejuvenation-olympics");
+        var board = page.Locator(".ro-standings.is-settled.is-ready");
+        await board.WaitForAsync();
+        await board.EvaluateAsync("board => board.initialScores = [...board.querySelectorAll('[data-value]')].map(e => e.firstChild)");
+        await board.Locator(".ro-standings-title a").FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(board.Locator(".ro-step-link").First).ToBeFocusedAsync();
+        Assert.True(await board.EvaluateAsync<bool>("board => board.initialScores.length === 8 && board.initialScores.every(node => node.isConnected)"));
+    }
+
+    [Fact]
+    public async Task MissingWebAnimations_ShowsAllAthletesWithoutAnEntrance()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.NoPreference });
+        await context.AddInitScriptAsync("Element.prototype.animate = undefined; Element.prototype.getAnimations = undefined;");
+        var page = await context.NewPageAsync();
+        var errors = new List<string>();
+        page.PageError += (_, error) => errors.Add(error);
+        await page.GotoAsync("/rejuvenation-olympics");
+        var board = page.Locator(".ro-standings.is-ready");
+        await board.ScrollIntoViewIfNeededAsync();
+        await Assertions.Expect(board).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-settled"));
+        var links = board.Locator(".ro-step-link, .ro-row-link");
+        await Assertions.Expect(links).ToHaveCountAsync(8);
+        await Assertions.Expect(links.First).ToHaveCSSAsync("opacity", "1");
+        Assert.Empty(errors);
     }
 
     [Fact]
