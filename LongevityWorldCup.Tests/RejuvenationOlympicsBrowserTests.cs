@@ -211,6 +211,43 @@ public sealed class RejuvenationOlympicsBrowserTests(
         Assert.Empty(overflowing);
     }
 
+    [Fact]
+    public async Task JoinLink_KeepsAPressWhenTheSheetFinishesItsEntrance()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.NoPreference
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/rejuvenation-olympics");
+        var join = page.GetByRole(AriaRole.Link, new() { Name = "Join Longevity World Cup" });
+        await join.FocusAsync();
+        await page.Locator(".ro-standings.is-ready.is-settled").WaitForAsync();
+        await join.EvaluateAsync("""
+            async link => {
+                await document.fonts.ready;
+                link.scrollIntoView({ block: 'center', behavior: 'instant' });
+                for (const animation of link.closest('.ro-essay').getAnimations()) {
+                    animation.pause();
+                    animation.currentTime = 0;
+                }
+            }
+            """);
+        var box = (await join.BoundingBoxAsync())!;
+        var x = box.X + box.Width / 2;
+        var y = box.Y + box.Height / 2;
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await join.EvaluateAsync("""
+            link => {
+                for (const animation of link.closest('.ro-essay').getAnimations())
+                    animation.currentTime = animation.effect.getComputedTiming().endTime;
+            }
+            """);
+        await page.Mouse.UpAsync();
+        await Assertions.Expect(page.Locator("#joinTrackPanel")).ToBeVisibleAsync();
+    }
+
     [Theory]
     [InlineData(1440)]
     [InlineData(390)]
