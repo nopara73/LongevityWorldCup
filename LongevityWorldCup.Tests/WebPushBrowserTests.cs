@@ -190,12 +190,19 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
         }
     }
 
-    [Fact]
-    public async Task Switch_HoldsItsPlaceAndStaysStillThroughQuickBackgroundChecks()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Switch_HoldsItsPlaceAndStaysStillThroughQuickBackgroundChecks(bool subscribed)
     {
         await using var app = await BrowserTestApp.StartAsync();
         Configure(app);
-        await using var context = await Browser.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 } });
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 },
+            ColorScheme = subscribed ? ColorScheme.Light : ColorScheme.Dark,
+            ReducedMotion = subscribed ? ReducedMotion.NoPreference : ReducedMotion.Reduce
+        });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var subscription = JsonSerializer.Serialize(WebPushTests.Subscription(), new JsonSerializerOptions(JsonSerializerDefaults.Web));
         await context.AddInitScriptAsync("""
@@ -236,9 +243,15 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
         Assert.InRange(Math.Abs(pending[0] - shown[0]), 0, 0.5);
         Assert.InRange(Math.Abs(pending[1] - shown[1]), 0, 0.5);
 
-        await bell.ClickAsync();
-        await Assertions.Expect(bell).ToHaveAttributeAsync("aria-pressed", "true");
-        await Assertions.Expect(bell).ToHaveAttributeAsync("data-state", "on");
+        if (subscribed) await bell.ClickAsync();
+        var state = subscribed ? "on" : "off";
+        var pressed = subscribed ? "true" : "false";
+        await Assertions.Expect(bell).ToHaveAttributeAsync("aria-pressed", pressed);
+        await Assertions.Expect(bell).ToHaveAttributeAsync("data-state", state);
+        await bell.FocusAsync();
+        await WaitForFiniteAnimationsAsync(page, "#webPushToggle, #webPushToggle *");
+        const string trackColor = "e => getComputedStyle(e).backgroundColor";
+        var restingColor = await bell.EvaluateAsync<string>(trackColor);
         await page.Clock.PauseAtAsync(DateTime.UtcNow.AddSeconds(1));
 
         // Returning to the tab starts a check. While it is quick, the switch stays as it stands.
@@ -256,7 +269,8 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
         var check = await next.Task.WaitAsync(TimeSpan.FromSeconds(15));
         await Assertions.Expect(bell).ToHaveAttributeAsync("aria-busy", "true");
         await Assertions.Expect(bell).ToBeFocusedAsync();
-        Assert.Equal(["on|fas fa-bell|0"], await page.EvaluateAsync<string[]>("() => [...window.testLooks]"));
+        Assert.Equal([$"{state}|fas fa-bell|0"], await page.EvaluateAsync<string[]>("() => [...window.testLooks]"));
+        Assert.Equal(restingColor, await bell.EvaluateAsync<string>(trackColor));
 
         // A check that runs long shows that it is working.
         await page.Clock.FastForwardAsync(400);
@@ -264,8 +278,8 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
         await Assertions.Expect(bell.Locator(".fa-spinner.fa-spin")).ToBeVisibleAsync();
         await check.ContinueAsync();
         await Assertions.Expect(bell).ToHaveAttributeAsync("aria-busy", "false");
-        await Assertions.Expect(bell).ToHaveAttributeAsync("data-state", "on");
-        await Assertions.Expect(bell).ToHaveAttributeAsync("aria-pressed", "true");
+        await Assertions.Expect(bell).ToHaveAttributeAsync("data-state", state);
+        await Assertions.Expect(bell).ToHaveAttributeAsync("aria-pressed", pressed);
         Assert.Equal(0, await bell.Locator(".lwc-wait-fill").CountAsync());
     }
 

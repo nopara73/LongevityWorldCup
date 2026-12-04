@@ -116,7 +116,7 @@ main.event-board-page {
 
 /* While a change or a check is in flight the track keeps its look; the site's
    grey disabled look is kept for the blocked switch below. */
-.event-push-toggle:disabled {
+.event-push-toggle[aria-disabled="true"] {
     background-color: var(--lwc-surface, #fff);
     border-color: var(--lwc-border, #d7e0e6);
 }
