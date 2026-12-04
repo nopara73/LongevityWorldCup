@@ -112,6 +112,30 @@ public sealed class RejuvenationOlympicsRaceStripBrowserTests(
     }
 
     [Fact]
+    public async Task Clock_RollsSeveralDigitsWithoutReadingTheirLayout()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.NoPreference });
+        var page = await context.NewPageAsync();
+        var noon = new DateTime(2026, 12, 4, 12, 0, 0, DateTimeKind.Utc);
+        await page.Clock.SetFixedTimeAsync(noon);
+        await page.GotoAsync("/rejuvenation-olympics");
+        var clock = page.Locator(".ro-clock");
+        await Assertions.Expect(clock).ToHaveTextAsync("116d12:00:00");
+        await clock.EvaluateAsync("""
+            clock => {
+                const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth').get;
+                clock.testLayoutReads = 0;
+                for (const cell of clock.querySelectorAll('.ro-clock-part > span')) {
+                    Object.defineProperty(cell, 'offsetWidth', {get() { clock.testLayoutReads++; return width.call(cell); }});
+                }
+            }
+            """);
+        await page.Clock.SetFixedTimeAsync(noon.AddSeconds(1));
+        await Assertions.Expect(clock).ToHaveTextAsync("116d11:59:59");
+        Assert.Equal(0, await clock.EvaluateAsync<int>("clock => clock.testLayoutReads"));
+    }
+
+    [Fact]
     public async Task OpenTimeline_AdvancesAtTheInclusiveDeadlineAndWhenRestored()
     {
         await using var context = await NewContextAsync(Browser, App, new());

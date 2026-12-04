@@ -35,6 +35,10 @@
             clock = document.createElement('span');
             clock.className = 'ro-clock';
             clock.setAttribute('aria-hidden', 'true');
+            // Clear the flip when it finishes so the next tick can start it without a layout read.
+            const finishRoll = event => event.target.classList.remove('is-rolling');
+            clock.addEventListener('animationend', finishRoll);
+            clock.addEventListener('animationcancel', finishRoll);
             host.querySelector('time')?.after(clock);
         }
         const cells = clock.querySelectorAll('.ro-clock-part > span');
@@ -43,10 +47,10 @@
                 const group = document.createElement('span');
                 group.className = 'ro-clock-part';
                 group.append(...[...part].map(char => {
-                const cell = document.createElement('span');
-                cell.textContent = char;
-                if (!/\d/.test(char)) cell.className = 'is-sep';
-                return cell;
+                    const cell = document.createElement('span');
+                    cell.textContent = char;
+                    if (!/\d/.test(char)) cell.className = 'is-sep';
+                    return cell;
                 }));
                 return group;
             }));
@@ -56,10 +60,7 @@
             const cell = cells[i];
             if (cell.textContent === char) return;
             cell.textContent = char;
-            if (!moving()) return;
-            cell.classList.remove('is-rolling');
-            void cell.offsetWidth;
-            cell.classList.add('is-rolling');
+            if (moving()) cell.classList.add('is-rolling');
         });
     };
 
@@ -259,6 +260,10 @@
     // Scores count up from zero in the board's own rhythm, then settle on the exact text.
     const entranceTimers = new Set();
     const frames = new Set();
+    const showScore = (element, value, decimals) => {
+        const text = formatScore(value, decimals);
+        if (element.textContent !== text) element.textContent = text;
+    };
     const later = (callback, delay) => {
         const id = setTimeout(() => { entranceTimers.delete(id); callback(); }, delay);
         entranceTimers.add(id);
@@ -268,6 +273,7 @@
         frames.add(id);
     };
     const settleEntrance = () => {
+        if (standings.classList.contains('is-settled')) return;
         entranceTimers.forEach(clearTimeout);
         entranceTimers.clear();
         frames.forEach(cancelAnimationFrame);
@@ -275,29 +281,30 @@
         standings.classList.remove('is-playing');
         standings.classList.add('is-settled', 'is-in');
         standings.querySelectorAll('.is-overtaking').forEach(row => row.classList.remove('is-overtaking'));
-        // Commit final styles before canceling transitions created by settling.
-        void standings.offsetWidth;
-        standings.getAnimations({ subtree: true }).forEach(animation => animation.cancel());
+        if (typeof standings.getAnimations === 'function') {
+            // Commit final styles before canceling transitions created by settling.
+            void standings.offsetWidth;
+            standings.getAnimations({ subtree: true }).forEach(animation => animation.cancel());
+        }
         standings.querySelectorAll('[data-value]').forEach(element => {
-            element.textContent = formatScore(Number(element.dataset.value), Number(element.dataset.decimals));
+            showScore(element, Number(element.dataset.value), Number(element.dataset.decimals));
         });
     };
     const countUp = (element, delay) => {
         if (!element.hasAttribute('data-value')) return;
         const value = Number(element.dataset.value);
-        const decimals = Number(element.dataset.decimals) || 1;
+        const decimals = Number(element.dataset.decimals);
         if (!Number.isFinite(value)) return;
         const duration = 720;
         const start = performance.now() + delay;
-        element.textContent = formatScore(0, decimals);
+        showScore(element, 0, decimals);
         const frame = time => {
             const t = Math.min(1, Math.max(0, (time - start) / duration));
             const eased = 1 - Math.pow(1 - t, 3);
-            element.textContent = formatScore(value * eased, decimals);
+            showScore(element, value * eased, decimals);
             if (t < 1) nextFrame(frame);
-            else element.textContent = formatScore(value, decimals);
         };
-        nextFrame(frame);
+        later(() => nextFrame(frame), delay);
     };
 
     const ease = 'cubic-bezier(0.2, 0.8, 0.2, 1)';

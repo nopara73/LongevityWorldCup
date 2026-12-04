@@ -287,6 +287,39 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
     }
 
     [Fact]
+    public async Task SettledBoard_PreservesScoreTextWhenTabbingBetweenAthletes()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/rejuvenation-olympics");
+        var board = page.Locator(".ro-standings.is-settled.is-ready");
+        await board.WaitForAsync();
+        await board.EvaluateAsync("board => board.initialScores = [...board.querySelectorAll('[data-value]')].map(e => e.firstChild)");
+        await board.Locator(".ro-standings-title a").FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(board.Locator(".ro-step-link").First).ToBeFocusedAsync();
+        Assert.True(await board.EvaluateAsync<bool>("board => board.initialScores.length === 8 && board.initialScores.every(node => node.isConnected)"));
+    }
+
+    [Fact]
+    public async Task MissingWebAnimations_ShowsAllAthletesWithoutAnEntrance()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.NoPreference });
+        await context.AddInitScriptAsync("Element.prototype.animate = undefined; Element.prototype.getAnimations = undefined;");
+        var page = await context.NewPageAsync();
+        var errors = new List<string>();
+        page.PageError += (_, error) => errors.Add(error);
+        await page.GotoAsync("/rejuvenation-olympics");
+        var board = page.Locator(".ro-standings.is-ready");
+        await board.ScrollIntoViewIfNeededAsync();
+        await Assertions.Expect(board).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-settled"));
+        var links = board.Locator(".ro-step-link, .ro-row-link");
+        await Assertions.Expect(links).ToHaveCountAsync(8);
+        await Assertions.Expect(links.First).ToHaveCSSAsync("opacity", "1");
+        Assert.Empty(errors);
+    }
+
+    [Fact]
     public async Task MissingPortrait_KeepsThePageOwnedArtworkAndAthleteIdentity()
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
