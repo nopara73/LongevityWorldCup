@@ -328,6 +328,7 @@ html body main.homepage-main #contribute .btc-ticket-tear::after {
 html body main.homepage-main #contribute .btc-ticket .btc-address {
     grid-area: auto;
     justify-self: stretch;
+    flex-wrap: wrap;
     width: auto;
     min-height: 2.75rem;
     padding: 0 0 0 0.75rem;
@@ -336,6 +337,13 @@ html body main.homepage-main #contribute .btc-ticket .btc-address {
     background: transparent;
     box-sizing: border-box;
     transition: background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+}
+
+/* Let the copy button move to the next line before either address end is clipped. */
+html body main.homepage-main #contribute #btcAddressLink[href] {
+    max-width: 100%;
+    white-space: normal;
+    word-break: normal;
 }
 
 html body main.homepage-main #contribute .btc-ticket .copy-btn,

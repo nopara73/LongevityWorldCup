@@ -657,8 +657,7 @@ function adjustBitcoinAddressDisplay() {
     // Measure overflow
     if (btcAddressLink.scrollWidth > btcAddressLink.clientWidth) {
         // Truncate and add ellipsis if the address overflows
-        const truncatedAddress = `${fullAddress.slice(0, 6)}...${fullAddress.slice(-6)}`;
-        btcAddressLink.textContent = truncatedAddress;
+        btcAddressLink.replaceChildren(fullAddress.slice(0, 6) + '...', document.createElement('wbr'), fullAddress.slice(-6));
     }
 
     // Always ensure the tooltip shows the full address
@@ -831,15 +830,13 @@ function playPrizePoolFill(prizeFundBTC, decimals, percentage, finalText, satosh
     figure.textContent = finalText;
     fill.style.width = width + '%';
     status.style.setProperty('--pool-fill', String(width / 100));
-    const seen = readSeenPrizePool();
-    if (seen !== null && seen > satoshis) rememberSeenPrizePool(satoshis);
-    const from = seen ?? 0;
+    const from = readSeenPrizePool() ?? 0;
+    const growing = satoshis > from;
     const reduced = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
-    if (reduced?.matches || document.hidden || location.hash || typeof IntersectionObserver !== 'function'
-        || status.dataset.poolPlayed === 'true' || !(satoshis > from)) return;
-    status.dataset.poolPlayed = 'true';
+    if (document.hidden || typeof IntersectionObserver !== 'function' || status.dataset.poolPlayed === 'true'
+        || satoshis === from || (growing && (reduced?.matches || location.hash))) return;
 
-    const share = from / satoshis;
+    const share = growing ? from / satoshis : 1;
     const fromWidth = width * share;
     const fromBTC = prizeFundBTC * share;
     const duration = Math.round(600 + 500 * (1 - share));
@@ -854,6 +851,7 @@ function playPrizePoolFill(prizeFundBTC, decimals, percentage, finalText, satosh
         skipEvents.forEach(type => window.removeEventListener(type, skip, true));
         window.removeEventListener('pagehide', skip);
         window.removeEventListener('beforeprint', skip);
+        window.removeEventListener('hashchange', skip);
         document.removeEventListener('visibilitychange', hidden);
         if (reduced?.removeEventListener) reduced.removeEventListener('change', skip);
         else reduced?.removeListener?.(skip);
@@ -869,8 +867,10 @@ function playPrizePoolFill(prizeFundBTC, decimals, percentage, finalText, satosh
     const run = () => {
         if (finished) return;
         observer.disconnect();
-        if (reduced?.matches || document.hidden) { finish(); return; }
+        if (document.hidden || (growing && (reduced?.matches || location.hash))) { finish(); return; }
         rememberSeenPrizePool(satoshis);
+        // A correction stands still, and only becomes the next starting point once seen.
+        if (!growing) { finish(); return; }
         let start;
         delete status.dataset.poolWaiting;
         status.classList.add('is-counting');
@@ -894,9 +894,13 @@ function playPrizePoolFill(prizeFundBTC, decimals, percentage, finalText, satosh
         if (entries.some(entry => entry.isIntersecting && (entry.intersectionRatio >= 0.6
             || entry.intersectionRect.height >= (entry.rootBounds?.height || innerHeight) * 0.4))) run();
     }, { threshold: [0, 0.25, 0.5, 0.6, 0.75, 1] });
-    fill.style.width = fromWidth + '%';
-    figure.dataset.poolCount = fromBTC.toFixed(decimals);
-    status.dataset.poolWaiting = '';
+    if (growing) {
+        status.dataset.poolPlayed = 'true';
+        fill.style.width = fromWidth + '%';
+        figure.dataset.poolCount = fromBTC.toFixed(decimals);
+        status.dataset.poolWaiting = '';
+        window.addEventListener('hashchange', skip);
+    }
     cancelPrizePoolFill = skip;
     window.addEventListener('pagehide', skip);
     window.addEventListener('beforeprint', skip);

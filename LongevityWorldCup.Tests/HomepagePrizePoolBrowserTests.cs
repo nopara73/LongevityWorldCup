@@ -232,6 +232,84 @@ public sealed class HomepagePrizePoolBrowserTests(
     }
 
     [Fact]
+    public async Task LowerBalance_IsRememberedOnlyWhenTheVisitorReachesTheMeter()
+    {
+        await using var context = await NewContextAsync(Browser, App);
+        await context.AddInitScriptAsync("localStorage.setItem('lwc-prize-pool-seen', '1000000')");
+        await context.RouteAsync("**/api/bitcoin/total-received", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = "{\"totalReceivedSatoshis\":831766}"
+        }));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/");
+        var track = page.Locator(".btc-status-track");
+        await Assertions.Expect(track).ToHaveAttributeAsync("aria-valuetext", "0.0075 of 0.0100 BTC");
+        Assert.True(await track.EvaluateAsync<bool>("e => e.getBoundingClientRect().top > innerHeight"));
+        Assert.Equal("1000000", await page.EvaluateAsync<string>("localStorage.getItem('lwc-prize-pool-seen')"));
+        await track.ScrollIntoViewIfNeededAsync();
+        await page.WaitForFunctionAsync("() => localStorage.getItem('lwc-prize-pool-seen') === '831766'");
+        Assert.Null(await page.Locator("#current-btc").GetAttributeAsync("data-pool-count"));
+    }
+
+    [Fact]
+    public async Task PodiumDonationLink_ShowsTheSettledBalanceOnArrival()
+    {
+        await using var context = await NewContextAsync(Browser, App);
+        var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
+        await page.GotoAsync("/");
+        await page.WaitForFunctionAsync("() => document.querySelector('.btc-status').hasAttribute('data-pool-waiting')");
+        await GuessMyAgeBrowserTests.PauseClockAsync(page);
+        await page.Locator(".podium-item-lower[href='#contribute']").First.ClickAsync();
+        await page.WaitForURLAsync("**/#contribute");
+        await page.WaitForFunctionAsync("() => !document.querySelector('.btc-status').hasAttribute('data-pool-waiting')");
+        Assert.Null(await page.Locator("#current-btc").GetAttributeAsync("data-pool-count"));
+        Assert.False(await page.Locator(".btc-status").EvaluateAsync<bool>("e => e.classList.contains('is-counting')"));
+    }
+
+    [Fact]
+    public async Task ContributeQr_CloseKeepsKeyboardFocusAfterFragmentRestoration()
+    {
+        await using var context = await NewContextAsync(Browser, App, ReducedMotion.Reduce);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/contribute");
+        var qr = page.Locator("img.qr-code-img[data-lwc-viewable]");
+        await qr.PressAsync("Enter");
+        var viewer = page.Locator("dialog.lwc-viewer");
+        await Assertions.Expect(viewer).ToHaveAttributeAsync("data-state", "open");
+        await viewer.GetByRole(AriaRole.Button, new() { Name = "Close", Exact = true }).PressAsync("Enter");
+        await Assertions.Expect(viewer).ToBeHiddenAsync();
+        await SettleLayoutAsync(page);
+        await Assertions.Expect(qr).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator("#btcAddressLink")).ToBeFocusedAsync();
+    }
+
+    [Theory]
+    [InlineData(390, 32)]
+    [InlineData(195, 16)]
+    public async Task NarrowTicket_KeepsBothEndsOfTheDonationAddressReadable(int width, int fontSize)
+    {
+        await using var context = await NewContextAsync(Browser, App, ReducedMotion.Reduce);
+        var page = await context.NewPageAsync();
+        await page.SetViewportSizeAsync(width, 844);
+        await page.GotoAsync("/contribute");
+        await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", fontSize);
+        var link = page.Locator("#btcAddressLink");
+        await Assertions.Expect(link).ToHaveTextAsync("bc1qph...w7hxz7");
+        await SettleLayoutAsync(page);
+        Assert.True(await link.EvaluateAsync<bool>("""
+            link => {
+                const range = document.createRange();
+                range.selectNodeContents(link);
+                const box = link.getBoundingClientRect();
+                return link.scrollWidth <= link.clientWidth + 1
+                    && [...range.getClientRects()].every(r => r.left >= box.left - 1 && r.right <= box.right + 1);
+            }
+            """), $"The address suffix must remain visible in a {width}px viewport with a {fontSize}px font.");
+    }
+
+    [Fact]
     public async Task ReducedMotionBeforeViewing_DoesNotRestartTheCountOnArrival()
     {
         await using var context = await NewContextAsync(Browser, App);
