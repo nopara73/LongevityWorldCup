@@ -4211,8 +4211,18 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     align-items:center;
     gap:.35rem 1rem;
 }
-#detailsModal .result-detail > :is(h4, .result-plot, .biomarker-history-table){ flex:1 0 100%; }
-#detailsModal .result-detail > .result-field-count{ margin:0 0 0 auto; }
+#detailsModal .result-detail > :is(h4, .result-plot-head, .result-plot, .biomarker-history-table){ flex:1 0 100%; }
+/* The legend and the field size share one line, which becomes the chart's
+   readout (charts.css) while a point is read. */
+#detailsModal .result-plot-head{
+    --lwc-chart-accent:var(--result-accent);
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:.35rem 1rem;
+    min-height:2.6rem;
+}
+#detailsModal .result-plot-head > .result-field-count{ margin:0 0 0 auto; }
 #detailsModal .result-plot[aria-busy="true"]{
     background-image:repeating-linear-gradient(to bottom, transparent 0 calc(20% - 1px), var(--athlete-doc-rule, rgba(246,244,237,.1)) calc(20% - 1px) 20%);
     background-origin:content-box;

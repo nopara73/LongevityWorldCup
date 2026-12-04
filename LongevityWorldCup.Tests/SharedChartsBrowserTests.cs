@@ -200,7 +200,35 @@ public sealed class SharedChartsBrowserTests(PlaywrightBrowserFixture browserFix
             }
             """);
         Assert.Equal("[[50,40],[150,30]]", result.GetProperty("paths").GetRawText());
-        Assert.Equal("[[150,30],[50,40]]", result.GetProperty("arcs").GetRawText());
+        // Only the latest reading by date carries the halo, wherever it sits in the data.
+        Assert.Equal("[[150,30]]", result.GetProperty("arcs").GetRawText());
+    }
+
+    [Fact]
+    public async Task SubjectInteraction_ReadsTheAthletesDrawnPointOverANearerFieldPoint()
+    {
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/internal/site-statistics.html");
+        var result = await page.EvaluateAsync<JsonElement>("""
+            () => {
+                const nearest=chart=>[{datasetIndex:1,index:0,element:chart.getDatasetMeta(1).data[0]}];
+                const Constructor=function(){}; Constructor.defaults={}; Constructor.register=()=>{}; Constructor.Interaction={modes:{nearest}};
+                LwcCharts.install(Constructor);
+                const mode=Constructor.Interaction.modes.lwcSubject;
+                const meta=[{data:[{x:100,y:100,options:{radius:6,borderWidth:2}}]},{data:[{x:101,y:100}]}];
+                const chart={config:{type:'scatter'},data:{datasets:[{data:[{isAthlete:true}]},{data:[{isAthlete:false}]}]},getDatasetMeta:i=>meta[i]};
+                const read=(x,y)=>mode(chart,{x,y},{}).map(item=>item.datasetIndex).join();
+                const inside=read(102,100), edge=read(108,100), outside=read(109,100);
+                meta[0].hidden=true;
+                return {inside,edge,outside,hidden:read(102,100)};
+            }
+            """);
+        Assert.Equal("0", result.GetProperty("inside").GetString());
+        Assert.Equal("0", result.GetProperty("edge").GetString());
+        Assert.Equal("1", result.GetProperty("outside").GetString());
+        Assert.Equal("1", result.GetProperty("hidden").GetString());
     }
 
     [Fact]
