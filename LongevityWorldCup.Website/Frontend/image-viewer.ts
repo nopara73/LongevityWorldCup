@@ -160,8 +160,10 @@ interface Window {
     function measureFit(image: HTMLImageElement): void {
         // Layout offsets, so the controls' entrance offsets never move the stage.
         const close = dialog!.querySelector<HTMLElement>('.lwc-viewer-close')!;
-        stage.style.top = `${Math.max(72, close.offsetTop + close.offsetHeight + 12)}px`;
-        stage.style.bottom = `${Math.max(64, window.innerHeight - toolbar.offsetTop + 10)}px`;
+        const top = Math.max(72, close.offsetTop + close.offsetHeight + 12);
+        const bottom = Math.max(64, window.innerHeight - toolbar.offsetTop + 10);
+        stage.style.top = `${top}px`;
+        stage.style.bottom = `${bottom}px`;
         status.style.top = stage.style.top;
         status.style.bottom = stage.style.bottom;
         const room = stage.getBoundingClientRect();
@@ -278,8 +280,10 @@ interface Window {
             setButtonDisabled(dialog.querySelector<HTMLButtonElement>('[data-zoom="out"]')!, !loadedImage || (options.kind === 'proof' ? proofZoom <= 1 : p.z <= 1));
             setButtonDisabled(dialog.querySelector<HTMLButtonElement>('[data-zoom="in"]')!, !loadedImage || (options.kind === 'proof' ? proofZoom >= 3 : p.z >= maxZoom));
             setButtonDisabled(dialog.querySelector<HTMLButtonElement>('[data-zoom="fit"]')!, !loadedImage);
-            dialog.dataset.proofZoom = String(proofZoom);
-            dialog.querySelector('.lwc-viewer-zoom-status')!.textContent = `${Math.round((options.kind === 'proof' ? proofZoom : p.z) * 100)}%`;
+            if (dialog.dataset.proofZoom !== String(proofZoom)) dialog.dataset.proofZoom = String(proofZoom);
+            const announcement = dialog.querySelector('.lwc-viewer-zoom-status')!;
+            const percent = `${Math.round((options.kind === 'proof' ? proofZoom : p.z) * 100)}%`;
+            if (announcement.textContent !== percent) announcement.textContent = percent;
         }
     }
 
@@ -296,7 +300,7 @@ interface Window {
     }
 
     function rememberGestureZoom(target: Pose): Pose {
-        if (options.kind === 'proof') proofZoom = target.z <= 1.01 ? 1 : Math.max(1.01, fit.width * target.z / stage.clientWidth);
+        if (options.kind === 'proof') proofZoom = target.z <= 1.01 ? 1 : Math.max(1.01, fit.width * target.z / (stageRoom?.width ?? stage.clientWidth));
         return target;
     }
 
@@ -587,8 +591,9 @@ interface Window {
                     refit();
                     if (arriving && motionAllowed()) {
                         // The original fades in over its preview, which then steps away.
-                        void picture.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' }).finished
-                            .then(() => { if (generation === loadGeneration) settlePlaceholder(); }, () => undefined);
+                        const fade = picture.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
+                        const removePreview = (): void => { if (generation === loadGeneration) settlePlaceholder(); };
+                        void fade.finished.then(removePreview, removePreview);
                     } else settlePlaceholder();
                 }
                 options.onLoad?.(image);
@@ -659,7 +664,6 @@ interface Window {
         const target = options.kind === 'proof' ? proofPose() : { x: 0, y: 0, z: 1 };
         const from: Shape = paint ? shapeOver(paint) : { pose: poseOf(origin) };
         await morph(from, { pose: target, radius: cornerAt(target) }, FLIGHT_MS, ghostIn.hidden ? [] : [ghostIn]);
-        dialog.setAttribute('data-state', 'open');
         completeTransition();
     }
 
@@ -685,10 +689,10 @@ interface Window {
 
     function completeTransition(): void {
         busy = false;
+        if (closePending) { void close(pose, true); return; }
         dialog!.dataset.state = 'open';
         if (loadedImage) refit();
         settlePlaceholder();
-        if (closePending) { closePending = false; void close(); return; }
         const selection = pendingSelection;
         pendingSelection = null;
         if (selection !== null && selection !== index) { void step(selection - index); return; }
@@ -708,14 +712,30 @@ interface Window {
         void close();
     }
 
-    async function close(fromPose: Pose = pose): Promise<void> {
-        if (!dialog?.open || dialog.dataset.state === 'closing') return;
-        if (busy) { closePending = true; return; }
+    async function close(fromPose: Pose = pose, interrupted = false): Promise<void> {
+        if (!dialog?.open || (dialog.dataset.state === 'closing' && !interrupted)) return;
+        if (busy) {
+            // Retrace only the part of the opening flight already seen. At frame zero
+            // cancellation settles the pending flight immediately, as it does for a step.
+            const opening = dialog.dataset.state === 'opening';
+            closePending = true;
+            reopenAfterClose = false;
+            stopLoad();
+            dialog.dataset.state = 'closing';
+            scrim.style.opacity = '0';
+            for (const element of [picture, ghostIn, scrim]) {
+                element.getAnimations?.().forEach(animation => {
+                    if (opening && Number(animation.currentTime) > 0) animation.reverse();
+                    else animation.cancel();
+                });
+            }
+            return;
+        }
+        closePending = false;
         busy = true;
-        stopLoad();
+        if (!interrupted) { stopLoad(); reopenAfterClose = false; }
         resetGestures();
         historyEntry = false;
-        reopenAfterClose = false;
         dialog.setAttribute('data-state', 'closing');
         const home = set[index] ?? source;
         if (home && home !== source) {
@@ -738,8 +758,8 @@ interface Window {
         // A proof still loading flies home as its preview.
         const waiting = picture.hidden && ghostIn.dataset.role === 'placeholder';
         if (!waiting) undress(ghostIn);
-        dim(0, FLIGHT_MS * 0.85);
-        const paint = landing && home ? paintOf(home) : null;
+        dim(0, interrupted ? 0 : FLIGHT_MS * 0.85);
+        const paint = !interrupted && landing && home ? paintOf(home) : null;
         if (paint) {
             // Fold back into exactly the shape the page shows: round, cropped or tilted.
             const from: Shape = { pose: fromPose, radius: cornerAt(fromPose) };
@@ -748,7 +768,7 @@ interface Window {
                 halt(ghostIn);
                 await morph({ ...from, opacity: parseFloat(ghostIn.style.opacity) || 1 }, { ...to, opacity: 1 }, FLIGHT_MS * 0.9, [ghostIn], 'forwards');
             } else await morph(from, to, FLIGHT_MS * 0.9, [], 'forwards');
-        } else if (motionAllowed()) {
+        } else if (!interrupted && motionAllowed()) {
             const frames = [{ opacity: 1 }, { opacity: 0, transform: transformOf({ ...fromPose, z: fromPose.z * 0.92 }) }];
             const timing: KeyframeAnimationOptions = { duration: 200, easing: 'ease-in', fill: 'forwards' };
             await (waiting ? run(ghostIn, frames, timing) : picture.animate(frames, timing)).finished.catch(() => undefined);
@@ -802,7 +822,14 @@ interface Window {
         const left = fit;
         const moving = motionAllowed();
         const peeked = !ghostIn.hidden && ghostIn.dataset.role === 'peek';
-        if (moving && !picture.hidden && picture.currentSrc) dress(ghostOut, picture.currentSrc, left, leaving, 'leaving');
+        let leavingOpacity = 1;
+        if (moving) {
+            const face = picture.hidden && ghostIn.dataset.role === 'placeholder' ? faceOf(set[index]!) : picture.currentSrc;
+            if (face) {
+                if (picture.hidden) leavingOpacity = parseFloat(ghostIn.style.opacity) || 1;
+                dress(ghostOut, face, left, leaving, 'leaving');
+            }
+        }
         index = next;
         const image = set[index]!;
         show(image);
@@ -813,10 +840,10 @@ interface Window {
         apply(target);
         if (moving) {
             const span = (left.width * leaving.z + fit.width * target.z) / 2 + STRIP_GAP;
-            const enter = { x: leaving.x + direction * span, y: target.y, z: target.z };
+            const enter = { x: leaving.x + Math.sign(direction) * span, y: target.y, z: target.z };
             const timing = { duration: STEP_MS, easing: SETTLE_EASE };
             if (!ghostOut.hidden) {
-                run(ghostOut, [{ transform: transformOf(leaving), opacity: 1 },
+                run(ghostOut, [{ transform: transformOf(leaving), opacity: leavingOpacity },
                     { transform: transformOf({ ...leaving, x: leaving.x + target.x - enter.x }), opacity: 0 }], { ...timing, fill: 'forwards' });
             }
             // A neighbour already peeking in after a swipe stays opaque.
@@ -924,6 +951,7 @@ interface Window {
             if (pointers.size === 1) { room = stageRoom ?? stage.getBoundingClientRect(); apply(caught); }
             moved = false;
             if (pointers.size === 2) {
+                if (ghostIn.dataset.role === 'peek') undress(ghostIn);
                 moved = true;
                 const m = midpoint();
                 mode = 'pinch';

@@ -162,6 +162,50 @@ public sealed class ImageViewerBrowserTests(
     }
 
     [Theory]
+    [InlineData(390, false)]
+    [InlineData(1440, true)]
+    public async Task FirstFrame_CanDismissAndRestoreTheSourceWhileTheFlightIsPaused(int width, bool keyboard)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = width, Height = width == 390 ? 844 : 900 },
+            ReducedMotion = ReducedMotion.NoPreference
+        });
+        var page = await OpenDocumentAsync(context);
+        var source = page.Locator(".history-evidence-card > img").First;
+        await source.FocusAsync();
+        var scroll = await page.EvaluateAsync<double>("scrollY");
+        await source.EvaluateAsync("""
+            e => {
+                e.click();
+                const dialog = document.querySelector('.lwc-viewer');
+                for (const animation of dialog.getAnimations({subtree:true})) {
+                    animation.pause();
+                    animation.currentTime = 0;
+                }
+            }
+            """);
+        var viewer = page.Locator("dialog.lwc-viewer");
+        var close = viewer.GetByRole(AriaRole.Button, new() { Name = "Close", Exact = true });
+        await Assertions.Expect(close).ToBeFocusedAsync();
+        Assert.True(await close.EvaluateAsync<bool>("""
+            b => {
+                const rect = b.getBoundingClientRect();
+                return getComputedStyle(b).opacity === '1' && b.contains(document.elementFromPoint(
+                    rect.left + rect.width / 2, rect.top + rect.height / 2));
+            }
+            """), "Close must be fully visible and receive pointer input on the first frame.");
+        if (keyboard) await page.Keyboard.PressAsync("Escape");
+        else await close.ClickAsync();
+        await Assertions.Expect(viewer).ToBeHiddenAsync();
+        await Assertions.Expect(source).ToBeFocusedAsync();
+        Assert.Equal(scroll, await page.EvaluateAsync<double>("scrollY"));
+        Assert.Equal(0, await page.Locator("[data-lwc-view-away]").CountAsync());
+        await page.GoForwardAsync();
+        await Assertions.Expect(viewer).ToHaveAttributeAsync("data-state", "open");
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task BackDuringAnimation_ClosesAndReturnsFocus(bool duringNavigation)
@@ -291,10 +335,12 @@ public sealed class ImageViewerBrowserTests(
         await Touch("touchEnd");
         await Assertions.Expect(viewer).ToHaveAttributeAsync("data-zoomed", "");
         var beforePan = await viewer.Locator("img").GetAttributeAsync("style");
+        var announcement = await viewer.Locator(".lwc-viewer-zoom-status").EvaluateHandleAsync("e => e.firstChild");
         await Touch("touchStart", (220, 400, 0));
         await Touch("touchMove", (120, 450, 0));
         await Touch("touchEnd");
         Assert.NotEqual(beforePan, await viewer.Locator("img").GetAttributeAsync("style"));
+        Assert.True(await announcement.EvaluateAsync<bool>("node => node.isConnected"), "A pan at constant zoom must preserve the live announcement.");
         await viewer.Locator(".lwc-viewer-zoom-fit").TapAsync();
         await Assertions.Expect(viewer).Not.ToHaveAttributeAsync("data-zoomed", "");
         await Touch("touchStart", (300, 400, 0));

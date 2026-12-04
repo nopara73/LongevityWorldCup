@@ -384,8 +384,8 @@ img[data-lwc-view-away] + .athlete-portrait-motion {
     pointer-events: none;
 }
 
-/* Controls arrive as the picture lands: close and position from above, the toolbar from below. */
-.lwc-viewer[open] :is(.lwc-viewer-close, .lwc-viewer-dots) {
+/* Close is available from the first frame. The position and toolbar arrive as the picture lands. */
+.lwc-viewer[open] .lwc-viewer-dots {
     animation: lwc-viewer-arrive-down 280ms var(--lwc-ease-standard, ease-out) 150ms backwards;
 }
 
@@ -439,7 +439,7 @@ img[data-lwc-view-away] + .athlete-portrait-motion {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .lwc-viewer[open] :is(.lwc-viewer-close, .lwc-viewer-dots, .lwc-viewer-toolbar, .lwc-viewer-feedback) {
+    .lwc-viewer[open] :is(.lwc-viewer-dots, .lwc-viewer-toolbar, .lwc-viewer-feedback) {
         animation: none;
     }
     img[data-lwc-viewable],

@@ -94,6 +94,51 @@ public sealed class ProofPreviewBrowserTests(PlaywrightBrowserFixture browserFix
     }
 
     [Fact]
+    public async Task JumpFromALoadingProof_CarriesItsPreviewBesideTheSelectedPage()
+    {
+        var requests = new ConcurrentQueue<string>();
+        await using var context = await CreateContextAsync(1280, requests);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**" + Original(1), async route =>
+        {
+            await release.Task;
+            await route.FallbackAsync();
+        });
+        try
+        {
+            var page = await OpenAsync(context);
+            await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+            await page.WaitForFunctionAsync("() => [...document.querySelectorAll('#proofsGallery img')].every(i => i.complete && i.naturalWidth === 90)");
+            var first = page.Locator("#proofsGallery img").First;
+            await first.ClickAsync();
+            var viewer = page.Locator(".lwc-viewer");
+            await Assertions.Expect(viewer).ToHaveAttributeAsync("data-state", "open");
+            await Assertions.Expect(viewer).ToHaveAttributeAsync("data-image-state", "loading");
+            var gap = await viewer.EvaluateAsync<double?>("""
+                d => {
+                    const before = d.querySelector('[data-role="placeholder"]').style.backgroundImage;
+                    d.dispatchEvent(new KeyboardEvent('keydown', {key:'End', bubbles:true}));
+                    const outgoing = d.querySelector('[data-role="leaving"]');
+                    const incoming = d.querySelector('[data-role="placeholder"]');
+                    if (!outgoing || outgoing.style.backgroundImage !== before || !incoming) return null;
+                    const animations = d.getAnimations({subtree:true});
+                    for (const a of animations) { a.pause(); a.currentTime = 0; }
+                    const gap = incoming.getBoundingClientRect().left - outgoing.getBoundingClientRect().right;
+                    for (const a of animations) a.play();
+                    return gap;
+                }
+                """);
+            Assert.NotNull(gap);
+            Assert.InRange(gap.Value, 23, 25);
+            release.TrySetResult();
+            await Assertions.Expect(viewer).ToHaveAttributeAsync("aria-label", "Proof 3 of 3");
+            await Assertions.Expect(viewer.Locator("img")).ToHaveAttributeAsync("src", Original(3));
+            await Assertions.Expect(viewer.Locator(".lwc-viewer-ghost:not([hidden])")).ToHaveCountAsync(0);
+        }
+        finally { release.TrySetResult(); }
+    }
+
+    [Fact]
     public async Task FailedPreviewFallsBackToOriginalAndStillOpensInReader()
     {
         var requests = new ConcurrentQueue<string>();
