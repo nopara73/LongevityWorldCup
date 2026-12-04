@@ -10,12 +10,14 @@ namespace LongevityWorldCup.Tests;
 public sealed class WebPushRecoveryBrowserTests(PlaywrightBrowserFixture browserFixture, BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    [Fact]
-    public async Task Warning_LeavesCalendarUncoveredAndStaysAccessibleAfterDismissal()
+    [Theory]
+    [InlineData(390)]
+    [InlineData(187)] // 390px at 200% browser zoom with a native scrollbar.
+    public async Task Warning_LeavesCalendarUncoveredAndStaysAccessibleAfterDismissal(int width)
     {
         await using var context = await Browser.NewContextAsync(new()
         {
-            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+            ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var unavailable = false;
@@ -39,6 +41,7 @@ public sealed class WebPushRecoveryBrowserTests(PlaywrightBrowserFixture browser
         var toast = Assert.IsType<LocatorBoundingBoxResult>(await status.BoundingBoxAsync());
         var days = Assert.IsType<LocatorBoundingBoxResult>(await calendar.BoundingBoxAsync());
         Assert.True(toast.Y + toast.Height <= days.Y);
+        Assert.True(await bell.EvaluateAsync<bool>("e => e.getBoundingClientRect().right <= e.parentElement.getBoundingClientRect().right + 0.5"));
 
         await page.Clock.FastForwardAsync(9000);
         Assert.Null(await status.GetAttributeAsync("data-shown"));
