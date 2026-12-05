@@ -57,6 +57,11 @@
         getPointPositionForValue(index: number, value: number): RadarPoint;
     }
 
+    interface RadarLabelChart {
+        readonly width: number;
+        readonly data: { readonly labels?: readonly unknown[]; readonly datasets: ReadonlyArray<{ readonly data: readonly unknown[] }> };
+    }
+
     interface RadarPluginChart {
         readonly ctx: CanvasRenderingContext2D;
         readonly data: RadarChartInstance['data'];
@@ -937,6 +942,47 @@
                 radarTextContext.restore();
                 return lines;
             }
+            // Each domain carries its percentile under its name, like a labelled axis.
+            // It always prints the real result: only the shape animates.
+            function axisLabelSize(width: number): number { return width >= 420 ? 12 : 11; }
+            function axisLabelNames(label: string, width: number): string[] {
+                return width < 260 ? wrapRadarText(label, Math.max(32, width * .28), 11, '500') : [label];
+            }
+            function textWidth(text: string, size: number): number {
+                radarTextContext.save();
+                radarTextContext.font = '500 ' + size + 'px ' + fontFamily;
+                var measured = radarTextContext.measureText(text).width;
+                radarTextContext.restore();
+                return measured;
+            }
+            // Chart.js centres the web between the widest labels on either side, so
+            // one long name ("Inflammation") pushes the web off the card's centre
+            // line. A side label is padded with blank space on its outer side up to
+            // its mirror label's width: both sides claim the same room, and the web,
+            // its top and bottom labels, the date above and the figure below share
+            // one centre. The painted text is unchanged.
+            function axisLabelLines(chart: RadarLabelChart | undefined, label: string, index: number): string[] {
+                var value = Number(chart?.data.datasets[0]?.data[index]);
+                var width = chart?.width ?? 420;
+                var names = axisLabelNames(label, width);
+                var labels = chart?.data.labels || [];
+                var count = labels.length;
+                var across = count ? Math.cos(2 * Math.PI * index / count - Math.PI / 2) : 0;
+                if (Math.abs(across) > 0.05 && names.length) {
+                    var size = axisLabelSize(width);
+                    var widths = names.map(function (name) { return textWidth(name, size); });
+                    var mirror = axisLabelNames(String(labels[(count - index) % count] ?? ''), width);
+                    var room = Math.max(...mirror.map(function (name) { return textWidth(name, size); })) - Math.max(...widths);
+                    var space = textWidth('\u2009', size);
+                    var spaces = space > 0.5 ? Math.round(room / space) : 0;
+                    if (spaces > 0) {
+                        var line = widths.indexOf(Math.max(...widths));
+                        var blank = '\u2009'.repeat(spaces);
+                        names[line] = across > 0 ? names[line] + blank : blank + names[line];
+                    }
+                }
+                return Number.isFinite(value) ? names.concat(String(Math.round(value))) : names;
+            }
             function tooltipFont(context: { readonly chart: { readonly width: number } }): { family: string; size: number; lineHeight: number } {
                 return { family: fontFamily, size: context.chart.width < 260 ? 11 : 12, lineHeight: context.chart.width < 260 ? 1.1 : 1.2 };
             }
@@ -1173,6 +1219,22 @@
                     chartContext.strokeStyle = radarGridColor;
                     chartContext.lineWidth = 1;
                     chartContext.stroke();
+                    // Past the web each spoke runs on as a dotted lane to its label:
+                    // the label reads as its axis's end, and an exceptional result
+                    // still visibly overflows the web along it.
+                    chartContext.beginPath();
+                    for (var lane = 0; lane < labelCount; lane++) {
+                        var edge = scale.getPointPositionForValue(lane, RADAR_WEB_BOUNDARY_PERCENTILE);
+                        var end = scale.getPointPositionForValue(lane, RADAR_SCALE_MAX_PERCENTILE);
+                        chartContext.moveTo(edge.x, edge.y);
+                        chartContext.lineTo(end.x, end.y);
+                    }
+                    chartContext.setLineDash([0, 4]);
+                    chartContext.lineCap = 'round';
+                    chartContext.lineWidth = 1.5;
+                    chartContext.strokeStyle = radarLabelColor;
+                    chartContext.globalAlpha = 0.45;
+                    chartContext.stroke();
                     chartContext.restore();
                 }
             };
@@ -1280,16 +1342,11 @@
                             },
                             pointLabels: {
                                 font: function (context: { readonly chart: { readonly width: number } }) {
-                                    return { family: fontFamily, size: context.chart.width >= 420 ? 12 : 11, weight: '500' };
+                                    return { family: fontFamily, size: axisLabelSize(context.chart.width), weight: '500' };
                                 },
                                 color: radarLabelColor,
-                                // Each domain carries its percentile under its name, like a labelled axis.
-                                // It always prints the real result: only the shape animates.
-                                callback: function (this: { readonly chart?: { readonly width: number; readonly data: { readonly datasets: ReadonlyArray<{ readonly data: readonly unknown[] }> } } }, label: string, index: number): string | string[] {
-                                    var value = Number(this?.chart?.data.datasets[0]?.data[index]);
-                                    var width = this?.chart?.width ?? 420;
-                                    var names = width < 260 ? wrapRadarText(label, Math.max(32, width * .28), 11, '500') : [label];
-                                    return Number.isFinite(value) ? names.concat(String(Math.round(value))) : names;
+                                callback: function (this: { readonly chart?: RadarLabelChart }, label: string, index: number): string | string[] {
+                                    return axisLabelLines(this?.chart, label, index);
                                 },
                                 padding: 6,
                                 z: 1

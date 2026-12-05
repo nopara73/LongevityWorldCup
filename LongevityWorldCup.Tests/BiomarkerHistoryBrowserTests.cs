@@ -872,6 +872,54 @@ public sealed class BiomarkerHistoryBrowserTests(
     }
 
     [Theory]
+    [InlineData(320, 640, true)]
+    [InlineData(390, 844, false)]
+    [InlineData(768, 1024, true)]
+    [InlineData(1440, 900, false)]
+    public async Task ProfileRadar_SitsOnTheCardsCentreLineAtOneSizeFromTabletUp(int width, int height, bool dark)
+    {
+        await using var context = await NewContextAsync(width, dark, touch: width < 600);
+        var athlete = await HistoryAthleteAsync("Benjamin Garden", 44, partial: false);
+        var peer = await HistoryAthleteAsync("Valerie Orsoni", 44, partial: false);
+        await context.AddInitScriptAsync($"window.getSharedAthletes = async () => ({new JsonArray(athlete, peer).ToJsonString()});");
+        var page = await context.NewPageAsync();
+        await page.SetViewportSizeAsync(width, height);
+        await page.GotoAsync("/athlete/benjamin-garden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.WaitForFunctionAsync("() => window.Chart?.getChart(document.getElementById('ageRadarChart'))?.scales?.r?.drawingArea > 0");
+        await page.EvaluateAsync("() => document.fonts.ready");
+
+        foreach (var clock in new[] { "Pheno", "Bortz" })
+        {
+            await page.Locator($"#ageTab{clock}").ClickAsync();
+            var problems = await page.EvaluateAsync<string[]>(
+                """
+                () => {
+                    const chart = Chart.getChart(document.getElementById('ageRadarChart'));
+                    const scale = chart.scales.r;
+                    const card = document.getElementById('ageVisualization').getBoundingClientRect();
+                    const canvas = chart.canvas.getBoundingClientRect();
+                    const problems = [];
+                    // The long side names ("Inflammation") must not push the web off the line the date and figure share.
+                    const offset = canvas.left + scale.xCenter - (card.left + card.width / 2);
+                    if (Math.abs(offset) > 1.5) problems.push(`the web sits ${offset.toFixed(1)}px off the card's centre line`);
+                    // A tablet card is wider than a desktop one; the dial must not balloon past the desktop size.
+                    if (innerWidth > 480 && scale.drawingArea > 160) problems.push(`the web's radius grows to ${scale.drawingArea}px`);
+                    // The room that centres the web is blank: each axis still paints its own name and the real percentile.
+                    chart.data.labels.forEach((name, index) => {
+                        const lines = scale._pointLabels[index];
+                        const painted = lines.slice(0, -1).join(' ').replace(/\u2009/g, '').trim();
+                        if (painted.replace(/\s+/g, '') !== name.replace(/\s+/g, '')) problems.push(`${name} paints as ${JSON.stringify(lines)}`);
+                        if (lines.at(-1) !== String(chart.data.datasets[0].data[index])) problems.push(`${name} shows ${lines.at(-1)}`);
+                    });
+                    return problems;
+                }
+                """);
+            Assert.True(problems.Length == 0, $"{width}px {clock}: {string.Join("; ", problems)}");
+            await AssertRadarDrawingBoundsAsync(page);
+        }
+    }
+
+    [Theory]
     [InlineData(700, 400, false)]
     [InlineData(760, 480, true)]
     [InlineData(844, 390, false)]
