@@ -27,6 +27,8 @@ interface Window {
         readonly selector: string;
         readonly kind: LwcEmptyKind | ((host: Element) => LwcEmptyKind);
         readonly accepts?: (host: Element) => boolean;
+        // The control that leads back out of this empty state, if any.
+        readonly wayBack?: (host: Element) => Element | null;
     }
 
     function leaderboardKind(): LwcEmptyKind {
@@ -37,8 +39,19 @@ interface Window {
     // Every empty state the site renders today. Keep selectors exact: the host
     // is the element that already owns the message and its spacing.
     const registry: readonly Entry[] = [
-        { selector: ".no-results-empty-state", kind: leaderboardKind },
-        { selector: ".flag-empty", kind: "flag", accepts: host => host.getAttribute("aria-busy") !== "true" },
+        {
+            selector: ".no-results-empty-state",
+            kind: leaderboardKind,
+            wayBack: host => host.querySelector(".show-all-athletes-btn"),
+        },
+        {
+            selector: ".flag-empty",
+            kind: "flag",
+            accepts: host => host.getAttribute("aria-busy") !== "true",
+            // Flags have no button of their own: a search emptied the board
+            // (filters disable choices that would), so its clear control leads back.
+            wayBack: () => document.querySelector(".clear-icon.visible"),
+        },
         { selector: ".proofs-empty", kind: "proofs" },
         { selector: "tr.events-empty-row > td", kind: "calendar" },
         { selector: ".lmx-empty-row > .lmx-name", kind: "podium" },
@@ -133,15 +146,50 @@ interface Window {
 
     const manualKinds = new WeakMap<Element, LwcEmptyKind>();
     const entrances = new Map<HTMLElement, number>();
+    // Covers the longest entrance in empty-state.css: a board scene landing
+    // and its words settling under it.
+    const entranceMs = 760;
     function finishEntrance(host: HTMLElement): void {
         window.clearTimeout(entrances.get(host));
         entrances.delete(host);
         host.classList.remove("lwc-empty--enter");
     }
 
+    const artOf = (host: Element) =>
+        host.querySelector<SVGElement>(":scope > .lwc-empty__art, :scope > .lwc-empty__glyph");
+
+    // One-off gestures run through the Web Animations API, never classes, so
+    // they cannot feed the observer. Every one is cancelled with the loops.
+    const gestures = new Set<Animation>();
+    function play(target: Element | null | undefined, keyframes: Keyframe[], options: KeyframeAnimationOptions): Animation | null {
+        if (!target || typeof (target as HTMLElement).animate !== "function" || !target.getClientRects().length) return null;
+        try {
+            const animation = target.animate(keyframes, options);
+            gestures.add(animation);
+            const forget = () => gestures.delete(animation);
+            animation.addEventListener("finish", forget);
+            animation.addEventListener("cancel", forget);
+            return animation;
+        } catch {
+            return null;
+        }
+    }
+
+    // A fresh empty state points once at its way back, after it has landed.
+    function pingWayBack(host: Element): void {
+        const entry = registry.find(item => host.matches(item.selector));
+        const target = entry?.wayBack?.(host);
+        if (!(target instanceof HTMLElement)) return;
+        const ring = getComputedStyle(target).getPropertyValue("--lwc-empty-line").trim() || "currentColor";
+        play(target, [
+            { boxShadow: `0 0 0 0 color-mix(in srgb, ${ring} 50%, transparent)` },
+            { boxShadow: `0 0 0 10px color-mix(in srgb, ${ring} 0%, transparent)` },
+        ], { duration: 760, delay: 520, iterations: 2, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+    }
+
     function decorate(host: Element, kind: LwcEmptyKind, enter = motionOn()): void {
         if (!(host instanceof HTMLElement)) return;
-        const art = host.querySelector(":scope > .lwc-empty__art, :scope > .lwc-empty__glyph");
+        const art = artOf(host);
         const previous = host.getAttribute(marker);
         if (previous === kind && art) return;
         finishEntrance(host);
@@ -156,7 +204,31 @@ interface Window {
         if (previous || !enter || root.hasAttribute("data-lwc-empty-restoring")
             || !host.getClientRects().length || host.closest('[aria-busy="true"]')) return;
         host.classList.add("lwc-empty--enter");
-        entrances.set(host, window.setTimeout(() => finishEntrance(host), 450));
+        entrances.set(host, window.setTimeout(() => finishEntrance(host), entranceMs));
+        pingWayBack(host);
+    }
+
+    // Another miss on a board that is already empty: once the typing settles,
+    // the scene shakes its head instead of sitting still.
+    let lastGesture = -Infinity;
+    const nudges = new WeakMap<Element, number>();
+    function nudge(host: Element): void {
+        window.clearTimeout(nudges.get(host));
+        nudges.set(host, window.setTimeout(() => {
+            // Only the body shakes, on top of its idle bob; halo and shadow stay put.
+            const body = artOf(host)?.querySelector(".lwc-empty__float");
+            if (!body || !motionOn() || root.hasAttribute("data-lwc-empty-restoring") || entrances.has(host as HTMLElement)
+                || performance.now() - lastGesture > 1500
+                || body.getAnimations().some(animation => gestures.has(animation))) return;
+            const origin = { transformBox: "fill-box", transformOrigin: "50% 100%" };
+            play(body, [
+                { ...origin, transform: "none" },
+                { ...origin, transform: "translateX(-5px) rotate(-8deg)", offset: 0.2 },
+                { ...origin, transform: "translateX(4px) rotate(6deg)", offset: 0.45 },
+                { ...origin, transform: "translateX(-2px) rotate(-2deg)", offset: 0.7 },
+                { ...origin, transform: "none" },
+            ], { duration: 480, easing: "ease-in-out", composite: "add" });
+        }, 260));
     }
 
     function reconcile(host: Element, enter: boolean): void {
@@ -207,6 +279,7 @@ interface Window {
 
     function stopEntrances(): void {
         for (const host of entrances.keys()) finishEntrance(host);
+        for (const animation of [...gestures]) animation.cancel();
     }
     const preferenceChanged = () => { if (reduced.matches) stopEntrances(); };
     if (typeof reduced.addEventListener === "function") reduced.addEventListener("change", preferenceChanged);
@@ -220,10 +293,14 @@ interface Window {
         stopEntrances();
     });
     const resume = (event: Event) => {
-        if (event.isTrusted) root.removeAttribute("data-lwc-empty-restoring");
+        if (!event.isTrusted) return;
+        root.removeAttribute("data-lwc-empty-restoring");
+        lastGesture = performance.now();
     };
     window.addEventListener("pointerdown", resume, true);
     window.addEventListener("keydown", resume, true);
+    // Paste and dictation change a search without a key press.
+    window.addEventListener("input", resume, true);
 
     function start(): void {
         hostsIn(document.body).forEach(host => reconcile(host, false));
@@ -232,7 +309,9 @@ interface Window {
     window.LwcEmptyState = {
         decorate: (host, kind) => {
             if (!registry.some(entry => host.matches(entry.selector))) manualKinds.set(host, kind);
+            const again = host.getAttribute(marker) === kind && !!artOf(host);
             decorate(host, kind);
+            if (again) nudge(host);
         },
         kinds: ["search", "filter", "flag", "proofs", "calendar", "podium", "check", "discussion", "chart", "glyph"],
     };

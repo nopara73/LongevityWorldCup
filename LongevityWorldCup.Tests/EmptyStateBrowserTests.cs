@@ -66,6 +66,85 @@ public sealed class EmptyStateBrowserTests(PlaywrightBrowserFixture browserFixtu
         await Assertions.Expect(page.Locator(".lwc-empty__ghost")).ToHaveCountAsync(0);
     }
 
+    [Theory]
+    [InlineData(1440, false)]
+    [InlineData(390, true)]
+    public async Task NoMatch_LandsAndPointsBack_ShakesOnAnotherMiss_AndKeyboardRecoveryKeepsFocus(int width, bool dark)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() {
+            ViewportSize = new() { Width = width, Height = 844 },
+            ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/leaderboard");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var search = page.Locator("#athleteSearch");
+        // Records the frame after a board's empty state appears: entrance, landing and the ping on its way back.
+        // Rings and shakes are script animations; the controls' own CSS transitions are not counted.
+        const string watchArrival = """
+            ([selector, wayBack]) => { window.reviewArrival = new Promise(resolve => {
+                const observer = new MutationObserver(() => {
+                    const host = document.querySelector(selector + '[data-lwc-empty]');
+                    if (!host) return;
+                    observer.disconnect();
+                    requestAnimationFrame(() => resolve([
+                        host.classList.contains('lwc-empty--enter') ? 1 : 0,
+                        host.querySelector('.lwc-empty__art').getAnimations().filter(a => a.animationName === 'lwc-empty-land').length,
+                        document.querySelector(wayBack).getAnimations().filter(a => !(a instanceof CSSAnimation || a instanceof CSSTransition)).length,
+                    ]));
+                });
+                observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+            }); }
+            """;
+        const string arrival = "() => Promise.race([window.reviewArrival, new Promise((_, reject) => setTimeout(() => reject(new Error('No empty state arrived.')), 15000))])";
+        const string gesturesOnBody = "e => e.querySelector('.lwc-empty__float').getAnimations().filter(a => !(a instanceof CSSAnimation || a instanceof CSSTransition)).length";
+        for (var i = 0; i < 3; i++)
+        {
+            await page.EvaluateAsync(watchArrival, new[] { ".no-results-empty-state", ".no-results-empty-state .show-all-athletes-btn" });
+            await search.ClickAsync();
+            await search.PressSequentiallyAsync("zzqx");
+            Assert.Equal(new[] { 1, 1, 1 }, await page.EvaluateAsync<int[]>(arrival));
+            var host = page.Locator(".no-results-empty-state");
+            await host.EvaluateAsync("e => window.reviewEmptyHost = e");
+            await page.WaitForFunctionAsync("() => !document.querySelector('.lwc-empty--enter')");
+            // Another miss on the same board: one head shake once typing settles, on the same host.
+            await search.PressSequentiallyAsync("qq");
+            await page.WaitForFunctionAsync("() => document.querySelector('.no-results-empty-state .lwc-empty__float').getAnimations().some(a => !(a instanceof CSSAnimation || a instanceof CSSTransition))");
+            Assert.Equal(1, await host.EvaluateAsync<int>(gesturesOnBody));
+            Assert.True(await host.EvaluateAsync<bool>("e => e === window.reviewEmptyHost && !e.classList.contains('lwc-empty--enter')"));
+            // The button leaves with the empty state; the keyboard continues from the search.
+            await host.Locator(".show-all-athletes-btn").FocusAsync();
+            await page.Keyboard.PressAsync("Enter");
+            await Assertions.Expect(host).ToHaveCountAsync(0);
+            await Assertions.Expect(search).ToBeFocusedAsync();
+            await Assertions.Expect(search).ToHaveValueAsync("");
+            await Assertions.Expect(page.Locator("tr[data-athlete-name]:visible").First).ToBeVisibleAsync();
+        }
+        // A pointer press does not summon a phone keyboard by focusing the search.
+        await search.FillAsync("zzqx");
+        await page.Locator(".show-all-athletes-btn").ClickAsync();
+        await Assertions.Expect(page.Locator(".no-results-empty-state")).ToHaveCountAsync(0);
+        await Assertions.Expect(search).Not.ToBeFocusedAsync();
+
+        // Flags have no button of their own: the search's clear control is the way back.
+        await page.Locator("label[for=group-flags]").ClickAsync();
+        await page.EvaluateAsync(watchArrival, new[] { ".flag-empty", ".clear-icon.visible" });
+        await search.ClickAsync();
+        await search.PressSequentiallyAsync("zzqx");
+        Assert.Equal(new[] { 1, 1, 1 }, await page.EvaluateAsync<int[]>(arrival));
+        await page.WaitForFunctionAsync("() => !document.querySelector('.lwc-empty--enter')");
+        await search.PressSequentiallyAsync("qq");
+        await page.WaitForFunctionAsync("() => document.querySelector('.flag-empty .lwc-empty__float').getAnimations().some(a => !(a instanceof CSSAnimation || a instanceof CSSTransition))");
+
+        // Reduced motion: no landing, ping or shake.
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        await page.WaitForFunctionAsync("() => document.querySelector('.flag-empty').getAnimations({subtree:true}).length === 0 && document.querySelector('.clear-icon').getAnimations().length === 0");
+        await search.PressSequentiallyAsync("qq");
+        // Intentional wait: another miss shakes the scene 260ms after typing settles; outlasting that debounce shows reduced motion never starts it.
+        await page.WaitForTimeoutAsync(600);
+        Assert.Equal(0, await page.Locator(".flag-empty").EvaluateAsync<int>("e => e.getAnimations({subtree:true}).length"));
+    }
+
     [Fact]
     public async Task FlagSearch_ReplacesTheLoadingPlaceholderWithTheReadyEmptyState()
     {
