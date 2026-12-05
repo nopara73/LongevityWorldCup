@@ -153,7 +153,7 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
         var bell = page.Locator("#webPushToggle");
         await Assertions.Expect(bell).ToBeVisibleAsync();
         // Protocol round trips must not consume the gap between deadline and late result.
-        await page.Clock.PauseAtAsync(DateTime.UtcNow.AddSeconds(1));
+        await PauseBrowserClockAsync(page);
         await bell.ClickAsync();
         await page.WaitForFunctionAsync("() => window.testSubscribeStarted");
         await Assertions.Expect(bell).ToBeDisabledAsync();
@@ -252,7 +252,7 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
         await WaitForFiniteAnimationsAsync(page, "#webPushToggle, #webPushToggle *");
         const string trackColor = "e => getComputedStyle(e).backgroundColor";
         var restingColor = await bell.EvaluateAsync<string>(trackColor);
-        await page.Clock.PauseAtAsync(DateTime.UtcNow.AddSeconds(1));
+        await PauseBrowserClockAsync(page);
 
         // Returning to the tab starts a check. While it is quick, the switch stays as it stands.
         next = new TaskCompletionSource<IRoute>(TaskCreationOptions.RunContinuationsAsynchronously);

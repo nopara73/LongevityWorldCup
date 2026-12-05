@@ -117,7 +117,7 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         var page = await context.NewPageAsync();
         await page.Clock.InstallAsync();
         await OpenPageAsync(page, "/leaderboard");
-        await page.Clock.PauseAtAsync(DateTime.UtcNow.AddSeconds(1));
+        await PauseBrowserClockAsync(page);
         var trigger = page.Locator("#leaderboardTitle [data-lwc-share]");
         await trigger.ClickAsync();
         await page.Locator(".lwc-share__copy").ClickAsync();

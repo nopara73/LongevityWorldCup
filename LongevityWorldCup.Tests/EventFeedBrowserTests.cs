@@ -25,7 +25,7 @@ public sealed class EventFeedBrowserTests(PlaywrightBrowserFixture browserFixtur
         await page.SetViewportSizeAsync(844, 390);
         var start = new DateTime(2026, 10, 24, 4, 0, 0, DateTimeKind.Utc);
         await page.Clock.InstallAsync(new() { Time = start.ToString("O") });
-        await page.Clock.PauseAtAsync(start.AddSeconds(1));
+        await PauseBrowserClockAsync(page, start.AddSeconds(1));
         await page.GotoAsync("/events", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.EvaluateAsync("() => document.fonts.ready");
         var link = page.Locator(".event-feed-link");
@@ -73,7 +73,7 @@ public sealed class EventFeedBrowserTests(PlaywrightBrowserFixture browserFixtur
         await page.Mouse.MoveAsync(-1, -1);
         var start = new DateTime(2026, 10, 24, 4, 0, 0, DateTimeKind.Utc);
         await page.Clock.InstallAsync(new() { Time = start.ToString("O") });
-        await page.Clock.PauseAtAsync(start.AddSeconds(1));
+        await PauseBrowserClockAsync(page, start.AddSeconds(1));
         await page.GotoAsync("/events", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.EvaluateAsync("() => document.fonts.ready");
         await page.Clock.RunForAsync(600);

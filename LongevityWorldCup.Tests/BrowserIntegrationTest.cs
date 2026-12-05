@@ -169,6 +169,16 @@ public abstract class BrowserIntegrationTest(
     protected IBrowser Browser => browserFixture.Browser;
     protected virtual bool UseIsolatedApplicationPerTest => false;
 
+    protected static async Task PauseBrowserClockAsync(IPage page, DateTime? time = null)
+    {
+        var pauseAt = time ?? DateTime.UtcNow;
+        // Keep the target from becoming past while the pause command reaches the renderer.
+        await page.Clock.SetFixedTimeAsync(pauseAt);
+        await page.Clock.PauseAtAsync(pauseAt);
+        // Let test-driven advances move Date.now along with timers.
+        await page.Clock.SetSystemTimeAsync(pauseAt);
+    }
+
     // A failed browser action may leave its renderer unresponsive. Keep evidence
     // collection bounded, and preserve the original exception if it also fails.
     protected static async Task WriteFailureDiagnosticsAsync(
