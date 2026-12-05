@@ -467,9 +467,10 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
     [Theory]
     [InlineData(1024, 768, false)]
     [InlineData(390, 844, true)]
-    public async Task NoResults_IsOneCalmCardWithItsWayBack(int width, int height, bool dark)
+    [InlineData(390, 844, false, "/")]
+    public async Task NoResults_StandsOpenAndCentredOnTheBoardWithItsWayBack(int width, int height, bool dark, string path = "/leaderboard")
     {
-        var (context, page) = await OpenAsync(width, height, dark);
+        var (context, page) = await OpenAsync(width, height, dark, path);
         await using var _ = context;
         await page.Locator("#athleteSearch").FillAsync("zzqx");
         var state = page.Locator(".no-results-empty-state");
@@ -479,10 +480,21 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
         await Assertions.Expect(art).ToHaveAttributeAsync("aria-hidden", "true");
         await Assertions.Expect(art).ToHaveAttributeAsync("focusable", "false");
         var style = await state.EvaluateAsync<string[]>(
-            "element => { const s = getComputedStyle(element); return [s.borderTopStyle, s.borderLeftWidth, s.borderRightWidth, getComputedStyle(element, '::before').content]; }");
-        Assert.Equal("dashed", style[0]);
-        Assert.Equal(style[2], style[1]);
+            """
+            element => {
+                const s = getComputedStyle(element);
+                const box = element.getBoundingClientRect();
+                const board = element.closest('table').getBoundingClientRect();
+                return [s.borderTopStyle, s.borderLeftStyle, s.backgroundColor, getComputedStyle(element, '::before').content,
+                        String(Math.abs((box.left - board.left) - (board.right - box.right)))];
+            }
+            """);
+        // No card inside the board: the scene and its words stand on the board's surface.
+        Assert.Equal("none", style[0]);
+        Assert.Equal("none", style[1]);
+        Assert.Equal("rgba(0, 0, 0, 0)", style[2]);
         Assert.Equal("none", style[3]);
+        Assert.True(double.Parse(style[4], System.Globalization.CultureInfo.InvariantCulture) <= 2, $"The empty state is {style[4]}px off the board's centre.");
         Assert.DoesNotContain("\uf002", await state.AriaSnapshotAsync());
         await page.Locator(".show-all-athletes-btn").ClickAsync();
         await Assertions.Expect(state).ToHaveCountAsync(0);

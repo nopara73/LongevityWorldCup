@@ -3884,7 +3884,9 @@ function renderFlagTeams(teams, view, cohort) {
     const nextChildren = [...template.content.children].map(incoming => {
         if (incoming.classList.contains('flag-empty')) {
             const existing = container.querySelector('.flag-empty:not([aria-busy="true"])');
-            return existing?.textContent.trim() === incoming.textContent.trim() ? existing : incoming;
+            if (existing?.textContent.trim() !== incoming.textContent.trim()) return incoming;
+            window.LwcEmptyState?.decorate(existing, 'flag');
+            return existing;
         }
         if (incoming.classList.contains('flag-section-heading')) {
             return existingHeadings.get(incoming.textContent) || incoming;
@@ -4851,6 +4853,15 @@ document.addEventListener('click', function (event) {
 
     event.preventDefault();
     showAllAthletes();
+    // The button leaves with the empty state; keyboard users continue from the search.
+    if (event.detail !== 0) return;
+    const searchInput = getRuntimeElementById('athleteSearch');
+    try {
+        searchInput?.focus({ preventScroll: true, focusVisible: true });
+    }
+    catch {
+        searchInput?.focus({ preventScroll: true });
+    }
 });
 
 window.LwcLeaderboardOrder.bind(() => performFilter({ updateUrl: false, orderingOnly: true }));
