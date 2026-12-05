@@ -34,6 +34,41 @@ public sealed partial class StickyPlayScrollBrowserTests
     }
 
     [Theory]
+    [InlineData(1440, ColorScheme.Dark)]
+    [InlineData(390, ColorScheme.Light)]
+    public async Task VisibleCompactPlay_StaysPaintedWhenTheScrollTimelineLags(int width, ColorScheme colorScheme)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(),
+            ViewportSize = new() { Width = width, Height = 844 },
+            ColorScheme = colorScheme,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/");
+        await page.EvaluateAsync("() => document.fonts.ready");
+        await page.EvaluateAsync("() => scrollTo({ top: 700, behavior: 'instant' })");
+        await page.WaitForFunctionAsync("""
+            () => document.querySelector('#site-sticky-header[data-scroll-handoff].visible')
+                ?.getAnimations().some(animation => animation.animationName === 'site-sticky-presence'
+                    && animation.effect.getComputedTiming().progress === 1)
+            """);
+        var restored = await page.EvaluateAsync<ScrollState>($$"""
+            () => {
+                const bar = document.getElementById('site-sticky-header');
+                const presence = bar.getAnimations().find(animation => animation.animationName === 'site-sticky-presence');
+                // Reproduce the previous timeline sample seen after Back changed the scroll range.
+                presence.currentTime = CSS.percent(presence.currentTime.value * .985);
+                return ({{Snapshot}})();
+            }
+            """);
+        Assert.True(restored.PastBanner);
+        AssertScrolledState(restored);
+    }
+
+    [Theory]
     [InlineData(1440, false)]
     [InlineData(1440, true)]
     [InlineData(390, false)]

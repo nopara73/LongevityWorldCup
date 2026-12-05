@@ -951,7 +951,11 @@ button.option-button:disabled {
         animation-timeline: scroll(root block);
         animation-range: 0px var(--site-sticky-threshold);
     }
-    .site-sticky-header[data-scroll-handoff].visible { pointer-events: auto; }
+    .site-sticky-header[data-scroll-handoff].visible {
+        /* Keep the active controls painted while the scroll timeline resamples a layout change. */
+        opacity: 1 !important;
+        pointer-events: auto;
+    }
 }
 @keyframes site-sticky-presence {
     from { opacity: 0; }
