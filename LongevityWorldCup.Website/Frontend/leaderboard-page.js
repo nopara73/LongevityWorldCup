@@ -7109,18 +7109,21 @@ function toggleResultDetail(history, measure, row, detail, button) {
         equal.textContent = 'Same age';
         legend.appendChild(equal);
     }
-    body.appendChild(legend);
     const count = document.createElement('p');
     count.className = 'result-field-count';
     const athleteCount = new Set(points.map(point => point.athleteKey)).size;
     count.textContent = `${points.length} result${points.length === 1 ? '' : 's'} · ${athleteCount} athlete${athleteCount === 1 ? '' : 's'}`;
-    body.appendChild(count);
+    // The legend line doubles as the chart's readout while a point is read.
+    const head = document.createElement('div');
+    head.className = 'result-plot-head';
+    head.append(legend, count);
+    body.appendChild(head);
     const plot = document.createElement('div');
     plot.className = 'result-plot';
     body.append(plot, createResultHistoryTable(history, measure));
     cell.appendChild(body);
     detail.replaceChildren(cell);
-    const state = { history, measure, row, detail, button, plot, points, chart: null };
+    const state = { history, measure, row, detail, button, head, plot, points, chart: null };
     history.expanded = state;
     drawResultPlot(state);
     if (pressedTop != null) requestAnimationFrame(() => {
@@ -7269,31 +7272,38 @@ function drawResultPlot(state) {
         const ink = color('--athlete-modal-text');
         const own = points.filter(point => point.isAthlete);
         const latestIndex = measure.values.findLastIndex(isBiomarkerHistoryValue);
+        // Earlier readings are hollow and the latest is filled, as in the
+        // trend and clock history above the chart.
         const ownStyle = {
             borderColor: accent, borderWidth: 2, pointBorderColor: accent, pointBorderWidth: 2,
             pointBackgroundColor: context => context.raw?.index === latestIndex ? accent : tooltip,
-            pointRadius: context => context.raw?.index === latestIndex ? 5.5 : 4,
+            pointRadius: context => context.raw?.index === latestIndex ? 6 : 4,
             pointHoverRadius: 7, pointHoverBorderColor: ink, pointHitRadius: 12, clip: false
         };
+        const compact = () => plot.clientWidth < 480;
+        const ages = points.map(point => point.x);
+        // Age ticks run in even steps from the field's first decade.
+        const ageStep = compact() ? 20 : 10;
+        const low = Math.max(0, Math.floor(Math.min(...ages) / 10) * 10);
+        const high = low + Math.max(1, Math.ceil((Math.max(...ages) - low) / ageStep)) * ageStep;
+        const ageTicks = Array.from({ length: Math.round((high - low) / ageStep) + 1 }, (_, index) => low + index * ageStep);
+        const yBounds = resultPlotBounds(points, measure, compact() ? 4 : 5, [low, high]);
+        const fieldStyle = { pointBackgroundColor: color('--athlete-modal-subtle'), pointBorderWidth: 0, pointRadius: 2.5,
+            pointHoverRadius: 5, pointHoverBorderWidth: 2, pointHoverBorderColor: ink, pointHitRadius: 8, clip: 6, order: 1 };
+        // A far outlier would flatten everyone else onto one line: it stands on
+        // the top edge as a raised marker, and its reading keeps its value. The
+        // markers are their own dataset, so the field's points share one style.
+        const others = points.filter(point => !point.isAthlete);
+        const raised = others.filter(point => point.y > yBounds.max).map(point => ({ ...point, y: yBounds.max, value: point.y }));
         const datasets = [
             { label: history.athleteName, data: own, ...ownStyle, order: 0 },
-            { label: 'Other athletes', data: points.filter(point => !point.isAthlete),
-                pointBackgroundColor: color('--athlete-modal-subtle'), pointBorderWidth: 0, pointRadius: 2.5, pointHoverRadius: 5,
-                pointHoverBorderWidth: 2, pointHoverBorderColor: ink, pointHitRadius: 8, order: 1 }
+            { label: 'Other athletes', data: raised.length ? others.filter(point => point.y <= yBounds.max) : others, ...fieldStyle }
         ];
-        const ages = points.map(point => point.x);
-        const low = Math.max(0, Math.floor(Math.min(...ages) / 10) * 10);
-        const high = Math.max(low + 10, Math.ceil(Math.max(...ages) / 10) * 10);
-        let clockBounds;
+        if (raised.length) datasets.push({ label: 'Other athletes', data: raised, ...fieldStyle, pointStyle: 'triangle', pointRadius: 4, pointHoverRadius: 6 });
         if (measure.clock) {
-            clockBounds = {
-                min: Math.floor(Math.min(low, ...points.map(point => point.y)) / 10) * 10,
-                max: Math.ceil(Math.max(high, ...points.map(point => point.y)) / 10) * 10
-            };
             datasets.push({ label: 'Same age', type: 'line', data: [{ x: low, y: low }, { x: high, y: high }],
                 borderColor: muted, borderWidth: 1, borderDash: [4, 5], pointRadius: 0, pointHitRadius: 0, order: 2 });
         }
-        const compact = () => plot.clientWidth < 360;
         const axis = { type: 'linear', border: { display: false },
             grid: { color: color('--athlete-modal-chart-grid'), drawTicks: false },
             ticks: { color: muted, padding: 8, font: { family: 'Roboto', size: 11 }, maxRotation: 0 },
@@ -7324,12 +7334,18 @@ function drawResultPlot(state) {
             context.restore();
             return lines;
         };
-        const titleLines = text => wrapPlotText(text, Math.max(1, plot.clientWidth - 32));
+        // A reading docked over the legend line wraps as text; only a tooltip
+        // painted on the canvas needs measured lines.
+        const docked = typeof window.LwcCharts?.readout === 'function';
+        const titleLines = text => docked ? [String(text)] : wrapPlotText(text, Math.max(1, plot.clientWidth - 32));
         state.chart = new window.Chart(canvas, {
             type: 'scatter', data: { datasets },
             options: {
+                // Axis figures read like every other number in the dialog.
+                locale: 'en-US',
                 responsive: true, maintainAspectRatio: false, animation: false,
-                interaction: { mode: 'nearest', axis: 'xy', intersect: false },
+                // The athlete's own point under a finger reads as theirs (charts.js).
+                interaction: { mode: window.Chart.Interaction?.modes?.lwcSubject ? 'lwcSubject' : 'nearest', axis: 'xy', intersect: false },
                 layout: { padding: { top: 10, right: 10 } },
                 plugins: {
                     legend: { display: false },
@@ -7342,7 +7358,7 @@ function drawResultPlot(state) {
                             title: items => items.length ? titleLines(items[0].raw.name) : '',
                             beforeBody: items => items.length ? formatResultDate(items[0].raw.date) : '',
                             label: item => [
-                                ...titleLines(`${measure.name}: ${formatResultValue(item.raw.y, measure)} ${measure.unit}`),
+                                ...titleLines(`${measure.name}: ${formatResultValue(item.raw.value ?? item.raw.y, measure)} ${measure.unit}`),
                                 ...titleLines(`Chronological age: ${Number(item.raw.x).toFixed(1)} years`)
                             ]
                         }
@@ -7353,13 +7369,41 @@ function drawResultPlot(state) {
                         min: low, max: high,
                         title: { ...axis.title, text: context => context.chart.width < 180
                             ? ['Chronological', 'age (years)'] : 'Chronological age (years)' },
-                        ticks: { ...axis.ticks, maxTicksLimit: compact() ? 3 : 5 } },
-                    y: { ...axis, ...(measure.clock ? clockBounds : { grace: '8%' }), ticks: { ...axis.ticks, maxTicksLimit: 6 },
+                        afterBuildTicks: scale => { scale.ticks = ageTicks.map(value => ({ value })); },
+                        ticks: { ...axis.ticks } },
+                    y: { ...axis, min: yBounds.min, max: yBounds.max, ticks: { ...axis.ticks, stepSize: yBounds.step },
                         title: { ...axis.title, text: `${measure.name} (${measure.unit})` } }
                 }
             }
         });
+        window.LwcCharts?.readout(state.chart, state.head);
     });
+}
+
+// Even value ticks over the readings: a clock shares its axis with the same-age
+// line; a biomarker never drops below zero and lets a far outlier stand on its
+// top edge rather than flatten the field.
+function resultPlotBounds(points, measure, ticks, ages) {
+    const values = points.map(point => point.y).sort((a, b) => a - b);
+    let low = values[0];
+    let high = values.at(-1);
+    if (measure.clock) {
+        low = Math.min(low, ages[0]);
+        high = Math.max(high, ages[1]);
+    } else if (values.length >= 20) {
+        const ownHigh = Math.max(...points.filter(point => point.isAthlete).map(point => point.y));
+        const usual = Math.max(ownHigh, values[Math.floor((values.length - 1) * .99)]);
+        if (high > usual * 1.5) high = usual;
+    }
+    const span = Math.max(high - low, Math.abs(high) * .1, 1e-6);
+    const raw = span / ticks;
+    const power = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1, 2, 2.5, 5, 10].map(multiple => multiple * power).find(candidate => candidate >= raw * .999);
+    let min = Math.floor(low / step) * step;
+    let max = Math.ceil(high / step) * step;
+    if (low >= 0) min = Math.max(0, min);
+    if (max - min < step) max = min + step;
+    return { min: Number(min.toFixed(10)), max: Number(max.toFixed(10)), step };
 }
 
 
