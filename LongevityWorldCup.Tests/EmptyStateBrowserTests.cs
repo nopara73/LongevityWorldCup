@@ -139,6 +139,7 @@ public sealed class EmptyStateBrowserTests(PlaywrightBrowserFixture browserFixtu
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
         await page.WaitForFunctionAsync("() => document.querySelector('.flag-empty').getAnimations({subtree:true}).length === 0 && document.querySelector('.clear-icon').getAnimations().length === 0");
         await search.PressSequentiallyAsync("qq");
+        // Intentional wait: another miss shakes the scene 260ms after typing settles; outlasting that debounce shows reduced motion never starts it.
         await page.WaitForTimeoutAsync(600);
         Assert.Equal(0, await page.Locator(".flag-empty").EvaluateAsync<int>("e => e.getAnimations({subtree:true}).length"));
     }
