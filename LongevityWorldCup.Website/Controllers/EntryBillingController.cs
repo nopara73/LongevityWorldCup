@@ -26,6 +26,11 @@ public sealed class EntryBillingController(EntryInvoiceStore invoices) : Control
         var checkout = invoices.Checkout(key);
         if (checkout is null) return NotFound();
         if (checkout.Value.Collected) return Redirect(checkout.Value.Url);
+        if (buyer.BuyerType == "private")
+        {
+            buyer.BusinessTaxId = null;
+            ModelState.Remove(nameof(buyer.BusinessTaxId));
+        }
         if (!InvoiceBuyer.Countries.ContainsKey(buyer.Country ?? ""))
             ModelState.AddModelError(nameof(buyer.Country), "Choose your billing country.");
         if (!MailAddress.TryCreate(buyer.Email, out var mailbox) || mailbox.Address != buyer.Email

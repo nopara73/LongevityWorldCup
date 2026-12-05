@@ -27,6 +27,8 @@ public sealed class EntryBillingBrowserTests(PlaywrightBrowserFixture browserFix
         Assert.Equal("no-referrer", (await response.AllHeadersAsync())["referrer-policy"]);
         Assert.True(await page.GetByRole(AriaRole.Heading, new() { Name = "Billing details" }).IsVisibleAsync());
         Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        await page.GetByLabel("Who is paying?").SelectOptionAsync("business");
+        await page.GetByLabel("Business tax ID").FillAsync("synthetic-business-id");
         await page.GetByLabel("Who is paying?").SelectOptionAsync("private");
         Assert.False(await page.GetByLabel("Business tax ID").IsVisibleAsync());
         await page.GetByLabel("Billing name").FillAsync("Fixture Payer");
@@ -39,6 +41,13 @@ public sealed class EntryBillingBrowserTests(PlaywrightBrowserFixture browserFix
         await page.GetByRole(AriaRole.Button, new() { Name = "Continue to payment" }).ClickAsync();
         await page.WaitForURLAsync(checkout);
         Assert.True(store.Checkout(key)!.Value.Collected);
+        Assert.Null(App.Services.GetRequiredService<DatabaseManager>().Run(db =>
+        {
+            using var query = db.CreateCommand();
+            query.CommandText = "SELECT json_extract(Buyer,'$.BusinessTaxId') FROM EntryInvoiceOrders WHERE Token=$token";
+            query.Parameters.AddWithValue("$token", key);
+            return query.ExecuteScalar() as string;
+        }));
         await page.GotoAsync(url);
         Assert.Equal(checkout, page.Url);
     }

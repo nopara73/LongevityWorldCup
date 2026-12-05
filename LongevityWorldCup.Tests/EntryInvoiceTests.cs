@@ -52,7 +52,7 @@ public sealed class EntryInvoiceTests
         {
             var issued = f.Api.Documents[credit.Plan.Reference];
             Assert.Equal(sale.Number, Value(issued, "helyesbitettSzamlaszam"));
-            Assert.Equal("-1", Value(issued, "mennyiseg"));
+            Assert.Contains(issued.Descendants(), e => e.Name.LocalName == "mennyiseg" && e.Value == "-1");
             Assert.Equal(321.97m, credit.Plan.HufRate);
             Assert.Equal("payer@example.test", Value(issued, "email"));
         }
@@ -66,6 +66,35 @@ public sealed class EntryInvoiceTests
         await f.Run();
         Assert.Contains("changed status", f.RefundReview());
         Assert.Equal(3, f.Api.PostCount);
+    }
+
+    [Theory]
+    [InlineData("USD", 0.01)]
+    [InlineData("HUF", 1)]
+    public void GrossPricesAndCredits_SatisfyIssuerArithmeticAtEachRate(string currency, decimal unit)
+    {
+        var payment = new EntrySettlement("inv_test", "pi_test", "STRIPE", currency, 100, DateTimeOffset.UnixEpoch);
+        var precision = currency == "HUF" ? 0 : 2;
+        foreach (var rate in new[] { 0, 5, 18, 27 })
+        {
+            var code = rate == 0 ? "AAM" : rate.ToString(CultureInfo.InvariantCulture);
+            for (var cents = 1; cents <= 350; cents++)
+            {
+                var gross = cents * unit;
+                var remaining = (cents / 3) * unit;
+                decimal Net(decimal g) => g - Math.Round(g * rate / (100 + rate), precision, MidpointRounding.AwayFromZero);
+                var sale = new EntryInvoice("entry", "entry", payment, Buyer(), currency, gross, Net(gross), code,
+                    new(2026, 2, 5), 1m, "card", "TEST");
+                var credit = sale with { OriginalNumber = "E-TEST-1", Gross = remaining - gross, Net = Net(remaining) - sale.Net, PreviousGross = gross };
+                foreach (var plan in new[] { sale, credit })
+                {
+                    var lines = plan.Lines();
+                    Assert.Equal(plan.Gross, lines.Sum(l => l.Gross));
+                    Assert.Equal(plan.Net, lines.Sum(l => l.Net));
+                    Assert.All(lines, line => Assert.Equal(Math.Round(line.Net * rate / 100, precision, MidpointRounding.AwayFromZero), line.Vat));
+                }
+            }
+        }
     }
 
     [Fact]
@@ -169,6 +198,8 @@ public sealed class EntryInvoiceTests
     }
 
     private static string Value(XElement xml, string field) => xml.Descendants().Single(e => e.Name.LocalName == field).Value;
+    private static string Total(XElement xml, string field) => xml.Descendants().Where(e => e.Name.LocalName == field)
+        .Sum(e => (decimal)e).ToString(CultureInfo.InvariantCulture);
     internal static InvoiceBuyer Buyer() => new() { Name = "Payer & Example", Email = "payer@example.test", City = "Fixture City",
         Address = "1 Example Street", Country = "DE", PostalCode = "12345", BuyerType = "private", EmailConsent = true };
     private sealed class Clock : TimeProvider
@@ -286,17 +317,25 @@ public sealed class EntryInvoiceTests
                     <szamla xmlns="http://www.szamlazz.hu/szamla"><alap><szamlaszam>E-TEST-{Documents.Count}</szamlaszam>
                     <tipus>{(reference == "entry" ? "SZ" : "HS")}</tipus><eszamla>3</eszamla><devizanem>USD</devizanem>
                     <megjegyzes>{Value(found, "megjegyzes")}</megjegyzes><telj>{Value(found, "teljesitesDatum")}</telj></alap>
-                    <osszegek><totalossz><brutto>{Value(found, "bruttoErtek")}</brutto><netto>{Value(found, "nettoErtek")}</netto></totalossz></osszegek></szamla>
+                    <osszegek><totalossz><brutto>{Total(found, "bruttoErtek")}</brutto><netto>{Total(found, "nettoErtek")}</netto></totalossz></osszegek></szamla>
                     """);
             }
             Assert.Equal("action-xmlagentxmlfile", action);
+            foreach (var item in xml.Descendants().Where(e => e.Name.LocalName == "tetel"))
+            {
+                decimal Amount(string tag) => decimal.Parse(Value(item, tag), CultureInfo.InvariantCulture);
+                var rate = Value(item, "afakulcs") == "AAM" ? 0m : Amount("afakulcs");
+                Assert.Equal(Amount("nettoEgysegar") * Amount("mennyiseg"), Amount("nettoErtek"));
+                Assert.Equal(Math.Round(Amount("nettoErtek") * rate / 100, Currency == "HUF" ? 0 : 2, MidpointRounding.AwayFromZero), Amount("afaErtek"));
+                Assert.Equal(Amount("nettoErtek") + Amount("afaErtek"), Amount("bruttoErtek"));
+            }
             PostCount++;
             Documents.Add(reference, xml);
             if (LoseNextResponse) { LoseNextResponse = false; throw new HttpRequestException("Synthetic lost response."); }
             return Text($"""
                 <xmlszamlavalasz xmlns="http://www.szamlazz.hu/xmlszamlavalasz"><sikeres>true</sikeres>
-                <szamlaszam>E-TEST-{Documents.Count}</szamlaszam><szamlabrutto>{Value(xml, "bruttoErtek")}</szamlabrutto>
-                <szamlanetto>{Value(xml, "nettoErtek")}</szamlanetto></xmlszamlavalasz>
+                <szamlaszam>E-TEST-{Documents.Count}</szamlaszam><szamlabrutto>{Total(xml, "bruttoErtek")}</szamlabrutto>
+                <szamlanetto>{Total(xml, "nettoErtek")}</szamlanetto></xmlszamlavalasz>
                 """);
         }
         private static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(value), Encoding.UTF8, "application/json") };

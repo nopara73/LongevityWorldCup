@@ -49,9 +49,14 @@ internal sealed class BillingReview(string reason) : Exception(reason);
 internal sealed record EntrySettlement(string InvoiceId, string TransactionId, string Method,
     string PaidCurrency, decimal PaidValue, DateTimeOffset PaidAt);
 
+internal sealed record EntryInvoiceLine(string Name, decimal Net, decimal Vat)
+{
+    public decimal Gross => Net + Vat;
+}
+
 internal sealed record EntryInvoice(string Reference, string OrderId, EntrySettlement Payment, InvoiceBuyer Buyer,
     string Currency, decimal Gross, decimal Net, string VatCode, DateOnly SupplyDate, decimal HufRate,
-    string PaymentLabel, string Prefix, string? OriginalNumber = null)
+    string PaymentLabel, string Prefix, string? OriginalNumber = null, decimal? PreviousGross = null)
 {
     [JsonIgnore]
     public string BookkeepingNote => $"Order {OrderId} / BTCPay {Payment.InvoiceId} / Reference {Reference}";
@@ -63,14 +68,53 @@ internal sealed record EntryInvoice(string Reference, string OrderId, EntrySettl
         _ => throw new BillingReview("Review the invoice currency and its rounding.")
     };
 
+    private static int Percent(string? code) => code switch
+    {
+        "AAM" => 0, "5" => 5, "18" => 18, "27" => 27,
+        _ => throw new BillingReview("Review the buyer country, place of supply and VAT treatment.")
+    };
+
     public static decimal NetOfVat(decimal gross, string? code, string currency)
     {
-        var rate = code switch
+        var rate = Percent(code);
+        var vat = Math.Round(gross * rate / (100 + rate), Precision(currency), MidpointRounding.AwayFromZero);
+        return gross - vat;
+    }
+
+    public List<EntryInvoiceLine> Lines()
+    {
+        var lines = new List<EntryInvoiceLine>();
+        var precision = Precision(Currency);
+        decimal LineVat(decimal net) => Math.Round(net * Percent(VatCode) / 100m, precision, MidpointRounding.AwayFromZero);
+        var title = OriginalNumber is null ? "Longevity World Cup athlete entry" : "Refund of Longevity World Cup athlete entry fee";
+        if (LineVat(Net) == Gross - Net) return [new(title, Net, Gross - Net)];
+
+        // A partial credit may span two independently rounded balances. Reverse the previous
+        // entry fee and show the reduced fee so their difference reverses the exact VAT charged.
+        if (PreviousGross is { } before)
         {
-            "AAM" => 0, "5" => 5, "18" => 18, "27" => 27,
-            _ => throw new BillingReview("Review the buyer country, place of supply and VAT treatment.")
-        };
-        return Math.Round(gross * 100m / (100 + rate), Precision(currency), MidpointRounding.AwayFromZero);
+            AddPrice("Longevity World Cup entry fee before refund", -before);
+            AddPrice("Longevity World Cup entry fee after refund", before + Gross);
+        }
+        else AddPrice(title, Gross);
+
+        if (lines.Sum(line => line.Net) != Net || lines.Sum(line => line.Gross) != Gross)
+            throw new BillingReview("Review the tax amounts against the previously invoiced balance.");
+        return lines;
+
+        void AddPrice(string name, decimal gross)
+        {
+            if (gross == 0) return;
+            var net = NetOfVat(gross, VatCode, Currency);
+            var vat = gross - net;
+            var unit = precision == 0 ? 1m : 0.01m;
+            // Some gross prices fall between consecutive net-priced totals. An explicit price
+            // adjustment at the same rate preserves both the gross-derived VAT and each line's arithmetic.
+            var adjustedNet = net + Math.Sign(vat - LineVat(net)) * unit;
+            if (LineVat(adjustedNet) != vat) throw new BillingReview("Review invoice line rounding.");
+            lines.Add(new(name, adjustedNet, vat));
+            if (adjustedNet != net) lines.Add(new("Entry fee price rounding", net - adjustedNet, 0));
+        }
     }
 
     public static readonly TimeZoneInfo Budapest = TimeZoneInfo.FindSystemTimeZoneById("Europe/Budapest");

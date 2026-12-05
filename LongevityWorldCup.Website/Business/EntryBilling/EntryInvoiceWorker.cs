@@ -119,10 +119,11 @@ internal sealed class EntryInvoiceWorker(EntryInvoiceStore store, ApplicationPay
         var issued = store.Issued(work.OrderId);
         var original = issued[0];
         var gross = work.RefundAmount!.Value;
-        var remaining = issued.Sum(d => d.Plan.Gross) - gross;
+        var before = issued.Sum(d => d.Plan.Gross);
+        var remaining = before - gross;
         if (remaining < 0) throw new BillingReview("Refund exceeds the remaining entry fee.");
         // Allocate pennies against the remaining balance so several credits exactly reverse the original VAT.
         var netChange = EntryInvoice.NetOfVat(remaining, original.Plan.VatCode, original.Plan.Currency) - issued.Sum(d => d.Plan.Net);
-        return original.Plan with { Reference = work.Reference, Gross = -gross, Net = netChange, OriginalNumber = original.Number };
+        return original.Plan with { Reference = work.Reference, Gross = -gross, Net = netChange, OriginalNumber = original.Number, PreviousGross = before };
     }
 }

@@ -35,10 +35,10 @@ internal sealed class SzamlaAgent(IHttpClientFactory clients, EntryInvoicingOpti
             Field("vevo", new[] { Field("nev", buyer.Name), Field("orszag", buyer.Country), Field("irsz", buyer.PostalCode),
                 Field("telepules", buyer.City), Field("cim", string.IsNullOrWhiteSpace(buyer.Region) ? buyer.Address : $"{buyer.Address}, {buyer.Region}"), Field("email", buyer.Email),
                 Field("sendEmail", true), Field("adoalany", -1) }),
-            Field("tetelek", Field("tetel", new[] { Field("megnevezes", correction ? "Refund of Longevity World Cup athlete entry fee" : "Longevity World Cup athlete entry"),
-                Field("mennyiseg", correction ? -1 : 1), Field("mennyisegiEgyseg", correction ? "refund" : "entry"),
-                Field("nettoEgysegar", Math.Abs(invoice.Net)), Field("afakulcs", invoice.VatCode),
-                Field("nettoErtek", invoice.Net), Field("afaErtek", invoice.Gross - invoice.Net), Field("bruttoErtek", invoice.Gross) }))
+            Field("tetelek", invoice.Lines().Select(line => Field("tetel", new[] { Field("megnevezes", line.Name),
+                Field("mennyiseg", line.Gross < 0 ? -1 : 1), Field("mennyisegiEgyseg", "item"),
+                Field("nettoEgysegar", Math.Abs(line.Net)), Field("afakulcs", invoice.VatCode),
+                Field("nettoErtek", line.Net), Field("afaErtek", line.Vat), Field("bruttoErtek", line.Gross) })))
         });
     }
 
