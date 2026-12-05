@@ -114,6 +114,21 @@ public sealed class ProofPreviewBrowserTests(PlaywrightBrowserFixture browserFix
             var viewer = page.Locator(".lwc-viewer");
             await Assertions.Expect(viewer).ToHaveAttributeAsync("data-state", "open");
             await Assertions.Expect(viewer).ToHaveAttributeAsync("data-image-state", "loading");
+            var placeholder = viewer.Locator("[data-role='placeholder']");
+            var currentPreview = await placeholder.EvaluateAsync<string>("g => g.style.backgroundImage");
+            var nextPreview = await page.Locator("#proofsGallery img").Nth(1).EvaluateAsync<string>("i => i.currentSrc");
+            await page.Mouse.MoveAsync(640, 420);
+            await page.Mouse.DownAsync();
+            await page.Mouse.MoveAsync(560, 420);
+            var peek = viewer.Locator("[data-role='peek']");
+            await Assertions.Expect(peek).ToBeVisibleAsync();
+            Assert.Contains(nextPreview, await peek.EvaluateAsync<string>("g => g.style.backgroundImage"));
+            Assert.Equal(currentPreview, await placeholder.EvaluateAsync<string>("g => g.style.backgroundImage"));
+            await page.Mouse.MoveAsync(634, 420);
+            await page.Mouse.UpAsync();
+            await Assertions.Expect(peek).ToHaveCountAsync(0);
+            await Assertions.Expect(viewer).ToHaveAttributeAsync("aria-label", "Proof 1 of 3");
+            await Assertions.Expect(placeholder).ToBeVisibleAsync();
             var gap = await viewer.EvaluateAsync<double?>("""
                 d => {
                     const before = d.querySelector('[data-role="placeholder"]').style.backgroundImage;
@@ -134,6 +149,55 @@ public sealed class ProofPreviewBrowserTests(PlaywrightBrowserFixture browserFix
             await Assertions.Expect(viewer).ToHaveAttributeAsync("aria-label", "Proof 3 of 3");
             await Assertions.Expect(viewer.Locator("img")).ToHaveAttributeAsync("src", Original(3));
             await Assertions.Expect(viewer.Locator(".lwc-viewer-ghost:not([hidden])")).ToHaveCountAsync(0);
+        }
+        finally { release.TrySetResult(); }
+    }
+
+    [Fact]
+    public async Task LargerOriginal_GrowsOverTheStationaryLoadingPreview()
+    {
+        var requests = new ConcurrentQueue<string>();
+        await using var context = await CreateContextAsync(1280, requests);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**" + Original(1), async route =>
+        {
+            await release.Task;
+            await route.FallbackAsync();
+        });
+        try
+        {
+            var page = await OpenAsync(context);
+            await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+            var source = page.Locator("#proofsGallery img").First;
+            await source.EvaluateAsync("i => i.decode()");
+            await source.ClickAsync();
+            var viewer = page.Locator(".lwc-viewer");
+            await Assertions.Expect(viewer).ToHaveAttributeAsync("data-state", "open");
+            var preview = viewer.Locator("[data-role='placeholder']");
+            var before = await preview.BoundingBoxAsync();
+            Assert.NotNull(before);
+            await viewer.EvaluateAsync("""
+                d => new MutationObserver((_, observer) => {
+                    if (d.dataset.imageState !== 'ready') return;
+                    observer.disconnect();
+                    for (const a of d.getAnimations({subtree:true})) { a.pause(); a.currentTime = 0; }
+                }).observe(d, {attributes:true, attributeFilter:['data-image-state']})
+                """);
+            release.TrySetResult();
+            await Assertions.Expect(viewer).ToHaveAttributeAsync("data-image-state", "ready");
+            foreach (var layer in new[] { preview, viewer.Locator("img") })
+            {
+                var firstFrame = await layer.BoundingBoxAsync();
+                Assert.NotNull(firstFrame);
+                Assert.InRange(firstFrame.X, before.X - 1, before.X + 1);
+                Assert.InRange(firstFrame.Y, before.Y - 1, before.Y + 1);
+                Assert.InRange(firstFrame.Width, before.Width - 1, before.Width + 1);
+                Assert.InRange(firstFrame.Height, before.Height - 1, before.Height + 1);
+            }
+            await viewer.EvaluateAsync("d => d.getAnimations({subtree:true}).forEach(a => a.play())");
+            await Assertions.Expect(preview).ToHaveCountAsync(0);
+            await WaitForFiniteAnimationsAsync(page, ".lwc-viewer-picture");
+            Assert.True((await viewer.Locator("img").BoundingBoxAsync())!.Width > before.Width + 1);
         }
         finally { release.TrySetResult(); }
     }

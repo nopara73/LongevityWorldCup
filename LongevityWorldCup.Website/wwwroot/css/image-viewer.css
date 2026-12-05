@@ -165,7 +165,7 @@ img[data-lwc-view-away] + .athlete-portrait-motion {
     box-shadow: none;
 }
 
-/* Stand-ins for a neighbour or a loading proof: pictures only, never targets. */
+/* The selected preview shares the picture's stage gestures. Its neighbour is decorative. */
 .lwc-viewer-ghost {
     background: var(--lwc-surface, #fff) center / 100% 100% no-repeat;
     pointer-events: none;
@@ -173,6 +173,10 @@ img[data-lwc-view-away] + .athlete-portrait-motion {
 
 .lwc-viewer-ghost[hidden] {
     display: none;
+}
+
+.lwc-viewer[data-image-state="loading"] .lwc-viewer-ghost[data-role="placeholder"] {
+    pointer-events: auto;
 }
 
 .lwc-viewer[data-zoomed] :is(.lwc-viewer-picture, .lwc-viewer-ghost) {
@@ -403,6 +407,7 @@ img[data-lwc-view-away] + .athlete-portrait-motion {
 
 /* A quick load never flashes its note; a slow one eases it in. */
 .lwc-viewer[data-image-state="loading"] .lwc-viewer-feedback {
+    pointer-events: none;
     animation: lwc-viewer-wait 240ms var(--lwc-ease, ease) 280ms backwards;
 }
 
