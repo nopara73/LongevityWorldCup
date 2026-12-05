@@ -945,17 +945,16 @@ button.option-button:disabled {
         opacity: 0;
         pointer-events: none;
         will-change: opacity;
-        animation: site-sticky-presence steps(1, end) both;
+        animation: site-sticky-presence step-start both;
         /* A scroll range has no clock duration, including with reduced motion. */
         animation-duration: auto !important;
         animation-timeline: scroll(root block);
-        animation-range: 0px var(--site-sticky-threshold);
+        /* Keep the opaque step active past the handoff. A range ending at the
+           handoff can resample the hidden step when the document height changes.
+           Begin half a pixel early so the threshold itself is on the opaque step. */
+        animation-range: max(0px, calc(var(--site-sticky-threshold) - 0.5px)) 100%;
     }
-    .site-sticky-header[data-scroll-handoff].visible {
-        /* Keep the active controls painted while the scroll timeline resamples a layout change. */
-        opacity: 1 !important;
-        pointer-events: auto;
-    }
+    .site-sticky-header[data-scroll-handoff].visible { pointer-events: auto; }
 }
 @keyframes site-sticky-presence {
     from { opacity: 0; }
