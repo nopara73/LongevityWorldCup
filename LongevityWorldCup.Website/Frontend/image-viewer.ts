@@ -34,8 +34,11 @@ interface Window {
         'img.qr-code-img',
     ].join(',');
     const GROUPS = '[data-lwc-view-group], .documentation-document';
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const reduce: { matches: boolean } = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? { matches: false };
     const FLIGHT_MS = 340;
+    const STEP_MS = 320;
+    // Neighbours sit on one strip, edge to edge with this much air between them.
+    const STRIP_GAP = 24;
     const SETTLE_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
     const ICONS = {
         close: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -45,11 +48,23 @@ interface Window {
 
     type Box = { left: number; top: number; width: number; height: number };
     type Pose = { x: number; y: number; z: number };
+    // How a picture looks in place: its painted box on screen, the window of it that
+    // shows (insets from the painted edges, top/right/bottom/left), corners and tilt.
+    type Shape = { pose: Pose; clip?: number[]; radius?: number; turn?: number; opacity?: number };
+    type Paint = { box: Box; clip: number[]; radius: number; turn: number };
 
     let dialog: HTMLDialogElement | null = null;
     let stage: HTMLElement;
     let scrim: HTMLElement;
     let picture: HTMLImageElement;
+    // The spare page peeks during a swipe and becomes the outgoing page on a step.
+    // The selected preview keeps its own layer until the original covers it.
+    let ghostOut: HTMLElement;
+    let ghostIn: HTMLElement;
+    const ghostRuns = new WeakMap<Element, Animation[]>();
+    // Read once per fit, so steps and zooms never force the page's style to settle twice.
+    let stageRoom: DOMRect | null = null;
+    let restCorner = 8;
     let dots: HTMLElement;
     let prevButton: HTMLButtonElement;
     let nextButton: HTMLButtonElement;
@@ -70,6 +85,8 @@ interface Window {
     let reopenAfterClose = false;
     let pendingOpen: { image: HTMLImageElement; settings: LwcImageViewerOptions } | null = null;
     let loadGeneration = 0;
+    const pointers = new Map<number, { x: number; y: number }>();
+    let loadAfterGesture: (() => void) | null = null;
     let stopLoad = (): void => {};
     let options: LwcImageViewerOptions = {};
     let loadedImage: HTMLImageElement | null = null;
@@ -126,27 +143,92 @@ interface Window {
         return { width, height };
     }
 
-    function measureFit(image: HTMLImageElement): void {
-        const toolbarRect = toolbar.getBoundingClientRect();
-        const closeRect = dialog!.querySelector('.lwc-viewer-close')!.getBoundingClientRect();
-        stage.style.top = `${Math.max(72, closeRect.bottom + 12)}px`;
-        stage.style.bottom = `${Math.max(64, window.innerHeight - toolbarRect.top + 10)}px`;
-        status.style.top = stage.style.top;
-        status.style.bottom = stage.style.bottom;
-        const room = stage.getBoundingClientRect();
+    function fitFor(image: HTMLImageElement, room: DOMRect): Box {
         const size = natural(image);
         // Fill the room, but never blow a small picture up past twice its own pixels.
         const scale = Math.max(0.001, Math.min(room.width / size.width, room.height / size.height, 2));
         const width = size.width * scale;
         const height = size.height * scale;
-        fit = { left: room.left + (room.width - width) / 2, top: room.top + (room.height - height) / 2, width, height };
+        return { left: room.left + (room.width - width) / 2, top: room.top + (room.height - height) / 2, width, height };
+    }
+
+    function place(element: HTMLElement, box: Box, room: DOMRect): void {
+        element.style.left = (box.left - room.left) + 'px';
+        element.style.top = (box.top - room.top) + 'px';
+        element.style.width = box.width + 'px';
+        element.style.height = box.height + 'px';
+    }
+
+    const showingPreview = (): boolean => picture.hidden && !ghostIn.hidden;
+
+    function measureFit(image: HTMLImageElement): void {
+        // Layout offsets, so the controls' entrance offsets never move the stage.
+        const close = dialog!.querySelector<HTMLElement>('.lwc-viewer-close')!;
+        const top = Math.max(72, close.offsetTop + close.offsetHeight + 12);
+        const bottom = Math.max(64, window.innerHeight - toolbar.offsetTop + 10);
+        stage.style.top = `${top}px`;
+        stage.style.bottom = `${bottom}px`;
+        status.style.top = stage.style.top;
+        status.style.bottom = stage.style.bottom;
+        const room = stage.getBoundingClientRect();
+        stageRoom = room;
+        const size = natural(image);
+        fit = fitFor(image, room);
         // Zoom far enough to read the source's own pixels twice over, within reason.
-        maxZoom = Math.min(8, Math.max(2.5, (size.width / width) * 2));
-        if (options.kind === 'proof') maxZoom = Math.max(maxZoom, room.width / width * 3);
-        picture.style.left = (fit.left - room.left) + 'px';
-        picture.style.top = (fit.top - room.top) + 'px';
-        picture.style.width = width + 'px';
-        picture.style.height = height + 'px';
+        maxZoom = Math.min(8, Math.max(2.5, (size.width / fit.width) * 2));
+        if (options.kind === 'proof') maxZoom = Math.max(maxZoom, room.width / fit.width * 3);
+        place(picture, fit, room);
+        if (showingPreview()) place(ghostIn, fit, room);
+    }
+
+    // Where a picture paints in the page, including object-fit crops, padding, round
+    // corners, hover lifts and the tilt of a card it sits on.
+    function paintOf(image: HTMLImageElement): Paint | null {
+        const rect = image.getBoundingClientRect();
+        const width = image.offsetWidth;
+        const height = image.offsetHeight;
+        if (!rect.width || !width || !height) return null;
+        const style = getComputedStyle(image);
+        const px = (value: string): number => parseFloat(value) || 0;
+        let turn = 0;
+        for (let node: Element | null = image, depth = 0; node && depth < 4; node = node.parentElement, depth++) {
+            turn += px(getComputedStyle(node).rotate);
+        }
+        const angle = turn * Math.PI / 180;
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        const scale = rect.width / (width * Math.abs(cos) + height * Math.abs(sin)) || 1;
+        const insetLeft = px(style.borderLeftWidth) + px(style.paddingLeft);
+        const insetTop = px(style.borderTopWidth) + px(style.paddingTop);
+        const contentWidth = Math.max(1, width - insetLeft - px(style.borderRightWidth) - px(style.paddingRight));
+        const contentHeight = Math.max(1, height - insetTop - px(style.borderBottomWidth) - px(style.paddingBottom));
+        const size = natural(image);
+        let scaleX = contentWidth / size.width;
+        let scaleY = contentHeight / size.height;
+        const mode = style.objectFit;
+        if (mode === 'contain' || mode === 'scale-down') scaleX = scaleY = Math.min(scaleX, scaleY, mode === 'scale-down' ? 1 : Infinity);
+        else if (mode === 'cover') scaleX = scaleY = Math.max(scaleX, scaleY);
+        else if (mode === 'none') scaleX = scaleY = 1;
+        const paintedWidth = size.width * scaleX;
+        const paintedHeight = size.height * scaleY;
+        const [positionX = '50%', positionY = '50%'] = style.objectPosition.split(' ');
+        const offset = (value: string, free: number): number => value.endsWith('%') ? free * parseFloat(value) / 100 : px(value);
+        const left = insetLeft + offset(positionX, contentWidth - paintedWidth);
+        const top = insetTop + offset(positionY, contentHeight - paintedHeight);
+        const clip = [
+            insetTop - top, left + paintedWidth - insetLeft - contentWidth,
+            top + paintedHeight - insetTop - contentHeight, insetLeft - left,
+        ].map(edge => Math.max(0, edge) * scale);
+        const dx = (left + paintedWidth / 2 - width / 2) * scale;
+        const dy = (top + paintedHeight / 2 - height / 2) * scale;
+        const centreX = rect.left + rect.width / 2 + dx * cos - dy * sin;
+        const centreY = rect.top + rect.height / 2 + dx * sin + dy * cos;
+        const corner = style.borderTopLeftRadius.split(' ')[0] ?? '0';
+        const radius = (corner.endsWith('%') ? Math.min(width, height) * parseFloat(corner) / 100 : px(corner)) * scale;
+        return {
+            box: { left: centreX - paintedWidth * scale / 2, top: centreY - paintedHeight * scale / 2, width: paintedWidth * scale, height: paintedHeight * scale },
+            clip, radius, turn,
+        };
     }
 
     function poseOf(rect: DOMRect | Box): Pose {
@@ -155,6 +237,23 @@ interface Window {
             x: rect.left + rect.width / 2 - (fit.left + fit.width / 2),
             y: rect.top + rect.height / 2 - (fit.top + fit.height / 2),
             z: rect.width / fit.width,
+        };
+    }
+
+    // The fitted picture laid over a page picture's paint. When the page shows a crop
+    // of another shape (a square thumbnail of a wide photo), it covers that window.
+    function shapeOver(paint: Paint): Shape {
+        const { box, clip, radius, turn } = paint;
+        if (Math.abs(box.width / box.height - fit.width / fit.height) < 0.02) return { pose: poseOf(box), clip, radius, turn };
+        const [top = 0, right = 0, bottom = 0, left = 0] = clip;
+        const width = box.width - left - right;
+        const height = box.height - top - bottom;
+        const z = Math.max(width / fit.width, height / fit.height);
+        const sideX = (fit.width * z - width) / 2;
+        const sideY = (fit.height * z - height) / 2;
+        return {
+            pose: { x: box.left + left + width / 2 - (fit.left + fit.width / 2), y: box.top + top + height / 2 - (fit.top + fit.height / 2), z },
+            clip: [sideY, sideX, sideY, sideX], radius, turn,
         };
     }
 
@@ -179,18 +278,21 @@ interface Window {
     function apply(p: Pose): void {
         pose = p;
         picture.style.transform = transformOf(p);
+        if (showingPreview()) ghostIn.style.transform = transformOf(p);
         dialog?.toggleAttribute('data-zoomed', p.z > 1.01);
         if (dialog) {
             setButtonDisabled(dialog.querySelector<HTMLButtonElement>('[data-zoom="out"]')!, !loadedImage || (options.kind === 'proof' ? proofZoom <= 1 : p.z <= 1));
             setButtonDisabled(dialog.querySelector<HTMLButtonElement>('[data-zoom="in"]')!, !loadedImage || (options.kind === 'proof' ? proofZoom >= 3 : p.z >= maxZoom));
             setButtonDisabled(dialog.querySelector<HTMLButtonElement>('[data-zoom="fit"]')!, !loadedImage);
-            dialog.dataset.proofZoom = String(proofZoom);
-            dialog.querySelector('.lwc-viewer-zoom-status')!.textContent = `${Math.round((options.kind === 'proof' ? proofZoom : p.z) * 100)}%`;
+            if (dialog.dataset.proofZoom !== String(proofZoom)) dialog.dataset.proofZoom = String(proofZoom);
+            const announcement = dialog.querySelector('.lwc-viewer-zoom-status')!;
+            const percent = `${Math.round((options.kind === 'proof' ? proofZoom : p.z) * 100)}%`;
+            if (announcement.textContent !== percent) announcement.textContent = percent;
         }
     }
 
     function proofPose(previousFit?: Box): Pose {
-        const room = stage.getBoundingClientRect();
+        const room = stageRoom ?? stage.getBoundingClientRect();
         const z = proofZoom === 1 ? 1 : Math.min(maxZoom, Math.max(1, room.width / fit.width * proofZoom));
         if (previousFit && pose.z > 1.01 && z > 1) {
             // Pan offsets are measured from the page center. Scale them with the
@@ -202,7 +304,7 @@ interface Window {
     }
 
     function rememberGestureZoom(target: Pose): Pose {
-        if (options.kind === 'proof') proofZoom = target.z <= 1.01 ? 1 : Math.max(1.01, fit.width * target.z / stage.clientWidth);
+        if (options.kind === 'proof') proofZoom = target.z <= 1.01 ? 1 : Math.max(1.01, fit.width * target.z / (stageRoom?.width ?? stage.clientWidth));
         return target;
     }
 
@@ -222,7 +324,10 @@ interface Window {
             const z = direction === 'fit' ? 1 : pose.z * (direction === 'in' ? 1.5 : 1 / 1.5);
             target = zoomAt(fit.left + fit.width / 2, fit.top + fit.height / 2, z);
         }
-        void animatePicture(pose, target, 220);
+        // Repeated presses carry on from the zoom on screen, without a jump.
+        const from = currentPose();
+        picture.getAnimations?.().forEach(animation => animation.cancel());
+        void animatePicture(from, target, 220);
     }
 
     const motionAllowed = (): boolean => !reduce.matches && typeof Element.prototype.animate === 'function'
@@ -231,13 +336,110 @@ interface Window {
     function animatePicture(from: Pose, to: Pose, duration: number, easing = SETTLE_EASE): Promise<void> {
         apply(to);
         if (!motionAllowed() || duration <= 0) return Promise.resolve();
-        return picture.animate([{ transform: transformOf(from) }, { transform: transformOf(to) }], { duration, easing })
+        const frames = [{ transform: transformOf(from) }, { transform: transformOf(to) }];
+        if (showingPreview()) run(ghostIn, frames, { duration, easing });
+        return picture.animate(frames, { duration, easing })
             .finished.then(() => undefined, () => undefined);
+    }
+
+    // A shape as one keyframe: the transform plus the window of the picture that shows.
+    function frameOf(shape: Shape): Keyframe {
+        const { x, y, z } = shape.pose;
+        const [top = 0, right = 0, bottom = 0, left = 0] = (shape.clip ?? []).map(edge => edge / z);
+        const radius = (shape.radius ?? 0) / z;
+        const frame: Keyframe = {
+            transform: `translate(${x}px, ${y}px) rotate(${shape.turn ?? 0}deg) scale(${z})`,
+            clipPath: `inset(${top}px ${right}px ${bottom}px ${left}px round ${radius}px)`,
+        };
+        if (shape.opacity !== undefined) frame.opacity = shape.opacity;
+        return frame;
+    }
+
+    // The resting corner of the picture, on screen, at a pose: square once zoomed in.
+    const cornerAt = (p: Pose): number => p.z > 1.01 ? 0 : restCorner * p.z;
+
+    // Ghosts only ever move by these animations, so they can be stopped without asking
+    // the page for its animations (which would settle all pending style first).
+    function run(ghost: HTMLElement, frames: Keyframe[], timing: KeyframeAnimationOptions): Animation {
+        const animation = ghost.animate(frames, timing);
+        ghostRuns.set(ghost, [...(ghostRuns.get(ghost) ?? []), animation]);
+        return animation;
+    }
+
+    function halt(ghost: HTMLElement): void {
+        ghostRuns.get(ghost)?.forEach(animation => animation.cancel());
+        ghostRuns.delete(ghost);
+    }
+
+    // Carry the picture (and any stand-in arriving with it) from one shape to another.
+    function morph(from: Shape, to: Shape, duration: number, riders: HTMLElement[] = [], fill: FillMode = 'none'): Promise<void> {
+        apply(to.pose);
+        if (!motionAllowed() || duration <= 0) return Promise.resolve();
+        const frames = [frameOf(from), frameOf(to)];
+        // Clipping is repainted every frame; animate it only when the shape really
+        // changes (a crop or a round portrait), so plain flights stay on the compositor.
+        const reshapes = [from, to].some(shape => (shape.clip ?? []).some(edge => edge > 0.5))
+            || Math.abs((from.radius ?? 0) - (to.radius ?? 0)) > 12;
+        if (!reshapes) frames.forEach(frame => { delete frame.clipPath; });
+        riders.forEach(ghost => run(ghost, frames, { duration, easing: SETTLE_EASE, fill }));
+        return picture.animate(frames, { duration, easing: SETTLE_EASE, fill }).finished.then(() => undefined, () => undefined);
+    }
+
+    // Where the picture is right now, even halfway through a glide.
+    function currentPose(): Pose {
+        const layer = showingPreview() ? ghostIn : picture;
+        const matrix = getComputedStyle(layer).transform.match(/^matrix\(([^)]+)\)$/);
+        const values = matrix?.[1]!.split(',').map(Number);
+        return values && values.length === 6 && values.every(Number.isFinite)
+            ? { x: values[4]!, y: values[5]!, z: values[0]! }
+            : pose;
+    }
+
+    // Past an edge the picture follows the finger with growing resistance.
+    function rubber(p: Pose): Pose {
+        const held = clampPose(p);
+        const give = (over: number, size: number): number => over === 0 ? 0
+            : Math.sign(over) * size * (1 - 1 / (Math.abs(over) * 0.55 / size + 1));
+        return { x: held.x + give(p.x - held.x, window.innerWidth), y: held.y + give(p.y - held.y, window.innerHeight), z: held.z };
+    }
+
+    function faceOf(image: HTMLImageElement): string {
+        const ready = image.complete && image.naturalWidth > 0
+            && !image.matches('.portrait-fallback, [data-lwc-portrait-fallback]') && !image.closest('.proof-preview-unavailable');
+        return ready ? image.currentSrc || image.src : '';
+    }
+
+    // Without a room the caller places the ghost itself (measureFit does for placeholders).
+    function dress(ghost: HTMLElement, src: string, box: Box, at: Pose, role: string, room: DOMRect | null = stageRoom): void {
+        halt(ghost);
+        const image = `url(${JSON.stringify(src)})`;
+        if (ghost.style.backgroundImage !== image) ghost.style.backgroundImage = image;
+        if (room) place(ghost, box, room);
+        ghost.style.transform = transformOf(at);
+        ghost.style.opacity = '';
+        ghost.dataset.role = role;
+        ghost.hidden = false;
+    }
+
+    function undress(ghost: HTMLElement): void {
+        if (ghost.hidden) return;
+        halt(ghost);
+        ghost.hidden = true;
+        delete ghost.dataset.role;
+    }
+
+    // A page preview waits, quietly, under the loading note.
+    function settlePlaceholder(): void {
+        if (ghostIn.dataset.role !== 'placeholder') return;
+        if (loadedImage || dialog?.dataset.imageState === 'error') { undress(ghostIn); return; }
+        if (motionAllowed()) run(ghostIn, [{ opacity: 1 }, { opacity: 0.22 }], { duration: 220, easing: 'ease-out' });
+        ghostIn.style.opacity = '0.22';
     }
 
     function dim(level: number, duration = 0): void {
         if (duration > 0 && motionAllowed()) {
-            const from = getComputedStyle(scrim).opacity;
+            // The level last set, so starting a fade never waits on the page's style.
+            const from = scrim.style.opacity || '1';
             scrim.animate([{ opacity: from }, { opacity: String(level) }], { duration, easing: 'ease-out' });
         }
         scrim.style.opacity = String(level);
@@ -276,7 +478,7 @@ interface Window {
         shell.setAttribute('aria-label', 'Image viewer');
         shell.innerHTML = `
             <div class="lwc-viewer-scrim"></div>
-            <div class="lwc-viewer-stage" tabindex="0" aria-label="Enlarged image"><img class="lwc-viewer-picture" alt="" draggable="false"></div>
+            <div class="lwc-viewer-stage" tabindex="0" aria-label="Enlarged image"><div class="lwc-viewer-ghost" aria-hidden="true" hidden></div><div class="lwc-viewer-ghost" aria-hidden="true" hidden></div><img class="lwc-viewer-picture" alt="" draggable="false"></div>
             <button type="button" class="lwc-viewer-button lwc-viewer-close" aria-label="Close">${icon(ICONS.close)}</button>
             <div class="lwc-viewer-feedback"><div role="status"><strong class="lwc-viewer-load-title"></strong><p class="lwc-viewer-load-message" hidden></p></div><button type="button" class="lwc-viewer-retry" hidden>Retry</button></div>
             <div class="lwc-viewer-toolbar">
@@ -291,9 +493,11 @@ interface Window {
             <span class="lwc-viewer-position" aria-live="polite" aria-atomic="true"></span>
             <span class="lwc-viewer-zoom-status" aria-live="polite" aria-atomic="true"></span>`;
         document.body.append(shell);
+        restCorner = parseFloat(getComputedStyle(shell).getPropertyValue('--lwc-radius-md')) || restCorner;
         stage = shell.querySelector<HTMLElement>('.lwc-viewer-stage')!;
         scrim = shell.querySelector<HTMLElement>('.lwc-viewer-scrim')!;
         picture = shell.querySelector<HTMLImageElement>('.lwc-viewer-picture')!;
+        [ghostOut, ghostIn] = Array.from(shell.querySelectorAll<HTMLElement>('.lwc-viewer-ghost')) as [HTMLElement, HTMLElement];
         dots = shell.querySelector<HTMLElement>('.lwc-viewer-dots')!;
         status = shell.querySelector<HTMLElement>('.lwc-viewer-feedback')!;
         retry = shell.querySelector<HTMLButtonElement>('.lwc-viewer-retry')!;
@@ -311,7 +515,7 @@ interface Window {
         shell.querySelectorAll<HTMLButtonElement>('[data-zoom]').forEach(button => button.addEventListener('click', () => {
             changeZoom(button.dataset.zoom as 'in' | 'out' | 'fit');
         }));
-        new ResizeObserver(() => {
+        if (typeof ResizeObserver === 'function') new ResizeObserver(() => {
             if (!shell.open || busy || !loadedImage) return;
             measureFit(loadedImage);
             apply(clampPose(pose));
@@ -361,6 +565,12 @@ interface Window {
         picture.hidden = !preview;
         if (preview) { picture.src = image.currentSrc || image.src; loadedImage = image; }
         else picture.removeAttribute('src');
+        // A proof's page preview stands in, dimmed, until the original is ready.
+        const face = preview ? '' : faceOf(image);
+        if (face) {
+            dress(ghostIn, face, fit, pose, 'placeholder', null);
+            if (!busy) ghostIn.style.opacity = '0.22';
+        } else if (ghostIn.dataset.role === 'placeholder') undress(ghostIn);
         status.hidden = !!preview;
         status.querySelector('strong')!.textContent = options.kind === 'photo' ? 'Loading photo…' : `Loading ${options.kind === 'proof' ? 'proof' : 'image'}…`;
         status.querySelector('p')!.hidden = true;
@@ -375,17 +585,31 @@ interface Window {
         let settled = false;
         const finish = (ready: boolean): void => {
             if (settled || generation !== loadGeneration || !dialog?.open) return;
-            settled = true;
             clearTimeout(timer);
+            if (ready && pointers.size) {
+                // Keep the page under the fingers until their gesture has settled.
+                loadAfterGesture = () => finish(true);
+                return;
+            }
+            settled = true;
             pending.onload = null; pending.onerror = null;
             if (ready) {
+                const arriving = picture.hidden;
                 picture.src = fullSrc;
                 picture.hidden = false;
                 loadedImage = pending;
                 // Opening uses the thumbnail's aspect ratio. Refit only after the flight.
-                if (!busy) { measureFit(pending); apply(options.kind === 'proof' ? proofPose() : clampPose(pose)); }
+                if (!busy) {
+                    refit();
+                    if (arriving && motionAllowed()) {
+                        // The original fades in over its preview, which then steps away.
+                        const fade = picture.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
+                        const removePreview = (): void => { if (generation === loadGeneration) settlePlaceholder(); };
+                        void fade.finished.then(removePreview, removePreview);
+                    } else settlePlaceholder();
+                }
                 options.onLoad?.(image);
-            }
+            } else if (ghostIn.dataset.role === 'placeholder') undress(ghostIn);
             if (ready || preview) {
                 status.hidden = true;
                 dialog.dataset.imageState = 'ready';
@@ -401,7 +625,14 @@ interface Window {
             stage.setAttribute('aria-busy', 'false');
             apply(pose);
         };
-        stopLoad = () => { ++loadGeneration; clearTimeout(timer); pending.onload = null; pending.onerror = null; pending.removeAttribute('src'); };
+        stopLoad = () => {
+            ++loadGeneration;
+            loadAfterGesture = null;
+            clearTimeout(timer);
+            pending.onload = null;
+            pending.onerror = null;
+            pending.removeAttribute('src');
+        };
         pending.onload = () => { void pending.decode().then(() => finish(true), () => finish(false)); };
         pending.onerror = () => finish(false);
         timer = window.setTimeout(() => { finish(false); pending.removeAttribute('src'); }, 15000);
@@ -429,6 +660,7 @@ interface Window {
         pendingZoom = null;
         source = image;
         const origin = image.getBoundingClientRect();
+        const paint = paintOf(image);
         savedOverflow = document.documentElement.style.overflow;
         document.documentElement.style.overflow = 'hidden';
         dialog.showModal();
@@ -446,16 +678,40 @@ interface Window {
         }
         historyEntry = ownsEntry(history.state);
         dialog.querySelector<HTMLButtonElement>('.lwc-viewer-close')!.focus({ preventScroll: true });
-        await animatePicture(poseOf(origin), { x: 0, y: 0, z: 1 }, FLIGHT_MS);
-        dialog.setAttribute('data-state', 'open');
+        // The picture leaves the page exactly as it was shown there (a round portrait,
+        // a cropped or tilted card) and opens out into the whole picture on the way.
+        const target = options.kind === 'proof' ? proofPose() : { x: 0, y: 0, z: 1 };
+        const from: Shape = paint ? shapeOver(paint) : { pose: poseOf(origin) };
+        await morph(from, { pose: target, radius: cornerAt(target) }, FLIGHT_MS, ghostIn.hidden ? [] : [ghostIn]);
         completeTransition();
+    }
+
+    // The original can be larger than the page's copy of it, or shaped differently.
+    // Grow it, opening out the rest around that crop, instead of jumping.
+    function refit(): void {
+        const before = fit;
+        const resting = Math.abs(pose.x) < 1 && Math.abs(pose.y) < 1 && Math.abs(pose.z - 1) < 0.01;
+        measureFit(loadedImage!);
+        const target = options.kind === 'proof' ? proofPose(before) : clampPose(pose);
+        const reshaped = Math.abs(before.width / before.height - fit.width / fit.height) > 0.02;
+        const resized = Math.abs(before.width - fit.width) > 1 || Math.abs(before.height - fit.height) > 1;
+        if (!resting || !(reshaped || resized) || picture.hidden || !motionAllowed()) { apply(target); return; }
+        const z = Math.max(before.width / fit.width, before.height / fit.height);
+        const sideX = (fit.width * z - before.width) / 2;
+        const sideY = (fit.height * z - before.height) / 2;
+        const at = {
+            x: before.left + before.width / 2 - (fit.left + fit.width / 2),
+            y: before.top + before.height / 2 - (fit.top + fit.height / 2), z,
+        };
+        void morph({ pose: at, clip: [sideY, sideX, sideY, sideX], radius: cornerAt(target) }, { pose: target, radius: cornerAt(target) }, 300);
     }
 
     function completeTransition(): void {
         busy = false;
+        if (closePending) { void close(pose, true); return; }
         dialog!.dataset.state = 'open';
-        if (loadedImage) { measureFit(loadedImage); apply(options.kind === 'proof' ? proofPose() : clampPose(pose)); }
-        if (closePending) { closePending = false; void close(); return; }
+        if (loadedImage) refit();
+        settlePlaceholder();
         const selection = pendingSelection;
         pendingSelection = null;
         if (selection !== null && selection !== index) { void step(selection - index); return; }
@@ -475,14 +731,30 @@ interface Window {
         void close();
     }
 
-    async function close(fromPose: Pose = pose): Promise<void> {
-        if (!dialog?.open || dialog.dataset.state === 'closing') return;
-        if (busy) { closePending = true; return; }
+    async function close(fromPose: Pose = pose, interrupted = false): Promise<void> {
+        if (!dialog?.open || (dialog.dataset.state === 'closing' && !interrupted)) return;
+        if (busy) {
+            // Retrace only the part of the opening flight already seen. At frame zero
+            // cancellation settles the pending flight immediately, as it does for a step.
+            const opening = dialog.dataset.state === 'opening';
+            closePending = true;
+            reopenAfterClose = false;
+            stopLoad();
+            dialog.dataset.state = 'closing';
+            scrim.style.opacity = '0';
+            for (const element of [picture, ghostIn, scrim]) {
+                element.getAnimations?.().forEach(animation => {
+                    if (opening && Number(animation.currentTime) > 0) animation.reverse();
+                    else animation.cancel();
+                });
+            }
+            return;
+        }
+        closePending = false;
         busy = true;
-        stopLoad();
+        if (!interrupted) { stopLoad(); reopenAfterClose = false; }
         resetGestures();
         historyEntry = false;
-        reopenAfterClose = false;
         dialog.setAttribute('data-state', 'closing');
         const home = set[index] ?? source;
         if (home && (home !== source || location.hash)) {
@@ -501,16 +773,29 @@ interface Window {
             source?.removeAttribute('data-lwc-view-away');
             home?.setAttribute('data-lwc-view-away', '');
         }
-        dim(0, FLIGHT_MS * 0.85);
-        if (landing) {
-            await animatePicture(fromPose, poseOf(landing), FLIGHT_MS * 0.9);
-        } else if (motionAllowed()) {
-            await picture.animate([{ opacity: 1 }, { opacity: 0, transform: transformOf({ ...fromPose, z: fromPose.z * 0.92 }) }],
-                { duration: 200, easing: 'ease-in', fill: 'forwards' }).finished.catch(() => undefined);
+        undress(ghostOut);
+        // A proof still loading flies home as its preview.
+        const waiting = showingPreview();
+        if (!waiting) undress(ghostIn);
+        dim(0, interrupted ? 0 : FLIGHT_MS * 0.85);
+        const paint = !interrupted && landing && home ? paintOf(home) : null;
+        if (paint) {
+            // Fold back into exactly the shape the page shows: round, cropped or tilted.
+            const from: Shape = { pose: fromPose, radius: cornerAt(fromPose) };
+            const to = shapeOver(paint);
+            if (waiting) {
+                halt(ghostIn);
+                await morph({ ...from, opacity: parseFloat(ghostIn.style.opacity) || 1 }, { ...to, opacity: 1 }, FLIGHT_MS * 0.9, [ghostIn], 'forwards');
+            } else await morph(from, to, FLIGHT_MS * 0.9, [], 'forwards');
+        } else if (!interrupted && motionAllowed()) {
+            const frames = [{ opacity: 1 }, { opacity: 0, transform: transformOf({ ...fromPose, z: fromPose.z * 0.92 }) }];
+            const timing: KeyframeAnimationOptions = { duration: 200, easing: 'ease-in', fill: 'forwards' };
+            await (waiting ? run(ghostIn, frames, timing) : picture.animate(frames, timing)).finished.catch(() => undefined);
         }
         home?.removeAttribute('data-lwc-view-away');
         source?.removeAttribute('data-lwc-view-away');
         picture.getAnimations?.().forEach(animation => animation.cancel());
+        undress(ghostIn);
         dialog.close();
         dialog.setAttribute('aria-hidden', 'true');
         document.documentElement.style.overflow = savedOverflow;
@@ -548,27 +833,43 @@ interface Window {
         busy = true;
         destination = next;
         resetGestures();
+        picture.getAnimations?.().forEach(animation => animation.cancel());
         dialog!.dataset.state = 'stepping';
-        const travel = Math.min(window.innerWidth * 0.32, 260);
-        const out = { x: -direction * travel, y: 0, z: 1 };
-        if (motionAllowed()) {
-            await picture.animate(
-                [{ transform: transformOf({ x: carried, y: 0, z: pose.z }), opacity: 1 },
-                    { transform: transformOf(out), opacity: 0 }],
-                { duration: 150, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }).finished.catch(() => undefined);
+        // Neighbours travel together along one strip: the picture being left slides
+        // away as the next one slides in beside it (already in view after a swipe).
+        const leaving = { ...pose };
+        const left = fit;
+        const moving = motionAllowed();
+        const peeked = ghostOut.dataset.role === 'peek';
+        if (peeked) undress(ghostOut);
+        let leavingOpacity = 1;
+        if (moving) {
+            const face = showingPreview() ? faceOf(set[index]!) : picture.currentSrc;
+            if (face) {
+                if (picture.hidden) leavingOpacity = parseFloat(ghostIn.style.opacity) || 1;
+                dress(ghostOut, face, left, leaving, 'leaving');
+            }
         }
         index = next;
         const image = set[index]!;
         show(image);
         syncChrome();
-        picture.getAnimations?.().forEach(animation => animation.cancel());
-        apply({ x: 0, y: 0, z: 1 });
-        if (motionAllowed()) {
-            await picture.animate(
-                [{ transform: transformOf({ x: direction * travel, y: 0, z: 1 }), opacity: 0 },
-                    { transform: transformOf({ x: 0, y: 0, z: 1 }), opacity: 1 }],
-                { duration: 280, easing: SETTLE_EASE }).finished.catch(() => undefined);
+        const target = options.kind === 'proof' ? proofPose() : { x: 0, y: 0, z: 1 };
+        apply(target);
+        if (moving) {
+            const span = (left.width * leaving.z + fit.width * target.z) / 2 + STRIP_GAP;
+            const enter = { x: leaving.x + Math.sign(direction) * span, y: target.y, z: target.z };
+            const timing = { duration: STEP_MS, easing: SETTLE_EASE };
+            if (!ghostOut.hidden) {
+                run(ghostOut, [{ transform: transformOf(leaving), opacity: leavingOpacity },
+                    { transform: transformOf({ ...leaving, x: leaving.x + target.x - enter.x }), opacity: 0 }], { ...timing, fill: 'forwards' });
+            }
+            // A neighbour already peeking in after a swipe stays opaque.
+            const frames = [{ transform: transformOf(enter), opacity: peeked ? 1 : 0 }, { transform: transformOf(target), opacity: 1 }];
+            if (!ghostIn.hidden) run(ghostIn, frames, timing);
+            await picture.animate(frames, timing).finished.catch(() => undefined);
         }
+        undress(ghostOut);
         completeTransition();
     }
 
@@ -588,7 +889,10 @@ interface Window {
             event.preventDefault();
             const dx = event.key === 'ArrowLeft' ? 64 : event.key === 'ArrowRight' ? -64 : 0;
             const dy = event.key === 'ArrowUp' ? 64 : event.key === 'ArrowDown' ? -64 : 0;
-            apply(clampPose({ ...pose, x: pose.x + dx, y: pose.y + dy }));
+            // Each press glides on from wherever the last one has got to.
+            const from = currentPose();
+            picture.getAnimations?.().forEach(animation => animation.cancel());
+            void animatePicture(from, clampPose({ ...pose, x: pose.x + dx, y: pose.y + dy }), 160);
             return;
         }
         if (['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown'].includes(event.key)
@@ -607,7 +911,6 @@ interface Window {
 
     // ---- gestures -----------------------------------------------------------------------
     function wireGestures(): void {
-        const pointers = new Map<number, { x: number; y: number }>();
         let mode: 'none' | 'pending' | 'pan' | 'dismiss' | 'swipe' | 'pinch' = 'none';
         let start = { x: 0, y: 0 };
         let startPose: Pose = pose;
@@ -617,11 +920,37 @@ interface Window {
         let moved = false;
         let startedOnPicture = false;
         let tapTimer = 0;
+        let room = stageRoom ?? new DOMRect();
         resetGestures = () => {
             pointers.forEach((_, id) => { if (stage.hasPointerCapture(id)) stage.releasePointerCapture(id); });
             pointers.clear(); mode = 'none'; lastTap.t = 0;
             clearTimeout(tapTimer);
             dialog?.removeAttribute('data-dragging');
+        };
+
+        // While swiping, the neighbour rides in beside the picture, a gap apart.
+        const spanTo = (neighbour: HTMLImageElement): { box: Box; span: number } => {
+            const box = fitFor(neighbour, room);
+            return { box, span: (fit.width + box.width) / 2 + STRIP_GAP };
+        };
+        const peek = (direction: number, x: number): void => {
+            const neighbour = set[index + direction];
+            const face = neighbour ? faceOf(neighbour) : '';
+            if (!neighbour || !face) { if (ghostOut.dataset.role === 'peek') undress(ghostOut); return; }
+            const { box, span } = spanTo(neighbour);
+            const at = { x: x + direction * span, y: 0, z: 1 };
+            if (ghostOut.dataset.role === 'peek' && ghostOut.dataset.direction === String(direction)) ghostOut.style.transform = transformOf(at);
+            else { dress(ghostOut, face, box, at, 'peek', room); ghostOut.dataset.direction = String(direction); }
+        };
+        const unpeek = (duration: number): void => {
+            if (ghostOut.dataset.role !== 'peek') return;
+            const direction = Number(ghostOut.dataset.direction);
+            const neighbour = set[index + direction];
+            if (!neighbour || !motionAllowed()) { undress(ghostOut); return; }
+            const from = ghostOut.style.transform;
+            ghostOut.style.transform = transformOf({ x: direction * spanTo(neighbour).span, y: 0, z: 1 });
+            void run(ghostOut, [{ transform: from }, { transform: ghostOut.style.transform }], { duration, easing: SETTLE_EASE })
+                .finished.then(() => { if (ghostOut.dataset.role === 'peek' && mode === 'none') undress(ghostOut); }, () => undefined);
         };
 
         const midpoint = (): { x: number; y: number; distance: number } => {
@@ -633,9 +962,18 @@ interface Window {
             if (busy || event.button > 0) return;
             stage.setPointerCapture(event.pointerId);
             pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+            // Catch a gliding picture where it is rather than where it was heading.
+            const caught = currentPose();
             picture.getAnimations?.().forEach(animation => animation.cancel());
+            if (pointers.size === 1) {
+                room = stageRoom ?? stage.getBoundingClientRect();
+                if (showingPreview()) halt(ghostIn);
+                if (ghostOut.dataset.role === 'peek') undress(ghostOut);
+                apply(caught);
+            }
             moved = false;
             if (pointers.size === 2) {
+                if (ghostOut.dataset.role === 'peek') undress(ghostOut);
                 moved = true;
                 const m = midpoint();
                 mode = 'pinch';
@@ -644,7 +982,7 @@ interface Window {
                 return;
             }
             mode = pose.z > 1.01 ? 'pan' : 'pending';
-            startedOnPicture = event.target === picture;
+            startedOnPicture = event.target === picture || event.target === ghostIn;
             start = { x: event.clientX, y: event.clientY };
             startPose = pose;
             lastMove = { x: event.clientX, y: event.clientY, t: event.timeStamp, vx: 0, vy: 0 };
@@ -666,15 +1004,19 @@ interface Window {
                 const m = midpoint();
                 const z = pinchStart.z * (m.distance / pinchStart.distance);
                 const zoomed = zoomAt(pinchStart.mid.x, pinchStart.mid.y, z, startPose);
-                apply(rememberGestureZoom(clampPose({ ...zoomed, x: zoomed.x + m.x - pinchStart.mid.x, y: zoomed.y + m.y - pinchStart.mid.y })));
+                const held = clampPose({ ...zoomed, x: zoomed.x + m.x - pinchStart.mid.x, y: zoomed.y + m.y - pinchStart.mid.y });
+                // Past either zoom limit the pinch still gives a little, then springs back.
+                const over = z > maxZoom ? 1 + (z / maxZoom - 1) * 0.3 : z < 1 ? Math.max(0.7, 1 - (1 - z) * 0.4) : 1;
+                rememberGestureZoom(held);
+                apply(over === 1 ? held : { ...held, z: held.z * over });
                 return;
             }
             if (mode === 'pending' && Math.hypot(dx, dy) > 8) {
                 mode = Math.abs(dy) > Math.abs(dx) || set.length < 2 ? 'dismiss' : 'swipe';
-                dialog!.setAttribute('data-dragging', '');
+                dialog!.setAttribute('data-dragging', mode);
             }
             if (mode === 'pan') {
-                apply(clampPose({ x: startPose.x + dx, y: startPose.y + dy, z: pose.z }));
+                apply(rubber({ x: startPose.x + dx, y: startPose.y + dy, z: pose.z }));
             } else if (mode === 'dismiss') {
                 // The picture follows the finger and shrinks a little; the page shows through.
                 const pull = Math.min(1, Math.abs(dy) / (window.innerHeight * 0.55));
@@ -683,7 +1025,9 @@ interface Window {
             } else if (mode === 'swipe') {
                 // Past the first or last picture the swipe resists.
                 const edge = (index === 0 && dx > 0) || (index === set.length - 1 && dx < 0);
-                apply({ x: edge ? dx * 0.3 : dx, y: 0, z: 1 });
+                const x = edge ? dx * 0.3 : dx;
+                apply({ x, y: 0, z: 1 });
+                if (motionAllowed()) peek(dx < 0 ? 1 : -1, x);
             }
         });
 
@@ -692,7 +1036,7 @@ interface Window {
             pointers.delete(event.pointerId);
             if (stage.hasPointerCapture(event.pointerId)) stage.releasePointerCapture(event.pointerId);
             if (event.type === 'pointercancel') {
-                resetGestures(); dim(1); void animatePicture(pose, clampPose(pose), 220); return;
+                resetGestures(); dim(1); unpeek(220); void animatePicture(pose, clampPose(pose), 220); return;
             }
             const dx = event.clientX - start.x;
             const dy = event.clientY - start.y;
@@ -708,14 +1052,20 @@ interface Window {
                 }
                 mode = 'none';
                 if (pose.z < 1.05) void animatePicture(pose, { x: 0, y: 0, z: 1 }, 260);
+                else if (pose.z > maxZoom) void animatePicture(pose, clampPose(pose), 260);
                 return;
             }
             if (pointers.size) return;
 
             const current = mode;
             mode = 'none';
+            // A held finger has stopped. A flick commits only when it is still
+            // travelling in the direction the picture was pulled.
+            const movingAtRelease = event.timeStamp - lastMove.t <= 100;
+            const vx = movingAtRelease ? lastMove.vx : 0;
+            const vy = movingAtRelease ? lastMove.vy : 0;
             if (current === 'dismiss') {
-                if (Math.abs(dy) > window.innerHeight * 0.16 || Math.abs(lastMove.vy) > 0.6) {
+                if (Math.abs(dy) > window.innerHeight * 0.16 || Math.sign(dy) * vy > 0.6) {
                     if (historyEntry && ownsEntry(history.state)) {
                         pendingDismissPose = pose;
                         requestClose();
@@ -728,13 +1078,13 @@ interface Window {
             }
             if (current === 'swipe') {
                 const direction = dx < 0 ? 1 : -1;
-                if (Math.abs(dx) > window.innerWidth * 0.18 || Math.abs(lastMove.vx) > 0.5) void step(direction, dx);
-                else void animatePicture(pose, { x: 0, y: 0, z: 1 }, 260);
+                if (Math.abs(dx) > window.innerWidth * 0.18 || Math.sign(dx) * vx > 0.5) void step(direction, dx);
+                else { unpeek(260); void animatePicture(pose, { x: 0, y: 0, z: 1 }, 260); }
                 return;
             }
             if (current === 'pan') {
                 // A short glide in the direction of the throw, then settle inside the edges.
-                const glide = clampPose({ x: pose.x + lastMove.vx * 120, y: pose.y + lastMove.vy * 120, z: pose.z });
+                const glide = clampPose({ x: pose.x + vx * 120, y: pose.y + vy * 120, z: pose.z });
                 void animatePicture(pose, glide, 320);
                 if (moved) return;
             }
@@ -753,15 +1103,24 @@ interface Window {
                 tapTimer = window.setTimeout(() => { if (lastTap.t === now) requestClose(); }, 310);
             }
         };
-        stage.addEventListener('pointerup', finish);
-        stage.addEventListener('pointercancel', finish);
+        const release = (event: PointerEvent): void => {
+            finish(event);
+            if (pointers.size || !loadAfterGesture) return;
+            const load = loadAfterGesture;
+            loadAfterGesture = null;
+            const layer = showingPreview() ? ghostIn : picture;
+            void Promise.allSettled((layer.getAnimations?.() ?? []).map(animation => animation.finished)).then(load);
+        };
+        stage.addEventListener('pointerup', release);
+        stage.addEventListener('pointercancel', release);
 
         stage.addEventListener('wheel', event => {
             event.preventDefault();
             if (busy || !loadedImage) return;
+            const from = currentPose();
             picture.getAnimations?.().forEach(animation => animation.cancel());
             const factor = Math.exp(-event.deltaY * (event.ctrlKey ? 0.01 : 0.0022));
-            apply(rememberGestureZoom(zoomAt(event.clientX, event.clientY, pose.z * factor)));
+            apply(rememberGestureZoom(zoomAt(event.clientX, event.clientY, from.z * factor, from)));
         }, { passive: false });
 
         stage.addEventListener('dblclick', event => event.preventDefault());
