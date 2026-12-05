@@ -1,6 +1,9 @@
 (() => {
-    // Portrait-only geometry shared by application and profile editing. Cropper 2
-    // owns pointer input and rendering; source-image coordinates survive reflow.
+    // Portrait crop shared by application and profile editing: a fixed round
+    // window with the photo moving beneath it. Dragging anywhere pans the photo,
+    // wheel, pinch, keys and the zoom slider scale it, and the photo always
+    // covers the window. Cropper 2 owns pointer input and rendering; source-image
+    // coordinates survive reflow.
     window.LwcPortraitCropper ??= class {
         constructor(element, options = {}) {
             this.element = element;
@@ -10,19 +13,15 @@
             this.destroyed = false;
             this.adjusting = false;
             this.width = this.height = 0;
-            const handles = ['n', 'e', 's', 'w', 'ne', 'nw', 'se', 'sw']
-                .map(side => `<cropper-handle action="${side}-resize"></cropper-handle>`).join('');
+            // The round window in canvas coordinates, once laid out.
+            this.box = null;
             this.cropper = new window.Cropper.Cropper(element, {
                 template: `<cropper-canvas class="cropper-container" background data-lwc-no-gesture>
                     <cropper-image scalable translatable></cropper-image>
-                    <cropper-shade></cropper-shade>
                     <cropper-handle action="move" plain></cropper-handle>
-                    <cropper-selection class="cropper-crop-box" aspect-ratio="1" movable resizable precise>
+                    <cropper-selection class="cropper-crop-box" aspect-ratio="1">
                         <div class="lwc-crop-ring" aria-hidden="true"></div>
                         <cropper-grid role="presentation" covered></cropper-grid>
-                        <cropper-crosshair centered></cropper-crosshair>
-                        <cropper-handle class="cropper-face" action="move" theme-color="rgba(255,255,255,.1)"></cropper-handle>
-                        ${handles}
                     </cropper-selection>
                 </cropper-canvas>`
             });
@@ -37,27 +36,17 @@
             element.cropper = this;
             this.stage = element.parentElement;
             this.stageSetup();
+            // Pointer pans and zooms arrive here; whatever would uncover the
+            // window or leave the zoom range is held at the nearest allowed place.
             this.image.addEventListener('transform', event => {
-                if (!this.ready || this.adjusting) return;
-                const bounds = this.imageBounds(event.detail.matrix);
-                const crop = this.getCropBoxData();
-                if (bounds.left > crop.left + .01 || bounds.top > crop.top + .01
-                    || bounds.left + bounds.width < crop.left + crop.width - .01
-                    || bounds.top + bounds.height < crop.top + crop.height - .01) event.preventDefault();
-            });
-            this.selection.addEventListener('change', event => {
-                if (!this.ready || this.adjusting) return;
-                // Keep bounds in source/layout coordinates. Cropper's min-inset
-                // compares viewport rectangles with layout sizes; fractional
-                // browser zoom can reject even the initial full-image selection.
-                const bounds = this.imageBounds();
-                const { x, y, width, height } = event.detail;
-                const minWidth = Math.min(options.minCropBoxWidth || 0, bounds.width, bounds.height);
-                const minHeight = Math.min(options.minCropBoxHeight || 0, bounds.width, bounds.height);
-                if (x < bounds.left - .01 || y < bounds.top - .01
-                    || x + width > bounds.left + bounds.width + .01
-                    || y + height > bounds.top + bounds.height + .01
-                    || width < minWidth || height < minHeight) event.preventDefault();
+                if (!this.ready || this.adjusting || !this.box) return;
+                const proposed = this.imageBounds(event.detail.matrix);
+                const kept = this.clamp(proposed);
+                if (Math.abs(kept.scale - proposed.scale) > 1e-9
+                    || Math.abs(kept.left - proposed.left) > .01 || Math.abs(kept.top - proposed.top) > .01) {
+                    event.preventDefault();
+                    this.place(kept);
+                } else this.syncZoom(proposed.scale);
             });
             this.image.$ready().then(image => {
                 if (this.destroyed) return;
@@ -70,13 +59,14 @@
             }).catch(() => { if (!this.destroyed) options.error?.(); });
         }
 
-        // An ambient copy of the photo and the adjusting state for thirds guides.
+        // An ambient copy of the photo, the zoom slider, and the adjusting state.
         stageSetup() {
             const stage = this.stage;
             if (!stage) return;
             stage.setAttribute('data-lwc-crop-stage', '');
             stage.dataset.state = 'developing';
             stage.querySelector(':scope > .lwc-crop-ambient')?.remove();
+            stage.querySelector(':scope > .lwc-crop-zoom')?.remove();
             const ambient = document.createElement('img');
             ambient.className = 'lwc-crop-ambient';
             ambient.alt = '';
@@ -86,12 +76,29 @@
             stage.prepend(ambient);
             this.ambient = ambient;
 
+            const zoom = document.createElement('div');
+            zoom.className = 'lwc-crop-zoom';
+            zoom.setAttribute('data-lwc-no-gesture', '');
+            zoom.innerHTML = '<i class="fa-solid fa-magnifying-glass-minus" data-step="-1" aria-hidden="true"></i>'
+                + '<input type="range" min="0" max="1000" step="1" value="0">'
+                + '<i class="fa-solid fa-magnifying-glass-plus" data-step="1" aria-hidden="true"></i>';
+            stage.append(zoom);
+            this.zoomBar = zoom;
+            this.zoomInput = zoom.querySelector('input');
+            this.zoomInput.setAttribute('aria-label', 'Zoom');
+            // Cropper's change events and the slider's input stay inside the crop:
+            // they are not edits to the surrounding form, so its draft is not saved per frame.
+            for (const target of [this.canvas, zoom]) {
+                for (const type of ['input', 'change']) target.addEventListener(type, event => event.stopPropagation());
+            }
+
             let adjustingTimer = 0;
+            let held = false;
             const setAdjusting = on => stage.toggleAttribute('data-adjusting', on);
             const brieflyAdjust = () => {
                 setAdjusting(true);
                 clearTimeout(adjustingTimer);
-                adjustingTimer = setTimeout(() => setAdjusting(false), 420);
+                adjustingTimer = setTimeout(() => { if (!held) setAdjusting(false); }, 420);
             };
             this.canvas.tabIndex = 0;
             this.canvas.setAttribute('role', 'group');
@@ -102,24 +109,42 @@
                     || event.altKey || event.ctrlKey || event.metaKey) return;
                 const step = event.shiftKey ? 10 : 1;
                 switch (event.key) {
-                    case 'ArrowLeft': this.selection.$move(-step, 0); break;
-                    case 'ArrowRight': this.selection.$move(step, 0); break;
-                    case 'ArrowUp': this.selection.$move(0, -step); break;
-                    case 'ArrowDown': this.selection.$move(0, step); break;
-                    case '+': case '=': this.image.$zoom(0.1); break;
-                    case '-': this.image.$zoom(-0.1); break;
+                    case 'ArrowLeft': this.pan(-step, 0); break;
+                    case 'ArrowRight': this.pan(step, 0); break;
+                    case 'ArrowUp': this.pan(0, -step); break;
+                    case 'ArrowDown': this.pan(0, step); break;
+                    case '+': case '=': this.zoomBy(1.1); break;
+                    case '-': this.zoomBy(1 / 1.1); break;
                     default: return;
                 }
                 event.preventDefault();
                 brieflyAdjust();
             });
-            this.canvas.addEventListener('actionstart', () => { if (!this.disabled) setAdjusting(true); });
-            this.canvas.addEventListener('actionend', () => setAdjusting(false));
+            // A drag keeps the surround lifted until it ends, whatever a key or slider nudge scheduled.
+            this.canvas.addEventListener('actionstart', () => {
+                if (this.disabled) return;
+                held = true;
+                clearTimeout(adjustingTimer);
+                setAdjusting(true);
+            });
+            this.canvas.addEventListener('actionend', () => { held = false; setAdjusting(false); });
             this.canvas.addEventListener('wheel', () => {
                 if (this.disabled) return;
                 brieflyAdjust();
             }, { passive: true });
-            this.clearAdjusting = () => { clearTimeout(adjustingTimer); setAdjusting(false); };
+            this.zoomInput.addEventListener('input', () => {
+                if (!this.ready || this.disabled || !this.box) return;
+                const range = this.maxScale / this.minScale;
+                this.zoomTo(this.minScale * range ** (this.zoomInput.valueAsNumber / 1000));
+                brieflyAdjust();
+            });
+            zoom.addEventListener('click', event => {
+                const step = Number(event.target.closest('[data-step]')?.dataset.step);
+                if (!step || !this.ready || this.disabled) return;
+                this.zoomBy(step > 0 ? 1.25 : 0.8);
+                brieflyAdjust();
+            });
+            this.clearAdjusting = () => { held = false; clearTimeout(adjustingTimer); setAdjusting(false); };
         }
 
         develop() {
@@ -146,6 +171,68 @@
             };
         }
 
+        // The nearest placement that keeps the zoom in range and the window covered.
+        clamp({ scale, left, top }) {
+            const { box } = this;
+            const next = Math.min(this.maxScale, Math.max(this.minScale, scale));
+            if (next !== scale) {
+                const cx = box.left + box.size / 2;
+                const cy = box.top + box.size / 2;
+                left = cx - (cx - left) * next / scale;
+                top = cy - (cy - top) * next / scale;
+            }
+            const width = this.naturalWidth * next;
+            const height = this.naturalHeight * next;
+            return {
+                scale: next,
+                left: Math.min(box.left, Math.max(box.left + box.size - width, left)),
+                top: Math.min(box.top, Math.max(box.top + box.size - height, top))
+            };
+        }
+
+        place({ scale, left, top }) {
+            const adjusting = this.adjusting;
+            this.adjusting = true;
+            try {
+                this.image.$setTransform(scale, 0, 0, scale,
+                    left - (this.naturalWidth - this.naturalWidth * scale) / 2,
+                    top - (this.naturalHeight - this.naturalHeight * scale) / 2);
+            } finally { this.adjusting = adjusting; }
+            this.syncZoom(scale);
+        }
+
+        // Moves the crop over the photo by screen pixels.
+        pan(dx, dy) {
+            if (!this.box) return;
+            const bounds = this.imageBounds();
+            this.place(this.clamp({ scale: bounds.scale, left: bounds.left - dx, top: bounds.top - dy }));
+        }
+
+        // Zooms about the window's centre, so what is framed stays framed.
+        zoomTo(scale) {
+            if (!this.box) return;
+            const bounds = this.imageBounds();
+            const next = Math.min(this.maxScale, Math.max(this.minScale, scale));
+            const cx = this.box.left + this.box.size / 2;
+            const cy = this.box.top + this.box.size / 2;
+            this.place(this.clamp({
+                scale: next,
+                left: cx - (cx - bounds.left) * next / bounds.scale,
+                top: cy - (cy - bounds.top) * next / bounds.scale
+            }));
+        }
+
+        zoomBy(factor) { if (this.box) this.zoomTo(this.imageBounds().scale * factor); }
+
+        syncZoom(scale) {
+            const input = this.zoomInput;
+            if (!input || !(this.maxScale > this.minScale)) return;
+            const value = Math.log(scale / this.minScale) / Math.log(this.maxScale / this.minScale);
+            const clamped = Math.min(1, Math.max(0, value));
+            input.value = String(Math.round(clamped * 1000));
+            input.style.setProperty('--lwc-crop-zoom', `${(clamped * 100).toFixed(1)}%`);
+        }
+
         getData() {
             const bounds = this.imageBounds();
             return {
@@ -156,59 +243,81 @@
             };
         }
 
-        setData(data) {
-            const bounds = this.imageBounds();
-            this.selection.$change(bounds.left + data.x * bounds.scale,
-                bounds.top + data.y * bounds.scale, data.width * bounds.scale, data.height * bounds.scale);
+        // Frames the given source square in the window.
+        setData({ x, y, width }) {
+            if (!this.box || !(width > 0)) return;
+            const scale = this.box.size / width;
+            this.place(this.clamp({ scale, left: this.box.left - x * scale, top: this.box.top - y * scale }));
+        }
+
+        // The whole shorter side, centred across. On tall photos the window's
+        // centre sits on the upper third line, where a portrait's head usually is.
+        initialData() {
+            const side = Math.min(this.naturalWidth, this.naturalHeight);
+            const centre = Math.min(this.naturalHeight - side / 2, Math.max(side / 2, this.naturalHeight / 3));
+            return { x: (this.naturalWidth - side) / 2, y: centre - side / 2, width: side, height: side };
         }
 
         getImageData() { return { naturalWidth: this.naturalWidth, naturalHeight: this.naturalHeight }; }
-        getContainerData() { return { width: this.width, height: this.height }; }
+        // The whole stage: the photo area and, when shown, the zoom slider.
+        getContainerData() { return { width: this.width, height: this.height + (this.zoomHeight || 0) }; }
         getCropBoxData() {
             return { left: this.selection.x, top: this.selection.y, width: this.selection.width, height: this.selection.height };
         }
-        setCropBoxData({ left, top, width, height }) { this.selection.$change(left, top, width, height); }
 
         resize() {
             const stage = this.element.parentElement;
+            if (!stage || !this.naturalWidth) return;
+            const zoomHeight = this.zoomBar?.offsetHeight || 0;
             const width = stage.clientWidth;
+            // A square photo area when the host sets the height, else the stage's own.
             const preferredHeight = this.options.maxHeight
-                ? Math.min(this.options.maxHeight, width * this.naturalHeight / this.naturalWidth)
-                : stage.clientHeight;
-            const cssMaxHeight = parseFloat(getComputedStyle(stage).maxHeight);
-            const height = Math.min(preferredHeight, Number.isFinite(cssMaxHeight) ? cssMaxHeight : Infinity);
-            if (!width || !height || !this.naturalWidth) return;
-            if (this.ready && width === this.width && height === this.height) return;
-            // The first window leaves a margin so its brackets sit inside the photo.
-            const side = Math.min(this.naturalWidth, this.naturalHeight) * 0.9;
+                ? Math.min(this.options.maxHeight, width)
+                : stage.clientHeight - zoomHeight;
+            const cssMaxHeight = parseFloat(getComputedStyle(stage).maxHeight) - zoomHeight;
+            const height = Math.floor(Math.min(preferredHeight, Number.isFinite(cssMaxHeight) ? cssMaxHeight : Infinity));
+            if (!width || !(height > 0)) return;
+            if (this.ready && width === this.width && height === this.height && zoomHeight === this.zoomHeight) return;
             // Image readiness can arrive while Back has hidden the stage. Until
             // a first layout exists there are no image coordinates to preserve.
-            const hasSelection = this.ready && this.width > 0 && this.height > 0
-                && this.selection.width > 0 && this.selection.height > 0;
-            const selected = hasSelection ? this.getData() : {
-                x: (this.naturalWidth - side) / 2, y: (this.naturalHeight - side) / 2, width: side, height: side
-            };
+            const selected = this.box ? this.getData() : this.initialData();
             this.adjusting = true;
             try {
                 this.width = width;
                 this.height = height;
+                this.zoomHeight = zoomHeight;
                 this.canvas.style.width = '100%';
                 this.canvas.style.height = `${height}px`;
-                const scale = Math.min(width / this.naturalWidth, height / this.naturalHeight);
-                this.image.$setTransform(scale, 0, 0, scale,
-                    (width - this.naturalWidth) / 2, (height - this.naturalHeight) / 2);
+                const inset = Math.round(Math.min(24, Math.max(12, Math.min(width, height) * 0.05)));
+                const size = Math.max(1, Math.min(width, height) - inset * 2);
+                this.box = { left: (width - size) / 2, top: (height - size) / 2, size };
+                this.selection.$change(this.box.left, this.box.top, size, size);
+                this.minScale = size / Math.min(this.naturalWidth, this.naturalHeight);
+                // Zoom reaches a 128px source square, enough for a face in a group
+                // photo, and never less than four times the whole-photo zoom.
+                this.maxScale = Math.max(this.minScale * 4, size / 128);
                 this.setData(selected);
             } finally { this.adjusting = false; }
         }
 
-        disable() { this.disabled = true; this.canvas.disabled = true; this.clearAdjusting?.(); }
-        enable() { this.disabled = false; this.canvas.disabled = false; }
+        disable() {
+            this.disabled = true;
+            this.canvas.disabled = true;
+            if (this.zoomInput) this.zoomInput.disabled = true;
+            this.clearAdjusting?.();
+        }
+        enable() {
+            this.disabled = false;
+            this.canvas.disabled = false;
+            if (this.zoomInput) this.zoomInput.disabled = false;
+        }
         toCanvas(options) { return this.selection.$toCanvas(options); }
         destroy() {
             this.destroyed = true;
             this.ready = false;
             this.clearAdjusting?.();
             this.ambient?.remove();
+            this.zoomBar?.remove();
             if (this.stage) {
                 this.stage.removeAttribute('data-lwc-crop-stage');
                 delete this.stage.dataset.state;

@@ -2656,15 +2656,13 @@
                     document.getElementById('uploadPart').style.display = 'none';
                     document.getElementById('croppingPart').style.display = 'block';
                     cropper = new LwcPortraitCropper(cropImage, {
-                        maxHeight: 320,
+                        maxHeight: 400,
                         error: () => failProfileUpload(version),
                         ready() {
                             if (version !== profileReadVersion) return;
                             cropImage.onerror = null;
                             window.requestAnimationFrame(syncProfileCropLayout);
                         },
-                        minCropBoxWidth: 200,
-                        minCropBoxHeight: 150,
                     });
                 } catch (_) {
                     failProfileUpload(version);

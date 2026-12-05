@@ -3,10 +3,11 @@
  *
  * Stage: the photo sits on a blurred, dimmed copy of itself instead of a
  *   checkerboard, so letterboxing reads as part of the photo.
- * Window: a round cut-out inside Cropper's square selection; corner brackets
- *   and edge pills replace the 5px blue dots.
- * Motion: the photo develops in, the window draws in, thirds appear only while
- *   adjusting, and Crop and save flies the circle into the page's portrait. */
+ * Window: a fixed round cut-out centred in the stage. The photo moves beneath
+ *   it: drag anywhere to place it, and zoom with the slider, wheel or pinch.
+ * Motion: the photo develops in and the window draws in. While adjusting, the
+ *   surround lifts so the rest of the photo shows and thirds appear in the
+ *   window. Crop and save flies the circle into the page's portrait. */
 
 [data-lwc-crop-stage] {
     --crop-dim: rgb(8 12 18 / 0.62);
@@ -62,9 +63,17 @@
     display: none;
 }
 
+/* The window never takes the pointer: a drag anywhere moves the photo. */
 [data-lwc-crop-stage] cropper-selection {
-    outline: 1px solid var(--crop-soft-line);
-    outline-offset: 0;
+    pointer-events: none;
+}
+
+[data-lwc-crop-stage] cropper-handle[action="move"] {
+    cursor: grab;
+}
+
+[data-lwc-crop-stage][data-adjusting] cropper-handle[action="move"] {
+    cursor: grabbing;
 }
 
 .lwc-crop-ring {
@@ -107,102 +116,111 @@
     opacity: 1;
 }
 
+/* While the photo moves, the surround lifts so what is about to enter the
+ * window is visible; it settles back when the hand lets go. */
 [data-lwc-crop-stage][data-adjusting] .lwc-crop-ring {
     box-shadow:
         0 0 0 2.5px var(--crop-line),
-        0 0 0 200vmax rgb(8 12 18 / 0.72);
+        0 0 0 200vmax rgb(8 12 18 / 0.34);
 }
 
-[data-lwc-crop-stage] cropper-crosshair {
-    display: none;
-}
-
-[data-lwc-crop-stage] cropper-handle.cropper-face {
-    --theme-color: transparent !important;
-    background: transparent;
-    cursor: grab;
-}
-
-[data-lwc-crop-stage][data-adjusting] cropper-handle.cropper-face {
-    cursor: grabbing;
-}
-
-/* Resize handles: larger hit areas, drawn as brackets and pills. */
-[data-lwc-crop-stage] cropper-handle[action$="-resize"] {
-    --theme-color: transparent !important;
-    z-index: 2;
-    width: 32px;
-    height: 32px;
-}
-
-[data-lwc-crop-stage] cropper-handle[action$="-resize"]::after {
-    background: none;
-    transition: transform 160ms var(--lwc-ease-standard, ease), opacity 200ms ease;
-}
-
-[data-lwc-crop-stage]:not([data-state="ready"]) cropper-handle[action$="-resize"]::after {
+/* ===== Zoom: a slider under the photo, with magnifiers at either end ===== */
+[data-lwc-crop-stage] > .lwc-crop-zoom {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    box-sizing: border-box;
+    height: 48px;
+    padding: 0 16px;
+    background: rgb(8 12 18 / 0.5);
+    color: rgb(255 255 255 / 0.72);
+    font-size: 15px;
     opacity: 0;
+    transition: opacity 320ms var(--lwc-ease-enter, ease-out);
 }
 
-[data-lwc-crop-stage] cropper-handle:is([action="n-resize"], [action="s-resize"]) {
-    width: 56px;
-    left: 50%;
-    transform: translateX(-50%);
+[data-lwc-crop-stage][data-state="ready"] > .lwc-crop-zoom {
+    opacity: 1;
 }
 
-[data-lwc-crop-stage] cropper-handle[action="n-resize"] { top: -16px; }
-[data-lwc-crop-stage] cropper-handle[action="s-resize"] { bottom: -16px; }
-
-[data-lwc-crop-stage] cropper-handle:is([action="e-resize"], [action="w-resize"]) {
-    height: 56px;
-    top: 50%;
-    transform: translateY(-50%);
+.lwc-crop-zoom > i {
+    flex: none;
+    cursor: pointer;
 }
 
-[data-lwc-crop-stage] cropper-handle[action="e-resize"] { right: -16px; }
-[data-lwc-crop-stage] cropper-handle[action="w-resize"] { left: -16px; }
+.lwc-crop-zoom input[type="range"] {
+    --lwc-crop-zoom: 0%;
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    cursor: pointer;
+    appearance: none;
+    -webkit-appearance: none;
+    touch-action: pan-y;
+}
 
-[data-lwc-crop-stage] cropper-handle:is([action="n-resize"], [action="s-resize"])::after {
-    width: 22px;
+.lwc-crop-zoom input[type="range"]::-webkit-slider-runnable-track {
     height: 4px;
     border-radius: 999px;
-    background: var(--crop-line);
-    box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
+    background: linear-gradient(to right, var(--crop-line) var(--lwc-crop-zoom), var(--crop-soft-line) var(--lwc-crop-zoom));
 }
 
-[data-lwc-crop-stage] cropper-handle:is([action="e-resize"], [action="w-resize"])::after {
-    width: 4px;
-    height: 22px;
+.lwc-crop-zoom input[type="range"]::-moz-range-track {
+    height: 4px;
     border-radius: 999px;
-    background: var(--crop-line);
+    background: linear-gradient(to right, var(--crop-line) var(--lwc-crop-zoom), var(--crop-soft-line) var(--lwc-crop-zoom));
+}
+
+.lwc-crop-zoom input[type="range"]::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+    margin-top: -8px;
+    border: 0;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.lwc-crop-zoom input[type="range"]::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+    border: 0;
+    border-radius: 50%;
+    background: #fff;
     box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
 }
 
-[data-lwc-crop-stage] cropper-handle:is([action="ne-resize"], [action="nw-resize"], [action="se-resize"], [action="sw-resize"]) {
-    transform: none;
+.lwc-crop-zoom input[type="range"]:focus-visible {
+    outline: none;
 }
 
-[data-lwc-crop-stage] cropper-handle[action="nw-resize"] { top: -16px; left: -16px; }
-[data-lwc-crop-stage] cropper-handle[action="ne-resize"] { top: -16px; right: -16px; left: auto; }
-[data-lwc-crop-stage] cropper-handle[action="sw-resize"] { bottom: -16px; left: -16px; top: auto; }
-[data-lwc-crop-stage] cropper-handle[action="se-resize"] { bottom: -16px; right: -16px; top: auto; left: auto; }
-
-[data-lwc-crop-stage] cropper-handle:is([action="ne-resize"], [action="nw-resize"], [action="se-resize"], [action="sw-resize"])::after {
-    width: 16px;
-    height: 16px;
-    border: 0 solid var(--crop-line);
-    border-radius: 3px;
-    filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5));
+.lwc-crop-zoom input[type="range"]:focus-visible::-webkit-slider-thumb {
+    box-shadow: 0 0 0 3px var(--lwc-accent), 0 1px 4px rgb(0 0 0 / 0.45);
 }
 
-[data-lwc-crop-stage] cropper-handle[action="nw-resize"]::after { border-width: 3.5px 0 0 3.5px; translate: 4px 4px; }
-[data-lwc-crop-stage] cropper-handle[action="ne-resize"]::after { border-width: 3.5px 3.5px 0 0; translate: -4px 4px; }
-[data-lwc-crop-stage] cropper-handle[action="sw-resize"]::after { border-width: 0 0 3.5px 3.5px; translate: 4px -4px; }
-[data-lwc-crop-stage] cropper-handle[action="se-resize"]::after { border-width: 0 3.5px 3.5px 0; translate: -4px -4px; }
+.lwc-crop-zoom input[type="range"]:focus-visible::-moz-range-thumb {
+    box-shadow: 0 0 0 3px var(--lwc-accent), 0 1px 4px rgb(0 0 0 / 0.45);
+}
 
-@media (hover: hover) {
-    [data-lwc-crop-stage] cropper-handle[action$="-resize"]:hover::after {
-        transform: translate(-50%, -50%) scale(1.25);
+.lwc-crop-zoom input[type="range"]:disabled {
+    cursor: default;
+}
+
+/* Short screens give every pixel to the photo; pinch, wheel and keys still zoom. */
+@media (max-height: 480px) {
+    [data-lwc-crop-stage] > .lwc-crop-zoom {
+        display: none;
     }
 }
 
@@ -288,6 +306,7 @@
 @media (prefers-reduced-motion: reduce) {
     [data-lwc-crop-stage] *,
     [data-lwc-crop-stage] > .lwc-crop-ambient,
+    [data-lwc-crop-stage] > .lwc-crop-zoom,
     .lwc-crop-ring {
         transition: none !important;
     }
