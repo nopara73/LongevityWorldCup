@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Reflection;
 using LongevityWorldCup.Website;
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Business.EntryBilling;
 using LongevityWorldCup.Website.Controllers;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -19,6 +20,24 @@ namespace LongevityWorldCup.Tests;
 
 public sealed class ApplicationPaymentReconciliationTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EnabledEntryBilling_ReturnsPayerFormForNewChargeBeforeNormalCheckout(bool upgrade)
+    {
+        using var fixture = new Fixture();
+        var billing = new EntryInvoiceStore(fixture.Database);
+        var result = await fixture.CreateThroughController(upgrade, billing);
+        Assert.True(result.Success);
+        Assert.Equal("invoice-1", result.InvoiceId);
+        var link = new Uri(result.CheckoutLink!);
+        Assert.Equal("https://longevityworldcup.com", link.GetLeftPart(UriPartial.Authority));
+        Assert.StartsWith("/billing/entry/", link.AbsolutePath);
+        var checkout = billing.Checkout(link.Segments.Last());
+        Assert.Equal(("https://pay.example.test/i/invoice-1", false), checkout!.Value);
+        Assert.NotNull(fixture.Store.GetByInvoice(result.InvoiceId!));
+    }
+
     [Fact]
     public async Task RetiredCheckout_ReturnsKnownApplicationsToReviewWithoutCreatingAPayment()
     {
@@ -427,11 +446,12 @@ public sealed class ApplicationPaymentReconciliationTests
         public ApplicationPaymentReconciler Reconciler(ApplicationPaymentStore? store = null) => new(store ?? Store, Provider, Mail, Config,
             Environment, NullLogger<ApplicationPaymentReconciler>.Instance, Clock);
 
-        public async Task<(bool Success, string? CheckoutLink, string? InvoiceId, string? Error)> CreateThroughController(bool result = false)
+        public async Task<(bool Success, string? CheckoutLink, string? InvoiceId, string? Error)> CreateThroughController(bool result = false, EntryInvoiceStore? billing = null)
         {
             using var cache = new MemoryCache(new MemoryCacheOptions());
             var retries = new ApplicationSubmissionRetryStore(cache, Path.Combine(_root, "responses"), Clock);
-            var controller = new ApplicationController(Environment, NullLogger<ApplicationController>.Instance, retries, Store, Provider)
+            var controller = new ApplicationController(Environment, NullLogger<ApplicationController>.Instance, retries, Store, Provider,
+                entryInvoicing: new() { Enabled = billing is not null }, entryInvoices: billing)
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
             };

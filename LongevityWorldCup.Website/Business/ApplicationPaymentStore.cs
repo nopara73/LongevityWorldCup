@@ -144,22 +144,7 @@ public sealed class ApplicationPaymentStore
 
     private void Write(Action<SqliteConnection> work) => Write(db => { work(db); return 0; });
 
-    private T Write<T>(Func<SqliteConnection, T> work) => _database.Run(db =>
-    {
-        // NORMAL WAL commits can disappear on power loss. Flush payment/dispatch state before
-        // exposing checkout or contacting SMTP, without changing other services' write policy.
-        using var pragma = db.CreateCommand();
-        pragma.CommandText = "PRAGMA synchronous;";
-        var previous = Convert.ToInt32(pragma.ExecuteScalar());
-        pragma.CommandText = "PRAGMA synchronous=FULL;";
-        pragma.ExecuteNonQuery();
-        try { return work(db); }
-        finally
-        {
-            pragma.CommandText = $"PRAGMA synchronous={previous};";
-            pragma.ExecuteNonQuery();
-        }
-    });
+    private T Write<T>(Func<SqliteConnection, T> work) => _database.RunDurably(work);
 
     private static void BindPayment(SqliteCommand command, ApplicationPayment payment)
     {

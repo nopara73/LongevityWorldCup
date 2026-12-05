@@ -1,4 +1,5 @@
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Business.EntryBilling;
 using LongevityWorldCup.Website.Middleware;
 using LongevityWorldCup.Website.Tools;
 using SQLitePCL;
@@ -34,6 +35,7 @@ namespace LongevityWorldCup.Website
 
         public static void Main(string[] args)
         {
+            if (EntryBillingCommand.TryRun(args)) return;
             if (RecoveryBackupCommand.TryRun(args)) return;
             InitializeDefaultConfig(); // Ensure default config file is created
 
@@ -342,6 +344,20 @@ namespace LongevityWorldCup.Website
             builder.Services.AddSingleton<IBtcpayInvoiceClient, BtcpayInvoiceClient>();
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddSingleton<ApplicationPaymentStore>();
+            var invoicing = builder.Configuration.GetSection("EntryInvoicing").Get<EntryInvoicingOptions>() ?? new();
+            builder.Services.AddSingleton(invoicing);
+            builder.Services.AddSingleton<EntryInvoiceStore>();
+            if (invoicing.Enabled)
+            {
+                foreach (var name in new[] { nameof(EntryPaymentEvidence), nameof(MnbExchangeRates), nameof(SzamlaAgent), nameof(StripeEntryRefunds) })
+                    builder.Services.AddHttpClient(name, client => client.Timeout = TimeSpan.FromSeconds(20))
+                        .RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+                builder.Services.AddSingleton<EntryPaymentEvidence>();
+                builder.Services.AddSingleton<MnbExchangeRates>();
+                builder.Services.AddSingleton<SzamlaAgent>();
+                builder.Services.AddSingleton<StripeEntryRefunds>();
+                builder.Services.AddHostedService<EntryInvoiceWorker>();
+            }
             builder.Services.AddSingleton<IApplicationPaymentEmailSender, SmtpApplicationPaymentEmailSender>();
             builder.Services.AddSingleton<ApplicationPaymentReconciler>();
             if (builder.Configuration.GetValue("EnableApplicationPaymentReconciliation", builder.Environment.IsProduction()))

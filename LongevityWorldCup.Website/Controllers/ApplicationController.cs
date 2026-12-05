@@ -1,4 +1,5 @@
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Business.EntryBilling;
 using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.Http.Timeouts;
 using MailKit.Net.Smtp;
@@ -30,7 +31,9 @@ namespace LongevityWorldCup.Website.Controllers
         IBtcpayInvoiceClient btcpayInvoices,
         DiscountSignupReportService? discountSignupReports = null,
         SiteStatisticsService? statistics = null,
-        IAthleteSnapshotProvider? athleteSnapshots = null) : ControllerBase
+        IAthleteSnapshotProvider? athleteSnapshots = null,
+        EntryInvoicingOptions? entryInvoicing = null,
+        EntryInvoiceStore? entryInvoices = null) : ControllerBase
     {
         private readonly IWebHostEnvironment _environment = environment ?? throw new ArgumentNullException(nameof(environment));
         private readonly ILogger<ApplicationController> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -1758,6 +1761,7 @@ namespace LongevityWorldCup.Website.Controllers
                 ExpirationMinutes: BtcpayInvoiceClient.MaximumInvoiceExpirationMinutes);
 
             _applicationPayments.Register(config, invoiceRequest, DateTimeOffset.UtcNow);
+            var billingToken = entryInvoicing?.Enabled == true ? entryInvoices!.Enroll(invoiceRequest) : null;
 
             using var dependencyTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             dependencyTimeout.CancelAfter(PublicRequestTimeoutPolicies.ApplicationExternalDependencyTimeout);
@@ -1766,7 +1770,16 @@ namespace LongevityWorldCup.Website.Controllers
             {
                 var invoiceResult = await _btcpayInvoices.CreateInvoiceAsync(config, invoiceRequest, dependencyTimeout.Token);
                 if (invoiceResult.Success)
+                {
                     _applicationPayments.AttachInvoice(orderId, invoiceResult.InvoiceId!);
+                    if (billingToken is not null)
+                    {
+                        entryInvoices!.AttachCheckout(billingToken, invoiceResult.CheckoutLink!);
+                        var origin = _environment.IsProduction() ? new Uri("https://longevityworldcup.com") : new Uri(invoiceRequest.RedirectUrl!);
+                        var checkout = new Uri(origin, "/billing/entry/" + billingToken);
+                        return (true, checkout.AbsoluteUri, invoiceResult.InvoiceId, null);
+                    }
+                }
                 return (invoiceResult.Success, invoiceResult.CheckoutLink, invoiceResult.InvoiceId, invoiceResult.Error);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)

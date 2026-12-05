@@ -1,0 +1,44 @@
+@model LongevityWorldCup.Website.Business.EntryBilling.InvoiceBuyer
+@using LongevityWorldCup.Website.Business.EntryBilling
+@addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
+@{ Layout = null; }
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Billing details · Longevity World Cup</title>
+    <link rel="stylesheet" href="/css/entry-billing.css">
+</head>
+<body>
+<main>
+    <header><span>Longevity World Cup</span><h1>Billing details</h1></header>
+    <form method="post" asp-antiforgery="true">
+        @if (!ViewData.ModelState.IsValid) { <div asp-validation-summary="All" role="alert"></div> }
+        <label>Who is paying?
+            <select asp-for="BuyerType" required>
+                <option value="">Choose one</option><option value="private">Private individual</option><option value="business">Business or organization</option>
+            </select>
+        </label>
+        <label>Billing name<input asp-for="Name" autocomplete="billing name" maxlength="160" required></label>
+        <label>Billing email<input asp-for="Email" type="email" autocomplete="billing email" maxlength="254" required></label>
+        <label>Billing country or territory
+            <select asp-for="Country" autocomplete="billing country" required>
+                <option value="">Choose a country or territory</option>
+                @foreach (var country in InvoiceBuyer.Countries) { <option value="@country.Key">@country.Value</option> }
+            </select>
+        </label>
+        <label>Street address<input asp-for="Address" autocomplete="billing street-address" maxlength="240" required></label>
+        <div class="locality">
+            <label>City or locality<input asp-for="City" autocomplete="billing address-level2" maxlength="100" required></label>
+            <label>Postal code, if used<input asp-for="PostalCode" autocomplete="billing postal-code" maxlength="24"></label>
+        </div>
+        <label>State or province, if used<input asp-for="Region" autocomplete="billing address-level1" maxlength="100"></label>
+        <label class="business-id">Business tax ID, if applicable<input asp-for="BusinessTaxId" maxlength="64"></label>
+        <label class="consent"><input asp-for="EmailConsent"><span>Send my invoice and any corrections by email.<small>Leave unchecked for postal delivery.</small></span></label>
+        <button type="submit">Continue to payment <span aria-hidden="true">→</span></button>
+    </form>
+    <footer><a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></footer>
+</main>
+</body>
+</html>

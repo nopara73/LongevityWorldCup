@@ -82,6 +82,22 @@ public sealed class DatabaseManager : IDisposable
         }
     }
 
+    // Flush financial records before exposing checkout or dispatching an external document.
+    internal T RunDurably<T>(Func<SqliteConnection, T> work) => Run(db =>
+    {
+        using var pragma = db.CreateCommand();
+        pragma.CommandText = "PRAGMA synchronous;";
+        var previous = Convert.ToInt32(pragma.ExecuteScalar());
+        pragma.CommandText = "PRAGMA synchronous=FULL;";
+        pragma.ExecuteNonQuery();
+        try { return work(db); }
+        finally
+        {
+            pragma.CommandText = $"PRAGMA synchronous={previous};";
+            pragma.ExecuteNonQuery();
+        }
+    });
+
     public void Run(Action<SqliteConnection> work)
     {
         Enter();

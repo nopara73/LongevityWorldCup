@@ -24,6 +24,8 @@ The Threads and Facebook integrations are not intended as general user login sys
 
 ## Storage and retention
 
+When invoicing is active for paid athlete entries, we collect the payer’s billing name, address, email, buyer type, any business tax ID supplied, and invoice delivery preference. We use these details privately for invoicing and bookkeeping. Számlázz.hu issues and delivers electronic invoices and submits applicable invoice data to Hungary’s tax authority, NAV. We retain billing and correction records for the applicable statutory retention period.
+
 Configured API credentials may be stored by the Longevity World Cup operator in local or server configuration files required for the website to function. They are retained only for as long as needed to operate and maintain the integration.
 
 ## Third-party services

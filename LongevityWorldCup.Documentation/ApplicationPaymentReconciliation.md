@@ -1,5 +1,7 @@
 # Application payment reconciliation
 
+Customer tax documents for newly enrolled paid orders have their own issuance, delivery and refund workflow. [Hungarian invoices for athlete entries](EntryInvoicing.md)
+
 Payment tracking begins with a durable order record before BTCPay invoice creation. A successful response attaches the invoice before checkout is returned to the applicant. If the response is lost, the worker recovers only that exact order with BTCPay's authenticated `orderId` query. Multiple or mismatched matches fail closed. The original store and provider URL must still match configuration. Payment writes use SQLite `synchronous=FULL` under the database gate and restore the previous setting afterward, so dispatch intent is flushed before the external side effect without changing other services' write policy.
 
 The worker scans at startup and every minute, processing up to 25 due orders per pass. It observes new invoices every minute for the first day, hourly through day 25, then daily, including expired/invalid invoices that may be paid or settled manually later. Provider and definite mail failures retry with exponential delay capped at one hour. External operations each have a 30-second cancellation deadline. Two-minute database leases and conditional updates prevent concurrent workers from dispatching the same notification. No database lock is held during network operations.
