@@ -35,7 +35,7 @@
         ['.home-page #lwc-countdown-box', 'enter'],
         ['.home-page .lwc-merch-grid', 'stagger'],
         ['#hall-of-fame .age-reduction, #hall-of-fame .archive-mobile-card-age-reduction', 'count-in'],
-        ['#current-btc, #goal-btc', 'count-in'],
+        // The prize pool counts itself (homepage.js); its goal is a fixed target.
         // The short homepage preview can make an entrance. The full standings must
         // be readable on the first frame of a scroll or rank jump.
         ['.homepage-main #athleteLeaderboard > table > tbody', 'stagger', ':scope > tr:not(.leaderboard-skeleton-row)'],
