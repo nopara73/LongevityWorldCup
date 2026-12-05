@@ -59,6 +59,7 @@
 
     interface RadarLabelChart {
         readonly width: number;
+        readonly height: number;
         readonly data: { readonly labels?: readonly unknown[]; readonly datasets: ReadonlyArray<{ readonly data: readonly unknown[] }> };
     }
 
@@ -955,6 +956,33 @@
                 radarTextContext.restore();
                 return measured;
             }
+            function valueLines(chart: RadarLabelChart, label: string, index: number): string[] {
+                var value = Number(chart.data.datasets[0]?.data[index]);
+                var names = axisLabelNames(label, chart.width);
+                return Number.isFinite(value) ? names.concat(String(Math.round(value))) : names;
+            }
+            // Chart.js shrinks the web by at most half its radius to fit the labels.
+            // Once a side label needs more than that, only Chart.js's own off-centre
+            // shift keeps the wider side on the canvas, so centring steps aside.
+            var centringCheck = { key: '', fits: false };
+            function centringFits(chart: RadarLabelChart): boolean {
+                var labels = chart.data.labels || [];
+                var key = chart.width + 'x' + chart.height + ':' + labels.join('|') + ':' + chart.data.datasets[0]?.data.join('|');
+                if (centringCheck.key === key) return centringCheck.fits;
+                var inset = chart.width < 160 ? 12 : 4;
+                var halfWidth = chart.width / 2 - inset;
+                var radius = Math.floor(Math.min(chart.width, chart.height) / 2) - inset;
+                var size = axisLabelSize(chart.width);
+                var movement = 0;
+                labels.forEach(function (name, index) {
+                    var across = Math.abs(Math.cos(2 * Math.PI * index / labels.length - Math.PI / 2));
+                    if (across < 0.05) return;
+                    var widest = Math.max(...valueLines(chart, String(name), index).map(function (line) { return textWidth(line, size); }));
+                    movement = Math.max(movement, ((radius + 6) * across + widest - halfWidth) / across);
+                });
+                centringCheck = { key: key, fits: movement < radius / 2 - 1 };
+                return centringCheck.fits;
+            }
             // Chart.js centres the web between the widest labels on either side, so
             // one long name ("Inflammation") pushes the web off the card's centre
             // line. A side label is padded with blank space on its outer side up to
@@ -968,7 +996,7 @@
                 var labels = chart?.data.labels || [];
                 var count = labels.length;
                 var across = count ? Math.cos(2 * Math.PI * index / count - Math.PI / 2) : 0;
-                if (Math.abs(across) > 0.05 && names.length) {
+                if (chart && Math.abs(across) > 0.05 && names.length && centringFits(chart)) {
                     var size = axisLabelSize(width);
                     var widths = names.map(function (name) { return textWidth(name, size); });
                     var mirror = axisLabelNames(String(labels[(count - index) % count] ?? ''), width);
