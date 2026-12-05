@@ -1629,9 +1629,79 @@ function bindStageArming(button: HTMLButtonElement | null): void {
     }).observe(button, { attributes: true, attributeFilter: ["disabled"] });
 }
 
+// ---------------------------------------------------------------- one screen
+// The dashboard is one screen. The portrait stage is the only part of the
+// card that gives way: when the perks and the command deck do not fit under
+// the full portrait, the stage gives up height, down to a slim banner, so the
+// commands stay in the card instead of leaving it for a docked bar. Only when
+// even the banner leaves no room does the deck fall back to the dock, as
+// before. Athlete selection already fits its field and two actions.
+const STAGE_FLOOR_PX = 120;
+// The dock takes a stack that comes within 12px of the screen's lower edge.
+const STAGE_COMMAND_CLEARANCE_PX = 16;
+
+function documentTop(element: HTMLElement): number {
+    // Offsets ignore the transforms of a card that is still being dealt.
+    let top = 0;
+    for (let node: HTMLElement | null = element; node; node = node.offsetParent as HTMLElement | null) top += node.offsetTop;
+    return top;
+}
+
+function fitPlayerStage(panel: HTMLElement): boolean {
+    const frame = panel.querySelector<HTMLElement>(".athlete-picture-frame");
+    const before = panel.style.getPropertyValue("--stage-fit") + "|" + panel.classList.contains("is-card-fitted");
+    panel.style.removeProperty("--stage-fit");
+    let fits = false;
+    if (frame && !panel.hidden && panel.offsetHeight) {
+        const natural = frame.offsetHeight;
+        const commands = panel.querySelector<HTMLElement>(":scope > .flow-action-stack, :scope > .flow-action-dock-placeholder:not([hidden])");
+        const style = getComputedStyle(panel);
+        const pageBottom = documentTop(panel) + panel.offsetHeight + parseFloat(style.marginBottom || "0");
+        const commandsBottom = commands ? documentTop(commands) + commands.offsetHeight + STAGE_COMMAND_CLEARANCE_PX : 0;
+        const room = document.documentElement.clientHeight - Math.max(pageBottom, commandsBottom);
+        const fitted = Math.floor(natural + Math.min(0, room));
+        fits = fitted >= Math.min(natural, STAGE_FLOOR_PX);
+        if (fits && fitted < natural) panel.style.setProperty("--stage-fit", `${fitted}px`);
+    }
+    panel.classList.toggle("is-card-fitted", fits);
+    panel.classList.toggle("is-stage-fitted", Boolean(panel.style.getPropertyValue("--stage-fit")));
+    return before !== panel.style.getPropertyValue("--stage-fit") + "|" + fits;
+}
+
+function bindPlayerStageFit(): void {
+    const panels = Array.from(document.querySelectorAll<HTMLElement>(".play-dashboard-panel"));
+    if (!panels.length) return;
+    let observer: ResizeObserver | null = null;
+    const fitAll = (): void => {
+        let changed = false;
+        panels.forEach(panel => {
+            // Watch what the stage makes room for, never the stage itself, so
+            // fitting it cannot report a resize of its own.
+            panel.querySelectorAll(":scope > :not(.play-dashboard-visual)")
+                .forEach(child => observer?.observe(child));
+            changed = fitPlayerStage(panel) || changed;
+        });
+        if (changed) window.LwcFlowActionDock?.refreshNow?.();
+    };
+    if ("ResizeObserver" in window) observer = new ResizeObserver(fitAll);
+    const panelObserver = new MutationObserver(fitAll);
+    panels.forEach(panel => {
+        panelObserver.observe(panel, { attributes: true, attributeFilter: ["class", "hidden"] });
+        // The desktop stage eases to a new height when the screen crosses a
+        // size step, after the resize has been fitted: fit where it lands.
+        panel.addEventListener("transitionend", event => {
+            if (event.propertyName === "--stage-h") fitAll();
+        });
+    });
+    // Fit before the dock measures the resized screen on its next frame.
+    window.addEventListener("resize", fitAll);
+    fitAll();
+}
+
 function initPlayerStage(): void {
     document.querySelectorAll<HTMLElement>(".play-athlete-card .athlete-picture-frame, .play-dashboard-card .athlete-picture-frame")
         .forEach(bindStageBackdrop);
+    bindPlayerStageFit();
     bindStageCaption(document.getElementById("athleteSelectionTitle"));
     bindStageCaption(document.getElementById("athleteDashboardTitle"));
     const input = document.getElementById("playAthleteInput");

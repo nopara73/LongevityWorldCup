@@ -123,8 +123,8 @@ public sealed class DashboardAthleteCardBrowserTests(
 
     [Theory]
     [InlineData(1440, 640, false)]
-    [InlineData(1280, 720, true)]
-    [InlineData(1366, 768, false)]
+    [InlineData(1280, 600, true)]
+    [InlineData(1366, 640, false)]
     public async Task DockedDashboard_IsOneCentredCommandGroup(int width, int height, bool dark)
     {
         await using var context = await NewContextAsync(Browser, App, new()
@@ -133,7 +133,8 @@ public sealed class DashboardAthleteCardBrowserTests(
             ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
             ReducedMotion = ReducedMotion.Reduce
         });
-        // An amateur's discounts push the actions below the fold, so they dock.
+        // On these short screens an amateur's discounts push the actions below
+        // the fold even under a banner-high portrait, so they dock.
         await context.AddInitScriptAsync(
             """
             const athlete = {

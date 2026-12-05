@@ -93,6 +93,42 @@ public sealed class PlayAthleteSelectionCardBrowserTests(
         Assert.True(positions[1] >= 0, "The directory error must stay below the field.");
     }
 
+    // On the desktop card the search status has a line of its own under the
+    // field, so "No matching athlete." never moves Back and Select.
+    [Theory]
+    [InlineData(1280, 720, false)]
+    [InlineData(1440, 900, true)]
+    public async Task Selection_NoMatchStatusLeavesTheActionsInPlace(int width, int height, bool dark)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height },
+            ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/select-athlete");
+        var input = page.Locator("#playAthleteInput");
+        await Assertions.Expect(input).ToBeEditableAsync();
+        await page.WaitForFunctionAsync("() => !document.body.classList.contains('play-route-hydrating')");
+        await page.EvaluateAsync("() => document.fonts.ready");
+        await WaitForFiniteAnimationsAsync(page);
+        const string actions = """
+            () => {
+                const tops = [...document.querySelectorAll('.play-athlete-actions .flow-action')].map(action => Math.round(action.getBoundingClientRect().top));
+                const status = document.getElementById('playAthleteError').getBoundingClientRect();
+                return [...tops, status.height && status.bottom <= Math.min(...tops) ? 1 : 0];
+            }
+            """;
+        var empty = await page.EvaluateAsync<int[]>(actions);
+        await input.FillAsync("zzzz no matching athlete zzzz");
+        await Assertions.Expect(page.Locator("#playAthleteError")).ToHaveTextAsync("No matching athlete.");
+        await WaitForFiniteAnimationsAsync(page);
+        var noMatch = await page.EvaluateAsync<int[]>(actions);
+        Assert.Equal(empty[..^1], noMatch[..^1]);
+        Assert.True(noMatch[^1] == 1, $"{width}x{height}: the status should sit above the actions.");
+    }
+
     [Theory]
     [InlineData(1440, 900, false, 16)]
     [InlineData(390, 844, true, 16)]

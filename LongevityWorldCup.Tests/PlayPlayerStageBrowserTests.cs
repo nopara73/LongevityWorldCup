@@ -152,4 +152,59 @@ public sealed class PlayPlayerStageBrowserTests(
         Assert.True(await page.Locator("#athleteDashboardActions").EvaluateAsync<bool>("e => !e.classList.contains('flow-action-stack--docked') && e.getBoundingClientRect().bottom <= innerHeight"));
         await FlowActionDockBrowserTests.ExpectNoHorizontalOverflowAsync(page);
     }
+
+    // When three perks and the commands do not fit under the full portrait, the
+    // portrait gives way so the commands stay in the player card on one screen.
+    // A taller screen gets the whole portrait back, also when the desktop stage
+    // eases across its 820px height step after the resize. Only when even a
+    // banner leaves no room do the commands fall back to the dock.
+    [Theory]
+    [InlineData(1280, 720, false)]
+    [InlineData(390, 844, true)]
+    public async Task ThreePerks_StageGivesWaySoCommandsStayInTheCard(int width, int height, bool phone)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height },
+            ReducedMotion = ReducedMotion.NoPreference,
+            IsMobile = phone,
+            HasTouch = phone
+        });
+        await context.AddInitScriptAsync(SavedAthlete + """
+            athlete.PersonalLink='https://example.test/stage-test-athlete';
+            sessionStorage.setItem('selectedAthlete',JSON.stringify(athlete));
+            localStorage.setItem('gmaHasPerfectGuess','1');
+            """);
+        var page = await context.NewPageAsync();
+        await ReadyAsync(page, "/dashboard");
+        await WaitForFiniteAnimationsAsync(page);
+        await Assertions.Expect(page.Locator(".play-dashboard-discounts .pro-discount-line")).ToHaveCountAsync(3);
+        await ExpectDashboardAsync(page, "in-card");
+        await FlowActionDockBrowserTests.ExpectNoHorizontalOverflowAsync(page);
+        if (phone) return;
+
+        foreach (var (screenHeight, want) in new[] { (1600, "full"), (760, "in-card"), (880, "in-card"), (640, "docked"), (720, "in-card") })
+        {
+            await page.SetViewportSizeAsync(width, screenHeight);
+            await ExpectDashboardAsync(page, want);
+        }
+    }
+
+    private static Task ExpectDashboardAsync(IPage page, string want) => page.WaitForFunctionAsync("""
+        want => {
+            const panel = document.getElementById('athleteDashboardPanel');
+            const actions = document.getElementById('athleteDashboardActions');
+            const frame = panel.querySelector('.athlete-picture-frame').getBoundingClientRect();
+            const title = document.getElementById('athleteDashboardTitle').getBoundingClientRect();
+            const docked = actions.classList.contains('flow-action-stack--docked');
+            const fitted = panel.style.getPropertyValue('--stage-fit') !== '';
+            const inCard = !docked && panel.contains(actions)
+                && actions.getBoundingClientRect().bottom <= innerHeight - 12
+                && document.documentElement.scrollHeight <= innerHeight
+                && frame.height >= 120 && Math.abs(title.bottom - frame.bottom) <= 2;
+            if (want === 'full') return inCard && !fitted && Math.round(frame.height) === 320;
+            if (want === 'docked') return docked && !fitted;
+            return inCard;
+        }
+        """, want);
 }
