@@ -88,7 +88,7 @@ window.getMainProofInstructionsInnerHTML = function (): string {
 }
 
 window.getSubProofInstructionsInnerHTML = function (): string {
-    return "These images will be <strong>public</strong>, so you're encouraged to censor any irrelevant information.";
+    return "We hide your name and personal address on the <strong>public</strong> proof. We may use the payer’s name and address privately for a required invoice if they are visible on your upload. You can cover personal details before uploading.";
 }
 
 // Canonical display order: matches bortz-age.html UI (card order in DOM). Pheno-age-only users see the same order for their 9 biomarkers.
