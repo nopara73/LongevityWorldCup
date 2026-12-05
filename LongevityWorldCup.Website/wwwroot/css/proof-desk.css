@@ -6,7 +6,9 @@
  *   the page; the sheet answers with a marching outline and a lifting symbol.
  * With proofs: the sheet becomes a compact toolbar with a decorative arrival
  *   animation; the pages and the tracker take the desk, and the
- *   tracker stays in view while you scroll the pages.
+ *   tracker stays in view while you scroll the pages. The desk takes this
+ *   layout as soon as files are being prepared, so the first page lands in
+ *   place instead of moving everything a second time.
  * Tracker: a thicker meter, and each confirmed item gets a stamp and a wash.
  *
  * Landscape phones (max-height 480px) keep the page's existing compact grid. */
@@ -109,7 +111,7 @@
     }
 
     /* ===== Docked toolbar (with proofs) ===== */
-    body.proof-upload-has-proofs .proof-upload-main .proof-upload-start {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-start {
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto;
         align-items: center;
@@ -121,7 +123,7 @@
         box-shadow: var(--lwc-shadow-sm);
     }
 
-    body.proof-upload-has-proofs .proof-upload-main .proof-upload-intro {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-intro {
         flex-direction: row;
         align-items: center;
         gap: 0.9rem;
@@ -129,41 +131,41 @@
         text-align: left;
     }
 
-    body.proof-upload-has-proofs .proof-upload-main .proof-upload-symbol {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-symbol {
         width: 44px;
         height: 44px;
         border-radius: 13px;
         font-size: 1.2rem;
     }
 
-    body.proof-upload-has-proofs .proof-upload-main .proof-upload-intro-copy {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-intro-copy {
         width: auto;
     }
 
-    body.proof-upload-has-proofs .proof-upload-main .proof-upload-intro .proof-upload-copy {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-intro .proof-upload-copy {
         font-size: 0.92rem;
         line-height: 1.4;
     }
 
-    body.proof-upload-has-proofs .proof-upload-main .proof-upload-intro .proof-upload-copy.smaller-text {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-intro .proof-upload-copy.smaller-text {
         margin-top: 0.35rem;
         padding-top: 0;
         border-top: 0;
         font-size: 0.82rem;
     }
 
-    body.proof-upload-has-proofs .proof-upload-main .proof-upload-start .options-container.proof-upload-primary-action {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-start .options-container.proof-upload-primary-action {
         width: auto;
         min-width: 15rem;
         padding: 0.85rem 1rem;
     }
 
     /* ===== Workspace ===== */
-    body.proof-upload-has-proofs .proof-upload-main .proof-upload-workspace > * {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-workspace > * {
         animation: proof-desk-reveal 360ms var(--lwc-ease-enter, ease-out) both;
     }
 
-    body.proof-upload-has-proofs .proof-upload-main .proof-upload-workspace > #biomarker-checklist {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-workspace > #biomarker-checklist {
         animation-delay: 90ms;
     }
 }
@@ -172,12 +174,14 @@
     /* Container rem units also respond to enlarged text. Keep the original
        wrapping workspace and page scroll when two readable columns do not fit. */
     @container proof-desk (min-width: 54rem) {
-        body.proof-upload-has-proofs .proof-upload-workspace #biomarker-checklist {
+        body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-workspace #biomarker-checklist {
             position: sticky;
             top: calc(var(--site-sticky-height, 0px) + 1rem);
             /* Reserve the action row even before it docks. Otherwise its own
-               appearance can shrink this column and release the dock again. */
-            max-height: calc(100dvh - var(--site-sticky-height, 0px) - max(6rem, var(--flow-action-dock-height, 0px)) - 2rem);
+               appearance can shrink this column and release the dock again.
+               Also leave the page's own bottom space, so the tracker's band
+               stays on screen when the page is scrolled to its end. */
+            max-height: calc(100dvh - var(--site-sticky-height, 0px) - max(6rem, var(--flow-action-dock-height, 0px)) - 4rem);
             overflow-y: auto;
             overscroll-behavior: contain;
             scrollbar-width: thin;
@@ -186,29 +190,29 @@
 }
 
 @container proof-desk (max-width: 48rem) {
-    body.proof-upload-has-proofs .proof-upload-workspace #biomarker-checklist {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-workspace #biomarker-checklist {
         min-width: 0;
         flex-shrink: 1;
     }
 
-    body.proof-upload-has-proofs .proof-upload-main .proof-upload-start {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-start {
         grid-template-columns: 1fr;
     }
 
-    body.proof-upload-has-proofs .proof-upload-main .proof-upload-start .options-container.proof-upload-primary-action {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-start .options-container.proof-upload-primary-action {
         width: auto;
         min-width: 0;
         margin: 0;
         padding: 0 min(1rem, 16px) 1rem;
     }
 
-    body.proof-upload-has-proofs .proof-upload-main .proof-upload-intro {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-intro {
         align-items: flex-start;
         flex-wrap: wrap;
         padding-inline: min(1rem, 16px);
     }
 
-    body.proof-upload-has-proofs .proof-upload-main .proof-upload-intro-copy {
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-intro-copy {
         flex-basis: 14rem;
     }
 
@@ -327,7 +331,7 @@
 
     body.proof-desk-dragging .proof-upload-main .proof-upload-start::after,
     body.proof-desk-dragging .proof-upload-main .proof-upload-symbol i,
-    body.proof-upload-has-proofs .proof-upload-main .proof-upload-workspace > *,
+    body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-workspace > *,
     :root body #biomarker-checklist .biomarker-checkbox:checked,
     :root body #biomarker-checklist.is-complete .proof-tracker-meter > span {
         animation: none;

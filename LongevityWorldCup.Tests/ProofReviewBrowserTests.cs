@@ -681,13 +681,15 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
     internal static Task EditorReadyAsync(IPage page) =>
         page.Locator(".proof-edit-sheet:not([hidden])").WaitForAsync();
 
-    internal static async Task<IPage> PrepareAsync(IBrowserContext context, bool onboarding)
+    internal static async Task<IPage> PrepareAsync(IBrowserContext context, bool onboarding, bool fullTracker = false)
     {
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         await context.AddInitScriptAsync("""
             sessionStorage.setItem('selectedAthlete', JSON.stringify({Name:'Proof Review Test',DisplayName:'Proof Review Test',Biomarkers:[]}));
             sessionStorage.setItem('biomarkerData', JSON.stringify({DateOfBirth:{Year:1980,Month:5,Day:20},Biomarkers:[{Date:'2026-09-01',AlbGL:45,GluMmolL:5.1}]}));
             """);
+        // Every Bortz marker, so the tracker runs past the screen.
+        if (fullTracker) await context.AddInitScriptAsync(ProofUploadLayoutBrowserTests.AthleteState);
         var page = await context.NewPageAsync();
         await page.GotoAsync(onboarding ? "/apply?fake=1" : "/play/proof-upload.html", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         if (onboarding)

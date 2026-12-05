@@ -29,8 +29,12 @@ public sealed class ProofReviewWorkspaceBrowserTests(PlaywrightBrowserFixture br
 
         var layout = await page.EvaluateAsync<double[]>(
             """
-            () => {
+            async () => {
                 const card = document.getElementById('proofImageContainer');
+                // Bring the card's end above the action dock, where the footer rests in place.
+                const dock = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--flow-action-dock-height')) || 0;
+                scrollBy(0, card.getBoundingClientRect().bottom - (innerHeight - dock) + 8);
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                 const cardStyle = getComputedStyle(card);
                 const head = card.querySelector(':scope > .proof-review-head');
                 const headStyle = getComputedStyle(head);
@@ -69,6 +73,46 @@ public sealed class ProofReviewWorkspaceBrowserTests(PlaywrightBrowserFixture br
         Assert.True(layout[8] >= 6, $"{scenario}: pages should rest on a visible mat, not fill the tile edge to edge ({layout[8]}px).");
         await Assertions.Expect(page.Locator(".proof-undo i.fa-rotate-left")).ToHaveCountAsync(1);
         await Assertions.Expect(page.Locator(".proof-undo")).ToHaveAccessibleNameAsync("Undo removal");
+        await ExpectNoHorizontalOverflowAsync(page);
+    }
+
+    [Theory]
+    [InlineData(false, 390, true)]
+    [InlineData(false, 1440, false)]
+    [InlineData(true, 390, false)]
+    [InlineData(true, 1440, true)]
+    public async Task Status_StaysInViewWhileTheCardsRunPastTheScreen(bool onboarding, int width, bool dark)
+    {
+        await using var context = await CreateContextAsync(width, dark);
+        var page = await ProofReviewBrowserTests.PrepareAsync(context, onboarding, fullTracker: true);
+        await ClearSampleAsync(page);
+        await UploadAsync(page, CreatePages(8));
+        var scenario = $"{(onboarding ? "apply" : "proofs")} {width}";
+
+        // Remove the first page with the top of the grid on screen and the card's end far below it.
+        await page.Locator(".proof-review-head").EvaluateAsync("head => head.scrollIntoView({ block: 'start' })");
+        await page.Locator(".proof-page-remove").First.ClickAsync();
+        Assert.True(await page.Locator(".proof-undo").EvaluateAsync<bool>("""
+            undo => {
+                const card = document.getElementById('proofImageContainer').getBoundingClientRect();
+                const dock = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--flow-action-dock-height')) || 0;
+                const rect = undo.getBoundingClientRect();
+                return card.bottom > innerHeight - dock + 1 && rect.top >= 0 && rect.bottom <= innerHeight - dock + 1
+                    && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.closest('.proof-undo') === undo;
+            }
+            """), $"{scenario}: Undo should rest above the action dock while the pages run past it.");
+
+        // Confirm the tracker's last item: its band and meter stay on screen above the items.
+        await page.Locator("#biomarker-checklist .biomarker-checkbox").Last.CheckAsync();
+        Assert.True(await page.Locator("#biomarker-checklist .proof-tracker-head").EvaluateAsync<bool>("""
+            head => {
+                const rect = head.getBoundingClientRect();
+                const top = document.documentElement.classList.contains('sticky-progress-visible') ? 44 : 0;
+                const fill = head.querySelector('.proof-tracker-meter > span').getBoundingClientRect();
+                return rect.top >= top - 0.5 && rect.bottom <= innerHeight && fill.width > 0
+                    && head.contains(document.elementFromPoint(rect.x + 24, rect.y + rect.height / 2));
+            }
+            """), $"{scenario}: the tracker band and its meter should stay in view while its items scroll.");
         await ExpectNoHorizontalOverflowAsync(page);
     }
 
