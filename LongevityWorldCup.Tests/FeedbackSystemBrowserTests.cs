@@ -219,7 +219,9 @@ public sealed class FeedbackSystemBrowserTests(
         Assert.DoesNotContain("✓", await page.Locator("#bitcoinCopyStatus").AriaSnapshotAsync());
         var copied = await page.EvaluateAsync<string[]>("""
             () => {
-                const ticket = document.getElementById('copiedText').closest('.btc-address');
+                // The stub takes the tint; the whole ticket around it takes the success edge.
+                const stub = document.getElementById('copiedText').closest('.btc-address');
+                const ticket = stub.closest('.btc-ticket-card');
                 const probe = document.createElement('span');
                 document.body.append(probe);
                 probe.style.color = 'var(--lwc-success)';
@@ -227,9 +229,8 @@ public sealed class FeedbackSystemBrowserTests(
                 probe.style.color = 'var(--lwc-success-soft)';
                 const soft = getComputedStyle(probe).color;
                 probe.remove();
-                const style = getComputedStyle(ticket);
-                const mark = getComputedStyle(ticket.querySelector('.copy-btn i'));
-                return [style.backgroundColor, soft, style.borderTopColor, success, mark.color];
+                const mark = getComputedStyle(stub.querySelector('.copy-btn i'));
+                return [getComputedStyle(stub).backgroundColor, soft, getComputedStyle(ticket).borderTopColor, success, mark.color];
             }
             """);
 

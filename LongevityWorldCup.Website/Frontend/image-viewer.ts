@@ -757,9 +757,9 @@ interface Window {
         historyEntry = false;
         dialog.setAttribute('data-state', 'closing');
         const home = set[index] ?? source;
-        if (home && home !== source) {
-            // Back restores the opening scroll position after popstate returns.
-            // Place the selected print once that restoration has finished.
+        if (home && (home !== source || location.hash)) {
+            // Back restores the scroll position and fragment focus after popstate.
+            // Let it finish before placing the selected image and returning focus.
             await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
         }
         if (home) options.beforeClose?.(home);
