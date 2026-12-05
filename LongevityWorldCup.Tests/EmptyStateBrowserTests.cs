@@ -80,6 +80,7 @@ public sealed class EmptyStateBrowserTests(PlaywrightBrowserFixture browserFixtu
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         var search = page.Locator("#athleteSearch");
         // Records the frame after a board's empty state appears: entrance, landing and the ping on its way back.
+        // Rings and shakes are script animations; the controls' own CSS transitions are not counted.
         const string watchArrival = """
             ([selector, wayBack]) => { window.reviewArrival = new Promise(resolve => {
                 const observer = new MutationObserver(() => {
@@ -89,14 +90,14 @@ public sealed class EmptyStateBrowserTests(PlaywrightBrowserFixture browserFixtu
                     requestAnimationFrame(() => resolve([
                         host.classList.contains('lwc-empty--enter') ? 1 : 0,
                         host.querySelector('.lwc-empty__art').getAnimations().filter(a => a.animationName === 'lwc-empty-land').length,
-                        document.querySelector(wayBack).getAnimations().filter(a => !a.animationName).length,
+                        document.querySelector(wayBack).getAnimations().filter(a => !(a instanceof CSSAnimation || a instanceof CSSTransition)).length,
                     ]));
                 });
                 observer.observe(document.body, { childList: true, subtree: true, attributes: true });
             }); }
             """;
         const string arrival = "() => Promise.race([window.reviewArrival, new Promise((_, reject) => setTimeout(() => reject(new Error('No empty state arrived.')), 15000))])";
-        const string gesturesOnBody = "e => e.querySelector('.lwc-empty__float').getAnimations().filter(a => !a.animationName).length";
+        const string gesturesOnBody = "e => e.querySelector('.lwc-empty__float').getAnimations().filter(a => !(a instanceof CSSAnimation || a instanceof CSSTransition)).length";
         for (var i = 0; i < 3; i++)
         {
             await page.EvaluateAsync(watchArrival, new[] { ".no-results-empty-state", ".no-results-empty-state .show-all-athletes-btn" });
@@ -108,7 +109,7 @@ public sealed class EmptyStateBrowserTests(PlaywrightBrowserFixture browserFixtu
             await page.WaitForFunctionAsync("() => !document.querySelector('.lwc-empty--enter')");
             // Another miss on the same board: one head shake once typing settles, on the same host.
             await search.PressSequentiallyAsync("qq");
-            await page.WaitForFunctionAsync("() => document.querySelector('.no-results-empty-state .lwc-empty__float').getAnimations().some(a => !a.animationName)");
+            await page.WaitForFunctionAsync("() => document.querySelector('.no-results-empty-state .lwc-empty__float').getAnimations().some(a => !(a instanceof CSSAnimation || a instanceof CSSTransition))");
             Assert.Equal(1, await host.EvaluateAsync<int>(gesturesOnBody));
             Assert.True(await host.EvaluateAsync<bool>("e => e === window.reviewEmptyHost && !e.classList.contains('lwc-empty--enter')"));
             // The button leaves with the empty state; the keyboard continues from the search.
@@ -133,7 +134,7 @@ public sealed class EmptyStateBrowserTests(PlaywrightBrowserFixture browserFixtu
         Assert.Equal(new[] { 1, 1, 1 }, await page.EvaluateAsync<int[]>(arrival));
         await page.WaitForFunctionAsync("() => !document.querySelector('.lwc-empty--enter')");
         await search.PressSequentiallyAsync("qq");
-        await page.WaitForFunctionAsync("() => document.querySelector('.flag-empty .lwc-empty__float').getAnimations().some(a => !a.animationName)");
+        await page.WaitForFunctionAsync("() => document.querySelector('.flag-empty .lwc-empty__float').getAnimations().some(a => !(a instanceof CSSAnimation || a instanceof CSSTransition))");
 
         // Reduced motion: no landing, ping or shake.
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
