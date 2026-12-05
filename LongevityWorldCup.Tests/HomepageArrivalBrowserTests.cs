@@ -21,6 +21,12 @@ public sealed class HomepageArrivalBrowserTests(
         await context.AddInitScriptAsync("""
             window.arrivalStarts = [];
             window.hiddenPodiumFrames = 0;
+            window.arrivalReachedPaint = false;
+            window.observeOpeningFrame = () => {
+                window.arrivalReachedPaint ||= document.getAnimations().some(animation =>
+                    animation.id === 'homepage-arrival' && animation.playState === 'running'
+                    && animation.effect.target.getClientRects().length > 0);
+            };
             const animate = Element.prototype.animate;
             Element.prototype.animate = function(...args) {
                 const animation = animate.apply(this, args);
@@ -33,10 +39,6 @@ public sealed class HomepageArrivalBrowserTests(
                         startTime: animation.startTime,
                         end: timing.duration + timing.delay,
                         opacity: Number(getComputedStyle(this).opacity)
-                    });
-                    if (window.arrivalStarts.length === 1) requestAnimationFrame(() => {
-                        window.arrivalReachedPaint = document.getAnimations()
-                            .some(a => a.id === 'homepage-arrival' && a.playState === 'running');
                     });
                 });
                 return animation;
@@ -309,6 +311,9 @@ public sealed class HomepageArrivalBrowserTests(
                 frame.nativeHandle = requestFrame(time => {
                     if (!heldFrames.delete(handle)) return;
                     frame.callback(time);
+                    // Observe the frame that starts the animation. A busy renderer can
+                    // finish the entire bounded entrance before its next frame runs.
+                    if (window.observeOpeningFrame) queueMicrotask(window.observeOpeningFrame);
                 });
             });
         };

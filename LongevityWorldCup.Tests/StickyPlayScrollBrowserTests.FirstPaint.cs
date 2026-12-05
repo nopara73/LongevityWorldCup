@@ -34,6 +34,65 @@ public sealed partial class StickyPlayScrollBrowserTests
     }
 
     [Theory]
+    [InlineData(1440, ColorScheme.Dark)]
+    [InlineData(390, ColorScheme.Light)]
+    public async Task VisibleCompactPlay_StaysPaintedWhenTheScrollTimelineLags(int width, ColorScheme colorScheme)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(),
+            ViewportSize = new() { Width = width, Height = 844 },
+            ColorScheme = colorScheme,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/");
+        await page.EvaluateAsync("() => document.fonts.ready");
+        await page.EvaluateAsync("() => scrollTo({ top: 700, behavior: 'instant' })");
+        await page.WaitForFunctionAsync("""
+            () => {
+                const bar = document.querySelector('#site-sticky-header[data-scroll-handoff].visible');
+                return scrollY > 500 && bar && Number(getComputedStyle(bar).opacity) === 1;
+            }
+            """);
+        var restored = await page.EvaluateAsync<ScrollState>($$"""
+            () => {
+                const bar = document.getElementById('site-sticky-header');
+                const presence = bar.getAnimations().find(animation => animation.animationName === 'site-sticky-presence');
+                const currentTime = presence.currentTime;
+                // Reproduce the previous timeline sample seen after Back changed the scroll range.
+                presence.currentTime = CSS.percent(currentTime.value * .985);
+                const state = ({{Snapshot}})();
+                presence.currentTime = currentTime;
+                return state;
+            }
+            """);
+        Assert.True(restored.PastBanner);
+        AssertScrolledState(restored);
+
+        var bar = page.Locator("#site-sticky-header");
+        await page.EvaluateAsync("() => scrollTo({ top: 0, behavior: 'instant' })");
+        await page.WaitForFunctionAsync("""
+            () => {
+                const bar = document.getElementById('site-sticky-header');
+                return scrollY === 0 && !bar.classList.contains('visible') && bar.getAnimations().some(animation =>
+                    animation.animationName === 'site-sticky-presence' && animation.effect.getComputedTiming().progress === 0);
+            }
+            """);
+        var reverseOpacity = await bar.EvaluateAsync<double>("""
+            bar => {
+                // The compositor can already have the new offset while script still has the old class.
+                bar.classList.add('visible');
+                const opacity = Number(getComputedStyle(bar).opacity);
+                bar.classList.remove('visible');
+                return opacity;
+            }
+            """);
+        Assert.Equal(0, reverseOpacity);
+    }
+
+    [Theory]
     [InlineData(1440, false)]
     [InlineData(1440, true)]
     [InlineData(390, false)]
