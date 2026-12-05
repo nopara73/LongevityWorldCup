@@ -1365,6 +1365,8 @@ class ProofReview {
 
     setProgress(progress: { label: string; completed: number; total: number } | null): void {
         this.progress = progress;
+        // Pages lay out for preparing files too, so the first page lands without a second layout.
+        document.body?.classList.toggle('proof-upload-preparing', Boolean(progress));
         this.render();
     }
 

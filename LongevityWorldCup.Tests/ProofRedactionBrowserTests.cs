@@ -546,6 +546,14 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         {
             Assert.True(await page.EvaluateAsync<bool>("matchMedia('(hover: none), (pointer: coarse)').matches"));
             await Assertions.Expect(page.Locator(".proof-page-preview .proof-page-zoom-hint").First).ToHaveCSSAsync("opacity", "1");
+            var mark = await page.Locator(".proof-page-preview").First.EvaluateAsync<double[]>("""
+                preview => {
+                    const mat = preview.getBoundingClientRect();
+                    const hint = preview.querySelector('.proof-page-zoom-hint').getBoundingClientRect();
+                    return [hint.width, hint.left - (mat.left + mat.width / 2), hint.top - (mat.top + mat.height / 2)];
+                }
+                """);
+            Assert.True(mark[0] <= 36 && mark[1] > 0 && mark[2] > 0, "On touch, the edit mark should rest on the mat's lower corner, not over the page.");
             await page.Locator(".proof-page-preview").First.ScrollIntoViewIfNeededAsync();
             await SaveEvidenceAsync(page, $"touch-thumbnail-{width}-{(dark ? "dark" : "light")}");
         }
