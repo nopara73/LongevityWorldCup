@@ -204,6 +204,80 @@ public sealed class NewsletterUnsubscribeBrowserTests(
         Assert.EndsWith("/unsubscribe", page.Url);
     }
 
+    [Theory]
+    [InlineData(1440, 900, false)]
+    [InlineData(1440, 900, true)]
+    [InlineData(390, 844, false)]
+    [InlineData(390, 844, true)]
+    public async Task Sequence_RefusalSitsUnderTheFieldAndDoneLeadsWithTheConfirmation(int width, int height, bool dark)
+    {
+        await using var context = await UnsubscribeContextAsync(width, height, dark);
+        await context.RouteAsync("**/api/home/unsubscribe", route => route.FulfillAsync(new() { Status = 200, Body = "Unsubscription successful." }));
+        var page = await OpenAsync(context);
+        var at = $"{width}px (dark: {dark})";
+
+        // Refused: the explanation answers right under the field, before the send button on phones.
+        await page.Locator("#email").FillAsync("not-an-email");
+        await page.Locator("#unsubscribe-button").ClickAsync();
+        await Assertions.Expect(page.Locator("#message")).ToHaveTextAsync("Enter a valid email address.");
+        var refused = await SequenceLayoutAsync(page);
+        Assert.True(refused.MessageTop >= refused.FieldBottom - 1, $"Refusal at {at} sat above the field.");
+        if (width < 560) Assert.True(refused.MessageBottom <= refused.ButtonTop + 1, $"Refusal at {at} sat under the send button, away from the field.");
+        Assert.True(refused.LeadVisible && refused.ButtonFilled, $"Refusal at {at} changed the instruction or the send button.");
+
+        // Done: the instruction has been carried out, the confirmation leads the band and the send button stands down.
+        await page.Locator("#email").FillAsync("athlete@example.test");
+        await page.Locator("#unsubscribe-button").ClickAsync();
+        await Assertions.Expect(page.Locator("#message")).ToHaveTextAsync("Removed athlete@example.test from the yearly newsletter.");
+        var done = await SequenceLayoutAsync(page);
+        Assert.False(done.LeadVisible, $"The carried-out instruction still showed at {at}.");
+        Assert.True(done.MessageBottom <= done.LabelTop + 1, $"The confirmation at {at} did not lead the band.");
+        Assert.False(done.ButtonFilled, $"The send button at {at} stayed armed after the removal.");
+
+        // A new address returns the page to its entry state.
+        await page.Locator("#email").FillAsync("another@example.test");
+        await Assertions.Expect(page.Locator("#message")).ToBeEmptyAsync();
+        var entry = await SequenceLayoutAsync(page);
+        Assert.True(entry.LeadVisible && entry.ButtonFilled, $"Editing at {at} did not restore the instruction and the send button.");
+    }
+
+    private static async Task<SequenceLayout> SequenceLayoutAsync(IPage page)
+    {
+        await page.Mouse.MoveAsync(0, 0);
+        return await page.EvaluateAsync<SequenceLayout>(
+            """
+            () => {
+                const box = selector => document.querySelector(selector).getBoundingClientRect();
+                const probe = document.createElement('span');
+                probe.style.color = 'var(--lwc-accent)';
+                document.body.append(probe);
+                const accent = getComputedStyle(probe).color;
+                probe.remove();
+                const button = document.querySelector('#unsubscribe-button');
+                return {
+                    FieldBottom: box('#email').bottom,
+                    LabelTop: box('#unsubscribe-form label').top,
+                    ButtonTop: box('#unsubscribe-button').top,
+                    MessageTop: box('#message').top,
+                    MessageBottom: box('#message').bottom,
+                    LeadVisible: document.querySelector('.unsubscribe-copy').getClientRects().length > 0,
+                    ButtonFilled: getComputedStyle(button).backgroundColor === accent
+                };
+            }
+            """);
+    }
+
+    private sealed class SequenceLayout
+    {
+        public double FieldBottom { get; set; }
+        public double LabelTop { get; set; }
+        public double ButtonTop { get; set; }
+        public double MessageTop { get; set; }
+        public double MessageBottom { get; set; }
+        public bool LeadVisible { get; set; }
+        public bool ButtonFilled { get; set; }
+    }
+
     private Task<IBrowserContext> UnsubscribeContextAsync(int width = 390, int height = 844, bool dark = false) =>
         NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = height }, ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light, ReducedMotion = ReducedMotion.Reduce });
 
