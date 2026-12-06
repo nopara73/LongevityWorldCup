@@ -5935,7 +5935,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 .search-reason-popover{
     position:fixed; inset:auto; margin:0; box-sizing:border-box;
     width:max-content; max-width:calc(100vw - 16px); max-height:calc(100dvh - 16px);
-    padding:.8rem 1rem; border:1px solid var(--lwc-border-strong); border-radius:.75rem;
+    padding:min(.8rem, 4vw) min(1rem, 5vw); border:1px solid var(--lwc-border-strong); border-radius:.75rem;
     background:var(--lwc-surface); color:var(--lwc-ink);
     box-shadow:0 8px 32px rgba(0,0,0,.22);
     font:inherit; font-size:.9rem; line-height:1.5;
@@ -6018,7 +6018,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     background:var(--lwc-surface); color:var(--lwc-ink);
     border:1px solid var(--lwc-border); border-radius:var(--lwc-radius-md, 10px);
     box-shadow:var(--lwc-shadow-md);
-    max-height:calc(100dvh - 16px); overflow:auto; overscroll-behavior:contain;
+    max-height:calc(100dvh - var(--site-visible-sticky-height, 0px) - 16px); overflow:auto; overscroll-behavior:contain;
     font-variant-numeric:tabular-nums;
 }
 .lb-peek[hidden]{ display:none; }

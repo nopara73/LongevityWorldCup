@@ -28,6 +28,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     let peekContentKey = "";
     let refreshing = false;
     let pointerX = 0;
+    let placedAtX: number | undefined;
     let peekScrollX = 0;
     let peekScrollY = 0;
 
@@ -211,16 +212,18 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     }
 
     function placePeek(row: HTMLTableRowElement, clientX?: number): void {
+        placedAtX = clientX;
         const rowBox = row.getBoundingClientRect();
         const x = clientX ?? (row.querySelector(".athlete-name") ?? row).getBoundingClientRect().right;
         // Leave the pointer's column clear to scan vertically in either direction.
-        const roomRight = window.innerWidth - x - 24;
+        const viewportWidth = document.documentElement.clientWidth;
+        const roomRight = viewportWidth - x - 24;
         const roomLeft = x - 24;
         peek.style.maxWidth = "";
         const preferred = peek.offsetWidth;
         const right = roomRight >= preferred || (roomLeft < preferred && roomRight >= roomLeft);
-        const room = right ? roomRight : roomLeft;
-        if (clientX !== undefined && room < preferred) peek.style.maxWidth = `${Math.max(0, room)}px`;
+        const room = clientX === undefined ? viewportWidth - 24 : right ? roomRight : roomLeft;
+        if (room < preferred) peek.style.maxWidth = `${Math.max(0, room)}px`;
         const width = peek.offsetWidth;
         const left = right ? x + 12 : x - 12 - width;
         const height = peek.offsetHeight;
@@ -231,8 +234,9 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         const top = below ? rowBox.bottom + 8 : above;
         peekRegion.classList.toggle("to-right", right);
         peekRegion.classList.toggle("below", below);
-        peekRegion.style.left = `${Math.max(12, Math.min(window.innerWidth - width - 12, left))}px`;
-        peekRegion.style.top = `${Math.max(8, Math.min(window.innerHeight - height - 8, top))}px`;
+        peekRegion.style.left = `${Math.max(12, Math.min(viewportWidth - width - 12, left))}px`;
+        const topEdge = (window.lwcPageHeaderInset?.(row) ?? 0) + 8;
+        peekRegion.style.top = `${Math.max(topEdge, Math.min(window.innerHeight - height - 8, top))}px`;
     }
 
     function cancelPeekTimer(): void {
@@ -337,6 +341,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     });
     document.addEventListener("pointerdown", event => { if (!peekRegion.contains(event.target as Node | null)) hidePeek(); }, true);
     window.addEventListener("resize", hidePeek);
+    window.addEventListener("lwc:sticky-header-change", () => { if (peekRow) placePeek(peekRow, placedAtX); });
     window.addEventListener("pagehide", hidePeek);
     finePointer.addEventListener("change", hidePeek);
     document.addEventListener("lwc:standings-ready", event => {

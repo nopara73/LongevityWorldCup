@@ -403,6 +403,21 @@ public sealed class EventLivingFeedBrowserTests(
         await Assertions.Expect(page.Locator("#eventAthletePreview")).ToBeHiddenAsync();
     }
 
+    [Fact]
+    public async Task Preview_ShortCardFitsBesideTheLinkBelowTheStickyHeader()
+    {
+        await using var context = await OpenAsync(width: 1440, height: 390);
+        var page = context.Pages[0];
+        var link = page.Locator(".event-message a[data-athlete-slug='feed-a']");
+        await page.Keyboard.PressAsync("Tab");
+        await StickyHeaderPopupBrowserTests.PositionAsync(link, 202);
+        await link.EvaluateAsync("e => e.focus({preventScroll: true})");
+        var card = page.Locator("#eventAthletePreview");
+        await Assertions.Expect(card).ToBeVisibleAsync();
+        await StickyHeaderPopupBrowserTests.AssertClearsHeaderAsync(card);
+        Assert.True(await card.EvaluateAsync<bool>("c => c.scrollHeight <= c.clientHeight + 1"));
+    }
+
 
     [Theory]
     [InlineData(false)]

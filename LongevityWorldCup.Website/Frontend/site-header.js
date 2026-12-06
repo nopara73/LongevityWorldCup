@@ -45,6 +45,15 @@ const nativeHeaderHandoffSupported = CSS.supports('animation-timeline', 'scroll(
 const headerMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let stickyVisibilityThreshold = Infinity;
 let fittedStickyHeight = 0;
+// A popup inside a modal belongs to its own viewport, above the page header.
+window.lwcPageHeaderInset = owner => stickySiteHeader?.classList.contains('visible') && !stickySiteHeader.inert
+    && !owner.closest('dialog[open], [aria-modal="true"], #detailsModal') ? fittedStickyHeight : 0;
+// Keep the opener exposed when a short viewport still has room alongside it.
+window.lwcPopupLeftBeside = (anchor, width, gap, margin) => {
+    if (anchor.right + gap + width <= document.documentElement.clientWidth - margin) return anchor.right + gap;
+    if (anchor.left - gap - width >= margin) return anchor.left - gap - width;
+    return null;
+};
 let fittedRootFontSize = '';
 let headerFontFrame = 0;
 let condenseFit = null;
@@ -105,7 +114,9 @@ document.fonts?.ready.then(queueHeaderFit);
 handleScroll(window.scrollY);
 
 function setHeaderProperty(style, name, value) {
-    if (style.getPropertyValue(name) !== value) style.setProperty(name, value);
+    if (style.getPropertyValue(name) === value) return false;
+    style.setProperty(name, value);
+    return true;
 }
 
 // History restores the reader's position without a gesture. It can deliver
@@ -290,7 +301,10 @@ function syncStickyHeaderVisibility(scrollPos, fitted = false) {
             else control.removeAttribute('tabindex');
         }
     }
-    setHeaderProperty(document.documentElement.style, '--site-visible-sticky-height', (visible ? fittedStickyHeight : 0) + 'px');
+    if (setHeaderProperty(document.documentElement.style, '--site-visible-sticky-height', (visible ? fittedStickyHeight : 0) + 'px')) {
+        // Focus scrolling and the animated handoff can finish in different frames.
+        window.dispatchEvent(new Event('lwc:sticky-header-change'));
+    }
 }
 
 const customAlertDialog = document.getElementById('custom-alert');

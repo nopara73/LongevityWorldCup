@@ -37,6 +37,7 @@ interface LwcCrosshairPoint {
 interface LwcCrosshairOptions {
     readonly points: () => readonly LwcCrosshairPoint[];
     readonly onPick?: (key: string) => void;
+    readonly stickyHeader?: () => HTMLElement | null;
 }
 
 interface LwcChartsApi {
@@ -341,6 +342,7 @@ interface Window {
         let selected = -1;
         let lastText = "";
         let disposed = false;
+        let observedHeader: HTMLElement | null = null;
 
         function show(index: number): void {
             const point = options.points()[index];
@@ -350,6 +352,13 @@ interface Window {
             const screen = new DOMPoint(point.x, point.y).matrixTransform(matrix);
             const box = svg.getBoundingClientRect();
             const hostBox = host!.getBoundingClientRect();
+            const header = options.stickyHeader?.() ?? null;
+            if (header !== observedHeader) {
+                if (observedHeader) resize.unobserve(observedHeader);
+                if (header) resize.observe(header);
+                observedHeader = header;
+            }
+            const visibleTop = Math.max(0, header?.getBoundingClientRect().bottom ?? 0);
             host!.style.setProperty("--lwc-guide-x", screen.x - hostBox.left + host!.scrollLeft + "px");
             host!.style.setProperty("--lwc-guide-y", screen.y - hostBox.top + host!.scrollTop + "px");
             host!.style.setProperty("--lwc-guide-top", box.top - hostBox.top + host!.scrollTop + "px");
@@ -367,7 +376,7 @@ interface Window {
             }
             // A fixed tooltip must not outlive its visible chart. Keep the
             // selected reading so scrolling the focused chart back restores it.
-            if (!box.width || !box.height || box.bottom <= 0 || box.top >= window.innerHeight
+            if (!box.width || !box.height || box.bottom <= visibleTop || box.top >= window.innerHeight
                 || box.right <= 0 || box.left >= document.documentElement.clientWidth) {
                 delete host!.dataset["lwcReading"];
                 tip.hidden = true;
@@ -376,12 +385,12 @@ interface Window {
             tip.hidden = false;
             const margin = 8;
             tip.style.maxWidth = Math.max(1, document.documentElement.clientWidth - margin * 2) + "px";
-            tip.style.maxHeight = Math.max(1, window.innerHeight - margin * 2) + "px";
+            tip.style.maxHeight = Math.max(1, window.innerHeight - visibleTop - margin * 2) + "px";
             const width = tip.offsetWidth;
             const height = tip.offsetHeight;
             const x = screen.x + width + 14 <= window.innerWidth - margin ? screen.x + 14 : screen.x - width - 14;
             tip.style.left = Math.max(margin, Math.min(x, window.innerWidth - width - margin)) + "px";
-            tip.style.top = Math.max(margin, Math.min(screen.y - height / 2, window.innerHeight - height - margin)) + "px";
+            tip.style.top = Math.max(visibleTop + margin, Math.min(screen.y - height / 2, window.innerHeight - height - margin)) + "px";
             tip.tabIndex = tip.scrollHeight > tip.clientHeight ? 0 : -1;
             host!.dataset["lwcReading"] = "";
         }

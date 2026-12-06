@@ -3012,7 +3012,11 @@ function initializeScrollProgress(modalContent) {
             progressBar.setAttribute('aria-valuenow', Math.round(progress * 100));
             progressBar.classList.toggle('visible', scrollHeight > 50);
         }
-        stickyHeader?.classList.toggle('visible', !!name && !guessing && scrollTop > nameTop - 30);
+        const showHeader = !!name && !guessing && scrollTop > nameTop - 30;
+        if (stickyHeader && stickyHeader.classList.contains('visible') !== showHeader) {
+            stickyHeader.classList.toggle('visible', showHeader);
+            window.dispatchEvent(new Event('lwc:sticky-header-change'));
+        }
 
         // Only these two elements move. Keep the rest of the profile outside
         // their per-frame style changes, including all scrolling below the name.
@@ -8007,13 +8011,20 @@ function placeSearchReason() {
     }
     const panel = searchReasonPopover;
     const margin = 8;
+    const topEdge = (window.lwcPageHeaderInset?.(searchReasonOwner) ?? 0) + margin;
     panel.style.maxWidth = `${Math.min(360, document.documentElement.clientWidth - margin * 2)}px`;
-    panel.style.maxHeight = `${innerHeight - margin * 2}px`;
-    const left = Math.max(margin, Math.min(anchor.left + anchor.width / 2 - panel.offsetWidth / 2, document.documentElement.clientWidth - panel.offsetWidth - margin));
+    panel.style.maxHeight = `${Math.max(0, innerHeight - topEdge - margin)}px`;
+    const width = panel.offsetWidth;
+    const height = panel.offsetHeight;
     const below = anchor.bottom + 8;
-    const top = below + panel.offsetHeight <= innerHeight - margin ? below : anchor.top - panel.offsetHeight - 8;
+    const above = anchor.top - height - 8;
+    const fitsBelow = below + height <= innerHeight - margin;
+    const beside = topEdge > margin && !fitsBelow && above < topEdge
+        ? window.lwcPopupLeftBeside?.(anchor, width, 8, margin) ?? null : null;
+    const left = beside ?? Math.max(margin, Math.min(anchor.left + (anchor.width - width) / 2, document.documentElement.clientWidth - width - margin));
+    const top = beside !== null ? anchor.top + (anchor.height - height) / 2 : fitsBelow ? below : above;
     panel.style.left = `${left}px`;
-    panel.style.top = `${Math.max(margin, Math.min(top, innerHeight - panel.offsetHeight - margin))}px`;
+    panel.style.top = `${Math.max(topEdge, Math.min(top, innerHeight - height - margin))}px`;
     panel.tabIndex = panel.scrollHeight > panel.clientHeight ? 0 : -1;
 }
 
@@ -8052,6 +8063,7 @@ function appendSearchReason(host, source, text, terms, className = '') {
             // Font reflow, browser zoom and focus scrolling can settle after the
             // click. Follow the button instead of dismissing the new disclosure.
             window.addEventListener('resize', placeSearchReason, { passive: true });
+            window.addEventListener('lwc:sticky-header-change', placeSearchReason);
             document.addEventListener('scroll', event => {
                 if (!searchReasonPopover.contains(event.target)) placeSearchReason();
             }, { capture: true, passive: true });

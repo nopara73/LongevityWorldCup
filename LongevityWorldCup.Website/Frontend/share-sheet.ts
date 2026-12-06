@@ -398,26 +398,35 @@ interface Window {
         root.setAttribute("aria-modal", String(isSheetMode()));
         if (scrim) scrim.hidden = !isSheetMode();
         syncInert(isSheetMode());
-        root.style.removeProperty("left");
-        root.style.removeProperty("top");
-        if (isSheetMode()) return;
+        if (isSheetMode()) {
+            root.style.removeProperty("left");
+            root.style.removeProperty("top");
+            root.style.removeProperty("max-height");
+            return;
+        }
 
         const gap = 10;
         const pad = 12;
+        const topEdge = (window.lwcPageHeaderInset?.(trigger) ?? 0) + pad;
+        root.style.maxHeight = `${Math.max(0, window.innerHeight - topEdge - pad)}px`;
         const anchor = trigger.getBoundingClientRect();
         const width = root.offsetWidth;
         const height = root.offsetHeight;
         const below = anchor.bottom + gap;
         const above = anchor.top - gap - height;
         const fitsBelow = below + height <= window.innerHeight - pad;
-        const top = Math.min(Math.max(pad, fitsBelow || above < pad ? below : above), window.innerHeight - height - pad);
+        const openAbove = !fitsBelow && above >= topEdge;
+        const beside = topEdge > pad && !fitsBelow && !openAbove
+            ? window.lwcPopupLeftBeside?.(anchor, width, gap, pad) ?? null : null;
+        const preferredTop = beside !== null ? anchor.top + (anchor.height - height) / 2 : openAbove ? above : below;
+        const top = Math.max(topEdge, Math.min(preferredTop, window.innerHeight - height - pad));
         const centre = anchor.left + (anchor.width / 2);
-        const left = Math.min(Math.max(centre - (width / 2), pad), window.innerWidth - width - pad);
-        root.classList.toggle("is-above", !(fitsBelow || above < pad));
+        const left = beside ?? Math.min(Math.max(centre - (width / 2), pad), document.documentElement.clientWidth - width - pad);
+        root.classList.toggle("is-above", openAbove);
         root.style.left = `${Math.round(left)}px`;
-        root.style.top = `${Math.round(Math.max(pad, top))}px`;
+        root.style.top = `${Math.round(top)}px`;
         // The sheet grows out of the trigger it came from.
-        root.style.setProperty("--lwc-share-origin-x", `${Math.round(centre - left)}px`);
+        root.style.setProperty("--lwc-share-origin-x", `${Math.round(Math.max(0, Math.min(width, centre - left)))}px`);
     }
 
     function syncInert(active: boolean): void {
@@ -771,9 +780,11 @@ interface Window {
             place(sheet, current.trigger);
         }
     });
-    window.addEventListener("scroll", () => {
+    function refitPageShare(): void {
         if (sheet && !sheet.hidden && current && !isSheetMode()) place(sheet, current.trigger);
-    }, { passive: true });
+    }
+    window.addEventListener("scroll", refitPageShare, { passive: true });
+    window.addEventListener("lwc:sticky-header-change", refitPageShare);
 
     // Result pages share what they show: the leaderboard, a league or a flag.
     function mountPageEntries(): void {

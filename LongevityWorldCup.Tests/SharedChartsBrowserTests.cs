@@ -124,6 +124,13 @@ public sealed class SharedChartsBrowserTests(PlaywrightBrowserFixture browserFix
         await page.Locator("#trafficDailyChart").PressAsync("End");
         await Expect(page.Locator(".lwc-chart-tip")).ToBeVisibleAsync();
         await Expect(page.Locator(".lwc-chart-tip")).ToContainTextAsync("2 sessions");
+        // The reading follows the selected bar while the desktop header or phone tabs stay pinned.
+        foreach (var (width, height, y, header) in new[] { (1440, 500, 76, ".stats-header"), (390, 844, 50, ".stats-tabs") })
+        {
+            await page.SetViewportSizeAsync(width, height);
+            await StickyHeaderPopupBrowserTests.PositionAsync(page.Locator("#trafficDailyChart"), y);
+            await StickyHeaderPopupBrowserTests.AssertClearsHeaderAsync(page.Locator(".lwc-chart-tip"), header);
+        }
         var urls = await page.EvaluateAsync<string[]>("() => [...document.querySelectorAll('script[src],link[rel=stylesheet]')].map(e=>e.src||e.href).filter(u=>/\\/(charts|motion)\\.(js|css)/.test(u))");
         Assert.Equal(new[] { "/css/charts.css", "/js/charts.js", "/js/motion.js" },
             urls.Select(url => new Uri(url).AbsolutePath).OrderBy(path => path, StringComparer.Ordinal).ToArray());
