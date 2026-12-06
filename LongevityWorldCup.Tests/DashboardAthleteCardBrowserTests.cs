@@ -251,7 +251,8 @@ public sealed class DashboardAthleteCardBrowserTests(
         var before = await page.EvaluateAsync<double>("""
             async () => {
                 await document.fonts.ready;
-                const label = document.querySelector('#athleteDashboardActions .flow-action__label');
+                // Docking reorders the commands, so measure this same label afterwards.
+                const label = window.doubledLabel = document.querySelector('#athleteDashboardActions .flow-action__label');
                 const before = parseFloat(getComputedStyle(label).fontSize);
                 const elements = [document.body, ...document.body.querySelectorAll('*')].filter(e => e instanceof HTMLElement);
                 const sizes = elements.map(e => [e, parseFloat(getComputedStyle(e).fontSize)]);
@@ -264,8 +265,7 @@ public sealed class DashboardAthleteCardBrowserTests(
             async before => {
                 window.LwcFlowActionDock.refreshNow();
                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                const label = document.querySelector('#athleteDashboardActions .flow-action__label');
-                return parseFloat(getComputedStyle(label).fontSize) / before;
+                return parseFloat(getComputedStyle(window.doubledLabel).fontSize) / before;
             }
             """, before);
         Assert.InRange(ratio, 1.99, 2.01);

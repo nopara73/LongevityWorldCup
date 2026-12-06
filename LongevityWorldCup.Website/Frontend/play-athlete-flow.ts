@@ -1647,20 +1647,36 @@ function documentTop(element: HTMLElement): number {
     return top;
 }
 
-function fitPlayerStage(panel: HTMLElement): boolean {
+// What the card last decided from its deck in place, per panel.
+const stageFitDecisions = new WeakMap<HTMLElement, { screen: string; fits: boolean }>();
+
+function fitPlayerStage(panel: HTMLElement, deck: HTMLElement | null): boolean {
     const frame = panel.querySelector<HTMLElement>(".athlete-picture-frame");
     const before = panel.style.getPropertyValue("--stage-fit") + "|" + panel.classList.contains("is-card-fitted");
     panel.style.removeProperty("--stage-fit");
     let fits = false;
     if (frame && !panel.hidden && panel.offsetHeight) {
         const natural = frame.offsetHeight;
-        const commands = panel.querySelector<HTMLElement>(":scope > .flow-action-stack, :scope > .flow-action-dock-placeholder:not([hidden])");
+        const inPlace = Boolean(deck && deck.parentElement === panel);
+        const commands = inPlace ? deck : panel.querySelector<HTMLElement>(":scope > .flow-action-dock-placeholder:not([hidden])");
         const style = getComputedStyle(panel);
         const pageBottom = documentTop(panel) + panel.offsetHeight + parseFloat(style.marginBottom || "0");
         const commandsBottom = commands ? documentTop(commands) + commands.offsetHeight + STAGE_COMMAND_CLEARANCE_PX : 0;
         const room = document.documentElement.clientHeight - Math.max(pageBottom, commandsBottom);
         const fitted = Math.floor(natural + Math.min(0, room));
         fits = fitted >= Math.min(natural, STAGE_FLOOR_PX);
+        // A docked deck leaves a placeholder of its height in the card, but not
+        // always of its margins, so a fit measured then is only an estimate.
+        // Decide from the deck in place; while it is docked, keep that decision
+        // for the same screen and content, so the card and the dock never trade
+        // the deck back and forth.
+        const deckText = deck?.textContent?.length ?? 0;
+        const screen = [window.innerWidth, document.documentElement.clientHeight,
+            getComputedStyle(document.documentElement).fontSize,
+            (panel.textContent?.length ?? 0) - (inPlace ? deckText : 0), deckText].join("|");
+        const decided = stageFitDecisions.get(panel);
+        if (inPlace) stageFitDecisions.set(panel, { screen, fits });
+        else if (decided?.screen === screen) fits = decided.fits;
         if (fits && fitted < natural) panel.style.setProperty("--stage-fit", `${fitted}px`);
     }
     panel.classList.toggle("is-card-fitted", fits);
@@ -1671,15 +1687,19 @@ function fitPlayerStage(panel: HTMLElement): boolean {
 function bindPlayerStageFit(): void {
     const panels = Array.from(document.querySelectorAll<HTMLElement>(".play-dashboard-panel"));
     if (!panels.length) return;
+    // The dock moves a deck out of its card, so keep hold of each card's deck.
+    const decks = new Map<HTMLElement, HTMLElement>();
     let observer: ResizeObserver | null = null;
     const fitAll = (): void => {
         let changed = false;
         panels.forEach(panel => {
+            const deck = decks.get(panel) ?? panel.querySelector<HTMLElement>(":scope > .flow-action-stack");
+            if (deck) decks.set(panel, deck);
             // Watch what the stage makes room for, never the stage itself, so
             // fitting it cannot report a resize of its own.
             panel.querySelectorAll(":scope > :not(.play-dashboard-visual)")
                 .forEach(child => observer?.observe(child));
-            changed = fitPlayerStage(panel) || changed;
+            changed = fitPlayerStage(panel, deck) || changed;
         });
         if (changed) window.LwcFlowActionDock?.refreshNow?.();
     };
