@@ -198,6 +198,67 @@ public sealed class HomepageChromeRegressionBrowserTests(
     }
 
     [Theory]
+    [InlineData(390, false)]
+    [InlineData(768, true)]
+    [InlineData(1440, false)]
+    [InlineData(1440, true)]
+    public async Task HallOfFame_ChampionsStandOnASteppedRostrum(int width, bool dark)
+    {
+        await using var context = await NewContextAsync(Browser, App, ReducedMotion.Reduce);
+        var page = await context.NewPageAsync();
+        await page.SetViewportSizeAsync(width, 900);
+        await page.EmulateMediaAsync(new PageEmulateMediaOptions
+        {
+            ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light
+        });
+        await page.GotoAsync("/", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await SettleLayoutAsync(page);
+
+        var rostrum = await page.EvaluateAsync<RostrumMeasurement>(
+            """
+            () => {
+                const hall = document.querySelector('#hall-of-fame');
+                const metal = token => {
+                    const probe = document.createElement('span');
+                    probe.style.color = `var(${token})`;
+                    hall.append(probe);
+                    const color = getComputedStyle(probe).color;
+                    probe.remove();
+                    return color;
+                };
+                // Plinths in finishing order: first, second, third.
+                const plinths = [1, 2, 3].map(place => [...hall.querySelectorAll(
+                    `.archive-table td:nth-child(${place + 2}) .age-reduction, .archive-mobile-card-winner:nth-child(${place}) .archive-mobile-card-age-reduction`)]
+                    .find(element => element.getClientRects().length > 0));
+                const boxes = plinths.map(plinth => plinth.getBoundingClientRect());
+                const foot = hall.querySelector('.homepage-section-footer').getBoundingClientRect();
+                return {
+                    Heights: boxes.map(box => box.height),
+                    Lefts: boxes.map(box => box.left),
+                    Widths: boxes.map(box => box.width),
+                    FloorDrift: Math.max(...boxes.map(box => Math.abs(box.bottom - foot.top))),
+                    Caps: plinths.map(plinth => getComputedStyle(plinth).borderTopColor),
+                    CapWidths: plinths.map(plinth => parseFloat(getComputedStyle(plinth).borderTopWidth)),
+                    Metals: ['--lwc-gold', '--lwc-silver', '--lwc-bronze'].map(metal)
+                };
+            }
+            """);
+
+        var at = $"{width}px (dark: {dark})";
+        // The podium's shape: the champion's step is tallest, then second, then third...
+        Assert.True(rostrum.Heights[0] > rostrum.Heights[1] + 8 && rostrum.Heights[1] > rostrum.Heights[2] + 8,
+            $"Steps at {at} were {string.Join(" / ", rostrum.Heights)}px; expected first > second > third.");
+        // ...standing second, first, third on one floor, the card's foot strip...
+        Assert.True(rostrum.Lefts[1] < rostrum.Lefts[0] && rostrum.Lefts[0] < rostrum.Lefts[2],
+            $"Steps at {at} stood at {string.Join(" / ", rostrum.Lefts)}px; expected second, first, third from the left.");
+        Assert.InRange(rostrum.FloorDrift, 0, 1);
+        Assert.InRange(rostrum.Widths.Max() - rostrum.Widths.Min(), 0, 1);
+        // ...each capped in its medal's metal.
+        Assert.Equal(rostrum.Metals, rostrum.Caps);
+        Assert.All(rostrum.CapWidths, capWidth => Assert.InRange(capWidth, 2, 4));
+    }
+
+    [Theory]
     [InlineData(320, false)]
     [InlineData(390, false)]
     [InlineData(600, false)]
@@ -238,9 +299,8 @@ public sealed class HomepageChromeRegressionBrowserTests(
                         });
                         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
                     };
-                    const placing = element.closest('td, .archive-mobile-card-winner');
                     const foreground = luminance(getComputedStyle(element).color);
-                    const background = luminance(getComputedStyle(placing).backgroundColor);
+                    const background = luminance(getComputedStyle(element).backgroundColor);
                     return (Math.max(foreground, background) + 0.05)
                         / (Math.min(foreground, background) + 0.05);
                 }
@@ -278,8 +338,8 @@ public sealed class HomepageChromeRegressionBrowserTests(
                     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
                 };
                 const selector = width <= 600
-                    ? '.archive-mobile-card-winner'
-                    : '.archive-table tbody td:nth-child(n + 3)';
+                    ? '.archive-mobile-card-age-reduction'
+                    : '.archive-table .age-reduction';
                 return [...document.querySelectorAll(selector)]
                     .map(element => luminance(getComputedStyle(element).backgroundColor));
             }
@@ -306,7 +366,7 @@ public sealed class HomepageChromeRegressionBrowserTests(
     [InlineData(320, 200, true)]
     [InlineData(390, 200, true)]
     [InlineData(600, 200, true)]
-    public async Task HallOfFame_MobilePlacingsAlignWithNamesWithoutOverlapOrOverflow(int width, int textPercent, bool dark)
+    public async Task HallOfFame_MobilePlacingsStackLabelNameAndScoreWithoutOverlapOrOverflow(int width, int textPercent, bool dark)
     {
         await using var context = await NewContextAsync(Browser, App, ReducedMotion.Reduce);
         var page = await context.NewPageAsync();
@@ -321,7 +381,7 @@ public sealed class HomepageChromeRegressionBrowserTests(
 
         var problems = await page.Locator(".archive-mobile-card-winners").EvaluateAsync<string[]>(
             """
-            element => [...element.children].flatMap(placing => {
+            element => [...element.children].flatMap((placing, index, placings) => {
                 const link = placing.querySelector('a');
                 const textRects = element => {
                     const range = document.createRange();
@@ -339,14 +399,18 @@ public sealed class HomepageChromeRegressionBrowserTests(
                     && rect.right > score.left + 1 && rect.top < score.bottom - 1 && rect.bottom > score.top + 1);
                 const overflows = [...labelRects, ...nameRects, score].some(rect => rect.left < bounds.left - 1
                     || rect.right > bounds.right + 1 || rect.top < bounds.top - 1 || rect.bottom > bounds.bottom + 1);
-                // Font sizes differ slightly; compare the first text line within a two-pixel tolerance.
-                const labelAligned = Math.abs(labelRects[0].bottom - nameRects[0].bottom) <= 2;
-                const sameRow = score.top < name.bottom - 1 && score.bottom > name.top + 1;
-                const scoreAligned = !sameRow || Math.abs(scoreRects[0].bottom - nameRects[0].bottom) <= 2;
+                const labelAbove = labelRects.every(rect => rect.bottom <= name.top + 1);
+                const scoreBelow = scoreRects.every(rect => rect.top >= name.bottom - 1);
+                const crowds = placings.slice(index + 1).some(other => {
+                    const box = other.getBoundingClientRect();
+                    return box.left < bounds.right - 1 && box.right > bounds.left + 1
+                        && box.top < bounds.bottom - 1 && box.bottom > bounds.top + 1;
+                });
                 return [intersects ? `${link.textContent}: overlap` : null,
                     overflows ? `${link.textContent}: overflow` : null,
-                    !labelAligned ? `${link.textContent}: placing label is off the name's first baseline` : null,
-                    !scoreAligned ? `${link.textContent}: score is off the name's first baseline` : null].filter(Boolean);
+                    crowds ? `${link.textContent}: placing overlaps another placing` : null,
+                    !labelAbove ? `${link.textContent}: placing label is not above the name` : null,
+                    !scoreBelow ? `${link.textContent}: score is not below the name` : null].filter(Boolean);
             })
             """);
         Assert.True(problems.Length == 0, $"At {width}px / {textPercent}% (dark: {dark}): {string.Join(", ", problems)}");
@@ -700,5 +764,16 @@ public sealed class HomepageChromeRegressionBrowserTests(
         public string MiddleWeight { get; set; } = "";
         public string GameWeight { get; set; } = "";
         public string Transform { get; set; } = "";
+    }
+
+    private sealed class RostrumMeasurement
+    {
+        public double[] Heights { get; set; } = [];
+        public double[] Lefts { get; set; } = [];
+        public double[] Widths { get; set; } = [];
+        public double FloorDrift { get; set; }
+        public string[] Caps { get; set; } = [];
+        public double[] CapWidths { get; set; } = [];
+        public string[] Metals { get; set; } = [];
     }
 }

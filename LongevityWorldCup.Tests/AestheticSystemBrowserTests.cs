@@ -1285,7 +1285,10 @@ public sealed class AestheticSystemBrowserTests(
                         source.Where(condition => condition.Name == "play-player-card").ToArray());
                     break;
                 case "css/homepage.css":
-                    await AssertNewsletterContainerBoundariesAsync(page, source.ToArray());
+                    await AssertNewsletterContainerBoundariesAsync(page,
+                        source.Where(condition => condition.Name != "hall-season").ToArray());
+                    await AssertHallOfFameContainerBoundariesAsync(page,
+                        source.Where(condition => condition.Name == "hall-season").ToArray());
                     break;
                 case "css/prize-pool.css":
                     await AssertPrizePoolContainerBoundariesAsync(page, source.ToArray());
@@ -1865,6 +1868,49 @@ public sealed class AestheticSystemBrowserTests(
                 Assert.Equal(width >= threshold ? 1 : 0, diagnostics[1]);
                 Assert.True(diagnostics[2] <= 1, $"Newsletter overflowed at {width}px.");
             }
+        }
+    }
+
+    private static async Task AssertHallOfFameContainerBoundariesAsync(IPage page, ResponsiveContainerCondition[] conditions)
+    {
+        Assert.NotEmpty(conditions);
+        var viewport = page.ViewportSize;
+        // The season card is only a container on phones, where the rostrum stands three across.
+        await page.SetViewportSizeAsync(390, 844);
+        try
+        {
+            await NavigateAndSettleAsync(page, "/");
+            var rootFont = await page.EvaluateAsync<double>("parseFloat(getComputedStyle(document.documentElement).fontSize)");
+            foreach (var condition in conditions)
+            {
+                Assert.Equal("hall-season", condition.Name);
+                Assert.Equal("max", condition.Bound);
+                Assert.Equal("rem", condition.Unit);
+                Assert.Equal(15, condition.Value);
+                var threshold = condition.Value * rootFont;
+                foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                {
+                    var width = threshold + delta;
+                    var diagnostics = await page.EvaluateAsync<double[]>("""
+                        async width => {
+                            const card = document.querySelector('#hall-of-fame .archive-mobile-card');
+                            Object.assign(card.style, { boxSizing: 'content-box', inlineSize: width + 'px', maxInlineSize: 'none' });
+                            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                            const champion = card.querySelector('.archive-mobile-card-winner');
+                            return [parseFloat(getComputedStyle(card).width),
+                                getComputedStyle(champion).gridColumnStart === '1' ? 1 : 0,
+                                Math.max(0, card.scrollWidth - card.clientWidth)];
+                        }
+                        """, width);
+                    Assert.Equal(width, diagnostics[0], 1);
+                    Assert.Equal(width <= threshold ? 1 : 0, diagnostics[1]);
+                    Assert.True(diagnostics[2] <= 1, $"Hall of fame season card overflowed at {width}px.");
+                }
+            }
+        }
+        finally
+        {
+            if (viewport is not null) await page.SetViewportSizeAsync(viewport.Width, viewport.Height);
         }
     }
 

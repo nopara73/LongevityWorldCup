@@ -1837,14 +1837,88 @@ main > .main-container .leaderboard {
     }
 }
 
+/* Hall of fame: each season stands as a rostrum. The year and its clock are the
+   plaque; the champions stand second, first, third on stepped plinths in the
+   podium's metals, and the last season's steps rest on the card's foot the way
+   the podium rests on the board. */
+#hall-of-fame {
+    --archive-step-first: 7.75rem;
+    --archive-step-second: 6.125rem;
+    --archive-step-third: 4.75rem;
+}
+
+#hall-of-fame :is(.archive-table td:nth-child(3), .archive-mobile-card-winner:nth-child(1)) {
+    --archive-metal: var(--lwc-gold);
+    --archive-surface: var(--archive-gold-surface);
+    --archive-step: var(--archive-step-first);
+}
+
+#hall-of-fame :is(.archive-table td:nth-child(4), .archive-mobile-card-winner:nth-child(2)) {
+    --archive-metal: var(--lwc-silver);
+    --archive-surface: var(--archive-silver-surface);
+    --archive-step: var(--archive-step-second);
+}
+
+#hall-of-fame :is(.archive-table td:nth-child(5), .archive-mobile-card-winner:nth-child(3)) {
+    --archive-metal: var(--lwc-bronze);
+    --archive-surface: var(--archive-bronze-surface);
+    --archive-step: var(--archive-step-third);
+}
+
+/* The plinth carries the age reduction the way the podium's step carries the prize. */
+#hall-of-fame :is(.archive-table .age-reduction, .archive-mobile-card-age-reduction) {
+    display: block;
+    align-self: stretch;
+    box-sizing: border-box;
+    min-height: var(--archive-step);
+    margin: 0;
+    /* The step's rise lives in the padding too, so wrapped scores never level the steps. */
+    padding: var(--lwc-space-3) var(--lwc-space-2) calc(var(--lwc-space-2) + var(--archive-step) - var(--archive-step-third));
+    border-top: 3px solid var(--archive-metal);
+    background: var(--archive-surface);
+    color: var(--archive-score, var(--lwc-success, #1f7a38));
+    font-size: 1.4rem;
+    font-weight: 700;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    white-space: normal;
+}
+
+#hall-of-fame :is(.archive-table td:nth-child(3), .archive-mobile-card-winner:nth-child(1)) :is(.age-reduction, .archive-mobile-card-age-reduction) {
+    border-radius: var(--lwc-radius-md) var(--lwc-radius-md) 0 0;
+    font-size: 1.75rem;
+}
+
+#hall-of-fame :is(.archive-table td:nth-child(4), .archive-mobile-card-winner:nth-child(2)) :is(.age-reduction, .archive-mobile-card-age-reduction) {
+    border-radius: var(--lwc-radius-md) 0 0 0;
+}
+
+#hall-of-fame :is(.archive-table td:nth-child(5), .archive-mobile-card-winner:nth-child(3)) :is(.age-reduction, .archive-mobile-card-age-reduction) {
+    border-radius: 0 var(--lwc-radius-md) 0 0;
+}
+
 @media (min-width: 601px) {
-    .archive-table-wrapper {
-        max-width: 62rem;
-        margin-inline: auto;
+    #hall-of-fame .archive-table-wrapper {
+        max-width: none;
+        margin: 0;
+        padding: var(--lwc-space-5) var(--home-card-inset, 20px) 0;
+        overflow: visible;
+        border: 0;
+        background: none;
+        box-shadow: none;
+    }
+
+    #hall-of-fame :is(.archive-table, .archive-table tbody) {
+        display: block;
+        width: 100%;
+        overflow: visible;
+        border-radius: 0;
+        background: none;
     }
 
     /* Each placing carries its own label, so the header row stays for assistive technology only. */
-    .archive-table thead {
+    #hall-of-fame .archive-table thead {
         position: absolute;
         width: 1px;
         height: 1px;
@@ -1853,44 +1927,67 @@ main > .main-container .leaderboard {
         white-space: nowrap;
     }
 
-    .archive-table td {
-        padding: 1.1rem 1.25rem;
-        text-align: left;
+    #hall-of-fame .archive-table tbody tr {
+        display: grid;
+        grid-template-columns: minmax(8rem, 0.5fr) repeat(3, minmax(0, 1fr));
+        grid-template-rows: 1fr auto auto 1fr;
+        background: none;
     }
 
-    .archive-table td:nth-child(1) {
-        width: 1%;
+    /* An earlier season stands on a ruled floor above the next one. */
+    #hall-of-fame .archive-table tbody tr:not(:last-child) {
+        margin-bottom: var(--lwc-space-5);
+        border-bottom: 1px solid var(--lwc-border);
+    }
+
+    #hall-of-fame .archive-table tbody :is(tr, td):hover {
+        background: none;
+    }
+
+    #hall-of-fame .archive-table td {
+        width: auto;
         min-width: 0;
-        padding-right: 0.5rem;
+        padding: 0;
+        border: 0;
+        background: none;
+    }
+
+    #hall-of-fame .archive-table td:nth-child(1) {
+        grid-area: 2 / 1;
+        padding-right: var(--lwc-space-4);
         color: var(--lwc-ink, #17212b);
         font-family: Orbitron, Roboto, sans-serif;
-        font-size: 1.5rem;
+        font-size: 2.25rem;
         font-weight: 700;
+        line-height: 1.1;
         text-align: center;
         white-space: nowrap;
     }
 
-    .archive-table td:nth-child(2) {
-        width: 1%;
-        min-width: 0;
-        padding-left: 0.5rem;
+    #hall-of-fame .archive-table td:nth-child(2) {
+        grid-area: 3 / 1;
+        padding: var(--lwc-space-1) var(--lwc-space-4) 0 0;
         font-size: var(--lwc-type-sm, 0.875rem);
+        text-align: center;
         white-space: nowrap;
     }
 
-    .archive-table td:nth-child(n + 3) {
-        width: 30%;
-        border-left: 1px solid var(--lwc-surface, #fff);
-        vertical-align: top;
+    #hall-of-fame .archive-table td:nth-child(n + 3) {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: flex-end;
+        grid-row: 1 / -1;
+        text-align: center;
     }
 
-    .archive-table td:nth-child(3) { background: var(--archive-gold-surface); --archive-metal: var(--lwc-gold); }
-    .archive-table td:nth-child(4) { background: var(--archive-silver-surface); --archive-metal: var(--lwc-silver); }
-    .archive-table td:nth-child(5) { background: var(--archive-bronze-surface); --archive-metal: var(--lwc-bronze); }
+    #hall-of-fame .archive-table td:nth-child(3) { grid-column: 3; }
+    #hall-of-fame .archive-table td:nth-child(4) { grid-column: 2; }
+    #hall-of-fame .archive-table td:nth-child(5) { grid-column: 4; }
 
-    .archive-table td:nth-child(n + 3)::before {
+    #hall-of-fame .archive-table td:nth-child(n + 3)::before {
         display: block;
-        margin-bottom: 0.3rem;
+        margin-bottom: var(--lwc-space-1);
         color: var(--lwc-muted, #52606d);
         font-size: var(--lwc-type-xs, 0.75rem);
         font-weight: 700;
@@ -1899,97 +1996,213 @@ main > .main-container .leaderboard {
         text-transform: uppercase;
     }
 
-    .archive-table td:nth-child(3)::before { content: "1st"; content: "1st" / ""; }
-    .archive-table td:nth-child(4)::before { content: "2nd"; content: "2nd" / ""; }
-    .archive-table td:nth-child(5)::before { content: "3rd"; content: "3rd" / ""; }
+    #hall-of-fame .archive-table td:nth-child(3)::before { content: "1st"; content: "1st" / ""; }
+    #hall-of-fame .archive-table td:nth-child(4)::before { content: "2nd"; content: "2nd" / ""; }
+    #hall-of-fame .archive-table td:nth-child(5)::before { content: "3rd"; content: "3rd" / ""; }
 
-    .archive-table td:nth-child(n + 3) a {
+    #hall-of-fame .archive-table td:nth-child(n + 3) a {
+        max-width: 100%;
+        margin-bottom: var(--lwc-space-3);
+        padding-inline: var(--lwc-space-2);
+        box-sizing: border-box;
         color: var(--lwc-ink, #17212b);
         font-size: 1.05rem;
         font-weight: 700;
+        line-height: 1.3;
+        overflow-wrap: anywhere;
     }
 }
 
 @media (min-width: 601px) and (max-width: 768px) {
-    .archive-table td {
-        padding: 1rem 0.75rem;
+    #hall-of-fame .archive-table-wrapper {
+        padding-inline: var(--lwc-space-4);
     }
 
-    .archive-table td:nth-child(1) {
-        padding-right: 0.25rem;
-        font-size: 1.2rem;
+    #hall-of-fame .archive-table tbody tr {
+        grid-template-columns: minmax(5rem, 0.5fr) repeat(3, minmax(0, 1fr));
     }
 
-    .archive-table td:nth-child(2) {
-        padding-left: 0.25rem;
+    #hall-of-fame .archive-table td:nth-child(1) {
+        padding-right: var(--lwc-space-2);
+        font-size: 1.5rem;
     }
 
-    .archive-table td:nth-child(n + 3) a {
-        font-size: 1rem;
+    #hall-of-fame .archive-table td:nth-child(2) {
+        padding-right: var(--lwc-space-2);
+    }
+
+    #hall-of-fame .archive-table td:nth-child(n + 3) a {
+        font-size: 0.95rem;
+    }
+
+    #hall-of-fame .archive-table .age-reduction {
+        font-size: 1.15rem;
+    }
+
+    #hall-of-fame .archive-table td:nth-child(3) .age-reduction {
+        font-size: 1.4rem;
     }
 }
 
+/* Phones keep the same rostrum, three across, under the season's header. */
 @media (max-width: 600px) {
-    .archive-mobile-card-year {
+    #hall-of-fame {
+        --archive-step-first: 4.5rem;
+        --archive-step-second: 3.5rem;
+        --archive-step-third: 2.75rem;
+    }
+
+    #hall-of-fame .archive-mobile-card {
+        container: hall-season / inline-size;
+        margin: 0;
+        padding: var(--lwc-space-3) var(--home-card-inset, 14px) 0;
+        border: 0;
+        border-radius: 0;
+        background: none;
+        box-shadow: none;
+    }
+
+    #hall-of-fame .archive-mobile-card-header {
+        margin-bottom: var(--lwc-space-4);
+        padding-bottom: var(--lwc-space-2);
+        border-bottom-color: var(--lwc-border);
+    }
+
+    #hall-of-fame .archive-mobile-card-year {
         font-family: Orbitron, Roboto, sans-serif;
         font-size: 1.15rem;
         font-weight: 700;
     }
 
-    .archive-mobile-card-winners {
-        gap: 0.4rem;
+    #hall-of-fame .archive-mobile-card-winners {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        align-items: end;
+        gap: 0;
     }
 
-    .archive-mobile-card-winner {
-        grid-template-columns: 2.25rem minmax(0, 1fr);
-        padding: 0.3rem 0.65rem;
-        border-radius: var(--lwc-radius-md, 8px);
+    #hall-of-fame .archive-mobile-card-winner {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        grid-row: 1;
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: none;
+        text-align: center;
     }
 
-    .archive-mobile-card-winner:nth-child(1) { background: var(--archive-gold-surface); --archive-metal: var(--lwc-gold); }
-    .archive-mobile-card-winner:nth-child(2) { background: var(--archive-silver-surface); --archive-metal: var(--lwc-silver); }
-    .archive-mobile-card-winner:nth-child(3) { background: var(--archive-bronze-surface); --archive-metal: var(--lwc-bronze); }
+    #hall-of-fame .archive-mobile-card-winner:nth-child(1) { grid-column: 2; }
+    #hall-of-fame .archive-mobile-card-winner:nth-child(2) { grid-column: 1; }
+    #hall-of-fame .archive-mobile-card-winner:nth-child(3) { grid-column: 3; }
 
-    .archive-mobile-card-place {
+    #hall-of-fame .archive-mobile-card-place {
+        min-width: 0;
         color: var(--lwc-muted, #52606d);
         font-size: var(--lwc-type-xs, 0.75rem);
         font-weight: 700;
         letter-spacing: 0.06em;
+        line-height: 1.2;
+        text-align: center;
         text-transform: uppercase;
     }
 
-    .archive-mobile-card-winner-name a {
+    #hall-of-fame .archive-mobile-card-winner-content {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        align-self: stretch;
+        gap: 0;
+    }
+
+    #hall-of-fame .archive-mobile-card-winner-name {
+        flex: 0 1 auto;
+        max-width: 100%;
+        margin-bottom: var(--lwc-space-2);
+        padding-inline: var(--lwc-space-1);
+        box-sizing: border-box;
+        text-align: center;
+    }
+
+    #hall-of-fame .archive-mobile-card-winner-name a {
+        justify-content: center;
+        min-height: 2.75rem;
         color: var(--lwc-ink, #17212b);
+        font-size: 0.85rem;
         font-weight: 700;
+        line-height: 1.25;
+        text-align: center;
+    }
+
+    #hall-of-fame .archive-mobile-card-age-reduction {
+        padding: var(--lwc-space-2) var(--lwc-space-1) calc(var(--lwc-space-2) + var(--archive-step) - var(--archive-step-third));
+        font-size: 1.05rem;
+    }
+
+    #hall-of-fame .archive-mobile-card-winner:nth-child(1) .archive-mobile-card-age-reduction {
+        font-size: 1.25rem;
+    }
+
+    /* Enlarged text on a narrow phone: the champions stand in finishing order instead. */
+    @container hall-season (max-width: 15rem) {
+        #hall-of-fame .archive-mobile-card-winners {
+            grid-template-columns: minmax(0, 1fr);
+            gap: var(--lwc-space-3);
+        }
+
+        #hall-of-fame .archive-mobile-card-winner:nth-child(n) {
+            grid-column: 1;
+            grid-row: auto;
+        }
+
+        #hall-of-fame .archive-mobile-card-winner-name a {
+            min-height: 0;
+        }
+
+        #hall-of-fame .archive-mobile-card-winner:nth-child(n) .archive-mobile-card-age-reduction {
+            min-height: 0;
+            padding-bottom: var(--lwc-space-2);
+            border-radius: var(--lwc-radius-md) var(--lwc-radius-md) 0 0;
+        }
     }
 }
 
+#hall-of-fame :is(.archive-table td, .archive-mobile-card-winner-name) a:hover {
+    color: var(--secondary-color);
+    text-decoration-color: var(--secondary-color);
+}
+
 @media (prefers-color-scheme: dark) {
-    .archive-table td:nth-child(n + 3)::before,
-    .archive-mobile-card-place {
+    #hall-of-fame .archive-table td:nth-child(n + 3)::before,
+    #hall-of-fame .archive-mobile-card-place {
         color: var(--archive-metal);
     }
 
-    .archive-table td:nth-child(n + 3) a,
-    .archive-mobile-card-winner-name a {
+    #hall-of-fame .archive-table td:nth-child(n + 3) a,
+    #hall-of-fame .archive-mobile-card-winner-name a {
         color: var(--lwc-ink);
         text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
     }
 
-    .archive-table td:nth-child(n + 3) a:hover,
-    .archive-mobile-card-winner-name a:hover {
+    #hall-of-fame .archive-table td:nth-child(n + 3) a:hover,
+    #hall-of-fame .archive-mobile-card-winner-name a:hover {
         color: var(--lwc-accent-hover);
         text-decoration-color: currentColor;
     }
 
-    .archive-table td:nth-child(n + 3) a:focus-visible,
-    .archive-mobile-card-winner-name a:focus-visible {
+    #hall-of-fame .archive-table td:nth-child(n + 3) a:focus-visible,
+    #hall-of-fame .archive-mobile-card-winner-name a:focus-visible {
         outline: 2px solid var(--lwc-accent-hover);
         outline-offset: 2px;
     }
+}
 
-    .archive-mobile-card-winner {
-        border-inline-start: 2px solid var(--archive-metal);
+@media (forced-colors: active) {
+    #hall-of-fame :is(.archive-table .age-reduction, .archive-mobile-card-age-reduction) {
+        border-top-color: CanvasText;
     }
 }
 

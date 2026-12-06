@@ -191,23 +191,23 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
 <section id="hall-of-fame" class="section-container archive-section" aria-labelledby="hall-of-fame-title" data-aos="fade" data-aos-duration="700" data-aos-delay="325">
     <h2 id="hall-of-fame-title"><i class="fas fa-trophy"></i> Hall of fame</h2>
     <div class="archive-table-wrapper">
-        <table class="archive-table" aria-label="Historical archive of Longevity World Cup champions">
-            <thead>
-                <tr>
-                    <th scope="col">Year</th>
-                    <th scope="col">Aging clock</th>
-                    <th scope="col">1st</th>
-                    <th scope="col">2nd</th>
-                    <th scope="col">3rd</th>
+        <table class="archive-table" role="table" aria-label="Historical archive of Longevity World Cup champions">
+            <thead role="rowgroup">
+                <tr role="row">
+                    <th scope="col" role="columnheader">Year</th>
+                    <th scope="col" role="columnheader">Aging clock</th>
+                    <th scope="col" role="columnheader">1st</th>
+                    <th scope="col" role="columnheader">2nd</th>
+                    <th scope="col" role="columnheader">3rd</th>
                 </tr>
             </thead>
-            <tbody>
-                <tr>
-                    <td>2025</td>
-                    <td><a href="https://github.com/nopara73/LongevityWorldCup/blob/master/LongevityWorldCup.Documentation/pheno-age.pdf" target="_blank" rel="noopener">Pheno Age</a></td>
-                    <td><a href="/athlete/michael-lustgarten">Michael Lustgarten, PhD</a> <span class="age-reduction">(-22.1 years)</span></td>
-                    <td><a href="/athlete/zdenek-sipek">Zdenek Sipek</a> <span class="age-reduction">(-20.6 years)</span></td>
-                    <td><a href="/athlete/wen-z">Wen Z</a> <span class="age-reduction">(-20.1 years)</span></td>
+            <tbody role="rowgroup">
+                <tr role="row">
+                    <td role="cell">2025</td>
+                    <td role="cell"><a href="https://github.com/nopara73/LongevityWorldCup/blob/master/LongevityWorldCup.Documentation/pheno-age.pdf" target="_blank" rel="noopener">Pheno Age</a></td>
+                    <td role="cell"><a href="/athlete/michael-lustgarten">Michael Lustgarten, PhD</a> <span class="age-reduction">-22.1 years</span></td>
+                    <td role="cell"><a href="/athlete/zdenek-sipek">Zdenek Sipek</a> <span class="age-reduction">-20.6 years</span></td>
+                    <td role="cell"><a href="/athlete/wen-z">Wen Z</a> <span class="age-reduction">-20.1 years</span></td>
                 </tr>
             </tbody>
         </table>
@@ -226,7 +226,7 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
                     <span class="archive-mobile-card-winner-name">
                         <a href="/athlete/michael-lustgarten">Michael Lustgarten, PhD</a>
                     </span>
-                    <span class="archive-mobile-card-age-reduction">(-22.1 years)</span>
+                    <span class="archive-mobile-card-age-reduction">-22.1 years</span>
                 </div>
             </div>
             <div class="archive-mobile-card-winner">
@@ -235,7 +235,7 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
                     <span class="archive-mobile-card-winner-name">
                         <a href="/athlete/zdenek-sipek">Zdenek Sipek</a>
                     </span>
-                    <span class="archive-mobile-card-age-reduction">(-20.6 years)</span>
+                    <span class="archive-mobile-card-age-reduction">-20.6 years</span>
                 </div>
             </div>
             <div class="archive-mobile-card-winner">
@@ -244,7 +244,7 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
                     <span class="archive-mobile-card-winner-name">
                         <a href="/athlete/wen-z">Wen Z</a>
                     </span>
-                    <span class="archive-mobile-card-age-reduction">(-20.1 years)</span>
+                    <span class="archive-mobile-card-age-reduction">-20.1 years</span>
                 </div>
             </div>
         </div>
