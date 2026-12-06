@@ -226,10 +226,12 @@ public sealed class ApplyStageLifecycleBrowserTests(
         var webRoot = App.Services.GetRequiredService<IWebHostEnvironment>().WebRootPath;
         await page.Locator("#profilePicInput").SetInputFilesAsync(Path.Combine(webRoot, "assets", "content-images", "play-athlete-placeholder.jpg"));
         await page.WaitForFunctionAsync("() => document.getElementById('cropperImage').cropper?.ready");
-        await page.Locator(".cropper-face").ScrollIntoViewIfNeededAsync();
-        await page.EvaluateAsync("() => { document.getElementById('cropperImage').cropper.setCropBoxData({width:210,height:210,left:10,top:10}); }");
+        var stage = page.Locator(".convergence-crop-stage cropper-canvas");
+        await stage.ScrollIntoViewIfNeededAsync();
+        // Zoomed in, the photo has room to move beneath the window.
+        await page.EvaluateAsync("() => { const cropper = document.getElementById('cropperImage').cropper; cropper.zoomTo(cropper.minScale * 2); }");
         var before = await page.EvaluateAsync<double>("() => document.getElementById('cropperImage').cropper.getData().x");
-        var box = (await page.Locator(".cropper-face").BoundingBoxAsync())!;
+        var box = (await stage.BoundingBoxAsync())!;
         var x = box.X + box.Width / 3;
         var y = box.Y + box.Height / 2;
         var cdp = await context.NewCDPSessionAsync(page);
@@ -241,8 +243,8 @@ public sealed class ApplyStageLifecycleBrowserTests(
         }
         await cdp.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = "touchEnd", ["touchPoints"] = Array.Empty<object>() });
         Assert.Equal(4, await page.EvaluateAsync<int>("() => currentStage"));
-        Assert.True(await page.EvaluateAsync<double>("() => document.getElementById('cropperImage').cropper.getData().x") > before + 5,
-            "The cropper must still receive and move with the native touch drag.");
+        Assert.True(await page.EvaluateAsync<double>("() => document.getElementById('cropperImage').cropper.getData().x") < before - 5,
+            "The photo must still receive and move with the native touch drag.");
         await cdp.DetachAsync();
     }
 

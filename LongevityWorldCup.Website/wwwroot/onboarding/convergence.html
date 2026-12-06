@@ -771,6 +771,32 @@
             border-color: var(--lwc-border-strong, #71808d);
         }
 
+        /* Large text on a narrow phone can otherwise turn the picture step's
+           navigation into two full rows, leaving very little room to frame a face. */
+        @media (max-width: 15em) {
+            body[data-convergence-stage="4"] {
+                --convergence-page-pad: max(4px, env(safe-area-inset-left), env(safe-area-inset-right));
+            }
+
+            body[data-convergence-stage="4"] > .convergence-actions.flow-action-stack--docked {
+                padding: 8px max(4px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+                gap: 6px;
+            }
+
+            body[data-convergence-stage="4"] > .convergence-actions.flow-action-stack--docked > :is(#backButton, #nextButton) {
+                min-width: 0;
+                flex: 1 1 auto;
+                padding: 8px;
+                gap: 6px;
+            }
+
+            body[data-convergence-stage="4"] #nextButton > i {
+                position: static;
+                width: auto;
+                transform: none;
+            }
+        }
+
         @media (max-width: 240px) {
             body[data-convergence-stage] {
                 --convergence-page-pad: max(2px, env(safe-area-inset-left), env(safe-area-inset-right));
@@ -2654,17 +2680,14 @@
                     cropImage.onerror = () => failProfileUpload(version);
                     LwcUploadPhoto.setCropImage(cropImage, source);
                     document.getElementById('uploadPart').style.display = 'none';
-                    document.getElementById('croppingPart').style.display = 'block';
+                    document.getElementById('croppingPart').style.display = '';
                     cropper = new LwcPortraitCropper(cropImage, {
-                        maxHeight: 320,
                         error: () => failProfileUpload(version),
                         ready() {
                             if (version !== profileReadVersion) return;
                             cropImage.onerror = null;
                             window.requestAnimationFrame(syncProfileCropLayout);
                         },
-                        minCropBoxWidth: 200,
-                        minCropBoxHeight: 150,
                     });
                 } catch (_) {
                     failProfileUpload(version);
