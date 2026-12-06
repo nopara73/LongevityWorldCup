@@ -1125,6 +1125,13 @@ function setBadgeScrollLock(locked: boolean): void {
     }
 }
 
+// Page explanations share the viewport with its persistent navigation.
+// An explanation inside a dialog uses that dialog's own space.
+function pageHeaderForBadge(badge: HTMLElement, frame: Element | null): HTMLElement | null {
+    return frame || badge.closest('#detailsModal, dialog[open], [aria-modal="true"]')
+        ? null : document.getElementById('site-sticky-header');
+}
+
 function placeBadgeTip(tip: HTMLElement, badge: HTMLElement): void {
     const frame = ownerFrame(badge);
     const bounds = frame?.getBoundingClientRect();
@@ -1145,12 +1152,10 @@ function placeBadgeTip(tip: HTMLElement, badge: HTMLElement): void {
     const overhang = tip.classList.contains('is-card') ? BADGE_CARD_OVERHANG : 0;
     const gap = 10;
     const edge = 8;
-    // Page explanations share the viewport with its persistent navigation.
-    // A child of the athlete dialog belongs to that modal's own portal instead.
-    const header = frame || badge.closest('#detailsModal, dialog[open], [aria-modal="true"]') ? null
-        : document.querySelector<HTMLElement>('#site-sticky-header.visible');
+    const header = pageHeaderForBadge(badge, frame);
+    const headerBottom = header?.classList.contains('visible') ? header.getBoundingClientRect().bottom : 0;
     const view = visibleProfileBounds(frame) ?? window.lwcVisibleFrame();
-    const topEdge = Math.max(view.top + edge, (header?.getBoundingClientRect().bottom || 0) + edge);
+    const topEdge = Math.max(view.top, headerBottom) + edge;
     const leftEdge = Math.max(edge, bounds?.left ?? edge);
     const rightEdge = Math.min(document.documentElement.clientWidth - edge, bounds?.right ?? Infinity);
     const preferredWidth = tip.classList.contains('has-tray') ? '22rem' : tip.classList.contains('is-card') ? '17.5rem' : '20rem';
@@ -1311,12 +1316,21 @@ function showBadgeTip(badge: HTMLElement, mode: BadgeTipMode = 'peek'): void {
     badgeTipOwner = badge;
     badgeTipHadOwnerFocus = badge.contains(document.activeElement);
     const shownBounds = badgeTipOwnerBounds = ownerBounds(badge);
+    const pageHeader = pageHeaderForBadge(badge, frame);
+    let headerVisible = pageHeader?.classList.contains('visible');
     badgeTipObserver = new MutationObserver(() => {
         const bounds = badgeTipMode === 'peek' ? ownerBounds(badge) : null;
+        const visible = pageHeader?.classList.contains('visible');
         if (!badge.isConnected || !badge.getClientRects().length || badge.closest('[hidden], [inert]')
             || badge.getAttribute('title') !== null || getBadgeTipText(badge) !== text
             || (bounds && (Math.abs(bounds.left - shownBounds.left) > 0.5 || Math.abs(bounds.top - shownBounds.top) > 0.5
-            || Math.abs(bounds.width - shownBounds.width) > 0.5 || Math.abs(bounds.height - shownBounds.height) > 0.5))) hideBadgeTip();
+            || Math.abs(bounds.width - shownBounds.width) > 0.5 || Math.abs(bounds.height - shownBounds.height) > 0.5))) {
+            hideBadgeTip();
+        } else if (visible !== headerVisible) {
+            // Native focus can scroll a badge into view before the sticky header becomes visible.
+            headerVisible = visible;
+            placeBadgeTip(tip, badge);
+        }
     });
     badgeTipObserver.observe(badge.ownerDocument.body, { childList: true, subtree: true, attributes: true,
         attributeFilter: ['title', 'data-badge-tip', 'hidden', 'inert', 'class', 'style'] });

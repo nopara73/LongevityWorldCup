@@ -312,20 +312,37 @@ public sealed partial class BadgeFamilyBrowserTests(
     [Fact]
     public async Task OverflowCard_PermitsPointerReadingScrollingAndEscapeFocusRestoration()
     {
-        await using var context = await NewBadgeContextAsync(1440, 390, false);
+        string[] labels =
+        [
+            "Pheno pace of aging", "Bortz pace of aging", "Most submissions", "Pheno Age – lowest",
+            "Best domain – liver", "Best domain – kidney", "Best domain – metabolic", "Best domain – inflammation",
+            "Best domain – immune", "Best domain – vitamin D", "Crowd Age – lowest", "Crowd – most guessed"
+        ];
+        var badges = new JsonArray(labels.Select(label => new JsonObject { ["BadgeLabel"] = label, ["Place"] = 1 }).ToArray());
+        await using var context = await NewBadgeContextAsync(1440, 390, dark: false, badges);
         var page = await OpenLeaderboardAsync(context);
         var chip = MichaelRow(page).Locator(".badge-overflow-count");
-        // At a viewport edge all four badges can fit. Center the owner to exercise scrolling.
-        await chip.EvaluateAsync("el => el.scrollIntoView({ block: 'center', behavior: 'instant' })");
         var title = await chip.GetAttributeAsync("title");
+        // Native focus scrolls the badge into view and opens its popup in the same turn.
+        await Assertions.Expect(chip).Not.ToBeInViewportAsync();
         await chip.FocusAsync();
         var tip = page.Locator(".badge-tip");
         await Assertions.Expect(tip).ToBeVisibleAsync();
-        Assert.True(await tip.Locator(".badge-tip-content").EvaluateAsync<bool>("el => el.scrollHeight > el.clientHeight"));
+        await Assertions.Expect(page.Locator("#site-sticky-header.visible")).ToBeVisibleAsync();
+        var edges = await tip.EvaluateAsync<double[]>("""
+            tip => [tip.getBoundingClientRect().top, document.getElementById('site-sticky-header').getBoundingClientRect().bottom]
+            """);
+        Assert.True(edges[0] >= edges[1], $"Popup top {edges[0]}px overlaps the sticky header ending at {edges[1]}px.");
+
+        var content = tip.Locator(".badge-tip-content");
+        var heights = await content.EvaluateAsync<int[]>("el => [el.scrollHeight, el.clientHeight]");
+        Assert.True(heights[0] > heights[1], $"Expected the {heights[0]}px badge list to scroll inside {heights[1]}px.");
+        var lastBadge = content.Locator(".badge-tip-row").Last;
+        await Assertions.Expect(lastBadge).Not.ToBeInViewportAsync();
         await tip.ClickAsync(new() { Position = new() { X = 20, Y = 20 } });
         await Assertions.Expect(tip).ToBeVisibleAsync();
         await page.Mouse.WheelAsync(0, 1000);
-        await Assertions.Expect(tip.Locator(".badge-tip-row").Last).ToBeInViewportAsync();
+        await Assertions.Expect(lastBadge).ToBeInViewportAsync(new() { Ratio = 1 });
         await Assertions.Expect(tip).ToBeVisibleAsync();
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(tip).ToBeHiddenAsync();
