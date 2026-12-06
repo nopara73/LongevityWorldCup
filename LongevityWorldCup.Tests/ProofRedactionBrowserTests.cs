@@ -499,6 +499,7 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         await Assertions.Expect(retry).ToBeFocusedAsync();
         await page.EvaluateAsync("window.restoreEncoder()");
         await retry.PressAsync("Enter");
+        await SavedAsync(page);
         await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator("#proofImageContainer")).ToBeHiddenAsync();
         await UploadAsync(page, [file]);
