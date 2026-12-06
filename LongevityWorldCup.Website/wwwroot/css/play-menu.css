@@ -905,6 +905,8 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     /* Keep the live region in the accessibility tree before its text changes. */
     #playAthleteError:empty {
         display: block;
+        font-size: var(--lwc-type-sm);
+        line-height: 1.45;
     }
 
         .play-autocomplete-container #playAthleteInput {
@@ -3668,6 +3670,16 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
        and Select stay put when it appears. */
     .play-athlete-panel .play-autocomplete-container {
         grid-template-rows: auto minmax(1.85rem, auto);
+    }
+
+    /* Reserve the rendered line when text is enlarged independently of rem.
+       Centering the glyph keeps its baseline from increasing the line height. */
+    #playAthleteError:empty,
+    #playAthleteError.athlete-search-empty {
+        display: flex;
+        align-items: center;
+        min-block-size: 1lh;
+        margin-block-start: var(--lwc-space-2);
     }
 
     .play-athlete-panel .play-athlete-actions:not(.flow-action-stack--docked) {

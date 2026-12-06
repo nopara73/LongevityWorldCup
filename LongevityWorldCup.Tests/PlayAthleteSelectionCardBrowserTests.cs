@@ -96,9 +96,10 @@ public sealed class PlayAthleteSelectionCardBrowserTests(
     // On the desktop card the search status has a line of its own under the
     // field, so "No matching athlete." never moves Back and Select.
     [Theory]
-    [InlineData(1280, 720, false)]
-    [InlineData(1440, 900, true)]
-    public async Task Selection_NoMatchStatusLeavesTheActionsInPlace(int width, int height, bool dark)
+    [InlineData(1280, 720, false, false)]
+    [InlineData(1440, 900, true, false)]
+    [InlineData(1440, 1400, false, true)]
+    public async Task Selection_NoMatchStatusLeavesTheActionsInPlace(int width, int height, bool dark, bool doubleStatusText)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -122,6 +123,8 @@ public sealed class PlayAthleteSelectionCardBrowserTests(
             """;
         var status = page.Locator("#playAthleteError").And(page.GetByRole(AriaRole.Status));
         Assert.Equal(1, await status.CountAsync());
+        if (doubleStatusText)
+            await status.EvaluateAsync("el => el.style.fontSize = parseFloat(getComputedStyle(el).fontSize) * 2 + 'px'");
         var empty = await page.EvaluateAsync<int[]>(actions);
         await input.FillAsync("zzzz no matching athlete zzzz");
         await Assertions.Expect(page.Locator("#playAthleteError")).ToHaveTextAsync("No matching athlete.");
