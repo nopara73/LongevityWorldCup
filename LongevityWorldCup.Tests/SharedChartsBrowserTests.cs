@@ -236,13 +236,26 @@ public sealed class SharedChartsBrowserTests(PlaywrightBrowserFixture browserFix
                 Constructor.plugin.afterInit(chart);
                 Constructor.plugin.beforeDatasetsDraw(chart);
                 Constructor.plugin.afterDatasetsDraw(chart);
+                // On the first draw the entire field is visible. Only the
+                // subject's later reading waits for the chronological trail.
+                canvas.dataset.lwcDraw='wait';
+                let fieldClips=0;
+                ctx.clip=()=>fieldClips++;
+                Constructor.plugin.beforeDatasetDraw(chart,{index:0});
+                Constructor.plugin.afterDatasetDraw(chart,{index:0});
+                Constructor.plugin.beforeDatasetDraw(chart,{index:1});
+                const skipped=meta[1].data.map(p=>!!p.skip);
+                Constructor.plugin.afterDatasetDraw(chart,{index:1});
                 Constructor.plugin.beforeDestroy(chart); chart.canvas=null; canvas.remove();
-                return {paths,arcs};
+                return {paths,arcs,fieldClips,skipped,restored:meta[1].data.every(p=>!p.skip)};
             }
             """);
         Assert.Equal("[[50,40],[150,30]]", result.GetProperty("paths").GetRawText());
         // Only the latest reading by date carries the halo, wherever it sits in the data.
         Assert.Equal("[[150,30]]", result.GetProperty("arcs").GetRawText());
+        Assert.Equal(0, result.GetProperty("fieldClips").GetInt32());
+        Assert.Equal("[true,false]", result.GetProperty("skipped").GetRawText());
+        Assert.True(result.GetProperty("restored").GetBoolean());
     }
 
     [Fact]

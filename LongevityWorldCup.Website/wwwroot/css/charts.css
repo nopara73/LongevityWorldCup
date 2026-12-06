@@ -218,9 +218,8 @@ canvas[data-lwc-chart="radar"][data-lwc-draw="in"] {
     opacity: 0;
 }
 .lwc-chart-readout {
-    position: absolute;
-    inset: auto 0 0 0;
-    min-height: 100%;
+    grid-area: 1 / 1;
+    min-width: 0;
     box-sizing: border-box;
     display: flex;
     flex-wrap: wrap;
@@ -230,11 +229,13 @@ canvas[data-lwc-chart="radar"][data-lwc-draw="in"] {
     color: var(--lwc-chart-ink);
     font: 400 .8rem/1.3 var(--lwc-chart-font);
     font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
     opacity: 0;
     transform: translateY(3px);
     pointer-events: none;
     transition: opacity 120ms var(--lwc-ease-standard, ease), transform 180ms var(--lwc-ease-standard, ease);
 }
+.lwc-readout-host:not([data-lwc-reading]) > .lwc-chart-readout { display: none; }
 .lwc-readout-host[data-lwc-reading] > .lwc-chart-readout {
     opacity: 1;
     transform: none;
