@@ -1181,8 +1181,9 @@ function placeBadgeTip(tip: HTMLElement, badge: HTMLElement): void {
     const belowRoom = bottomEdge - belowTop - edge;
     const below = tipRect.height > aboveRoom && belowRoom > aboveRoom;
     const room = below ? belowRoom : aboveRoom;
-    // A profile frame or a phone with a bottom inset may have more room beside the badge.
-    const deviceLimitsBottom = bottomEdge < view.bottom;
+    // A keyboard, bottom inset or clipped profile can leave more room beside the badge.
+    const deviceLimitsBottom = bottomEdge < view.bottom
+        || (window.visualViewport?.height ?? window.innerHeight) < window.innerHeight - 0.5;
     if ((frame || deviceLimitsBottom) && badgeTipMode === 'card' && tipRect.height > room) {
         const rightSpace = rightEdge - rect.right - gap;
         const leftSpace = rect.left - gap - leftEdge;

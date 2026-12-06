@@ -147,11 +147,7 @@ public sealed class PhonePopupBottomBrowserTests(PlaywrightBrowserFixture browse
             ReducedMotion = ReducedMotion.Reduce
         });
         await context.AddInitScriptAsync("Object.defineProperty(navigator, 'share', {value: undefined});");
-        await context.RouteAsync("**/api/events", route => route.FulfillAsync(new()
-        {
-            ContentType = "application/json",
-            Body = """[{"Id":"domain-badge","Type":5,"Text":"slug[michael_lustgarten] badge[Best domain – vitamin D] cat[Global] val[] place[1]","OccurredAt":"2026-06-01T12:00:00Z","Relevance":8}]"""
-        }));
+        await MockBadgeAwardAsync(context);
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, path);
         await page.Locator(trigger).First.TapAsync();
@@ -165,6 +161,36 @@ public sealed class PhonePopupBottomBrowserTests(PlaywrightBrowserFixture browse
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(popup).ToBeHiddenAsync();
     }
+
+    [Fact]
+    public async Task ShortBadgeExplanation_FitsBesideItsOwnerAboveTheKeyboard()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 720, Height = 450 },
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        await MockBadgeAwardAsync(context);
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/events");
+        var badge = page.Locator(".event-message .badge-explained[role=button]").First;
+        await SetKeyboardViewportAsync(page, 268, 14);
+        await StickyHeaderPopupBrowserTests.PositionAsync(badge, 155);
+        await badge.PressAsync("Enter");
+        var tip = page.Locator(".badge-tip[open]");
+        await Assertions.Expect(tip).ToBeVisibleAsync();
+        var content = tip.Locator(".badge-tip-content");
+        var scroll = await content.EvaluateAsync<int>("e => e.scrollHeight - e.clientHeight");
+        Assert.InRange(scroll, 0, 1);
+        await AssertAboveAsync(tip, 282);
+    }
+
+    private static Task MockBadgeAwardAsync(IBrowserContext context) =>
+        context.RouteAsync("**/api/events", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """[{"Id":"domain-badge","Type":5,"Text":"slug[michael_lustgarten] badge[Best domain – vitamin D] cat[Global] val[] place[1]","OccurredAt":"2026-06-01T12:00:00Z","Relevance":8}]"""
+        }));
 
     internal static Task SetKeyboardViewportAsync(IPage page, int height, int top = 0) => page.EvaluateAsync("""
         async ({height, top}) => {
