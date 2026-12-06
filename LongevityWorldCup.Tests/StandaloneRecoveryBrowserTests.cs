@@ -61,6 +61,43 @@ public sealed class StandaloneRecoveryBrowserTests(
         finally { release.TrySetResult(); }
     }
 
+    [Theory]
+    [InlineData("/error/503.html", ".visual img", "h1, .joke, .note, button[data-retry]")]
+    [InlineData("/no-such-page", ".not-found-visual img", ".nf-rest, .not-found-copy, .not-found-actions .option-button")]
+    public async Task StatusPages_ShowALightHeroldTheMessageAndTheActionOnTheFirstFrame(string path, string portrait, string message)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 },
+            ReducedMotion = ReducedMotion.NoPreference,
+            IsMobile = true,
+            HasTouch = true
+        });
+        var page = await context.NewPageAsync();
+        var image = page.WaitForResponseAsync(response => new Uri(response.Url).AbsolutePath == "/error/herold.png");
+        await page.GotoAsync(path);
+        var bytes = (await (await image).BodyAsync()).Length;
+        Assert.True(bytes <= 160_000, $"{path}: Herold's portrait weighs {bytes:N0} bytes on a page people reach while waiting.");
+        await page.Locator(portrait).EvaluateAsync("image => image.decode()");
+
+        // Rewind every timed animation to its first frame: whatever is still faded
+        // out there is something the visitor has to wait for. (Scroll-driven
+        // header animations have no first frame in time.)
+        var hidden = await page.EvaluateAsync<string[]>(
+            """
+            ([portrait, message]) => {
+                document.getAnimations().filter(animation => animation.timeline === document.timeline)
+                    .forEach(animation => { animation.pause(); animation.currentTime = 0; });
+                return [...document.querySelectorAll(portrait + ', ' + message)].filter(element => {
+                    let opacity = 1;
+                    for (let node = element; node; node = node.parentElement) opacity *= Number(getComputedStyle(node).opacity);
+                    return opacity < 0.99;
+                }).map(element => element.outerHTML.slice(0, 80));
+            }
+            """, new[] { portrait, message });
+        Assert.Empty(hidden);
+    }
+
     [Fact]
     public async Task Outage_ForcedColorsKeepsTheCheckingRingVisible()
     {

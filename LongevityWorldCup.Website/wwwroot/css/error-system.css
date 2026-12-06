@@ -438,10 +438,6 @@ button[data-retry]::before {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .error-card {
-        animation: outage-arrive 520ms cubic-bezier(0, 0, 0, 1) backwards;
-    }
-
     .code::before {
         animation: outage-beacon 2.4s ease-out infinite;
     }
@@ -485,10 +481,6 @@ button[data-retry]::before {
         opacity: 0;
         translate: 0 -10px;
     }
-}
-
-@keyframes outage-arrive {
-    from { opacity: 0; translate: 0 12px; }
 }
 
 @keyframes outage-beacon {
@@ -630,9 +622,51 @@ h1 {
     }
 }
 
+/* Phones: the card is the whole screen, like a stadium screen. The lockup
+   stays on one line with the status beneath it, and the spare height is
+   shared by the band and the stage instead of left blank under a card
+   pinned to the top. */
 @media (max-width: 480px) {
+    body {
+        min-height: 100vh;
+        min-height: 100dvh;
+        padding: 0;
+        place-items: stretch;
+    }
+
     .error-card {
-        --fan-cam: 132px;
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        min-height: 100vh;
+        min-height: 100dvh;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    .card-bar {
+        flex: 2 0 auto;
+        flex-direction: column;
+        flex-wrap: nowrap;
+        justify-content: center;
+        align-items: center;
+        gap: 0.65rem;
+        padding: 1.25rem 1rem calc(var(--fan-cam) / 2 + 1.25rem);
+    }
+
+    .brand {
+        flex: 0 0 auto;
+        justify-content: center;
+    }
+
+    .code {
+        margin-left: 0;
+    }
+
+    .card-body {
+        flex: 3 0 auto;
+        align-content: start;
     }
 }
 
@@ -645,7 +679,6 @@ h1 {
 
     .error-card {
         --fan-cam: 104px;
-        --fan-cam-from: 0.9;
     }
 
     .card-bar {
@@ -698,24 +731,12 @@ h1 {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    /* The camera cuts to Herold: the portrait zooms into its seat. */
+    /* No entrance: Herold, the message and Try again are all there on the
+       first frame, because a visitor here is waiting already. */
     .visual img {
-        animation: fan-cam-in 620ms 120ms cubic-bezier(0.2, 0.9, 0.3, 1.2) backwards, outage-breathe 6s 1s ease-in-out infinite;
+        animation: outage-breathe 6s 1s ease-in-out infinite;
         transform-origin: 50% 50%;
     }
-
-    .visual::before {
-        animation: fan-cam-ring-in 520ms 260ms cubic-bezier(0, 0, 0, 1) backwards;
-    }
-
-    .card-body > section > * {
-        animation: outage-arrive 420ms cubic-bezier(0, 0, 0, 1) backwards;
-    }
-
-    .card-body > section > :nth-child(1) { animation-delay: 300ms; }
-    .card-body > section > :nth-child(2) { animation-delay: 380ms; }
-    .card-body > section > :nth-child(3) { animation-delay: 440ms; }
-    .card-body > section > :nth-child(4) { animation-delay: 520ms; }
 
     .error-card:has(.retry-meter.is-running) .visual::before {
         animation: fan-cam-countdown 20s linear both;
@@ -727,10 +748,9 @@ h1 {
         animation: outage-spin 800ms linear infinite;
     }
 
-    /* The head shake joins the portrait's running animations instead of
-       replacing them, so the entrance never replays after a failed check. */
+    /* The head shake joins the portrait's breathing instead of replacing it. */
     .error-card[data-retry="still"] .visual img {
-        animation: fan-cam-in 620ms 120ms cubic-bezier(0.2, 0.9, 0.3, 1.2) backwards, outage-breathe 6s 1s ease-in-out infinite, fan-cam-nope 520ms cubic-bezier(0.2, 0, 0, 1);
+        animation: outage-breathe 6s 1s ease-in-out infinite, fan-cam-nope 520ms cubic-bezier(0.2, 0, 0, 1);
     }
 }
 
@@ -739,14 +759,6 @@ h1 {
     .error-card[data-retry="checking"] .visual::before {
         --outage-ring: 360deg;
     }
-}
-
-@keyframes fan-cam-in {
-    from { opacity: 0; scale: var(--fan-cam-from, 0.82); }
-}
-
-@keyframes fan-cam-ring-in {
-    from { opacity: 0; scale: 0.9; }
 }
 
 @keyframes fan-cam-countdown {
