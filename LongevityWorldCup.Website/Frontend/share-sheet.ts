@@ -399,6 +399,7 @@ interface Window {
         if (scrim) scrim.hidden = !isSheetMode();
         syncInert(isSheetMode());
         if (isSheetMode()) {
+            window.lwcFitSheetViewport?.(root);
             root.style.removeProperty("left");
             root.style.removeProperty("top");
             root.style.removeProperty("max-height");
@@ -787,7 +788,13 @@ interface Window {
     window.addEventListener("scroll", refitPageShare, { passive: true });
     window.addEventListener("lwc:sticky-header-change", refitPageShare);
     window.addEventListener("lwc:flow-dock-change", refitPageShare);
-    window.visualViewport?.addEventListener("resize", refitPageShare);
+    function refitShareViewport(): void {
+        if (!sheet || sheet.hidden || !current) return;
+        if (isSheetMode()) window.lwcFitSheetViewport?.(sheet);
+        else place(sheet, current.trigger);
+    }
+    window.visualViewport?.addEventListener("resize", refitShareViewport);
+    window.visualViewport?.addEventListener("scroll", refitShareViewport);
 
     // Result pages share what they show: the leaderboard, a league or a flag.
     function mountPageEntries(): void {

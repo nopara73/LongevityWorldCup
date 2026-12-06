@@ -61,6 +61,13 @@ window.lwcPopupBottom = owner => {
     const view = window.visualViewport;
     return Math.min(window.innerHeight - Math.max(safe, dock), view ? view.offsetTop + view.height : window.innerHeight);
 };
+// Fixed sheets use layout coordinates. The keyboard can shorten or pan only the visual viewport.
+window.lwcFitSheetViewport = sheet => {
+    const view = window.visualViewport;
+    const bottom = view ? Math.max(0, window.innerHeight - (view.offsetTop + view.height)) : 0;
+    sheet.style.setProperty('--lwc-sheet-bottom', bottom > 0.5 ? `${bottom}px` : '');
+    sheet.style.setProperty('--lwc-sheet-height', view && view.height < window.innerHeight - 0.5 ? `${view.height}px` : '');
+};
 // Keep the opener exposed when a short viewport still has room alongside it.
 window.lwcPopupLeftBeside = (anchor, width, gap, margin) => {
     if (anchor.right + gap + width <= document.documentElement.clientWidth - margin) return anchor.right + gap;

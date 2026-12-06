@@ -1041,23 +1041,29 @@ function fillBadgeTip(tip: HTMLElement, text: string, owner: HTMLElement, mode: 
     tip.replaceChildren(...parts);
 }
 
+function visualBounds(view: Window): { top: number; bottom: number } {
+    const visual = view.visualViewport;
+    return visual ? { top: visual.offsetTop, bottom: visual.offsetTop + visual.height } : { top: 0, bottom: view.innerHeight };
+}
+
 function visibleProfileBounds(frame: Element | null | undefined): { top: number; bottom: number } | null {
     const dialog = frame?.closest('.modal-content');
     const viewport = dialog?.ownerDocument.defaultView;
     if (!dialog || !viewport) return null;
     const bounds = dialog.getBoundingClientRect();
     const header = dialog.querySelector('.modal-sticky-header.visible')?.getBoundingClientRect();
-    return { top: Math.max(0, bounds.top, header?.bottom ?? 0), bottom: Math.min(bounds.bottom, viewport.innerHeight) };
+    const view = visualBounds(viewport);
+    return { top: Math.max(view.top, bounds.top, header?.bottom ?? 0), bottom: Math.min(bounds.bottom, view.bottom) };
 }
 
 // A preview in the history frame uses only the slice visible in the profile.
 window.lwcVisibleFrame = () => {
-    const view = { top: 0, bottom: window.innerHeight };
+    const view = visualBounds(window);
     const frame = window.frameElement;
     const shown = visibleProfileBounds(frame);
     if (!frame || !shown) return view;
     const offset = frame.getBoundingClientRect().top;
-    const top = Math.max(0, shown.top - offset);
+    const top = Math.max(view.top, shown.top - offset);
     const bottom = Math.min(view.bottom, shown.bottom - offset);
     return bottom > top ? { top, bottom } : view;
 };
@@ -1109,10 +1115,14 @@ function setBadgeScrollLock(locked: boolean): void {
                 event.stopImmediatePropagation();
                 hideBadgeTip(true);
             }, options);
-            profile.ownerDocument.defaultView?.addEventListener('resize', () => {
+            const refitProfileSheet = () => {
                 if (badgeTip && badgeTipOwner && isBadgeSheet()) placeBadgeTip(badgeTip, badgeTipOwner);
                 else hideBadgeTip(true);
-            }, options);
+            };
+            const parentView = profile.ownerDocument.defaultView;
+            parentView?.addEventListener('resize', refitProfileSheet, options);
+            parentView?.visualViewport?.addEventListener('resize', refitProfileSheet, options);
+            parentView?.visualViewport?.addEventListener('scroll', refitProfileSheet, options);
         }
     } else if (!locked) {
         profileSheetListeners?.abort();
@@ -1140,12 +1150,13 @@ function placeBadgeTip(tip: HTMLElement, badge: HTMLElement): void {
         // embedded history itself is many screens tall or only one row high.
         tip.style.setProperty('--badge-sheet-left', bounds ? `${Math.max(0, bounds.left)}px` : '');
         tip.style.setProperty('--badge-sheet-right', bounds ? `${Math.max(0, document.documentElement.clientWidth - bounds.right)}px` : '');
-        const slice = window.frameElement?.closest('#detailsModal') ? window.lwcVisibleFrame() : null;
-        tip.style.setProperty('--badge-sheet-bottom', slice ? `${Math.max(0, window.innerHeight - slice.bottom)}px` : '');
+        const slice = window.lwcVisibleFrame();
+        const clipped = window.frameElement?.closest('#detailsModal') || slice.top > 0.5 || slice.bottom < window.innerHeight - 0.5;
+        tip.style.setProperty('--badge-sheet-bottom', clipped ? `${Math.max(0, window.innerHeight - slice.bottom)}px` : '');
         tip.dataset['side'] = 'sheet';
         tip.style.left = '';
         tip.style.top = '';
-        tip.style.maxHeight = slice ? `${Math.max(32, slice.bottom - slice.top - BADGE_CARD_OVERHANG)}px` : '';
+        tip.style.maxHeight = clipped ? `${Math.max(32, slice.bottom - slice.top - BADGE_CARD_OVERHANG)}px` : '';
         tip.style.maxWidth = '';
         return;
     }
@@ -1512,6 +1523,11 @@ if (!window.__lwcBadgeTipBound) {
         if (isBadgeSheet() && badgeTip.dataset['side'] === 'sheet') placeBadgeTip(badgeTip, badgeTipOwner);
         else hideBadgeTip(true);
     }, { passive: true });
+    const refitBadgeViewport = () => {
+        if (badgeTipOwner && badgeTip) placeBadgeTip(badgeTip, badgeTipOwner);
+    };
+    window.visualViewport?.addEventListener('resize', refitBadgeViewport);
+    window.visualViewport?.addEventListener('scroll', refitBadgeViewport);
     window.addEventListener('pagehide', () => hideBadgeTip());
 }
 

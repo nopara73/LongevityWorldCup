@@ -219,8 +219,9 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         const viewportWidth = document.documentElement.clientWidth;
         const roomRight = viewportWidth - x - 24;
         const roomLeft = x - 24;
-        const topEdge = (window.lwcPageHeaderInset?.(row) ?? 0) + 8;
+        const topEdge = Math.max(window.visualViewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(row) ?? 0) + 8;
         const bottomEdge = (window.lwcPopupBottom?.(row) ?? window.innerHeight) - 8;
+        if (rowBox.bottom <= topEdge || rowBox.top >= bottomEdge) { hidePeek(); return; }
         peek.style.maxHeight = `${Math.max(0, bottomEdge - topEdge)}px`;
         peek.style.maxWidth = "";
         const preferred = peek.offsetWidth;
@@ -342,8 +343,14 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         if (!refreshing && !peekRegion.contains(event.relatedTarget as Node | null) && event.relatedTarget !== peekRow?.querySelector(".athlete-name")) hidePeek();
     });
     document.addEventListener("pointerdown", event => { if (!peekRegion.contains(event.target as Node | null)) hidePeek(); }, true);
-    window.addEventListener("resize", hidePeek);
-    window.visualViewport?.addEventListener("resize", hidePeek);
+    function refitTouchPeek(): void {
+        if (!peekRow && !pendingPeekRow) return;
+        if (peekRow && document.documentElement.dataset["lwcInput"] === "touch") placePeek(peekRow, placedAtX);
+        else hidePeek();
+    }
+    window.addEventListener("resize", refitTouchPeek);
+    window.visualViewport?.addEventListener("resize", refitTouchPeek);
+    window.visualViewport?.addEventListener("scroll", refitTouchPeek);
     window.addEventListener("lwc:sticky-header-change", () => { if (peekRow) placePeek(peekRow, placedAtX); });
     window.addEventListener("pagehide", hidePeek);
     finePointer.addEventListener("change", hidePeek);

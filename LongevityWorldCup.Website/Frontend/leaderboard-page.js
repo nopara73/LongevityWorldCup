@@ -5712,11 +5712,13 @@ function positionAthleteShareMenu(menu) {
     menu.classList.remove('is-above');
     const modalContent = runtimeRoot.querySelector('#detailsModal .modal-content');
     const modalRect = modalContent ? modalContent.getBoundingClientRect() : null;
-    const viewportBottom = Math.min(window.innerHeight, modalRect ? modalRect.bottom : window.innerHeight);
+    const view = window.visualViewport;
+    const viewTop = view?.offsetTop ?? 0;
+    const viewportBottom = Math.min(viewTop + (view?.height ?? window.innerHeight), modalRect?.bottom ?? Infinity);
     const chrome = [...(modalContent?.querySelectorAll('#closeAthleteDetailsModal, :scope > .athlete-steps button, .modal-sticky-header.visible') || [])]
         .map(element => element.getBoundingClientRect())
-        .filter(rect => rect.width > 0 && rect.height > 0 && rect.top < viewportBottom && rect.bottom > 0);
-    const viewportTop = Math.max(0, modalRect ? modalRect.top : 0, ...chrome.map(rect => rect.bottom));
+        .filter(rect => rect.width > 0 && rect.height > 0 && rect.top < viewportBottom && rect.bottom > viewTop);
+    const viewportTop = Math.max(viewTop, modalRect?.top ?? 0, ...chrome.map(rect => rect.bottom));
     const padding = 12;
     // Entry motion belongs to the menu's paint, not its placement. Measure its
     // layout box through the parent so the scale/translation cannot leave a
@@ -5885,11 +5887,15 @@ function openAthleteShareMenu(button, sharePayload) {
         if (header) observer.observe(header);
         modalContent.addEventListener('scroll', scheduleLayout, { passive: true });
     }
+    window.visualViewport?.addEventListener('resize', scheduleLayout);
+    window.visualViewport?.addEventListener('scroll', scheduleLayout);
     scheduleLayout();
     athleteShareLayoutCleanup = () => {
         observer.disconnect();
         cancelAnimationFrame(layoutFrame);
         modalContent?.removeEventListener('scroll', scheduleLayout);
+        window.visualViewport?.removeEventListener('resize', scheduleLayout);
+        window.visualViewport?.removeEventListener('scroll', scheduleLayout);
     };
 }
 
@@ -7897,6 +7903,7 @@ function syncSidebarDrawerBackdrop() {
     sidebarDrawerCloseTimer = 0;
     sidebar.inert = isMobileDrawer && !isOpenMobileDrawer;
     if (isOpenMobileDrawer) {
+        window.lwcFitSheetViewport?.(sidebar);
         const wasOpen = document.body.classList.contains('sidebar-drawer-open');
         const bodyWidth = document.body.clientWidth;
         document.body.classList.add('sidebar-drawer-open');
@@ -8391,6 +8398,11 @@ function closeSidebar(options = {}) {
 
 if (hasLeaderboardSidebar) {
     syncSidebarDrawerBackdrop();
+    const refitFilterSheet = () => {
+        if (sidebar.classList.contains('expanded') && isMobileDrawerViewport()) window.lwcFitSheetViewport?.(sidebar);
+    };
+    window.visualViewport?.addEventListener('resize', refitFilterSheet);
+    window.visualViewport?.addEventListener('scroll', refitFilterSheet);
     installLeaderboardTableHeightObserver();
     sidebar.addEventListener('mouseenter', () => {
         syncSidebarPanelInteractivity();

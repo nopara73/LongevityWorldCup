@@ -70,6 +70,116 @@ public sealed class PhonePopupBottomBrowserTests(PlaywrightBrowserFixture browse
         await Assertions.Expect(trigger).ToBeFocusedAsync();
     }
 
+    [Theory]
+    [InlineData("#leaderboardTitle [data-lwc-share]", ".lwc-share.is-sheet", ".lwc-share__destination:last-child")]
+    [InlineData(".sidebar-toggle", "#leaderboardFilters.expanded", "#showLeaderboardResults")]
+    public async Task PhoneSheet_FollowsTheKeyboardAsLeaderboardSearchLosesFocus(string trigger, string panel, string action)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 722 }, IsMobile = true, HasTouch = true,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        await context.AddInitScriptAsync("Object.defineProperty(navigator, 'share', {value: undefined});");
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/leaderboard");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var search = page.Locator("#athleteSearch");
+        await search.TapAsync();
+        await SetKeyboardViewportAsync(page, 444);
+        await search.FillAsync("mar");
+        var opener = page.Locator(trigger);
+        await StickyHeaderPopupBrowserTests.PositionAsync(opener, 175);
+        await opener.TapAsync();
+        var sheet = page.Locator(panel);
+        await Assertions.Expect(sheet).ToBeVisibleAsync();
+        await AssertAboveAsync(sheet, 444);
+        await SetKeyboardViewportAsync(page, 310, 34);
+        await AssertAboveAsync(sheet, 344);
+        Assert.True(await sheet.EvaluateAsync<bool>("e => e.getBoundingClientRect().top >= visualViewport.offsetTop - 1"));
+        var last = sheet.Locator(action);
+        await last.ScrollIntoViewIfNeededAsync();
+        Assert.True(await last.EvaluateAsync<bool>("e => { const r = e.getBoundingClientRect(); return r.top >= visualViewport.offsetTop && r.bottom <= visualViewport.offsetTop + visualViewport.height + 1 && e.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2)); }"));
+        await SetKeyboardViewportAsync(page, 722);
+        Assert.InRange(await sheet.EvaluateAsync<double>("e => e.getBoundingClientRect().bottom"), 721, 723);
+        await Assertions.Expect(search).ToHaveValueAsync("mar");
+    }
+
+    [Fact]
+    public async Task TappingRankAfterTyping_KeepsTheSamePreviewWhenTheKeyboardCloses()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 722 }, IsMobile = true, HasTouch = true,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/leaderboard");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var search = page.Locator("#athleteSearch");
+        await search.TapAsync();
+        await SetKeyboardViewportAsync(page, 444);
+        await search.FillAsync("michael");
+        var athlete = page.Locator(".leaderboard tbody .athlete-name[href='/athlete/michael-lustgarten']");
+        var rank = athlete.Locator("xpath=ancestor::tr").Locator(".rank-td");
+        await StickyHeaderPopupBrowserTests.PositionAsync(rank, 210);
+        await rank.TapAsync();
+        var preview = page.Locator("#leaderboard-peek");
+        await Assertions.Expect(preview).ToBeVisibleAsync();
+        await AssertAboveAsync(preview, 444);
+        await SetKeyboardViewportAsync(page, 722);
+        await Assertions.Expect(preview).ToBeVisibleAsync();
+        Assert.Equal("/athlete/michael-lustgarten", await preview.Locator("a.lb-peek-top").EvaluateAsync<string>("a => new URL(a.href).pathname"));
+        await Assertions.Expect(athlete).ToHaveAttributeAsync("aria-details", "leaderboard-peek");
+        await search.TapAsync();
+        await Assertions.Expect(preview).ToBeHiddenAsync();
+        await Assertions.Expect(search).ToHaveValueAsync("michael");
+    }
+
+    [Theory]
+    [InlineData("/events", ".event-message .badge-explained[role=button]", ".badge-tip[open]")]
+    [InlineData("/athlete/michael-lustgarten", "#shareAthleteProfile", "#athleteShareMenu")]
+    public async Task OpenBadgeAndProfileShare_StayInsideThePannedVisualViewport(string path, string trigger, string panel)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 722 }, IsMobile = true, HasTouch = true,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        await context.AddInitScriptAsync("Object.defineProperty(navigator, 'share', {value: undefined});");
+        await context.RouteAsync("**/api/events", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """[{"Id":"domain-badge","Type":5,"Text":"slug[michael_lustgarten] badge[Best domain – vitamin D] cat[Global] val[] place[1]","OccurredAt":"2026-06-01T12:00:00Z","Relevance":8}]"""
+        }));
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, path);
+        await page.Locator(trigger).First.TapAsync();
+        var popup = page.Locator(panel);
+        await Assertions.Expect(popup).ToBeVisibleAsync();
+        await SetKeyboardViewportAsync(page, 410, 34);
+        await AssertAboveAsync(popup, 444);
+        Assert.True(await popup.EvaluateAsync<bool>("e => e.getBoundingClientRect().top >= visualViewport.offsetTop - 1"));
+        await SetKeyboardViewportAsync(page, 410, 0);
+        await AssertAboveAsync(popup, 410);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(popup).ToBeHiddenAsync();
+    }
+
+    internal static Task SetKeyboardViewportAsync(IPage page, int height, int top = 0) => page.EvaluateAsync("""
+        async ({height, top}) => {
+            const oldHeight = visualViewport.height;
+            const oldTop = visualViewport.offsetTop;
+            Object.defineProperties(visualViewport, {
+                height: { configurable: true, value: height },
+                offsetTop: { configurable: true, value: top }
+            });
+            if (height !== oldHeight) visualViewport.dispatchEvent(new Event('resize'));
+            if (top !== oldTop) visualViewport.dispatchEvent(new Event('scroll'));
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        }
+        """, new { height, top });
+
     internal static async Task SetBottomInsetAsync(IPage page, int inset)
     {
         var session = await page.Context.NewCDPSessionAsync(page);
