@@ -108,16 +108,21 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
     #athleteLeaderboard.leaderboard--ordered > table tbody tr[data-athlete-name] > td { padding-inline:var(--order-cell-gutter); }
     #athleteLeaderboard.leaderboard--ordered > table th[data-order-key="name"] { padding-left:calc(var(--portrait-size) + var(--order-cell-gutter) + 1.1rem); }
     #athleteLeaderboard.leaderboard--ordered > table thead th[data-order-key="rank"] { width:clamp(52px,6cqi,4.75rem); }
-    #athleteLeaderboard.leaderboard--ordered > table thead th.sponsor-th { width:clamp(72px,9cqi,7rem); }
-    #athleteLeaderboard.leaderboard--ordered > table thead th[data-order-key="metric"] { width:clamp(112px,13cqi,9.5rem); }
-    #athleteLeaderboard.leaderboard--ordered > table thead th.leaderboard-order-column { width:clamp(112px,15cqi,10.75rem); min-width:0; }
+    /* The empty sponsor column steps aside while ordered, as it does on phones. */
+    #athleteLeaderboard.leaderboard--ordered > table :is(.sponsor-th,.sponsor-td) { display:none; }
+    #athleteLeaderboard.leaderboard--ordered > table thead th[data-order-key="metric"] { width:clamp(104px,11cqi,8.5rem); }
+    #athleteLeaderboard.leaderboard--ordered > table thead th.leaderboard-order-column { width:clamp(96px,calc(22cqi - 7.25rem),9rem); min-width:0; }
     #athleteLeaderboard.leaderboard--ordered > table thead .media-contact-th { width:clamp(72px,8cqi,6rem); min-width:0; word-break:normal; }
     .leaderboard--ordered > table th[data-order-key="name"], .leaderboard--ordered > table td.athlete-td { width:auto; }
+    /* Ordered rows keep the board's one line: portrait, name, then the badge row
+       at one edge. Badges wrap only when the selected columns leave too little room. */
     .leaderboard--ordered table tbody tr:not(.no-results):not(.tier-separator) .athlete-td {
-        grid-template-columns:var(--portrait-size) minmax(0,1fr); column-gap:.65rem;
+        display:flex; flex-wrap:wrap; column-gap:.65rem; row-gap:.4rem;
     }
-    .leaderboard--ordered table tbody .athlete-td .badge-section { grid-column:2; min-width:0; }
+    .leaderboard--ordered table tbody .athlete-td > .athlete-identity { flex:1 1 8rem; max-width:18.5rem; }
+    .leaderboard--ordered table tbody .athlete-td .badge-section { flex:none; width:calc(4 * 32px + 3 * .4rem); min-width:0; }
     .leaderboard--ordered table tbody .athlete-td .badge-section:empty { display:none; }
+    .leaderboard--ordered table .age-reduction { white-space:nowrap; }
     .leaderboard--ordered > table th[data-order-key="metric"], .leaderboard--ordered > table td.age-reduction-td { text-align:right; }
 }
 @media (max-width:768px), (max-width:932px) and (max-height:480px) and (orientation:landscape) {
@@ -170,6 +175,11 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
     }
     #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > .rank-td { grid-column:1; grid-row:1; justify-content:center; }
     #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > .athlete-td { display:flex; grid-column:var(--order-name-column); grid-row:1; gap:.5rem; }
+    /* Undo the wide board's wrapping line where its media query still applies. */
+    @media (min-width:769px) {
+        .leaderboard--ordered table tbody tr:not(.no-results):not(.tier-separator) .athlete-td { flex-wrap:nowrap; }
+        .leaderboard--ordered table tbody .athlete-td > .athlete-identity { flex:0 1 auto; max-width:none; }
+    }
     .leaderboard--ordered .athlete-td :is(.badge-section,.athlete-name-links) { display:none; }
     #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > .age-reduction-td { grid-column:var(--order-score-column); grid-row:var(--order-value-row); text-align:right; align-items:flex-end; }
     #athleteLeaderboard.leaderboard--ordered:not([data-order-columns="0"]):not(:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"]))) > table > thead > tr > th[data-order-key="metric"],
