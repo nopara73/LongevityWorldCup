@@ -341,13 +341,16 @@ public sealed class FlowActionDockResultBrowserTests(
         Assert.True(errors.Count == 0, $"{scenario}: {string.Join(" | ", errors)}");
     }
 
+    // The card shrinks its portrait before its commands leave it, so these are
+    // screens where even the slim banner leaves no room. A Pro card without
+    // perks fits a laptop down to about 470px tall, below which the full
+    // portrait the dock brings back cannot clear the bar, so Pro docks on a
+    // small phone here.
     [Theory]
-    [InlineData(390, 844, 245, false)]
-    [InlineData(390, 640, 220, true)]
-    [InlineData(1366, 768, 68, false)]
-    [InlineData(1366, 540, 68, true)]
-    [InlineData(1280, 720, 68, false)]
-    [InlineData(1280, 520, 68, true)]
+    [InlineData(390, 640, 245, false)]
+    [InlineData(320, 640, 220, true)]
+    [InlineData(1366, 540, 68, false)]
+    [InlineData(1280, 520, 68, false)]
     public async Task DashboardActions_DockAsCompactCommandsWhenTheyWouldOverflow(
         int viewportWidth,
         int viewportHeight,
@@ -356,8 +359,6 @@ public sealed class FlowActionDockResultBrowserTests(
     {
         var app = App;
         var browser = Browser;
-        // The captioned Pro card fits at common heights. These shorter Pro
-        // viewports exercise actual overflow; fitting layouts have separate coverage.
         await using var context = await browser.NewContextAsync(new BrowserNewContextOptions
         {
             BaseURL = app.BaseAddress.ToString(),
@@ -608,7 +609,9 @@ public sealed class FlowActionDockResultBrowserTests(
             $"Inline dashboard actions exceed the viewport: {state.ActionBottom}px > {state.ViewportHeight - 12}px.");
         Assert.InRange(Math.Abs(state.FirstActionTop - state.SecondActionTop), 0, 1);
 
-        await page.SetViewportSizeAsync(1664, 768);
+        // At 768px the portrait gives way and the commands stay in the card;
+        // 520px leaves no room even for the banner.
+        await page.SetViewportSizeAsync(1664, 520);
         await ExpectActionStackDockedInViewportAsync(page, ".play-dashboard-actions");
 
         await page.SetViewportSizeAsync(1664, 1130);
@@ -648,12 +651,14 @@ public sealed class FlowActionDockResultBrowserTests(
             "() => document.querySelectorAll('#athleteDashboardActions .flow-action').length >= 4");
         await ExpectActionStackInViewportAsync(page, ".play-dashboard-actions:not(.flow-action-stack--docked)");
 
-        await page.SetViewportSizeAndWaitForLayoutAsync(390, 640);
+        // The portrait stage gives way before the commands leave the card, so
+        // the dashboard only docks once even its slim banner leaves no room.
+        await page.SetViewportSizeAndWaitForLayoutAsync(320, 640);
         await ExpectActionStackDockedInViewportAsync(page, ".play-dashboard-actions");
         await page.Locator("#playDashboardBackBtn > i").EvaluateAsync(
             "icon => { icon.textContent = '\u2190'; icon.style.fontSize = '16px'; }");
 
-        await page.SetViewportSizeAndWaitForLayoutAsync(1366, 640);
+        await page.SetViewportSizeAndWaitForLayoutAsync(1366, 420);
         await page.WaitForFunctionAsync(
             """
             () => {
