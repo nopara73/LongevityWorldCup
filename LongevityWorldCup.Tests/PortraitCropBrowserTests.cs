@@ -23,6 +23,21 @@ public sealed class PortraitCropBrowserTests(PlaywrightBrowserFixture browserFix
         await page.Keyboard.PressAsync("+");
         var zoomed = await DataAsync(page, image);
         Assert.True(zoomed[2] < before[2]);
+        var zoomOut = page.GetByRole(AriaRole.Button, new() { Name = "Zoom out" });
+        var slider = page.GetByRole(AriaRole.Slider, new() { Name = "Zoom" });
+        var zoomIn = page.GetByRole(AriaRole.Button, new() { Name = "Zoom in" });
+        foreach (var control in new[] { zoomOut, slider, zoomIn })
+        {
+            await page.Keyboard.PressAsync("Tab");
+            await Assertions.Expect(control).ToBeFocusedAsync();
+            var target = (await control.BoundingBoxAsync())!;
+            Assert.True(target.Width >= 44 && target.Height >= 44);
+        }
+        await page.Keyboard.PressAsync("Enter");
+        Assert.True((await DataAsync(page, image))[2] < zoomed[2]);
+        await zoomOut.PressAsync("Enter");
+        zoomed = await DataAsync(page, image);
+        await stage.FocusAsync();
         await page.Keyboard.PressAsync("ArrowRight");
         var moved = await DataAsync(page, image);
         Assert.True(moved[0] > zoomed[0]);
@@ -134,6 +149,7 @@ public sealed class PortraitCropBrowserTests(PlaywrightBrowserFixture browserFix
     [Theory]
     [InlineData(390, 844, true, false)]
     [InlineData(390, 844, true, true)]
+    [InlineData(320, 568, true, false)]
     [InlineData(252, 417, false, false)]
     [InlineData(195, 422, false, true)]
     public async Task CropDialog_ShortContentFitsWithLargeTextAndZoomSizedViewports(int width, int height, bool largeText, bool dark)
@@ -160,14 +176,18 @@ public sealed class PortraitCropBrowserTests(PlaywrightBrowserFixture browserFix
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ApplicationLandscape_KeepsCropCommandsAboveDockAndPreservesSelectionOnHeightChanges(bool rotateDuringEntrance)
+    [InlineData(390, false)]
+    [InlineData(390, true)]
+    [InlineData(481, false)]
+    [InlineData(600, false)]
+    public async Task ApplicationLandscape_KeepsCropCommandsAboveDockAndPreservesSelectionOnHeightChanges(int height, bool rotateDuringEntrance)
     {
         await using var context = await ContextAsync();
         var page = await PrepareAsync(context, true, rotateDuringEntrance);
-        await page.SetViewportSizeAsync(844, 390);
-        await page.WaitForFunctionAsync("() => document.getElementById('cropperImage').cropper.getContainerData().height < 200");
+        await page.SetViewportSizeAsync(844, height);
+        if (height == 390)
+            await page.WaitForFunctionAsync("() => document.getElementById('cropperImage').cropper.getContainerData().height < 200");
+        await Assertions.Expect(page.GetByRole(AriaRole.Slider, new() { Name = "Zoom" })).ToBeVisibleAsync();
         var before = await DataAsync(page, "cropperImage");
         await page.EvaluateAsync("""
             hold => {
@@ -185,6 +205,28 @@ public sealed class PortraitCropBrowserTests(PlaywrightBrowserFixture browserFix
         await page.WaitForFunctionAsync("() => document.getElementById('cropperImage').cropper.getContainerData().height === 448");
         var after = await DataAsync(page, "cropperImage");
         for (var i=0;i<before.Length;i++) Assert.Equal(before[i],after[i],4);
+    }
+
+    [Fact]
+    public async Task FractionalWindowOffset_ExportsTheLastColumnOfThePhoto()
+    {
+        await using var context = await ContextAsync();
+        var page = await PrepareAsync(context, false);
+        await page.SetViewportSizeAsync(768, 601);
+        await ChoosePhotoAsync(page, false, 2400, 1000);
+        var edge = await page.EvaluateAsync<double[]>("""
+            async () => {
+                const cropper = document.getElementById('changeProfileCropperImage').cropper;
+                cropper.setData({x: 2160, y: 760, width: 240});
+                const crop = cropper.getData();
+                const canvas = await cropper.toCanvas({width: 256, height: 256});
+                const pixel = canvas.getContext('2d').getImageData(255, 255, 1, 1).data;
+                return [crop.x + crop.width, crop.y + crop.height, pixel[3]];
+            }
+            """);
+        Assert.Equal(2400, edge[0], 4);
+        Assert.Equal(1000, edge[1], 4);
+        Assert.Equal(255, edge[2]);
     }
 
     private async Task<IBrowserContext> ContextAsync()

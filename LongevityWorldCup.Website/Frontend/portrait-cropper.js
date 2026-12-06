@@ -7,7 +7,6 @@
     window.LwcPortraitCropper ??= class {
         constructor(element, options = {}) {
             this.element = element;
-            this.options = options;
             this.ready = false;
             this.disabled = false;
             this.destroyed = false;
@@ -19,7 +18,7 @@
                 template: `<cropper-canvas class="cropper-container" background data-lwc-no-gesture>
                     <cropper-image scalable translatable></cropper-image>
                     <cropper-handle action="move" plain></cropper-handle>
-                    <cropper-selection class="cropper-crop-box" aspect-ratio="1">
+                    <cropper-selection class="cropper-crop-box" aspect-ratio="1" precise>
                         <div class="lwc-crop-ring" aria-hidden="true"></div>
                         <cropper-grid role="presentation" covered></cropper-grid>
                     </cropper-selection>
@@ -79,9 +78,9 @@
             const zoom = document.createElement('div');
             zoom.className = 'lwc-crop-zoom';
             zoom.setAttribute('data-lwc-no-gesture', '');
-            zoom.innerHTML = '<i class="fa-solid fa-magnifying-glass-minus" data-step="-1" aria-hidden="true"></i>'
+            zoom.innerHTML = '<button type="button" data-step="-1" aria-label="Zoom out"><i class="fa-solid fa-magnifying-glass-minus" aria-hidden="true"></i></button>'
                 + '<input type="range" min="0" max="1000" step="1" value="0">'
-                + '<i class="fa-solid fa-magnifying-glass-plus" data-step="1" aria-hidden="true"></i>';
+                + '<button type="button" data-step="1" aria-label="Zoom in"><i class="fa-solid fa-magnifying-glass-plus" aria-hidden="true"></i></button>';
             stage.append(zoom);
             this.zoomBar = zoom;
             this.zoomInput = zoom.querySelector('input');
@@ -228,9 +227,12 @@
             const input = this.zoomInput;
             if (!input || !(this.maxScale > this.minScale)) return;
             const value = Math.log(scale / this.minScale) / Math.log(this.maxScale / this.minScale);
-            const clamped = Math.min(1, Math.max(0, value));
-            input.value = String(Math.round(clamped * 1000));
-            input.style.setProperty('--lwc-crop-zoom', `${(clamped * 100).toFixed(1)}%`);
+            const step = Math.round(Math.min(1, Math.max(0, value)) * 1000);
+            if (step === this.zoomStep) return;
+            this.zoomStep = step;
+            input.valueAsNumber = step;
+            input.style.setProperty('--lwc-crop-zoom', `${step / 10}%`);
+            input.setAttribute('aria-valuetext', `${Math.round(100 * scale / this.minScale)}%`);
         }
 
         getData() {
@@ -270,12 +272,7 @@
             if (!stage || !this.naturalWidth) return;
             const zoomHeight = this.zoomBar?.offsetHeight || 0;
             const width = stage.clientWidth;
-            // A square photo area when the host sets the height, else the stage's own.
-            const preferredHeight = this.options.maxHeight
-                ? Math.min(this.options.maxHeight, width)
-                : stage.clientHeight - zoomHeight;
-            const cssMaxHeight = parseFloat(getComputedStyle(stage).maxHeight) - zoomHeight;
-            const height = Math.floor(Math.min(preferredHeight, Number.isFinite(cssMaxHeight) ? cssMaxHeight : Infinity));
+            const height = stage.clientHeight - zoomHeight;
             if (!width || !(height > 0)) return;
             if (this.ready && width === this.width && height === this.height && zoomHeight === this.zoomHeight) return;
             // Image readiness can arrive while Back has hidden the stage. Until
@@ -303,13 +300,13 @@
         disable() {
             this.disabled = true;
             this.canvas.disabled = true;
-            if (this.zoomInput) this.zoomInput.disabled = true;
+            if (this.zoomBar) this.zoomBar.inert = true;
             this.clearAdjusting?.();
         }
         enable() {
             this.disabled = false;
             this.canvas.disabled = false;
-            if (this.zoomInput) this.zoomInput.disabled = false;
+            if (this.zoomBar) this.zoomBar.inert = false;
         }
         toCanvas(options) { return this.selection.$toCanvas(options); }
         destroy() {

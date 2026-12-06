@@ -130,10 +130,9 @@
     z-index: 1;
     display: flex;
     align-items: center;
-    gap: 12px;
     box-sizing: border-box;
-    height: 48px;
-    padding: 0 16px;
+    height: var(--lwc-crop-zoom-height, 48px);
+    padding: 0 2px;
     background: rgb(8 12 18 / 0.5);
     color: rgb(255 255 255 / 0.72);
     font-size: 15px;
@@ -145,9 +144,25 @@
     opacity: 1;
 }
 
-.lwc-crop-zoom > i {
+.lwc-crop-zoom > button {
+    display: grid;
+    place-items: center;
     flex: none;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    font: inherit;
     cursor: pointer;
+}
+
+.lwc-crop-zoom > button:focus-visible {
+    outline: 2px solid var(--crop-line);
+    outline-offset: -4px;
 }
 
 .lwc-crop-zoom input[type="range"] {
@@ -213,17 +228,6 @@
     box-shadow: 0 0 0 3px var(--lwc-accent), 0 1px 4px rgb(0 0 0 / 0.45);
 }
 
-.lwc-crop-zoom input[type="range"]:disabled {
-    cursor: default;
-}
-
-/* Short screens give every pixel to the photo; pinch, wheel and keys still zoom. */
-@media (max-height: 480px) {
-    [data-lwc-crop-stage] > .lwc-crop-zoom {
-        display: none;
-    }
-}
-
 /* ===== Landing: the cut-out flies into the page portrait ===== */
 .lwc-crop-flight {
     position: fixed;
@@ -249,10 +253,30 @@
 }
 
 /* ===== Application step: the crop card ===== */
+#croppingPart {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - var(--flow-action-dock-height, 0px) - 4rem);
+}
+
 .convergence-crop-preview:has([data-lwc-crop-stage]) {
+    display: flex;
+    flex-direction: column;
+    container-type: inline-size;
+    min-height: 100px;
     padding: 0;
     overflow: hidden;
     background: var(--lwc-surface);
+}
+
+.convergence-crop-stage[data-lwc-crop-stage] {
+    --lwc-crop-zoom-height: 48px;
+    height: calc(min(100cqw, 400px) + var(--lwc-crop-zoom-height));
+    min-height: 0;
+}
+
+#croppingPart .convergence-upload-action {
+    flex: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -291,15 +315,20 @@
     }
 }
 
-/* Keep the crop and its commands together above the dock on short screens. */
-@media (min-width: 640px) and (max-height: 480px) {
-    .convergence-crop-stage {
-        max-height: max(100px, calc(100dvh - 13rem));
-    }
-
+/* Let the controls take the space their labels need before sizing the photo. */
+@media (max-height: 44em) {
     #croppingPart .convergence-upload-action {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+        gap: min(0.6rem, 10px);
+        margin-top: min(1rem, 16px);
+    }
+
+    #croppingPart .convergence-upload-action > .flow-action {
+        display: flex;
+        justify-content: flex-start;
+        min-height: 44px;
+        padding: 8px 12px;
     }
 }
 
