@@ -173,9 +173,16 @@ public sealed class EmptyStateBrowserTests(PlaywrightBrowserFixture browserFixtu
             await rows.First.Locator("summary").FocusAsync();
             await page.Keyboard.PressAsync("Enter");
             await rows.First.EvaluateAsync("e => { window.openFlagBeforeSearch = e; }");
+            // The next Tab can arrive before the clear button paints its first fade-in frame.
+            await search.EvaluateAsync("""
+                search => document.addEventListener('input', () => {
+                    window.clearVisibilityAtInput = getComputedStyle(search.parentElement.querySelector('.clear-icon')).visibility;
+                }, { once: true })
+                """);
         }
         var host = page.Locator(flags ? ".flag-empty" : ".no-results-empty-state");
         await search.FillAsync("zzqx");
+        if (flags) Assert.Equal("visible", await page.EvaluateAsync<string>("window.clearVisibilityAtInput"));
         await Assertions.Expect(host).ToBeVisibleAsync();
         await page.EvaluateAsync("""
             () => {
@@ -193,7 +200,9 @@ public sealed class EmptyStateBrowserTests(PlaywrightBrowserFixture browserFixtu
         await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.get('search') === 'zzqxq'");
         Assert.Equal(0, await page.EvaluateAsync<int>("() => { window.missObserver.disconnect(); return window.missMutations.length; }"));
         var back = page.Locator(flags ? ".clear-icon.visible" : ".show-all-athletes-btn");
-        await back.FocusAsync();
+        if (flags) await search.PressAsync("Tab");
+        else await back.FocusAsync();
+        await Assertions.Expect(back).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Enter");
         await Assertions.Expect(search).ToBeFocusedAsync();
         await Assertions.Expect(search).ToHaveValueAsync("");
