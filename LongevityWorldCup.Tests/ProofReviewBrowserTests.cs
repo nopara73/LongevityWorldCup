@@ -70,18 +70,16 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
                     button.click();
                     if (!submitted || JSON.stringify(submitted.proofPics) !== JSON.stringify(expected)) return false;
                 }
-                // Undo during the visual exit, then remove all pages in the same
-                // task. No delayed callback may remove the restored page again.
-                document.querySelector('.proof-undo').click();
-                window.__restoredProofs = [...proofPics];
+                // Cancelling the visual exit must leave the remaining pages intact.
+                window.__remainingProofs = expected;
                 for (const animation of document.getAnimations()) animation.cancel();
-                return JSON.stringify(proofPics) === JSON.stringify(window.__restoredProofs);
+                return JSON.stringify(proofPics) === JSON.stringify(expected);
             }
             """, onboarding));
         await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
         Assert.True(await page.EvaluateAsync<bool>("""
             onboarding => {
-                if (JSON.stringify(proofPics) !== JSON.stringify(window.__restoredProofs)) return false;
+                if (JSON.stringify(proofPics) !== JSON.stringify(window.__remainingProofs)) return false;
                 while (document.querySelector('.proof-page-remove')) document.querySelector('.proof-page-remove').click();
                 const action = document.querySelector(onboarding ? '#nextButton' : '#submitButton');
                 return proofPics.length === 0 && action.disabled
@@ -121,16 +119,17 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task RemovingAllProofs_ClearsTheExitWarningAndUndoRestoresIt(bool onboarding)
+    public async Task RemovingAllProofs_ClearsTheExitWarningUntilAnotherUpload(bool onboarding)
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var page = await PrepareAsync(context, onboarding);
-        await UploadAsync(page, await CreatePagesAsync(1));
+        var files = await CreatePagesAsync(1);
+        await UploadAsync(page, files);
         Assert.True(await WouldWarnOnExitAsync(page));
         while (await page.Locator(".proof-page-remove").CountAsync() > 0)
             await page.Locator(".proof-page-remove").First.ClickAsync();
         Assert.False(await WouldWarnOnExitAsync(page));
-        await page.Locator(".proof-undo").ClickAsync();
+        await UploadAsync(page, files);
         Assert.True(await WouldWarnOnExitAsync(page));
     }
 
@@ -197,11 +196,12 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task RemovalAndUndo_PreserveTheSubmittedPagesAndTheirOrder(bool onboarding)
+    public async Task Removal_PreservesPageOrderAndReturnsFocusToUploadWhenEmpty(bool onboarding)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 320, Height = 844 } });
         var page = await PrepareAsync(context, onboarding);
-        await UploadAsync(page, await CreatePagesAsync(3));
+        var files = await CreatePagesAsync(3);
+        await UploadAsync(page, files);
         var original = await ReadSourcesAsync(page);
         var firstCard = (await page.Locator(".proof-page-card").First.BoundingBoxAsync())!;
         var secondCard = (await page.Locator(".proof-page-card").Nth(1).BoundingBoxAsync())!;
@@ -213,20 +213,16 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await page.Locator(".proof-page-remove").First.ClickAsync();
         await Assertions.Expect(page.Locator(".proof-page-remove").First).ToBeFocusedAsync();
         Assert.Equal(original.Skip(2), await ReadSourcesAsync(page));
-        await page.GetByRole(AriaRole.Button, new() { Name = "Undo removal", Exact = true }).ClickAsync();
-        await Assertions.Expect(page.Locator(".proof-page-preview").First).ToBeFocusedAsync();
-        await page.GetByRole(AriaRole.Button, new() { Name = "Undo removal", Exact = true }).ClickAsync();
-        await Assertions.Expect(page.Locator(".proof-page-preview").Nth(1)).ToBeFocusedAsync();
-        Assert.Equal(original, await ReadSourcesAsync(page));
-        Assert.Equal(original, await page.EvaluateAsync<string[]>("proofPics"));
+        Assert.Equal(original.Skip(2), await page.EvaluateAsync<string[]>("proofPics"));
+        await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Undo removal" })).ToHaveCountAsync(0);
         Assert.Equal(0, await page.Locator(".proof-review-feedback").CountAsync());
 
         while (await page.Locator(".proof-page-remove").CountAsync() > 0)
             await page.Locator(".proof-page-remove").First.ClickAsync();
-        await Assertions.Expect(page.Locator(".proof-undo")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#proofImageContainer")).ToBeHiddenAsync();
         Assert.True(await page.Locator(onboarding ? "#nextButton" : "#submitButton").IsDisabledAsync());
-        Assert.True(await page.Locator(".proof-undo").IsVisibleAsync());
-        await page.Locator(".proof-undo").ClickAsync();
+        await UploadAsync(page, [files[0]]);
         Assert.Single(await ReadSourcesAsync(page));
         Assert.True(await page.Locator(onboarding ? "#nextButton" : "#submitButton").IsEnabledAsync());
     }
@@ -287,7 +283,7 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task KeyboardActivation_ReviewsRemovesAndRestoresWithoutAdvancingTheForm(bool onboarding)
+    public async Task KeyboardActivation_ReviewsAndRemovesWithoutAdvancingTheForm(bool onboarding)
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var page = await PrepareAsync(context, onboarding);
@@ -305,9 +301,9 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await page.Keyboard.PressAsync("Enter");
         await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(1);
         Assert.Equal(0, await page.Locator(".proof-review-dialog[open]").CountAsync());
-        await page.Locator(".proof-undo").FocusAsync();
-        await page.Keyboard.PressAsync("Enter");
-        Assert.Equal(original, await ReadSourcesAsync(page));
+        Assert.Equal(original.Skip(1), await ReadSourcesAsync(page));
+        await Assertions.Expect(page.Locator(".proof-page-remove").First).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Shift+Tab");
         await Assertions.Expect(page.Locator(".proof-page-preview").First).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Space");
         await Assertions.Expect(page.Locator(".proof-review-dialog")).ToBeVisibleAsync();
@@ -373,17 +369,16 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await page.Touchscreen.TapAsync(target.X + 2, target.Y + 2);
         await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(original.Length - 1);
         Assert.Equal(0, await page.Locator(".proof-review-dialog[open]").CountAsync());
-        await page.Locator(".proof-undo").TapAsync();
-        Assert.Equal(original, await ReadSourcesAsync(page));
-        await page.Locator(".proof-page-preview").Nth(1).TapAsync();
+        Assert.Equal(original.Where((_, i) => i != 1), await ReadSourcesAsync(page));
+        await page.Locator(".proof-page-preview").First.TapAsync();
         await Assertions.Expect(page.Locator(".proof-review-dialog")).ToBeVisibleAsync();
-        await Assertions.Expect(page.Locator(".proof-edit-sheet img")).ToHaveAttributeAsync("src", original[1]);
+        await Assertions.Expect(page.Locator(".proof-edit-sheet img")).ToHaveAttributeAsync("src", original[0]);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ReuploadAfterRemoval_ThenUndoNeverAddsTheSamePageTwice(bool onboarding)
+    public async Task ReuploadAfterRemoval_AppendsThePageOnceUnderItsNewFilename(bool onboarding)
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var page = await PrepareAsync(context, onboarding);
@@ -399,7 +394,6 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
             var renamed = new FilePayload { Name = $"rescan-{cycle}.png", MimeType = source.MimeType, Buffer = source.Buffer };
             await UploadAsync(page, [renamed]);
             await Assertions.Expect(page.Locator(".proof-page-source").Last).ToHaveTextAsync(renamed.Name);
-            await page.Locator(".proof-undo").ClickAsync();
             var after = await ReadSourcesAsync(page);
             Assert.Equal(2, after.Length);
             Assert.Equal(before.Reverse(), after);
@@ -416,7 +410,7 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         Assert.Contains("Duplicate proof images were skipped.", await page.Locator(".proof-upload-notice").InnerTextAsync());
         await UploadAsync(page, [(await CreatePagesAsync(3))[2]]);
         Assert.Equal(3, (await ReadSourcesAsync(page)).Length);
-        Assert.Equal(onboarding ? 1 : 0, await page.Locator(".proof-review-feedback").CountAsync());
+        Assert.Equal(0, await page.Locator(".proof-review-feedback").CountAsync());
     }
 
     [Fact]
@@ -634,13 +628,14 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
     }
 
     [Fact]
-    public async Task PageLimit_LeavesTheReviewUsableAndPreventsUndoFromExceedingTheCap()
+    public async Task PageLimit_AllowsAReplacementOnlyAfterAPageIsRemoved()
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var page = await PrepareAsync(context, false);
         var files = await CreatePagesAsync(38);
         await UploadAsync(page, files);
-        Assert.Equal(37, (await ReadSourcesAsync(page)).Length);
+        var original = await ReadSourcesAsync(page);
+        Assert.Equal(37, original.Length);
         Assert.Contains("Only the first 37", await page.Locator(".proof-upload-notice").InnerTextAsync());
         await UploadAsync(page, [files[0]]);
         await Assertions.Expect(page.Locator(".proof-upload-notice")).ToHaveTextAsync("Duplicate proof images were skipped.");
@@ -648,11 +643,12 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await page.Locator(".proof-page-remove").First.ClickAsync();
         await UploadAsync(page, [files[37]]);
         Assert.Equal(37, (await ReadSourcesAsync(page)).Length);
-        Assert.True(await page.Locator(".proof-undo").IsDisabledAsync());
+        await UploadAsync(page, [files[0]]);
+        Assert.Contains("Only the first 37", await page.Locator(".proof-upload-notice").InnerTextAsync());
         await page.Locator(".proof-page-remove").Last.ClickAsync();
-        await page.Locator(".proof-undo").ClickAsync();
+        await UploadAsync(page, [files[0]]);
         var sources = await ReadSourcesAsync(page);
-        Assert.Equal(37, sources.Length);
+        Assert.Equal(original.Skip(1).Append(original[0]), sources);
         Assert.Equal(sources, await page.EvaluateAsync<string[]>("proofPics"));
         Assert.True(await page.Locator("#submitButton").IsEnabledAsync());
     }
@@ -672,8 +668,7 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await page.Locator("#backButton").ClickAsync();
         await page.GetByRole(AriaRole.Heading, new() { Name = "Don't trust, verify", Exact = true }).WaitForAsync();
         Assert.True(await page.Locator(".biomarker-checkbox").First.IsCheckedAsync());
-        await page.Locator(".proof-undo").ClickAsync();
-        Assert.Equal(original, await ReadSourcesAsync(page));
+        Assert.Equal(original.SkipLast(1), await ReadSourcesAsync(page));
         await UploadAsync(page, files);
         Assert.Equal(original, await ReadSourcesAsync(page));
     }

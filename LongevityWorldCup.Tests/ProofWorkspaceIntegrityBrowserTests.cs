@@ -13,7 +13,7 @@ public sealed class ProofWorkspaceIntegrityBrowserTests(PlaywrightBrowserFixture
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ReuploadedRemoval_AtTheLimitUndoPreservesTheNewOrderAndOriginalBytes(bool onboarding)
+    public async Task ReuploadingARemovedPageAtTheLimit_PreservesOrderAndOriginalBytes(bool onboarding)
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var page = await PrepareAsync(context, onboarding);
@@ -21,15 +21,12 @@ public sealed class ProofWorkspaceIntegrityBrowserTests(PlaywrightBrowserFixture
         await UploadAsync(page, files);
         var original = await SourcesAsync(page);
         await page.Locator(".proof-page-remove").Nth(17).ClickAsync();
+        await Assertions.Expect(page.Locator(".proof-page-remove").Nth(17)).ToBeFocusedAsync();
         await UploadAsync(page, [files[17]]);
         var reordered = original.Where((_, index) => index != 17).Append(original[17]).ToArray();
         Assert.Equal(reordered, await SourcesAsync(page));
-        await Assertions.Expect(page.Locator(".proof-undo")).ToBeEnabledAsync();
-        await page.Locator(".proof-undo").ClickAsync();
-        Assert.Equal(reordered, await SourcesAsync(page));
         Assert.Equal(reordered, await page.EvaluateAsync<string[]>("proofPics"));
         Assert.Equal(37, (await SourcesAsync(page)).Distinct().Count());
-        await Assertions.Expect(page.Locator(".proof-page-preview").Last).ToBeFocusedAsync();
     }
 
     [Theory]
@@ -204,11 +201,10 @@ public sealed class ProofWorkspaceIntegrityBrowserTests(PlaywrightBrowserFixture
             """));
         await remove.ClickAsync(new() { Position = new() { X = 1, Y = 1 } });
         await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(1);
-        await page.Locator(".proof-undo").ClickAsync();
-        await page.Keyboard.PressAsync("Tab");
         await Assertions.Expect(page.Locator(".proof-page-remove").First).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Enter");
-        await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(1);
+        await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator(".proof-review-dialog")).ToBeHiddenAsync();
     }
 

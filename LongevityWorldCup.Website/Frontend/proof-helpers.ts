@@ -1331,7 +1331,6 @@ class ProofReview {
     private tiles: ProofTile[] = [];
     private trackerItems: HTMLFieldSetElement | null;
     readonly labels = new Map<string, string>();
-    private removed: { image: string; index: number }[] = [];
     private notice = '';
     private progress: { label: string; completed: number; total: number } | null = null;
     private dialog: HTMLDialogElement | null = null;
@@ -1351,6 +1350,7 @@ class ProofReview {
     private shown = new Set<string>();
     private shownProgress = 0;
     private container: HTMLElement;
+    private uploadButton: HTMLButtonElement;
     private images: string[];
     private changed: () => void;
     private hasUnsubmittedProofs: () => boolean;
@@ -1360,10 +1360,11 @@ class ProofReview {
         event.returnValue = '';
     };
 
-    constructor(container: HTMLElement, images: string[], changed: () => void, hasUnsubmittedProofs: () => boolean,
+    constructor(container: HTMLElement, uploadButton: HTMLButtonElement, images: string[], changed: () => void, hasUnsubmittedProofs: () => boolean,
         replaceSources: (replacements: Map<string, string>) => Promise<void>, editingPending: (pending: boolean) => void,
         maskDraft: ProofMaskDraft, trackerItems: HTMLFieldSetElement | null) {
         this.container = container;
+        this.uploadButton = uploadButton;
         this.images = images;
         this.changed = changed;
         this.hasUnsubmittedProofs = hasUnsubmittedProofs;
@@ -1402,11 +1403,12 @@ class ProofReview {
         } else {
             window.removeEventListener('beforeunload', this.warnBeforeLeaving);
         }
-        this.container.hidden = !this.images.length && !this.removed.length && !this.progress && !this.notice;
+        const pending = this.pendingPages();
+        this.container.hidden = !this.images.length && !this.progress && !this.notice && !pending.length;
         const count = `${this.images.length} proof ${this.images.length === 1 ? 'page' : 'pages'}`;
         if (this.heading.textContent !== count) this.heading.textContent = count;
         this.renderPages();
-        this.renderFeedback();
+        this.renderFeedback(pending);
     }
 
     private renderProgress(): void {
@@ -1565,56 +1567,31 @@ class ProofReview {
     private removePage(source: string, index: number): void {
         if (this.images[index] !== source) index = this.images.indexOf(source);
         if (index < 0) return;
-        this.removed.push({ image: source, index });
         this.images.splice(index, 1);
-        // Undo brings the page back with the same reveal as a fresh upload.
         this.shown.delete(source);
         this.notice = '';
         this.render();
         this.changed();
-        const target = this.container.querySelectorAll<HTMLButtonElement>('.proof-page-remove')[Math.min(index, this.images.length - 1)]
-            || this.container.querySelector<HTMLButtonElement>('.proof-undo');
-        target?.focus({ preventScroll: true });
+        const next = this.tiles[Math.min(index, this.tiles.length - 1)];
+        const target = next?.remove || this.container.querySelector<HTMLElement>('.proof-save-retry')
+            || this.container.querySelector<HTMLElement>('.proof-review-feedback') || this.uploadButton;
+        target.focus({ preventScroll: Boolean(next) });
     }
 
-    private renderFeedback(): void {
+    private renderFeedback(pending: ProofEditPage[]): void {
         this.container.querySelector(':scope > .proof-review-feedback')?.remove();
-        const pending = this.pendingPages();
+        if (!this.notice && !pending.length) return;
         const failed = pending.some(page => page.failed);
-        if (this.notice || this.removed.length || pending.length) {
-            const status = document.createElement('div');
-            status.className = 'proof-review-feedback';
-            const message = document.createElement('span');
-            message.className = 'proof-upload-notice';
-            message.setAttribute('role', 'status');
-            message.textContent = failed ? 'Hidden areas could not be saved.' : pending.length ? 'Saving hidden areas…' : this.notice;
-            status.classList.toggle('has-notice', Boolean(message.textContent));
-            status.appendChild(message);
-            if (failed) status.appendChild(this.button('Retry', 'proof-save-retry', () => { void this.savePending(); }));
-            if (this.removed.length) {
-                const undo = this.button('Undo removal', 'proof-undo', () => {
-                    const removed = this.removed.pop();
-                    if (!removed) return;
-                    // Re-uploading may already have restored this page in a new
-                    // position. Keep that order and never duplicate its bytes.
-                    if (!this.images.includes(removed.image)) {
-                        this.images.splice(Math.min(removed.index, this.images.length), 0, removed.image);
-                    }
-                    this.notice = '';
-                    this.render();
-                    this.changed();
-                    this.container.querySelectorAll<HTMLButtonElement>('.proof-page-preview')[this.images.indexOf(removed.image)]?.focus({ preventScroll: true });
-                });
-                undo.disabled = Boolean(this.progress) || (this.images.length >= maxProofImages
-                    && !this.images.includes(this.removed[this.removed.length - 1]!.image));
-                const undoIcon = document.createElement('i');
-                undoIcon.className = 'fas fa-rotate-left';
-                undoIcon.setAttribute('aria-hidden', 'true');
-                undo.prepend(undoIcon);
-                status.appendChild(undo);
-            }
-            this.container.appendChild(status);
-        }
+        const status = document.createElement('div');
+        status.className = 'proof-review-feedback';
+        status.tabIndex = -1;
+        const message = document.createElement('span');
+        message.className = 'proof-upload-notice';
+        message.setAttribute('role', 'status');
+        message.textContent = failed ? 'Hidden areas could not be saved.' : pending.length ? 'Saving hidden areas…' : this.notice;
+        status.appendChild(message);
+        if (failed) status.appendChild(this.button('Retry', 'proof-save-retry', () => { void this.savePending(); }));
+        this.container.appendChild(status);
     }
 
     private button(label: string, className: string, click: () => void): HTMLButtonElement {
@@ -1787,7 +1764,7 @@ class ProofReview {
             restored.committedAreas = areas.map(a => ({ ...a }));
             restored.draftPage = identity;
             if (page.pdfAppearance) restored.pdfAppearance = page.pdfAppearance;
-            if (source !== flattened && !this.images.includes(source) && !this.removed.some(p => p.image === source)) this.editPages.delete(source);
+            if (source !== flattened && !this.images.includes(source)) this.editPages.delete(source);
             this.announce('Your redactions were restored.');
             this.rememberDraft(restored);
             return flattened;
@@ -1921,7 +1898,6 @@ class ProofReview {
     private replacePageImage(page: ProofEditPage, replacement: string): void {
         const source = page.current;
         for (let i = 0; i < this.images.length; i++) if (this.images[i] === source) this.images[i] = replacement;
-        for (const removed of this.removed) if (removed.image === source) removed.image = replacement;
         const label = this.labels.get(source);
         this.labels.delete(source);
         if (label && !this.labels.has(replacement)) this.labels.set(replacement, label);
@@ -1986,14 +1962,15 @@ class ProofReview {
             this.editingPending(this.pendingPages().length > 0);
             this.editor?.render();
             const active = document.activeElement;
-            const focusKind = this.container.contains(active) ? ['proof-page-preview', 'proof-page-remove', 'proof-undo', 'proof-save-retry']
+            const feedbackFocused = this.container.contains(active) && active?.closest('.proof-review-feedback');
+            const focusKind = this.container.contains(active) ? ['proof-page-preview', 'proof-page-remove']
                 .find(name => active?.classList.contains(name)) : undefined;
             const focusIndex = focusKind ? Array.from(this.container.querySelectorAll(`.${focusKind}`)).indexOf(active!) : -1;
             this.render();
-            if (focusKind && document.activeElement === document.body) {
-                const target = this.container.querySelectorAll<HTMLButtonElement>(`.${focusKind}`)[focusIndex]
-                    || this.container.querySelectorAll<HTMLButtonElement>('.proof-page-preview')[this.viewerIndex];
-                target?.focus({ preventScroll: true });
+            if ((feedbackFocused || focusKind) && document.activeElement === document.body) {
+                const target = focusKind ? this.container.querySelectorAll<HTMLButtonElement>(`.${focusKind}`)[focusIndex]
+                    : this.container.querySelector<HTMLButtonElement>('.proof-save-retry');
+                (target || this.tiles[this.viewerIndex]?.preview || this.uploadButton).focus({ preventScroll: this.tiles.length > 0 });
             }
             this.changed();
         });
@@ -2045,7 +2022,7 @@ window.setupProofUploadHTML = function (
     const redactedImages = new Map<string, string>();
     const imageFingerprint = (source: string): Promise<string> => fingerprintProofSource(new TextEncoder().encode(source).buffer);
     const trackerItems = generateBiomarkerChecklist(biomarkerChecklistContainer, biomarkers, nextButton, proofPics, uploadProofButton, cameraButton);
-    const review = new ProofReview(proofImageContainer, proofPics,
+    const review = new ProofReview(proofImageContainer, uploadProofButton, proofPics,
         () => checkProofImages(nextButton, proofPics, uploadProofButton, cameraButton, biomarkerChecklistContainer),
         options?.hasUnsubmittedProofs || (() => proofPics.length > 0),
         async replacements => {
@@ -2169,7 +2146,6 @@ window.setupProofUploadHTML = function (
                 }
                 if (proofPics.length >= maxProofImages) { hitImageLimit = true; return false; }
 
-                if (!proofPics.length) clearProofConfirmations(biomarkerChecklistContainer);
                 knownProofImages.add(dataUrl);
                 proofPics.push(dataUrl);
                 review.labels.set(dataUrl, label);
@@ -2598,11 +2574,12 @@ function checkProofImages(
     proofPics: readonly string[],
     uploadProofButton: HTMLButtonElement,
     cameraButton: HTMLButtonElement | null | undefined,
-    _biomarkerChecklistContainer: HTMLElement | null
+    biomarkerChecklistContainer: HTMLElement | null
 ): void {
     // Onboarding reuses Next across steps; background file work only owns it on the proof step.
     if (proofStepIsActive.get(nextButton)?.() === false) return;
     const hasProofs = proofPics.length > 0;
+    if (!hasProofs) clearProofConfirmations(biomarkerChecklistContainer);
     document.body?.classList.toggle('proof-upload-has-proofs', hasProofs);
     nextButton.disabled = !hasProofs || proofProcessingButtons.has(nextButton);
     window.updateProofUploadButtons(nextButton, uploadProofButton, cameraButton);

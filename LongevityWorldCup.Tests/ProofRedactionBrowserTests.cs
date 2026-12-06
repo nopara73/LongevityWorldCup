@@ -209,8 +209,6 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         await UploadAsync(page, files);
         var original = await SourcesAsync(page);
         Assert.Equal(2, original.Length);
-        await page.Locator(".proof-page-remove").Last.ClickAsync();
-        await UploadAsync(page, files);
         await page.Locator(".proof-page-preview").First.ClickAsync();
         await ReadyAsync(page);
         await Assertions.Expect(page.Locator(".proof-edit-stage")).ToBeFocusedAsync();
@@ -260,13 +258,11 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         await SaveEvidenceAsync(page, $"{(onboarding ? "apply" : "proofs")}-{(pdf ? "pdf" : "image")}-saved");
         await page.Locator(".proof-review-close").ClickAsync();
 
-        // Removal history and original/optimized fingerprints resolve to the
-        // current flattened copy, never to the editor's private working original.
-        await page.Locator(".proof-undo").ClickAsync();
+        // Re-selecting either an attached or a removed page must use its flattened copy.
+        await UploadAsync(page, files);
         Assert.Equal(applied, await SourcesAsync(page));
         await page.Locator(".proof-page-remove").Last.ClickAsync();
         await UploadAsync(page, files.Select(file => new FilePayload { Name = "renamed-" + file.Name, MimeType = file.MimeType, Buffer = file.Buffer }).ToArray());
-        await page.Locator(".proof-undo").ClickAsync();
         Assert.Equal(applied, await SourcesAsync(page));
         if (!pdf)
         {
@@ -471,6 +467,42 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         var applied = await SourcesAsync(page);
         for (var index = 0; index < applied.Length; index++) AssertFlattened(original[index], applied[index]);
         Assert.False(await page.Locator(".biomarker-checkbox").First.IsCheckedAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RemovingLastPageDuringSave_KeepsRetryReachableAndReuploadRedacted(bool onboarding)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await PrepareAsync(context, onboarding);
+        var file = (await ReportsAsync(page, false))[0];
+        await UploadAsync(page, [file]);
+        var original = (await SourcesAsync(page)).Single();
+        await page.Locator(".proof-page-preview").ClickAsync();
+        await ReadyAsync(page);
+        await page.EvaluateAsync("""
+            () => {
+                const encode = HTMLCanvasElement.prototype.toBlob;
+                const gate = new Promise(resolve => window.failSave = resolve);
+                HTMLCanvasElement.prototype.toBlob = async function(callback) { await gate; callback(null); };
+                window.restoreEncoder = () => { HTMLCanvasElement.prototype.toBlob = encode; };
+            }
+            """);
+        await DrawAsync(page, 50, 170, 600, 170);
+        await page.Locator(".proof-review-close").ClickAsync();
+        await page.Locator(".proof-page-remove").ClickAsync();
+        await Assertions.Expect(page.Locator(".proof-review-feedback")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator(".proof-upload-notice")).ToHaveTextAsync("Saving hidden areas…");
+        await page.EvaluateAsync("window.failSave()");
+        var retry = page.Locator(".proof-save-retry");
+        await Assertions.Expect(retry).ToBeFocusedAsync();
+        await page.EvaluateAsync("window.restoreEncoder()");
+        await retry.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#proofImageContainer")).ToBeHiddenAsync();
+        await UploadAsync(page, [file]);
+        AssertFlattened(original, (await SourcesAsync(page)).Single());
     }
 
     [Theory]
