@@ -568,8 +568,9 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
                 const logos = [...document.querySelectorAll('.media-kit-group')].find(group => group.querySelector('.media-kit-group-title')?.textContent === 'Logos');
                 const logoList = logos.querySelector('.media-kit-tiles');
                 if (!logoList.classList.contains('media-kit-logos')) issues.push('logos are not their own wide row');
-                const athlete = box(document.querySelector('.media-kit-group:not(.media-kit-root) .media-kit-tiles:not(.media-kit-logos, .media-kit-docs) .media-file-tile'));
-                if (innerWidth >= 768 && box(logoList.querySelector('.media-file-tile')).width < athlete.width * 1.3) issues.push('logo wells are no wider than photo wells');
+                const athletes = document.querySelector('.media-kit-group:not(.media-kit-root) .media-kit-tiles:not(.media-kit-logos, .media-kit-docs)');
+                const row = list => parseFloat(getComputedStyle(list).getPropertyValue('--media-kit-row'));
+                if (!(row(logoList) > row(athletes))) issues.push('logos do not get a taller row than photos');
 
                 const contact = document.querySelector('.media-kit-contact');
                 if (getComputedStyle(contact).backgroundColor === getComputedStyle(cover).backgroundColor) issues.push('the contact band is not the accent closer');
@@ -589,7 +590,7 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
     [InlineData(390, 844, 100, true)]
     [InlineData(1440, 900, 200, false)]
     [InlineData(390, 844, 200, false)]
-    public async Task FolderSections_AreNumberedRuledSectionsWithEvenRowsInCaseBlindOrder(int width, int height, int textSize, bool dark)
+    public async Task FolderSections_AreNumberedRuledSectionsWithJustifiedRowsInCaseBlindOrder(int width, int height, int textSize, bool dark)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -599,7 +600,8 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
             IsMobile = width < 600,
             HasTouch = width < 600
         });
-        await InstallKitFixtureAsync(context, kitFiles: PressKitFiles());
+        var files = PressKitFiles();
+        await InstallKitFixtureAsync(context, kitFiles: files);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/media", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await Assertions.Expect(page.Locator("#fileList .media-file-row")).ToHaveCountAsync(PressKitAssetCount);
@@ -621,25 +623,12 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
                     const head = group.querySelector('.media-kit-group-head');
                     const index = head && getComputedStyle(head, '::before');
                     if (!head || !index.content.includes('counter(')) issues.push(`${name}: no section number`);
-                    const tiles = [...group.querySelectorAll('.media-kit-tiles:not(.media-kit-docs) .media-file-tile')];
-                    const rows = new Map();
-                    for (const tile of tiles) {
-                        const top = Math.round(tile.getBoundingClientRect().top);
-                        rows.set(top, (rows.get(top) || 0) + 1);
-                    }
-                    const counts = [...rows.values()];
-                    const columns = Math.max(...counts), last = counts[counts.length - 1];
-                    if (columns > 1 && last < Math.ceil(columns / 2)) issues.push(`${name}: rows of ${counts.join('/')}`);
-                    const spread = values => Math.max(...values) - Math.min(...values);
-                    const widths = tiles.map(tile => tile.getBoundingClientRect().width);
-                    if (spread(widths) > 1.5) issues.push(`${name}: uneven tile widths ${widths.map(Math.round).join('/')}`);
-                    const wells = tiles.map(tile => tile.querySelector('.media-file-thumb').getBoundingClientRect().height);
-                    if (spread(wells) > 1.5) issues.push(`${name}: uneven wells ${wells.map(Math.round).join('/')}`);
                 }
                 return issues;
             }
             """);
-        Assert.True(problems.Length == 0, $"{width}x{height} at {textSize}%: {string.Join("; ", problems)}");
+        problems = [.. problems, .. await page.EvaluateAsync<string[]>(SheetProblems, PictureShapes(files))];
+        Assert.True(problems.Length == 0, $"{width}x{height} at {textSize}%: {string.Join("; ", problems.Take(8))}");
         await FlowActionDockBrowserTests.ExpectNoHorizontalOverflowAsync(page);
     }
 
@@ -671,7 +660,7 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
         await photo.ScrollIntoViewIfNeededAsync();
         await Assertions.Expect(photo).ToHaveAttributeAsync("data-state", "ready");
         await Assertions.Expect(photo).ToHaveAttributeAsync("data-fill", "photo");
-        Assert.StartsWith("url(", await photo.EvaluateAsync<string>("thumb => getComputedStyle(thumb, '::before').backgroundImage"));
+        Assert.Equal("none", await photo.EvaluateAsync<string>("thumb => getComputedStyle(thumb, '::before').content"));
         await cutout.ScrollIntoViewIfNeededAsync();
         await Assertions.Expect(cutout).ToHaveAttributeAsync("data-fill", "transparent");
         Assert.Contains("conic-gradient", await cutout.EvaluateAsync<string>("thumb => getComputedStyle(thumb).backgroundImage"));
@@ -725,10 +714,10 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
     }
 
     [Theory]
-    [InlineData(1440, 3)]
-    [InlineData(1024, 3)]
-    [InlineData(320, 1)]
-    public async Task BalancedFolders_UseFullRowsWithoutEmptyTracksAndReflowWithText(int width, int expectedTeamColumns)
+    [InlineData(1440, false)]
+    [InlineData(1024, false)]
+    [InlineData(320, true)]
+    public async Task BalancedFolders_UseFullRowsWithoutEmptyTracksAndReflowWithText(int width, bool enlarged)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -743,10 +732,13 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
         page.PageError += (_, error) => errors.Add(error);
         await page.GotoAsync("/media");
         await Assertions.Expect(page.Locator(".media-file-row")).ToHaveCountAsync(PressKitAssetCount + 1);
-        if (width == 320) await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        if (enlarged) await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
         var team = page.Locator(".media-kit-group").Filter(new() { Has = page.GetByRole(AriaRole.Heading, new() { Name = "Team", Exact = true }) }).Locator("ul:not(.media-kit-docs)");
-        await page.WaitForFunctionAsync("([list, columns]) => getComputedStyle(list).gridTemplateColumns.split(' ').length === columns",
-            new object[] { await team.ElementHandleAsync() ?? throw new InvalidOperationException(), expectedTeamColumns });
+        // Enlarged phone text gives each team picture a row of its own; wider pages share rows.
+        await page.WaitForFunctionAsync("([list, alone]) => (new Set([...list.children].map(tile => Math.round(tile.getBoundingClientRect().top))).size === list.children.length) === alone",
+            new object[] { await team.ElementHandleAsync() ?? throw new InvalidOperationException(), enlarged });
+        var shapes = PictureShapes(files);
+        Assert.Empty(await page.EvaluateAsync<string[]>(SheetProblems, shapes));
         var one = page.Locator(".media-kit-group").Filter(new() { Has = page.GetByRole(AriaRole.Heading, new() { Name = "One", Exact = true }) }).Locator("ul");
         Assert.Equal(1, await one.EvaluateAsync<int>("list => getComputedStyle(list).gridTemplateColumns.split(' ').length"));
         var button = team.Locator("button").First;
@@ -756,6 +748,8 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
         await page.SetViewportSizeAsync(width, 900);
         await Assertions.Expect(button).ToBeFocusedAsync();
         Assert.Equal(order, await page.Locator(".media-file-name").AllTextContentsAsync());
+        await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        Assert.Empty(await page.EvaluateAsync<string[]>(SheetProblems, shapes));
         Assert.Empty(errors);
     }
 

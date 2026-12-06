@@ -335,18 +335,10 @@
         scale: 1;
     }
 
-    .media-file-thumb[data-fill="photo"]::before {
-        transition: transform 600ms var(--lwc-ease-standard, ease);
-    }
-
     /* Hover preview: the picture leans forward in its well. */
     @media (hover: hover) {
         .media-file-tile:hover .media-file-thumb[data-state="ready"] img {
             transform: scale(1.06);
-        }
-
-        .media-file-tile:hover .media-file-thumb[data-fill="photo"]::before {
-            transform: scale(1.12);
         }
 
         .media-file-tile:not(.media-file-doc) .media-file-button {

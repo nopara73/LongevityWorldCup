@@ -211,28 +211,49 @@
             gap: var(--lwc-space-5);
         }
 
-        /* Tile widths follow the text size, so enlarged text gets fewer columns.
+        /* Document widths follow the text size, so enlarged text gets fewer columns.
            The script then picks, within what fits, the column count that leaves
-           the fewest gaps in a folder's last row. */
-        .media-kit-tiles {
-            --media-kit-tile: 10rem;
-            grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--media-kit-tile)), 1fr));
-            gap: var(--lwc-space-5) var(--lwc-space-4);
-        }
-
-        .media-kit-featured {
-            --media-kit-tile: 18rem;
-            gap: var(--lwc-space-5);
-        }
-
-        /* Logos are wide marks: fewer, larger wells. */
-        .media-kit-logos {
-            --media-kit-tile: 15rem;
-        }
-
+           the fewest gaps in the last row. */
         .media-kit-docs {
             --media-kit-tile: 15rem;
+            grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--media-kit-tile)), 1fr));
             gap: var(--lwc-space-3);
+        }
+
+        /* The row height and the narrowest picture resolve to pixels for the script. */
+        @property --media-kit-row {
+            syntax: "<length>";
+            inherits: false;
+            initial-value: 224px;
+        }
+
+        @property --media-kit-min-tile {
+            syntax: "<length>";
+            inherits: false;
+            initial-value: 88px;
+        }
+
+        /* Pictures are a contact sheet: each one whole at its own shape, and the
+           pictures of a row share one height and fill the width together. The
+           script picks the row breaks that keep rows nearest the row height
+           without squeezing a caption; a short last row keeps that height. */
+        .media-kit-tiles:not(.media-kit-docs) {
+            --media-kit-row: clamp(8.5rem, 4rem + 14vw, 14rem);
+            --media-kit-min-tile: 5.5rem;
+            display: flex;
+            flex-wrap: wrap;
+            gap: var(--lwc-space-4);
+        }
+
+        .media-kit-tiles.media-kit-featured {
+            --media-kit-row: 40rem;
+        }
+
+        /* Logos are marks to inspect: a taller row, and no mark so small that
+           its download control covers it. */
+        .media-kit-tiles.media-kit-logos {
+            --media-kit-row: clamp(9.5rem, 4.5rem + 16vw, 16rem);
+            --media-kit-min-tile: 8rem;
         }
 
         .media-file-row {
@@ -254,6 +275,14 @@
             transition: border-color var(--lwc-duration-fast) var(--lwc-ease), box-shadow var(--lwc-duration-fast) var(--lwc-ease), transform var(--lwc-duration-fast) var(--lwc-ease);
         }
 
+        /* Before the script sizes a row, a picture asks for its shape at the row height. */
+        .media-kit-tiles:not(.media-kit-docs) > .media-file-tile {
+            flex: 0 1 calc(var(--media-ratio, 4 / 3) * var(--media-kit-row));
+            min-width: 0;
+            align-self: stretch;
+            grid-template-rows: auto 1fr;
+        }
+
         .media-kit-featured .media-file-tile {
             border-radius: var(--lwc-radius-lg);
             box-shadow: var(--lwc-shadow-sm);
@@ -271,18 +300,20 @@
             }
         }
 
+        /* The well is the picture's own shape, so the picture fills it exactly.
+           Only a banner too shallow for its download control gets a band. */
         .media-file-thumb {
             position: relative;
             isolation: isolate;
             display: block;
-            aspect-ratio: 4 / 3;
+            aspect-ratio: var(--media-ratio, 4 / 3);
             overflow: hidden;
             background: var(--lwc-surface-muted);
         }
 
-        .media-kit-featured .media-file-thumb,
-        .media-kit-logos .media-file-thumb {
-            aspect-ratio: 3 / 2;
+        .media-file-thumb:not(.media-file-doc-thumb) {
+            width: 100%;
+            min-height: calc(44px + 1rem);
         }
 
         .media-file-thumb img {
@@ -301,27 +332,11 @@
             opacity: 1;
         }
 
-        /* A photo fills its well with a soft, blurred copy of itself, so a
-           portrait in a landscape well reads as one picture, not a strip. */
-        .media-file-thumb[data-fill="photo"]::before {
-            content: "";
-            position: absolute;
-            inset: -24px;
-            z-index: 0;
-            background: var(--media-file-backdrop) center / cover no-repeat;
-            filter: blur(18px) brightness(0.9) saturate(1.1);
-        }
-
         /* Transparent artwork sits on a light checkerboard in either theme,
            which is how press tools show a cut-out logo. */
         .media-file-thumb[data-fill="transparent"] {
             background:
                 repeating-conic-gradient(#eef2f5 0 25%, #ffffff 0 50%) 0 0 / 16px 16px;
-        }
-
-        .media-kit-logos .media-file-thumb[data-fill="transparent"] img {
-            padding: 8%;
-            box-sizing: border-box;
         }
 
         .media-file-thumb[data-state="failed"] {
@@ -549,16 +564,6 @@
             overflow-wrap: anywhere;
         }
 
-        @media (max-width: 900px) {
-            .media-kit-tiles:not(.media-kit-featured, .media-kit-docs, .media-kit-logos) {
-                --media-kit-tile: 8.5rem;
-            }
-
-            .media-kit-logos {
-                --media-kit-tile: 12rem;
-            }
-        }
-
         /* Phones: the sheet runs edge to edge and tile widths follow the text
            size, including a single column when captions need the room. */
         @media (max-width: 560px) {
@@ -585,24 +590,13 @@
             }
 
 
-            .media-kit-tiles:not(.media-kit-featured, .media-kit-docs, .media-kit-logos) {
-                --media-kit-tile: 8rem;
-                gap: var(--lwc-space-3) var(--lwc-space-2);
-            }
-
-            .media-kit-logos {
-                --media-kit-tile: 8rem;
-                gap: var(--lwc-space-3) var(--lwc-space-2);
+            .media-kit-tiles:not(.media-kit-docs) {
+                gap: var(--lwc-space-2);
             }
 
             .media-kit-docs {
                 --media-kit-tile: 100vw;
                 gap: var(--lwc-space-2);
-            }
-
-            .media-kit-featured {
-                --media-kit-tile: 100vw;
-                gap: var(--lwc-space-4);
             }
 
             .media-file-name {
@@ -687,7 +681,7 @@
             && Number.isFinite(previousLayout.height) && previousLayout.height > 0) {
             previewEl.style.minHeight = previousLayout.height + 'px';
         }
-        // Photo backdrops need their URL for as long as the page is visible.
+        // Previews need their URL for as long as the page is visible.
         // Keep them across bfcache restores; release them on an actual departure.
         const objectUrls = new Set();
         function createFileUrl(blob) {
@@ -785,6 +779,129 @@
             }
         }
 
+        // A picture's width over its height, read from its PNG, GIF, WebP or JPEG header.
+        function pictureRatio(bytes) {
+            const at = (i, length, little) => {
+                let value = 0;
+                for (let k = 0; k < length; k++) value += bytes[i + k] * 256 ** (little ? k : length - 1 - k);
+                return value;
+            };
+            const text = (i, length) => String.fromCharCode(...bytes.subarray(i, i + length));
+            let width = 0, height = 0;
+            if (text(1, 3) === 'PNG') {
+                width = at(16, 4); height = at(20, 4);
+            } else if (text(0, 3) === 'GIF') {
+                width = at(6, 2, true); height = at(8, 2, true);
+            } else if (text(0, 4) === 'RIFF' && text(8, 4) === 'WEBP') {
+                const chunk = text(12, 4);
+                if (chunk === 'VP8 ') {
+                    width = at(26, 2, true) & 0x3fff; height = at(28, 2, true) & 0x3fff;
+                } else if (chunk === 'VP8L') {
+                    const bits = at(21, 4, true);
+                    width = (bits & 0x3fff) + 1; height = ((bits >> 14) & 0x3fff) + 1;
+                } else if (chunk === 'VP8X') {
+                    width = at(24, 3, true) + 1; height = at(27, 3, true) + 1;
+                }
+            } else if (bytes[0] === 0xff && bytes[1] === 0xd8) {
+                // Walk the JPEG segments to the frame header.
+                for (let i = 2; i + 9 < bytes.length;) {
+                    const marker = bytes[i + 1];
+                    if (bytes[i] !== 0xff) break;
+                    if (marker === 0xff) { i++; continue; }
+                    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+                        height = at(i + 5, 2); width = at(i + 7, 2);
+                        break;
+                    }
+                    i += marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8) ? 2 : 2 + at(i + 2, 2);
+                }
+            }
+            return width > 0 && height > 0 ? width / height : null;
+        }
+
+        // An archived picture's shape from its first bytes, without inflating the
+        // rest of the file. A reader without streams reads the whole file.
+        function headerRatio(file) {
+            if (typeof file.internalStream !== 'function') {
+                return file.async('arraybuffer').then(bytes => pictureRatio(new Uint8Array(bytes)));
+            }
+            return new Promise((resolve, reject) => {
+                let head = new Uint8Array(0);
+                const stream = file.internalStream('uint8array');
+                stream.on('data', chunk => {
+                    const next = new Uint8Array(head.length + chunk.length);
+                    next.set(head);
+                    next.set(chunk, head.length);
+                    head = next;
+                    const ratio = pictureRatio(head);
+                    if (ratio) {
+                        stream.pause();
+                        resolve(ratio);
+                    }
+                }).on('error', reject).on('end', () => resolve(pictureRatio(head))).resume();
+            });
+        }
+
+        // A contact sheet: every picture keeps its own shape, and the pictures of
+        // a row share one height and fill the width together. The row breaks keep
+        // each row nearest the row height, with no picture narrower than its
+        // caption needs or too shallow for its download control. A last row that
+        // would have to grow by more than a third keeps the row height instead,
+        // or the height its narrowest picture needs.
+        // It measures now and returns the change, so a sheet costs one layout.
+        function justifyRows(list) {
+            const tiles = [...list.children];
+            const width = list.clientWidth;
+            if (!tiles.length || !(width > 0)) return null;
+            const style = getComputedStyle(list);
+            const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+            const length = (name, fallback) => {
+                const value = style.getPropertyValue(name).trim();
+                return value.endsWith('px') && parseFloat(value) > 0 ? parseFloat(value) : fallback * rem;
+            };
+            const target = length('--media-kit-row', 14), narrowest = length('--media-kit-min-tile', 5.5);
+            const shallowest = 44 + rem;
+            const gap = parseFloat(style.columnGap) || 0;
+            const tileStyle = getComputedStyle(tiles[0]);
+            const frame = (parseFloat(tileStyle.borderLeftWidth) || 0) + (parseFloat(tileStyle.borderRightWidth) || 0);
+            const ratios = tiles.map(tile => parseFloat(tile.style.getPropertyValue('--media-ratio')) || 4 / 3);
+            const count = ratios.length;
+            const cost = [0], start = [0];
+            const rowOf = (from, to) => {
+                let sum = 0, least = Infinity;
+                for (let i = from; i < to; i++) { sum += ratios[i]; least = Math.min(least, ratios[i]); }
+                const room = width - gap * (to - from - 1) - frame * (to - from);
+                const height = room / sum, held = Math.max(target, narrowest / least);
+                const kept = to === count && height > held * 1.35;
+                return { sum, least, height: kept ? held : height, kept, fill: kept ? sum * held / room : 1 };
+            };
+            for (let to = 1; to <= count; to++) {
+                cost[to] = Infinity;
+                for (let from = to - 1; from >= 0; from--) {
+                    const row = rowOf(from, to);
+                    if (to - from > 1 && (row.least * row.height < narrowest || row.height < shallowest)) break;
+                    const value = cost[from] + Math.log(row.height / target) ** 2 + (1 - row.fill) ** 2 / 2;
+                    if (value < cost[to]) { cost[to] = value; start[to] = from; }
+                }
+            }
+            const sizes = [];
+            for (let to = count; to > 0; to = start[to]) {
+                const from = start[to], row = rowOf(from, to);
+                const spare = gap * (to - from - 1) + frame * (to - from) + 0.5;
+                for (let i = from; i < to; i++) {
+                    // A full row shares its width by shape; the last picture takes the rounding.
+                    const size = row.kept
+                        ? `${(ratios[i] * row.height + frame).toFixed(2)}px`
+                        : `calc((100% - ${spare}px) * ${(ratios[i] / row.sum).toFixed(6)} + ${frame}px)`;
+                    sizes[i] = `${!row.kept && i === to - 1 ? 1 : 0} 0 ${size}`;
+                }
+            }
+            return () => tiles.forEach((tile, i) => {
+                if (tile.mediaKitFlex === sizes[i]) return;
+                tile.mediaKitFlex = sizes[i];
+                tile.style.flex = sizes[i];
+            });
+        }
+
         // Larger folders get at least two rows when space permits. Within that
         // limit, trade an unused last-row cell for a column of wider captions.
         function balanceColumns(list) {
@@ -795,7 +912,7 @@
             const gap = parseFloat(style.columnGap) || 0;
             const width = list.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
             const count = list.children.length;
-            if (!count || !(width > 0) || !(tile > 0)) return;
+            if (!count || !(width > 0) || !(tile > 0)) return null;
             const fits = Math.min(
                 Math.max(1, Math.floor((width + gap) / (tile + gap))),
                 count > 3 ? Math.ceil(count / 2) : count);
@@ -808,12 +925,18 @@
                 }
             }
             const template = `repeat(${columns}, minmax(0px, 1fr))`;
-            if (list.style.gridTemplateColumns !== template) list.style.gridTemplateColumns = template;
+            return () => { if (list.style.gridTemplateColumns !== template) list.style.gridTemplateColumns = template; };
+        }
+
+        // Every list is measured before any changes, so laying out the sheet costs one layout.
+        function layOut(lists) {
+            const changes = [...lists].map(list => list.classList.contains('media-kit-docs') ? balanceColumns(list) : justifyRows(list));
+            for (const change of changes) change?.();
         }
 
         // The page is observed too, so a text-size change re-balances lists whose width stays the same.
         const balancedLists = 'ResizeObserver' in window
-            ? new ResizeObserver(() => { for (const list of document.querySelectorAll('#fileList .media-kit-tiles')) balanceColumns(list); })
+            ? new ResizeObserver(() => layOut(document.querySelectorAll('#fileList .media-kit-tiles')))
             : null;
         if (balancedLists) balancedLists.observe(document.documentElement);
 
@@ -893,20 +1016,23 @@
                         // Without a sample, formats that usually carry a cut-out get the checkerboard.
                         if (transparent === null) transparent = ['png', 'gif'].includes(extensionOf(path));
                         const url = createFileUrl(preview);
-                        image.addEventListener('load', () => { thumb.dataset.state = 'ready'; }, { once: true });
+                        image.addEventListener('load', () => {
+                            thumb.dataset.state = 'ready';
+                            // A picture shown at another shape than its header gave
+                            // (a rotated photo) takes its shown shape.
+                            const tile = thumb.parentElement, shown = image.naturalWidth / image.naturalHeight;
+                            if (shown > 0 && Math.abs(shown / parseFloat(tile.style.getPropertyValue('--media-ratio')) - 1) > 0.02) {
+                                tile.style.setProperty('--media-ratio', String(shown));
+                                if (tile.parentElement) layOut([tile.parentElement]);
+                            }
+                        }, { once: true });
                         image.addEventListener('error', () => {
                             releaseFileUrl(url);
-                            thumb.style.removeProperty('--media-file-backdrop');
                             delete thumb.dataset.fill;
                             image.remove();
                             thumb.dataset.state = 'failed';
                         }, { once: true });
-                        if (transparent) {
-                            thumb.dataset.fill = 'transparent';
-                        } else {
-                            thumb.dataset.fill = 'photo';
-                            thumb.style.setProperty('--media-file-backdrop', `url("${url}")`);
-                        }
+                        thumb.dataset.fill = transparent ? 'transparent' : 'photo';
                         image.src = url;
                     } catch (_) {
                         image.remove();
@@ -932,6 +1058,7 @@
 
                     const thumb = document.createElement('span');
                     if (isPicture) {
+                        li.style.setProperty('--media-ratio', String(pictureRatios.get(path) ?? 4 / 3));
                         thumb.className = 'media-file-thumb';
                         thumb.dataset.state = 'loading';
                         const image = document.createElement('img');
@@ -1084,8 +1211,23 @@
                     return list;
                 }
 
+                // Every picture's shape comes from its header before the sheet is laid
+                // out, so rows do not move as previews arrive.
+                const assets = new Map(folders.map(folder => [folder, assetsOf(groups.get(folder))]));
+                const pictureRatios = new Map();
+                await Promise.all([...assets.values()].flat().map(paths => paths[0])
+                    .filter(path => Object.hasOwn(imageTypes, extensionOf(path)))
+                    .map(async path => {
+                        try {
+                            const ratio = await headerRatio(zip.file(path));
+                            if (ratio) pictureRatios.set(path, ratio);
+                        } catch (_) {
+                            // The preview reads the file again and shows its failed state.
+                        }
+                    }));
+
                 for (const folder of folders) {
-                    const tiles = assetsOf(groups.get(folder)).map(createTile);
+                    const tiles = assets.get(folder).map(createTile);
                     // Documents lead, pictures follow, each in file-name order.
                     const docs = tiles.filter(tile => !tile.isPicture);
                     const pictures = tiles.filter(tile => tile.isPicture);
@@ -1116,15 +1258,16 @@
                     }
                     listEl.appendChild(group);
                 }
+                layOut(listEl.querySelectorAll('.media-kit-tiles'));
             } catch (e) {
                 console.error(e);
                 fallbackEl.style.display = 'flex';
             } finally {
                 loadingEl.style.display = 'none';
                 if (previewEl.style.minHeight) {
-                    // A wide gallery is shorter until its folders balance their columns.
+                    // A wide gallery is shorter until its folders lay out their rows.
                     // Finish that layout before releasing the restored scroll range.
-                    listEl.querySelectorAll('.media-kit-tiles').forEach(balanceColumns);
+                    layOut(listEl.querySelectorAll('.media-kit-tiles'));
                     previewEl.style.removeProperty('min-height');
                 }
             }
