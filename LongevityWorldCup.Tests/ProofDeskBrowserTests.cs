@@ -162,6 +162,53 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
         Assert.Equal(original, await page.EvaluateAsync<string[]>("proofPics"));
     }
 
+    [Theory]
+    [InlineData(1440, false)]
+    [InlineData(390, true)]
+    public async Task FirstFiles_DockTheDeskBeforeTheirFirstPageLands(int width, bool dark)
+    {
+        var phone = width < 600;
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = phone ? 844 : 900 },
+            ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
+            ReducedMotion = ReducedMotion.Reduce, IsMobile = phone, HasTouch = phone
+        });
+        await context.AddInitScriptAsync(AthleteState);
+        var page = await OpenAsync(context);
+        await page.EvaluateAsync("""
+            () => {
+                const optimize = window.optimizeImageClient;
+                const gate = new Promise(resolve => window.__releaseProofPreparation = resolve);
+                window.optimizeImageClient = async (...args) => { window.__proofPreparationHeld = true; await gate; return optimize(...args); };
+            }
+            """);
+        await page.Locator("#proofPicInput").SetInputFilesAsync(await CreateProofImagesAsync(context, 2));
+        await page.WaitForFunctionAsync("() => window.__proofPreparationHeld === true");
+        const string layout = """
+            async () => {
+                // The action dock batches layout in the next frame. Sample that paint while file preparation is still held.
+                await new Promise(resolve => requestAnimationFrame(resolve));
+                return [document.querySelector('.proof-upload-start'), document.getElementById('proofImageContainer'), document.getElementById('biomarker-checklist')]
+                    .flatMap(element => { const r = element.getBoundingClientRect(); return [r.x, r.y + scrollY, r.width]; })
+                    .concat([document.documentElement.classList.contains('flow-action-dock-active') ? 1 : 0]);
+            }
+            """;
+        var preparing = await page.EvaluateAsync<double[]>(layout);
+        Assert.Equal(0, await page.Locator(".proof-page-card").CountAsync());
+
+        await page.EvaluateAsync("window.__releaseProofPreparation()");
+        await page.WaitForFunctionAsync("() => document.querySelectorAll('.proof-page-card').length === 2 && !document.getElementById('proofPicInput').disabled");
+        var landed = await page.EvaluateAsync<double[]>(layout);
+        // Toolbar and pages card keep their place; the tracker is already beside or below the pages.
+        for (var index = 0; index < 6; index++)
+            Assert.True(Math.Abs(preparing[index] - landed[index]) <= 1, $"{width}: the desk moved when the first page landed ({index}: {preparing[index]} -> {landed[index]}).");
+        Assert.True(preparing[8] > 0, "The tracker should be laid out while the first files are prepared.");
+        Assert.True(Math.Abs(preparing[6] - landed[6]) <= 1 && Math.Abs(preparing[8] - landed[8]) <= 1);
+        if (!phone) Assert.True(Math.Abs(preparing[7] - landed[7]) <= 1, "The tracker should not move when the first page lands.");
+        Assert.Equal(1, preparing[9]);
+    }
+
     [Fact]
     public async Task Drop_RespectsLoadingBusyAndModalEditingAndClearsDragFeedback()
     {
