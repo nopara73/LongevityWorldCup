@@ -6741,6 +6741,7 @@ function buildBiomarkerHistory(fullAthleteData) {
     const chronologicalAges = [];
     const biomarkersRaw = initializeBiomarkersRaw();
     const clockResults = { pheno: [], bortz: [] };
+    const crpUpperBounds = new Set();
 
     chartData.forEach(entry => {
         const entryDate = getBiomarkerTestDate(entry.Date);
@@ -6768,6 +6769,14 @@ function buildBiomarkerHistory(fullAthleteData) {
         biomarkersRaw['Cholesterol (mmol/L)'].push(entry.CholesterolMmolL != null ? entry.CholesterolMmolL : null);
         biomarkersRaw['ApoA1 (g/L)'].push(entry.ApoA1GL != null ? entry.ApoA1GL : null);
         biomarkersRaw['CRP (mg/L)'].push(entry.CrpMgL != null ? entry.CrpMgL : null);
+        const report = fullAthleteData.CrpReports?.[entry.Date];
+        if (typeof report === 'string') {
+            const limit = /^(?:<\s*|less than )([\d.,]+)\s+mg\/(d?l)$/i.exec(report);
+            if (limit) {
+                const mgL = Number(limit[1].replace(',', '.')) * (limit[2].length === 2 ? 10 : 1);
+                if (mgL > 0 && Math.abs(mgL - entry.CrpMgL) <= mgL * 1e-14) crpUpperBounds.add(entry.Date);
+            }
+        }
         biomarkersRaw['SHBG (nmol/L)'].push(entry.ShbgNmolL != null ? entry.ShbgNmolL : null);
         biomarkersRaw['Vitamin D (nmol/L)'].push(entry.VitaminDNmolL != null ? entry.VitaminDNmolL : null);
 
@@ -6821,7 +6830,7 @@ function buildBiomarkerHistory(fullAthleteData) {
         bortzAges.push(bortzAge);
     });
 
-    return { labels, phenoAges, bortzAges, chronologicalAges, biomarkersRaw, clockResults,
+    return { labels, phenoAges, bortzAges, chronologicalAges, biomarkersRaw, clockResults, crpUpperBounds,
         athleteKey: normalizeAthleteSlugForLookup(fullAthleteData.AthleteSlug || fullAthleteData.Name),
         athleteName: fullAthleteData.DisplayName || fullAthleteData.Name };
 
@@ -6882,11 +6891,12 @@ function resultDisplayDecimals(value, measure) {
     return decimals;
 }
 
-function formatResultValue(value, measure) {
+function formatResultValue(value, measure, upperBound = false) {
     if (!isBiomarkerHistoryValue(value)) return '—';
     if (measure.clock) return Number(value).toFixed(1);
     const decimals = resultDisplayDecimals(value, measure);
-    return decimals < resultDecimalPlaces(value) ? String(Number(Number(value).toFixed(decimals))) : String(value);
+    const reading = decimals < resultDecimalPlaces(value) ? String(Number(Number(value).toFixed(decimals))) : String(value);
+    return upperBound ? '<' + reading : reading;
 }
 
 function resultUnit(text) {
@@ -6922,7 +6932,8 @@ function renderBiomarkerHistory(history, athletes) {
             .sort((a, b) => a.localeCompare(b))
             .map(label => {
                 const split = label.lastIndexOf(' (');
-                return { key: label, name: label.slice(0, split), unit: label.slice(split + 2, -1), values: history.biomarkersRaw[label] };
+                return { key: label, name: label.slice(0, split), unit: label.slice(split + 2, -1), values: history.biomarkersRaw[label],
+                    upperBounds: label === 'CRP (mg/L)' ? history.crpUpperBounds : null };
             })
     ].filter(measure => measure.values.some(isBiomarkerHistoryValue));
     const firstBiomarkerIndex = measures.findIndex(measure => !measure.clock);
@@ -6991,7 +7002,7 @@ function renderBiomarkerHistory(history, athletes) {
         result.className = 'biomarker-overview-result';
         const current = document.createElement('span');
         current.className = 'biomarker-overview-current';
-        current.textContent = formatResultValue(latest, measure);
+        current.textContent = formatResultValue(latest, measure, measure.upperBounds?.has(history.labels[latestIndex]));
         readingChars = Math.max(readingChars, current.textContent.length);
         const arrow = document.createElement('span');
         arrow.className = 'biomarker-overview-arrow';
@@ -6999,7 +7010,8 @@ function renderBiomarkerHistory(history, athletes) {
         result.append(current);
         // A clock's change sits under its headline figure; a biomarker's ends its trend,
         // so every latest value stands alone on one line.
-        const change = createResultChange(measure, measuredIndices);
+        const boundedChange = measure.upperBounds?.has(history.labels[measuredIndices[0]]) || measure.upperBounds?.has(history.labels[latestIndex]);
+        const change = boundedChange ? null : createResultChange(measure, measuredIndices);
         if (change) {
             (measure.clock ? result : sparkline.firstElementChild).appendChild(change);
             if (!measure.clock) changeChars = Math.max(changeChars, change.textContent.length);
@@ -7102,7 +7114,12 @@ function toggleResultDetail(history, measure, row, detail, button) {
     body.className = 'result-detail';
     const title = document.createElement('h4');
     title.textContent = `${measure.name} across LWC`;
-    body.appendChild(title);
+    const titleRow = document.createElement('div');
+    titleRow.className = 'result-plot-title';
+    const controls = document.createElement('div');
+    controls.className = 'result-reading-nav';
+    titleRow.append(title, controls);
+    body.appendChild(titleRow);
     const points = getResultComparisonPoints(history, measure);
     const legend = document.createElement('p');
     legend.className = 'result-plot-legend';
@@ -7119,18 +7136,24 @@ function toggleResultDetail(history, measure, row, detail, button) {
         equal.textContent = 'Same age';
         legend.appendChild(equal);
     }
-    body.appendChild(legend);
     const count = document.createElement('p');
     count.className = 'result-field-count';
     const athleteCount = new Set(points.map(point => point.athleteKey)).size;
     count.textContent = `${points.length} result${points.length === 1 ? '' : 's'} · ${athleteCount} athlete${athleteCount === 1 ? '' : 's'}`;
-    body.appendChild(count);
+    // The legend line doubles as the chart's readout while a point is read.
+    const head = document.createElement('div');
+    head.className = 'result-plot-head';
+    const key = document.createElement('div');
+    key.className = 'result-plot-key';
+    key.append(legend, count);
+    head.appendChild(key);
+    body.appendChild(head);
     const plot = document.createElement('div');
     plot.className = 'result-plot';
     body.append(plot, createResultHistoryTable(history, measure));
     cell.appendChild(body);
     detail.replaceChildren(cell);
-    const state = { history, measure, row, detail, button, plot, points, chart: null };
+    const state = { history, measure, row, detail, button, head, controls, plot, points, chart: null };
     history.expanded = state;
     drawResultPlot(state);
     if (pressedTop != null) requestAnimationFrame(() => {
@@ -7174,7 +7197,7 @@ function createResultHistoryTable(history, measure) {
         cell.appendChild(time);
         row.appendChild(cell);
         const result = row.insertCell();
-        result.textContent = formatResultValue(measure.values[index], measure);
+        result.textContent = formatResultValue(measure.values[index], measure, measure.upperBounds?.has(date));
         if (!isBiomarkerHistoryValue(measure.values[index])) result.setAttribute('aria-label', 'Not available');
     });
     return table;
@@ -7190,7 +7213,8 @@ function getResultComparisonPoints(history, measure) {
             const value = values[index];
             if (!isBiomarkerHistoryValue(value) || !Number.isFinite(data.chronologicalAges[index])) return;
             points.push({ date, x: data.chronologicalAges[index], y: Number(value),
-                name: data.athleteName, athleteKey: data.athleteKey, isAthlete: data.athleteKey === history.athleteKey, index });
+                name: data.athleteName, athleteKey: data.athleteKey, isAthlete: data.athleteKey === history.athleteKey, index,
+                upperBound: measure.key === 'CRP (mg/L)' && data.crpUpperBounds.has(date) });
         });
     });
     return points.sort((a, b) => a.x - b.x || a.date.localeCompare(b.date));
@@ -7279,31 +7303,38 @@ function drawResultPlot(state) {
         const ink = color('--athlete-modal-text');
         const own = points.filter(point => point.isAthlete);
         const latestIndex = measure.values.findLastIndex(isBiomarkerHistoryValue);
+        // Earlier readings are hollow and the latest is filled, as in the
+        // trend and clock history above the chart.
         const ownStyle = {
             borderColor: accent, borderWidth: 2, pointBorderColor: accent, pointBorderWidth: 2,
             pointBackgroundColor: context => context.raw?.index === latestIndex ? accent : tooltip,
-            pointRadius: context => context.raw?.index === latestIndex ? 5.5 : 4,
+            pointRadius: context => context.raw?.index === latestIndex ? 6 : 4,
             pointHoverRadius: 7, pointHoverBorderColor: ink, pointHitRadius: 12, clip: false
         };
+        const compact = () => plot.clientWidth < 480;
+        const ages = points.map(point => point.x);
+        // Age ticks run in even steps from the field's first decade.
+        const ageStep = compact() ? 20 : 10;
+        const low = Math.max(0, Math.floor(Math.min(...ages) / 10) * 10);
+        const high = low + Math.max(1, Math.ceil((Math.max(...ages) - low) / ageStep)) * ageStep;
+        const ageTicks = Array.from({ length: Math.round((high - low) / ageStep) + 1 }, (_, index) => low + index * ageStep);
+        const yBounds = resultPlotBounds(points, measure, compact() ? 4 : 5, [low, high]);
+        const fieldStyle = { pointBackgroundColor: color('--athlete-modal-subtle'), pointBorderWidth: 0, pointRadius: 2.5,
+            pointHoverRadius: 5, pointHoverBorderWidth: 2, pointHoverBorderColor: ink, pointHitRadius: 8, clip: 6, order: 1 };
+        // A far outlier would flatten everyone else onto one line: it stands on
+        // the top edge as a raised marker, and its reading keeps its value. The
+        // markers are their own dataset, so the field's points share one style.
+        const others = points.filter(point => !point.isAthlete);
+        const raised = others.filter(point => point.y > yBounds.max).map(point => ({ ...point, y: yBounds.max, value: point.y }));
         const datasets = [
             { label: history.athleteName, data: own, ...ownStyle, order: 0 },
-            { label: 'Other athletes', data: points.filter(point => !point.isAthlete),
-                pointBackgroundColor: color('--athlete-modal-subtle'), pointBorderWidth: 0, pointRadius: 2.5, pointHoverRadius: 5,
-                pointHoverBorderWidth: 2, pointHoverBorderColor: ink, pointHitRadius: 8, order: 1 }
+            { label: 'Other athletes', data: raised.length ? others.filter(point => point.y <= yBounds.max) : others, ...fieldStyle }
         ];
-        const ages = points.map(point => point.x);
-        const low = Math.max(0, Math.floor(Math.min(...ages) / 10) * 10);
-        const high = Math.max(low + 10, Math.ceil(Math.max(...ages) / 10) * 10);
-        let clockBounds;
+        if (raised.length) datasets.push({ label: 'Other athletes', data: raised, ...fieldStyle, pointStyle: 'triangle', pointRadius: 4, pointHoverRadius: 6 });
         if (measure.clock) {
-            clockBounds = {
-                min: Math.floor(Math.min(low, ...points.map(point => point.y)) / 10) * 10,
-                max: Math.ceil(Math.max(high, ...points.map(point => point.y)) / 10) * 10
-            };
             datasets.push({ label: 'Same age', type: 'line', data: [{ x: low, y: low }, { x: high, y: high }],
                 borderColor: muted, borderWidth: 1, borderDash: [4, 5], pointRadius: 0, pointHitRadius: 0, order: 2 });
         }
-        const compact = () => plot.clientWidth < 360;
         const axis = { type: 'linear', border: { display: false },
             grid: { color: color('--athlete-modal-chart-grid'), drawTicks: false },
             ticks: { color: muted, padding: 8, font: { family: 'Roboto', size: 11 }, maxRotation: 0 },
@@ -7334,12 +7365,19 @@ function drawResultPlot(state) {
             context.restore();
             return lines;
         };
-        const titleLines = text => wrapPlotText(text, Math.max(1, plot.clientWidth - 32));
+        // A reading docked over the legend line wraps as text; only a tooltip
+        // painted on the canvas needs measured lines.
+        const docked = typeof window.LwcCharts?.readout === 'function';
+        const titleLines = text => docked ? [String(text)] : wrapPlotText(text, Math.max(1, plot.clientWidth - 32));
         state.chart = new window.Chart(canvas, {
             type: 'scatter', data: { datasets },
+            plugins: raised.length > 1 ? [resultEdgeMarkers] : [],
             options: {
+                // Axis figures read like every other number in the dialog.
+                locale: 'en-US',
                 responsive: true, maintainAspectRatio: false, animation: false,
-                interaction: { mode: 'nearest', axis: 'xy', intersect: false },
+                // The athlete's own point under a finger reads as theirs (charts.js).
+                interaction: { mode: window.Chart.Interaction?.modes?.lwcSubject ? 'lwcSubject' : 'nearest', axis: 'xy', intersect: false },
                 layout: { padding: { top: 10, right: 10 } },
                 plugins: {
                     legend: { display: false },
@@ -7352,7 +7390,7 @@ function drawResultPlot(state) {
                             title: items => items.length ? titleLines(items[0].raw.name) : '',
                             beforeBody: items => items.length ? formatResultDate(items[0].raw.date) : '',
                             label: item => [
-                                ...titleLines(`${measure.name}: ${formatResultValue(item.raw.y, measure)} ${measure.unit}`),
+                                ...titleLines(`${measure.name}: ${formatResultValue(item.raw.value ?? item.raw.y, measure, item.raw.upperBound)} ${measure.unit}`),
                                 ...titleLines(`Chronological age: ${Number(item.raw.x).toFixed(1)} years`)
                             ]
                         }
@@ -7363,13 +7401,108 @@ function drawResultPlot(state) {
                         min: low, max: high,
                         title: { ...axis.title, text: context => context.chart.width < 180
                             ? ['Chronological', 'age (years)'] : 'Chronological age (years)' },
-                        ticks: { ...axis.ticks, maxTicksLimit: compact() ? 3 : 5 } },
-                    y: { ...axis, ...(measure.clock ? clockBounds : { grace: '8%' }), ticks: { ...axis.ticks, maxTicksLimit: 6 },
+                        afterBuildTicks: scale => { scale.ticks = ageTicks.map(value => ({ value })); },
+                        ticks: { ...axis.ticks, autoSkipPadding: 8 } },
+                    y: { ...axis, min: yBounds.min, max: yBounds.max, ticks: { ...axis.ticks, stepSize: yBounds.step },
                         title: { ...axis.title, text: `${measure.name} (${measure.unit})` } }
                 }
             }
         });
+        if (docked) {
+            window.LwcCharts.readout(state.chart, state.head, state.controls);
+            addResultReadingControls(state, raised.length ? [0, 2, 1] : [0, 1]);
+        }
     });
+}
+
+// Keep neighbouring triangles distinct as the age axis shrinks. Their short
+// leaders point to the original ages. The data and both scales stay untouched.
+const resultEdgeMarkers = {
+    id: 'resultEdgeMarkers',
+    afterDatasetUpdate(chart, { index, meta }) {
+        if (chart.data.datasets[index].pointStyle !== 'triangle') return;
+        const points = meta.data;
+        const { left, right } = chart.chartArea;
+        const gap = Math.min(24, (right - left) / (points.length - 1));
+        let previous = left - gap;
+        for (const point of points) {
+            point.x = Math.max(point.x, previous + gap);
+            previous = point.x;
+        }
+        let next = right + gap;
+        for (let i = points.length - 1; i >= 0; i--) {
+            points[i].x = Math.min(points[i].x, next - gap);
+            next = points[i].x;
+        }
+    },
+    beforeDatasetDraw(chart, { index, meta }) {
+        const dataset = chart.data.datasets[index];
+        if (dataset.pointStyle !== 'triangle') return;
+        const ctx = chart.ctx;
+        ctx.save();
+        ctx.strokeStyle = dataset.pointBackgroundColor;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        meta.data.forEach((point, i) => {
+            const ageX = chart.scales.x.getPixelForValue(dataset.data[i].x);
+            if (Math.abs(ageX - point.x) < 1) return;
+            ctx.moveTo(ageX, point.y + 5);
+            ctx.lineTo(point.x, point.y);
+        });
+        ctx.stroke();
+        ctx.restore();
+    }
+};
+
+function addResultReadingControls({ chart, controls, measure }, datasetOrder) {
+    let readings;
+    for (const direction of [-1, 1]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.setAttribute('aria-label', `${direction < 0 ? 'Previous' : 'Next'} ${measure.name} reading`);
+        button.onclick = () => {
+            // Begin with the latest subject reading, then visit edge markers
+            // before the full field. A point already picked is the starting point.
+            readings ??= datasetOrder.flatMap(datasetIndex =>
+                chart.data.datasets[datasetIndex].data.map((_, index) => ({ datasetIndex, index })));
+            if (!readings.length) return;
+            const last = chart.tooltip.dataPoints?.[0];
+            const at = last ? readings.findIndex(p => p.datasetIndex === last.datasetIndex && p.index === last.dataIndex) : -1;
+            const start = Math.max(0, chart.data.datasets[0].data.length - 1);
+            const point = readings[at < 0 ? start : (at + direction + readings.length) % readings.length];
+            const position = chart.getDatasetMeta(point.datasetIndex).data[point.index];
+            chart.setActiveElements([point]);
+            chart.tooltip.setActiveElements([point], { x: position.x, y: position.y });
+            chart.draw();
+        };
+        controls.appendChild(button);
+    }
+}
+
+// Even value ticks over the readings: a clock shares its axis with the same-age
+// line; a biomarker never drops below zero and lets a far outlier stand on its
+// top edge rather than flatten the field.
+function resultPlotBounds(points, measure, ticks, ages) {
+    const values = points.map(point => point.y).sort((a, b) => a - b);
+    let low = values[0];
+    let high = values.at(-1);
+    if (measure.clock) {
+        low = Math.min(low, ages[0]);
+        high = Math.max(high, ages[1]);
+    } else if (values.length >= 20) {
+        const ownHigh = Math.max(...points.filter(point => point.isAthlete).map(point => point.y));
+        const usual = Math.max(ownHigh, values[Math.floor((values.length - 1) * .99)]);
+        if (high > usual * 1.5) high = usual;
+    }
+    const span = Math.max(high - low, Math.abs(high) * .1, 1e-6);
+    const raw = span / ticks;
+    const power = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1, 2, 2.5, 5, 10].map(multiple => multiple * power).find(candidate => candidate >= raw * .999);
+    let min = Math.floor(low / step) * step;
+    let max = Math.ceil(high / step) * step;
+    if (low >= 0) min = Math.max(0, min);
+    if (max - min < step) max = min + step;
+    return { min: Number(min.toFixed(10)), max: Number(max.toFixed(10)), step };
 }
 
 
