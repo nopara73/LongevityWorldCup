@@ -1,11 +1,11 @@
 /* The homepage finale: the prize pool as one meter, and the donation
-   address as one ticket (QR with its address stub), beside the yearly
-   newsletter. Loaded after homepage.css. Colours: the pool's existing
+   address as one ticket (QR, a tear, and the address stub), beside the
+   yearly newsletter. Loaded after homepage.css. Colours: the pool's existing
    orange/amber fill plus shared tokens.
-   Both columns share the card's 20px inset; the meter's stack is centred
-   against the ticket so neither column floats.
-   homepage.js drives the motion: the fill and figure count up together on
-   first view, copy stamps the stub, and a subscription sends the plane. */
+   Both columns share the card's 20px inset.
+   homepage.js drives the motion: the fill and figure count what is new since
+   this browser last saw the meter, copy stamps the ticket, and a subscription
+   sends the plane. */
 
 html body main.homepage-main #contribute {
     --pool-orange: #f7931a;
@@ -19,6 +19,14 @@ html body main.homepage-main #contribute .contribute-content {
 }
 
 /* ---------- Panel ---------- */
+
+/* Borrow only the page gutter needed for a six-decimal balance at enlarged
+   text sizes. Keep the two halves of the finale aligned and inside the safe area. */
+html body main.homepage-main > .homepage-panel-pair:last-child {
+    --pool-margin: calc((100% - 10.5rem) / 2);
+    margin-inline-start: clamp(calc(max(2px, env(safe-area-inset-left, 0px)) - var(--lwc-gutter-start)), var(--pool-margin), 0px);
+    margin-inline-end: clamp(calc(max(2px, env(safe-area-inset-right, 0px)) - var(--lwc-gutter-end)), var(--pool-margin), 0px);
+}
 
 /* Phones inset the card's copy by 15px; the meter and ticket follow it. */
 @media (max-width: 639px) {
@@ -49,26 +57,31 @@ html body main.homepage-main #contribute .contribute-panel {
     }
 }
 
-/* ---------- Meter ---------- */
+/* ---------- Meter ----------
+   The figure stands on its track like the Rejuvenation Olympics chase: a notch
+   marks where the pool has reached, pointing lights the distance still to
+   run, and the trophy at the goal end answers by lifting. In the wide layout
+   the title holds the top edge and the figure, track and goal hold the bottom,
+   level with the ticket's stub, so the column never floats. */
+
+@property --pool-gap {
+    syntax: "<color>";
+    inherits: false;
+    initial-value: transparent;
+}
 
 html body main.homepage-main #contribute .btc-status {
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
     align-self: stretch;
-    align-content: center;
+    align-content: stretch;
     gap: var(--lwc-space-3, 0.75rem);
     padding: var(--pool-pad);
-}
-
-html body main.homepage-main #contribute .btc-status-topline {
-    align-items: baseline;
-}
-
-html body main.homepage-main #contribute .btc-status-goal {
-    font-variant-numeric: tabular-nums;
 }
 
 html body main.homepage-main #contribute .btc-status-value {
     display: flex;
     flex-wrap: wrap;
+    align-self: end;
     align-items: baseline;
     gap: 0.4rem;
     color: var(--lwc-ink);
@@ -80,17 +93,20 @@ html body main.homepage-main #contribute .btc-status-value {
 }
 
 /* Generated content is decorative; selection and assistive technology retain
-   the confirmed amount throughout the count. */
-html body main.homepage-main #contribute #current-btc.is-pool-counting {
-    position: relative;
-    color: transparent;
-}
+   the confirmed amount throughout the count. The count's states are attributes:
+   on this page every class change restyles the whole document. */
+@supports (content: attr(data-pool-count) / "") {
+    html body main.homepage-main #contribute #current-btc[data-pool-count] {
+        position: relative;
+        color: transparent;
+    }
 
-html body main.homepage-main #contribute #current-btc.is-pool-counting::after {
-    content: attr(data-pool-count) / "";
-    position: absolute;
-    inset: 0;
-    color: var(--lwc-ink);
+    html body main.homepage-main #contribute #current-btc[data-pool-count]::after {
+        content: attr(data-pool-count) / "";
+        position: absolute;
+        inset: 0;
+        color: var(--lwc-ink);
+    }
 }
 
 html body main.homepage-main #contribute .btc-status-unit {
@@ -102,10 +118,16 @@ html body main.homepage-main #contribute .btc-status-unit {
     letter-spacing: 0.06em;
 }
 
+@container prize-panel (min-width: 32rem) {
+    html body main.homepage-main #contribute .btc-status-value {
+        font-size: clamp(2.75rem, 4vw, 3.25rem);
+    }
+}
+
 /* Leave the amount room at enlarged text sizes, including native scrollbars. */
-@container prize-panel (max-width: 10rem) {
+@container prize-panel (max-width: 11rem) {
     html body main.homepage-main #contribute .btc-status {
-        padding-inline: 8px;
+        padding-inline: 6px;
     }
 }
 
@@ -113,13 +135,21 @@ html body main.homepage-main #contribute .btc-status-meter {
     display: flex;
     align-items: center;
     gap: var(--lwc-space-3, 0.75rem);
+    margin-top: var(--lwc-space-1, 0.25rem);
 }
 
 html body main.homepage-main #contribute .btc-status-track {
+    position: relative;
     flex: 1 1 auto;
-    height: 0.625rem;
+    height: 0.75rem;
+    overflow: visible;
     border-radius: var(--lwc-radius-pill);
-    background: color-mix(in srgb, var(--lwc-muted) 16%, transparent);
+    background:
+        linear-gradient(90deg,
+            transparent 0 calc(var(--pool-fill, 0) * 100%),
+            var(--pool-gap) calc(var(--pool-fill, 0) * 100%)),
+        color-mix(in srgb, var(--lwc-muted) 16%, transparent);
+    transition: --pool-gap 200ms var(--lwc-ease, ease);
 }
 
 html body main.homepage-main #contribute .btc-status-fill,
@@ -150,31 +180,82 @@ html body main.homepage-main #contribute .btc-status.is-landed .btc-status-fill:
     animation: pool-sheen 800ms var(--lwc-ease, ease) both;
 }
 
-/* The goal end of the track: a small trophy that answers when the fill lands. */
+/* The notch stands where the pool has reached; it rises once a count lands. */
+html body main.homepage-main #contribute .btc-status-track[aria-valuenow]::after {
+    content: "";
+    position: absolute;
+    top: -5px;
+    bottom: -5px;
+    left: calc(var(--pool-fill, 0) * 100% - 1px);
+    width: 2px;
+    border-radius: 2px;
+    background: var(--pool-orange);
+    transition: opacity 240ms var(--lwc-ease, ease), transform 320ms var(--lwc-ease-pop, var(--lwc-ease, ease));
+}
+
+html body main.homepage-main #contribute .btc-status:is([data-pool-waiting], .is-counting) .btc-status-track::after {
+    opacity: 0;
+    transform: scaleY(0);
+    transition: none;
+}
+
+/* The goal end of the track: a trophy that answers when the fill lands. */
 html body main.homepage-main #contribute .btc-status-post {
     display: grid;
     flex: none;
     place-items: center;
-    width: 1.75rem;
-    height: 1.75rem;
+    width: 2.25rem;
+    height: 2.25rem;
     border-radius: 50%;
     background: color-mix(in srgb, var(--lwc-gold) 18%, var(--lwc-surface));
     color: color-mix(in srgb, var(--lwc-gold) 65%, var(--lwc-ink));
-    font-size: 0.75rem;
+    font-size: 0.95rem;
+    transition: translate 220ms var(--lwc-ease, ease), box-shadow 220ms var(--lwc-ease, ease);
 }
 
 html body main.homepage-main #contribute .btc-status.is-landed .btc-status-post {
     animation: pool-post 420ms var(--lwc-ease, ease) 120ms both;
 }
 
-/* ---------- Ticket: QR above, address stub below ---------- */
+/* The goal sits under the trophy it names. */
+html body main.homepage-main #contribute .btc-status-goal {
+    justify-self: end;
+    margin: calc(-1 * var(--lwc-space-1, 0.25rem)) 0 0;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Pointing at the meter lights the distance still to run. */
+@media (hover: hover) and (pointer: fine) {
+    html body main.homepage-main #contribute .btc-status:not([data-pool-waiting], .is-counting):hover .btc-status-track[aria-valuenow] {
+        --pool-gap: color-mix(in srgb, var(--pool-amber) 30%, transparent);
+    }
+
+    html body main.homepage-main #contribute .btc-status:not([data-pool-waiting], .is-counting):hover .btc-status-track[aria-valuenow]::after {
+        transform: scaleY(1.35);
+    }
+
+    html body main.homepage-main #contribute .btc-status:not([data-pool-waiting], .is-counting):hover:has(.btc-status-track[aria-valuenow]) .btc-status-post {
+        translate: 0 -3px;
+        box-shadow: 0 6px 14px -6px var(--lwc-gold);
+    }
+}
+
+/* A press shows it on touch, and a count that lands lights it once. */
+html body main.homepage-main #contribute .btc-status:not([data-pool-waiting], .is-counting):active .btc-status-track[aria-valuenow] {
+    --pool-gap: color-mix(in srgb, var(--pool-amber) 30%, transparent);
+}
+
+html body main.homepage-main #contribute .btc-status.is-landed .btc-status-track {
+    animation: pool-gap 1400ms var(--lwc-ease, ease) 200ms;
+}
+
+/* ---------- Ticket: QR above the tear, address stub below ---------- */
 
 html body main.homepage-main #contribute .btc-ticket {
     grid-area: ticket;
     display: grid;
     justify-items: center;
     align-content: center;
-    gap: var(--lwc-space-3, 0.75rem);
     padding: var(--pool-pad);
     border-top: 1px solid var(--lwc-border);
     background: var(--lwc-surface-muted);
@@ -188,11 +269,24 @@ html body main.homepage-main #contribute .btc-ticket {
     }
 }
 
+html body main.homepage-main #contribute .btc-ticket-card {
+    display: grid;
+    justify-items: center;
+    width: 100%;
+    max-width: 18rem;
+    padding-top: var(--lwc-space-4, 1rem);
+    border: 1px solid var(--lwc-border);
+    border-radius: var(--lwc-radius-md);
+    background: var(--lwc-surface);
+    box-shadow: var(--lwc-shadow-sm);
+    box-sizing: border-box;
+    transition: border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+}
+
 html body main.homepage-main #contribute .qr-code-container {
     grid-area: auto;
     padding: 0.5rem;
-    border: 1px solid var(--lwc-border);
-    border-radius: var(--lwc-radius-md);
+    border-radius: var(--lwc-radius-sm);
     background: #fff;
 }
 
@@ -203,16 +297,61 @@ html body main.homepage-main #contribute .qr-code-img {
     border-radius: 0;
 }
 
+/* The perforation, with a half-round bite out of each edge. */
+html body main.homepage-main #contribute .btc-ticket-tear {
+    position: relative;
+    justify-self: stretch;
+    height: 1rem;
+    margin-top: var(--lwc-space-3, 0.75rem);
+    padding-inline: 0.875rem;
+    color: var(--lwc-border-strong);
+    background: linear-gradient(90deg, transparent 0 0.125rem, currentColor 0 0.425rem, transparent 0) 0 50% / 0.55rem 2px round no-repeat content-box;
+    transition: color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+}
+
+html body main.homepage-main #contribute .btc-ticket-tear::before,
+html body main.homepage-main #contribute .btc-ticket-tear::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    width: 1rem;
+    height: 1rem;
+    border: 1px solid var(--lwc-border);
+    border-radius: 50%;
+    background: var(--lwc-surface-muted);
+    box-sizing: border-box;
+    transition: border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+}
+
+html body main.homepage-main #contribute .btc-ticket-tear::before {
+    left: calc(-0.5rem - 1px);
+    clip-path: inset(0 0 0 50%);
+}
+
+html body main.homepage-main #contribute .btc-ticket-tear::after {
+    right: calc(-0.5rem - 1px);
+    clip-path: inset(0 50% 0 0);
+}
+
 html body main.homepage-main #contribute .btc-ticket .btc-address {
     grid-area: auto;
-    width: 100%;
+    justify-self: stretch;
+    flex-wrap: wrap;
+    width: auto;
     min-height: 2.75rem;
     padding: 0 0 0 0.75rem;
-    border: 1px solid var(--lwc-border);
-    border-radius: var(--lwc-radius-md);
-    background: var(--lwc-surface);
+    border: 0;
+    border-radius: 0 0 calc(var(--lwc-radius-md) - 1px) calc(var(--lwc-radius-md) - 1px);
+    background: transparent;
     box-sizing: border-box;
-    transition: border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+    transition: background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+}
+
+/* Let the copy button move to the next line before either address end is clipped. */
+html body main.homepage-main #contribute #btcAddressLink[href] {
+    max-width: 100%;
+    white-space: normal;
+    word-break: normal;
 }
 
 html body main.homepage-main #contribute .btc-ticket .copy-btn,
@@ -222,7 +361,7 @@ html body main.homepage-main #contribute .btc-ticket .copy-btn:focus {
     height: 2.75rem;
     min-width: 2.75rem;
     flex-basis: 2.75rem;
-    margin: -1px -1px -1px auto;
+    margin: 0 0 0 auto;
     border-radius: var(--lwc-radius-md);
     background: transparent;
     box-shadow: none;
@@ -233,12 +372,30 @@ html body main.homepage-main #contribute .btc-ticket .copy-btn:focus-visible {
     outline-offset: -4px;
 }
 
-/* Copied: success tint on the stub, and the copy icon becomes a check. */
+/* A press gives before the copy lands. */
+html body main.homepage-main #contribute .btc-ticket .copy-btn:active:not(:disabled) i {
+    transform: scale(0.85);
+}
+
+/* Copied: the whole ticket takes the success colour, the stub is tinted, and
+   the copy icon becomes a check. */
+html body main.homepage-main #contribute .btc-ticket-card:has(.btc-address.is-copied) {
+    border-color: var(--lwc-success);
+}
+
+html body main.homepage-main #contribute .btc-ticket-card:has(.btc-address.is-copied) .btc-ticket-tear {
+    color: var(--lwc-success);
+}
+
+html body main.homepage-main #contribute .btc-ticket-card:has(.btc-address.is-copied) .btc-ticket-tear::before,
+html body main.homepage-main #contribute .btc-ticket-card:has(.btc-address.is-copied) .btc-ticket-tear::after {
+    border-color: var(--lwc-success);
+}
+
 html body main.homepage-main #contribute .btc-ticket .btc-address.is-copied {
     flex-wrap: wrap;
     column-gap: 4px;
     padding-inline-start: min(0.75rem, 12px);
-    border-color: var(--lwc-success);
     background: var(--lwc-success-soft);
 }
 
@@ -319,14 +476,18 @@ html body main.homepage-main #newsletter #newsletter-form.is-sent .shared-email-
 
 /* ---------- Motion ---------- */
 
+@keyframes pool-gap {
+    35% { --pool-gap: color-mix(in srgb, var(--pool-amber) 30%, transparent); }
+}
+
 @keyframes pool-sheen {
     from { transform: translateX(-120%); }
     to { transform: translateX(120%); }
 }
 
 @keyframes pool-post {
-    0%, 100% { transform: scale(1); }
-    50% { transform: scale(1.15); }
+    0%, 100% { scale: 1; }
+    50% { scale: 1.15; }
 }
 
 @keyframes pool-stamp {
@@ -343,10 +504,18 @@ html body main.homepage-main #newsletter #newsletter-form.is-sent .shared-email-
 
 @media (prefers-reduced-motion: reduce) {
     html body main.homepage-main #contribute .btc-status.is-landed .btc-status-fill::before,
+    html body main.homepage-main #contribute .btc-status.is-landed .btc-status-track,
     html body main.homepage-main #contribute .btc-status.is-landed .btc-status-post,
     html body main.homepage-main #contribute .btc-ticket .btc-address.is-copied .copy-btn i,
     html body main.homepage-main #newsletter #newsletter-form.is-sent .shared-email-button i {
         animation: none;
+    }
+
+    html body main.homepage-main #contribute :is(.btc-status-track, .btc-status-post, .btc-ticket-card, .btc-ticket-tear, .btc-address),
+    html body main.homepage-main #contribute .btc-status-track::after,
+    html body main.homepage-main #contribute .btc-ticket-tear::before,
+    html body main.homepage-main #contribute .btc-ticket-tear::after {
+        transition: none;
     }
 }
 

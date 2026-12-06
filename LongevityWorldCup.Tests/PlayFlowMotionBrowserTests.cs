@@ -582,7 +582,7 @@ public sealed class PlayFlowMotionBrowserTests(
 
     [Theory]
     [InlineData(1280, 800, ".play-dashboard-actions:not(.flow-action-stack--docked) [data-dashboard-destination='/bortz-age']")]
-    [InlineData(390, 640, ".flow-action-stack--docked #playDashboardBackBtn")]
+    [InlineData(320, 640, ".flow-action-stack--docked #playDashboardBackBtn")]
     public async Task Dashboard_HoverKeepsTheCommandEdgeUnderThePointer(int width, int height, string selector)
     {
         await using var context = await NewContextAsync(Browser, App, new()

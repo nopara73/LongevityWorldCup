@@ -884,12 +884,21 @@
 
         @media (max-width: 600px) {
             #changeProfileCropperModal {
-                width: calc(100vw - 1.5rem);
-                max-height: calc(100dvh - 1rem);
+                width: calc(100% - min(1.5rem, 24px));
+                max-height: calc(100dvh - min(1rem, 16px));
+            }
+
+            #changeProfileCropperModal .cropper-dialog-title {
+                padding: min(1rem, 16px) min(1.35rem, 22px);
             }
 
             #changeProfileCropperModal .options-container {
-                padding: 0.85rem 1rem 1rem;
+                padding: min(0.85rem, 14px) min(1rem, 16px) min(1rem, 16px);
+                gap: min(0.65rem, 10px);
+            }
+
+            #changeProfileCropperModal .option-button {
+                padding: min(0.75rem, 12px) min(1rem, 16px);
             }
         }
 
@@ -900,10 +909,6 @@
 
             .cropper-dialog-title {
                 padding-block: 0.6rem;
-            }
-
-            .profile-crop-stage {
-                height: min(46dvh, 220px);
             }
 
             #changeProfileCropperModal .options-container {
@@ -1923,14 +1928,7 @@
             cropperLayoutFrame = requestAnimationFrame(() => {
                 cropperLayoutFrame = 0;
                 if (cropperModal.hidden) return;
-                const cropper = window.changeProfileCropper;
-                const container = cropper?.getContainerData?.();
-                if (container?.width && (Math.abs(container.width - cropperStage.clientWidth) > 1
-                    || Math.abs(container.height - cropperStage.clientHeight) > 1)) {
-                    const selection = cropper.getData();
-                    cropper.resize();
-                    cropper.setData(selection);
-                }
+                window.changeProfileCropper?.resize?.();
 
                 const focused = document.activeElement;
                 if (!focused || focused === cropperModal || !cropperModal.contains(focused)) return;

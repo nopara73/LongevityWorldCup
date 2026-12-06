@@ -902,6 +902,13 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
         grid-area: 2 / 1;
     }
 
+    /* Keep the live region in the accessibility tree before its text changes. */
+    #playAthleteError:empty {
+        display: block;
+        font-size: var(--lwc-type-sm);
+        line-height: 1.45;
+    }
+
         .play-autocomplete-container #playAthleteInput {
             min-height: var(--play-search-height, 56px);
         }
@@ -3619,5 +3626,63 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
 @media (prefers-reduced-motion: reduce) {
     #athleteDashboardPanel .play-dashboard-actions .flow-action > i {
         transition: none;
+    }
+}
+
+/* ==========================================================================
+   The dashboard is one screen.
+   play-athlete-flow.ts sets --stage-fit when the perks and the command deck
+   need some of the portrait's height. The stage gives way, down to a slim
+   banner, so the commands stay in the card instead of leaving it for a
+   docked bar. A square portrait in that banner melts into its blurred
+   backdrop at the sides, as it already does on the wide desktop stage.
+   ========================================================================== */
+.play-dashboard-panel:not([hidden]) .athlete-picture-frame {
+    max-height: var(--stage-fit, none);
+}
+
+.play-dashboard-panel.is-stage-fitted:not([hidden]) .athlete-picture-frame img.illustration[data-stage-square] {
+    --stage-now: var(--stage-fit);
+    -webkit-mask-image: linear-gradient(90deg,
+        transparent calc(50% - var(--stage-now) / 2),
+        #000 calc(50% - var(--stage-now) * 0.34),
+        #000 calc(50% + var(--stage-now) * 0.34),
+        transparent calc(50% + var(--stage-now) / 2));
+    mask-image: linear-gradient(90deg,
+        transparent calc(50% - var(--stage-now) / 2),
+        #000 calc(50% - var(--stage-now) * 0.34),
+        #000 calc(50% + var(--stage-now) * 0.34),
+        transparent calc(50% + var(--stage-now) / 2));
+}
+
+@media (min-width: 761px) and (min-height: 600px) {
+    /* The desktop stage keeps its own height when that is the lower one. */
+    .play-dashboard-panel.is-stage-fitted:not([hidden]) .athlete-picture-frame img.illustration[data-stage-square] {
+        --stage-now: min(var(--stage-h), var(--stage-fit));
+    }
+
+    /* The card's sections sit one card pad apart: portrait, perks, commands. */
+    .play-dashboard-panel .play-dashboard-discounts:not(:empty) ~ .play-dashboard-actions:not(.flow-action-stack--docked) {
+        margin-top: 0;
+    }
+
+    /* "No matching athlete." has a line of its own under the field, so Back
+       and Select stay put when it appears. */
+    .play-athlete-panel .play-autocomplete-container {
+        grid-template-rows: auto minmax(1.85rem, auto);
+    }
+
+    /* Reserve the rendered line when text is enlarged independently of rem.
+       Centering the glyph keeps its baseline from increasing the line height. */
+    #playAthleteError:empty,
+    #playAthleteError.athlete-search-empty {
+        display: flex;
+        align-items: center;
+        min-block-size: 1lh;
+        margin-block-start: var(--lwc-space-2);
+    }
+
+    .play-athlete-panel .play-athlete-actions:not(.flow-action-stack--docked) {
+        margin-top: 0;
     }
 }

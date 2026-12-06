@@ -162,6 +162,50 @@ public sealed class ImageViewerBrowserTests(
     }
 
     [Theory]
+    [InlineData(390, false)]
+    [InlineData(1440, true)]
+    public async Task FirstFrame_CanDismissAndRestoreTheSourceWhileTheFlightIsPaused(int width, bool keyboard)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = width, Height = width == 390 ? 844 : 900 },
+            ReducedMotion = ReducedMotion.NoPreference
+        });
+        var page = await OpenDocumentAsync(context);
+        var source = page.Locator(".history-evidence-card > img").First;
+        await source.FocusAsync();
+        var scroll = await page.EvaluateAsync<double>("scrollY");
+        await source.EvaluateAsync("""
+            e => {
+                e.click();
+                const dialog = document.querySelector('.lwc-viewer');
+                for (const animation of dialog.getAnimations({subtree:true})) {
+                    animation.pause();
+                    animation.currentTime = 0;
+                }
+            }
+            """);
+        var viewer = page.Locator("dialog.lwc-viewer");
+        var close = viewer.GetByRole(AriaRole.Button, new() { Name = "Close", Exact = true });
+        await Assertions.Expect(close).ToBeFocusedAsync();
+        Assert.True(await close.EvaluateAsync<bool>("""
+            b => {
+                const rect = b.getBoundingClientRect();
+                return getComputedStyle(b).opacity === '1' && b.contains(document.elementFromPoint(
+                    rect.left + rect.width / 2, rect.top + rect.height / 2));
+            }
+            """), "Close must be fully visible and receive pointer input on the first frame.");
+        if (keyboard) await page.Keyboard.PressAsync("Escape");
+        else await close.ClickAsync();
+        await Assertions.Expect(viewer).ToBeHiddenAsync();
+        await Assertions.Expect(source).ToBeFocusedAsync();
+        Assert.Equal(scroll, await page.EvaluateAsync<double>("scrollY"));
+        Assert.Equal(0, await page.Locator("[data-lwc-view-away]").CountAsync());
+        await page.GoForwardAsync();
+        await Assertions.Expect(viewer).ToHaveAttributeAsync("data-state", "open");
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task BackDuringAnimation_ClosesAndReturnsFocus(bool duringNavigation)
@@ -266,6 +310,45 @@ public sealed class ImageViewerBrowserTests(
     }
 
     [Fact]
+    public async Task ReturningOrHoldingAShortDrag_KeepsTheReaderOnTheSameImage()
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = 390, Height = 844 },
+            HasTouch = true, IsMobile = true, ReducedMotion = ReducedMotion.NoPreference
+        });
+        var page = await OpenDocumentAsync(context);
+        await page.Locator(".history-evidence-card > img").First.TapAsync();
+        var viewer = page.Locator("dialog.lwc-viewer");
+        await Assertions.Expect(viewer).ToHaveAttributeAsync("data-state", "open");
+        var cdp = await context.NewCDPSessionAsync(page);
+        // Explicit input timestamps distinguish a quick reversal from a stationary hold.
+        var time = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000d;
+        foreach (var horizontal in new[] { true, false })
+        foreach (var returned in new[] { true, false })
+        {
+            async Task Touch(string type, int distance, double after)
+            {
+                time += after;
+                await cdp.SendAsync("Input.dispatchTouchEvent", new()
+                {
+                    ["type"] = type, ["timestamp"] = time,
+                    ["touchPoints"] = type == "touchEnd" ? Array.Empty<object>() :
+                        new object[] { new { id = 1, x = 220 - (horizontal ? distance : 0), y = 400 + (horizontal ? 0 : distance) } }
+                });
+            }
+            await Touch("touchStart", 0, 0);
+            await Touch("touchMove", returned ? 120 : 28, .014);
+            if (returned) await Touch("touchMove", 7, .014);
+            await Touch("touchEnd", 0, returned ? .005 : .5);
+            await WaitForFiniteAnimationsAsync(page, ".lwc-viewer, .lwc-viewer *");
+            await Assertions.Expect(viewer).ToHaveAttributeAsync("data-state", "open");
+            await Assertions.Expect(viewer).ToHaveAttributeAsync("aria-label", "Image 1 of 6");
+            await Assertions.Expect(viewer.Locator(".lwc-viewer-ghost:not([hidden])")).ToHaveCountAsync(0);
+        }
+    }
+
+    [Fact]
     public async Task TouchPinchPanSwipeAndFlick_KeepOneReaderAndRestoreTheSelectedSource()
     {
         await using var context = await Browser.NewContextAsync(new()
@@ -291,10 +374,12 @@ public sealed class ImageViewerBrowserTests(
         await Touch("touchEnd");
         await Assertions.Expect(viewer).ToHaveAttributeAsync("data-zoomed", "");
         var beforePan = await viewer.Locator("img").GetAttributeAsync("style");
+        var announcement = await viewer.Locator(".lwc-viewer-zoom-status").EvaluateHandleAsync("e => e.firstChild");
         await Touch("touchStart", (220, 400, 0));
         await Touch("touchMove", (120, 450, 0));
         await Touch("touchEnd");
         Assert.NotEqual(beforePan, await viewer.Locator("img").GetAttributeAsync("style"));
+        Assert.True(await announcement.EvaluateAsync<bool>("node => node.isConnected"), "A pan at constant zoom must preserve the live announcement.");
         await viewer.Locator(".lwc-viewer-zoom-fit").TapAsync();
         await Assertions.Expect(viewer).Not.ToHaveAttributeAsync("data-zoomed", "");
         await Touch("touchStart", (300, 400, 0));
@@ -498,6 +583,60 @@ public sealed class ImageViewerBrowserTests(
             Directory.CreateDirectory(directory);
             await WaitForFiniteAnimationsAsync(page, ".lwc-viewer, .lwc-viewer *");
             await page.ScreenshotAsync(new() { Path = Path.Combine(directory, name) });
+        }
+    }
+
+    [Theory]
+    [InlineData(1440, 900)]
+    [InlineData(390, 844)]
+    public async Task AthletePortrait_FlightLeavesAndLandsInItsRoundFrame(int width, int height)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = width, Height = height },
+            ReducedMotion = ReducedMotion.NoPreference
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        // Holds the picture's flight on one end and reads the window of it that shows.
+        await context.AddInitScriptAsync("""
+            window.holdFlight = async atEnd => {
+                const picture = document.querySelector('dialog.lwc-viewer .lwc-viewer-picture');
+                let flight;
+                while (!(flight = picture.getAnimations().filter(a => a.effect.getKeyframes().some(k => k.transform))).length)
+                    await new Promise(requestAnimationFrame);
+                flight.forEach(a => { a.pause(); a.currentTime = atEnd ? a.effect.getComputedTiming().endTime : 0; });
+                const box = picture.getBoundingClientRect(), z = box.width / picture.offsetWidth;
+                const clip = getComputedStyle(picture).clipPath.match(/^inset\(([^)]*?)(?:\s+round\s+([\d.]+)px)?\)$/);
+                const [t = 0, r = t, b = t, l = r] = clip ? clip[1].trim().split(/\s+/).map(parseFloat) : [];
+                const shape = [box.left + l * z, box.top + t * z, box.right - r * z, box.bottom - b * z, parseFloat(clip?.[2] ?? '0') * z];
+                flight.forEach(a => a.play());
+                return shape;
+            };
+            """);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/christopher-yamba", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.WaitForFunctionAsync("() => document.querySelector('#detailsModal .modal-content')?.dataset.athleteSlug === 'christopher-yamba' && !document.querySelector('#detailsModal .modal-content').classList.contains('is-loading')");
+        var portrait = page.Locator("#modalProfilePic");
+        await portrait.EvaluateAsync("async e=>{await document.fonts.ready; await e.decode(); e.scrollIntoView({block:'center',behavior:'instant'});}");
+        var frame = await portrait.EvaluateAsync<double[]>("""
+            e => {
+                const s = getComputedStyle(e), r = e.getBoundingClientRect();
+                const inset = side => parseFloat(s[`border${side}Width`]) + parseFloat(s[`padding${side}`]);
+                return [r.left + inset('Left'), r.top + inset('Top'), r.right - inset('Right'), r.bottom - inset('Bottom')];
+            }
+            """);
+        var viewer = page.Locator("dialog.lwc-viewer");
+
+        AssertRoundFrame(await portrait.EvaluateAsync<double[]>("e => { e.click(); return window.holdFlight(false); }"));
+        await Assertions.Expect(viewer).ToHaveAttributeAsync("data-state", "open");
+        await page.Keyboard.PressAsync("Escape");
+        AssertRoundFrame(await page.EvaluateAsync<double[]>("() => window.holdFlight(true)"));
+        await Assertions.Expect(viewer).ToBeHiddenAsync();
+
+        void AssertRoundFrame(double[] shape)
+        {
+            for (var edge = 0; edge < 4; edge++) Assert.InRange(shape[edge], frame[edge] - 1, frame[edge] + 1);
+            Assert.True(shape[4] >= (frame[2] - frame[0]) / 2 - 1, $"The flight's corner is {shape[4]}px, not round.");
         }
     }
 

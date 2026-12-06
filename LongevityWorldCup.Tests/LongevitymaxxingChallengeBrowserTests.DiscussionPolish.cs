@@ -9,6 +9,28 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
     [Theory]
+    [InlineData(".lmx-discussion-permalink", "#lmxDiscussionTimeTooltip")]
+    [InlineData(".lmx-discussion-copy-link", "#lwc-tip")]
+    public async Task DiscussionTooltip_ClearsTheStickyHeaderOnKeyboardFocus(string trigger, string panel)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await OpenDiscussionPolishAsync(context, signedIn: false);
+        var owner = page.Locator("#lmxNotes " + trigger).First;
+        await page.Keyboard.PressAsync("Tab");
+        await StickyHeaderPopupBrowserTests.PositionAsync(owner, 78);
+        await owner.EvaluateAsync("e => e.focus({preventScroll: true})");
+        var popup = page.Locator(panel);
+        await Assertions.Expect(popup).ToBeVisibleAsync();
+        await StickyHeaderPopupBrowserTests.AssertClearsHeaderAsync(popup);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(popup).ToBeHiddenAsync();
+        await Assertions.Expect(owner).ToBeFocusedAsync();
+    }
+
+    [Theory]
     [InlineData(1280, ColorScheme.Light)]
     [InlineData(390, ColorScheme.Light)]
     [InlineData(390, ColorScheme.Dark)]

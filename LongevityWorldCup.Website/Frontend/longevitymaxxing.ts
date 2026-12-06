@@ -4475,6 +4475,17 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             tooltipOwner?.removeAttribute("aria-describedby");
             tooltipOwner = null;
         };
+        const placeTooltip = () => {
+            if (!tooltipOwner) return;
+            const bounds = tooltipOwner.getBoundingClientRect();
+            const topEdge = (window.lwcPageHeaderInset?.(tooltipOwner) ?? 0) + 8;
+            const bottomEdge = (window.lwcPopupBottom?.(tooltipOwner) ?? window.innerHeight) - 8;
+            const height = tooltip.offsetHeight;
+            const above = bounds.top - height - 8;
+            const preferred = above >= topEdge ? above : bounds.bottom + 8;
+            tooltip.style.left = `${Math.max(12, Math.min(bounds.left, document.documentElement.clientWidth - tooltip.offsetWidth - 12))}px`;
+            tooltip.style.top = `${Math.max(topEdge, Math.min(preferred, bottomEdge - height))}px`;
+        };
         const showTooltip = (target: EventTarget | null) => {
             const owner = target instanceof Element ? target.closest<HTMLElement>("[data-discussion-exact-time]") : null;
             if (!owner) return;
@@ -4483,9 +4494,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             tooltip.textContent = owner.dataset.discussionExactTime || "";
             owner.setAttribute("aria-describedby", tooltip.id);
             tooltip.hidden = false;
-            const bounds = owner.getBoundingClientRect();
-            tooltip.style.left = `${Math.max(12, Math.min(bounds.left, window.innerWidth - tooltip.offsetWidth - 12))}px`;
-            tooltip.style.top = `${bounds.top > tooltip.offsetHeight + 16 ? bounds.top - tooltip.offsetHeight - 8 : bounds.bottom + 8}px`;
+            placeTooltip();
         };
         document.addEventListener("mouseover", event => showTooltip(event.target));
         document.addEventListener("focusin", event => showTooltip(event.target));
@@ -4497,11 +4506,13 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         document.addEventListener("focusout", hideTooltip);
         document.addEventListener("keydown", event => { if (event.key === "Escape") hideTooltip(); });
         const repositionTooltip = () => {
-            if (tooltipOwner && document.activeElement === tooltipOwner) showTooltip(tooltipOwner);
+            if (tooltipOwner && document.activeElement === tooltipOwner) placeTooltip();
             else hideTooltip();
         };
         window.addEventListener("scroll", repositionTooltip, true);
         window.addEventListener("resize", repositionTooltip);
+        window.addEventListener("lwc:sticky-header-change", placeTooltip);
+        window.visualViewport?.addEventListener("resize", placeTooltip);
     }
 
     function openDiscussionLink(href: string, thread: HTMLElement | undefined, readIntent: boolean | "conversation"): void {

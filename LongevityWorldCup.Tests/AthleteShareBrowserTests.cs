@@ -315,9 +315,7 @@ public sealed class AthleteShareBrowserTests(PlaywrightBrowserFixture browserFix
         if (installClock) await page.Clock.InstallAsync();
         await page.GotoAsync("/leaderboard?search=michael");
         await page.WaitForFunctionAsync("() => document.querySelector('#leaderboardStatus')?.textContent==='Leaderboard loaded.'");
-        var rows = page.Locator(".leaderboard tbody .athlete-name:visible");
-        await Assertions.Expect(rows).ToHaveCountAsync(2);
-        await rows.First.ClickAsync();
+        await page.Locator(".leaderboard tbody a.athlete-name[href='/athlete/michael-lustgarten']").ClickAsync();
         await WaitForProfileAsync(page, "michael-lustgarten");
         return page;
     }
@@ -326,7 +324,7 @@ public sealed class AthleteShareBrowserTests(PlaywrightBrowserFixture browserFix
     {
         await page.Locator("#closeAthleteDetailsModal").ClickAsync();
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
-        await page.Locator(".leaderboard tbody .athlete-name:visible").Nth(1).ClickAsync();
+        await page.Locator(".leaderboard tbody a.athlete-name[href='/athlete/michael-egorov']").ClickAsync();
         await WaitForProfileAsync(page, "michael-egorov");
     }
 

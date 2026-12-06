@@ -519,8 +519,11 @@ interface FlowActionDockApi {
         document.documentElement.classList.toggle(activeClass, hasDockedElement);
         document.body.classList.toggle(activeClass, hasDockedElement);
         const heightValue = hasDockedElement ? `${Math.ceil(dockedHeight)}px` : '0px';
-        document.documentElement.style.setProperty('--flow-action-dock-height', heightValue);
-        document.body.style.setProperty('--flow-action-dock-height', heightValue);
+        if (document.documentElement.style.getPropertyValue('--flow-action-dock-height') !== heightValue) {
+            document.documentElement.style.setProperty('--flow-action-dock-height', heightValue);
+            document.body.style.setProperty('--flow-action-dock-height', heightValue);
+            window.dispatchEvent(new Event('lwc:flow-dock-change'));
+        }
         if (shouldClearFocusedControl) keepFocusedControlInVisualViewport(layoutResized);
     }
 
