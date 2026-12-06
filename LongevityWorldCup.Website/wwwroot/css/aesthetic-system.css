@@ -995,7 +995,6 @@ html body #biomarker-checklist .proof-tracker-head h4 {
 }
 .proof-page-preview,
 .proof-page-remove,
-.proof-undo,
 .proof-review-dialog button {
     min-height: 44px;
     margin: 0;
@@ -1255,8 +1254,8 @@ html body #biomarker-checklist .proof-tracker-head h4 {
     border-top: 1px solid var(--lwc-border);
     border-radius: 0;
     background: var(--lwc-surface-muted);
+    box-shadow: inset 4px 0 0 var(--lwc-accent);
 }
-.proof-review-feedback.has-notice { box-shadow: inset 4px 0 0 var(--lwc-accent); }
 html body #proofImageContainer .proof-upload-notice { flex: 1 1 150px; margin: 0; padding: 0; border: 0; background: transparent; color: var(--lwc-ink); font-size: var(--lwc-type-sm); font-weight: 400; }
 html body #proofImageContainer .proof-upload-notice:not(:empty)::before {
     content: "\f05a" / "";
@@ -1265,21 +1264,6 @@ html body #proofImageContainer .proof-upload-notice:not(:empty)::before {
     font-family: var(--fa-style-family-classic, "Font Awesome 6 Free");
     font-weight: 900;
 }
-.proof-undo {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--lwc-space-2);
-    max-width: 100%;
-    margin-left: auto;
-    padding-inline: min(var(--lwc-space-4), 16px);
-    border-color: var(--lwc-border-strong);
-    color: var(--lwc-accent-hover);
-    font-size: var(--lwc-type-sm);
-    overflow-wrap: normal;
-    word-break: normal;
-}
-.proof-undo i { flex: 0 0 auto; font-size: 0.8em; }
-
 /* The proof tracker is the same card, its band filling as items are confirmed. */
 html body #biomarker-checklist.proof-tracker {
     padding: 0;
@@ -1354,7 +1338,7 @@ html body #biomarker-checklist .biomarker-checkbox {
 html body #biomarker-checklist .biomarker-checkbox:focus-visible { outline: 3px solid var(--lwc-accent); outline-offset: 2px; }
 
 /* Status stays in view in both flows. While a card runs past the screen edge,
-   the pages footer (notices, undo, retry) rests above the action dock and the
+   the notice footer rests above the action dock and the
    tracker band keeps its meter at the top, below the flow's progress strip. */
 @media (min-height: 320px) {
     html body #proofImageContainer > .proof-review-feedback {
@@ -1518,14 +1502,11 @@ body.proof-review-open { overflow: hidden; }
     .proof-review-dialog.is-editing .proof-review-thumb { height: 44px; }
     .proof-edit-controls { padding: 8px; }
 }
-.proof-review-dialog button:hover,
-.proof-undo:hover { background: var(--lwc-accent-soft); }
+.proof-review-dialog button:hover { background: var(--lwc-accent-soft); }
 .proof-page-preview:focus-visible,
 .proof-page-remove:focus-visible,
-.proof-undo:focus-visible,
 .proof-review-dialog button:focus-visible { outline: 3px solid var(--lwc-accent); outline-offset: 2px; }
 .proof-page-card button:disabled,
-.proof-undo:disabled,
 .proof-review-dialog button:disabled { cursor: default; color: var(--lwc-muted); background: var(--lwc-surface-muted); opacity: .65; }
 .proof-page-card .proof-page-remove:disabled { background: transparent; }
 .proof-page-card .proof-page-preview:focus-visible,

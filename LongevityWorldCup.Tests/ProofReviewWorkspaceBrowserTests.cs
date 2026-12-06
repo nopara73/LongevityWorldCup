@@ -24,8 +24,12 @@ public sealed class ProofReviewWorkspaceBrowserTests(PlaywrightBrowserFixture br
         await using var context = await CreateContextAsync(width, dark);
         var page = await ProofReviewBrowserTests.PrepareAsync(context, onboarding);
         await ClearSampleAsync(page);
-        await UploadAsync(page, CreatePages(3));
+        var files = CreatePages(3);
+        await UploadAsync(page, files);
         await page.Locator(".proof-page-remove").Nth(1).ClickAsync();
+        await Assertions.Expect(page.Locator(".proof-review-feedback")).ToHaveCountAsync(0);
+        await UploadAsync(page, [files[0]]);
+        await Assertions.Expect(page.Locator(".proof-upload-notice")).ToHaveTextAsync("Duplicate proof images were skipped.");
 
         var layout = await page.EvaluateAsync<double[]>(
             """
@@ -71,8 +75,6 @@ public sealed class ProofReviewWorkspaceBrowserTests(PlaywrightBrowserFixture br
         Assert.InRange(layout[6], 0, 2);
         Assert.True(layout[7] >= 0, $"{scenario}: every page should be shown whole on its mat.");
         Assert.True(layout[8] >= 6, $"{scenario}: pages should rest on a visible mat, not fill the tile edge to edge ({layout[8]}px).");
-        await Assertions.Expect(page.Locator(".proof-undo i.fa-rotate-left")).ToHaveCountAsync(1);
-        await Assertions.Expect(page.Locator(".proof-undo")).ToHaveAccessibleNameAsync("Undo removal");
         await ExpectNoHorizontalOverflowAsync(page);
     }
 
@@ -88,21 +90,22 @@ public sealed class ProofReviewWorkspaceBrowserTests(PlaywrightBrowserFixture br
         await using var context = await CreateContextAsync(width, dark, height);
         var page = await ProofReviewBrowserTests.PrepareAsync(context, onboarding, fullTracker: true);
         await ClearSampleAsync(page);
-        await UploadAsync(page, CreatePages(8));
+        var files = CreatePages(8);
+        await UploadAsync(page, files);
         var scenario = $"{(onboarding ? "apply" : "proofs")} {width}";
 
-        // Remove the first page with the top of the grid on screen and the card's end far below it.
+        // A duplicate-file notice stays readable while the grid extends below the screen.
+        await UploadAsync(page, [files[0]]);
         await page.Locator(".proof-review-head").EvaluateAsync("head => head.scrollIntoView({ block: 'start' })");
-        await page.Locator(".proof-page-remove").First.ClickAsync();
-        Assert.True(await page.Locator(".proof-undo").EvaluateAsync<bool>("""
-            undo => {
+        Assert.True(await page.Locator(".proof-upload-notice").EvaluateAsync<bool>("""
+            notice => {
                 const card = document.getElementById('proofImageContainer').getBoundingClientRect();
                 const dock = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--flow-action-dock-height')) || 0;
-                const rect = undo.getBoundingClientRect();
+                const rect = notice.getBoundingClientRect();
                 return card.bottom > innerHeight - dock + 1 && rect.top >= 0 && rect.bottom <= innerHeight - dock + 1
-                    && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.closest('.proof-undo') === undo;
+                    && notice.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
             }
-            """), $"{scenario}: Undo should rest above the action dock while the pages run past it.");
+            """), $"{scenario}: the upload notice should rest above the action dock while the pages run past it.");
 
         // Confirm the tracker's last item: its band and meter stay on screen above the items.
         await page.Locator("#biomarker-checklist .biomarker-checkbox").Last.CheckAsync();
@@ -174,11 +177,10 @@ public sealed class ProofReviewWorkspaceBrowserTests(PlaywrightBrowserFixture br
 
         var remove = page.Locator(".proof-page-remove");
         await remove.Last.ClickAsync();
-        await remove.First.ClickAsync();
-        await Assertions.Expect(checkbox).ToBeDisabledAsync();
-        await page.Locator(".proof-undo").ClickAsync();
         await Assertions.Expect(checkbox).ToBeCheckedAsync();
         await remove.First.ClickAsync();
+        await Assertions.Expect(checkbox).ToBeDisabledAsync();
+        await Assertions.Expect(checkbox).Not.ToBeCheckedAsync();
         await input.SetInputFilesAsync(CreatePages(3)[2]);
         await page.WaitForFunctionAsync("() => typeof window.releaseProofFile === 'function'");
         await page.EvaluateAsync("window.releaseProofFile()");

@@ -128,7 +128,7 @@ public sealed class ProofUploadLayoutBrowserTests(
             """
             () => {
                 const issues = [];
-                for (const element of document.querySelectorAll('.proof-page-remove, .proof-undo, .proof-upload-intro p')) {
+                for (const element of document.querySelectorAll('.proof-page-remove, .proof-upload-intro p')) {
                     const bounds = element.getBoundingClientRect();
                     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
                     let text;
