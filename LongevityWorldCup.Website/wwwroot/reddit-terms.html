@@ -1,29 +1,21 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Reddit app terms | Longevity World Cup</title>
-    <meta name="description" content="{{SEO_DESCRIPTION}}">
-    <meta name="robots" content="{{SEO_ROBOTS}}">
-    <link rel="canonical" href="{{SEO_CANONICAL_URL}}">
+    <!--HEAD-->
     <link rel="stylesheet" href="{{ASSET_LANDING_PAGE_CSS}}">
     <style>
-        @font-face { font-family: 'Roboto'; font-style: normal; font-weight: 400; font-display: swap; src: url('{{ASSET_ROBOTO_REGULAR}}') format('woff2'); }
-        @font-face { font-family: 'Roboto'; font-style: normal; font-weight: 700; font-display: swap; src: url('{{ASSET_ROBOTO_BOLD}}') format('woff2'); }
-
-        :root {
-            color-scheme: light dark;
-        }
-
-        body {
-            margin: 0;
-            max-width: 100%;
-            overflow-x: clip;
+        /* Short pages: main absorbs the spare height so the footer reaches the bottom. */
+        body.landing-policy-page {
+            display: flex;
+            flex-direction: column;
+            min-height: 100vh;
+            min-height: 100svh;
         }
 
         .wrap {
             display: block;
+            flex: 1 0 auto;
             box-sizing: border-box;
             width: min(52rem, calc(100% - 32px));
             margin: clamp(24px, 6vh, 56px) auto 72px;
@@ -36,9 +28,9 @@
             }
         }
     </style>
-    <!--AESTHETIC-SYSTEM-->
 </head>
-<body>
+<body class="landing-policy-page">
+    <!--HEADER-->
     <main class="wrap">
         <article class="card landing-sheet landing-sheet-bleed">
             <div class="landing-cover">
@@ -55,5 +47,6 @@
             </div>
         </article>
     </main>
+    <!--FOOTER-->
 </body>
 </html>
