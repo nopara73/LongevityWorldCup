@@ -251,7 +251,7 @@ public sealed class BiomarkerHistoryBrowserTests(
     [InlineData(320, true)]
     [InlineData(195, false)]
     [InlineData(160, true)]
-    public async Task RawComparison_HoverAndTouchTooltipsShowExactValuesAndStayInsideChart(int width, bool touch)
+    public async Task RawComparison_HoverAndTouchReadingsShowExactValuesAboveTheChart(int width, bool touch)
     {
         await using var context = await NewContextAsync(width, true, touch: touch);
         var athlete = await HistoryAthleteAsync("Benjamin Garden", 44, partial: false);
@@ -279,25 +279,165 @@ public sealed class BiomarkerHistoryBrowserTests(
             await HoverPointAsync(page, 0, index, touch);
             await page.WaitForFunctionAsync("""
                 expected => { const c = Chart.getChart(document.querySelector('.result-detail-row:not([hidden]) canvas'));
-                    return c.tooltip.opacity > 0 && c.tooltip.dataPoints[0]?.raw.date === expected; }
+                    const head = c.canvas.closest('.result-detail').querySelector('.result-plot-head');
+                    return c.tooltip.opacity > 0 && c.tooltip.dataPoints[0]?.raw.date === expected
+                        && head.querySelector('.lwc-readout-meta')?.textContent === c.tooltip.beforeBody.join(' '); }
                 """, dates[index]);
-            var tooltip = await page.EvaluateAsync<JsonElement>("""
-                () => { const c = Chart.getChart(document.querySelector('.result-detail-row:not([hidden]) canvas')); const t = c.tooltip;
-                    return { value: t.body.flatMap(b => b.lines).join(' '), fits: t.x >= 0 && t.y >= 0
-                        && t.x + t.width <= c.width + 1 && t.y + t.height <= c.height + 1,
+            // The reading docks over the legend line: inside the panel, never over the plotted data.
+            var reading = await page.EvaluateAsync<JsonElement>("""
+                () => { const c = Chart.getChart(document.querySelector('.result-detail-row:not([hidden]) canvas'));
+                    const head = document.querySelector('.result-detail-row:not([hidden]) .result-plot-head');
+                    const panel = head.querySelector('.lwc-chart-readout').getBoundingClientRect();
+                    const box = head.getBoundingClientRect(), plot = c.canvas.getBoundingClientRect();
+                    return { reading: 'lwcReading' in head.dataset, value: head.querySelector('.lwc-chart-readout').textContent,
+                        fits: panel.left >= box.left - 1 && panel.right <= box.right + 1 && panel.bottom <= plot.top + 1,
                         focused: document.activeElement === c.canvas }; }
                 """);
-            Assert.Contains($"ALT: {values[index]} U/L", tooltip.GetProperty("value").GetString());
-            Assert.True(tooltip.GetProperty("fits").GetBoolean());
-            Assert.False(tooltip.GetProperty("focused").GetBoolean());
+            Assert.True(reading.GetProperty("reading").GetBoolean());
+            Assert.Contains($"ALT: {values[index]} U/L", reading.GetProperty("value").GetString());
+            Assert.True(reading.GetProperty("fits").GetBoolean(), reading.ToString());
+            Assert.False(reading.GetProperty("focused").GetBoolean());
+            if (touch && index == 0)
+            {
+                // After a docked reading wraps, compatibility mouse events can
+                // land on a different point. Only a new pointer gesture selects it.
+                var dateAfterMouseEvents = await page.EvaluateAsync<string>("""
+                    async () => {
+                        const canvas = document.querySelector('.result-detail-row:not([hidden]) canvas');
+                        const chart = Chart.getChart(canvas), next = chart.getDatasetMeta(0).data.at(-1);
+                        const box = canvas.getBoundingClientRect();
+                        for (const type of ['mousemove', 'click'])
+                            canvas.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: box.left + next.x, clientY: box.top + next.y }));
+                        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+                        return chart.tooltip.dataPoints[0].raw.date;
+                    }
+                    """);
+                Assert.Equal(dates[index], dateAfterMouseEvents);
+            }
+            // Moving to another reading updates the text in place.
+            Assert.True(await page.EvaluateAsync<bool>("""
+                () => {
+                    const lines = [...document.querySelector('.lwc-chart-readout').children];
+                    window.originalReadingLines ??= lines;
+                    return lines.length === 4 && lines.every((node, i) => node === window.originalReadingLines[i]);
+                }
+                """));
         }
         await SaveReviewScreenshotAsync(page.Locator(".result-detail-row:not([hidden]) .result-detail"), $"alt-scatter-{width}.png", Row(page, "ALT (U/L)"));
-        if (!touch)
-        {
-            await page.Mouse.MoveAsync(0, 0);
-            await page.WaitForFunctionAsync("() => Chart.getChart(document.querySelector('.result-detail-row:not([hidden]) canvas')).tooltip.opacity === 0");
-        }
+        // A mouse reading ends when the pointer leaves; a touch reading when the visitor touches elsewhere.
+        if (touch) await page.Locator(".result-detail-row:not([hidden]) .biomarker-history-table td").First.TapAsync();
+        else await page.Mouse.MoveAsync(0, 0);
+        await page.WaitForFunctionAsync("""
+            () => Chart.getChart(document.querySelector('.result-detail-row:not([hidden]) canvas')).tooltip.opacity === 0
+                && !('lwcReading' in document.querySelector('.result-detail-row:not([hidden]) .result-plot-head').dataset)
+            """);
         Assert.True(await page.Locator("#biomarkerResultList").EvaluateAsync<bool>("el => el.scrollWidth <= el.clientWidth + 1"));
+    }
+
+    [Fact]
+    public async Task CrpScale_RaisesOnlyAFarFieldOutlier_AndItsReadingKeepsTheValue()
+    {
+        await using var context = await NewContextAsync(1280, true);
+        var athlete = await HistoryAthleteAsync("Benjamin Garden", 44, partial: false);
+        // 24 field readings within 0-4.5 mg/L and one of 60 mg/L, which would flatten them.
+        var field = Enumerable.Range(0, 25).Select(index =>
+        {
+            var other = athlete.DeepClone().AsObject();
+            other["Name"] = $"Field Athlete {index}";
+            other.Remove("AthleteSlug");
+            other.Remove("DisplayName");
+            other["Biomarkers"] = new JsonArray(new JsonObject { ["Date"] = "2026-02-01", ["CrpMgL"] = index == 24 ? 60 : index % 10 / 2.0 });
+            // The outlier is older, so its marker stands apart from the viewed athlete's readings.
+            if (index == 24) other["DateOfBirth"] = new JsonObject { ["Year"] = 1950, ["Month"] = 1, ["Day"] = 1 };
+            return (JsonNode)other;
+        }).ToArray();
+        foreach (var (own, max, step) in new[] { (1.4, 5.0, 1.0), (30.0, 30.0, 10.0) })
+        {
+            var viewed = athlete.DeepClone().AsObject();
+            viewed["Biomarkers"]!.AsArray().Add(new JsonObject { ["Date"] = "2026-02-01", ["CrpMgL"] = own });
+            var page = await context.NewPageAsync();
+            await page.AddInitScriptAsync($"window.getSharedAthletes = async () => ({new JsonArray([viewed, .. field.Select(item => item.DeepClone())]).ToJsonString()});");
+            await page.GotoAsync("/athlete/benjamin-garden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await Row(page, "CRP (mg/L)").GetByRole(AriaRole.Button).ClickAsync();
+            await WaitForChartAsync(page);
+            var chart = await page.EvaluateAsync<JsonElement>("""
+                () => { const c = Chart.getChart(document.querySelector('.result-detail-row:not([hidden]) canvas'));
+                    return { min: c.scales.y.min, max: c.scales.y.max, step: c.options.scales.y.ticks.stepSize,
+                        own: Math.max(...c.data.datasets[0].data.map(point => point.y)),
+                        raised: c.data.datasets[2].data.map(point => [point.y, point.value]) }; }
+                """);
+            Assert.Equal(0, chart.GetProperty("min").GetDouble());
+            Assert.Equal(max, chart.GetProperty("max").GetDouble());
+            Assert.Equal(step, chart.GetProperty("step").GetDouble());
+            // The viewed athlete's own reading is never raised; the field's outlier stands on the top edge.
+            Assert.Equal(own, chart.GetProperty("own").GetDouble());
+            Assert.Equal($"[[{max},60]]", chart.GetProperty("raised").GetRawText());
+            await HoverPointAsync(page, 2, 0);
+            await Expect(page.Locator(".result-detail-row:not([hidden]) .lwc-chart-readout")).ToContainTextAsync("CRP: 60 mg/L");
+            await page.CloseAsync();
+        }
+    }
+
+    [Fact]
+    public async Task CrpEdgeReadings_KeepTheirIdentityLimitAndKeyboardSelection()
+    {
+        await using var context = await NewContextAsync(390, true, touch: true);
+        var athlete = await HistoryAthleteAsync("Benjamin Garden", 44, partial: false);
+        var field = new JsonArray(athlete);
+        // Two different athletes at exactly the same age, above 200 ordinary results.
+        foreach (var (name, value) in new[] { ("High Reading", 21), ("Long Athlete Name With A Reported Limit", 60) })
+        {
+            var peer = athlete.DeepClone().AsObject();
+            peer["Name"] = name;
+            peer.Remove("AthleteSlug");
+            peer.Remove("DisplayName");
+            peer["Biomarkers"] = new JsonArray(Enumerable.Range(0, 101).Select(i => (JsonNode)new JsonObject {
+                ["Date"] = new DateOnly(2025, 1, 1).AddDays(i).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                ["CrpMgL"] = i == 100 ? value : i % 5
+            }).ToArray());
+            if (value == 60) peer["CrpReports"] = new JsonObject { ["2025-04-11"] = "<6.00 mg/dL" };
+            field.Add(peer);
+        }
+        var page = await context.NewPageAsync();
+        await page.AddInitScriptAsync($"window.getSharedAthletes = async () => ({field.ToJsonString()});");
+        await page.GotoAsync("/athlete/benjamin-garden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.AddStyleTagAsync(new() { Content = "html { font-size:200% !important; }" });
+        await Row(page, "CRP (mg/L)").GetByRole(AriaRole.Button).ClickAsync();
+        await WaitForChartAsync(page);
+        var next = page.GetByRole(AriaRole.Button, new() { Name = "Next CRP reading" });
+        var reading = page.Locator(".result-detail-row:not([hidden]) .lwc-chart-readout");
+        // Adjacent edge markers name different people even on a narrow plot.
+        var markers = await page.EvaluateAsync<JsonElement>("""
+            () => { const chart = Chart.getChart(document.querySelector('.result-detail-row:not([hidden]) canvas'));
+                const dataset = chart.data.datasets.findIndex(d => d.pointStyle === 'triangle');
+                return chart.data.datasets[dataset].data.map((raw, i) => ({ name: raw.name, value: raw.value,
+                    dataset, i, x: chart.getDatasetMeta(dataset).data[i].x })); }
+            """);
+        var entries = markers.EnumerateArray().ToArray();
+        Assert.Equal(2, entries.Length);
+        foreach (var pair in entries.Zip(entries.Skip(1)))
+            Assert.True(pair.Second.GetProperty("x").GetDouble() - pair.First.GetProperty("x").GetDouble() >= 12, markers.ToString());
+        foreach (var point in entries)
+        {
+            await HoverPointAsync(page, point.GetProperty("dataset").GetInt32(), point.GetProperty("i").GetInt32(), touch: true);
+            await Expect(reading.Locator("strong")).ToHaveTextAsync(point.GetProperty("name").GetString()!);
+            var value = point.GetProperty("value").GetRawText();
+            await Expect(reading).ToContainTextAsync($"CRP: {(value == "60" ? "<" : "")}{value} mg/L");
+            Assert.True(await reading.EvaluateAsync<bool>("""
+                e => { const r = e.getBoundingClientRect(), detail = e.closest('.result-detail');
+                    return r.top >= detail.querySelector('h4').getBoundingClientRect().bottom
+                        && r.bottom <= detail.querySelector('canvas').getBoundingClientRect().top + 1
+                        && e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1; }
+                """));
+        }
+        await next.FocusAsync();
+        await next.PressAsync("Enter");
+        await Expect(next).ToBeFocusedAsync();
+        await Expect(reading).ToHaveAttributeAsync("aria-live", "polite");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Previous CRP reading" }).PressAsync("Space");
+        await Expect(reading.Locator("strong")).ToHaveTextAsync(entries[^1].GetProperty("name").GetString()!);
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(Row(page, "CRP (mg/L)").GetByRole(AriaRole.Button)).ToBeFocusedAsync();
     }
 
     [Fact]

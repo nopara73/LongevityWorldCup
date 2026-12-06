@@ -10,6 +10,47 @@ public sealed class SharedChartsBrowserTests(PlaywrightBrowserFixture browserFix
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Fact]
+    public async Task ChartResize_AppliesWhenRequestedOnTheLastAnimationFrame()
+    {
+        await using var context = await Browser.NewContextAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        await page.Clock.InstallAsync(new() { TimeDate = start.AddDays(-1) });
+        await page.Clock.PauseAtAsync(start);
+        await page.SetContentAsync("<canvas width='600'></canvas>");
+        await page.AddScriptTagAsync(new() { Url = new Uri(App.BaseAddress, "/js/chart.umd.js").AbsoluteUri });
+        await page.AddScriptTagAsync(new() { Url = new Uri(App.BaseAddress, "/js/charts.js").AbsoluteUri });
+        await page.EvaluateAsync("""
+            () => {
+                const canvas = document.querySelector('canvas');
+                let requested = false;
+                new Chart(canvas, {
+                    type: 'bar',
+                    data: { labels: ['A'], datasets: [{ data: [2] }] },
+                    options: {
+                        responsive: false, maintainAspectRatio: false,
+                        animation: {
+                            duration: 100,
+                            onProgress({ chart, currentStep, numSteps }) {
+                                if (requested || currentStep < numSteps) return;
+                                requested = true;
+                                chart.resize(320, 150);
+                            },
+                            onComplete({ chart }) {
+                                if (requested) canvas.dataset.renderedWidth = chart.width;
+                            }
+                        }
+                    }
+                });
+            }
+            """);
+        // Deliver the terminal frame, then let the animator signal completion.
+        await page.Clock.FastForwardAsync(1000);
+        await page.Clock.RunForAsync(32);
+        Assert.Equal("320", await page.Locator("canvas").GetAttributeAsync("data-rendered-width"));
+    }
+
+    [Fact]
     public async Task FocusedSvgChart_PreservesNativeModifiedPageNavigation()
     {
         await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString(), ReducedMotion = ReducedMotion.Reduce });
@@ -83,6 +124,18 @@ public sealed class SharedChartsBrowserTests(PlaywrightBrowserFixture browserFix
         await page.Locator("#trafficDailyChart").PressAsync("End");
         await Expect(page.Locator(".lwc-chart-tip")).ToBeVisibleAsync();
         await Expect(page.Locator(".lwc-chart-tip")).ToContainTextAsync("2 sessions");
+        // The reading follows the selected bar while the desktop header or phone tabs stay pinned.
+        foreach (var (width, height, y, header) in new[] { (1440, 500, 76, ".stats-header"), (390, 844, 50, ".stats-tabs") })
+        {
+            await page.SetViewportSizeAsync(width, height);
+            await StickyHeaderPopupBrowserTests.PositionAsync(page.Locator("#trafficDailyChart"), y);
+            await StickyHeaderPopupBrowserTests.AssertClearsHeaderAsync(page.Locator(".lwc-chart-tip"), header);
+        }
+        await page.SetViewportSizeAsync(320, 568);
+        await PhonePopupBottomBrowserTests.SetBottomInsetAsync(page, 34);
+        await page.AddStyleTagAsync(new() { Content = "html { font-size: 22px; }" });
+        await StickyHeaderPopupBrowserTests.PositionAsync(page.Locator("#trafficDailyChart"), 492);
+        await PhonePopupBottomBrowserTests.AssertAboveAsync(page.Locator(".lwc-chart-tip"), 568 - 34);
         var urls = await page.EvaluateAsync<string[]>("() => [...document.querySelectorAll('script[src],link[rel=stylesheet]')].map(e=>e.src||e.href).filter(u=>/\\/(charts|motion)\\.(js|css)/.test(u))");
         Assert.Equal(new[] { "/css/charts.css", "/js/charts.js", "/js/motion.js" },
             urls.Select(url => new Uri(url).AbsolutePath).OrderBy(path => path, StringComparer.Ordinal).ToArray());
@@ -195,12 +248,53 @@ public sealed class SharedChartsBrowserTests(PlaywrightBrowserFixture browserFix
                 Constructor.plugin.afterInit(chart);
                 Constructor.plugin.beforeDatasetsDraw(chart);
                 Constructor.plugin.afterDatasetsDraw(chart);
+                // On the first draw the entire field is visible. Only the
+                // subject's later reading waits for the chronological trail.
+                canvas.dataset.lwcDraw='wait';
+                let fieldClips=0;
+                ctx.clip=()=>fieldClips++;
+                Constructor.plugin.beforeDatasetDraw(chart,{index:0});
+                Constructor.plugin.afterDatasetDraw(chart,{index:0});
+                Constructor.plugin.beforeDatasetDraw(chart,{index:1});
+                const skipped=meta[1].data.map(p=>!!p.skip);
+                Constructor.plugin.afterDatasetDraw(chart,{index:1});
                 Constructor.plugin.beforeDestroy(chart); chart.canvas=null; canvas.remove();
-                return {paths,arcs};
+                return {paths,arcs,fieldClips,skipped,restored:meta[1].data.every(p=>!p.skip)};
             }
             """);
         Assert.Equal("[[50,40],[150,30]]", result.GetProperty("paths").GetRawText());
-        Assert.Equal("[[150,30],[50,40]]", result.GetProperty("arcs").GetRawText());
+        // Only the latest reading by date carries the halo, wherever it sits in the data.
+        Assert.Equal("[[150,30]]", result.GetProperty("arcs").GetRawText());
+        Assert.Equal(0, result.GetProperty("fieldClips").GetInt32());
+        Assert.Equal("[true,false]", result.GetProperty("skipped").GetRawText());
+        Assert.True(result.GetProperty("restored").GetBoolean());
+    }
+
+    [Fact]
+    public async Task SubjectInteraction_ReadsTheAthletesDrawnPointOverANearerFieldPoint()
+    {
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/internal/site-statistics.html");
+        var result = await page.EvaluateAsync<JsonElement>("""
+            () => {
+                const nearest=chart=>[{datasetIndex:1,index:0,element:chart.getDatasetMeta(1).data[0]}];
+                const Constructor=function(){}; Constructor.defaults={}; Constructor.register=()=>{}; Constructor.Interaction={modes:{nearest}};
+                LwcCharts.install(Constructor);
+                const mode=Constructor.Interaction.modes.lwcSubject;
+                const meta=[{data:[{x:100,y:100,options:{radius:6,borderWidth:2}}]},{data:[{x:101,y:100}]}];
+                const chart={config:{type:'scatter'},data:{datasets:[{data:[{isAthlete:true}]},{data:[{isAthlete:false}]}]},getDatasetMeta:i=>meta[i]};
+                const read=(x,y)=>mode(chart,{x,y},{}).map(item=>item.datasetIndex).join();
+                const inside=read(102,100), edge=read(108,100), outside=read(109,100);
+                meta[0].hidden=true;
+                return {inside,edge,outside,hidden:read(102,100)};
+            }
+            """);
+        Assert.Equal("0", result.GetProperty("inside").GetString());
+        Assert.Equal("0", result.GetProperty("edge").GetString());
+        Assert.Equal("1", result.GetProperty("outside").GetString());
+        Assert.Equal("1", result.GetProperty("hidden").GetString());
     }
 
     [Fact]

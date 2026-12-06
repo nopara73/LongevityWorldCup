@@ -1629,9 +1629,84 @@ function bindStageArming(button: HTMLButtonElement | null): void {
     }).observe(button, { attributes: true, attributeFilter: ["disabled"] });
 }
 
+const STAGE_FLOOR_PX = 120;
+
+function documentTop(element: HTMLElement): number {
+    // Layout offsets ignore transforms while the card is being dealt.
+    let top = 0;
+    for (let node: HTMLElement | null = element; node; node = node.offsetParent as HTMLElement | null) {
+        top += node.offsetTop;
+    }
+    return top;
+}
+
+function bindPlayerStageFit(): void {
+    const panel = document.getElementById("athleteDashboardPanel");
+    const frame = document.getElementById("athleteDashboardPicture");
+    const deck = document.getElementById("athleteDashboardActions");
+    const discounts = document.getElementById("athleteDashboardDiscounts");
+    if (!panel || !frame || !deck || !discounts) return;
+
+    let inlineDecision: { screen: string; fits: boolean } | undefined;
+    const fit = (): void => {
+        if (panel.hidden) return;
+        const inPlace = deck.parentElement === panel;
+        const commands = inPlace ? deck : panel.querySelector<HTMLElement>(":scope > .flow-action-dock-placeholder:not([hidden])");
+        const previousLimit = panel.style.getPropertyValue("--stage-fit");
+        const previouslyFitted = panel.classList.contains("is-card-fitted");
+        if (previousLimit) panel.style.removeProperty("--stage-fit");
+
+        const natural = frame.offsetHeight;
+        const visibleHeight = Math.min(document.documentElement.clientHeight, window.visualViewport?.height ?? window.innerHeight);
+        const pageBottom = documentTop(panel) + panel.offsetHeight + parseFloat(getComputedStyle(panel).marginBottom);
+        const clearance = Number(deck.dataset.flowDockGap || 12) + 4;
+        const commandsBottom = commands ? documentTop(commands) + commands.offsetHeight + clearance : 0;
+        const room = visibleHeight - Math.max(pageBottom, commandsBottom);
+        const height = Math.floor(natural + Math.min(0, room));
+        let fits = natural > 0 && height >= Math.min(natural, STAGE_FLOOR_PX);
+
+        // The dock placeholder doesn't carry every inline margin. Keep the last
+        // inline decision for the same viewport and content to avoid oscillation.
+        const deckText = deck.textContent.length;
+        const screen = [window.innerWidth, window.innerHeight, visibleHeight, getComputedStyle(document.documentElement).fontSize,
+            panel.textContent.length - (inPlace ? deckText : 0), deckText, clearance].join("|");
+        if (inPlace) inlineDecision = { screen, fits };
+        else if (inlineDecision?.screen === screen) fits = inlineDecision.fits;
+
+        const limit = fits && height < natural ? `${height}px` : "";
+        if (limit) panel.style.setProperty("--stage-fit", limit);
+        panel.classList.toggle("is-card-fitted", fits);
+        panel.classList.toggle("is-stage-fitted", Boolean(limit));
+        if (previousLimit !== limit || previouslyFitted !== fits) window.LwcFlowActionDock?.refreshNow?.();
+    };
+
+    // The viewport APIs can resize together. Read the card once for that frame.
+    let pendingFrame = 0;
+    const scheduleFit = (): void => {
+        if (panel.hidden || pendingFrame) return;
+        pendingFrame = requestAnimationFrame(() => {
+            pendingFrame = 0;
+            fit();
+        });
+    };
+    if ("ResizeObserver" in window) {
+        const observer = new ResizeObserver(scheduleFit);
+        observer.observe(discounts);
+        observer.observe(deck);
+    }
+    new MutationObserver(fit).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+    panel.addEventListener("transitionend", event => {
+        if (event.propertyName === "--stage-h") scheduleFit();
+    });
+    window.addEventListener("resize", scheduleFit);
+    window.visualViewport?.addEventListener("resize", scheduleFit);
+    fit();
+}
+
 function initPlayerStage(): void {
     document.querySelectorAll<HTMLElement>(".play-athlete-card .athlete-picture-frame, .play-dashboard-card .athlete-picture-frame")
         .forEach(bindStageBackdrop);
+    bindPlayerStageFit();
     bindStageCaption(document.getElementById("athleteSelectionTitle"));
     bindStageCaption(document.getElementById("athleteDashboardTitle"));
     const input = document.getElementById("playAthleteInput");

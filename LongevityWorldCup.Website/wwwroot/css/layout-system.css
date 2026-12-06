@@ -33,7 +33,8 @@
        above the footer. */
     --lwc-page-top: clamp(1rem, 0.4rem + 2.2vw, 2.25rem);
     --lwc-page-bottom: clamp(2.5rem, 1.5rem + 4vw, 4.5rem);
-    --lwc-page-bottom-safe: calc(var(--lwc-page-bottom) + env(safe-area-inset-bottom, 0px));
+    --lwc-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --lwc-page-bottom-safe: calc(var(--lwc-page-bottom) + var(--lwc-safe-bottom));
 
     /* Grid rhythm. */
     --lwc-grid-gap: clamp(0.75rem, 0.45rem + 1.1vw, 1.5rem);

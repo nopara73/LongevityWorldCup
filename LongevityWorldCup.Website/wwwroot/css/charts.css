@@ -170,6 +170,7 @@ canvas[data-lwc-chart="radar"][data-lwc-draw="in"] {
     transform: translate(var(--lwc-guide-x, 0), var(--lwc-guide-y, 0)) scale(.4);
 }
 .lwc-chart-tip {
+    --lwc-chart-safe-bottom: env(safe-area-inset-bottom, 0px);
     position: fixed;
     display: grid;
     box-sizing: border-box;
@@ -204,6 +205,70 @@ canvas[data-lwc-chart="radar"][data-lwc-draw="in"] {
     transform: translate(var(--lwc-guide-x, 0), var(--lwc-guide-y, 0)) scale(1);
 }
 
+/* ---- Docked readout (LwcCharts.readout): while a point is read, the
+   tooltip's text takes the place of its host (a legend line), so the
+   reading never covers the data or sits under a finger. ---- */
+
+.lwc-readout-host {
+    position: relative;
+}
+.lwc-readout-host > :not(.lwc-chart-readout) {
+    transition: opacity 120ms var(--lwc-ease-standard, ease);
+}
+.lwc-readout-host[data-lwc-reading] > :not(.lwc-chart-readout) {
+    opacity: 0;
+}
+.lwc-chart-readout {
+    grid-area: 1 / 1;
+    min-width: 0;
+    box-sizing: border-box;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    align-content: center;
+    gap: .1rem .9rem;
+    color: var(--lwc-chart-ink);
+    font: 400 .8rem/1.3 var(--lwc-chart-font);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+    opacity: 0;
+    transform: translateY(3px);
+    pointer-events: none;
+    transition: opacity 120ms var(--lwc-ease-standard, ease), transform 180ms var(--lwc-ease-standard, ease);
+}
+.lwc-readout-host:not([data-lwc-reading]) > .lwc-chart-readout { display: none; }
+.lwc-readout-host[data-lwc-reading] > .lwc-chart-readout {
+    opacity: 1;
+    transform: none;
+}
+.lwc-chart-readout strong {
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    min-width: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+/* The marker repeats the legend's: a ring for the athlete, a dot for the field. */
+.lwc-chart-readout strong::before {
+    content: "";
+    flex: none;
+    box-sizing: border-box;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--lwc-chart-muted);
+    opacity: .5;
+}
+.lwc-chart-readout[data-own] strong::before {
+    border: 2px solid var(--lwc-chart-accent);
+    background: none;
+    opacity: 1;
+}
+.lwc-readout-meta {
+    color: var(--lwc-chart-muted);
+}
+
 /* ---- Athlete dialog: sparklines and results share the system ---- */
 
 #detailsModal .result-plot {
@@ -234,7 +299,9 @@ canvas[data-lwc-chart="radar"][data-lwc-draw="in"] {
     }
     .lwc-chart-guide,
     .lwc-chart-dot,
-    .lwc-chart-tip {
+    .lwc-chart-tip,
+    .lwc-chart-readout,
+    .lwc-readout-host > * {
         transition: none;
     }
     [data-lwc-count] {
