@@ -186,9 +186,13 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
         await page.Locator("#proofPicInput").SetInputFilesAsync(await CreateProofImagesAsync(context, 2));
         await page.WaitForFunctionAsync("() => window.__proofPreparationHeld === true");
         const string layout = """
-            () => [document.querySelector('.proof-upload-start'), document.getElementById('proofImageContainer'), document.getElementById('biomarker-checklist')]
-                .flatMap(element => { const r = element.getBoundingClientRect(); return [r.x, r.y + scrollY, r.width]; })
-                .concat([document.documentElement.classList.contains('flow-action-dock-active') ? 1 : 0])
+            async () => {
+                // The action dock batches layout in the next frame. Sample that paint while file preparation is still held.
+                await new Promise(resolve => requestAnimationFrame(resolve));
+                return [document.querySelector('.proof-upload-start'), document.getElementById('proofImageContainer'), document.getElementById('biomarker-checklist')]
+                    .flatMap(element => { const r = element.getBoundingClientRect(); return [r.x, r.y + scrollY, r.width]; })
+                    .concat([document.documentElement.classList.contains('flow-action-dock-active') ? 1 : 0]);
+            }
             """;
         var preparing = await page.EvaluateAsync<double[]>(layout);
         Assert.Equal(0, await page.Locator(".proof-page-card").CountAsync());
