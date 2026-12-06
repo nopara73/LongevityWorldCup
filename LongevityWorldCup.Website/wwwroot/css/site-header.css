@@ -2525,11 +2525,6 @@ body.site-menu-open {
     justify-content: center;
 }
 
-#site-menu .site-menu-follow .footer-follow-links--primary {
-    --footer-icon-size: 52px;
-    gap: var(--space-4);
-}
-
 /* The panel carries its links together, so its first visible frame already
    contains readable actions rather than empty tiles awaiting a stagger. */
 .site-menu.is-open .site-menu-body .footer-link {
@@ -2628,7 +2623,7 @@ body.site-menu-open {
 }
 .site-menu-body { padding: 3px; margin: -3px; container-type: inline-size; flex: 0 1 auto; }
 #site-menu .site-menu-pages .footer-link { min-width: 0; overflow-wrap: anywhere; }
-#site-menu .site-menu-follow { flex-shrink: 0; --footer-ink-soft: #cbd5e1; --footer-accent: #19c3d1; --footer-line-strong: var(--chrome-line-strong); }
+#site-menu .site-menu-follow { flex-shrink: 0; --footer-ink-soft: #cbd5e1; --footer-accent: #19c3d1; --footer-line: var(--chrome-line); --footer-line-strong: var(--chrome-line-strong); }
 @container (max-width: 16em) {
     #site-menu .site-menu-pages { grid-template-columns: minmax(0, 1fr); }
     #site-menu .site-menu-pages .footer-link { border-right: 0; }

@@ -161,6 +161,54 @@ public sealed class FooterCompositionBrowserTests(
     }
 
     [Theory]
+    [InlineData(390, false, false)]
+    [InlineData(390, true, true)]
+    [InlineData(768, false, false)]
+    [InlineData(1440, true, false)]
+    [InlineData(1440, false, true)]
+    public async Task Platforms_FeaturedRailSharesThePagesEdgesAndTheRestFormOneLine(int width, bool dark, bool menu)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }, ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
+            ReducedMotion = ReducedMotion.Reduce, IsMobile = width < 600, HasTouch = width < 600
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/ruleset");
+        var scope = ".footer";
+        if (menu)
+        {
+            await page.Locator("header .site-menu-toggle").ClickAsync();
+            await Assertions.Expect(page.Locator("#site-menu .site-menu-follow .footer-link").Last).ToBeVisibleAsync();
+            scope = "#site-menu";
+        }
+        else await page.Locator(".footer").ScrollIntoViewIfNeededAsync();
+        await SettleAsync(page);
+        var problems = await page.EvaluateAsync<string[]>("""
+            scope => {
+                const root = document.querySelector(scope), problems = [];
+                const pages = root.querySelector('.footer-column--explore, .site-menu-pages').getBoundingClientRect();
+                const rail = root.querySelector('.footer-follow-links--primary');
+                const edges = rail.getBoundingClientRect();
+                if (Math.abs(edges.left - pages.left) > 1 || Math.abs(edges.right - pages.right) > 1)
+                    problems.push(`featured rail ${Math.round(edges.left)}–${Math.round(edges.right)} vs pages ${Math.round(pages.left)}–${Math.round(pages.right)}`);
+                const cells = [...rail.querySelectorAll('.footer-link')].map(l => l.getBoundingClientRect());
+                if (cells.some(c => Math.abs(c.top - cells[0].top) > 1 || Math.abs(c.width - cells[0].width) > 1)) problems.push('featured cells are not one row of equal cells');
+                const span = cells.at(-1).right - cells[0].left;
+                if (span < edges.width - 3) problems.push(`featured cells span ${Math.round(span)} of ${Math.round(edges.width)}`);
+                const marks = [...root.querySelectorAll('.footer-follow-links:not(.footer-follow-links--primary) .footer-link, .footer-subscriptions .footer-link')]
+                    .map(l => l.getBoundingClientRect());
+                if (marks.length !== 7) problems.push(`${marks.length} other platforms and subscriptions`);
+                if (new Set(marks.map(m => Math.round(m.top))).size !== 1) problems.push('other platforms and subscriptions wrap');
+                if (marks.some(m => m.top < edges.bottom)) problems.push('marks are not below the featured rail');
+                if (marks.some(m => m.left < pages.left - 1 || m.right > pages.right + 1)) problems.push('marks leave the column');
+                return problems;
+            }
+            """, scope);
+        Assert.True(problems.Length == 0, $"{width}px {(menu ? "menu" : "footer")}: {string.Join("; ", problems)}");
+    }
+
+    [Theory]
     [InlineData(376)]
     [InlineData(377)]
     [InlineData(378)]
