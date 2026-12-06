@@ -190,6 +190,46 @@ public sealed class PlayPlayerStageBrowserTests(
         }
     }
 
+    [Fact]
+    public async Task Dashboard_RefitsWhenOnlyTheVisiblePhoneViewportChanges()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 },
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        await context.AddInitScriptAsync(SavedAthlete + """
+            athlete.PersonalLink='https://example.test/player';
+            sessionStorage.setItem('selectedAthlete',JSON.stringify(athlete));
+            localStorage.setItem('gmaHasPerfectGuess','1');
+            """);
+        var page = await context.NewPageAsync();
+        await ReadyAsync(page, "/dashboard");
+        await ExpectDashboardAsync(page, "in-card");
+        var edit = page.Locator("#athleteDashboardActions [data-dashboard-destination='/edit-profile']");
+        await edit.FocusAsync();
+
+        foreach (var height in new[] { 740, 620, 844 })
+        {
+            await page.EvaluateAsync("""
+                async height => {
+                    Object.defineProperty(visualViewport, 'height', { configurable: true, value: height });
+                    visualViewport.dispatchEvent(new Event('resize'));
+                    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                }
+                """, height);
+            var actions = page.Locator("#athleteDashboardActions");
+            if (height == 620)
+                await Assertions.Expect(actions).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("flow-action-stack--docked"));
+            else
+                Assert.True(await actions.EvaluateAsync<bool>("""
+                    el => el.parentElement.id === 'athleteDashboardPanel'
+                        && el.getBoundingClientRect().bottom <= visualViewport.height - 12
+                    """), $"The inline commands must fit inside the visible {height}px.");
+            await Assertions.Expect(edit).ToBeFocusedAsync();
+        }
+    }
+
     private static Task ExpectDashboardAsync(IPage page, string want) => page.WaitForFunctionAsync("""
         want => {
             const panel = document.getElementById('athleteDashboardPanel');

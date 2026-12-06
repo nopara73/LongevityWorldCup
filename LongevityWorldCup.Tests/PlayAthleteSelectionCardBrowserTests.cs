@@ -120,6 +120,8 @@ public sealed class PlayAthleteSelectionCardBrowserTests(
                 return [...tops, status.height && status.bottom <= Math.min(...tops) ? 1 : 0];
             }
             """;
+        var status = page.Locator("#playAthleteError").And(page.GetByRole(AriaRole.Status));
+        Assert.Equal(1, await status.CountAsync());
         var empty = await page.EvaluateAsync<int[]>(actions);
         await input.FillAsync("zzzz no matching athlete zzzz");
         await Assertions.Expect(page.Locator("#playAthleteError")).ToHaveTextAsync("No matching athlete.");
@@ -127,6 +129,9 @@ public sealed class PlayAthleteSelectionCardBrowserTests(
         var noMatch = await page.EvaluateAsync<int[]>(actions);
         Assert.Equal(empty[..^1], noMatch[..^1]);
         Assert.True(noMatch[^1] == 1, $"{width}x{height}: the status should sit above the actions.");
+        await input.FillAsync("");
+        Assert.Equal(1, await status.CountAsync());
+        await Assertions.Expect(input).ToBeFocusedAsync();
     }
 
     [Theory]

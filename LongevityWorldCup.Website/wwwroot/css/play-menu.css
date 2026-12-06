@@ -902,6 +902,11 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
         grid-area: 2 / 1;
     }
 
+    /* Keep the live region in the accessibility tree before its text changes. */
+    #playAthleteError:empty {
+        display: block;
+    }
+
         .play-autocomplete-container #playAthleteInput {
             min-height: var(--play-search-height, 56px);
         }
