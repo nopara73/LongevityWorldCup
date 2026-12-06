@@ -116,6 +116,30 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
     }
 
     [Fact]
+    public async Task TouchTargets_InLongFeedsOnlyCheckTheirNeighbours()
+    {
+        await using var context = await ContextAsync();
+        var page = await FixtureAsync(context);
+        var result = await page.EvaluateAsync<int[]>("""
+            async () => {
+                const host = document.createElement('div');
+                host.innerHTML = Array.from({length:400}, (_,i) => `<p style="margin:0;height:60px"><button class="hit-probe" style="width:24px;height:24px;padding:0;border:0">${i}</button></p>`).join('');
+                document.body.append(host);
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                let comparisons = 0;
+                const contains = Node.prototype.contains;
+                Node.prototype.contains = function (...args) { comparisons++; return contains.apply(this, args); };
+                LwcTouch.refresh();
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                Node.prototype.contains = contains;
+                return [comparisons, host.querySelectorAll('[data-lwc-hit]').length];
+            }
+            """);
+        Assert.Equal(400, result[1]);
+        Assert.True(result[0] < 4000, $"Growing 400 feed targets made {result[0]} pairwise comparisons.");
+    }
+
+    [Fact]
     public async Task DialogUpdates_DoNotMeasureTheInertBackgroundForTouchTargets()
     {
         await using var context = await ContextAsync();

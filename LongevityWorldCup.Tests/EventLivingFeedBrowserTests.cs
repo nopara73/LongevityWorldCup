@@ -317,6 +317,53 @@ public sealed class EventLivingFeedBrowserTests(
     }
 
     [Fact]
+    public async Task Chunks_AppendWithoutRestylingTheMonthsAlreadyOnTheBoard()
+    {
+        var events = Enumerable.Range(0, 200).Select(i => new
+        {
+            Id = "restyle-" + i, Type = 1, Text = "slug[feed-a]",
+            OccurredAt = new DateTime(2026, 10, 24, 0, 0, 0, DateTimeKind.Utc).AddDays(-i).ToString("O")
+        });
+        await using var context = await OpenAsync(events: JsonSerializer.Serialize(events), pauseClock: true);
+        var page = context.Pages[0];
+        await page.WaitForFunctionAsync("() => !!document.querySelector('#eventsTable')?._feedIdleTimer");
+        await page.Clock.RunForAsync(2100);
+        var mounted = await page.EvaluateAsync<int[]>("""
+            () => [document.body.getBoundingClientRect().height && document.querySelectorAll('#eventsTable *').length,
+                document.querySelectorAll('#eventsTable tr.main-row').length]
+            """);
+        Assert.True(mounted[1] is >= 80 and < 200, $"{mounted[1]} rows were mounted before the measured chunk.");
+        var cdp = await context.NewCDPSessionAsync(page);
+        var frameTree = await cdp.SendAsync("Page.getFrameTree");
+        var frameId = frameTree!.Value.GetProperty("frameTree").GetProperty("frame").GetProperty("id").GetString();
+        var restyledCounts = new List<int>();
+        var complete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        cdp.Event("Tracing.dataCollected").OnEvent += (_, value) =>
+        {
+            foreach (var entry in value!.Value.GetProperty("value").EnumerateArray())
+                if (entry.GetProperty("name").GetString() == "UpdateLayoutTree"
+                    && entry.GetProperty("args") is var args
+                    && args.TryGetProperty("beginData", out var begin)
+                    && begin.TryGetProperty("frame", out var frame)
+                    && frame.GetString() == frameId
+                    && args.TryGetProperty("elementCount", out var count))
+                    restyledCounts.Add(count.GetInt32());
+        };
+        cdp.Event("Tracing.tracingComplete").OnEvent += (_, _) => complete.TrySetResult();
+        await cdp.SendAsync("Tracing.start", new() { ["categories"] = "devtools.timeline", ["transferMode"] = "ReportEvents" });
+        // The next idle chunk swaps the loading band for another month of rows.
+        await page.Clock.RunForAsync(1000);
+        var rows = await page.EvaluateAsync<int>("() => document.body.getBoundingClientRect().height && document.querySelectorAll('#eventsTable tr.main-row').length");
+        await cdp.SendAsync("Tracing.end");
+        await complete.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await cdp.DetachAsync();
+        Assert.True(rows > mounted[1], $"No chunk was appended after {mounted[1]} rows.");
+        Assert.NotEmpty(restyledCounts);
+        Assert.True(restyledCounts.Max() < mounted[0] / 2,
+            $"Appending {rows - mounted[1]} rows restyled {restyledCounts.Max()} elements; the board already held {mounted[0]}.");
+    }
+
+    [Fact]
     public async Task Chunks_AppendWithoutMovingFocusedRowsOrMonthHeadings()
     {
         var events = Enumerable.Range(0, 200).Select(i => new

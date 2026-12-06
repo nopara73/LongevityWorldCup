@@ -328,14 +328,27 @@ interface Window {
             if (rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden")
                 measured.push({ element, rect });
         }
-        const boxes = measured.filter(({ element }) => element.matches(tappable));
+        // Only boxes within vertical reach can collide. Long feeds hold thousands
+        // of controls, so every control is checked against its neighbours only.
+        const boxes = measured.filter(({ element }) => element.matches(tappable)).sort((a, b) => a.rect.top - b.rect.top);
+        const tallest = boxes.reduce((most, { rect }) => Math.max(most, rect.height), 0);
+        const firstFrom = (top: number): number => {
+            let low = 0, high = boxes.length;
+            while (low < high) {
+                const mid = (low + high) >> 1;
+                if ((boxes[mid]?.rect.top ?? Infinity) < top) low = mid + 1;
+                else high = mid;
+            }
+            return low;
+        };
         const extensions: Array<{ element: HTMLElement; slot: string; anchor: boolean }> = [];
         for (const { element, rect } of measured) {
             if (rect.width >= minTarget && rect.height >= minTarget) continue;
             if (!element.matches(smallControls)) continue;
             const padX = Math.min(10, Math.max(0, (minTarget - rect.width) / 2));
             const padY = Math.min(10, Math.max(0, (minTarget - rect.height) / 2));
-            if (boxes.some(({ element: other, rect: box }) => {
+            const near = boxes.slice(firstFrom(rect.top - padY - 10 - tallest), firstFrom(rect.bottom + padY + 10));
+            if (near.some(({ element: other, rect: box }) => {
                 if (other === element || other.contains(element) || element.contains(other)) return false;
                 const x = Math.min(10, Math.max(0, (minTarget - box.width) / 2));
                 const y = Math.min(10, Math.max(0, (minTarget - box.height) / 2));

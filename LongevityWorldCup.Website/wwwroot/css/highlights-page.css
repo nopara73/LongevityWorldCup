@@ -409,7 +409,10 @@ main.event-board-page {
     padding-block: 0;
 }
 
-.event-board-page .events-board tbody:last-of-type {
+/* The board closes below its last month. Months and the loading band are
+   appended as the feed grows: rules that count tbodies (:last-of-type,
+   :nth-last-of-type) would restyle the whole timeline on every append. */
+.event-board-page .events-board table {
     padding-bottom: var(--lwc-space-3, 12px);
 }
 
@@ -444,7 +447,7 @@ main.event-board-page {
     scroll-margin-block-start: calc(var(--event-month-height, 40px) + 6px);
 }
 
-.event-board-page .events-board tbody:first-of-type tr.events-month-row:first-child > th {
+.event-board-page .events-board thead + tbody tr.events-month-row:first-child > th {
     border-top: 0;
 }
 
@@ -1158,7 +1161,6 @@ main.event-board-page {
 /* More of the timeline: skeletons wait at the end and settle into rows. */
 .event-board-page .events-board tbody.events-more {
     display: block;
-    padding-bottom: var(--lwc-space-3, 12px);
     border-top: 1px solid var(--events-border);
 }
 
@@ -1173,10 +1175,6 @@ main.event-board-page {
 
 .event-board-page .events-board tbody.events-more > tr.events-skeleton-row:nth-child(2) { transition-delay: 40ms; }
 .event-board-page .events-board tbody.events-more > tr.events-skeleton-row:nth-child(3) { transition-delay: 80ms; }
-
-.event-board-page .events-board tbody:nth-last-of-type(2):has(+ tbody.events-more) {
-    padding-bottom: 0;
-}
 
 @media (prefers-color-scheme: dark) {
     .event-board-page .events-board tbody tr.events-month-row.is-pinned > th {
