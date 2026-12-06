@@ -1789,7 +1789,7 @@ public sealed class AestheticSystemBrowserTests(
                     Assert.Equal("rem", condition.Unit);
                     Assert.Contains(condition.Name, new[] { "prize-panel", "newsletter-section" });
                     if (condition.Name == "newsletter-section") Assert.Equal(26, condition.Value);
-                    else Assert.Contains(condition.Value, new double[] { 10, 32 });
+                    else Assert.Contains(condition.Value, new double[] { 11, 32 });
                     var threshold = condition.Value * fontSize;
                     foreach (var delta in new[] { -1, 0, 1, 0, -1 })
                     {
@@ -1813,8 +1813,9 @@ public sealed class AestheticSystemBrowserTests(
                                     applied = getComputedStyle(panel).gridTemplateColumns.split(' ').length === 2;
                                     companion = applied === (parseFloat(ticket.borderLeftWidth) > 0);
                                 } else {
-                                    applied = parseFloat(getComputedStyle(container.querySelector('.btc-status')).paddingLeft) === 8;
-                                    companion = true;
+                                    const meter = getComputedStyle(container.querySelector('.btc-status'));
+                                    applied = parseFloat(meter.paddingLeft) === 6;
+                                    companion = meter.paddingRight === meter.paddingLeft;
                                 }
                                 return [parseFloat(getComputedStyle(container).width), applied ? 1 : 0, companion ? 1 : 0];
                             }

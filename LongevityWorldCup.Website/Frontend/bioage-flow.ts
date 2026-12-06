@@ -2262,14 +2262,6 @@ interface Window {
                     cleanup();
                     if (!mayReveal) return;
                     revealBioageResult(resultElement, { instant: true });
-                    // The loaded rank can outgrow the temporary card. Complete this
-                    // initial reveal with the rank itself clear of the action bar.
-                    const rankBounds = rankPending.getBoundingClientRect();
-                    const viewportBounds = getBioageResultViewportBounds();
-                    if (rankBounds.height <= viewportBounds.height && rankBounds.bottom > viewportBounds.bottom) {
-                        window.scrollBy({ top: rankBounds.bottom - viewportBounds.bottom, behavior: 'instant' });
-                        state.revealScrollTop = window.scrollY;
-                    }
                 }, prefersReducedMotion ? 0 : BIOAGE_RESULT_SCROLL_SETTLE_MS);
             });
             state.rankRevealCleanup = cleanup;

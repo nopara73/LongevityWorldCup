@@ -478,6 +478,8 @@ interface Window {
     };
     type ChartInstance = {
         canvas: HTMLCanvasElement;
+        attached: boolean;
+        _resizeBeforeDraw?: { width?: number; height?: number } | null;
         ctx: CanvasRenderingContext2D;
         chartArea?: Area;
         config: { type?: string };
@@ -666,6 +668,11 @@ interface Window {
             if (!chart.canvas.dataset["lwcDraw"]) reveal(chart.canvas);
             chart._lwcDrawn = () => ripple(chart);
             chart.canvas.addEventListener("lwc-chart-drawn", chart._lwcDrawn, { once: true });
+        },
+        afterRender(chart: ChartInstance): void {
+            // Chart.js queues a resize during animation. If it arrives after the last
+            // draw, the animator can finish without another frame to apply it.
+            if (chart.attached && chart._resizeBeforeDraw) chart.draw();
         },
         beforeDatasetsDraw(chart: ChartInstance): void {
             const area = chart.chartArea;

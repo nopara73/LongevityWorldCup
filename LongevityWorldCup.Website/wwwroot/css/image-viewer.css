@@ -23,6 +23,11 @@ img[data-lwc-view-away] {
     transition: none;
 }
 
+/* A portrait's motion overlay leaves with it, so only one copy is ever in view. */
+img[data-lwc-view-away] + .athlete-portrait-motion {
+    visibility: hidden;
+}
+
 /* Document plates gain a corner chip that says "this opens", with no words. */
 .documentation-document p:has(> img[data-lwc-viewable]) {
     position: relative;
@@ -108,6 +113,7 @@ img[data-lwc-view-away] {
     padding: 0;
     border: 0;
     overflow: hidden;
+    overflow: clip;
     background: transparent;
     color: var(--lwc-ink, #17212b);
     overscroll-behavior: contain;
@@ -128,13 +134,13 @@ img[data-lwc-view-away] {
 .lwc-viewer-stage {
     position: absolute;
     inset: 72px clamp(12px, 7vw, 96px) 80px;
-    overflow: hidden;
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
 }
 
-.lwc-viewer-picture {
+.lwc-viewer-picture,
+.lwc-viewer-ghost {
     position: absolute;
     max-width: none;
     max-height: none;
@@ -145,12 +151,35 @@ img[data-lwc-view-away] {
     box-shadow:
         0 1px 2px rgba(15, 23, 42, 0.10),
         0 28px 64px -12px rgba(15, 23, 42, 0.28);
-    cursor: zoom-in;
-    -webkit-user-drag: none;
     will-change: transform;
 }
 
-.lwc-viewer[data-zoomed] .lwc-viewer-picture {
+.lwc-viewer-picture {
+    cursor: zoom-in;
+    -webkit-user-drag: none;
+    transition: box-shadow var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
+}
+
+/* The lift shadow settles in once the picture has landed. */
+.lwc-viewer[data-state="opening"] .lwc-viewer-picture {
+    box-shadow: none;
+}
+
+/* The selected preview shares the picture's stage gestures. Its neighbour is decorative. */
+.lwc-viewer-ghost {
+    background: var(--lwc-surface, #fff) center / 100% 100% no-repeat;
+    pointer-events: none;
+}
+
+.lwc-viewer-ghost[hidden] {
+    display: none;
+}
+
+.lwc-viewer[data-image-state="loading"] .lwc-viewer-ghost[data-role="placeholder"] {
+    pointer-events: auto;
+}
+
+.lwc-viewer[data-zoomed] :is(.lwc-viewer-picture, .lwc-viewer-ghost) {
     cursor: grab;
     border-radius: 0;
 }
@@ -229,6 +258,7 @@ img[data-lwc-view-away] {
     gap: 6px;
     width: max-content;
     max-width: calc(100% - 16px);
+    transition: opacity 180ms var(--lwc-ease, ease);
 }
 
 .lwc-viewer:not([data-many]) :is(.lwc-viewer-nav, .lwc-viewer-dots) {
@@ -288,6 +318,8 @@ img[data-lwc-view-away] {
     overflow: auto;
     text-align: center;
     font: inherit;
+    /* Stays crisp over a proof's dimmed preview. */
+    text-shadow: 0 0 2px var(--lwc-canvas, #f3f5f7), 0 0 12px var(--lwc-canvas, #f3f5f7);
 }
 .lwc-viewer-feedback[hidden], .lwc-viewer-retry[hidden] { display: none; }
 .lwc-viewer-load-message { margin: .5em 0 0; }
@@ -303,9 +335,32 @@ img[data-lwc-view-away] {
     font: inherit;
     cursor: pointer;
 }
-.lwc-viewer-retry:focus-visible, .lwc-viewer-stage:focus-visible {
+.lwc-viewer-retry:focus-visible {
     outline: 2px solid var(--lwc-accent, #087685);
     outline-offset: 2px;
+}
+
+/* The stage's focus ring is drawn above the picture, which can now reach past it. */
+.lwc-viewer-stage:focus-visible {
+    outline: none;
+}
+
+.lwc-viewer-stage:focus-visible::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+    z-index: 1;
+    border: 2px solid var(--lwc-accent, #087685);
+    border-radius: var(--lwc-radius-md, 8px);
+    box-shadow: 0 0 0 2px var(--lwc-surface, #fff);
+    pointer-events: none;
+}
+
+/* Zoomed in, the picture is the whole screen, so the ring runs round the screen. */
+.lwc-viewer[data-zoomed] .lwc-viewer-stage:focus-visible::after {
+    position: fixed;
+    inset: 6px;
+    border-radius: var(--lwc-radius-lg, 12px);
 }
 
 .lwc-viewer-dots > span {
@@ -326,30 +381,38 @@ img[data-lwc-view-away] {
     opacity: 1;
 }
 
-/* Controls step aside during the return flight or a drag. */
-.lwc-viewer:is([data-state="closing"], [data-dragging]) :is(.lwc-viewer-toolbar, .lwc-viewer-dots) {
+/* Controls step aside during the return flight or a drag; close leaves with a pull down. */
+.lwc-viewer:is([data-state="closing"], [data-dragging]) :is(.lwc-viewer-toolbar, .lwc-viewer-dots),
+.lwc-viewer:is([data-state="closing"], [data-dragging="dismiss"]) .lwc-viewer-close {
     opacity: 0;
     pointer-events: none;
 }
 
-.lwc-viewer[data-state="opening"] .lwc-viewer-close {
-    translate: 0 -6px;
+/* Close is available from the first frame. The position and toolbar arrive as the picture lands. */
+.lwc-viewer[open] .lwc-viewer-dots {
+    animation: lwc-viewer-arrive-down 280ms var(--lwc-ease-standard, ease-out) 150ms backwards;
 }
 
-.lwc-viewer[data-state="opening"] .lwc-viewer-nav[data-step="-1"] {
-    translate: -8px 0;
+.lwc-viewer[open] .lwc-viewer-toolbar {
+    animation: lwc-viewer-arrive-up 280ms var(--lwc-ease-standard, ease-out) 190ms backwards;
 }
 
-.lwc-viewer[data-state="opening"] .lwc-viewer-nav[data-step="1"] {
-    translate: 8px 0;
+@keyframes lwc-viewer-arrive-down {
+    from { opacity: 0; transform: translateY(-10px); }
 }
 
-.lwc-viewer[data-state="opening"] .lwc-viewer-dots {
-    translate: -50% 8px;
+@keyframes lwc-viewer-arrive-up {
+    from { opacity: 0; transform: translateY(12px); }
 }
 
-.lwc-viewer[data-state="open"] :is(.lwc-viewer-button, .lwc-viewer-dots) {
-    transition-delay: 40ms;
+/* A quick load never flashes its note; a slow one eases it in. */
+.lwc-viewer[data-image-state="loading"] .lwc-viewer-feedback {
+    pointer-events: none;
+    animation: lwc-viewer-wait 240ms var(--lwc-ease, ease) 280ms backwards;
+}
+
+@keyframes lwc-viewer-wait {
+    from { opacity: 0; }
 }
 
 @media (max-width: 340px) {
@@ -372,7 +435,8 @@ img[data-lwc-view-away] {
     .lwc-viewer-scrim {
         background: color-mix(in srgb, var(--lwc-canvas, #0d141b) 94%, transparent);
     }
-    .lwc-viewer-picture {
+    .lwc-viewer-picture,
+    .lwc-viewer-ghost {
         box-shadow:
             0 0 0 1px var(--lwc-border, #42515e),
             0 28px 64px -12px rgba(0, 0, 0, 0.6);
@@ -380,7 +444,12 @@ img[data-lwc-view-away] {
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .lwc-viewer[open] :is(.lwc-viewer-dots, .lwc-viewer-toolbar, .lwc-viewer-feedback) {
+        animation: none;
+    }
     img[data-lwc-viewable],
+    .lwc-viewer-picture,
+    .lwc-viewer-toolbar,
     .lwc-viewer-button,
     .lwc-viewer-dots,
     .lwc-viewer-dots > span,

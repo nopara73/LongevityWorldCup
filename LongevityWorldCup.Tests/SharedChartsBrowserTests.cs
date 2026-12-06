@@ -10,6 +10,47 @@ public sealed class SharedChartsBrowserTests(PlaywrightBrowserFixture browserFix
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Fact]
+    public async Task ChartResize_AppliesWhenRequestedOnTheLastAnimationFrame()
+    {
+        await using var context = await Browser.NewContextAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        await page.Clock.InstallAsync(new() { TimeDate = start.AddDays(-1) });
+        await page.Clock.PauseAtAsync(start);
+        await page.SetContentAsync("<canvas width='600'></canvas>");
+        await page.AddScriptTagAsync(new() { Url = new Uri(App.BaseAddress, "/js/chart.umd.js").AbsoluteUri });
+        await page.AddScriptTagAsync(new() { Url = new Uri(App.BaseAddress, "/js/charts.js").AbsoluteUri });
+        await page.EvaluateAsync("""
+            () => {
+                const canvas = document.querySelector('canvas');
+                let requested = false;
+                new Chart(canvas, {
+                    type: 'bar',
+                    data: { labels: ['A'], datasets: [{ data: [2] }] },
+                    options: {
+                        responsive: false, maintainAspectRatio: false,
+                        animation: {
+                            duration: 100,
+                            onProgress({ chart, currentStep, numSteps }) {
+                                if (requested || currentStep < numSteps) return;
+                                requested = true;
+                                chart.resize(320, 150);
+                            },
+                            onComplete({ chart }) {
+                                if (requested) canvas.dataset.renderedWidth = chart.width;
+                            }
+                        }
+                    }
+                });
+            }
+            """);
+        // Deliver the terminal frame, then let the animator signal completion.
+        await page.Clock.FastForwardAsync(1000);
+        await page.Clock.RunForAsync(32);
+        Assert.Equal("320", await page.Locator("canvas").GetAttributeAsync("data-rendered-width"));
+    }
+
+    [Fact]
     public async Task FocusedSvgChart_PreservesNativeModifiedPageNavigation()
     {
         await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString(), ReducedMotion = ReducedMotion.Reduce });

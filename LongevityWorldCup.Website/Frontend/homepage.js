@@ -588,8 +588,9 @@ function resetNewsletterPlane() {
     clearTimeout(newsletterPlaneTimer);
     newsletterForm.classList.remove('is-sent');
 }
-const newsletterMotionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
-newsletterMotionPreference.addEventListener?.('change', resetNewsletterPlane);
+const newsletterMotionPreference = typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+newsletterMotionPreference?.addEventListener?.('change', resetNewsletterPlane);
 window.addEventListener('pagehide', resetNewsletterPlane);
 
 newsletterForm.addEventListener('submit', async function (e) {
@@ -626,7 +627,7 @@ newsletterForm.addEventListener('submit', async function (e) {
         waitOutcome = 'success';
         // The paper plane leaves with the address and comes back for the next one.
         resetNewsletterPlane();
-        if (!newsletterMotionPreference.matches) {
+        if (!newsletterMotionPreference?.matches) {
             void newsletterForm.offsetWidth;
             newsletterForm.classList.add('is-sent');
             newsletterPlaneTimer = setTimeout(resetNewsletterPlane, 1000);
@@ -656,8 +657,7 @@ function adjustBitcoinAddressDisplay() {
     // Measure overflow
     if (btcAddressLink.scrollWidth > btcAddressLink.clientWidth) {
         // Truncate and add ellipsis if the address overflows
-        const truncatedAddress = `${fullAddress.slice(0, 6)}...${fullAddress.slice(-6)}`;
-        btcAddressLink.textContent = truncatedAddress;
+        btcAddressLink.replaceChildren(fullAddress.slice(0, 6) + '...', document.createElement('wbr'), fullAddress.slice(-6));
     }
 
     // Always ensure the tooltip shows the full address
@@ -777,7 +777,7 @@ window.getSharedPrizeFund()
         goalBTC = goalBTC.toFixed(decimals);
 
         document.getElementById('goal-btc').textContent = goalBTC;
-        playPrizePoolFill(prizeFundBTC, decimals, progressPercentage, displayPrizeFundBTC);
+        playPrizePoolFill(prizeFundBTC, decimals, progressPercentage, displayPrizeFundBTC, totalReceivedSatoshis);
         const btcStatusTrack = document.querySelector('.btc-status-track');
         btcStatusTrack.setAttribute('aria-busy', 'false');
         btcStatusTrack.setAttribute('aria-valuenow', Math.round(progressPercentage));
@@ -792,13 +792,35 @@ window.getSharedPrizeFund()
         track.setAttribute('aria-busy', 'false');
         track.setAttribute('aria-valuetext', 'Prize pool unavailable');
         document.querySelector('.btc-status-fill').style.width = '0%';
+        document.querySelector('#contribute .btc-status')?.style.removeProperty('--pool-fill');
         console.error('Error fetching BTC data:', error);
     });
 
 
+const PRIZE_POOL_SEEN_KEY = 'lwc-prize-pool-seen';
+
+function readSeenPrizePool() {
+    try {
+        const stored = window.localStorage?.getItem(PRIZE_POOL_SEEN_KEY);
+        if (stored == null) return null;
+        const satoshis = Number(stored);
+        return Number.isSafeInteger(satoshis) && satoshis >= 0 ? satoshis : null;
+    } catch (_) { return null; }
+}
+
+function rememberSeenPrizePool(satoshis) {
+    try { window.localStorage?.setItem(PRIZE_POOL_SEEN_KEY, String(satoshis)); }
+    catch (_) { /* Without storage the meter simply counts again next visit. */ }
+}
+
 // Keep the confirmed total in the document. Only the visual overlay counts,
 // and every interruption restores the final state and releases owned motion.
-function playPrizePoolFill(prizeFundBTC, decimals, percentage, finalText) {
+// The meter counts what is new since this browser last watched it: a first
+// view counts from zero, a grown pool from the amount seen before, and an
+// unchanged pool stands at its total. Like the scoreboard, linked visits stay
+// still. Until the meter is in view it waits at the count's start, so arriving
+// never shows the total snapping back.
+function playPrizePoolFill(prizeFundBTC, decimals, percentage, finalText, satoshis) {
     cancelPrizePoolFill?.();
     const status = document.querySelector('#contribute .btc-status');
     const fill = document.querySelector('#contribute .btc-status-fill');
@@ -807,11 +829,17 @@ function playPrizePoolFill(prizeFundBTC, decimals, percentage, finalText) {
     const width = Math.max(0, Math.min(100, percentage));
     figure.textContent = finalText;
     fill.style.width = width + '%';
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-    if (reduced.matches || document.hidden || typeof IntersectionObserver !== 'function'
-        || status.dataset.poolPlayed === 'true') return;
-    status.dataset.poolPlayed = 'true';
+    status.style.setProperty('--pool-fill', String(width / 100));
+    const from = readSeenPrizePool() ?? 0;
+    const growing = satoshis > from;
+    const reduced = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    if (document.hidden || typeof IntersectionObserver !== 'function' || status.dataset.poolPlayed === 'true'
+        || satoshis === from || (growing && (reduced?.matches || location.hash))) return;
 
+    const share = growing ? from / satoshis : 1;
+    const fromWidth = width * share;
+    const fromBTC = prizeFundBTC * share;
+    const duration = Math.round(600 + 500 * (1 - share));
     let frame = 0, timer = 0, finished = false;
     const skipEvents = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'focusin'];
     const finish = (landed = false) => {
@@ -822,12 +850,14 @@ function playPrizePoolFill(prizeFundBTC, decimals, percentage, finalText) {
         observer.disconnect();
         skipEvents.forEach(type => window.removeEventListener(type, skip, true));
         window.removeEventListener('pagehide', skip);
+        window.removeEventListener('beforeprint', skip);
+        window.removeEventListener('hashchange', skip);
         document.removeEventListener('visibilitychange', hidden);
-        if (reduced.removeEventListener) reduced.removeEventListener('change', skip);
-        else reduced.removeListener?.(skip);
+        if (reduced?.removeEventListener) reduced.removeEventListener('change', skip);
+        else reduced?.removeListener?.(skip);
         fill.style.width = width + '%';
-        figure.classList.remove('is-pool-counting');
         delete figure.dataset.poolCount;
+        delete status.dataset.poolWaiting;
         status.classList.remove('is-counting');
         status.classList.toggle('is-landed', landed);
         cancelPrizePoolFill = null;
@@ -837,40 +867,64 @@ function playPrizePoolFill(prizeFundBTC, decimals, percentage, finalText) {
     const run = () => {
         if (finished) return;
         observer.disconnect();
-        if (reduced.matches || document.hidden) { finish(); return; }
-        const duration = 1100;
+        if (document.hidden || (growing && (reduced?.matches || location.hash))) { finish(); return; }
+        rememberSeenPrizePool(satoshis);
+        // A correction stands still, and only becomes the next starting point once seen.
+        if (!growing) { finish(); return; }
         let start;
+        delete status.dataset.poolWaiting;
         status.classList.add('is-counting');
-        figure.dataset.poolCount = (0).toFixed(decimals);
-        if (CSS.supports('content', 'attr(data-pool-count) / ""')) figure.classList.add('is-pool-counting');
         skipEvents.forEach(type => window.addEventListener(type, skip, { capture: true, passive: true }));
         const step = now => {
             if (finished) return;
-            if (!status.isConnected || reduced.matches || document.hidden) { finish(); return; }
+            if (!status.isConnected || reduced?.matches || document.hidden) { finish(); return; }
             start ??= now;
             const t = Math.min(1, (now - start) / duration);
             const eased = 1 - Math.pow(1 - t, 3);
-            fill.style.width = (width * eased) + '%';
-            figure.dataset.poolCount = (prizeFundBTC * eased).toFixed(decimals);
+            fill.style.width = (fromWidth + (width - fromWidth) * eased) + '%';
+            figure.dataset.poolCount = (fromBTC + (prizeFundBTC - fromBTC) * eased).toFixed(decimals);
             if (t < 1) frame = requestAnimationFrame(step);
             else finish(true);
         };
         frame = requestAnimationFrame(step);
         timer = setTimeout(skip, duration + 1500);
     };
+    // A tall meter (enlarged text, short screens) starts once it fills enough of the view.
     const observer = new IntersectionObserver(entries => {
-        if (entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= 0.6)) run();
-    }, { threshold: 0.6 });
+        if (entries.some(entry => entry.isIntersecting && (entry.intersectionRatio >= 0.6
+            || entry.intersectionRect.height >= (entry.rootBounds?.height || innerHeight) * 0.4))) run();
+    }, { threshold: [0, 0.25, 0.5, 0.6, 0.75, 1] });
+    if (growing) {
+        status.dataset.poolPlayed = 'true';
+        fill.style.width = fromWidth + '%';
+        figure.dataset.poolCount = fromBTC.toFixed(decimals);
+        status.dataset.poolWaiting = '';
+        window.addEventListener('hashchange', skip);
+    }
     cancelPrizePoolFill = skip;
     window.addEventListener('pagehide', skip);
+    window.addEventListener('beforeprint', skip);
     document.addEventListener('visibilitychange', hidden);
-    if (reduced.addEventListener) reduced.addEventListener('change', skip);
-    else reduced.addListener?.(skip);
+    if (reduced?.addEventListener) reduced.addEventListener('change', skip);
+    else reduced?.addListener?.(skip);
     observer.observe(status);
 }
 
 window.addEventListener('DOMContentLoaded', adjustBitcoinAddressDisplay);
-window.addEventListener('resize', adjustBitcoinAddressDisplay);
+// The stub also changes width when the deferred prize pool stylesheet arrives
+// or text is enlarged, so the address refits whenever the stub does.
+const bitcoinAddressStub = bitcoinAddressLink.closest('.btc-address');
+if (typeof ResizeObserver === 'function' && bitcoinAddressStub) {
+    let bitcoinAddressStubWidth = -1;
+    new ResizeObserver(entries => {
+        const width = entries[entries.length - 1].contentRect.width;
+        if (Math.abs(width - bitcoinAddressStubWidth) < 0.5) return;
+        bitcoinAddressStubWidth = width;
+        adjustBitcoinAddressDisplay();
+    }).observe(bitcoinAddressStub);
+} else {
+    window.addEventListener('resize', adjustBitcoinAddressDisplay);
+}
 
 // ===== Living scoreboard =====
 // A fresh visit plays the standings like a scoreboard lighting up: podium
