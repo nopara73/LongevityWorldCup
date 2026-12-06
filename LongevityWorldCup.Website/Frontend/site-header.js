@@ -46,8 +46,21 @@ const headerMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let stickyVisibilityThreshold = Infinity;
 let fittedStickyHeight = 0;
 // A popup inside a modal belongs to its own viewport, above the page header.
-window.lwcPageHeaderInset = owner => stickySiteHeader?.classList.contains('visible') && !stickySiteHeader.inert
-    && !owner.closest('dialog[open], [aria-modal="true"], #detailsModal') ? fittedStickyHeight : 0;
+window.lwcPageHeaderInset = owner => {
+    if (owner.closest('dialog[open], [aria-modal="true"], #detailsModal')) return 0;
+    const header = stickySiteHeader?.classList.contains('visible') && !stickySiteHeader.inert ? fittedStickyHeight : 0;
+    const progress = document.getElementById('site-sticky-progress');
+    return progress?.classList.contains('visible') ? Math.max(header, progress.getBoundingClientRect().bottom) : header;
+};
+// The action dock already includes the device inset. A modal sits above the page dock.
+window.lwcPopupBottom = owner => {
+    const root = document.documentElement;
+    const safe = parseFloat(getComputedStyle(root).getPropertyValue('--lwc-safe-bottom')) || 0;
+    const dock = owner.closest('dialog[open], [aria-modal="true"], #detailsModal') ? 0
+        : parseFloat(root.style.getPropertyValue('--flow-action-dock-height')) || 0;
+    const view = window.visualViewport;
+    return Math.min(window.innerHeight - Math.max(safe, dock), view ? view.offsetTop + view.height : window.innerHeight);
+};
 // Keep the opener exposed when a short viewport still has room alongside it.
 window.lwcPopupLeftBeside = (anchor, width, gap, margin) => {
     if (anchor.right + gap + width <= document.documentElement.clientWidth - margin) return anchor.right + gap;

@@ -358,7 +358,10 @@ interface Window {
                 if (header) resize.observe(header);
                 observedHeader = header;
             }
-            const visibleTop = Math.max(0, header?.getBoundingClientRect().bottom ?? 0);
+            const view = window.visualViewport;
+            const visibleTop = Math.max(view?.offsetTop ?? 0, header?.getBoundingClientRect().bottom ?? 0);
+            const safe = parseFloat(getComputedStyle(tip).getPropertyValue("--lwc-chart-safe-bottom")) || 0;
+            const visibleBottom = Math.min(window.innerHeight - safe, view ? view.offsetTop + view.height : window.innerHeight);
             host!.style.setProperty("--lwc-guide-x", screen.x - hostBox.left + host!.scrollLeft + "px");
             host!.style.setProperty("--lwc-guide-y", screen.y - hostBox.top + host!.scrollTop + "px");
             host!.style.setProperty("--lwc-guide-top", box.top - hostBox.top + host!.scrollTop + "px");
@@ -376,7 +379,7 @@ interface Window {
             }
             // A fixed tooltip must not outlive its visible chart. Keep the
             // selected reading so scrolling the focused chart back restores it.
-            if (!box.width || !box.height || box.bottom <= visibleTop || box.top >= window.innerHeight
+            if (!box.width || !box.height || box.bottom <= visibleTop || box.top >= visibleBottom
                 || box.right <= 0 || box.left >= document.documentElement.clientWidth) {
                 delete host!.dataset["lwcReading"];
                 tip.hidden = true;
@@ -385,12 +388,12 @@ interface Window {
             tip.hidden = false;
             const margin = 8;
             tip.style.maxWidth = Math.max(1, document.documentElement.clientWidth - margin * 2) + "px";
-            tip.style.maxHeight = Math.max(1, window.innerHeight - visibleTop - margin * 2) + "px";
+            tip.style.maxHeight = Math.max(1, visibleBottom - visibleTop - margin * 2) + "px";
             const width = tip.offsetWidth;
             const height = tip.offsetHeight;
             const x = screen.x + width + 14 <= window.innerWidth - margin ? screen.x + 14 : screen.x - width - 14;
             tip.style.left = Math.max(margin, Math.min(x, window.innerWidth - width - margin)) + "px";
-            tip.style.top = Math.max(visibleTop + margin, Math.min(screen.y - height / 2, window.innerHeight - height - margin)) + "px";
+            tip.style.top = Math.max(visibleTop + margin, Math.min(screen.y - height / 2, visibleBottom - height - margin)) + "px";
             tip.tabIndex = tip.scrollHeight > tip.clientHeight ? 0 : -1;
             host!.dataset["lwcReading"] = "";
         }
@@ -443,6 +446,7 @@ interface Window {
         host.addEventListener("focusout", blur);
         host.addEventListener("keydown", key);
         window.addEventListener("resize", refit);
+        window.visualViewport?.addEventListener("resize", refit);
         window.addEventListener("scroll", refit, true);
         const dispose = (): void => {
             if (disposed) return;
@@ -455,6 +459,7 @@ interface Window {
             host.removeEventListener("focusout", blur);
             host.removeEventListener("keydown", key);
             window.removeEventListener("resize", refit);
+            window.visualViewport?.removeEventListener("resize", refit);
             window.removeEventListener("scroll", refit, true);
             oldTab === null ? svg.removeAttribute("tabindex") : svg.setAttribute("tabindex", oldTab);
             oldDescription === null ? svg.removeAttribute("aria-describedby") : svg.setAttribute("aria-describedby", oldDescription);

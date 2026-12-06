@@ -131,6 +131,11 @@ public sealed class SharedChartsBrowserTests(PlaywrightBrowserFixture browserFix
             await StickyHeaderPopupBrowserTests.PositionAsync(page.Locator("#trafficDailyChart"), y);
             await StickyHeaderPopupBrowserTests.AssertClearsHeaderAsync(page.Locator(".lwc-chart-tip"), header);
         }
+        await page.SetViewportSizeAsync(320, 568);
+        await PhonePopupBottomBrowserTests.SetBottomInsetAsync(page, 34);
+        await page.AddStyleTagAsync(new() { Content = "html { font-size: 22px; }" });
+        await StickyHeaderPopupBrowserTests.PositionAsync(page.Locator("#trafficDailyChart"), 492);
+        await PhonePopupBottomBrowserTests.AssertAboveAsync(page.Locator(".lwc-chart-tip"), 568 - 34);
         var urls = await page.EvaluateAsync<string[]>("() => [...document.querySelectorAll('script[src],link[rel=stylesheet]')].map(e=>e.src||e.href).filter(u=>/\\/(charts|motion)\\.(js|css)/.test(u))");
         Assert.Equal(new[] { "/css/charts.css", "/js/charts.js", "/js/motion.js" },
             urls.Select(url => new Uri(url).AbsolutePath).OrderBy(path => path, StringComparer.Ordinal).ToArray());

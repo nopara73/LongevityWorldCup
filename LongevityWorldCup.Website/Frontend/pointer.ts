@@ -181,8 +181,8 @@ interface Window {
         const profileBox = profile?.getBoundingClientRect();
         const profileHeader = profile?.querySelector(".modal-sticky-header.visible")?.getBoundingClientRect();
         const topEdge = Math.max(0, profileBox?.top ?? 0, profileHeader?.bottom ?? window.lwcPageHeaderInset?.(owner) ?? 0) + margin;
-        const bottomEdge = Math.min(window.innerHeight, profileBox?.bottom ?? window.innerHeight) - margin;
-        tip.style.maxWidth = `${Math.min(320, viewportWidth - margin * 2)}px`;
+        const bottomEdge = Math.min(window.lwcPopupBottom?.(owner) ?? window.innerHeight, profileBox?.bottom ?? Infinity) - margin;
+        tip.style.maxWidth = `min(20rem, ${viewportWidth - margin * 2}px)`;
         tip.style.maxHeight = `${Math.max(0, bottomEdge - topEdge)}px`;
         const width = tip.offsetWidth;
         const height = tip.offsetHeight;
@@ -380,7 +380,10 @@ interface Window {
         if (tipOwner && !(event.target instanceof Node && tip.contains(event.target))) hideTip(true);
     }, { passive: true, capture: true });
     window.addEventListener("blur", () => hideTip(true));
-    window.addEventListener("lwc:sticky-header-change", () => { if (tipOwner && !tip.hidden) placeTip(tipOwner); });
+    const refitOpenTip = (): void => { if (tipOwner && !tip.hidden) placeTip(tipOwner); };
+    window.addEventListener("lwc:sticky-header-change", refitOpenTip);
+    window.addEventListener("lwc:flow-dock-change", refitOpenTip);
+    window.visualViewport?.addEventListener("resize", refitOpenTip);
     window.addEventListener("resize", () => hideTip(true), { passive: true });
 
     // ------------------------------------------------------------- focus ring

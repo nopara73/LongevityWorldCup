@@ -4479,11 +4479,12 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             if (!tooltipOwner) return;
             const bounds = tooltipOwner.getBoundingClientRect();
             const topEdge = (window.lwcPageHeaderInset?.(tooltipOwner) ?? 0) + 8;
+            const bottomEdge = (window.lwcPopupBottom?.(tooltipOwner) ?? window.innerHeight) - 8;
             const height = tooltip.offsetHeight;
             const above = bounds.top - height - 8;
             const preferred = above >= topEdge ? above : bounds.bottom + 8;
             tooltip.style.left = `${Math.max(12, Math.min(bounds.left, document.documentElement.clientWidth - tooltip.offsetWidth - 12))}px`;
-            tooltip.style.top = `${Math.max(topEdge, Math.min(preferred, window.innerHeight - height - 8))}px`;
+            tooltip.style.top = `${Math.max(topEdge, Math.min(preferred, bottomEdge - height))}px`;
         };
         const showTooltip = (target: EventTarget | null) => {
             const owner = target instanceof Element ? target.closest<HTMLElement>("[data-discussion-exact-time]") : null;
@@ -4511,6 +4512,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         window.addEventListener("scroll", repositionTooltip, true);
         window.addEventListener("resize", repositionTooltip);
         window.addEventListener("lwc:sticky-header-change", placeTooltip);
+        window.visualViewport?.addEventListener("resize", placeTooltip);
     }
 
     function openDiscussionLink(href: string, thread: HTMLElement | undefined, readIntent: boolean | "conversation"): void {

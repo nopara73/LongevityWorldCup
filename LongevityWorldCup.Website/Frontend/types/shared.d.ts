@@ -552,6 +552,7 @@ interface Window {
     getBadgeRarity?(badge: ServerBadge): 'legendary' | 'rare' | '';
     lwcVisibleFrame: () => { top: number; bottom: number };
     lwcPageHeaderInset?: (owner: Element) => number;
+    lwcPopupBottom?: (owner: Element) => number;
     lwcPopupLeftBeside?: (anchor: DOMRect, width: number, gap: number, margin: number) => number | null;
     LwcBadges?: {
         searchText(athlete: BadgeAthlete, guess: unknown): string;

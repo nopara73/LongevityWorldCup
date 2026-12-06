@@ -8012,19 +8012,20 @@ function placeSearchReason() {
     const panel = searchReasonPopover;
     const margin = 8;
     const topEdge = (window.lwcPageHeaderInset?.(searchReasonOwner) ?? 0) + margin;
-    panel.style.maxWidth = `${Math.min(360, document.documentElement.clientWidth - margin * 2)}px`;
-    panel.style.maxHeight = `${Math.max(0, innerHeight - topEdge - margin)}px`;
+    const bottomEdge = (window.lwcPopupBottom?.(searchReasonOwner) ?? innerHeight) - margin;
+    panel.style.maxWidth = `min(22.5rem, ${document.documentElement.clientWidth - margin * 2}px)`;
+    panel.style.maxHeight = `${Math.max(0, bottomEdge - topEdge)}px`;
     const width = panel.offsetWidth;
     const height = panel.offsetHeight;
     const below = anchor.bottom + 8;
     const above = anchor.top - height - 8;
-    const fitsBelow = below + height <= innerHeight - margin;
+    const fitsBelow = below + height <= bottomEdge;
     const beside = topEdge > margin && !fitsBelow && above < topEdge
         ? window.lwcPopupLeftBeside?.(anchor, width, 8, margin) ?? null : null;
     const left = beside ?? Math.max(margin, Math.min(anchor.left + (anchor.width - width) / 2, document.documentElement.clientWidth - width - margin));
     const top = beside !== null ? anchor.top + (anchor.height - height) / 2 : fitsBelow ? below : above;
     panel.style.left = `${left}px`;
-    panel.style.top = `${Math.max(topEdge, Math.min(top, innerHeight - height - margin))}px`;
+    panel.style.top = `${Math.max(topEdge, Math.min(top, bottomEdge - height))}px`;
     panel.tabIndex = panel.scrollHeight > panel.clientHeight ? 0 : -1;
 }
 
@@ -8064,6 +8065,7 @@ function appendSearchReason(host, source, text, terms, className = '') {
             // click. Follow the button instead of dismissing the new disclosure.
             window.addEventListener('resize', placeSearchReason, { passive: true });
             window.addEventListener('lwc:sticky-header-change', placeSearchReason);
+            window.visualViewport?.addEventListener('resize', placeSearchReason);
             document.addEventListener('scroll', event => {
                 if (!searchReasonPopover.contains(event.target)) placeSearchReason();
             }, { capture: true, passive: true });

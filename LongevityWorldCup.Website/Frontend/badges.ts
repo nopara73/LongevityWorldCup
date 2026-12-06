@@ -1155,6 +1155,7 @@ function placeBadgeTip(tip: HTMLElement, badge: HTMLElement): void {
     const header = pageHeaderForBadge(badge, frame);
     const headerBottom = header?.classList.contains('visible') ? header.getBoundingClientRect().bottom : 0;
     const view = visibleProfileBounds(frame) ?? window.lwcVisibleFrame();
+    const bottomEdge = Math.min(view.bottom, window.lwcPopupBottom?.(frame ?? badge) ?? view.bottom);
     const topEdge = Math.max(view.top, headerBottom) + edge;
     const leftEdge = Math.max(edge, bounds?.left ?? edge);
     const rightEdge = Math.min(document.documentElement.clientWidth - edge, bounds?.right ?? Infinity);
@@ -1166,7 +1167,7 @@ function placeBadgeTip(tip: HTMLElement, badge: HTMLElement): void {
     let tipRect = { width: tip.offsetWidth, height: tip.offsetHeight };
     const belowTop = Math.max(topEdge + overhang, rect.bottom + gap + overhang);
     const aboveRoom = rect.top - gap - topEdge - overhang;
-    const belowRoom = view.bottom - belowTop - edge;
+    const belowRoom = bottomEdge - belowTop - edge;
     const below = tipRect.height > aboveRoom && belowRoom > aboveRoom;
     const room = below ? belowRoom : aboveRoom;
     // In a short profile viewport a desktop card can fit in full to one
@@ -1176,10 +1177,10 @@ function placeBadgeTip(tip: HTMLElement, badge: HTMLElement): void {
         const left = rect.left - gap - tipRect.width;
         const onRight = right + tipRect.width <= rightEdge;
         if (onRight || left >= leftEdge) {
-            tip.style.maxHeight = `${Math.max(32, view.bottom - edge - topEdge - overhang)}px`;
+            tip.style.maxHeight = `${Math.max(32, bottomEdge - edge - topEdge - overhang)}px`;
             const center = rect.top + rect.height / 2;
             const height = tip.offsetHeight;
-            const top = Math.max(topEdge + overhang, Math.min(center - height / 2, view.bottom - edge - height));
+            const top = Math.max(topEdge + overhang, Math.min(center - height / 2, bottomEdge - edge - height));
             tip.dataset['side'] = onRight ? 'right' : 'left';
             tip.style.left = `${Math.round(onRight ? right : left)}px`;
             tip.style.top = `${Math.round(top)}px`;
@@ -1195,7 +1196,7 @@ function placeBadgeTip(tip: HTMLElement, badge: HTMLElement): void {
     const center = rect.left + rect.width / 2;
     const left = Math.min(Math.max(center - tipRect.width / 2, leftEdge), rightEdge - tipRect.width);
     const top = Math.max(topEdge + overhang, Math.min(below ? belowTop : rect.top - tipRect.height - gap,
-        view.bottom - tipRect.height - edge));
+        bottomEdge - tipRect.height - edge));
     tip.dataset['side'] = below ? 'below' : 'above';
     tip.style.left = `${Math.round(left)}px`;
     tip.style.top = `${Math.round(top)}px`;
