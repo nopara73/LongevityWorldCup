@@ -468,6 +468,7 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
     [InlineData(1024, 768, false)]
     [InlineData(390, 844, true)]
     [InlineData(390, 844, false, "/")]
+    [InlineData(768, 1024, true, "/leaderboard?sort=name")]
     public async Task NoResults_StandsOpenAndCentredOnTheBoardWithItsWayBack(int width, int height, bool dark, string path = "/leaderboard")
     {
         var (context, page) = await OpenAsync(width, height, dark, path);

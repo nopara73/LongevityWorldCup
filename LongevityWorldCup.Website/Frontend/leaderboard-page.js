@@ -17,6 +17,11 @@ function getRuntimeElementById(id) {
 
 let athleteResults = [];
 let leaderboardOrderingSnapshot = null;
+// Search filters the already-ranked field. Reuse its ranks, metric precision,
+// and sidebar alternatives until the cohort or its results change.
+const leaderboardSearchFields = new Map();
+const flagTeamsByField = new WeakMap();
+const flagSearchRows = new Map();
 let athletesOrderedByPace;
 let athletesOrderedByBortzPace;
 const isAthleteDialogOnlyRuntime = runtimeRoot.dataset.athleteDialogOnly === 'true';
@@ -3327,10 +3332,10 @@ function closeModal(options) {
     });
 }
 
-function debounceFilterAthletes() {
+function debounceFilterAthletes(trusted) {
     toggleClearIcon();
     if (!athleteResultsReady && !renderedLeaderboardSelection) performFilter();
-    else debouncedFilter();
+    else debouncedFilter(trusted);
 }
 
 function toggleClearIcon() {
@@ -3349,19 +3354,20 @@ function clearSearch() {
     const clearIcon = runtimeRoot.querySelector('.clear-icon');
     searchInput.value = '';
     clearIcon.classList.remove('visible');
-    window.removeAllHighlights();
-    performFilter(); // Reapply filters without search terms
+    performFilter({ searchOnly: true });
 }
 
 // Coalesce typing within a frame without leaving the previous results on
 // screen after the visitor has already entered their next query.
 const debouncedFilter = (() => {
     let filterFrame = 0;
-    const debounced = function () {
+    let revisedSearch = false;
+    const debounced = function (trusted) {
+        revisedSearch = trusted;
         if (filterFrame) return;
         filterFrame = requestAnimationFrame(() => {
             filterFrame = 0;
-            performFilter();
+            performFilter({ searchOnly: true, revisedSearch });
         });
     };
     debounced.cancel = () => {
@@ -3440,14 +3446,14 @@ function updateFilterCountLabel(label, count, available) {
     }
     label.classList.toggle('is-zero-count', !available);
     if (input) {
-        input.disabled = !available && !input.checked;
+        const disabled = !available && !input.checked;
+        if (input.disabled !== disabled) input.disabled = disabled;
     }
 
     if (label.hasAttribute('data-flag-key')) {
         const listItem = label.closest('li');
-        if (listItem) {
-            listItem.hidden = !available && !input?.checked;
-        }
+        const hidden = !available && !input?.checked;
+        if (listItem && listItem.hidden !== hidden) listItem.hidden = hidden;
     }
 }
 
@@ -3860,7 +3866,7 @@ function buildFlagTeams(entries, view) {
     return teams;
 }
 
-function renderFlagTeams(teams, view, cohort) {
+function renderFlagTeams(teams, view, cohort, searchOnly, revisedSearch) {
     // Search and the homepage limit preserve both the rank and its scale.
     const scales = new Map();
     for (const team of cohort) {
@@ -3879,32 +3885,7 @@ function renderFlagTeams(teams, view, cohort) {
     const signed = (number, decimals) => `${number > 0 ? '+' : ''}${number.toFixed(decimals)}`;
     let previousSection = '';
     const template = document.createElement('template');
-    template.innerHTML = teams.map(team => {
-        const id = `flag-team-${team.key}`;
-        const icon = getFlagIconCode(team.flag);
-        const section = team.rank ? view === 'ultimate' ? team.view : '' : 'incomplete';
-        const isAmateur = section === 'pheno';
-        const heading = isAmateur && previousSection === 'bortz'
-            ? '<h3 class="flag-section-heading tier-separator tier-separator-cell" aria-label="Start of Amateur track (Pheno Age) section"><span class="tier-separator-label">Amateur track |<a href="https://github.com/nopara73/LongevityWorldCup/blob/master/LongevityWorldCup.Documentation/pheno-age.pdf" target="_blank" rel="noopener" class="tier-separator-link">Pheno Age</a></span></h3>'
-            : section === 'incomplete' && section !== previousSection ? '<h3 class="flag-section-heading">Incomplete teams</h3>' : '';
-        previousSection = section;
-        return `${heading}<details class="flag-team${isAmateur ? ' tier-amateur' : ''}" id="${escapeHtml(id)}" data-clock="${team.view}" data-flag="${escapeHtml(team.flag)}" style="--lwc-unit:${100 / (scales.get(team.view) || 1)}%" ${open.has(id) ? 'open' : ''}>
-            <summary title="${labels[team.view]}"><span class="flag-team-rank" data-rank="${team.rank || ''}" aria-label="${team.rank ? `Rank ${team.rank}` : 'Unranked'}">${team.rank || '—'}</span>
-            <span class="flag-team-name"><span class="flag-team-icon" aria-hidden="true">${icon ? `<span class="fi fi-${icon}"></span>` : '<i class="fas fa-flag"></i>'}</span><span>${escapeHtml(team.flag)}</span></span>
-            <span class="flag-team-portraits" aria-hidden="true">${team.top.map(a => `<img src="${escapeHtml(getAthletePortraitUrl(a))}" data-athlete-name="${escapeHtml(a.displayName)}" alt="" loading="lazy">`).join('')}</span>
-            <span class="flag-team-score">${team.rank ? signed(team.score, 2) : `${team.top.length}/3`} <small>${team.rank ? 'years total' : 'to qualify'}</small></span><span class="flag-team-chevron" aria-hidden="true">⌄</span></summary>
-            <ol class="flag-team-athletes" aria-label="Top ${labels[team.view]} athletes for ${escapeHtml(team.flag)}">${team.top.map((a, index) => `<li data-delta="${team.values[index]}"><a class="flag-athlete-link" href="${escapeHtml(getAthleteProfileHref(a))}"><span class="flag-athlete-rank" title="Rank within this team">${index + 1}</span><img src="${escapeHtml(getAthletePortraitUrl(a))}" alt="" loading="lazy"><span class="flag-athlete-name">${escapeHtml(a.displayName)}<small>${hasBortzRankData(a) ? 'Pro' : 'Amateur'}</small></span><span class="flag-athlete-metric">${signed(team.values[index], 1)} <small>years</small></span></a></li>`).join('')}</ol></details>`;
-    }).join('') || '<p class="flag-empty">No flags match this leaderboard.</p>';
-    const nextChildren = [...template.content.children].map(incoming => {
-        if (incoming.classList.contains('flag-empty')) {
-            const existing = container.querySelector('.flag-empty:not([aria-busy="true"])');
-            if (existing?.textContent.trim() !== incoming.textContent.trim()) return incoming;
-            window.LwcEmptyState?.decorate(existing, 'flag');
-            return existing;
-        }
-        if (incoming.classList.contains('flag-section-heading')) {
-            return existingHeadings.get(incoming.textContent) || incoming;
-        }
+    function reconcileTeam(incoming) {
         const existing = existingTeams.get(incoming.id);
         if (!existing) {
             incoming._flagMarkup = incoming.innerHTML;
@@ -3928,7 +3909,49 @@ function renderFlagTeams(teams, view, cohort) {
         existing.dataset.clock = incoming.dataset.clock;
         existing.dataset.flag = incoming.dataset.flag;
         return existing;
-    });
+    }
+    const nextChildren = [];
+    for (const team of teams) {
+        const id = `flag-team-${team.key}`;
+        const icon = getFlagIconCode(team.flag);
+        const section = team.rank ? view === 'ultimate' ? team.view : '' : 'incomplete';
+        const isAmateur = section === 'pheno';
+        const heading = isAmateur && previousSection === 'bortz'
+            ? '<h3 class="flag-section-heading tier-separator tier-separator-cell" aria-label="Start of Amateur track (Pheno Age) section"><span class="tier-separator-label">Amateur track |<a href="https://github.com/nopara73/LongevityWorldCup/blob/master/LongevityWorldCup.Documentation/pheno-age.pdf" target="_blank" rel="noopener" class="tier-separator-link">Pheno Age</a></span></h3>'
+            : section === 'incomplete' && section !== previousSection ? '<h3 class="flag-section-heading">Incomplete teams</h3>' : '';
+        previousSection = section;
+        if (heading) {
+            template.innerHTML = heading;
+            const header = template.content.firstElementChild;
+            nextChildren.push(existingHeadings.get(header.textContent) || header);
+        }
+        if (searchOnly && flagSearchRows.has(id)) {
+            nextChildren.push(flagSearchRows.get(id));
+            continue;
+        }
+        template.innerHTML = `<details class="flag-team${isAmateur ? ' tier-amateur' : ''}" id="${escapeHtml(id)}" data-clock="${team.view}" data-flag="${escapeHtml(team.flag)}" style="--lwc-unit:${100 / (scales.get(team.view) || 1)}%" ${open.has(id) ? 'open' : ''}>
+            <summary title="${labels[team.view]}"><span class="flag-team-rank" data-rank="${team.rank || ''}" aria-label="${team.rank ? `Rank ${team.rank}` : 'Unranked'}">${team.rank || '—'}</span>
+            <span class="flag-team-name"><span class="flag-team-icon" aria-hidden="true">${icon ? `<span class="fi fi-${icon}"></span>` : '<i class="fas fa-flag"></i>'}</span><span>${escapeHtml(team.flag)}</span></span>
+            <span class="flag-team-portraits" aria-hidden="true">${team.top.map(a => `<img src="${escapeHtml(getAthletePortraitUrl(a))}" data-athlete-name="${escapeHtml(a.displayName)}" alt="" loading="lazy">`).join('')}</span>
+            <span class="flag-team-score">${team.rank ? signed(team.score, 2) : `${team.top.length}/3`} <small>${team.rank ? 'years total' : 'to qualify'}</small></span><span class="flag-team-chevron" aria-hidden="true">⌄</span></summary>
+            <ol class="flag-team-athletes" aria-label="Top ${labels[team.view]} athletes for ${escapeHtml(team.flag)}">${team.top.map((a, index) => `<li data-delta="${team.values[index]}"><a class="flag-athlete-link" href="${escapeHtml(getAthleteProfileHref(a))}"><span class="flag-athlete-rank" title="Rank within this team">${index + 1}</span><img src="${escapeHtml(getAthletePortraitUrl(a))}" alt="" loading="lazy"><span class="flag-athlete-name">${escapeHtml(a.displayName)}<small>${hasBortzRankData(a) ? 'Pro' : 'Amateur'}</small></span><span class="flag-athlete-metric">${signed(team.values[index], 1)} <small>years</small></span></a></li>`).join('')}</ol></details>`;
+        const row = reconcileTeam(template.content.firstElementChild);
+        row.addEventListener('toggle', scheduleLeaderboardTableHeightSync);
+        row.querySelectorAll('.flag-team-portraits img').forEach((img, i) => wirePortraitFallback(img, team.top[i]));
+        row.querySelectorAll('.flag-athlete-link img').forEach((img, i) => wirePortraitFallback(img, team.top[i]));
+        flagSearchRows.set(id, row);
+        nextChildren.push(row);
+    }
+    if (!teams.length) {
+        let empty = container.querySelector('.flag-empty:not([aria-busy="true"])');
+        if (empty) window.LwcEmptyState?.decorate(empty, 'flag', revisedSearch);
+        else {
+            empty = document.createElement('p');
+            empty.className = 'flag-empty';
+            empty.textContent = 'No flags match this leaderboard.';
+        }
+        nextChildren.push(empty);
+    }
     nextChildren.forEach((element, index) => {
         if (container.children[index] !== element) container.insertBefore(element, container.children[index] || null);
     });
@@ -3941,12 +3964,6 @@ function renderFlagTeams(teams, view, cohort) {
         const focusTarget = focused.isConnected ? focused : matchingLink || (retained?.isConnected ? retained.querySelector('summary') : getRuntimeElementById('athleteSearch'));
         focusTarget?.focus({ preventScroll: true });
     }
-    container.querySelectorAll('.flag-team').forEach((element, index) => {
-        element.addEventListener('toggle', scheduleLeaderboardTableHeightSync);
-        const team = teams[index];
-        element.querySelectorAll('.flag-team-portraits img').forEach((img, i) => wirePortraitFallback(img, team.top[i]));
-        element.querySelectorAll('.flag-athlete-link img').forEach((img, i) => wirePortraitFallback(img, team.top[i]));
-    });
     window.LwcDisclosure?.refresh(container);
 }
 
@@ -4021,7 +4038,7 @@ function leaderboardSearchEntry(athlete) {
     return entry;
 }
 
-function performFilter({ updateUrl = true, orderingOnly = false, animateLeague = false, clearFilters = false } = {}) {
+function performFilter({ updateUrl = true, orderingOnly = false, animateLeague = false, clearFilters = false, searchOnly = false, revisedSearch = false } = {}) {
     // Immediate filter changes already consume the current query. A stale timer
     // must not rewrite a profile URL opened from those freshly filtered rows.
     debouncedFilter.cancel();
@@ -4051,9 +4068,16 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         }
         return;
     }
+    if (!searchOnly) {
+        leaderboardSearchFields.clear();
+        flagSearchRows.clear();
+    }
     const rowMotion = renderedLeaderboardSelection ? captureLeaderboardRowMotion() : null;
     const selectedState = getSelectedLeaderboardState();
     const query = window.normalizeString(getRuntimeElementById('athleteSearch').value.trim().toLowerCase());
+    // Chromium captures the scroll position for history. Commit the URL before
+    // changing row visibility so it never forces layout of a half-updated board.
+    if (updateUrl) writeLeaderboardUrl(selectedState, query);
     const filterKey = JSON.stringify({ ...selectedState, ordering: undefined, search: getRuntimeElementById('athleteSearch').value });
     const podium = runtimeRoot.querySelector('.podium');
     const showPodium = includePodiumGlobal && !hasActiveLeaderboardState(selectedState);
@@ -4065,7 +4089,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     }
     const orderingSnapshot = orderingOnly && !selectedState.byFlag && leaderboardOrderingSnapshot?.athletes === athleteResults
         && leaderboardOrderingSnapshot.key === filterKey ? leaderboardOrderingSnapshot : null;
-    if (!orderingSnapshot) syncFlagFilters(selectedState.byFlag);
+    if (!orderingSnapshot && !searchOnly) syncFlagFilters(selectedState.byFlag);
     const selectedDivisions = selectedState.divisions.map(value => value.toLowerCase());
     const selectedFlags = selectedState.flags.map(getFlagFilterKey);
     const selectedGenerations = selectedState.generations.map(value => value.toLowerCase());
@@ -4078,10 +4102,12 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     runtimeRoot.querySelector('.leaderboard')?.classList.toggle('leaderboard--flags', selectedState.byFlag);
     const searchInput = getRuntimeElementById('athleteSearch');
     const searchLabel = selectedState.byFlag ? 'Search flags or athletes' : 'Search athletes';
-    searchInput.placeholder = selectedState.byFlag ? searchLabel : 'Search';
-    searchInput.setAttribute('aria-label', searchLabel);
-    runtimeRoot.querySelector('label[for="athleteSearch"]').textContent = searchLabel;
-    if (!orderingSnapshot) {
+    if (!searchOnly) {
+        searchInput.placeholder = selectedState.byFlag ? searchLabel : 'Search';
+        searchInput.setAttribute('aria-label', searchLabel);
+        runtimeRoot.querySelector('label[for="athleteSearch"]').textContent = searchLabel;
+    }
+    if (!orderingSnapshot && !searchOnly) {
         syncAgingClockFilters(currentLeaderboardView);
         updateActiveFilterSections();
         updateRankingExplanation(currentLeaderboardView, selectedState.byFlag);
@@ -4180,6 +4206,8 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     }
 
     const getFieldEntries = state => {
+        const key = JSON.stringify([state.view, state.divisions, state.flags, state.generations, state.exclusiveLeagues, state.leagueTracks]);
+        if (leaderboardSearchFields.has(key)) return leaderboardSearchFields.get(key);
         const divisions = state.divisions.map(value => value.toLowerCase());
         const flags = state.flags.map(getFlagFilterKey);
         const generations = state.generations.map(value => value.toLowerCase());
@@ -4197,22 +4225,22 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
 
         // Fix rank and displayed precision before search or the display limit.
         // Keep these on entries so sidebar previews cannot mutate the table's athletes.
-        return cohort.map((athlete, index) => ({
+        const entries = cohort.map((athlete, index) => ({
             athlete,
             rank: filtersUsed ? index + 1 : athlete.rank,
             metricValue: getMetricValueForView(athlete, state.view),
             metric: formatMetricForView(cohort, athlete, index, state.view)
         }));
+        leaderboardSearchFields.set(key, entries);
+        return entries;
     };
     const searchEntries = (entries, state) => showAll ? entries : entries.filter(entry => {
         const { athlete, rank } = entry;
-        const metricText = normalizeSearchText(getMetricSearchParts(entry, state.view).map(part => part.value).join(' '));
-        return uniqueSearchTerms.every(term => searchTextByAthlete.get(athlete).includes(term) || metricText.includes(term) || String(rank).includes(term));
+        const text = searchTextByAthlete.get(athlete);
+        return uniqueSearchTerms.every(term => text.includes(term) || String(rank).includes(term)
+            || (entry.metricSearchText ??= normalizeSearchText(getMetricSearchParts(entry, state.view).map(part => part.value).join(' '))).includes(term));
     });
-    const getMatchingEntries = (state, applySearch = true) => {
-        const field = getFieldEntries(state);
-        return applySearch ? searchEntries(field, state) : field;
-    };
+    const getMatchingEntries = state => searchEntries(getFieldEntries(state), state);
 
     if (selectedState.byFlag) {
         leaderboardOrderingSnapshot = null;
@@ -4220,19 +4248,18 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         const getMatchingFlagTeams = state => {
             const key = JSON.stringify(state);
             if (!matchingTeamsByState.has(key)) {
-                const teams = buildFlagTeams(getMatchingEntries(state, false), state.view);
-                const matching = showAll ? teams : teams.filter(team => {
+                const field = getFieldEntries(state);
+                if (!flagTeamsByField.has(field)) flagTeamsByField.set(field, buildFlagTeams(field, state.view));
+                const teams = flagTeamsByField.get(field);
+                const matching = showAll ? teams : teams.flatMap(team => {
                     const flag = normalizeSearchText(team.flag);
                     const athleteTerms = uniqueSearchTerms.filter(term => !flag.includes(term));
-                    if (!athleteTerms.length) return true;
+                    if (!athleteTerms.length) return [team];
 
                     // A flag can cover some terms. The rest must describe one athlete.
                     const member = team.entries.find(({ athlete }) =>
                         athleteTerms.every(term => searchTextByAthlete.get(athlete).includes(term)));
-                    if (!member) return false;
-
-                    team.searchMatch = { athlete: member.athlete, terms: athleteTerms };
-                    return true;
+                    return member ? [{ ...team, searchMatch: { athlete: member.athlete, terms: athleteTerms } }] : [];
                 });
                 matchingTeamsByState.set(key, { cohort: teams, matching });
             }
@@ -4240,21 +4267,31 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         };
         const getMatchingFlagEntries = state => getMatchingFlagTeams(state).matching.flatMap(team => team.eligibleEntries);
         const { cohort, matching: matchingTeams } = getMatchingFlagTeams(selectedState);
-        renderFlagTeams(matchingTeams.slice(0, maxAthletesGlobal), currentLeaderboardView, cohort);
+        renderFlagTeams(matchingTeams.slice(0, maxAthletesGlobal), currentLeaderboardView, cohort, searchOnly, revisedSearch);
         markFlagSearchReasons(uniqueSearchTerms, matchingTeams, athleteBadgeTextByName);
         updateViewAllAthletesButton(matchingTeams.length, true, updateUrl, boardGliding);
         updateFilterCounts(selectedState, getMatchingFlagEntries, getMatchingFlagEntries(selectedState));
         updateLeaderboardTitles(selectedState, animateLeague);
         updateLeaderboardStructuredData(matchingTeams.slice(0, maxAthletesGlobal));
-        finishLeaderboardFilter(selectedState, query, { updateUrl, orderingOnly });
+        finishLeaderboardFilter({ updateUrl, orderingOnly });
         return;
     }
 
     const field = orderingSnapshot?.field ?? getFieldEntries(selectedState);
     const cohortEntries = orderingSnapshot?.entries ?? searchEntries(field, selectedState);
+    const retainedEmpty = searchOnly && !cohortEntries.length && leaderboardOrderingSnapshot?.entries.length === 0
+        && runtimeRoot.querySelector('.no-results-empty-state');
     if (orderingSnapshot) closeSearchReason();
     leaderboardOrderingSnapshot = orderingSnapshot ?? { key: filterKey, athletes: athleteResults, entries: cohortEntries, field };
     const matchingEntries = window.LwcLeaderboardOrder.sort(cohortEntries, selectedState.ordering);
+    if (retainedEmpty) {
+        window.LwcEmptyState?.decorate(retainedEmpty, query ? 'search' : 'filter', revisedSearch && !!query);
+        updateViewAllAthletesButton(0, true, updateUrl, boardGliding);
+        updateFilterCounts(selectedState, getMatchingEntries, cohortEntries);
+        updateLeaderboardStructuredData(cohortEntries);
+        finishLeaderboardFilter({ updateUrl, orderingOnly });
+        return;
+    }
     const tableBody = runtimeRoot.querySelector('.leaderboard table tbody');
     tableBody.querySelector('.leaderboard-load-error-row')?.remove();
     const allRows = Array.from(tableBody.querySelectorAll('tr:not(.no-results)'));
@@ -4335,7 +4372,10 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
             tierSeparatorRow = createTierSeparator();
             allRows.push(tierSeparatorRow);
         }
-        if (tierSeparatorRow) tierSeparatorRow.style.display = separatorShouldShow ? '' : 'none';
+        if (tierSeparatorRow) {
+            if (tierSeparatorRow.hidden === separatorShouldShow) tierSeparatorRow.hidden = !separatorShouldShow;
+            tierSeparatorRow.style.display = separatorShouldShow ? '' : 'none';
+        }
     }
 
     // Reorder tbody so visible rows match the athletes actually shown in the table.
@@ -4344,7 +4384,9 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     // Rows keep their identity, so a reorder or filter glides instead of jumping.
     moveLeaderboardRows(() => {
         rowsByName.forEach(row => {
-            const display = visibleRows.has(row) ? '' : 'none';
+            const visible = visibleRows.has(row);
+            if (row.hidden === visible) row.hidden = !visible;
+            const display = visible ? '' : 'none';
             if (row.style.display !== display) row.style.display = display;
             if (display === 'none' && row.id) row.removeAttribute('id');
         });
@@ -4361,7 +4403,14 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         }
         orderedRows.push(...hiddenRows);
         let nextRow = tableBody.firstElementChild;
+        // Hidden athletes keep their DOM positions. Narrowing a search leaves
+        // the surviving rows in order without remounting their portraits and icons.
         for (const row of orderedRows) {
+            if (row.hidden) {
+                if (!row.parentNode) tableBody.appendChild(row);
+                continue;
+            }
+            while (nextRow && (nextRow.hidden || nextRow.classList.contains('no-results'))) nextRow = nextRow.nextElementSibling;
             if (row === nextRow) nextRow = nextRow.nextElementSibling;
             else tableBody.insertBefore(row, nextRow);
         }
@@ -4371,12 +4420,16 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     // An ordering change cannot alter the search or sidebar membership. Keep
     // their DOM and computed counts intact instead of rebuilding them per click.
     if (!orderingSnapshot) {
-        if (runtimeRoot.querySelector('.athlete-name .highlight')) window.removeAllHighlights();
         if (uniqueSearchTerms.length) {
-            const filteredNames = new Set(matchingEntries.map(entry => entry.athlete.name));
+            const filteredNames = new Set(filteredAthletes.map(athlete => athlete.name));
             runtimeRoot.querySelectorAll('.athlete-name').forEach(element => {
-                if (filteredNames.has(element.closest('[data-athlete-name]')?.dataset.athleteName)) window.highlightText(element, uniqueSearchTerms);
+                const visible = filteredNames.has(element.closest('[data-athlete-name]')?.dataset.athleteName);
+                const name = visible ? normalizeSearchText(element.textContent) : '';
+                const terms = uniqueSearchTerms.filter(term => name.includes(term));
+                if (terms.length || element.querySelector('.highlight')) window.highlightText(element, terms);
             });
+        } else if (runtimeRoot.querySelector('.athlete-name .highlight')) {
+            window.removeAllHighlights();
         }
         markSearchReasons(uniqueSearchTerms, matchingEntries, currentLeaderboardView);
         updateFilterCounts(selectedState, getMatchingEntries, matchingEntries);
@@ -4412,16 +4465,10 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         AOS.refresh();
     }
 
-    finishLeaderboardFilter(selectedState, query, { updateUrl, orderingOnly });
+    finishLeaderboardFilter({ updateUrl, orderingOnly });
 }
 
-function finishLeaderboardFilter(selectedState, query, { updateUrl, orderingOnly }) {
-    const currentLeaderboardView = selectedState.view;
-    const selectedDivisions = selectedState.divisions.map(value => value.toLowerCase());
-    const selectedGenerations = selectedState.generations.map(value => value.toLowerCase());
-    const selectedExclusiveLeagues = selectedState.exclusiveLeagues.map(value => value.toLowerCase());
-    const selectedLeagueTracks = selectedState.leagueTracks;
-    const leagueTrackFilterActive = selectedLeagueTracks.length === 1;
+function finishLeaderboardFilter({ updateUrl, orderingOnly }) {
     updateLeaderboardStateIndicator();
     scheduleLeaderboardTableHeightSync();
     const selection = getLeaderboardSelectionKey();
@@ -4439,13 +4486,17 @@ function finishLeaderboardFilter(selectedState, query, { updateUrl, orderingOnly
     }
     document.dispatchEvent(new CustomEvent('lwc:standings-ready', { detail: { selection, selectionChanged, fromControls, fromDockedFilters } }));
 
-    // Initial hydration must preserve direct rank/profile fragments and unrelated URL state.
-    if (!updateUrl) {
-        normalizeLeaderboardUrl();
-        updateFullLeaderboardLink();
-        return;
-    }
+    if (!updateUrl) normalizeLeaderboardUrl();
+    updateFullLeaderboardLink();
+}
 
+function writeLeaderboardUrl(selectedState, query) {
+    const currentLeaderboardView = selectedState.view;
+    const selectedDivisions = selectedState.divisions.map(value => value.toLowerCase());
+    const selectedGenerations = selectedState.generations.map(value => value.toLowerCase());
+    const selectedExclusiveLeagues = selectedState.exclusiveLeagues.map(value => value.toLowerCase());
+    const selectedLeagueTracks = selectedState.leagueTracks;
+    const leagueTrackFilterActive = selectedLeagueTracks.length === 1;
     const url = new URL(window.location.href);
     window.LwcLeaderboardOrder.writeUrl(url, selectedState.ordering);
 
@@ -4494,8 +4545,7 @@ function finishLeaderboardFilter(selectedState, query, { updateUrl, orderingOnly
 
     if (selectedState.byFlag) url.searchParams.set('group', 'flags');
     else url.searchParams.delete('group');
-    history.replaceState(history.state || {}, "", url.toString());
-    updateFullLeaderboardLink();
+    if (url.href !== location.href) history.replaceState(history.state || {}, "", url.href);
 }
 
 function updateRankingExplanation(currentLeaderboardView, byFlag = getSelectedLeaderboardState().byFlag) {
@@ -4724,8 +4774,11 @@ function updateFilterCounts(state, getMatchingEntries, currentEntries) {
         const members = isView ? entries : entries.filter(entry => field[1](entry.athlete).toLowerCase() === value);
         const count = state.byFlag ? new Set(members.map(entry => entry.athlete.flagFilterKey)).size : members.length;
         const countLabel = `${count} ${state.byFlag ? (count === 1 ? 'flag' : 'flags') : (count === 1 ? 'athlete' : 'athletes')}`;
-        label.querySelector('.filter-count')?.setAttribute('aria-label', countLabel);
-        label.querySelector('.filter-count')?.setAttribute('title', countLabel);
+        const countSpan = label.querySelector('.filter-count');
+        if (countSpan && countSpan.getAttribute('aria-label') !== countLabel) {
+            countSpan.setAttribute('aria-label', countLabel);
+            countSpan.title = countLabel;
+        }
         // Combining leagues can change a matching athlete's rank even when the
         // added option has no matching members of its own. Do not enable empty
         // options that leave both the matching athletes and their scores unchanged.
@@ -4807,12 +4860,12 @@ document.addEventListener('keydown', function (event) {
 });
 
 // Modify the input event listener
-getRuntimeElementById('athleteSearch')?.addEventListener('input', function () {
+getRuntimeElementById('athleteSearch')?.addEventListener('input', function (event) {
     const query = this.value.trim();
     if (query === '') {
         clearSearch(); // Run only when input is cleared
     } else {
-        debounceFilterAthletes(); // Run debounce function when input is not empty
+        debounceFilterAthletes(event.isTrusted);
     }
 });
 
@@ -4866,7 +4919,10 @@ document.addEventListener('click', function (event) {
     if (!event.target.closest('.show-all-athletes-btn')) return;
 
     event.preventDefault();
-    showAllAthletes();
+    // Recover the selected league if the query hid its rows. An empty cohort
+    // needs the full reset even when the visitor also entered a query.
+    if (getRuntimeElementById('athleteSearch')?.value.trim() && leaderboardOrderingSnapshot?.field.length) clearSearch();
+    else showAllAthletes();
     // The button leaves with the empty state; keyboard users continue from the search.
     if (event.detail !== 0) return;
     const searchInput = getRuntimeElementById('athleteSearch');
@@ -8516,6 +8572,8 @@ function updateAthleteCrowdAge(athleteSlug, crowdAge, crowdCount) {
         // Guess submissions update this object in place, including eligibility.
         // Do not reuse the prior Crowd cohort or its displayed ordering values.
         leaderboardOrderingSnapshot = null;
+        leaderboardSearchFields.clear();
+        flagSearchRows.clear();
         if (athleteData.orderValues) {
             const values = athleteData.orderValues;
             const hasCrowd = athleteData.crowdCount > 0 && Number.isFinite(age);

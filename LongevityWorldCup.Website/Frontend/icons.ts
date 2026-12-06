@@ -190,7 +190,13 @@ interface Window {
     const tierHosts = new WeakSet<HTMLElement>();
     let tierFrame = 0;
     const tierObserver = new ResizeObserver(entries => {
-        for (const entry of entries) if (entry.target instanceof HTMLElement) queueTier(entry.target);
+        for (const entry of entries) {
+            if (!(entry.target instanceof HTMLElement)) continue;
+            // A filtered-out row has no optical size. ResizeObserver will
+            // report its visible size again if a later search brings it back.
+            if (entry.contentRect.width || entry.contentRect.height) queueTier(entry.target);
+            else pendingTier.delete(entry.target);
+        }
     });
     function queueTier(host: HTMLElement): void {
         pendingTier.add(host);

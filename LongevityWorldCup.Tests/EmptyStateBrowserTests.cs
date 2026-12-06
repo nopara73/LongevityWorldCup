@@ -89,6 +89,7 @@ public sealed class EmptyStateBrowserTests(PlaywrightBrowserFixture browserFixtu
                     observer.disconnect();
                     requestAnimationFrame(() => resolve([
                         host.classList.contains('lwc-empty--enter') ? 1 : 0,
+                        host.querySelector('.lwc-empty__shadow').getAnimations().filter(a => a.animationName === 'lwc-empty-breathe').length,
                         host.querySelector('.lwc-empty__art').getAnimations().filter(a => a.animationName === 'lwc-empty-land').length,
                         document.querySelector(wayBack).getAnimations().filter(a => !(a instanceof CSSAnimation || a instanceof CSSTransition)).length,
                     ]));
@@ -103,14 +104,22 @@ public sealed class EmptyStateBrowserTests(PlaywrightBrowserFixture browserFixtu
             await page.EvaluateAsync(watchArrival, new[] { ".no-results-empty-state", ".no-results-empty-state .show-all-athletes-btn" });
             await search.ClickAsync();
             await search.PressSequentiallyAsync("zzqx");
-            Assert.Equal(new[] { 1, 1, 1 }, await page.EvaluateAsync<int[]>(arrival));
+            Assert.Equal(new[] { 1, 1, 1, 1 }, await page.EvaluateAsync<int[]>(arrival));
             var host = page.Locator(".no-results-empty-state");
             await host.EvaluateAsync("e => window.reviewEmptyHost = e");
-            await page.WaitForFunctionAsync("() => !document.querySelector('.lwc-empty--enter')");
-            // Another miss on the same board: one head shake once typing settles, on the same host.
+            // Revise the miss while it is still landing. The settled burst must get its turn.
+            await host.EvaluateAsync("""
+                e => {
+                    const body = e.querySelector('.lwc-empty__float');
+                    const animate = body.animate.bind(body);
+                    window.shakeCount = 0;
+                    body.animate = (...args) => { window.shakeCount++; return animate(...args); };
+                }
+                """);
             await search.PressSequentiallyAsync("qq");
             await page.WaitForFunctionAsync("() => document.querySelector('.no-results-empty-state .lwc-empty__float').getAnimations().some(a => !(a instanceof CSSAnimation || a instanceof CSSTransition))");
             Assert.Equal(1, await host.EvaluateAsync<int>(gesturesOnBody));
+            Assert.Equal(1, await page.EvaluateAsync<int>("window.shakeCount"));
             Assert.True(await host.EvaluateAsync<bool>("e => e === window.reviewEmptyHost && !e.classList.contains('lwc-empty--enter')"));
             // The button leaves with the empty state; the keyboard continues from the search.
             await host.Locator(".show-all-athletes-btn").FocusAsync();
@@ -131,8 +140,7 @@ public sealed class EmptyStateBrowserTests(PlaywrightBrowserFixture browserFixtu
         await page.EvaluateAsync(watchArrival, new[] { ".flag-empty", ".clear-icon.visible" });
         await search.ClickAsync();
         await search.PressSequentiallyAsync("zzqx");
-        Assert.Equal(new[] { 1, 1, 1 }, await page.EvaluateAsync<int[]>(arrival));
-        await page.WaitForFunctionAsync("() => !document.querySelector('.lwc-empty--enter')");
+        Assert.Equal(new[] { 1, 1, 1, 1 }, await page.EvaluateAsync<int[]>(arrival));
         await search.PressSequentiallyAsync("qq");
         await page.WaitForFunctionAsync("() => document.querySelector('.flag-empty .lwc-empty__float').getAnimations().some(a => !(a instanceof CSSAnimation || a instanceof CSSTransition))");
 
@@ -143,6 +151,57 @@ public sealed class EmptyStateBrowserTests(PlaywrightBrowserFixture browserFixtu
         // Intentional wait: another miss shakes the scene 260ms after typing settles; outlasting that debounce shows reduced motion never starts it.
         await page.WaitForTimeoutAsync(600);
         Assert.Equal(0, await page.Locator(".flag-empty").EvaluateAsync<int>("e => e.getAnimations({subtree:true}).length"));
+    }
+
+    [Theory]
+    [InlineData("/", false)]
+    [InlineData("/leaderboard", false)]
+    [InlineData("/leaderboard", true)]
+    public async Task RevisingAnEmptySearch_LeavesTheBoardAndFilterOptionsAlone_AndReturnsToTheSelection(string path, bool flags)
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, path + "?view=pheno&filters=women%27s&sort=name" + (flags ? "&group=flags" : ""));
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var search = page.Locator("#athleteSearch");
+        var rows = page.Locator(flags ? ".flag-team" : ".leaderboard tbody tr[data-athlete-name]:visible");
+        var identities = "rows => rows.map(r => r.dataset.athleteName || r.id)";
+        var initial = await rows.EvaluateAllAsync<string[]>(identities);
+        Assert.NotEmpty(initial);
+        if (flags)
+        {
+            await rows.First.Locator("summary").FocusAsync();
+            await page.Keyboard.PressAsync("Enter");
+            await rows.First.EvaluateAsync("e => { window.openFlagBeforeSearch = e; }");
+        }
+        var host = page.Locator(flags ? ".flag-empty" : ".no-results-empty-state");
+        await search.FillAsync("zzqx");
+        await Assertions.Expect(host).ToBeVisibleAsync();
+        await page.EvaluateAsync("""
+            () => {
+                window.missMutations = [];
+                window.missObserver = new MutationObserver(records => window.missMutations.push(...records));
+                for (const section of document.querySelectorAll('.filter-section')) {
+                    window.missObserver.observe(section, { attributes: true, childList: true, subtree: true });
+                }
+                const board = document.querySelector('#group-flags').checked
+                    ? document.querySelector('#flagLeaderboard') : document.querySelector('.leaderboard tbody');
+                window.missObserver.observe(board, { childList: true });
+            }
+            """);
+        await search.PressAsync("q");
+        await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.get('search') === 'zzqxq'");
+        Assert.Equal(0, await page.EvaluateAsync<int>("() => { window.missObserver.disconnect(); return window.missMutations.length; }"));
+        var back = page.Locator(flags ? ".clear-icon.visible" : ".show-all-athletes-btn");
+        await back.FocusAsync();
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(search).ToBeFocusedAsync();
+        await Assertions.Expect(search).ToHaveValueAsync("");
+        await Assertions.Expect(host).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator("#view-pheno")).ToBeCheckedAsync();
+        await Assertions.Expect(page.Locator("input[name=division]:checked")).ToHaveValueAsync("Women's");
+        Assert.Equal(initial, await rows.EvaluateAllAsync<string[]>(identities));
+        if (flags) Assert.True(await rows.First.EvaluateAsync<bool>("e => e.open && e === window.openFlagBeforeSearch"));
     }
 
     [Fact]

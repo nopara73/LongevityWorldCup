@@ -261,14 +261,14 @@
      border-radius:6px;
  }
  .leaderboard table th:nth-child(2){ text-align:left; }
- .leaderboard table tr:nth-child(even){ background-color:var(--lwc-surface-muted, rgba(240,244,248,.5)); }
+ .leaderboard table tr:nth-child(even of :where(:not([hidden]))){ background-color:var(--lwc-surface-muted, rgba(240,244,248,.5)); }
 
  /* Amateur (pheno age) tier – blueish hue; pro (Bortz) rows use default table styling */
  .leaderboard table tbody tr.tier-amateur{
      background-color: var(--tier-amateur-bg);
      border-left: var(--tier-amateur-border);
  }
- .leaderboard table tbody tr.tier-amateur:nth-child(even){
+ .leaderboard table tbody tr.tier-amateur:nth-child(even of :where(:not([hidden]))){
      background-color: var(--tier-amateur-bg-even);
  }
  .leaderboard table tbody tr.tier-amateur:hover{
@@ -2887,7 +2887,7 @@
 
  .leaderboard table tbody tr,
  .leaderboard table tbody tr.tier-amateur,
- .leaderboard table tbody tr.tier-amateur:nth-child(even) {
+ .leaderboard table tbody tr.tier-amateur:nth-child(even of :where(:not([hidden]))) {
      border-color: var(--border-color);
  }
 
@@ -3914,7 +3914,6 @@ main[data-leaderboard-page="full"] .no-results-empty-state::before{
     background:var(--lwc-surface); box-shadow:inset 0 0 0 1px var(--lwc-border); color:var(--lwc-accent);
     font:900 1.1rem/1 var(--fa-style-family-classic, "Font Awesome 6 Free");
 }
-main[data-leaderboard-page="full"] .no-results-empty-state p{ color:var(--lwc-ink); font-weight:700; }
 main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--lwc-radius-md); border-color:var(--lwc-border-strong); color:var(--lwc-accent); }
 
 /* Mid-size phones and tablets get readable rows instead of the small-phone type scale. */

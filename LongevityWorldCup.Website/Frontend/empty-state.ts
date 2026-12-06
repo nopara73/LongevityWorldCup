@@ -6,7 +6,7 @@ type LwcEmptyKind =
     | "podium" | "check" | "discussion" | "chart" | "glyph";
 
 interface LwcEmptyStateApi {
-    readonly decorate: (host: Element, kind: LwcEmptyKind) => void;
+    readonly decorate: (host: Element, kind: LwcEmptyKind, revisedSearch?: boolean) => void;
     readonly kinds: readonly LwcEmptyKind[];
 }
 
@@ -48,9 +48,10 @@ interface Window {
             selector: ".flag-empty",
             kind: "flag",
             accepts: host => host.getAttribute("aria-busy") !== "true",
-            // Flags have no button of their own: a search emptied the board
-            // (filters disable choices that would), so its clear control leads back.
-            wayBack: () => document.querySelector(".clear-icon.visible"),
+            wayBack: host => {
+                const board = host.closest("#athleteDialogRuntime");
+                return board?.querySelector(".clear-icon.visible") ?? board?.querySelector("#clearLeaderboardSelection:not([hidden])") ?? null;
+            },
         },
         { selector: ".proofs-empty", kind: "proofs" },
         { selector: "tr.events-empty-row > td", kind: "calendar" },
@@ -123,7 +124,7 @@ interface Window {
     function sceneMarkup(kind: Exclude<LwcEmptyKind, "glyph">): string {
         return `<svg class="lwc-empty__art" viewBox="14 6 92 86" aria-hidden="true" focusable="false">
             <circle class="lwc-empty__halo" cx="60" cy="46" r="34"/>
-            <ellipse class="lwc-empty__shadow" cx="60" cy="86" rx="24" ry="3.5"/>
+            <g class="lwc-empty__ground"><ellipse class="lwc-empty__shadow" cx="60" cy="86" rx="24" ry="3.5"/></g>
             ${spark(92, 22, 5, 0)}${spark(26, 34, 3.5, 900)}${spark(96, 62, 3, 1700)}
             <g class="lwc-empty__float">${bodies[kind]}</g>
         </svg>`;
@@ -145,12 +146,12 @@ interface Window {
     }
 
     const manualKinds = new WeakMap<Element, LwcEmptyKind>();
-    const entrances = new Map<HTMLElement, number>();
+    const entrances = new Map<HTMLElement, { timer: number; until: number }>();
     // Covers the longest entrance in empty-state.css: a board scene landing
     // and its words settling under it.
     const entranceMs = 760;
     function finishEntrance(host: HTMLElement): void {
-        window.clearTimeout(entrances.get(host));
+        window.clearTimeout(entrances.get(host)?.timer);
         entrances.delete(host);
         host.classList.remove("lwc-empty--enter");
     }
@@ -204,22 +205,31 @@ interface Window {
         if (previous || !enter || root.hasAttribute("data-lwc-empty-restoring")
             || !host.getClientRects().length || host.closest('[aria-busy="true"]')) return;
         host.classList.add("lwc-empty--enter");
-        entrances.set(host, window.setTimeout(() => finishEntrance(host), entranceMs));
+        entrances.set(host, { timer: window.setTimeout(() => finishEntrance(host), entranceMs), until: performance.now() + entranceMs });
         pingWayBack(host);
     }
 
     // Another miss on a board that is already empty: once the typing settles,
     // the scene shakes its head instead of sitting still.
-    let lastGesture = -Infinity;
-    const nudges = new WeakMap<Element, number>();
-    function nudge(host: Element): void {
-        window.clearTimeout(nudges.get(host));
-        nudges.set(host, window.setTimeout(() => {
-            // Only the body shakes, on top of its idle bob; halo and shadow stay put.
-            const body = artOf(host)?.querySelector(".lwc-empty__float");
-            if (!body || !motionOn() || root.hasAttribute("data-lwc-empty-restoring") || entrances.has(host as HTMLElement)
-                || performance.now() - lastGesture > 1500
-                || body.getAnimations().some(animation => gestures.has(animation))) return;
+    let nudgeTimer = 0;
+    let nudgeRevision = 0;
+    function cancelNudge(): void {
+        window.clearTimeout(nudgeTimer);
+        ++nudgeRevision;
+    }
+    function nudge(host: HTMLElement): void {
+        cancelNudge();
+        if (!motionOn() || root.hasAttribute("data-lwc-empty-restoring")) return;
+        const revision = nudgeRevision;
+        nudgeTimer = window.setTimeout(async () => {
+            const art = artOf(host);
+            const body = art?.querySelector(".lwc-empty__float");
+            if (!art || !body || !body.isConnected) return;
+            // The landing and any preceding shake get to finish. A newer edit
+            // supersedes this one, even if its debounce expires during a gesture.
+            const inFlight = body.getAnimations().filter(a => gestures.has(a));
+            await Promise.allSettled(inFlight.map(a => a.finished));
+            if (revision !== nudgeRevision || !body.isConnected || !motionOn() || root.hasAttribute("data-lwc-empty-restoring")) return;
             const origin = { transformBox: "fill-box", transformOrigin: "50% 100%" };
             play(body, [
                 { ...origin, transform: "none" },
@@ -228,7 +238,7 @@ interface Window {
                 { ...origin, transform: "translateX(-2px) rotate(-2deg)", offset: 0.7 },
                 { ...origin, transform: "none" },
             ], { duration: 480, easing: "ease-in-out", composite: "add" });
-        }, 260));
+        }, Math.max(260, (entrances.get(host)?.until ?? 0) - performance.now()));
     }
 
     function reconcile(host: Element, enter: boolean): void {
@@ -278,6 +288,7 @@ interface Window {
     }
 
     function stopEntrances(): void {
+        cancelNudge();
         for (const host of entrances.keys()) finishEntrance(host);
         for (const animation of [...gestures]) animation.cancel();
     }
@@ -295,7 +306,6 @@ interface Window {
     const resume = (event: Event) => {
         if (!event.isTrusted) return;
         root.removeAttribute("data-lwc-empty-restoring");
-        lastGesture = performance.now();
     };
     window.addEventListener("pointerdown", resume, true);
     window.addEventListener("keydown", resume, true);
@@ -307,11 +317,11 @@ interface Window {
         observe();
     }
     window.LwcEmptyState = {
-        decorate: (host, kind) => {
+        decorate: (host, kind, revisedSearch = false) => {
             if (!registry.some(entry => host.matches(entry.selector))) manualKinds.set(host, kind);
-            const again = host.getAttribute(marker) === kind && !!artOf(host);
+            const again = revisedSearch && host.getAttribute(marker) === kind && !!artOf(host);
             decorate(host, kind);
-            if (again) nudge(host);
+            if (again && host instanceof HTMLElement) nudge(host);
         },
         kinds: ["search", "filter", "flag", "proofs", "calendar", "podium", "check", "discussion", "chart", "glyph"],
     };

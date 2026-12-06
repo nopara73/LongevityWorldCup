@@ -332,7 +332,9 @@ main[data-leaderboard-page="full"] .no-results-empty-state[data-lwc-empty] {
         animation: lwc-empty-land 640ms linear both;
     }
 
-    .lwc-empty--enter:is(.no-results-empty-state, .flag-empty) > .lwc-empty__art .lwc-empty__shadow {
+    .lwc-empty--enter:is(.no-results-empty-state, .flag-empty) > .lwc-empty__art .lwc-empty__ground {
+        transform-box: fill-box;
+        transform-origin: center;
         animation: lwc-empty-catch 640ms linear both;
     }
 
@@ -449,7 +451,7 @@ main[data-leaderboard-page="full"] .no-results-empty-state[data-lwc-empty] {
    when the root gate changes, even outside an empty state. */
 html:is(:not([data-lwc-motion="on"]), [data-lwc-empty-restoring])
 :is(.lwc-empty, .lwc-empty__art, .lwc-empty__glyph, .lwc-empty__float,
-    .lwc-empty__shadow, .lwc-empty__halo, .lwc-empty__spark, .lwc-empty__eyes,
+    .lwc-empty__ground, .lwc-empty__shadow, .lwc-empty__halo, .lwc-empty__spark, .lwc-empty__eyes,
     .lwc-empty__look, .lwc-empty__drop, .lwc-empty__wave, .lwc-empty__typing > circle,
     .lwc-empty__bar, .lwc-empty__star, .lwc-empty__tick, .lwc-empty__ear,
     .lwc-empty .show-all-athletes-btn, .lwc-empty--enter.no-results-empty-state > p) {
