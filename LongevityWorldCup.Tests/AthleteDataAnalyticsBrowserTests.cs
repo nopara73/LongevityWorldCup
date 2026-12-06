@@ -566,6 +566,12 @@ public sealed class AthleteDataAnalyticsBrowserTests(
                         chart.tooltip.setActiveElements([{ datasetIndex: 0, index }], { x: point.x, y: point.y });
                         chart.update('none');
                         const t = chart.tooltip;
+                        if (t.afterBody.filter(line => line.trim()).length === 1) {
+                            const { padding, titleFont, bodyFont, titleMarginBottom } = t.options;
+                            const contentHeight = Chart.helpers.toPadding(padding).height + Chart.helpers.toFont(titleFont).lineHeight
+                                + titleMarginBottom + Chart.helpers.toFont(bodyFont).lineHeight;
+                            if (t.height > contentHeight + 1) failures.push(`${chart.data.labels[index]}: spare line in the tooltip`);
+                        }
                         if (![t.x, t.y, t.width, t.height].every(Number.isFinite) || t.x < -.5 || t.y < -.5 || t.x + t.width > chart.width + .5 || t.y + t.height > chart.height + .5)
                             failures.push(`${chart.canvas.dataset.clock} ${index}: tooltip [${t.x}, ${t.y}, ${t.width}, ${t.height}] is cropped by ${chart.width} × ${chart.height} canvas`);
                     });
