@@ -186,6 +186,42 @@ public sealed class ProofReviewWorkspaceBrowserTests(PlaywrightBrowserFixture br
         await Assertions.Expect(checkbox).Not.ToBeCheckedAsync();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FileError_AfterAPageArrivesWaitsForInspectionToClose(bool onboarding)
+    {
+        await using var context = await CreateContextAsync(390, dark: true);
+        var page = await ProofReviewBrowserTests.PrepareAsync(context, onboarding);
+        await ClearSampleAsync(page);
+        await page.EvaluateAsync("""
+            () => {
+                const read = File.prototype.arrayBuffer;
+                File.prototype.arrayBuffer = async function () {
+                    if (this.name === 'Unreadable scan.jpg') await new Promise(resolve => window.releaseScan = resolve);
+                    return read.call(this);
+                };
+            }
+            """);
+        var input = page.Locator("#proofPicInput");
+        await input.SetInputFilesAsync([CreatePages(1)[0],
+            new FilePayload { Name = "Unreadable scan.jpg", MimeType = "image/jpeg", Buffer = "Invalid JPEG"u8.ToArray() }]);
+        await page.WaitForFunctionAsync("() => typeof window.releaseScan === 'function'");
+        await page.Locator(".proof-page-preview").First.ClickAsync();
+        var viewer = page.Locator("dialog.lwc-viewer[open]");
+        await Assertions.Expect(viewer).ToBeVisibleAsync();
+        await page.EvaluateAsync("window.releaseScan()");
+        await Assertions.Expect(input).ToBeEnabledAsync();
+        await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
+        await viewer.GetByRole(AriaRole.Button, new() { Name = "Close", Exact = true }).ClickAsync();
+        await Assertions.Expect(page.Locator("#custom-alert-message")).ToContainTextAsync("could not be processed");
+        var dismiss = page.Locator("#custom-alert-close");
+        await Assertions.Expect(dismiss).ToBeFocusedAsync();
+        await dismiss.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(1);
+    }
+
     [Fact]
     public async Task Preparation_SitsInTheHeaderBandAndHoldsAPlaceForEachPendingFile()
     {

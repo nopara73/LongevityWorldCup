@@ -2081,10 +2081,17 @@ window.setupProofUploadHTML = function (
         cameraButton.setAttribute('data-listener', 'true');
     }
 
-    const focusProofRetryButton: (retryButton: HTMLButtonElement | null | undefined) => void = retryButton => {
-        if (retryButton && typeof retryButton.focus === 'function') {
-            retryButton.focus();
+    const showFileError = async (message: string, retryButton: HTMLButtonElement | null | undefined): Promise<void> => {
+        // A page can be open for inspection when a later file fails. The site's
+        // alert can receive focus once the native modal has returned it to the page.
+        const viewer = document.querySelector<HTMLDialogElement>('dialog.lwc-viewer[open]');
+        if (viewer) await new Promise<void>(resolve => viewer.addEventListener('close', () => resolve(), { once: true }));
+        if (options?.isActive?.() === false) {
+            review.announce(message);
+            return;
         }
+        await window.customAlert(message);
+        retryButton?.focus();
     };
 
     const showProofUploadNotice: (message: string) => void = message => {
@@ -2108,8 +2115,7 @@ window.setupProofUploadHTML = function (
         if (supportedFiles.length === 0) {
             if (input) input.value = "";
             trackProofFileRejected('unsupported_file_type', unsupportedFiles);
-            window.customAlert('Proof files must be images or PDFs.')
-                .then(() => focusProofRetryButton(retryButton));
+            void showFileError('Proof files must be images or PDFs.', retryButton);
             return;
         }
 
@@ -2302,8 +2308,7 @@ window.setupProofUploadHTML = function (
             }
             if (unsupportedFiles.length > 0) {
                 trackProofFileRejected('unsupported_file_type', unsupportedFiles);
-                window.customAlert('Some proof files were skipped because proof files must be images or PDFs.')
-                    .then(() => focusProofRetryButton(retryButton));
+                void showFileError('Some proof files were skipped because proof files must be images or PDFs.', retryButton);
             }
             const uploadNotices: string[] = [];
             if (failedFiles > 0) {
@@ -2311,7 +2316,7 @@ window.setupProofUploadHTML = function (
                 const message = failedFileSamples.some(LwcUploadPhoto.isHeic) ? LwcUploadPhoto.recovery
                     : 'Some proof files could not be processed. Please try them again as images or PDFs.';
                 if (options?.isActive?.() === false) uploadNotices.push(message);
-                else window.customAlert(message).then(() => focusProofRetryButton(retryButton));
+                else void showFileError(message, retryButton);
             }
             if (duplicateProofs > 0) {
                 uploadNotices.push('Duplicate proof images were skipped.');
@@ -2325,8 +2330,7 @@ window.setupProofUploadHTML = function (
             }
         } catch (error) {
             trackProofFileRejected('proof_upload_failed', selectedFiles);
-            window.customAlert('Proof upload failed. Please try again with an image or PDF file.')
-                .then(() => focusProofRetryButton(retryButton));
+            void showFileError('Proof upload failed. Please try again with an image or PDF file.', retryButton);
         } finally {
             // Reset the file input's value to allow re-uploading the same file if needed.
             if (input) input.value = "";
