@@ -77,13 +77,15 @@ public sealed class ProofReviewWorkspaceBrowserTests(PlaywrightBrowserFixture br
     }
 
     [Theory]
-    [InlineData(false, 390, true)]
-    [InlineData(false, 1440, false)]
-    [InlineData(true, 390, false)]
-    [InlineData(true, 1440, true)]
-    public async Task Status_StaysInViewWhileTheCardsRunPastTheScreen(bool onboarding, int width, bool dark)
+    [InlineData(false, 390, 844, true)]
+    [InlineData(false, 1440, 900, false)]
+    [InlineData(true, 390, 844, false)]
+    [InlineData(true, 1440, 900, true)]
+    [InlineData(false, 844, 390, false)]
+    [InlineData(true, 844, 390, true)]
+    public async Task Status_StaysInViewWhileTheCardsRunPastTheScreen(bool onboarding, int width, int height, bool dark)
     {
-        await using var context = await CreateContextAsync(width, dark);
+        await using var context = await CreateContextAsync(width, dark, height);
         var page = await ProofReviewBrowserTests.PrepareAsync(context, onboarding, fullTracker: true);
         await ClearSampleAsync(page);
         await UploadAsync(page, CreatePages(8));
@@ -107,13 +109,81 @@ public sealed class ProofReviewWorkspaceBrowserTests(PlaywrightBrowserFixture br
         Assert.True(await page.Locator("#biomarker-checklist .proof-tracker-head").EvaluateAsync<bool>("""
             head => {
                 const rect = head.getBoundingClientRect();
-                const top = document.documentElement.classList.contains('sticky-progress-visible') ? 44 : 0;
+                const top = document.querySelector('#site-sticky-progress.visible')?.getBoundingClientRect().bottom ?? 0;
                 const fill = head.querySelector('.proof-tracker-meter > span').getBoundingClientRect();
                 return rect.top >= top - 0.5 && rect.bottom <= innerHeight && fill.width > 0
                     && head.contains(document.elementFromPoint(rect.x + 24, rect.y + rect.height / 2));
             }
             """), $"{scenario}: the tracker band and its meter should stay in view while its items scroll.");
         await ExpectNoHorizontalOverflowAsync(page);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Tracker_WaitsForAnInspectablePageAndKeepsItDuringPreparation(bool onboarding)
+    {
+        await using var context = await CreateContextAsync(390, dark: false);
+        var page = await ProofReviewBrowserTests.PrepareAsync(context, onboarding);
+        await ClearSampleAsync(page);
+        await page.EvaluateAsync("""
+            () => {
+                const optimize = window.optimizeImageClient;
+                window.optimizeImageClient = async (...args) => {
+                    await new Promise(resolve => window.releaseProofFile = resolve);
+                    window.releaseProofFile = null;
+                    return optimize(...args);
+                };
+            }
+            """);
+        var input = page.Locator("#proofPicInput");
+        var tracker = page.Locator("#biomarker-checklist");
+        var checkbox = tracker.Locator(".biomarker-checkbox").First;
+        await input.SetInputFilesAsync(CreatePages(2));
+        await page.WaitForFunctionAsync("() => typeof window.releaseProofFile === 'function'");
+        await Assertions.Expect(tracker).ToBeVisibleAsync();
+        await Assertions.Expect(checkbox).ToBeDisabledAsync();
+        await tracker.Locator(".biomarker-item").First.EvaluateAsync("label => label.click()");
+        await Assertions.Expect(checkbox).Not.ToBeCheckedAsync();
+        await Assertions.Expect(page.Locator(".proof-page-pending")).ToHaveCountAsync(2);
+
+        await page.EvaluateAsync("window.releaseProofFile()");
+        var preview = page.Locator(".proof-page-preview").First;
+        await Assertions.Expect(preview).ToBeEnabledAsync();
+        await Assertions.Expect(input).ToBeDisabledAsync();
+        await checkbox.CheckAsync();
+        await preview.FocusAsync();
+        await page.Keyboard.PressAsync("Enter");
+        var viewer = page.Locator("dialog.lwc-viewer[open]");
+        await Assertions.Expect(viewer).ToBeVisibleAsync();
+        await page.WaitForFunctionAsync("() => document.querySelector('.lwc-viewer-picture')?.naturalWidth > 0");
+        Assert.True(await viewer.EvaluateAsync<bool>("e => e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1"),
+            "The first inspection should fit the whole sheet before the athlete chooses to zoom.");
+        await page.EvaluateAsync("window.firstReadyPreview = document.querySelector('.proof-page-preview')");
+        await page.EvaluateAsync("window.releaseProofFile()");
+        await Assertions.Expect(input).ToBeEnabledAsync();
+        await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+        Assert.True(await preview.EvaluateAsync<bool>("p => p === window.firstReadyPreview"));
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(viewer).ToHaveCountAsync(0);
+        await Assertions.Expect(preview).ToBeFocusedAsync();
+        await Assertions.Expect(checkbox).ToBeCheckedAsync();
+        await preview.PressAsync("Enter");
+        await ProofReviewBrowserTests.EditorReadyAsync(page);
+        await page.Keyboard.PressAsync("Escape");
+
+        var remove = page.Locator(".proof-page-remove");
+        await remove.Last.ClickAsync();
+        await remove.First.ClickAsync();
+        await Assertions.Expect(checkbox).ToBeDisabledAsync();
+        await page.Locator(".proof-undo").ClickAsync();
+        await Assertions.Expect(checkbox).ToBeCheckedAsync();
+        await remove.First.ClickAsync();
+        await input.SetInputFilesAsync(CreatePages(3)[2]);
+        await page.WaitForFunctionAsync("() => typeof window.releaseProofFile === 'function'");
+        await page.EvaluateAsync("window.releaseProofFile()");
+        await Assertions.Expect(checkbox).ToBeEnabledAsync();
+        await Assertions.Expect(checkbox).Not.ToBeCheckedAsync();
     }
 
     [Fact]
@@ -242,14 +312,14 @@ public sealed class ProofReviewWorkspaceBrowserTests(PlaywrightBrowserFixture br
         await Assertions.Expect(dialog.Locator(".proof-review-position")).ToHaveTextAsync("1 / 1");
     }
 
-    private async Task<IBrowserContext> CreateContextAsync(int width, bool dark) =>
+    private async Task<IBrowserContext> CreateContextAsync(int width, bool dark, int height = 844) =>
         await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = 844 },
+            ViewportSize = new() { Width = width, Height = height },
             ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
             ReducedMotion = ReducedMotion.Reduce,
-            IsMobile = width < 600,
-            HasTouch = width < 600
+            IsMobile = width < 600 || height < 480,
+            HasTouch = width < 600 || height < 480
         });
 
     private static Task<double> FillFractionAsync(IPage page) => page.EvaluateAsync<double>(

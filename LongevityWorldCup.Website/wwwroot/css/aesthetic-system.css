@@ -1070,6 +1070,13 @@ html body #biomarker-checklist .proof-tracker-head h4 {
 }
 .proof-page-zoom-hint svg { display: block; width: 100%; height: 100%; overflow: visible; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .proof-page-preview:disabled .proof-page-zoom-hint { display: none; }
+.proof-upload-preparing .proof-page-zoom-hint svg,
+.proof-upload-preparing .proof-page-edit-hint { display: none; }
+.proof-upload-preparing .proof-page-zoom-hint::before {
+    content: "\f002" / "";
+    font-family: var(--fa-style-family-classic, "Font Awesome 6 Free");
+    font-weight: 900;
+}
 .proof-page-caption {
     display: flex;
     flex-direction: column;
@@ -1312,6 +1319,7 @@ html body #biomarker-checklist.proof-tracker > p {
     font-size: var(--lwc-type-sm);
     line-height: 1.45;
 }
+.proof-tracker-items { min-width: 0; margin: 0; padding: 0; border: 0; }
 .proof-tracker-group { padding: var(--lwc-space-1) var(--lwc-space-2); }
 .proof-tracker-group:last-child { padding-bottom: var(--lwc-space-2); }
 .proof-tracker-group + .proof-tracker-group { border-top: 1px solid var(--lwc-border); }
@@ -1331,7 +1339,9 @@ html body #biomarker-checklist .biomarker-item {
     cursor: pointer;
     transition: background-color var(--lwc-duration-fast) var(--lwc-ease), color var(--lwc-duration-fast) var(--lwc-ease);
 }
-html body #biomarker-checklist .biomarker-item:hover { background: var(--lwc-accent-soft); }
+html body #biomarker-checklist .biomarker-item:has(:disabled),
+html body #biomarker-checklist .biomarker-checkbox:disabled { cursor: default; }
+html body #biomarker-checklist .biomarker-item:hover:has(:enabled) { background: var(--lwc-accent-soft); }
 html body #biomarker-checklist .biomarker-item:has(.biomarker-checkbox:checked) { background: var(--lwc-success-soft); }
 html body #biomarker-checklist .biomarker-checkbox {
     flex: 0 0 auto;
@@ -1346,7 +1356,7 @@ html body #biomarker-checklist .biomarker-checkbox:focus-visible { outline: 3px 
 /* Status stays in view in both flows. While a card runs past the screen edge,
    the pages footer (notices, undo, retry) rests above the action dock and the
    tracker band keeps its meter at the top, below the flow's progress strip. */
-@media (min-height: 481px) {
+@media (min-height: 320px) {
     html body #proofImageContainer > .proof-review-feedback {
         position: sticky;
         bottom: var(--flow-action-dock-height, 0px);
@@ -1471,7 +1481,6 @@ body.proof-review-open { overflow: hidden; }
 .proof-review-dialog button { touch-action: manipulation; }
 /* Editing keeps the page central, with selection actions beside the chosen area. */
 .proof-review-dialog.is-editing[open] { display: flex; }
-.proof-review-dialog.is-editing .proof-review-toolbar h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proof-edit-stage { position: relative; flex: 1 1 0; min-height: 64px; overflow: hidden; background: var(--lwc-canvas); touch-action: none; user-select: none; cursor: crosshair; }
 .proof-edit-stage[data-tool="move"] { cursor: grab; }
 .proof-edit-stage[data-tool="move"]:active { cursor: grabbing; }

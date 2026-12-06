@@ -33,8 +33,8 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await Assertions.Expect(title).ToHaveTextAsync(files[0].Name);
         await Assertions.Expect(title).ToBeVisibleAsync();
         await Assertions.Expect(title).ToHaveAttributeAsync("title", files[0].Name);
-        Assert.True(await title.EvaluateAsync<bool>("e => e.clientWidth > 40 && e.clientHeight >= parseFloat(getComputedStyle(e).fontSize)"),
-            "The filename must retain a visible row, with the complete name available on hover.");
+        Assert.True(await title.EvaluateAsync<bool>("e => e.clientWidth > 40 && e.clientHeight >= parseFloat(getComputedStyle(e).fontSize) && e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1"),
+            "The full filename should fit in the editor header, including on touch screens.");
         await page.Locator(".proof-review-close").FocusAsync();
         await page.Keyboard.PressAsync("Enter");
         await Assertions.Expect(page.Locator(".proof-page-preview").First).ToBeFocusedAsync();
@@ -684,12 +684,10 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
     internal static async Task<IPage> PrepareAsync(IBrowserContext context, bool onboarding, bool fullTracker = false)
     {
         await BrowserTestApp.RouteExternalResourcesAsync(context);
-        await context.AddInitScriptAsync("""
+        await context.AddInitScriptAsync(fullTracker ? ProofUploadLayoutBrowserTests.AthleteState : """
             sessionStorage.setItem('selectedAthlete', JSON.stringify({Name:'Proof Review Test',DisplayName:'Proof Review Test',Biomarkers:[]}));
             sessionStorage.setItem('biomarkerData', JSON.stringify({DateOfBirth:{Year:1980,Month:5,Day:20},Biomarkers:[{Date:'2026-09-01',AlbGL:45,GluMmolL:5.1}]}));
             """);
-        // Every Bortz marker, so the tracker runs past the screen.
-        if (fullTracker) await context.AddInitScriptAsync(ProofUploadLayoutBrowserTests.AthleteState);
         var page = await context.NewPageAsync();
         await page.GotoAsync(onboarding ? "/apply?fake=1" : "/play/proof-upload.html", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         if (onboarding)
