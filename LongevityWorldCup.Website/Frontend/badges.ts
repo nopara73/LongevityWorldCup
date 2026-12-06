@@ -1170,19 +1170,31 @@ function placeBadgeTip(tip: HTMLElement, badge: HTMLElement): void {
     const belowRoom = bottomEdge - belowTop - edge;
     const below = tipRect.height > aboveRoom && belowRoom > aboveRoom;
     const room = below ? belowRoom : aboveRoom;
-    // In a short profile viewport a desktop card can fit in full to one
-    // side of its badge even when neither vertical slot is tall enough.
-    if (frame && badgeTipMode === 'card' && tipRect.height > room) {
-        const right = rect.right + gap;
-        const left = rect.left - gap - tipRect.width;
-        const onRight = right + tipRect.width <= rightEdge;
-        if (onRight || left >= leftEdge) {
-            tip.style.maxHeight = `${Math.max(32, bottomEdge - edge - topEdge - overhang)}px`;
+    // A profile frame or a phone with a bottom inset may have more room beside the badge.
+    const deviceLimitsBottom = bottomEdge < view.bottom;
+    if ((frame || deviceLimitsBottom) && badgeTipMode === 'card' && tipRect.height > room) {
+        const rightSpace = rightEdge - rect.right - gap;
+        const leftSpace = rect.left - gap - leftEdge;
+        const onRight = rightSpace >= tipRect.width || (leftSpace < tipRect.width && rightSpace >= leftSpace);
+        const sideWidth = onRight ? rightSpace : leftSpace;
+        const sideHeight = bottomEdge - edge - topEdge - overhang;
+        let fitsBeside = sideWidth >= tipRect.width;
+        if (!fitsBeside && deviceLimitsBottom && sideWidth > 0) {
+            // Narrow a short card only if its entire explanation fits at that width.
+            const originalWidth = tip.style.maxWidth;
+            tip.style.maxWidth = `${sideWidth}px`;
+            const content = tip.querySelector<HTMLElement>('.badge-tip-content')!;
+            fitsBeside = tip.offsetWidth <= sideWidth + 1 && tip.offsetHeight <= sideHeight
+                && content.scrollWidth <= content.clientWidth + 1 && content.scrollHeight <= content.clientHeight + 1;
+            if (!fitsBeside) tip.style.maxWidth = originalWidth;
+        }
+        if (fitsBeside) {
+            tip.style.maxHeight = `${Math.max(32, sideHeight)}px`;
             const center = rect.top + rect.height / 2;
             const height = tip.offsetHeight;
             const top = Math.max(topEdge + overhang, Math.min(center - height / 2, bottomEdge - edge - height));
             tip.dataset['side'] = onRight ? 'right' : 'left';
-            tip.style.left = `${Math.round(onRight ? right : left)}px`;
+            tip.style.left = `${Math.round(onRight ? rect.right + gap : rect.left - gap - tip.offsetWidth)}px`;
             tip.style.top = `${Math.round(top)}px`;
             tip.style.setProperty('--badge-tip-arrow-y', `${Math.max(12, Math.min(height - 12, center - top))}px`);
             tip.style.setProperty('--badge-tip-origin', onRight ? '0 50%' : '100% 50%');
