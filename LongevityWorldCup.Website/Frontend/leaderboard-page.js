@@ -2282,18 +2282,28 @@ function updatePodiumPrizes(podium) {
         panel: podium.querySelector(`.podium-item.${['', 'first', 'second', 'third'][rank]} .podium-item-lower`),
         share: [0, 0.6, 0.25, 0.15][rank]
     }));
-    Promise.all([window.getSharedPrizeFund(), window.fetchPublicJson('/api/bitcoin/btcusd')])
-        .then(([data, tickerData]) => {
-            const prizeFundBTC = data.totalReceivedSatoshis / 1e8 * 0.9;
-            const rate = tickerData.btcToUsdRate;
-            if (!Number.isFinite(prizeFundBTC) || prizeFundBTC < 0 || !Number.isFinite(rate) || rate <= 0) {
-                throw new Error('Prize data is unavailable');
+    const usdRateRequest = window.fetchPublicJson('/api/bitcoin/btcusd')
+        .then(data => {
+            const rate = data?.btcToUsdRate;
+            if (!Number.isFinite(rate) || rate <= 0) throw new Error('BTC to USD rate is unavailable');
+            return rate;
+        })
+        .catch(error => {
+            console.error('Error fetching podium exchange rate:', error);
+            return null;
+        });
+    Promise.all([window.getSharedPrizeFund(), usdRateRequest])
+        .then(([data, rate]) => {
+            const satoshis = data?.totalReceivedSatoshis;
+            if (!Number.isFinite(satoshis) || satoshis < 0) {
+                throw new Error('Prize fund is unavailable');
             }
+            const prizeFundBTC = satoshis / 1e8 * 0.9;
             panels.forEach(({ panel, share }) => {
                 if (!panel?.isConnected) return;
                 const btc = prizeFundBTC * share;
                 panel.querySelector('.btc-amount').textContent = `(${btc.toFixed(8)} BTC)`;
-                panel.querySelector('.prize-money').textContent = `$${(btc * rate).toFixed(2)}`;
+                panel.querySelector('.prize-money').textContent = rate === null ? '—' : `$${(btc * rate).toFixed(2)}`;
             });
         })
         .catch(error => console.error('Error fetching podium prize amounts:', error))
