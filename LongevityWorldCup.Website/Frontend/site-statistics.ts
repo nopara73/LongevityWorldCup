@@ -1036,7 +1036,11 @@
         trafficChartObserver.observe(svg.parentElement!);
         draw();
         // The shared crosshair reads the same day the bar click would pick.
+        const narrow = window.matchMedia("(max-width: 900px)");
+        const header = document.querySelector<HTMLElement>(".stats-header");
+        const tabs = el("statsTabs");
         disposeTrafficCrosshair = window.LwcCharts?.crosshair(svg, {
+            stickyHeader: () => narrow.matches ? tabs : header,
             points: () => Array.from(svg.querySelectorAll<SVGRectElement>("rect[data-day]")).map(bar => {
                 const day = bar.dataset["day"] || "";
                 const point = points.find(item => item.day === day);

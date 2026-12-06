@@ -45,12 +45,15 @@ public sealed class AthleteReturnNavigationBrowserTests(
     {
         await using var context = await CreateContextAsync(width);
         var page = await OpenLeaderboardAsync(context);
+        var links = page.Locator(".leaderboard tbody a.athlete-name:visible");
+        const string readPaths = "links => links.map(link => link.getAttribute('href'))";
+        var filteredPaths = await links.EvaluateAllAsync<string[]>(readPaths);
         await OpenMichaelAsync(page);
         await page.Locator("#closeAthleteDetailsModal").ClickAsync();
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
         Assert.Equal(FilteredPath, new Uri(page.Url).PathAndQuery);
         await Assertions.Expect(page.Locator("#athleteSearch")).ToHaveValueAsync("michael");
-        await Assertions.Expect(page.Locator(".leaderboard tbody .athlete-name:visible")).ToHaveCountAsync(2);
+        Assert.Equal(filteredPaths, await links.EvaluateAllAsync<string[]>(readPaths));
 
         await page.GoBackAsync();
         Assert.Equal("/about", new Uri(page.Url).AbsolutePath);
@@ -144,7 +147,7 @@ public sealed class AthleteReturnNavigationBrowserTests(
     {
         await using var context = await CreateContextAsync();
         var page = await OpenLeaderboardAsync(context);
-        var trigger = page.Locator(".leaderboard tbody .athlete-name").Filter(new() { HasText = "Michael Lustgarten" }).First;
+        var trigger = MichaelLink(page);
         await trigger.FocusAsync();
         await trigger.PressAsync("Enter");
         await WaitForProfileAsync(page, Michael);
@@ -171,7 +174,7 @@ public sealed class AthleteReturnNavigationBrowserTests(
     {
         await using var context = await CreateContextAsync(width);
         var page = await OpenLeaderboardAsync(context);
-        var name = page.Locator(".leaderboard tbody .athlete-name").Filter(new() { HasText = "Michael Lustgarten" }).First;
+        var name = MichaelLink(page);
         var row = name.Locator("xpath=ancestor::tr");
         var opener = source == "portrait" ? row.Locator(".athlete-profile-link") : name;
         if (source == "row")
@@ -325,7 +328,7 @@ public sealed class AthleteReturnNavigationBrowserTests(
         if (!direct)
         {
             await page.GoBackAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-            await Assertions.Expect(page.Locator(".leaderboard tbody .athlete-name:visible").Filter(new() { HasText = "Michael Lustgarten" })).ToBeFocusedAsync();
+            await Assertions.Expect(MichaelLink(page)).ToBeFocusedAsync();
             Assert.Equal(FilteredPath, new Uri(page.Url).PathAndQuery);
         }
     }
@@ -415,16 +418,19 @@ public sealed class AthleteReturnNavigationBrowserTests(
         await NavigateToDocumentAsync(page, "/about");
         await NavigateToDocumentAsync(page, FilteredPath);
         await page.WaitForFunctionAsync("() => document.getElementById('leaderboardStatus')?.textContent === 'Leaderboard loaded.'");
-        await Assertions.Expect(page.Locator(".leaderboard tbody .athlete-name:visible")).ToHaveCountAsync(2);
+        await Assertions.Expect(MichaelLink(page)).ToBeVisibleAsync();
         return page;
     }
 
     private static Task<IResponse?> NavigateToDocumentAsync(IPage page, string path)
         => page.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
 
+    private static ILocator MichaelLink(IPage page)
+        => page.Locator($".leaderboard tbody a.athlete-name[href='/athlete/{Michael}']");
+
     private static async Task OpenMichaelAsync(IPage page)
     {
-        await page.Locator(".leaderboard tbody .athlete-name").Filter(new() { HasText = "Michael Lustgarten" }).First.ClickAsync();
+        await MichaelLink(page).ClickAsync();
         await WaitForProfileAsync(page, Michael);
     }
 

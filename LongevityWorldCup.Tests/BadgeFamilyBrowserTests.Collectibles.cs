@@ -45,15 +45,18 @@ public sealed partial class BadgeFamilyBrowserTests
             var failures = await tip.EvaluateAsync<string[]>("""
                 async tip => {
                     const failures=[];
-                    const start=performance.now();
+                    // A stalled callback can consume wall time without advancing the animation.
+                    let firstFrame;
+                    let frame;
                     do {
-                        await new Promise(requestAnimationFrame);
+                        frame = await new Promise(requestAnimationFrame);
+                        firstFrame ??= frame;
                         const r=tip.getBoundingClientRect();
                         // A sheet enters from below the screen; its horizontal
                         // bounds and its settled vertical bounds must still fit.
                         if(r.left < -0.6 || r.right > document.documentElement.clientWidth+0.6) failures.push('horizontal '+JSON.stringify(r));
                         if(tip.dataset.side !== 'sheet' && (r.top < -0.6 || r.bottom > innerHeight+0.6)) failures.push('vertical '+JSON.stringify(r));
-                    } while(performance.now()-start<700);
+                    } while (frame - firstFrame < 700);
                     const r=tip.getBoundingClientRect(), c=tip.querySelector('.badge-tip-content');
                     if(r.top<0 || r.bottom>innerHeight+0.6) failures.push('settled vertical');
                     if(c.scrollHeight!==c.clientHeight || c.scrollWidth!==c.clientWidth) failures.push('short content scrolls');
