@@ -67,6 +67,8 @@ public sealed partial class BioageResultScoreboardBrowserTests(
     [Theory]
     [InlineData("/pheno-age", 390, 844, true)]
     [InlineData("/bortz-age", 390, 844, true)]
+    [InlineData("/pheno-age", 390, 960, true)]
+    [InlineData("/bortz-age", 390, 960, true)]
     [InlineData("/pheno-age", 1440, 900, false)]
     [InlineData("/bortz-age", 1440, 900, false)]
     public async Task Result_CompletesItsInitialScrollWhenPendingRankLoads(string path, int width, int height, bool reducedMotion)
@@ -86,18 +88,33 @@ public sealed partial class BioageResultScoreboardBrowserTests(
         await page.WaitForFunctionAsync("() => document.querySelector('[data-bioage-result-rank]')?.getAttribute('aria-busy') === 'true'");
         await page.WaitForFunctionAsync("() => document.querySelector('.bioageform.show')?.dataset.bioageResultStage === 'rank'");
         await page.WaitForFunctionAsync("() => { const age = document.querySelector('#animatedAge').getBoundingClientRect(); return age.top >= 0 && age.bottom <= innerHeight; }");
+        var pendingScroll = await page.EvaluateAsync<double>("scrollY");
         await page.EvaluateAsync("window.__releaseRank()");
         await page.WaitForFunctionAsync("() => document.querySelector('[data-bioage-result-rank]')?.getAttribute('aria-busy') === 'false'");
-        await page.WaitForFunctionAsync("() => { const rank = document.querySelector('[data-bioage-result-rank]').getBoundingClientRect(); const dock = document.querySelector('.phenoage-result-actions, .bioage-result-actions').getBoundingClientRect(); return rank.bottom <= dock.top - 8; }");
+        await page.WaitForFunctionAsync("pendingScroll => scrollY > pendingScroll + 2", pendingScroll);
         var layout = await page.EvaluateAsync<double[]>(
             """
             () => {
+                const result = document.querySelector('.bioageform.show').getBoundingClientRect();
+                const headerBottom = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop);
+                const age = document.getElementById('animatedAge').getBoundingClientRect();
                 const rank = document.querySelector('[data-bioage-result-rank]').getBoundingClientRect();
                 const actions = document.querySelector('.phenoage-result-actions, .bioage-result-actions').getBoundingClientRect();
-                return [rank.bottom, actions.top, window.scrollY];
+                return [result.top, headerBottom, age.bottom, rank.bottom, actions.top];
             }
             """);
-        Assert.True(layout[0] <= layout[1] - 8, $"{path}: loaded rank ends at {layout[0]}px behind actions at {layout[1]}px.");
+        var (resultTop, headerBottom, ageBottom, rankBottom, dockTop) = (layout[0], layout[1], layout[2], layout[3], layout[4]);
+        var scenario = $"{path} {width}x{height}";
+        Assert.True(resultTop >= headerBottom - 1, $"{scenario}: the result starts behind the header ({resultTop} < {headerBottom}).");
+        Assert.True(ageBottom <= dockTop - 8, $"{scenario}: the age ends behind the actions ({ageBottom} >= {dockTop}).");
+
+        if (rankBottom - resultTop > dockTop - 8 - headerBottom)
+        {
+            // A tall result has to remain readable from the start and let the reader scroll to the rank.
+            await page.EvaluateAsync("window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' })");
+            rankBottom = await page.Locator("[data-bioage-result-rank]").EvaluateAsync<double>("element => element.getBoundingClientRect().bottom");
+        }
+        Assert.True(rankBottom <= dockTop - 8, $"{scenario}: loaded rank ends at {rankBottom}px behind actions at {dockTop}px.");
     }
 
     [Theory]
