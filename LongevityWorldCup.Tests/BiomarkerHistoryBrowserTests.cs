@@ -677,11 +677,19 @@ public sealed class BiomarkerHistoryBrowserTests(
         await page.Locator("#ageTabPheno").PressAsync("ArrowLeft");
         await Expect(page.Locator("#ageTabBortz")).ToBeFocusedAsync();
         await Expect(select).ToHaveValueAsync("1");
+        Assert.True(await select.EvaluateAsync<bool>("""
+            select => {
+                const option = select.selectedOptions[0];
+                document.getElementById('ageTabBortz').click();
+                return select.selectedOptions[0] === option;
+            }
+            """), "Reactivating the selected clock must retain the current date option.");
         if (width > 480)
         {
-            await page.Locator("#ageResultEarlier").ClickAsync();
+            await page.Locator("#ageResultEarlier").PressAsync("Enter");
             await Expect(select).ToHaveValueAsync("0");
             await Expect(page.Locator("#ageResultEarlier")).ToBeDisabledAsync();
+            await Expect(select).ToBeFocusedAsync();
             await page.Locator("#ageResultLater").ClickAsync();
             await Expect(select).ToHaveValueAsync("1");
         }
@@ -1012,11 +1020,12 @@ public sealed class BiomarkerHistoryBrowserTests(
     }
 
     [Theory]
-    [InlineData(320, 640, true)]
-    [InlineData(390, 844, false)]
-    [InlineData(768, 1024, true)]
-    [InlineData(1440, 900, false)]
-    public async Task ProfileRadar_SitsOnTheCardsCentreLineAtOneSizeFromTabletUp(int width, int height, bool dark)
+    [InlineData(320, 640, true, 100)]
+    [InlineData(390, 844, false, 100)]
+    [InlineData(768, 1024, true, 100)]
+    [InlineData(768, 1024, true, 200)]
+    [InlineData(1440, 900, false, 100)]
+    public async Task ProfileRadar_SitsOnTheCardsCentreLineAtOneSizeFromTabletUp(int width, int height, bool dark, int textPercent)
     {
         await using var context = await NewContextAsync(width, dark, touch: width < 600);
         var athlete = await HistoryAthleteAsync("Benjamin Garden", 44, partial: false);
@@ -1025,6 +1034,11 @@ public sealed class BiomarkerHistoryBrowserTests(
         var page = await context.NewPageAsync();
         await page.SetViewportSizeAsync(width, height);
         await page.GotoAsync("/athlete/benjamin-garden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        if (textPercent != 100)
+        {
+            await page.EvaluateAsync("size => document.documentElement.style.fontSize = size", $"{textPercent}%");
+            await Expect(page.Locator("html")).ToHaveCSSAsync("font-size", "32px");
+        }
         await page.WaitForFunctionAsync("() => window.Chart?.getChart(document.getElementById('ageRadarChart'))?.scales?.r?.drawingArea > 0");
         await page.EvaluateAsync("() => document.fonts.ready");
 
@@ -1044,10 +1058,10 @@ public sealed class BiomarkerHistoryBrowserTests(
                     if (Math.abs(offset) > 1.5) problems.push(`the web sits ${offset.toFixed(1)}px off the card's centre line`);
                     // A tablet card is wider than a desktop one; the dial must not balloon past the desktop size.
                     if (innerWidth > 480 && scale.drawingArea > 160) problems.push(`the web's radius grows to ${scale.drawingArea}px`);
-                    // The room that centres the web is blank: each axis still paints its own name and the real percentile.
+                    // Each axis paints its own name and the real percentile after fitting.
                     chart.data.labels.forEach((name, index) => {
                         const lines = scale._pointLabels[index];
-                        const painted = lines.slice(0, -1).join(' ').replace(/\u2009/g, '').trim();
+                        const painted = lines.slice(0, -1).join(' ');
                         if (painted.replace(/\s+/g, '') !== name.replace(/\s+/g, '')) problems.push(`${name} paints as ${JSON.stringify(lines)}`);
                         if (lines.at(-1) !== String(chart.data.datasets[0].data[index])) problems.push(`${name} shows ${lines.at(-1)}`);
                     });
@@ -1103,6 +1117,21 @@ public sealed class BiomarkerHistoryBrowserTests(
         await Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
         var opener = page.GetByRole(AriaRole.Link, new() { Name = "View stats of Benjamin Garden", Exact = true }).First;
         await opener.ClickAsync();
+        await AssertRadarDrawingBoundsAsync(page);
+        // Hold the presentation transform at an intermediate clock fold while the layout narrows.
+        var wrapper = page.Locator("#ageRadarWrapper");
+        await wrapper.EvaluateAsync("el => el.style.transform = 'scale(.85)'");
+        await page.SetViewportSizeAsync(320, 844);
+        await page.WaitForFunctionAsync("() => Chart.getChart(document.getElementById('ageRadarChart')).width < 300");
+        await wrapper.EvaluateAsync("""
+            async el => {
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                el.style.removeProperty('transform');
+            }
+            """);
+        Assert.True(await wrapper.EvaluateAsync<bool>("""
+            el => Math.abs(Chart.getChart(el.querySelector('canvas')).width - el.clientWidth) <= 1
+            """), "After a clock fold the web must match the resized canvas's layout width.");
         foreach (var (width, height) in new[] { (390, 844), (700, 400), (1440, 600), (320, 720) })
         {
             await page.SetViewportSizeAsync(width, height);

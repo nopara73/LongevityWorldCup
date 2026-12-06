@@ -59,8 +59,7 @@
 
     interface RadarLabelChart {
         readonly width: number;
-        readonly height: number;
-        readonly data: { readonly labels?: readonly unknown[]; readonly datasets: ReadonlyArray<{ readonly data: readonly unknown[] }> };
+        readonly data: { readonly datasets: ReadonlyArray<{ readonly data: readonly unknown[] }> };
     }
 
     interface RadarPluginChart {
@@ -292,7 +291,6 @@
     var radarInput: AbortController | null = null;
     var radarResizeObserver: ResizeObserver | null = null;
     var clockTabResizeObserver: ResizeObserver | null = null;
-    var radarResizeFrame = 0;
     var radarBuildGeneration = 0;
     var radarBuildFrame = 0;
     var radarBuildTimer = 0;
@@ -301,22 +299,33 @@
 
     const radarMotionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 
-    function scheduleRadarResize() {
-        if (radarResizeFrame) return;
-        var requestFrame = window.requestAnimationFrame || function (callback) { return window.setTimeout(callback, 0); };
-        radarResizeFrame = requestFrame(function () {
-            radarResizeFrame = 0;
-            if (radarChartInstance) radarChartInstance.resize();
-        });
+    let radarScaleOwner: RadarChartConstructor | undefined;
+    function radarScaleType(Chart: RadarChartConstructor): string {
+        if (!Chart.RadialLinearScale) return 'radialLinear';
+        if (radarScaleOwner !== Chart) {
+            class AthleteRadarScale extends Chart.RadialLinearScale {
+                static readonly id = 'athleteRadar';
+
+                override setCenterPoint(left: number, right: number, top: number, bottom: number): void {
+                    // Chart.js has already measured the real labels. Reserve equal space on
+                    // both sides when it fits within the scale's half-radius shrink limit.
+                    const side = Math.max(left, right);
+                    if (side <= this.drawingArea / 2 - 1) {
+                        super.setCenterPoint(side, side, top, bottom);
+                    } else {
+                        super.setCenterPoint(left, right, top, bottom);
+                    }
+                }
+            }
+            Chart.register(AthleteRadarScale);
+            radarScaleOwner = Chart;
+        }
+        return 'athleteRadar';
     }
 
     function cancelRadarResize() {
         radarResizeObserver?.disconnect();
         radarResizeObserver = null;
-        if (!radarResizeFrame) return;
-        if (window.cancelAnimationFrame) window.cancelAnimationFrame(radarResizeFrame);
-        else window.clearTimeout(radarResizeFrame);
-        radarResizeFrame = 0;
     }
 
     function cancelRadarBuild(): void {
@@ -493,14 +502,13 @@
             radarDrawInObserver.observe(host);
         }
         updateViewport();
-        if ('ResizeObserver' in window) {
-            radarResizeObserver = new ResizeObserver((entries, observer) => {
-                if (observer !== radarResizeObserver) return;
-                if (entries.some(entry => entry.target !== host)) updateViewport();
-                if (entries.some(entry => entry.target === host)) scheduleRadarResize();
+        if (scroller && 'ResizeObserver' in window) {
+            // Chart.js observes the wrapper's content box. Measuring it again during
+            // the clock fold would substitute its transformed size for its layout size.
+            radarResizeObserver = new ResizeObserver((_, observer) => {
+                if (observer === radarResizeObserver) updateViewport();
             });
-            radarResizeObserver.observe(host);
-            if (scroller) radarResizeObserver.observe(scroller);
+            radarResizeObserver.observe(scroller);
             if (header) radarResizeObserver.observe(header);
         }
     }
@@ -740,7 +748,7 @@
         var hasPheno = pheno.readings.length > 0;
         var hasBortz = bortz.readings.length > 0;
         var bothClocks = hasPheno && hasBortz;
-        var useBortz = hasBortz;
+        var useBortz: boolean | undefined;
         var visualization = document.getElementById('ageVisualization');
         if (visualization) visualization.hidden = !hasPheno && !hasBortz;
         if (switchEl) switchEl.classList.toggle('visible', hasPheno || hasBortz);
@@ -768,8 +776,12 @@
             // The web takes the chosen clock's colour, so set it before the chart redraws.
             if (canvas) canvas.dataset.clock = useBortz ? 'bortz' : 'pheno';
             applyRadarData(reading.data);
-            updateCenterAndFallback(reading.bio, reading.chrono, useBortz);
+            updateCenterAndFallback(reading.bio, reading.chrono, useBortz === true);
             if (select) select.value = String(index);
+            if ((index === 0 && document.activeElement === earlier)
+                || (index === state.readings.length - 1 && document.activeElement === later)) {
+                select?.focus({ preventScroll: true });
+            }
             if (earlier) earlier.disabled = index === 0;
             if (later) later.disabled = index === state.readings.length - 1;
             if (resultDate) {
@@ -793,6 +805,7 @@
         }
 
         function selectClock(isBortz: boolean): void {
+            if (isBortz === useBortz) return;
             var state = isBortz ? bortz : pheno;
             var reading = state.readings[state.selectedIndex];
             if (!reading) return;
@@ -833,11 +846,15 @@
         var clockTablist = tabBortz?.parentElement || null;
         function placeClockGlide(): void {
             var selected = useBortz ? tabBortz : tabPheno;
-            if (!clockTablist || !selected || !selected.offsetWidth) return;
+            if (!clockTablist || !selected) return;
+            const width = selected.offsetWidth;
+            if (!width) return;
+            const left = selected.offsetLeft;
+            const top = selected.offsetTop + selected.offsetHeight - 2;
             clockTablist.dataset.glide = useBortz ? 'bortz' : 'pheno';
-            clockTablist.style.setProperty('--clock-tab-x', selected.offsetLeft + 'px');
-            clockTablist.style.setProperty('--clock-tab-y', (selected.offsetTop + selected.offsetHeight - 2) + 'px');
-            clockTablist.style.setProperty('--clock-tab-w', selected.offsetWidth + 'px');
+            clockTablist.style.setProperty('--clock-tab-x', left + 'px');
+            clockTablist.style.setProperty('--clock-tab-y', top + 'px');
+            clockTablist.style.setProperty('--clock-tab-w', width + 'px');
         }
         if (clockTablist && 'ResizeObserver' in window) {
             clockTabResizeObserver = new ResizeObserver(placeClockGlide);
@@ -863,7 +880,7 @@
         }
         if (tabPheno) tabPheno.onkeydown = handleClockKey;
         if (tabBortz) tabBortz.onkeydown = handleClockKey;
-        selectClock(useBortz);
+        selectClock(hasBortz);
 
         function renderRadar(): void {
             if (buildGeneration !== radarBuildGeneration || !wrapper || !fallback) return;
@@ -946,69 +963,10 @@
             // Each domain carries its percentile under its name, like a labelled axis.
             // It always prints the real result: only the shape animates.
             function axisLabelSize(width: number): number { return width >= 420 ? 12 : 11; }
-            function axisLabelNames(label: string, width: number): string[] {
-                return width < 260 ? wrapRadarText(label, Math.max(32, width * .28), 11, '500') : [label];
-            }
-            function textWidth(text: string, size: number): number {
-                radarTextContext.save();
-                radarTextContext.font = '500 ' + size + 'px ' + fontFamily;
-                var measured = radarTextContext.measureText(text).width;
-                radarTextContext.restore();
-                return measured;
-            }
-            function valueLines(chart: RadarLabelChart, label: string, index: number): string[] {
-                var value = Number(chart.data.datasets[0]?.data[index]);
-                var names = axisLabelNames(label, chart.width);
-                return Number.isFinite(value) ? names.concat(String(Math.round(value))) : names;
-            }
-            // Chart.js shrinks the web by at most half its radius to fit the labels.
-            // Once a side label needs more than that, only Chart.js's own off-centre
-            // shift keeps the wider side on the canvas, so centring steps aside.
-            var centringCheck = { key: '', fits: false };
-            function centringFits(chart: RadarLabelChart): boolean {
-                var labels = chart.data.labels || [];
-                var key = chart.width + 'x' + chart.height + ':' + labels.join('|') + ':' + chart.data.datasets[0]?.data.join('|');
-                if (centringCheck.key === key) return centringCheck.fits;
-                var inset = chart.width < 160 ? 12 : 4;
-                var halfWidth = chart.width / 2 - inset;
-                var radius = Math.floor(Math.min(chart.width, chart.height) / 2) - inset;
-                var size = axisLabelSize(chart.width);
-                var movement = 0;
-                labels.forEach(function (name, index) {
-                    var across = Math.abs(Math.cos(2 * Math.PI * index / labels.length - Math.PI / 2));
-                    if (across < 0.05) return;
-                    var widest = Math.max(...valueLines(chart, String(name), index).map(function (line) { return textWidth(line, size); }));
-                    movement = Math.max(movement, ((radius + 6) * across + widest - halfWidth) / across);
-                });
-                centringCheck = { key: key, fits: movement < radius / 2 - 1 };
-                return centringCheck.fits;
-            }
-            // Chart.js centres the web between the widest labels on either side, so
-            // one long name ("Inflammation") pushes the web off the card's centre
-            // line. A side label is padded with blank space on its outer side up to
-            // its mirror label's width: both sides claim the same room, and the web,
-            // its top and bottom labels, the date above and the figure below share
-            // one centre. The painted text is unchanged.
             function axisLabelLines(chart: RadarLabelChart | undefined, label: string, index: number): string[] {
-                var value = Number(chart?.data.datasets[0]?.data[index]);
-                var width = chart?.width ?? 420;
-                var names = axisLabelNames(label, width);
-                var labels = chart?.data.labels || [];
-                var count = labels.length;
-                var across = count ? Math.cos(2 * Math.PI * index / count - Math.PI / 2) : 0;
-                if (chart && Math.abs(across) > 0.05 && names.length && centringFits(chart)) {
-                    var size = axisLabelSize(width);
-                    var widths = names.map(function (name) { return textWidth(name, size); });
-                    var mirror = axisLabelNames(String(labels[(count - index) % count] ?? ''), width);
-                    var room = Math.max(...mirror.map(function (name) { return textWidth(name, size); })) - Math.max(...widths);
-                    var space = textWidth('\u2009', size);
-                    var spaces = space > 0.5 ? Math.round(room / space) : 0;
-                    if (spaces > 0) {
-                        var line = widths.indexOf(Math.max(...widths));
-                        var blank = '\u2009'.repeat(spaces);
-                        names[line] = across > 0 ? names[line] + blank : blank + names[line];
-                    }
-                }
+                const width = chart?.width ?? 420;
+                const names = width < 260 ? wrapRadarText(label, Math.max(32, width * .28), axisLabelSize(width), '500') : [label];
+                const value = Number(chart?.data.datasets[0]?.data[index]);
                 return Number.isFinite(value) ? names.concat(String(Math.round(value))) : names;
             }
             function tooltipFont(context: { readonly chart: { readonly width: number } }): { family: string; size: number; lineHeight: number } {
@@ -1350,16 +1308,16 @@
                                     var contributorLines = contrib?.[idx];
                                     if (!contributorLines?.length) return [];
                                     var compact = chart.width < 260 || chart.height < 180;
-                                    var wrapped = contributorLines.flatMap(function (line) {
+                                    return contributorLines.flatMap(function (line) {
                                         return wrapRadarText(line, Math.max(32, chart.width - (compact ? 12 : 20)), chart.width < 260 ? 11 : 12);
                                     });
-                                    return compact ? wrapped : [''].concat(wrapped);
                                 }
                             }
                         }
                     },
                     scales: {
                         r: {
+                            type: radarScaleType(ChartConstructor),
                             min: 0,
                             max: RADAR_SCALE_MAX_PERCENTILE,
                             beginAtZero: true,

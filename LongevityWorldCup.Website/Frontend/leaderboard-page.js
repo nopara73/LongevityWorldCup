@@ -3172,11 +3172,15 @@ function getAthleteDialogNeighbours(slug = modal.querySelector('.modal-content')
     return { previous: null, next: null };
 }
 
-function focusAvailableAthleteStep(neighbours) {
+function focusAvailableAthleteStep(neighbours, group) {
     const focused = document.activeElement;
-    if (!focused?.matches('.athlete-step') || !modal.contains(focused) || neighbours[focused.dataset.step]) return;
-    const replacement = focused.closest('.athlete-steps')?.querySelector(`.athlete-step:not([data-step="${focused.dataset.step}"])`);
-    if (!replacement || !neighbours[replacement.dataset.step]) return;
+    if (!focused?.matches('.athlete-step') || !modal.contains(focused)) return;
+    const step = focused.dataset.step;
+    const direction = neighbours[step] ? step : (step === 'next' ? 'previous' : 'next');
+    if (!neighbours[direction]) return;
+    const controls = group || focused.closest('.athlete-steps');
+    const replacement = controls?.querySelector(`.athlete-step[data-step="${direction}"]`);
+    if (!replacement || replacement === focused) return;
     if (replacement.disabled) replacement.disabled = false;
     replacement.focus({ preventScroll: true });
 }
@@ -3218,8 +3222,9 @@ function stepAthleteDialog(direction) {
         || (window.LwcImageViewer?.isOpen() || modal.querySelector('#athleteShareMenu:not([hidden])'))) return false;
     const target = getAthleteDialogNeighbours()[direction];
     if (!target) return false;
-    // Transfer boundary focus before hydration invalidates the card's layout.
-    focusAvailableAthleteStep(getAthleteDialogNeighbours(normalizeAthleteSlugForLookup(target.athleteSlug || target.name)));
+    // Paging returns to the top, where the main buttons take over from the sticky header.
+    const neighbours = getAthleteDialogNeighbours(normalizeAthleteSlugForLookup(target.athleteSlug || target.name));
+    focusAvailableAthleteStep(neighbours, modalContent.querySelector(':scope > .athlete-steps'));
     modalContent.dataset.athleteStep = direction;
     fetchFullAthleteData(target.name, target, { suppressGuessMyAge: true, historyMode: 'step' });
     return true;

@@ -400,8 +400,9 @@
        Wider cards stop at the desktop web's size instead of growing the dial
        until its labels drift away from it and the figure leaves the screen. */
     #detailsModal .age-radar-wrapper {
-        width: min(calc(100% + 2 * min(1rem, 16px)), 28rem);
-        margin-inline: max(calc(-1 * min(1rem, 16px)), calc((100% - 28rem) / 2));
+        --radar-max-width: 448px;
+        width: min(calc(100% + 2 * min(1rem, 16px)), var(--radar-max-width));
+        margin-inline: max(calc(-1 * min(1rem, 16px)), calc((100% - var(--radar-max-width)) / 2));
         aspect-ratio: 6 / 5;
     }
 }
