@@ -112,6 +112,8 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
     #athleteLeaderboard.leaderboard--ordered > table :is(.sponsor-th,.sponsor-td) { display:none; }
     #athleteLeaderboard.leaderboard--ordered > table thead th[data-order-key="metric"] { width:clamp(104px,11cqi,8.5rem); }
     #athleteLeaderboard.leaderboard--ordered > table thead th.leaderboard-order-column { width:clamp(96px,calc(22cqi - 7.25rem),9rem); min-width:0; }
+    /* A narrow value column still widens for its heading's longest word. */
+    #athleteLeaderboard.leaderboard--ordered > table thead th.leaderboard-order-column .leaderboard-column-order { grid-template-columns:auto minmax(min-content,1fr); }
     #athleteLeaderboard.leaderboard--ordered > table thead .media-contact-th { width:clamp(72px,8cqi,6rem); min-width:0; word-break:normal; }
     .leaderboard--ordered > table th[data-order-key="name"], .leaderboard--ordered > table td.athlete-td { width:auto; }
     /* Ordered rows keep the board's one line: portrait, name, then the badge row
@@ -119,7 +121,7 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
     .leaderboard--ordered table tbody tr:not(.no-results):not(.tier-separator) .athlete-td {
         display:flex; flex-wrap:wrap; column-gap:.65rem; row-gap:.4rem;
     }
-    .leaderboard--ordered table tbody .athlete-td > .athlete-identity { flex:1 1 8rem; max-width:18.5rem; }
+    .leaderboard--ordered table tbody .athlete-td > .athlete-identity { flex:1 1 7rem; max-width:18.5rem; }
     .leaderboard--ordered table tbody .athlete-td .badge-section { flex:none; width:calc(4 * 32px + 3 * .4rem); min-width:0; }
     .leaderboard--ordered table tbody .athlete-td .badge-section:empty { display:none; }
     .leaderboard--ordered table .age-reduction { white-space:nowrap; }
@@ -179,6 +181,7 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
     @media (min-width:769px) {
         .leaderboard--ordered table tbody tr:not(.no-results):not(.tier-separator) .athlete-td { flex-wrap:nowrap; }
         .leaderboard--ordered table tbody .athlete-td > .athlete-identity { flex:0 1 auto; max-width:none; }
+        #athleteLeaderboard.leaderboard--ordered > table thead th.leaderboard-order-column .leaderboard-column-order { grid-template-columns:auto minmax(0,1fr); }
     }
     .leaderboard--ordered .athlete-td :is(.badge-section,.athlete-name-links) { display:none; }
     #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > .age-reduction-td { grid-column:var(--order-score-column); grid-row:var(--order-value-row); text-align:right; align-items:flex-end; }

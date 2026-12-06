@@ -713,7 +713,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
     }
 
     [Theory]
-    [InlineData("/leaderboard?sort=pheno&then=age&thenDir=desc", 1440, false)]
+    [InlineData("/leaderboard?sort=age&then=phenoImprovement", 1440, false)]
     [InlineData("/leaderboard?sort=hba1c&then=glucose", 1280, true)]
     [InlineData("/leaderboard?sort=tests", 1024, false)]
     [InlineData("/?sort=pheno&then=age&thenDir=desc", 1440, true)]
@@ -748,6 +748,13 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
                 if (!board.classList.contains('leaderboard--ordered')) problems.push('The board is not ordered.');
                 if (getComputedStyle(board.querySelector('thead .sponsor-th')).display !== 'none') problems.push('The empty sponsor column still takes room from the selected values.');
                 if (document.documentElement.scrollWidth > innerWidth) problems.push('Horizontal page overflow.');
+                for (const header of board.querySelectorAll('thead th')) {
+                    const cell = header.getBoundingClientRect(), walker = document.createTreeWalker(header, NodeFilter.SHOW_TEXT);
+                    while (walker.nextNode()) {
+                        const range = document.createRange(); range.selectNodeContents(walker.currentNode);
+                        if ([...range.getClientRects()].some(text => text.width && (text.left < cell.left - 1 || text.right > cell.right + 1))) problems.push(`Clipped heading: ${walker.currentNode.textContent.trim()}`);
+                    }
+                }
                 const rows = [...board.querySelectorAll('tbody tr[data-athlete-name]')].slice(0, 20).map(row => ({
                     row, cell: row.querySelector('.athlete-td').getBoundingClientRect(),
                     portrait: row.querySelector('.portrait-wrapper').getBoundingClientRect(),
