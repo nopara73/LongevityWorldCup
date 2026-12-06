@@ -3,9 +3,12 @@
 //
 // - Chart.js charts get one theme (type, grid, tooltip shape), a crosshair
 //   that follows the tooltip as it glides between points, a halo on the
-//   point being read, a draw-in sweep when the chart scrolls into view, and
-//   quiet single-point and empty states. This works through a global
-//   Chart.js plugin, so existing charts adopt it without being edited.
+//   point being read, a draw-in when the chart scrolls into view, and quiet
+//   single-point and empty states. This works through a global Chart.js
+//   plugin, so existing charts adopt it without being edited. On a scatter
+//   whose subject is one athlete, only that athlete's dated trail draws in.
+// - `readout()` docks a chart's tooltip text over a host element (a legend
+//   line), so reading a point by hover or touch never covers the data.
 // - SVG charts call `crosshair()` for the same guide and tooltip.
 // - `count()` rolls a figure to its value with a drawn overlay. The element
 //   keeps its real text throughout, so reading, copying, tests and assistive
@@ -44,6 +47,7 @@ interface LwcChartsApi {
     readonly token: (name: string, scope?: Element | null) => string;
     readonly motion: () => boolean;
     readonly install: (chart: unknown) => void;
+    readonly readout: (chart: unknown, host: HTMLElement, controls: HTMLElement) => void;
 }
 
 interface Window {
@@ -455,27 +459,51 @@ interface Window {
 
     // --- Chart.js -----------------------------------------------------------------
 
-    type Point = { x: number; y: number; skip?: boolean };
+    type Point = { x: number; y: number; skip?: boolean; options?: { radius?: number; borderWidth?: number } };
     type Meta = { type?: string; hidden?: boolean; data: Point[] };
+    type Area = { left: number; right: number; top: number; bottom: number };
+    type TooltipItem = { datasetIndex: number; index: number; raw?: { isAthlete?: boolean } };
+    type TooltipModel = {
+        opacity: number;
+        caretX: number;
+        caretY: number;
+        options?: { borderColor?: unknown };
+        title?: string[];
+        beforeBody?: string[];
+        body?: { lines: string[] }[];
+        dataPoints?: TooltipItem[];
+        getActiveElements?(): { datasetIndex: number; index: number }[];
+        setActiveElements?(active: { datasetIndex: number; index: number }[], position: { x: number; y: number }): void;
+    };
     type ChartInstance = {
         canvas: HTMLCanvasElement;
+        attached: boolean;
+        _resizeBeforeDraw?: { width?: number; height?: number } | null;
         ctx: CanvasRenderingContext2D;
-        chartArea?: { left: number; right: number; top: number; bottom: number };
+        chartArea?: Area;
         config: { type?: string };
         options: Record<string, any>;
         data: { datasets: { data: { isAthlete?: boolean; date?: string }[]; borderColor?: unknown }[] };
         scales: Record<string, unknown>;
-        tooltip?: { opacity: number; caretX: number; caretY: number; options?: { borderColor?: unknown }; getActiveElements?(): { datasetIndex: number; index: number }[] };
+        tooltip?: TooltipModel;
         getDatasetMeta(index: number): Meta;
         draw(): void;
+        setActiveElements?(active: { datasetIndex: number; index: number }[]): void;
         _lwcRipple?: number;
         _lwcRippleStart?: number;
         _lwcDrawn?: () => void;
+        _lwcTrail?: { index: number; points: Point[] } | null;
+        _lwcAhead?: Point[];
+        _lwcReadout?: () => void;
+        _lwcTouchRead?: boolean;
     };
+    type InteractionItem = { element: Point; datasetIndex: number; index: number };
+    type InteractionMode = (chart: ChartInstance, event: { x?: number | null; y?: number | null }, options: unknown, useFinalPosition?: boolean) => InteractionItem[];
     type ChartStatic = {
         register(...items: unknown[]): void;
         defaults: Record<string, any>;
         instances?: Record<string, ChartInstance>;
+        Interaction?: { modes?: Record<string, InteractionMode | undefined> };
     };
 
     function chartScope(chart: ChartInstance): Element {
@@ -494,23 +522,138 @@ interface Window {
         return typeof value === "string" && value ? value : token("--lwc-chart-accent", chartScope(chart)) || fallback;
     }
 
+    // Only the subject's dated series has a beginning and a landing.
+    const trailMs = 620;
+    const landMs = 720;
+    const easeOut = (progress: number): number => 1 - Math.pow(1 - Math.max(0, Math.min(1, progress)), 3);
+
+    // Milliseconds into the draw-in; Infinity once it is over (or never ran),
+    // and 0 while the chart waits to scroll into view.
+    function drawClock(chart: ChartInstance): number {
+        if (chart.canvas.dataset["lwcDraw"] === "wait") return 0;
+        const started = chart._lwcRippleStart;
+        return started === undefined || !motion() ? Infinity : performance.now() - started;
+    }
+
     const charts = new Set<ChartInstance>();
     function ripple(chart: ChartInstance): void {
-        if (!motion()) return;
+        const trail = ownTrail(chart);
+        if (!motion() || !trail) return;
+        const duration = (trail.points.length > 1 ? trailMs : 0) + landMs;
         const started = performance.now();
         const step = (): void => {
-            if (!motion() || !chart.canvas.isConnected || !chart.canvas.checkVisibility?.()) return;
+            if (!motion() || !chart.canvas.isConnected || chart.canvas.checkVisibility?.() === false) return;
             chart.draw();
-            if (performance.now() - started < 1200) chart._lwcRipple = requestAnimationFrame(step);
+            if (performance.now() - started < duration) chart._lwcRipple = requestAnimationFrame(step);
             else chart._lwcRipple = 0;
         };
         cancelAnimationFrame(chart._lwcRipple || 0);
         chart._lwcRipple = requestAnimationFrame(step);
-        (chart as any)._lwcRippleStart = started;
+        chart._lwcRippleStart = started;
+    }
+
+    // The subject's readings in date order, and how far its trail has drawn.
+    function ownTrail(chart: ChartInstance): { index: number; points: Point[] } | null {
+        if (chart._lwcTrail !== undefined) return chart._lwcTrail;
+        const index = ownDataset(chart);
+        const own = index >= 0 ? chart.getDatasetMeta(index) : null;
+        if (!own || own.hidden) return chart._lwcTrail = null;
+        const sorted = own.data.map((point, position) => ({ point, date: chart.data.datasets[index]!.data[position]?.date || "" }))
+            .filter(item => !item.point.skip && Number.isFinite(item.point.x) && Number.isFinite(item.point.y))
+            .sort((a, b) => a.date.localeCompare(b.date)).map(item => item.point);
+        return chart._lwcTrail = sorted.length ? { index, points: sorted } : null;
+    }
+
+    function trailProgress(trail: Point[], clock: number): number {
+        return (trail.length - 1) * easeOut(clock / trailMs);
+    }
+
+    // Dock the tooltip's own text over `host` (a legend line) while a point is
+    // read, so neither the pointer nor a finger lands under the reading.
+    function readout(target: unknown, host: HTMLElement, controls: HTMLElement): void {
+        const chart = target as ChartInstance;
+        const tooltip = chart?.options?.["plugins"]?.["tooltip"];
+        if (!tooltip || !host || chart._lwcReadout) return;
+        const panel = document.createElement("div");
+        panel.className = "lwc-chart-readout";
+        panel.setAttribute("role", "status");
+        panel.setAttribute("aria-live", "off");
+        const announce = (): void => panel.setAttribute("aria-live", "polite");
+        const quiet = (): void => panel.setAttribute("aria-live", "off");
+        controls.addEventListener("focusin", announce);
+        controls.addEventListener("focusout", quiet);
+        host.classList.add("lwc-readout-host");
+        host.append(panel);
+        let frame = 0;
+        const render = (): void => {
+            frame = 0;
+            const tip = chart.tooltip;
+            // dataPoints keeps the last reading after the pointer leaves; the
+            // active elements say whether anything is being read now.
+            if (!tip?.getActiveElements?.().length || !tip.dataPoints?.length) {
+                host.removeAttribute("data-lwc-reading");
+                return;
+            }
+            const lines = [(tip.title || []).join(" "), (tip.beforeBody || []).join(" "), ...(tip.body || []).flatMap(part => part.lines)];
+            lines.forEach((text, index) => {
+                let line = panel.children[index];
+                if (!line) {
+                    line = document.createElement(index === 0 ? "strong" : "span");
+                    if (index === 1) line.className = "lwc-readout-meta";
+                    line.append(document.createTextNode(text));
+                    panel.append(line);
+                } else if (line.firstChild?.nodeValue !== text) {
+                    line.firstChild!.nodeValue = text;
+                }
+            });
+            while (panel.childElementCount > lines.length) panel.lastElementChild!.remove();
+            panel.toggleAttribute("data-own", tip.dataPoints[0]?.raw?.isAthlete === true);
+            host.toggleAttribute("data-lwc-reading", true);
+        };
+        tooltip.enabled = false;
+        // Finish Chart.js's text measurements before changing the document.
+        tooltip.external = () => { if (!frame) frame = requestAnimationFrame(render); };
+        // A touch reading stays until the visitor touches elsewhere.
+        const release = (event: PointerEvent): void => {
+            if (!chart.tooltip?.getActiveElements?.().length || chart.canvas.contains(event.target as Node) || controls.contains(event.target as Node)) return;
+            chart.setActiveElements?.([]);
+            chart.tooltip?.setActiveElements?.([], { x: 0, y: 0 });
+            chart.draw();
+        };
+        // Nor does the mouseout a browser sends after a tap, or when the page
+        // changes under a mouse resting elsewhere; a mouse leaving still ends it.
+        const pointer = (event: PointerEvent): void => {
+            if (event.pointerType !== "touch") chart._lwcTouchRead = false;
+        };
+        chart.canvas.addEventListener("pointerdown", pointer);
+        chart.canvas.addEventListener("pointermove", pointer);
+        document.addEventListener("pointerdown", release, true);
+        chart._lwcReadout = () => {
+            cancelAnimationFrame(frame);
+            controls.removeEventListener("focusin", announce);
+            controls.removeEventListener("focusout", quiet);
+            chart.canvas.removeEventListener("pointerdown", pointer);
+            chart.canvas.removeEventListener("pointermove", pointer);
+            document.removeEventListener("pointerdown", release, true);
+            panel.remove();
+            host.classList.remove("lwc-readout-host");
+            delete host.dataset["lwcReading"];
+        };
     }
 
     const plugin = {
         id: "lwcCharts",
+        beforeUpdate(chart: ChartInstance): void {
+            delete chart._lwcTrail;
+        },
+        beforeEvent(chart: ChartInstance, args: { event: { type: string; native?: { type: string } } }): boolean | void {
+            if (!chart._lwcReadout) return;
+            const nativeType = args.event.native?.type;
+            if (nativeType === "touchstart" || nativeType === "touchmove") chart._lwcTouchRead = true;
+            // A wrapped reading can move the canvas after touchstart. The
+            // compatibility mouse events from that tap must not pick again.
+            if (chart._lwcTouchRead && (args.event.type === "mouseout" || nativeType === "mousemove" || nativeType === "click")) return false;
+        },
         afterInit(chart: ChartInstance): void {
             charts.add(chart);
             const options = chart.options;
@@ -537,6 +680,11 @@ interface Window {
             chart._lwcDrawn = () => ripple(chart);
             chart.canvas.addEventListener("lwc-chart-drawn", chart._lwcDrawn, { once: true });
         },
+        afterRender(chart: ChartInstance): void {
+            // Chart.js queues a resize during animation. If it arrives after the last
+            // draw, the animator can finish without another frame to apply it.
+            if (chart.attached && chart._resizeBeforeDraw) chart.draw();
+        },
         beforeDatasetsDraw(chart: ChartInstance): void {
             const area = chart.chartArea;
             const tip = chart.tooltip;
@@ -555,30 +703,27 @@ interface Window {
                 ctx.restore();
                 return;
             }
-            // The athlete's own readings join into a trail, in time order, and it
-            // grows from the first reading as the chart draws in.
-            const ownIndex = ownDataset(chart);
-            const own = ownIndex >= 0 ? chart.getDatasetMeta(ownIndex) : null;
-            const trail = own && !own.hidden ? own.data.map((point, index) => ({ point, date: chart.data.datasets[ownIndex]!.data[index]?.date || "" }))
-                .filter(item => !item.point.skip && Number.isFinite(item.point.x) && Number.isFinite(item.point.y))
-                .sort((a, b) => a.date.localeCompare(b.date)).map(item => item.point) : [];
-            if (trail.length > 1) {
-                const started = (chart as any)._lwcRippleStart as number | undefined;
-                const drawing = chart.canvas.dataset["lwcDraw"] === "wait";
-                const progress = drawing ? 0 : started ? Math.min(1, (performance.now() - started) / 900) : 1;
-                const eased = 1 - Math.pow(1 - progress, 3);
-                const sorted = trail;
+            // The athlete's own readings join into one trail, in time order,
+            // drawn from the first reading as the chart draws in.
+            const trail = ownTrail(chart);
+            if (trail && trail.points.length > 1) {
+                const sorted = trail.points;
+                const progress = trailProgress(sorted, drawClock(chart));
+                const reached = Math.floor(progress);
                 ctx.save();
-                ctx.beginPath();
-                ctx.rect(area.left - 8, area.top - 8, (sorted.at(-1)!.x - sorted[0]!.x) * eased + sorted[0]!.x - area.left + 8, area.bottom - area.top + 16);
-                ctx.clip();
-                ctx.strokeStyle = colorOf(chart.data.datasets[ownIndex]?.borderColor, chart, "#5bd5dd");
-                ctx.globalAlpha = 0.55;
-                ctx.lineWidth = 1.75;
+                ctx.strokeStyle = colorOf(chart.data.datasets[trail.index]?.borderColor, chart, "#5bd5dd");
+                ctx.globalAlpha = 0.85;
+                ctx.lineWidth = 2;
                 ctx.lineJoin = "round";
                 ctx.lineCap = "round";
                 ctx.beginPath();
-                sorted.forEach((point, index) => index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
+                ctx.moveTo(sorted[0]!.x, sorted[0]!.y);
+                for (let index = 1; index <= reached; index++) ctx.lineTo(sorted[index]!.x, sorted[index]!.y);
+                const from = sorted[reached]!, next = sorted[reached + 1];
+                if (next) {
+                    const fraction = progress - reached;
+                    ctx.lineTo(from.x + (next.x - from.x) * fraction, from.y + (next.y - from.y) * fraction);
+                }
                 ctx.stroke();
                 ctx.restore();
             }
@@ -597,32 +742,43 @@ interface Window {
             ctx.stroke();
             ctx.restore();
         },
+        // Field points and reference lines are present on the first frame.
+        beforeDatasetDraw(chart: ChartInstance, args: { index: number }): void {
+            const trail = ownTrail(chart);
+            if (!trail || args.index !== trail.index) return;
+            const clock = drawClock(chart);
+            if (clock >= trailMs || trail.points.length < 2) return;
+            chart._lwcAhead = trail.points.slice(Math.floor(trailProgress(trail.points, clock)) + 1);
+            chart._lwcAhead.forEach(point => { point.skip = true; });
+        },
+        afterDatasetDraw(chart: ChartInstance): void {
+            chart._lwcAhead?.forEach(point => { point.skip = false; });
+            delete chart._lwcAhead;
+        },
         afterDatasetsDraw(chart: ChartInstance): void {
             const ctx = chart.ctx;
             const accent = (index: number): string => colorOf(chart.data.datasets[index]?.borderColor, chart, "#5bd5dd");
-            // The athlete's own reading: a lone point gets a halo so it reads as the subject, not noise.
-            const ownIndex = ownDataset(chart);
-            const first = ownIndex >= 0 ? chart.getDatasetMeta(ownIndex) : null;
-            const started = (chart as any)._lwcRippleStart as number | undefined;
-            const age = started ? performance.now() - started : Infinity;
-            if (first && !first.hidden && first.data.length && first.type !== "line") {
+            // The athlete's latest reading is the subject: one steady halo, and
+            // one ripple as the trail reaches it.
+            const trail = chart.config.type === "line" ? null : ownTrail(chart);
+            const latest = trail?.points.at(-1);
+            const clock = drawClock(chart);
+            const landingTime = trail && trail.points.length > 1 ? trailMs : 0;
+            if (trail && latest && clock >= landingTime) {
                 ctx.save();
-                ctx.strokeStyle = accent(ownIndex);
-                for (const point of first.data) {
-                    if (point.skip || !Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
-                    ctx.globalAlpha = 0.28;
-                    ctx.lineWidth = 1.5;
+                ctx.strokeStyle = accent(trail.index);
+                ctx.globalAlpha = 0.32;
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.arc(latest.x, latest.y, 11, 0, Math.PI * 2);
+                ctx.stroke();
+                const landing = (clock - landingTime) / landMs;
+                if (landing < 1) {
+                    ctx.globalAlpha = 0.6 * (1 - landing);
+                    ctx.lineWidth = 2;
                     ctx.beginPath();
-                    ctx.arc(point.x, point.y, 11, 0, Math.PI * 2);
+                    ctx.arc(latest.x, latest.y, 7 + easeOut(landing) * 22, 0, Math.PI * 2);
                     ctx.stroke();
-                    if (age < 1100) {
-                        const t = age / 1100;
-                        ctx.globalAlpha = 0.55 * (1 - t);
-                        ctx.lineWidth = 2;
-                        ctx.beginPath();
-                        ctx.arc(point.x, point.y, 6 + t * 22, 0, Math.PI * 2);
-                        ctx.stroke();
-                    }
                 }
                 ctx.restore();
             }
@@ -644,6 +800,8 @@ interface Window {
         beforeDestroy(chart: ChartInstance): void {
             charts.delete(chart);
             cancelAnimationFrame(chart._lwcRipple || 0);
+            chart._lwcReadout?.();
+            delete chart._lwcReadout;
             if (chart._lwcDrawn) chart.canvas.removeEventListener("lwc-chart-drawn", chart._lwcDrawn);
             drawTargets.forEach((targets, host) => {
                 targets.delete(chart.canvas);
@@ -681,6 +839,35 @@ interface Window {
             tooltip.titleFont = { family, size: 12, weight: "600" };
             tooltip.bodyFont = { family, size: 12 };
         }
+        // "lwcSubject" reads the nearest point, except that a pointer or finger
+        // inside one of the subject's drawn points reads that point, even where
+        // a field reading hidden beneath it sits a fraction of a pixel nearer.
+        const modes = api.Interaction?.modes;
+        const nearest = modes?.["nearest"];
+        if (modes && typeof nearest === "function" && !modes["lwcSubject"]) {
+            modes["lwcSubject"] = (chart, event, options, useFinalPosition) => {
+                const items = nearest(chart, event, options, useFinalPosition);
+                const index = ownDataset(chart);
+                const own = index >= 0 ? chart.getDatasetMeta(index) : null;
+                const { x, y } = event;
+                // A shared coordinate still names exactly one person. The
+                // same-age reference is a guide and has no reading to select.
+                const nearestReading = items.find(item => typeof chart.data.datasets[item.datasetIndex]?.data[item.index]?.isAthlete === "boolean");
+                const fallback = nearestReading ? [nearestReading] : [];
+                if (!own || own.hidden || typeof x !== "number" || typeof y !== "number") return fallback;
+                let hit: InteractionItem | null = null;
+                let closest = Infinity;
+                own.data.forEach((point, position) => {
+                    const distance = Math.hypot(point.x - x, point.y - y);
+                    const reach = (point.options?.radius ?? 3) + (point.options?.borderWidth ?? 0) / 2 + 1;
+                    if (!point.skip && distance <= reach && distance < closest) {
+                        closest = distance;
+                        hit = { element: point, datasetIndex: index, index: position };
+                    }
+                });
+                return hit === null ? fallback : [hit as InteractionItem];
+            };
+        }
         if (defaults["elements"]?.point) defaults["elements"].point.hoverRadius = 7;
         if (defaults["elements"]?.line) defaults["elements"].line.borderJoinStyle = "round";
         // An early module may finish loading Chart.js before this deferred
@@ -695,5 +882,5 @@ interface Window {
     // Lazy loaders call install after success. Do not redefine a third-party
     // global: replacement constructors, stubs and accessors retain their contract.
     install(window.Chart);
-    window.LwcCharts = { format, count, reveal, crosshair, token, motion, install };
+    window.LwcCharts = { format, count, reveal, crosshair, token, motion, install, readout };
 })();

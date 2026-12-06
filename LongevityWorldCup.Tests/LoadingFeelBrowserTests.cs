@@ -524,7 +524,7 @@ public sealed class LoadingFeelBrowserTests(PlaywrightBrowserFixture browserFixt
             element => element.getAnimations().flatMap(animation => {
                 const effect = animation.effect, timing = effect.getTiming();
                 const frames = effect.getKeyframes();
-                const step = value => /^steps\(1(?:,\s*end)?\)$/.test(value);
+                const step = value => /^steps\(1(?:,\s*(?:jump-)?(?:start|end))?\)$/.test(value);
                 // CSS applies its timing function to each keyframe segment;
                 // WAAPI can apply the same binary curve to the whole effect.
                 const binaryEasing = (step(timing.easing) && frames.every(frame => frame.easing === 'linear'))

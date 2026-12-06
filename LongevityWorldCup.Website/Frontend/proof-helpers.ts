@@ -88,7 +88,7 @@ window.getMainProofInstructionsInnerHTML = function (): string {
 }
 
 window.getSubProofInstructionsInnerHTML = function (): string {
-    return "These images will be <strong>public</strong>, so you're encouraged to censor any irrelevant information.";
+    return "If your upload shows your name, it stays visible on the <strong>public</strong> proof. We hide personal addresses. We may use the payer’s name and address privately for a required invoice if they are visible on your upload. You can cover personal details before uploading.";
 }
 
 // Canonical display order: matches bortz-age.html UI (card order in DOM). Pheno-age-only users see the same order for their 9 biomarkers.
@@ -1315,7 +1315,21 @@ async function flattenProofAreas(original: string, areas: readonly ProofArea[]):
     } finally { canvas.width = canvas.height = 0; image.src = ''; }
 }
 
+interface ProofTile {
+    source: string;
+    card: HTMLElement;
+    preview: HTMLButtonElement;
+    image: HTMLImageElement;
+    title: HTMLElement;
+    remove: HTMLButtonElement;
+}
+
 class ProofReview {
+    private head = document.createElement('div');
+    private heading = document.createElement('h3');
+    private grid = document.createElement('div');
+    private tiles: ProofTile[] = [];
+    private trackerItems: HTMLFieldSetElement | null;
     readonly labels = new Map<string, string>();
     private removed: { image: string; index: number }[] = [];
     private notice = '';
@@ -1335,7 +1349,6 @@ class ProofReview {
     private replaceSources: (replacements: Map<string, string>) => Promise<void>;
     // Pages already on screen; anything new is revealed as it arrives.
     private shown = new Set<string>();
-    private arrivals = new Map<string, number>();
     private shownProgress = 0;
     private container: HTMLElement;
     private images: string[];
@@ -1349,7 +1362,7 @@ class ProofReview {
 
     constructor(container: HTMLElement, images: string[], changed: () => void, hasUnsubmittedProofs: () => boolean,
         replaceSources: (replacements: Map<string, string>) => Promise<void>, editingPending: (pending: boolean) => void,
-        maskDraft: ProofMaskDraft) {
+        maskDraft: ProofMaskDraft, trackerItems: HTMLFieldSetElement | null) {
         this.container = container;
         this.images = images;
         this.changed = changed;
@@ -1360,11 +1373,20 @@ class ProofReview {
         this.editPages = proofEdits.get(images) || new Map();
         proofEdits.set(images, this.editPages);
         images.forEach(image => this.shown.add(image));
+        this.trackerItems = trackerItems;
+        this.head.className = 'proof-review-head';
+        this.heading.className = 'proof-review-heading';
+        this.grid.className = 'proof-page-grid';
+        this.head.appendChild(this.heading);
         container.classList.add('proof-review-panel');
+        container.replaceChildren(this.head, this.grid);
     }
 
     setProgress(progress: { label: string; completed: number; total: number } | null): void {
         this.progress = progress;
+        // Pages lay out for preparing files too, so the first page lands without a second layout.
+        document.body?.classList.toggle('proof-upload-preparing', Boolean(progress));
+        this.renderProgress();
         this.render();
     }
 
@@ -1380,18 +1402,15 @@ class ProofReview {
         } else {
             window.removeEventListener('beforeunload', this.warnBeforeLeaving);
         }
-        this.container.replaceChildren();
         this.container.hidden = !this.images.length && !this.removed.length && !this.progress && !this.notice;
-        // One document card: a header band with the page count and any preparation,
-        // the page tiles, then a footer for notices and undo.
-        const head = document.createElement('div');
-        head.className = 'proof-review-head';
-        const heading = document.createElement('h3');
-        heading.className = 'proof-review-heading';
-        heading.textContent = `${this.images.length} proof ${this.images.length === 1 ? 'page' : 'pages'}`;
-        head.appendChild(heading);
-        this.container.appendChild(head);
+        const count = `${this.images.length} proof ${this.images.length === 1 ? 'page' : 'pages'}`;
+        if (this.heading.textContent !== count) this.heading.textContent = count;
+        this.renderPages();
+        this.renderFeedback();
+    }
 
+    private renderProgress(): void {
+        this.head.querySelector('.proof-preparation')?.remove();
         if (!this.progress) this.shownProgress = 0;
         if (this.progress) {
             const status = document.createElement('div');
@@ -1416,89 +1435,131 @@ class ProofReview {
             bar.appendChild(document.createElement('span'));
             this.shownProgress = ratio;
             status.append(label, meter, bar);
-            head.appendChild(status);
+            this.head.appendChild(status);
         }
+    }
 
-        const grid = document.createElement('div');
-        grid.className = 'proof-page-grid';
-        grid.setAttribute('aria-busy', String(Boolean(this.progress)));
+    private renderPages(): void {
+        const preparing = Boolean(this.progress);
+        this.grid.setAttribute('aria-busy', String(preparing));
+        // Keep the actual decoded image and its focused button in the document while
+        // files arrive. Separate tiles can have identical pixels after redaction.
+        const previous = this.tiles.slice();
         let arriving = 0;
-        this.images.forEach((source, index) => {
-            const card = document.createElement('article');
-            card.className = 'proof-page-card';
-            if (!this.shown.has(source)) {
-                this.shown.add(source);
-                this.arrivals.set(source, performance.now() - arriving++ * 70);
-            }
-            // Re-renders during an arrival continue its reveal instead of restarting it.
-            const arrivedAt = this.arrivals.get(source);
-            if (arrivedAt !== undefined) {
-                const elapsed = performance.now() - arrivedAt;
-                if (elapsed < 1000) {
-                    card.classList.add('is-arriving');
-                    card.style.setProperty('--proof-elapsed', `${Math.round(elapsed)}ms`);
-                } else {
-                    this.arrivals.delete(source);
-                }
-            }
-            const preview = this.button('', 'proof-page-preview', () => this.open(index));
-            preview.disabled = Boolean(this.progress);
-            preview.setAttribute('aria-label', `Hide details on proof page ${index + 1}${this.labels.has(source) ? `: ${this.labels.get(source)}` : ''}`);
-            const image = document.createElement('img');
-            image.src = source;
-            image.alt = `Proof image ${index + 1}`;
-            const previewLabel = document.createElement('span');
-            previewLabel.textContent = 'Click to censor';
-            previewLabel.className = 'proof-page-edit-hint';
-            previewLabel.setAttribute('aria-hidden', 'true');
-            const hint = document.createElement('span');
-            hint.className = 'proof-page-zoom-hint';
-            hint.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z"/><path d="M11 20h9"/></svg>';
-            hint.setAttribute('aria-hidden', 'true');
-            const affordance = document.createElement('span');
-            affordance.className = 'proof-page-edit-affordance';
-            affordance.append(hint, previewLabel);
-            preview.append(image, affordance);
-            const caption = document.createElement('div');
-            caption.className = 'proof-page-caption';
-            const title = document.createElement('strong');
-            title.textContent = `Page ${index + 1}`;
-            const label = document.createElement('span');
-            label.className = 'proof-page-source';
-            label.textContent = this.labels.get(source) || 'Attached image';
-            label.title = label.textContent;
-            caption.append(title, label);
-            const remove = this.button('Remove', 'proof-page-remove', () => {
-                if (!card.isConnected || this.progress) return;
-                const bounds = image.getBoundingClientRect();
-                // Submission state and validation change in this click, before any
-                // animation. Only an inert copy of the sheet remains on screen.
-                this.removePage(source, index);
-                if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || typeof card.animate !== 'function') return;
-                const sheet = document.createElement('img');
-                sheet.src = source;
-                sheet.alt = '';
-                sheet.className = 'proof-page-exit';
-                sheet.setAttribute('aria-hidden', 'true');
-                sheet.inert = true;
-                Object.assign(sheet.style, {
-                    left: `${bounds.left}px`, top: `${bounds.top}px`,
-                    width: `${bounds.width}px`, height: `${bounds.height}px`
-                });
-                document.body.appendChild(sheet);
-                const exit = sheet.animate([
-                    { opacity: 1, scale: '1' },
-                    { opacity: 0, scale: '0.9' }
-                ], { duration: 140, easing: 'cubic-bezier(0.3, 0, 1, 1)' });
-                exit.addEventListener('finish', () => sheet.remove(), { once: true });
-                exit.addEventListener('cancel', () => sheet.remove(), { once: true });
-            });
-            remove.disabled = Boolean(this.progress);
-            remove.setAttribute('aria-label', `Remove proof page ${index + 1}`);
-            card.append(preview, caption, remove);
-            grid.appendChild(card);
+        this.tiles = this.images.map(source => {
+            const index = previous.findIndex(tile => tile.source === source);
+            if (index >= 0) return previous.splice(index, 1)[0]!;
+            const elapsed = this.shown.has(source) ? 0 : arriving++ * 70;
+            return this.createTile(source, elapsed);
         });
-        this.renderRest(grid);
+        previous.forEach(tile => tile.card.remove());
+
+        this.tiles.forEach((tile, index) => {
+            const next = this.grid.children[index];
+            if (next !== tile.card) this.grid.insertBefore(tile.card, next ?? null);
+            const number = index + 1;
+            const page = `Page ${number}`;
+            if (tile.title.textContent !== page) {
+                tile.title.textContent = page;
+                tile.image.alt = `Proof image ${number}`;
+                tile.remove.setAttribute('aria-label', `Remove proof page ${number}`);
+            }
+            const label = this.labels.get(tile.source);
+            const action = preparing ? 'Inspect' : 'Hide details on';
+            const name = `${action} proof page ${number}${label ? ': ' + label : ''}`;
+            if (tile.preview.getAttribute('aria-label') !== name) tile.preview.setAttribute('aria-label', name);
+            if (tile.remove.disabled !== preparing) tile.remove.disabled = preparing;
+        });
+        this.updateInspectability();
+
+        const pending = this.progress ? Math.max(1, this.progress.total - Math.floor(this.progress.completed)) : 0;
+        const slots = this.images.length + Math.min(pending, Math.max(0, maxProofImages - this.images.length));
+        while (this.grid.children.length > slots) this.grid.lastElementChild!.remove();
+        while (this.grid.children.length < slots) {
+            const placeholder = document.createElement('div');
+            placeholder.className = 'proof-page-pending';
+            placeholder.setAttribute('aria-hidden', 'true');
+            placeholder.innerHTML = '<span class="proof-page-pending-sheet"><i class="fas fa-file-medical"></i></span><span class="proof-page-pending-line"></span><span class="proof-page-pending-line"></span>';
+            this.grid.appendChild(placeholder);
+        }
+    }
+
+    private updateInspectability(): void {
+        let ready = false;
+        for (const tile of this.tiles) {
+            const available = tile.image.complete && tile.image.naturalWidth > 0 && (!this.progress || !!window.LwcImageViewer);
+            if (tile.preview.disabled === available) tile.preview.disabled = !available;
+            if (available) ready = true;
+        }
+        if (this.trackerItems && this.trackerItems.disabled === ready) this.trackerItems.disabled = !ready;
+    }
+
+    private createTile(source: string, elapsed: number): ProofTile {
+        const card = document.createElement('article');
+        card.className = 'proof-page-card';
+        if (!this.shown.has(source)) {
+            this.shown.add(source);
+            card.classList.add('is-arriving');
+            card.style.setProperty('--proof-elapsed', `${elapsed}ms`);
+        }
+        const preview = this.button('', 'proof-page-preview', () => {
+            if (this.progress) {
+                const images = this.tiles.filter(tile => !tile.preview.disabled).map(tile => tile.image);
+                void window.LwcImageViewer?.open(image, { images, pushHistory: false });
+            } else {
+                this.open(this.tiles.findIndex(tile => tile.card === card));
+            }
+        });
+        const image = document.createElement('img');
+        image.src = source;
+        image.addEventListener('load', () => this.updateInspectability(), { once: true });
+        const previewLabel = document.createElement('span');
+        previewLabel.textContent = 'Click to censor';
+        previewLabel.className = 'proof-page-edit-hint';
+        previewLabel.setAttribute('aria-hidden', 'true');
+        const hint = document.createElement('span');
+        hint.className = 'proof-page-zoom-hint';
+        hint.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z"/><path d="M11 20h9"/></svg>';
+        hint.setAttribute('aria-hidden', 'true');
+        const affordance = document.createElement('span');
+        affordance.className = 'proof-page-edit-affordance';
+        affordance.append(hint, previewLabel);
+        preview.append(image, affordance);
+        const caption = document.createElement('div');
+        caption.className = 'proof-page-caption';
+        const title = document.createElement('strong');
+        const label = document.createElement('span');
+        label.className = 'proof-page-source';
+        label.textContent = this.labels.get(source) || 'Attached image';
+        label.title = label.textContent;
+        caption.append(title, label);
+        const remove = this.button('Remove', 'proof-page-remove', () => {
+            if (!card.isConnected || this.progress) return;
+            const bounds = image.getBoundingClientRect();
+            // Submission state and validation change in this click, before any
+            // animation. Only an inert copy of the sheet remains on screen.
+            this.removePage(source, this.tiles.findIndex(tile => tile.card === card));
+            if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || typeof card.animate !== 'function') return;
+            const sheet = document.createElement('img');
+            sheet.src = source;
+            sheet.alt = '';
+            sheet.className = 'proof-page-exit';
+            sheet.setAttribute('aria-hidden', 'true');
+            sheet.inert = true;
+            Object.assign(sheet.style, {
+                left: `${bounds.left}px`, top: `${bounds.top}px`,
+                width: `${bounds.width}px`, height: `${bounds.height}px`
+            });
+            document.body.appendChild(sheet);
+            const exit = sheet.animate([
+                { opacity: 1, scale: '1' },
+                { opacity: 0, scale: '0.9' }
+            ], { duration: 140, easing: 'cubic-bezier(0.3, 0, 1, 1)' });
+            exit.addEventListener('finish', () => sheet.remove(), { once: true });
+            exit.addEventListener('cancel', () => sheet.remove(), { once: true });
+        });
+        card.append(preview, caption, remove);
+        return { source, card, preview, image, title, remove };
     }
 
     private removePage(source: string, index: number): void {
@@ -1508,7 +1569,6 @@ class ProofReview {
         this.images.splice(index, 1);
         // Undo brings the page back with the same reveal as a fresh upload.
         this.shown.delete(source);
-        this.arrivals.delete(source);
         this.notice = '';
         this.render();
         this.changed();
@@ -1517,20 +1577,8 @@ class ProofReview {
         target?.focus({ preventScroll: true });
     }
 
-    private renderRest(grid: HTMLElement): void {
-        if (this.progress) {
-            // Files still being prepared hold their place in the grid.
-            const pending = Math.max(1, this.progress.total - Math.floor(this.progress.completed));
-            for (let index = 0; index < Math.min(pending, maxProofImages - this.images.length); index++) {
-                const placeholder = document.createElement('div');
-                placeholder.className = 'proof-page-pending';
-                placeholder.setAttribute('aria-hidden', 'true');
-                placeholder.innerHTML = '<span class="proof-page-pending-sheet"><i class="fas fa-file-medical"></i></span><span class="proof-page-pending-line"></span><span class="proof-page-pending-line"></span>';
-                grid.appendChild(placeholder);
-            }
-        }
-        this.container.appendChild(grid);
-
+    private renderFeedback(): void {
+        this.container.querySelector(':scope > .proof-review-feedback')?.remove();
         const pending = this.pendingPages();
         const failed = pending.some(page => page.failed);
         if (this.notice || this.removed.length || pending.length) {
@@ -1878,7 +1926,6 @@ class ProofReview {
         this.labels.delete(source);
         if (label && !this.labels.has(replacement)) this.labels.set(replacement, label);
         if (this.shown.delete(source)) this.shown.add(replacement);
-        this.arrivals.delete(source);
         this.editPages.delete(source);
         page.current = replacement;
         if (!this.editPages.has(replacement)) this.editPages.set(replacement, page);
@@ -1997,6 +2044,7 @@ window.setupProofUploadHTML = function (
     // that optimizes to the old image resolves to the latest flattened copy.
     const redactedImages = new Map<string, string>();
     const imageFingerprint = (source: string): Promise<string> => fingerprintProofSource(new TextEncoder().encode(source).buffer);
+    const trackerItems = generateBiomarkerChecklist(biomarkerChecklistContainer, biomarkers, nextButton, proofPics, uploadProofButton, cameraButton);
     const review = new ProofReview(proofImageContainer, proofPics,
         () => checkProofImages(nextButton, proofPics, uploadProofButton, cameraButton, biomarkerChecklistContainer),
         options?.hasUnsubmittedProofs || (() => proofPics.length > 0),
@@ -2007,12 +2055,11 @@ window.setupProofUploadHTML = function (
             for (const [key, source] of redactedImages) redactedImages.set(key, replacements.get(source) || source);
             for (const [key, replacement] of fingerprints) redactedImages.set(key, replacement);
             // The athlete should check evidence again after hiding any part of it.
-            biomarkerChecklistContainer?.querySelectorAll<HTMLInputElement>('.biomarker-checkbox').forEach(box => box.checked = false);
-            if (biomarkerChecklistContainer) updateProofTrackerProgress(biomarkerChecklistContainer);
+            clearProofConfirmations(biomarkerChecklistContainer);
         }, pending => {
             isProofEditPending = pending;
             updateProcessing();
-        }, maskDraft);
+        }, maskDraft, trackerItems);
     proofReviews.set(proofImageContainer, review);
 
     ensurePdfJsReady().catch(() => {});
@@ -2034,10 +2081,17 @@ window.setupProofUploadHTML = function (
         cameraButton.setAttribute('data-listener', 'true');
     }
 
-    const focusProofRetryButton: (retryButton: HTMLButtonElement | null | undefined) => void = retryButton => {
-        if (retryButton && typeof retryButton.focus === 'function') {
-            retryButton.focus();
+    const showFileError = async (message: string, retryButton: HTMLButtonElement | null | undefined): Promise<void> => {
+        // A page can be open for inspection when a later file fails. The site's
+        // alert can receive focus once the native modal has returned it to the page.
+        const viewer = document.querySelector<HTMLDialogElement>('dialog.lwc-viewer[open]');
+        if (viewer) await new Promise<void>(resolve => viewer.addEventListener('close', () => resolve(), { once: true }));
+        if (options?.isActive?.() === false) {
+            review.announce(message);
+            return;
         }
+        await window.customAlert(message);
+        retryButton?.focus();
     };
 
     const showProofUploadNotice: (message: string) => void = message => {
@@ -2061,8 +2115,7 @@ window.setupProofUploadHTML = function (
         if (supportedFiles.length === 0) {
             if (input) input.value = "";
             trackProofFileRejected('unsupported_file_type', unsupportedFiles);
-            window.customAlert('Proof files must be images or PDFs.')
-                .then(() => focusProofRetryButton(retryButton));
+            void showFileError('Proof files must be images or PDFs.', retryButton);
             return;
         }
 
@@ -2116,6 +2169,7 @@ window.setupProofUploadHTML = function (
                 }
                 if (proofPics.length >= maxProofImages) { hitImageLimit = true; return false; }
 
+                if (!proofPics.length) clearProofConfirmations(biomarkerChecklistContainer);
                 knownProofImages.add(dataUrl);
                 proofPics.push(dataUrl);
                 review.labels.set(dataUrl, label);
@@ -2254,8 +2308,7 @@ window.setupProofUploadHTML = function (
             }
             if (unsupportedFiles.length > 0) {
                 trackProofFileRejected('unsupported_file_type', unsupportedFiles);
-                window.customAlert('Some proof files were skipped because proof files must be images or PDFs.')
-                    .then(() => focusProofRetryButton(retryButton));
+                void showFileError('Some proof files were skipped because proof files must be images or PDFs.', retryButton);
             }
             const uploadNotices: string[] = [];
             if (failedFiles > 0) {
@@ -2263,7 +2316,7 @@ window.setupProofUploadHTML = function (
                 const message = failedFileSamples.some(LwcUploadPhoto.isHeic) ? LwcUploadPhoto.recovery
                     : 'Some proof files could not be processed. Please try them again as images or PDFs.';
                 if (options?.isActive?.() === false) uploadNotices.push(message);
-                else window.customAlert(message).then(() => focusProofRetryButton(retryButton));
+                else void showFileError(message, retryButton);
             }
             if (duplicateProofs > 0) {
                 uploadNotices.push('Duplicate proof images were skipped.');
@@ -2277,8 +2330,7 @@ window.setupProofUploadHTML = function (
             }
         } catch (error) {
             trackProofFileRejected('proof_upload_failed', selectedFiles);
-            window.customAlert('Proof upload failed. Please try again with an image or PDF file.')
-                .then(() => focusProofRetryButton(retryButton));
+            void showFileError('Proof upload failed. Please try again with an image or PDF file.', retryButton);
         } finally {
             // Reset the file input's value to allow re-uploading the same file if needed.
             if (input) input.value = "";
@@ -2332,8 +2384,6 @@ window.setupProofUploadHTML = function (
 
     // Display any existing proof images
     review.render();
-
-    generateBiomarkerChecklist(biomarkerChecklistContainer, biomarkers, nextButton, proofPics, uploadProofButton, cameraButton);
 
     // Check if proof images already exist
     checkProofImages(nextButton, proofPics, uploadProofButton, cameraButton, biomarkerChecklistContainer);
@@ -2584,8 +2634,8 @@ function generateBiomarkerChecklist(
     proofPics: readonly string[],
     uploadProofButton: HTMLButtonElement,
     cameraButton: HTMLButtonElement | null | undefined
-): void {
-    if (!biomarkerChecklistContainer) return;
+): HTMLFieldSetElement | null {
+    if (!biomarkerChecklistContainer) return null;
 
     // Clear any existing content
     biomarkerChecklistContainer.innerHTML = '';
@@ -2595,6 +2645,7 @@ function generateBiomarkerChecklist(
     const head = document.createElement('div');
     head.className = 'proof-tracker-head';
     const title = document.createElement('h4');
+    title.id = biomarkerChecklistContainer.id + '-title';
     title.textContent = 'Proof tracker';
     const meter = document.createElement('span');
     meter.className = 'proof-tracker-meter';
@@ -2609,6 +2660,11 @@ function generateBiomarkerChecklist(
     biomarkerChecklistContainer.appendChild(instructions);
 
     // The report's date and source come first, apart from the markers themselves.
+    const items = document.createElement('fieldset');
+    items.className = 'proof-tracker-items';
+    items.setAttribute('aria-labelledby', title.id);
+    items.disabled = true;
+    biomarkerChecklistContainer.appendChild(items);
     const groups = new Map<boolean, HTMLElement>();
     const groupFor = (isContext: boolean): HTMLElement => {
         let group = groups.get(isContext);
@@ -2616,7 +2672,7 @@ function generateBiomarkerChecklist(
             group = document.createElement('div');
             group.className = isContext ? 'proof-tracker-group proof-tracker-group--context' : 'proof-tracker-group';
             groups.set(isContext, group);
-            biomarkerChecklistContainer.appendChild(group);
+            items.appendChild(group);
         }
         return group;
     };
@@ -2650,7 +2706,15 @@ function generateBiomarkerChecklist(
         groupFor(PROOF_CONTEXT_CHECKLIST_LABELS.includes(name)).appendChild(itemDiv);
     });
     updateProofTrackerProgress(biomarkerChecklistContainer);
+    return items;
 };
+
+function clearProofConfirmations(container: HTMLElement | null): void {
+    const checked = container?.querySelectorAll<HTMLInputElement>('.biomarker-checkbox:checked');
+    if (!container || !checked?.length) return;
+    checked.forEach(box => box.checked = false);
+    updateProofTrackerProgress(container);
+}
 
 function updateProofTrackerProgress(container: HTMLElement): void {
     const boxes = Array.from(container.querySelectorAll<HTMLInputElement>('.biomarker-checkbox'));

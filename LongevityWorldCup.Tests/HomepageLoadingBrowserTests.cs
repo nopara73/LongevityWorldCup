@@ -679,10 +679,17 @@ public sealed class HomepageLoadingBrowserTests(
         Assert.Equal(2, attempts);
     }
 
-    [Fact]
-    public async Task UnavailableExchangeRate_KeepsPodiumAthletesAndDonationLinks()
+    [Theory]
+    [InlineData(1440)]
+    [InlineData(390)]
+    public async Task UnavailableExchangeRate_KeepsBitcoinPrizesAndDonationLinks(int width)
     {
-        await using var context = await NewContextAsync(1440);
+        await using var context = await NewContextAsync(width, touch: width == 390);
+        await context.RouteAsync("**/api/bitcoin/total-received", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """{"totalReceivedSatoshis":100000000}"""
+        }));
         var attempts = 0;
         await context.RouteAsync("**/api/bitcoin/btcusd", async route =>
         {
@@ -693,7 +700,10 @@ public sealed class HomepageLoadingBrowserTests(
         await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await ExpectHomepageLoadedAsync(page);
         await Assertions.Expect(page.Locator(".podium-item-lower[aria-busy='false'][href='#contribute']")).ToHaveCountAsync(3);
-        await Assertions.Expect(page.Locator(".podium-item.first .prize-money")).ToHaveTextAsync("—");
+        await Assertions.Expect(page.Locator(".podium-item.first .btc-amount")).ToHaveTextAsync("(0.54000000 BTC)");
+        await Assertions.Expect(page.Locator(".podium-item.second .btc-amount")).ToHaveTextAsync("(0.22500000 BTC)");
+        await Assertions.Expect(page.Locator(".podium-item.third .btc-amount")).ToHaveTextAsync("(0.13500000 BTC)");
+        await Assertions.Expect(page.Locator(".podium-item .prize-money")).ToHaveTextAsync(new[] { "—", "—", "—" });
         Assert.Equal(2, attempts);
     }
 

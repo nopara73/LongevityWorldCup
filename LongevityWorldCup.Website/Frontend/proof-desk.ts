@@ -54,10 +54,12 @@
     // Commit the final layout immediately. Animate only the decorative symbol:
     // moving the sheet's height or live controls races the shared action dock
     // and can move a button after the athlete starts interacting with it.
-    let docked = body.classList.contains('proof-upload-has-proofs');
+    // The desk docks as soon as files are being prepared, before their first page lands.
+    const isDocked = (): boolean => body.classList.contains('proof-upload-has-proofs') || body.classList.contains('proof-upload-preparing');
+    let docked = isDocked();
     let animation: Animation | undefined;
     new MutationObserver(() => {
-        const nowDocked = body.classList.contains('proof-upload-has-proofs');
+        const nowDocked = isDocked();
         if (nowDocked === docked) return;
         docked = nowDocked;
         animation?.cancel();
