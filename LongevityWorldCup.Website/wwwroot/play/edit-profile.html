@@ -911,10 +911,6 @@
                 padding-block: 0.6rem;
             }
 
-            .profile-crop-stage {
-                height: min(46dvh, 220px);
-            }
-
             #changeProfileCropperModal .options-container {
                 padding-block: 0.6rem;
             }
@@ -1932,14 +1928,7 @@
             cropperLayoutFrame = requestAnimationFrame(() => {
                 cropperLayoutFrame = 0;
                 if (cropperModal.hidden) return;
-                const cropper = window.changeProfileCropper;
-                const container = cropper?.getContainerData?.();
-                if (container?.width && (Math.abs(container.width - cropperStage.clientWidth) > 1
-                    || Math.abs(container.height - cropperStage.clientHeight) > 1)) {
-                    const selection = cropper.getData();
-                    cropper.resize();
-                    cropper.setData(selection);
-                }
+                window.changeProfileCropper?.resize?.();
 
                 const focused = document.activeElement;
                 if (!focused || focused === cropperModal || !cropperModal.contains(focused)) return;
