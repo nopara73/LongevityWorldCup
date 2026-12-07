@@ -5919,11 +5919,6 @@ function openAthleteShareMenu(button, sharePayload) {
         return;
     }
 
-    if (!menu.hidden) {
-        closeAthleteShareMenu();
-        return;
-    }
-
     if (state.feedbackTimer) window.clearTimeout(state.feedbackTimer);
     state.feedbackTimer = null;
     setShareButtonState(button, 'Share', false);
@@ -5996,6 +5991,11 @@ function configureAthleteShareButton(displayName, athleteSlug, ultimateRank) {
         event.preventDefault();
         event.stopPropagation();
         if (!isCurrentAthleteShare(state) || state.pending === 'native') return;
+        if (button.getAttribute('aria-expanded') === 'true') {
+            closeAthleteShareMenu({ restoreFocus: true });
+            return;
+        }
+
         if (state.feedbackTimer) window.clearTimeout(state.feedbackTimer);
         state.feedbackTimer = null;
         getRuntimeElementById('athleteShareStatus').textContent = '';
