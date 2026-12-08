@@ -82,6 +82,88 @@ public sealed class LeaderboardRouteBrowserTests(
     }
 
     [Theory]
+    [InlineData(1440, 900)]
+    [InlineData(390, 844)]
+    public async Task OrderingHistory_RestoresTheSearchAndItsRows(int width, int height)
+    {
+        await using var context = await NewContextAsync(Browser, App);
+        var page = await context.NewPageAsync();
+        await page.SetViewportSizeAsync(width, height);
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        await page.GotoAsync("/leaderboard?search=ron%2520lugbill", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await WaitForLeaderboardAsync(page);
+
+        var search = page.Locator("#athleteSearch");
+        var rows = page.Locator(".leaderboard tbody tr[data-athlete-name]:visible");
+        var initialUrl = page.Url;
+        await Assertions.Expect(rows).ToHaveCountAsync(1);
+        await Assertions.Expect(rows).ToHaveAttributeAsync("data-athlete-name", "Ron Lugbill");
+        await OrderByAgeAsync(page);
+        await search.FillAsync("michael lustgarten");
+        await Assertions.Expect(rows).ToHaveCountAsync(1);
+        await Assertions.Expect(rows).ToHaveAttributeAsync("data-athlete-name", "Michael Lustgarten");
+        var orderedUrl = page.Url;
+        Assert.Contains("sort=age", orderedUrl);
+
+        await page.GoBackAsync(new() { WaitUntil = WaitUntilState.Commit });
+        Assert.Equal(initialUrl, page.Url);
+        await Assertions.Expect(search).ToHaveValueAsync("ron lugbill");
+        await Assertions.Expect(page.Locator("#leaderboardOrderPrimary")).ToHaveValueAsync("rank");
+        await Assertions.Expect(rows).ToHaveCountAsync(1);
+        await Assertions.Expect(rows).ToHaveAttributeAsync("data-athlete-name", "Ron Lugbill");
+
+        await page.GoForwardAsync(new() { WaitUntil = WaitUntilState.Commit });
+        Assert.Equal(orderedUrl, page.Url);
+        await Assertions.Expect(search).ToHaveValueAsync("michael lustgarten");
+        await Assertions.Expect(page.Locator("#leaderboardOrderPrimary")).ToHaveValueAsync("age");
+        await Assertions.Expect(rows).ToHaveCountAsync(1);
+        await Assertions.Expect(rows).ToHaveAttributeAsync("data-athlete-name", "Michael Lustgarten");
+    }
+
+    [Theory]
+    [InlineData(1440, 900)]
+    [InlineData(390, 844)]
+    public async Task OrderingHistory_RestoresTheLeagueClockAndGrouping(int width, int height)
+    {
+        await using var context = await NewContextAsync(Browser, App);
+        var page = await context.NewPageAsync();
+        await page.SetViewportSizeAsync(width, height);
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        await page.GotoAsync("/league/womens", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await WaitForLeaderboardAsync(page);
+
+        var initialUrl = page.Url;
+        var women = page.Locator("input[name='division'][value=\"Women's\"]");
+        var grouped = page.Locator("#group-flags");
+        var flags = page.Locator("#flagLeaderboard");
+        var initialCount = await CountVisibleAthleteRowsAsync(page);
+        Assert.True(initialCount > 0);
+        await Assertions.Expect(women).ToBeCheckedAsync();
+        await OrderByAgeAsync(page);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Remove Women's filter", Exact = true }).ClickAsync();
+        await page.Locator("label[for=view-bortz]").ClickAsync();
+        await page.Locator("label[for=group-flags]").ClickAsync();
+        await Assertions.Expect(flags.Locator(".flag-team").First).ToBeVisibleAsync();
+        var groupedUrl = page.Url;
+        Assert.Contains("group=flags", groupedUrl);
+
+        await page.GoBackAsync(new() { WaitUntil = WaitUntilState.Commit });
+        Assert.Equal(initialUrl, page.Url);
+        await Assertions.Expect(grouped).Not.ToBeCheckedAsync();
+        await Assertions.Expect(page.Locator("#view-ultimate")).ToBeCheckedAsync();
+        await Assertions.Expect(women).ToBeCheckedAsync();
+        await Assertions.Expect(flags).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator(".leaderboard tbody tr[data-athlete-name]:visible")).ToHaveCountAsync(initialCount);
+
+        await page.GoForwardAsync(new() { WaitUntil = WaitUntilState.Commit });
+        Assert.Equal(groupedUrl, page.Url);
+        await Assertions.Expect(grouped).ToBeCheckedAsync();
+        await Assertions.Expect(page.Locator("#view-bortz")).ToBeCheckedAsync();
+        await Assertions.Expect(women).Not.ToBeCheckedAsync();
+        await Assertions.Expect(flags.Locator(".flag-team").First).ToBeVisibleAsync();
+    }
+
+    [Theory]
     [InlineData("professional", "/leaderboard", "professional", "ultimate")]
     [InlineData("pheno-improvement", "/league/improvement", null, "improvement")]
     [InlineData("ultimate", "/leaderboard", null, "ultimate")]
@@ -357,6 +439,14 @@ public sealed class LeaderboardRouteBrowserTests(
     {
         await page.WaitForFunctionAsync(
             "() => document.getElementById('leaderboardStatus')?.textContent === 'Leaderboard loaded.'");
+    }
+
+    private static async Task OrderByAgeAsync(IPage page)
+    {
+        await page.Locator("#leaderboardOrderToggle").ClickAsync();
+        await page.Locator("#leaderboardOrderPrimary").SelectOptionAsync("age");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator("#leaderboardOrderPanel")).ToBeHiddenAsync();
     }
 
     private static async Task AssertFullLeaderboardAsync(

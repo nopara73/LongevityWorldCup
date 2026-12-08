@@ -28,6 +28,7 @@ const isAthleteDialogOnlyRuntime = runtimeRoot.dataset.athleteDialogOnly === 'tr
 let athleteResultsReady = false;
 let athleteResultsLoadPromise = null;
 let renderedLeaderboardSelection = '';
+let renderedLeaderboardFilterUrlKey = null;
 let pendingLeaderboardEdits = false;
 let renderedStandingsComparable = false;
 let athleteDialogReturnFocus = null;
@@ -1008,6 +1009,51 @@ function getFlagRouteState(pathname) {
     };
 }
 
+function applyLeaderboardUrlControls(url) {
+    const { pathname, searchParams } = url;
+    const league = getLeagueRouteState(pathname);
+    const flag = getFlagRouteState(pathname);
+    const searchParam = searchParams.get('search') || '';
+    let search = searchParam;
+    try {
+        // Shared links carry an extra encoding layer. Keep literal or malformed percent text intact.
+        search = decodeURIComponent(searchParam);
+    } catch (_) {
+    }
+    getRuntimeElementById('athleteSearch').value = search;
+    toggleClearIcon();
+
+    const filtersParam = searchParams.get('filters');
+    const filterValues = filtersParam ? parseFiltersParam(filtersParam) : [league.filterLabel].filter(Boolean);
+    const namedFilters = new Set(filterValues.map(value => value.toLowerCase()));
+    const flagFilters = new Set(filtersParam ? filterValues.map(getFlagFilterKey) : [flag.flagKey].filter(Boolean));
+    let flagSelected = false;
+    for (const input of runtimeRoot.querySelectorAll('input[name="division"], input[name="generation"], input[name="exclusiveLeague"], input[name="leagueTrack"], input[name="flag"]')) {
+        if (input.name === 'flag') {
+            input.checked = flagFilters.has(getFlagFilterKey(input.value));
+            flagSelected ||= input.checked;
+        } else {
+            input.checked = namedFilters.has(input.value.toLowerCase());
+        }
+    }
+
+    const byFlag = searchParams.get('group')?.toLowerCase() === 'flags';
+    getRuntimeElementById('group-flags').checked = byFlag;
+    syncFlagFilters(byFlag);
+
+    const view = (searchParams.get('view') || league.view || 'ultimate').toLowerCase();
+    const viewId = view === 'pheno-improvement' ? 'improvement' : view;
+    const viewRadio = runtimeRoot.querySelector(`input[name="leaderboardView"][id="view-${CSS.escape(viewId)}"]`) || getRuntimeElementById('view-ultimate');
+    viewRadio.checked = true;
+
+    return Boolean(searchParam || filtersParam || league.filterLabel || flagSelected || viewRadio.value !== 'ultimate');
+}
+
+function getLeaderboardFilterUrlKey(url) {
+    if (url.searchParams.get('athlete') || /^\/athlete\//i.test(url.pathname)) return null;
+    return JSON.stringify([url.pathname, ...['search', 'filters', 'view', 'group'].map(key => url.searchParams.get(key))]);
+}
+
 function removeDefaultLeaderboardParameters(url) {
     const route = getLeagueRouteState(url.pathname);
     const view = url.searchParams.get('view');
@@ -1908,9 +1954,6 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
             }
             scheduleLeaderboardTableHeightSync();
 
-            // At the end of the athlete fetch block in LoadLeaderboard, after athleteResults has been populated:
-            const leagueRouteState = getLeagueRouteState(window.location.pathname);
-            const flagRouteState = getFlagRouteState(window.location.pathname);
             const athleteParam = getInitialAthleteSlug();
             if (refreshingRenderedBoard) {
                 // Current inputs remain authoritative during a refresh.
@@ -1928,74 +1971,12 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     }
                 }
             } else {
-                let searchOrFilterApplied = false; // Flag to check if filter was applied
-                const searchParam = new URLSearchParams(window.location.search).get('search') || '';
-                if (searchParam) {
-                    // Shared search links carry an extra encoding layer. A
-                    // literal percent in a direct URL is also valid search text.
-                    let query = searchParam;
-                    try {
-                        query = decodeURIComponent(searchParam);
-                    } catch (_) {
-                    }
-                    const searchInput = getRuntimeElementById('athleteSearch');
-                    searchInput.value = query;
-                    searchOrFilterApplied = true;
-                }
-
-                const filtersParam = new URLSearchParams(window.location.search).get('filters');
-                if (filtersParam) {
-                    const filtersList = parseFiltersParam(filtersParam);
-                    filtersList.forEach(filterValue => {
-                        const normalizedFilter = filterValue.trim().toLowerCase();
-                        runtimeRoot.querySelectorAll('input[type="checkbox"]').forEach(checkbox => {
-                            const checkboxMatchesFilter = checkbox.name === 'flag'
-                                ? getFlagFilterKey(checkbox.value) === getFlagFilterKey(normalizedFilter)
-                                : checkbox.value.toLowerCase() === normalizedFilter;
-                            if (checkboxMatchesFilter) {
-                                checkbox.checked = true;
-                            }
-                        });
-                    });
-                    searchOrFilterApplied = true;
-                } else if (flagRouteState.flagKey) {
-                    runtimeRoot.querySelectorAll('input[name="flag"]').forEach(checkbox => {
-                        if (getFlagFilterKey(checkbox.value) === flagRouteState.flagKey) {
-                            checkbox.checked = true;
-                            searchOrFilterApplied = true;
-                        }
-                    });
-                } else if (leagueRouteState.filterLabel) {
-                    const normalizedFilter = leagueRouteState.filterLabel.trim().toLowerCase();
-                    runtimeRoot.querySelectorAll('input[type="checkbox"]').forEach(checkbox => {
-                        if (checkbox.value.toLowerCase() === normalizedFilter) {
-                            checkbox.checked = true;
-                        }
-                    });
-                    searchOrFilterApplied = true;
-                }
-
-                getRuntimeElementById('group-flags').checked = new URLSearchParams(window.location.search).get('group')?.toLowerCase() === 'flags';
-                syncFlagFilters(getRuntimeElementById('group-flags').checked);
-                const rawViewParam = new URLSearchParams(window.location.search).get('view') || leagueRouteState.view;
-                const viewParam = rawViewParam && rawViewParam.toLowerCase() === 'pheno-improvement'
-                    ? 'improvement'
-                    : rawViewParam;
-                if (viewParam && ['bortz', 'pheno', 'improvement', 'bortz-improvement', 'crowd'].includes(viewParam.toLowerCase())) {
-                    const viewId = 'view-' + viewParam.toLowerCase();
-                    const viewRadio = getRuntimeElementById(viewId);
-                    if (viewRadio) {
-                        viewRadio.checked = true;
-                        searchOrFilterApplied = true;
-                    }
-                }
+                const searchOrFilterApplied = applyLeaderboardUrlControls(new URL(window.location.href));
                 const selectedViewRadio = runtimeRoot.querySelector('input[name="leaderboardView"]:checked');
                 updateRankingExplanation(selectedViewRadio ? selectedViewRadio.value : 'ultimate');
                 updateLeaderboardTitles(getSelectedLeaderboardState());
 
                 if (searchOrFilterApplied) {
-                    toggleClearIcon();
-
                     // Position a new incoming selection at its controls without
                     // overwriting the reader's native Back/Forward restoration.
                     const incomingScrollY = window.scrollY;
@@ -4492,6 +4473,8 @@ function finishLeaderboardFilter({ updateUrl, orderingOnly }) {
     document.dispatchEvent(new CustomEvent('lwc:standings-ready', { detail: { selection, selectionChanged, fromControls, fromDockedFilters } }));
 
     if (!updateUrl) normalizeLeaderboardUrl();
+    const filterUrlKey = getLeaderboardFilterUrlKey(new URL(location.href));
+    if (filterUrlKey !== null) renderedLeaderboardFilterUrlKey = filterUrlKey;
     updateFullLeaderboardLink();
 }
 
@@ -7722,22 +7705,34 @@ function populateProofsGallery(fullAthleteData) {
     setExpanded(false);
 }
 
-// History navigation restores native form values after popstate. Reconcile
-// the rows afterward instead of relying on a later prize request to do it.
+// Ordering creates a history entry, while filter edits replace the current
+// entry. Browsers can keep newer form values when traversing those entries.
 let leaderboardHistoryRestoreTimer = 0;
 function reconcileRestoredLeaderboard(event) {
     if (isAthleteDialogOnlyRuntime) return;
+    const url = new URL(location.href);
+    const filterUrlKey = getLeaderboardFilterUrlKey(url);
+    const restoreFilters = filterUrlKey !== null && renderedLeaderboardFilterUrlKey !== null &&
+        filterUrlKey !== renderedLeaderboardFilterUrlKey;
+    if (restoreFilters) debouncedFilter.cancel();
     window.clearTimeout(leaderboardHistoryRestoreTimer);
     leaderboardHistoryRestoreTimer = window.setTimeout(() => {
         window.LwcLeaderboardOrder.restore();
-        if (athleteResultsReady && renderedLeaderboardSelection !== getLeaderboardSelectionKey()) {
+        if (!athleteResultsReady) return;
+        // Reconcile after native form restoration. A profile or rank-only
+        // traversal keeps the existing controls and their focus.
+        if (restoreFilters) {
+            applyLeaderboardUrlControls(url);
+            renderedLeaderboardFilterUrlKey = filterUrlKey;
+        }
+        if (renderedLeaderboardSelection !== getLeaderboardSelectionKey()) {
             performFilter({ updateUrl: false });
-        } else if (athleteResultsReady) {
+        } else {
             // Back/Forward and rank-anchor changes can update the destination
             // without changing any filters or requiring new rows.
             updateFullLeaderboardLink();
         }
-        if (athleteResultsReady) syncLeaderboardRankTarget({ scroll: event.type === 'hashchange' });
+        syncLeaderboardRankTarget({ scroll: event.type === 'hashchange' });
     }, 0);
 }
 window.addEventListener('pageshow', reconcileRestoredLeaderboard);
