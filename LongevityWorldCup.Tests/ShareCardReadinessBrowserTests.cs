@@ -204,6 +204,7 @@ public sealed class ShareCardReadinessBrowserTests(PlaywrightBrowserFixture brow
         await delivered.FinishedAsync();
         await Assertions.Expect(preview).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-loaded"));
         await page.Keyboard.PressAsync("Escape");
+        var secondCard = page.WaitForResponseAsync(response => new Uri(response.Url).AbsolutePath == "/og/athlete/ron-lugbill.png");
         await page.EvaluateAsync("() => window.openAthleteModalBySlug('ron-lugbill', {suppressGuessMyAge:true})");
         await Assertions.Expect(share).ToHaveAttributeAsync("data-share-url", new System.Text.RegularExpressions.Regex("/athlete/ron-lugbill$"));
         try
@@ -216,6 +217,9 @@ public sealed class ShareCardReadinessBrowserTests(PlaywrightBrowserFixture brow
             await Assertions.Expect(page.Locator("#copyAthleteProfileLink")).ToBeFocusedAsync();
         }
         finally { release.TrySetResult(); }
+        var switched = await secondCard;
+        Assert.True(switched.Ok);
+        await switched.FinishedAsync();
         await Assertions.Expect(preview).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-loaded"));
         await Assertions.Expect(preview.Locator("img")).ToHaveAttributeAsync("src", new System.Text.RegularExpressions.Regex(@"/og/athlete/ron-lugbill\.png\?v="));
     }
