@@ -632,7 +632,6 @@
 
         const PENDING_PAYMENT_INVOICE_KEY = "pendingPaymentInvoice";
         const PENDING_PAYMENT_INVOICE_STORAGE_KEY = "pendingPaymentInvoicePersistent";
-        const pendingPaymentInvoice = readPendingPaymentInvoice();
 
         function normalizeReviewSource(value) {
             return value === "proof-upload" || value === "edit-profile" ? value : null;
@@ -648,17 +647,18 @@
             return null;
         }
 
-        function readReviewSource() {
-            return normalizeReviewSource(new URLSearchParams(window.location.search).get("from"))
-                || normalizeReviewSource(getSessionItem("came-from"))
-                || normalizeReviewSource(pendingPaymentInvoice && pendingPaymentInvoice.reviewSource)
-                || normalizeSubmissionTypeReviewSource(pendingPaymentInvoice && pendingPaymentInvoice.submissionType);
-        }
-
-        const checkoutUnavailable = new URLSearchParams(window.location.search).get('checkout') === 'unavailable';
-        const reviewSource = readReviewSource();
+        const reviewParams = new URLSearchParams(window.location.search);
+        const requestedReviewSource = normalizeReviewSource(reviewParams.get("from"))
+            || normalizeReviewSource(getSessionItem("came-from"));
+        const storedInvoice = requestedReviewSource === "edit-profile" ? null : readPendingPaymentInvoice();
+        const reviewSource = requestedReviewSource
+            || normalizeReviewSource(storedInvoice?.reviewSource)
+            || normalizeSubmissionTypeReviewSource(storedInvoice?.submissionType);
         const isNewResultsUploaded = reviewSource === "proof-upload";
         const isEditRequest = reviewSource === "edit-profile";
+        // Profile edits are free. A browser can still have a checkout for a separate submission.
+        const pendingPaymentInvoice = isEditRequest ? null : storedInvoice;
+        const checkoutUnavailable = !isEditRequest && reviewParams.get('checkout') === 'unavailable';
         removeSessionItem("came-from");
 
         const REVIEW_FINISH_ICONS = {
