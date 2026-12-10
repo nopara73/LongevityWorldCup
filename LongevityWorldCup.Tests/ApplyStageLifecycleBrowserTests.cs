@@ -462,9 +462,12 @@ public sealed class ApplyStageLifecycleBrowserTests(
     }
 
     [Theory]
-    [InlineData(390, 844, 3, "-1280.webp")]
-    [InlineData(1440, 900, 1, "-640.webp")]
-    public async Task StageBanners_AreSizedForTheScreenAndAlreadyThereOnNext(int width, int height, float scale, string size)
+    [InlineData(390, 844, 3, 16, false, "-1280.webp")]
+    [InlineData(1440, 900, 1, 16, false, "-640.webp")]
+    [InlineData(360, 844, 2, 32, false, "-640.webp")]
+    [InlineData(390, 844, 3, 16, true, ".jpg")]
+    public async Task StageBanners_AreSizedForTheScreenAndAlreadyThereOnNext(
+        int width, int height, float scale, int fontSize, bool jpegOnly, string size)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -474,6 +477,9 @@ public sealed class ApplyStageLifecycleBrowserTests(
         await context.UnrouteAllAsync(new() { Behavior = UnrouteBehavior.Wait });
         var page = await context.NewPageAsync();
         var cdp = await context.NewCDPSessionAsync(page);
+        await cdp.SendAsync("Page.setFontSizes", new() { ["fontSizes"] = new { standard = fontSize } });
+        if (jpegOnly)
+            await cdp.SendAsync("Emulation.setDisabledImageTypes", new() { ["imageTypes"] = new[] { "webp" } });
         await cdp.SendAsync("Network.enable");
         await cdp.SendAsync("Network.setBlockedURLs", new Dictionary<string, object>
         {
@@ -498,14 +504,44 @@ public sealed class ApplyStageLifecycleBrowserTests(
                 async stage => {
                     const picture = document.getElementById('illustrationPicture');
                     const started = performance.now();
-                    currentStage = stage; goToStage(stage);
+                    document.getElementById('nextButton').click();
                     while (picture.dataset.bannerState === 'loading') await new Promise(requestAnimationFrame);
-                    return [performance.now() - started, picture.dataset.bannerState === 'ready' ? 1 : 0];
+                    return [performance.now() - started, currentStage === stage && picture.dataset.bannerState === 'ready' ? 1 : 0];
                 }
                 """, stage);
             Assert.True(arrival[1] == 1 && arrival[0] < 600, $"Stage {stage}'s banner must already be there on Next; it took {arrival[0]:F0}ms.");
             Assert.EndsWith(file, await page.Locator("#illustrationImage").EvaluateAsync<string>("image => image.currentSrc"));
         }
+    }
+
+    [Fact]
+    public async Task RotatingOnStageFour_OnlyLoadsLargerBannersForThisStageAndTheNext()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 320, Height = 844 }, DeviceScaleFactor = 2, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        var largeBanners = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        page.Request += (_, request) =>
+        {
+            if (request.Url.EndsWith("-1280.webp", StringComparison.Ordinal))
+                largeBanners.Enqueue(new Uri(request.Url).Segments[^1]);
+        };
+        await page.GotoAsync("/apply?fake=1");
+        await ReadyAsync(page);
+        foreach (var next in new[] { "encouragement", "interview", "reveal" })
+        {
+            await WaitForBannerAsync($"apply-{next}-640.webp");
+            await page.Locator("#nextButton").ClickAsync();
+        }
+        await WaitForBannerAsync("apply-bloodwork-640.webp");
+        await page.SetViewportSizeAsync(768, 844);
+        await WaitForBannerAsync("apply-bloodwork-1280.webp");
+        Assert.Equal(new[] { "apply-bloodwork-1280.webp", "apply-reveal-1280.webp" }, largeBanners.Distinct().Order());
+
+        Task WaitForBannerAsync(string file) => page.WaitForFunctionAsync(
+            "file => performance.getEntriesByType('resource').some(entry => entry.name.endsWith('/' + file))", file);
     }
 
     [Fact]
