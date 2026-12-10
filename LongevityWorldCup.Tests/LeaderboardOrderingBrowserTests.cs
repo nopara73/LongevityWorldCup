@@ -778,6 +778,40 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         Assert.True(problems.Length == 0, string.Join("\n", problems));
     }
 
+    [Fact]
+    public async Task FlagAndBiomarkerOrder_WrapsBadgesBeforeSplittingAName()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1280, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAsync(page, "/leaderboard?sort=flag&then=hba1c");
+        await Loaded(page);
+        var row = page.Locator("tr[data-athlete-name='HealthOptimisers']");
+        // The test host has no live awards. Render this athlete's podcast link and submission badge.
+        await row.EvaluateAsync("""
+            async row => {
+                const athlete = (await window.getSharedAthletes()).find(a => a.Name === row.dataset.athleteName);
+                window.setBadges({ ...athlete, Badges: [{ Label: 'Podcast' }, { Label: '≥2 submissions' }] }, row.querySelector('.athlete-td'));
+            }
+            """);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        var lines = await row.Locator(".athlete-name-content").EvaluateAsync<int>("""
+            name => {
+                const word = document.createRange();
+                word.selectNodeContents(name);
+                return new Set([...word.getClientRects()].filter(rect => rect.width).map(rect => rect.top)).size;
+            }
+            """);
+        Assert.Equal(1, lines);
+        var badge = await row.Locator(".badge-section .badge-class").BoundingBoxAsync();
+        var identity = await row.Locator(".athlete-identity").BoundingBoxAsync();
+        Assert.NotNull(badge);
+        Assert.NotNull(identity);
+        Assert.True(badge.Y >= identity.Y + identity.Height - 1, "The submission badge should wrap below the name and its links.");
+    }
+
     [Theory]
     [InlineData(1280, false)]
     [InlineData(390, true)]

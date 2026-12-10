@@ -121,7 +121,9 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
     .leaderboard--ordered table tbody tr:not(.no-results):not(.tier-separator) .athlete-td {
         display:flex; flex-wrap:wrap; column-gap:.65rem; row-gap:.4rem;
     }
-    .leaderboard--ordered table tbody .athlete-td > .athlete-identity { flex:1 1 7rem; max-width:18.5rem; }
+    /* Let the longest name word move the badges down before the word itself breaks. */
+    .leaderboard--ordered table tbody .athlete-td > .athlete-identity { flex:1 1 min-content; min-width:min(7rem,100%); max-width:18.5rem; }
+    .leaderboard--ordered table tbody .athlete-td .athlete-name { overflow-wrap:break-word; }
     .leaderboard--ordered table tbody .athlete-td .badge-section { flex:none; width:calc(4 * 32px + 3 * .4rem); min-width:0; }
     .leaderboard--ordered table tbody .athlete-td .badge-section:empty { display:none; }
     .leaderboard--ordered table .age-reduction { white-space:nowrap; }
@@ -182,7 +184,7 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
     /* Undo the wide board's wrapping line where its media query still applies. */
     @media (min-width:769px) {
         .leaderboard--ordered table tbody tr:not(.no-results):not(.tier-separator) .athlete-td { flex-wrap:nowrap; }
-        .leaderboard--ordered table tbody .athlete-td > .athlete-identity { flex:0 1 auto; max-width:none; }
+        .leaderboard--ordered table tbody .athlete-td > .athlete-identity { flex:0 1 auto; min-width:0; max-width:none; }
         #athleteLeaderboard.leaderboard--ordered > table thead th.leaderboard-order-column .leaderboard-column-order { grid-template-columns:auto minmax(0,1fr); }
     }
     .leaderboard--ordered .athlete-td :is(.badge-section,.athlete-name-links) { display:none; }
