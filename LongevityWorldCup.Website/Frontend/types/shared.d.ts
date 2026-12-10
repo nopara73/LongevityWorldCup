@@ -299,13 +299,17 @@ interface RadarChartInstance {
     render(): void;
     stop(): void;
     _radarTooltipContributors?: string[][];
-    resize(): void;
     destroy(): void;
     update(mode?: string): void;
 }
 
 interface RadarChartConstructor {
     new (context: CanvasRenderingContext2D, configuration: unknown): RadarChartInstance;
+    readonly RadialLinearScale?: new () => {
+        readonly drawingArea: number;
+        setCenterPoint(left: number, right: number, top: number, bottom: number): void;
+    };
+    register(component: unknown): void;
 }
 
 interface ServerBadge {

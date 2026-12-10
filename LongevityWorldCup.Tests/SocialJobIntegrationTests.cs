@@ -698,26 +698,31 @@ public sealed class SocialJobIntegrationTests
     [Fact]
     public async Task BroadcastQueuesLeadWithTheOverallClimbEvenWhenTheSecondaryPodiumIsNewer()
     {
-        using var fixture = SocialJobFixture.Create(seedLeaderboardAssets: true, seedMatureRoster: true);
+        using var fixture = SocialJobFixture.Create(seedLeaderboardAssets: true, seedMatureRoster: true, seedUnrankedAthlete: true);
         BlockPeriodicReminders(fixture);
         var now = DateTime.UtcNow;
         var store = new SocialDeliveryStore(fixture.Database);
         string Add(EventType type, string text, int seconds) => fixture.InsertEvent(type, text, now.AddSeconds(seconds),
             xProcessed: 0, threadsProcessed: 0, facebookProcessed: 0);
 
-        const string rank = "slug[benjamin_garden] rank[6] prev[siim_land] prevPlace[10]";
-        fixture.Athletes.UpdateAthletesJsonInPlace(athlete =>
-        {
-            if ((string?)athlete["AthleteSlug"] == "benjamin_garden") athlete["CurrentPlacement"] = 6;
-            if ((string?)athlete["AthleteSlug"] == "siim_land") athlete["CurrentPlacement"] = null;
-        });
-        var unranked = Add(EventType.NewRank, "slug[siim_land] rank[2]", -7);
-        var superseded = Add(EventType.NewRank, "slug[benjamin_garden] rank[4]", -6);
+        // Use the published roster so database refreshes preserve the queue's test ranks.
+        var rankedSlugs = fixture.Athletes.GetLeagueSlugsInRankOrder("ultimate");
+        Assert.True(rankedSlugs.Count >= 10);
+        var overallSlug = rankedSlugs[5];
+        var previousSlug = rankedSlugs[9];
+        var overallAthlete = fixture.Athletes.GetAthleteSnapshot(overallSlug)!;
+        var overallName = overallAthlete["Name"]!.GetValue<string>();
+        var unrankedAthlete = fixture.Athletes.GetAthleteSnapshot("unranked_fixture");
+        Assert.NotNull(unrankedAthlete);
+        Assert.Null(unrankedAthlete["CurrentPlacement"]);
+        var rank = $"slug[{overallSlug}] rank[6] prev[{previousSlug}] prevPlace[10]";
+        var unranked = Add(EventType.NewRank, "slug[unranked_fixture] rank[2]", -7);
+        var superseded = Add(EventType.NewRank, $"slug[{overallSlug}] rank[4]", -6);
         var overall = Add(EventType.NewRank, rank, -5);
-        var clock = Add(EventType.PhenoAgeTop10Change, "slug[benjamin_garden] place[9] ageReduction[-18]", -4);
-        var title = Add(EventType.BadgeAward, "slug[benjamin_garden] badge[Age reduction] cat[Generation] val[Millennial] place[1]", -3);
+        var clock = Add(EventType.PhenoAgeTop10Change, $"slug[{overallSlug}] place[9] ageReduction[-18]", -4);
+        var title = Add(EventType.BadgeAward, $"slug[{overallSlug}] badge[Age reduction] cat[Generation] val[Millennial] place[1]", -3);
         var improvement = Add(EventType.AgeImprovementTop10Change,
-            "slug[benjamin_garden] clock[pheno] place[3] improvement[-6.36] ageReduction[-18]", -2);
+            $"slug[{overallSlug}] clock[pheno] place[3] improvement[-6.36] ageReduction[-18]", -2);
         var lowerOverall = Add(EventType.NewRank, "slug[another] rank[10]", -1);
 
         string[] expected = [unranked, superseded, overall, lowerOverall, clock, title, improvement];
@@ -732,7 +737,7 @@ public sealed class SocialJobIntegrationTests
         var post = Assert.Single(fixture.FacebookRequests);
         Assert.Equal((1, nameof(SocialEventSkipReason.SupersededUltimateRank)), fixture.ReadPlatformState(unranked, "Facebook"));
         Assert.Equal((1, nameof(SocialEventSkipReason.SupersededUltimateRank)), fixture.ReadPlatformState(superseded, "Facebook"));
-        Assert.Contains("Benjamin Garden climbed from #10 to #6 in the Ultimate League.",
+        Assert.Contains($"{overallName} climbed from #10 to #6 in the Ultimate League.",
             WebUtility.UrlDecode(await post.Content!.ReadAsStringAsync()));
         Assert.Contains("from #10 to #6", XMessageBuilder.ForEventText(EventType.NewRank, rank, slug => slug));
         Assert.Equal((1, null), fixture.ReadPlatformState(overall, "Facebook"));
@@ -1234,7 +1239,8 @@ public sealed class SocialJobIntegrationTests
             bool seedMatureRoster = false,
             bool xMediaUploadSucceeds = true,
             bool enableThreads = false,
-            Func<HttpRequestMessage, HttpResponseMessage>? responseOverride = null)
+            Func<HttpRequestMessage, HttpResponseMessage>? responseOverride = null,
+            bool seedUnrankedAthlete = false)
         {
             var root = Path.Combine(Path.GetTempPath(), "lwc-social-job-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Path.Combine(root, "athletes"));
@@ -1250,6 +1256,12 @@ public sealed class SocialJobIntegrationTests
                     Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
                     File.Copy(json, destination, overwrite: true);
                 }
+            }
+            if (seedUnrankedAthlete)
+            {
+                var directory = Path.Combine(root, "athletes", "unranked_fixture");
+                Directory.CreateDirectory(directory);
+                File.WriteAllText(Path.Combine(directory, "athlete.json"), """{"Name":"Unranked Fixture","Biomarkers":[]}""");
             }
 
             var env = new TestWebHostEnvironment(root);

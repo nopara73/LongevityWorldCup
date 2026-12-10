@@ -77,6 +77,30 @@ main[data-leaderboard-page="full"] .no-results-empty-state[data-lwc-empty] {
     --lwc-empty-size: 6.25rem;
 }
 
+/* Boards: no card inside the board. A larger scene stands in a soft pool of
+   its own halo light, on the board's surface, with the words beneath it. */
+.lwc-empty--scene:is(.no-results-empty-state, .flag-empty) {
+    --lwc-empty-size: 8.5rem;
+    position: relative;
+    isolation: isolate;
+}
+
+.lwc-empty--scene:is(.no-results-empty-state, .flag-empty)::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    /* Fades out inside the host on every side: no visible edge. */
+    background: radial-gradient(ellipse 48% 40% at 50% 38%,
+        var(--lwc-empty-halo), color-mix(in srgb, var(--lwc-empty-halo) 35%, transparent) 60%, transparent);
+    pointer-events: none;
+}
+
+/* Board scenes pivot on their feet: landing, leaning and shaking stay grounded. */
+.lwc-empty--scene:is(.no-results-empty-state, .flag-empty) > .lwc-empty__art {
+    transform-origin: 50% 96%;
+}
+
 /* Statistics cells: compact, still centred in the dashed box. */
 .empty-state[data-lwc-empty] {
     display: grid;
@@ -294,7 +318,7 @@ main[data-leaderboard-page="full"] .no-results-empty-state[data-lwc-empty] {
     22%, 100% { stroke-dashoffset: 0; }
 }
 
-/* ---- Entrance: the scene pops; content remains visible ----------------- */
+/* ---- Entrance: the scene arrives; content remains visible -------------- */
 
 @media (prefers-reduced-motion: no-preference) {
     .lwc-empty--enter > .lwc-empty__art,
@@ -302,12 +326,53 @@ main[data-leaderboard-page="full"] .no-results-empty-state[data-lwc-empty] {
         animation: lwc-empty-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
     }
 
+    /* Boards: the scene drops onto the board, squashes, and its shadow
+       catches it. Then the words and the way back settle under it. */
+    .lwc-empty--enter:is(.no-results-empty-state, .flag-empty) > .lwc-empty__art {
+        animation: lwc-empty-land 640ms linear both;
+    }
+
+    .lwc-empty--enter:is(.no-results-empty-state, .flag-empty) > .lwc-empty__art .lwc-empty__ground {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: lwc-empty-catch 640ms linear both;
+    }
+
+    /* translate, not transform: the page's buttons pin transform. */
+    .lwc-empty--enter.no-results-empty-state > p,
+    .lwc-empty--enter.no-results-empty-state > .show-all-athletes-btn {
+        animation: lwc-empty-rise 420ms cubic-bezier(0.22, 1, 0.36, 1) 200ms both;
+    }
+
+    .lwc-empty--enter.no-results-empty-state > .show-all-athletes-btn {
+        animation-delay: 320ms;
+    }
 }
 
 @keyframes lwc-empty-pop {
     0% { opacity: 0; transform: translateY(10px) scale(0.72); }
     60% { opacity: 1; }
     100% { opacity: 1; transform: none; }
+}
+
+@keyframes lwc-empty-land {
+    0% { opacity: 0; transform: translateY(-26px) scale(0.92); animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+    20% { opacity: 1; }
+    42% { transform: translateY(0) scale(1.07, 0.9); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+    66% { transform: translateY(-5px) scale(0.98, 1.03); animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+    100% { opacity: 1; transform: none; }
+}
+
+@keyframes lwc-empty-catch {
+    0% { opacity: 0; transform: scaleX(0.35); animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+    42% { opacity: 1; transform: scaleX(1.18); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+    66% { transform: scaleX(0.9); animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+    100% { opacity: 1; transform: none; }
+}
+
+@keyframes lwc-empty-rise {
+    from { translate: 0 10px; }
+    to { translate: none; }
 }
 
 /* ---- Calls to action inside empty states ------------------------------- */
@@ -357,6 +422,10 @@ main[data-leaderboard-page="full"] .no-results-empty-state[data-lwc-empty] {
         --lwc-empty-size: 6.25rem;
     }
 
+    .lwc-empty--scene:is(.no-results-empty-state, .flag-empty) {
+        --lwc-empty-size: 7.25rem;
+    }
+
     .lmx-empty-state[data-lwc-empty] > .lwc-empty__art {
         width: 3.75rem;
     }
@@ -382,10 +451,10 @@ main[data-leaderboard-page="full"] .no-results-empty-state[data-lwc-empty] {
    when the root gate changes, even outside an empty state. */
 html:is(:not([data-lwc-motion="on"]), [data-lwc-empty-restoring])
 :is(.lwc-empty, .lwc-empty__art, .lwc-empty__glyph, .lwc-empty__float,
-    .lwc-empty__shadow, .lwc-empty__halo, .lwc-empty__spark, .lwc-empty__eyes,
+    .lwc-empty__ground, .lwc-empty__shadow, .lwc-empty__halo, .lwc-empty__spark, .lwc-empty__eyes,
     .lwc-empty__look, .lwc-empty__drop, .lwc-empty__wave, .lwc-empty__typing > circle,
     .lwc-empty__bar, .lwc-empty__star, .lwc-empty__tick, .lwc-empty__ear,
-    .lwc-empty .show-all-athletes-btn) {
+    .lwc-empty .show-all-athletes-btn, .lwc-empty--enter.no-results-empty-state > p) {
     animation: none !important;
     transition: none !important;
 }
