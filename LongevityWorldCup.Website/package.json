@@ -15,7 +15,7 @@
     "chart.js": "4.6.2",
     "cropperjs": "2.3.1",
     "heic-to": "1.6.7",
-    "jszip": "3.10.1",
+    "jszip": "3.10.2",
     "typescript": "7.0.2",
     "validator": "13.15.35"
   }

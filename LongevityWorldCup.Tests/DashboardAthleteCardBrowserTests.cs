@@ -123,8 +123,8 @@ public sealed class DashboardAthleteCardBrowserTests(
 
     [Theory]
     [InlineData(1440, 640, false)]
-    [InlineData(1280, 720, true)]
-    [InlineData(1366, 768, false)]
+    [InlineData(1280, 600, true)]
+    [InlineData(1366, 640, false)]
     public async Task DockedDashboard_IsOneCentredCommandGroup(int width, int height, bool dark)
     {
         await using var context = await NewContextAsync(Browser, App, new()
@@ -133,7 +133,8 @@ public sealed class DashboardAthleteCardBrowserTests(
             ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
             ReducedMotion = ReducedMotion.Reduce
         });
-        // An amateur's discounts push the actions below the fold, so they dock.
+        // On these short screens an amateur's discounts push the actions below
+        // the fold even under a banner-high portrait, so they dock.
         await context.AddInitScriptAsync(
             """
             const athlete = {
@@ -250,7 +251,8 @@ public sealed class DashboardAthleteCardBrowserTests(
         var before = await page.EvaluateAsync<double>("""
             async () => {
                 await document.fonts.ready;
-                const label = document.querySelector('#athleteDashboardActions .flow-action__label');
+                // Docking reorders the commands, so measure this same label afterwards.
+                const label = window.doubledLabel = document.querySelector('#athleteDashboardActions .flow-action__label');
                 const before = parseFloat(getComputedStyle(label).fontSize);
                 const elements = [document.body, ...document.body.querySelectorAll('*')].filter(e => e instanceof HTMLElement);
                 const sizes = elements.map(e => [e, parseFloat(getComputedStyle(e).fontSize)]);
@@ -263,8 +265,7 @@ public sealed class DashboardAthleteCardBrowserTests(
             async before => {
                 window.LwcFlowActionDock.refreshNow();
                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                const label = document.querySelector('#athleteDashboardActions .flow-action__label');
-                return parseFloat(getComputedStyle(label).fontSize) / before;
+                return parseFloat(getComputedStyle(window.doubledLabel).fontSize) / before;
             }
             """, before);
         Assert.InRange(ratio, 1.99, 2.01);

@@ -66,6 +66,153 @@ public sealed class EmptyStateBrowserTests(PlaywrightBrowserFixture browserFixtu
         await Assertions.Expect(page.Locator(".lwc-empty__ghost")).ToHaveCountAsync(0);
     }
 
+    [Theory]
+    [InlineData(1440, false)]
+    [InlineData(390, true)]
+    public async Task NoMatch_LandsAndPointsBack_ShakesOnAnotherMiss_AndKeyboardRecoveryKeepsFocus(int width, bool dark)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() {
+            ViewportSize = new() { Width = width, Height = 844 },
+            ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/leaderboard");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var search = page.Locator("#athleteSearch");
+        // Records the frame after a board's empty state appears: entrance, landing and the ping on its way back.
+        // Rings and shakes are script animations; the controls' own CSS transitions are not counted.
+        const string watchArrival = """
+            ([selector, wayBack]) => { window.reviewArrival = new Promise(resolve => {
+                const observer = new MutationObserver(() => {
+                    const host = document.querySelector(selector + '[data-lwc-empty]');
+                    if (!host) return;
+                    observer.disconnect();
+                    requestAnimationFrame(() => resolve([
+                        host.classList.contains('lwc-empty--enter') ? 1 : 0,
+                        host.querySelector('.lwc-empty__shadow').getAnimations().filter(a => a.animationName === 'lwc-empty-breathe').length,
+                        host.querySelector('.lwc-empty__art').getAnimations().filter(a => a.animationName === 'lwc-empty-land').length,
+                        document.querySelector(wayBack).getAnimations().filter(a => !(a instanceof CSSAnimation || a instanceof CSSTransition)).length,
+                    ]));
+                });
+                observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+            }); }
+            """;
+        const string arrival = "() => Promise.race([window.reviewArrival, new Promise((_, reject) => setTimeout(() => reject(new Error('No empty state arrived.')), 15000))])";
+        const string gesturesOnBody = "e => e.querySelector('.lwc-empty__float').getAnimations().filter(a => !(a instanceof CSSAnimation || a instanceof CSSTransition)).length";
+        for (var i = 0; i < 3; i++)
+        {
+            await page.EvaluateAsync(watchArrival, new[] { ".no-results-empty-state", ".no-results-empty-state .show-all-athletes-btn" });
+            await search.ClickAsync();
+            await search.PressSequentiallyAsync("zzqx");
+            Assert.Equal(new[] { 1, 1, 1, 1 }, await page.EvaluateAsync<int[]>(arrival));
+            var host = page.Locator(".no-results-empty-state");
+            await host.EvaluateAsync("e => window.reviewEmptyHost = e");
+            // Revise the miss while it is still landing. The settled burst must get its turn.
+            await host.EvaluateAsync("""
+                e => {
+                    const body = e.querySelector('.lwc-empty__float');
+                    const animate = body.animate.bind(body);
+                    window.shakeCount = 0;
+                    body.animate = (...args) => { window.shakeCount++; return animate(...args); };
+                }
+                """);
+            await search.PressSequentiallyAsync("qq");
+            await page.WaitForFunctionAsync("() => document.querySelector('.no-results-empty-state .lwc-empty__float').getAnimations().some(a => !(a instanceof CSSAnimation || a instanceof CSSTransition))");
+            Assert.Equal(1, await host.EvaluateAsync<int>(gesturesOnBody));
+            Assert.Equal(1, await page.EvaluateAsync<int>("window.shakeCount"));
+            Assert.True(await host.EvaluateAsync<bool>("e => e === window.reviewEmptyHost && !e.classList.contains('lwc-empty--enter')"));
+            // The button leaves with the empty state; the keyboard continues from the search.
+            await host.Locator(".show-all-athletes-btn").FocusAsync();
+            await page.Keyboard.PressAsync("Enter");
+            await Assertions.Expect(host).ToHaveCountAsync(0);
+            await Assertions.Expect(search).ToBeFocusedAsync();
+            await Assertions.Expect(search).ToHaveValueAsync("");
+            await Assertions.Expect(page.Locator("tr[data-athlete-name]:visible").First).ToBeVisibleAsync();
+        }
+        // A pointer press does not summon a phone keyboard by focusing the search.
+        await search.FillAsync("zzqx");
+        await page.Locator(".show-all-athletes-btn").ClickAsync();
+        await Assertions.Expect(page.Locator(".no-results-empty-state")).ToHaveCountAsync(0);
+        await Assertions.Expect(search).Not.ToBeFocusedAsync();
+
+        // Flags have no button of their own: the search's clear control is the way back.
+        await page.Locator("label[for=group-flags]").ClickAsync();
+        await page.EvaluateAsync(watchArrival, new[] { ".flag-empty", ".clear-icon.visible" });
+        await search.ClickAsync();
+        await search.PressSequentiallyAsync("zzqx");
+        Assert.Equal(new[] { 1, 1, 1, 1 }, await page.EvaluateAsync<int[]>(arrival));
+        await search.PressSequentiallyAsync("qq");
+        await page.WaitForFunctionAsync("() => document.querySelector('.flag-empty .lwc-empty__float').getAnimations().some(a => !(a instanceof CSSAnimation || a instanceof CSSTransition))");
+
+        // Reduced motion: no landing, ping or shake.
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        await page.WaitForFunctionAsync("() => document.querySelector('.flag-empty').getAnimations({subtree:true}).length === 0 && document.querySelector('.clear-icon').getAnimations().length === 0");
+        await search.PressSequentiallyAsync("qq");
+        // Intentional wait: another miss shakes the scene 260ms after typing settles; outlasting that debounce shows reduced motion never starts it.
+        await page.WaitForTimeoutAsync(600);
+        Assert.Equal(0, await page.Locator(".flag-empty").EvaluateAsync<int>("e => e.getAnimations({subtree:true}).length"));
+    }
+
+    [Theory]
+    [InlineData("/", false)]
+    [InlineData("/leaderboard", false)]
+    [InlineData("/leaderboard", true)]
+    public async Task RevisingAnEmptySearch_LeavesTheBoardAndFilterOptionsAlone_AndReturnsToTheSelection(string path, bool flags)
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, path + "?view=pheno&filters=women%27s&sort=name" + (flags ? "&group=flags" : ""));
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var search = page.Locator("#athleteSearch");
+        var rows = page.Locator(flags ? ".flag-team" : ".leaderboard tbody tr[data-athlete-name]:visible");
+        var identities = "rows => rows.map(r => r.dataset.athleteName || r.id)";
+        var initial = await rows.EvaluateAllAsync<string[]>(identities);
+        Assert.NotEmpty(initial);
+        if (flags)
+        {
+            await rows.First.Locator("summary").FocusAsync();
+            await page.Keyboard.PressAsync("Enter");
+            await rows.First.EvaluateAsync("e => { window.openFlagBeforeSearch = e; }");
+            // The next Tab can arrive before the clear button paints its first fade-in frame.
+            await search.EvaluateAsync("""
+                search => document.addEventListener('input', () => {
+                    window.clearVisibilityAtInput = getComputedStyle(search.parentElement.querySelector('.clear-icon')).visibility;
+                }, { once: true })
+                """);
+        }
+        var host = page.Locator(flags ? ".flag-empty" : ".no-results-empty-state");
+        await search.FillAsync("zzqx");
+        if (flags) Assert.Equal("visible", await page.EvaluateAsync<string>("window.clearVisibilityAtInput"));
+        await Assertions.Expect(host).ToBeVisibleAsync();
+        await page.EvaluateAsync("""
+            () => {
+                window.missMutations = [];
+                window.missObserver = new MutationObserver(records => window.missMutations.push(...records));
+                for (const section of document.querySelectorAll('.filter-section')) {
+                    window.missObserver.observe(section, { attributes: true, childList: true, subtree: true });
+                }
+                const board = document.querySelector('#group-flags').checked
+                    ? document.querySelector('#flagLeaderboard') : document.querySelector('.leaderboard tbody');
+                window.missObserver.observe(board, { childList: true });
+            }
+            """);
+        await search.PressAsync("q");
+        await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.get('search') === 'zzqxq'");
+        Assert.Equal(0, await page.EvaluateAsync<int>("() => { window.missObserver.disconnect(); return window.missMutations.length; }"));
+        var back = page.Locator(flags ? ".clear-icon.visible" : ".show-all-athletes-btn");
+        if (flags) await search.PressAsync("Tab");
+        else await back.FocusAsync();
+        await Assertions.Expect(back).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(search).ToBeFocusedAsync();
+        await Assertions.Expect(search).ToHaveValueAsync("");
+        await Assertions.Expect(host).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator("#view-pheno")).ToBeCheckedAsync();
+        await Assertions.Expect(page.Locator("input[name=division]:checked")).ToHaveValueAsync("Women's");
+        Assert.Equal(initial, await rows.EvaluateAllAsync<string[]>(identities));
+        if (flags) Assert.True(await rows.First.EvaluateAsync<bool>("e => e.open && e === window.openFlagBeforeSearch"));
+    }
+
     [Fact]
     public async Task FlagSearch_ReplacesTheLoadingPlaceholderWithTheReadyEmptyState()
     {
