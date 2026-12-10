@@ -8341,8 +8341,12 @@ function openSidebar(options = {}) {
             if (top < stickyHeight || top >= innerHeight) {
                 window.scrollTo({ top: scrollY + sidebar.getBoundingClientRect().top - stickyHeight, behavior: 'instant' });
             }
-            // A deck that ends below the screen comes up with its tools, at most until they meet the header.
-            const below = sidebarPanel.getBoundingClientRect().bottom + 8 - innerHeight;
+            // Keep the first standing visible below the filters, until the tools reach the header.
+            const board = sidebar.parentElement;
+            const firstResult = fullDesktopBoard && board.querySelector(board.classList.contains('leaderboard--flags')
+                ? '.flag-team > summary' : 'tbody tr[data-athlete-name]:not([hidden])');
+            const bottom = Math.max(sidebarPanel.getBoundingClientRect().bottom, firstResult?.getBoundingClientRect().bottom || 0);
+            const below = bottom + 8 - innerHeight;
             const room = runtimeRoot.querySelector('.leaderboard-toolbar').getBoundingClientRect().top - stickyHeight;
             const rise = Math.floor(Math.min(below, room));
             if (opening && rise > 0) {
