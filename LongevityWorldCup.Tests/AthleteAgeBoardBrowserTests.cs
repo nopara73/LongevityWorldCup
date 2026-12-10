@@ -402,6 +402,23 @@ public sealed class AthleteAgeBoardBrowserTests(
     }
 
     [Fact]
+    public async Task TouchPress_OpensTheLeagueFromTheCornerOfTheDivisionTile()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true,
+            HasTouch = true, ReducedMotion = ReducedMotion.NoPreference
+        });
+        var page = await OpenAsync(context, "benjamin-garden", true);
+        await Assertions.Expect(page.Locator("html")).ToHaveAttributeAsync("data-lwc-touch", "touch");
+        var tile = page.Locator(".athlete-info-basics > tr:has(#athleteDivision)");
+        await tile.ScrollIntoViewIfNeededAsync();
+        var box = (await tile.BoundingBoxAsync())!;
+        await tile.TapAsync(new() { Position = new() { X = box.Width - 10, Y = box.Height - 10 } });
+        await Assertions.Expect(page).ToHaveURLAsync(new Uri(App.BaseAddress, "/league/mens").ToString());
+    }
+
+    [Fact]
     public async Task CrowdRefresh_PreservesUnchangedStandingsAndMissingBestRankIsEmpty()
     {
         await using var context = await NewContextAsync(390, true, true);

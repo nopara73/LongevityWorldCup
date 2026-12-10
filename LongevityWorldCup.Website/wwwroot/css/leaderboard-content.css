@@ -5099,7 +5099,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     background:var(--standing-surface);
     color:var(--athlete-modal-text, var(--lwc-ink));
 }
-#detailsModal #athlete-stats .athlete-info-basics > tr:has(.league-link:hover){
+#detailsModal #athlete-stats .athlete-info-basics > tr:has(.league-link:is(:hover, :active, [data-lwc-pressed], [data-home-press])){
     --standing-surface:var(--athlete-modal-card-strong, var(--lwc-surface));
     border-color:var(--athlete-modal-border-strong, var(--lwc-border-strong));
 }
@@ -5107,6 +5107,8 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 #detailsModal #athlete-stats .athlete-info-basics .league-link{
     min-height:0;
     background:transparent;
+    /* Scaling the label on press would also shrink its tile-sized hit area. */
+    scale:none;
 }
 #detailsModal #athlete-stats .athlete-info-basics .league-link::after{
     content:"";
