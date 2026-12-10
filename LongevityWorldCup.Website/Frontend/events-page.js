@@ -1481,7 +1481,7 @@ const eventsPageAssets = document.currentScript.dataset;
         if (document.hidden || relativeTimer) return;
         relativeTimer = window.setInterval(tickRelativeLabels, 60000);
         liveTimer = window.setInterval(refreshLiveFeeds, 90000);
-        document.querySelectorAll('.event-board-page #eventsTable').forEach(mountFeedMore);
+        document.querySelectorAll('.event-board-page #eventsTable').forEach(table => mountFeedMore(table));
         tickRelativeLabels();
     }
     document.addEventListener('visibilitychange', () => {

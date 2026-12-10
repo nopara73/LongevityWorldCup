@@ -406,6 +406,18 @@ public sealed class EventLivingFeedBrowserTests(
         await using var context = await OpenAsync(events: JsonSerializer.Serialize(events), pauseClock: true);
         var page = context.Pages[0];
         await page.WaitForFunctionAsync("() => !!document.querySelector('#eventsTable')?._feedIdleTimer");
+        if (!atLoadingBand)
+        {
+            var mounted = await page.Locator("#eventsTable .main-row").CountAsync();
+            await page.EvaluateAsync("""
+                () => {
+                    dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}));
+                    dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));
+                }
+                """);
+            await page.Clock.RunForAsync(100);
+            Assert.Equal(mounted, await page.Locator("#eventsTable .main-row").CountAsync());
+        }
         await page.EvaluateAsync("""
             () => {
                 const table = document.querySelector('#eventsTable');
