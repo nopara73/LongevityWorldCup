@@ -185,6 +185,9 @@ public sealed partial class HighlightsTimelineBrowserTests
         var athletes = "[]";
         await context.RouteAsync("**/api/data/athletes", r => r.FulfillAsync(new() { ContentType = "application/json", Body = athletes }));
         var page = await context.NewPageAsync();
+        // Crossing local midnight refreshes date labels. Keep the day fixed
+        // while measuring updates from an unrelated athlete.
+        await page.Clock.SetFixedTimeAsync(start.AddDays(8).UtcDateTime);
         await page.GotoAsync(new Uri(App.BaseAddress, "/events").ToString());
         var calendar = page.GetByRole(AriaRole.Navigation, new() { Name = "Highlights by day" });
         await Assertions.Expect(calendar.Locator(".event-pulse-grid button")).ToHaveCountAsync(200);

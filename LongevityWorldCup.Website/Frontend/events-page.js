@@ -68,6 +68,7 @@ const eventsPageAssets = document.currentScript.dataset;
         const message = document.createElement('p');
         const retryButton = document.createElement('button');
 
+        row.className = 'events-recovery-row';
         cell.colSpan = 3;
         recovery.className = 'events-recovery';
         recovery.setAttribute('role', 'alert');
@@ -260,8 +261,8 @@ const eventsPageAssets = document.currentScript.dataset;
             return figures.ladder(r.place, r.previousPlace);
         return '';
     }
-    // A newcomer's flag comes from today's directory. A flag-only refresh
-    // can update its own figure even while the row is waiting to be mounted.
+    // A flag-only refresh updates mounted figures. Older rows use the current
+    // directory when their figures are built.
     function updateHighlightFlags(rows, athletes){
         for (const row of rows) {
             const athlete = athletes.get(row.dataset.primarySlug);
@@ -955,6 +956,22 @@ const eventsPageAssets = document.currentScript.dataset;
     // day's date stays quiet under the first event of that day.
     // On the Highlights page every month opens with its own heading row.
     let monthHeadingObserver=null;
+    let completedMonthObserver;
+    function rememberMonthSize(group) {
+        if (typeof ResizeObserver !== 'function' || !CSS.supports('content-visibility', 'auto')) return;
+        // Preserve the measured scroll distance while the browser skips an
+        // offscreen chapter, including during a native dialog's inert update.
+        completedMonthObserver ??= new ResizeObserver(entries => {
+            for (const {target, contentRect} of entries) {
+                completedMonthObserver.unobserve(target);
+                if (!target.isConnected || !contentRect.height) continue;
+                target.style.containIntrinsicBlockSize = 'auto ' + contentRect.height + 'px';
+                target.style.contentVisibility = 'auto';
+            }
+        });
+        completedMonthObserver.observe(group);
+    }
+
     function measureMonthHeading(heading) {
         const height = `${heading.getBoundingClientRect().height}px`;
         const group = heading.parentElement;
@@ -1003,7 +1020,8 @@ const eventsPageAssets = document.currentScript.dataset;
         rows.forEach((r,i)=>{
             const day=r.dataset.day||'';
             const month=day.split('-').slice(0,2).join('-');
-            const nextMonth=(rows[i+1]?.dataset.day||'').split('-').slice(0,2).join('-');
+            const nextRow = rows[i+1] || (chapters ? table._feedPending?.[0]?.[0] : null);
+            const nextMonth=(nextRow?.dataset.day||'').split('-').slice(0,2).join('-');
             const dayStarts=!day||day!==previousDay;
             const monthStarts=!month||month!==previousMonth;
             r.classList.toggle('day-start',dayStarts);
@@ -1013,7 +1031,7 @@ const eventsPageAssets = document.currentScript.dataset;
             if(profile&&year&&year!==new Date().getFullYear()&&year!==previousYear)
                 r.dataset.year=new Intl.DateTimeFormat(undefined,{calendar:'gregory',year:'numeric'}).formatToParts(new Date(year,0)).find(part=>part.type==='year')?.value||year;
             else delete r.dataset.year;
-            r.classList.toggle('month-end',!month||!rows[i+1]||nextMonth!==month);
+            r.classList.toggle('month-end',!month||nextMonth!==month);
             if(chapters&&monthStarts){
                 if(i>0){
                     group=document.createElement('tbody');
@@ -1031,6 +1049,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 if (day) group._readingRows.push(r);
                 group.appendChild(r);
                 if(details) group.appendChild(details);
+                if (r.classList.contains('month-end')) rememberMonthSize(group);
             }
             previousDay=day;
             previousMonth=month;
@@ -1046,6 +1065,7 @@ const eventsPageAssets = document.currentScript.dataset;
     // reveal as they arrive and hand the sticky band to the next month, names
     // preview their athlete and the portrait carries over into the profile.
     const FEED_CHUNK = 40;
+    const HISTORY_BATCH_SIZE = 3;
     const FEED_EASE = 'cubic-bezier(0.2, 0, 0, 1)';
     const FEED_SEEN_KEY = 'lwcEventsSeenAt:v1:';
     const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1298,18 +1318,15 @@ const eventsPageAssets = document.currentScript.dataset;
         row.classList.toggle('is-fresh', age >= 0 && age < 86400000);
     }
 
-    // /events grows in chunks: skeletons wait at the end and settle into rows.
-    function splitIntoUnits(frag){
-        const units = [];
-        [...frag.childNodes].forEach(node => {
-            if (node.classList?.contains('details-row') && units.length) units[units.length - 1].push(node);
-            else units.push([node]);
-        });
-        return units;
-    }
-
+    // Keep one loading band behind the rows that are ready to read.
     function resetFeedMore(table){
         if (!table) return;
+        completedMonthObserver?.disconnect();
+        const firstMonth = table.tBodies[0];
+        if (firstMonth) {
+            firstMonth.style.removeProperty('content-visibility');
+            firstMonth.style.removeProperty('contain-intrinsic-block-size');
+        }
         table._feedPending = [];
         window.clearTimeout(table._feedMoreTimer);
         window.clearTimeout(table._feedIdleTimer);
@@ -1320,13 +1337,14 @@ const eventsPageAssets = document.currentScript.dataset;
     }
 
     function appendFeedUnits(table, units){
-        table.querySelector('tbody.events-more')?.remove();
+        const more = table.querySelector('tbody.events-more');
         const now = Date.now();
-        let group = [...table.tBodies].at(-1);
+        let group = more ? more.previousElementSibling : table.tBodies[table.tBodies.length - 1];
         let previous = group?.querySelector('tr.main-row:last-child') || group?.lastElementChild?.previousElementSibling?.closest('tr.main-row');
         // Extend the final month without detaching existing rows. Regrouping
         // the whole table loses focus and moves the reader during idle batches.
-        units.forEach(unit => {
+        units.forEach((unit, i) => {
+            unit.render?.();
             const row = unit[0], day = row.dataset.day || '';
             const month = day.split('-').slice(0,2).join('-');
             const previousDay = previous?.dataset.day || '';
@@ -1336,11 +1354,15 @@ const eventsPageAssets = document.currentScript.dataset;
             row.classList.toggle('day-start', dayStarts);
             row.classList.toggle('day-repeat', !dayStarts);
             row.classList.toggle('month-start', monthStarts);
-            row.classList.add('month-end');
-            if (previous) previous.classList.toggle('month-end', monthStarts);
+            const next = units[i + 1]?.[0] || table._feedPending[0]?.[0];
+            row.classList.toggle('month-end', !month || month !== next?.dataset.day?.split('-').slice(0, 2).join('-'));
+            row.classList.add('is-visible');
             if (monthStarts) {
                 group = document.createElement('tbody');
                 if (month) group.dataset.month = month;
+                // Inserting a month before the band invalidates sibling selectors
+                // across the table. Append at the end, then put the same band back.
+                more?.remove();
                 table.appendChild(group);
                 if (month) appendMonthHeading(table, group, month);
             }
@@ -1348,20 +1370,28 @@ const eventsPageAssets = document.currentScript.dataset;
             if (day) group._readingRows.push(row);
             updateHighlightFreshness(row, now);
             group.append(...unit);
+            if (row.classList.contains('month-end')) rememberMonthSize(group);
             previous = row;
         });
+        if (more && !more.isConnected) table.appendChild(more);
         window.highlightsFigures?.watch(units.map(([row]) => row));
     }
 
-    function mountFeedMore(table){
+    function mountFeedMore(table, delay=1000){
         window.clearTimeout(table._feedIdleTimer);
-        table.querySelector('tbody.events-more')?.remove();
-        if (!table._feedPending?.length) return;
-        const more = document.createElement('tbody');
-        more.className = 'events-more';
-        more.setAttribute('aria-hidden', 'true');
-        more.innerHTML = buildEventSkeletonRows(3);
-        table.appendChild(more);
+        let more = table.querySelector('tbody.events-more');
+        if (!table._feedPending?.length) {
+            table._feedMoreObserver?.disconnect();
+            more?.remove();
+            return;
+        }
+        if (!more) {
+            more = document.createElement('tbody');
+            more.className = 'events-more';
+            more.setAttribute('aria-hidden', 'true');
+            more.innerHTML = buildEventSkeletonRows(3);
+            table.appendChild(more);
+        }
         if (document.hidden) return;
         if (typeof IntersectionObserver !== 'function') { loadFeedMore(table); return; }
         table._feedMoreObserver ??= new IntersectionObserver(entries => {
@@ -1371,23 +1401,28 @@ const eventsPageAssets = document.currentScript.dataset;
         table._feedMoreObserver.observe(more);
         // Finish mounting in quiet batches so browser Find and keyboard users
         // can reach the complete timeline without having to scroll first.
-        if (!document.hidden) table._feedIdleTimer = window.setTimeout(() => loadFeedMore(table, true), 1000);
+        table._feedIdleTimer = window.setTimeout(() => loadFeedMore(table), delay);
     }
 
-    function loadFeedMore(table, immediate=false){
+    function loadFeedMore(table){
         if (table._feedLoadingMore || !table._feedPending?.length) return;
+        const dialog = document.querySelector('dialog:modal');
+        if (dialog) {
+            table._resumeAfterDialog ??= () => {
+                if (table.isConnected && !document.hidden) mountFeedMore(table);
+            };
+            dialog.addEventListener('close', table._resumeAfterDialog, { once: true });
+            return;
+        }
         table._feedLoadingMore = true;
-        table.querySelector('tbody.events-more')?.classList.add('is-loading');
-        const dwell = immediate || prefersReducedMotion() ? 0 : 260;
         table._feedMoreTimer = window.setTimeout(() => {
             table._feedLoadingMore = false;
-            const units = table._feedPending.splice(0, FEED_CHUNK);
+            const units = table._feedPending.splice(0, HISTORY_BATCH_SIZE);
             if (!units.length) return;
             appendFeedUnits(table, units);
-            mountFeedMore(table);
+            mountFeedMore(table, 65);
             queueMonthHandoff();
-            revealNewRows(units.map(([row]) => row));
-        }, dwell);
+        }, 0);
     }
 
     document.addEventListener('keydown', event => {
@@ -1406,7 +1441,7 @@ const eventsPageAssets = document.currentScript.dataset;
         const table = event.target.closest?.('.event-board-page #eventsTable');
         if (!table?._feedPending?.length) return;
         const rows = [...table.querySelectorAll('tr.main-row')];
-        if (rows.slice(-3).includes(event.target.closest('tr'))) loadFeedMore(table, true);
+        if (rows.slice(-3).includes(event.target.closest('tr'))) loadFeedMore(table);
     });
 
     // Relative labels ("joined 3 days ago") follow the clock, rolling to the
@@ -1446,7 +1481,7 @@ const eventsPageAssets = document.currentScript.dataset;
         if (document.hidden || relativeTimer) return;
         relativeTimer = window.setInterval(tickRelativeLabels, 60000);
         liveTimer = window.setInterval(refreshLiveFeeds, 90000);
-        document.querySelectorAll('.event-board-page #eventsTable').forEach(mountFeedMore);
+        document.querySelectorAll('.event-board-page #eventsTable').forEach(table => mountFeedMore(table));
         tickRelativeLabels();
     }
     document.addEventListener('visibilitychange', () => {
@@ -1896,7 +1931,6 @@ const eventsPageAssets = document.currentScript.dataset;
         const restoredFeed = !timelineRows.length && performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
             ? history.state?.lwcEventFeeds?.[historyFeedKey(table)] : null;
         const existingRows = new Map(timelineRows.map(row => [row.dataset.eventId, row]));
-        for (const unit of table._feedPending || []) existingRows.set(unit[0].dataset.eventId, unit[0]);
         const expandedEvents = new Set(timelineRows.filter(row => row.classList.contains('is-open')).map(row => row.dataset.eventId));
         restoredFeed?.expanded?.forEach(id => expandedEvents.add(id));
         const active = document.activeElement;
@@ -1929,8 +1963,6 @@ const eventsPageAssets = document.currentScript.dataset;
             return;
         }
 
-        const nextNodes = [];
-        const rowsToRender = rows;
         const longestGain = chapters ? rows.reduce((max, r) => Math.max(max, yearsGained(r) || 0), 0) : 0;
 
         const afterNameWithCurrentRankFor = () => (slug, aObj) => {
@@ -1955,8 +1987,7 @@ const eventsPageAssets = document.currentScript.dataset;
         const formatRowDate = profile ? formatDayStampHtml
             : chapters || homepage ? iso => formatListDateHtml(iso, homepage, dateFormats)
             : iso => esc(formatListDate(new Date(iso), dateFormats));
-        rowsToRender.forEach((r, localIdx) => {
-            const idx = localIdx;
+        function renderRow(r, idx, tr) {
             const occurredAt = r.displayOccurredAt || r.occurredAt;
             const dateLabel = occurredAt ? formatRowDate(occurredAt) : "";
             const rel = (r.type === EVENT_TYPE.Joined && occurredAt)
@@ -1970,15 +2001,11 @@ const eventsPageAssets = document.currentScript.dataset;
             const gainScale = chapters && r.type === EVENT_TYPE.BiologicalAgeImproved ? longestGain : null;
             const signature = JSON.stringify([content, dateLabel, feedRowSlugs(r).map(options.snapshotFor), linkNames, openLinksInNewTab, allowBadgeClicks, gainScale]);
             const retained = existingRows.get(String(r.id));
-            const tr = retained || document.createElement("tr");
             const flagged = chapters && r.type === EVENT_TYPE.Joined;
-            if (flagged) table._joinedRows.push(tr);
             if (retained?._feedSignature === signature) {
                 setFeedRowIndex(retained, idx);
                 if (homepageHighlightSelection) retained.dataset.highlightSelection = homepageHighlightSelection;
                 else delete retained.dataset.highlightSelection;
-                nextNodes.push(retained);
-                if (retained._feedDetails) nextNodes.push(retained._feedDetails);
                 return;
             }
             const detailsId = `custom-event-details-${encodeURIComponent(String(r.id || idx))}`;
@@ -2375,7 +2402,6 @@ const eventsPageAssets = document.currentScript.dataset;
             tr._feedSignature = signature;
             delete tr.dataset.primarySlug;
             delete tr.dataset.highlightSelection;
-            delete tr.dataset.day;
             delete tr.dataset.news;
             tr.className = "row-appear main-row";
             if (chapters && MOMENT_TYPES.has(r.type)) tr.classList.add('is-moment');
@@ -2387,11 +2413,6 @@ const eventsPageAssets = document.currentScript.dataset;
             tr.dataset.badgeEarned = String(r.type === EVENT_TYPE.BadgeAward && r.badgeDirection !== 'lost' && r.badgeDirection !== 'solo' && !r.isSolo);
             if (r.primarySlug) tr.dataset.primarySlug = String(r.primarySlug);
             if (r.homepageHighlightSelection) tr.dataset.highlightSelection = String(r.homepageHighlightSelection);
-            if (r.id) tr.dataset.eventId = String(r.id);
-            if (occurredAt) {
-                const day = new Date(occurredAt);
-                if (!isNaN(day)) tr.dataset.day = `${day.getFullYear()}-${day.getMonth() + 1}-${day.getDate()}`;
-            }
             tr.innerHTML =
                 `<td class="col-avatar"><div class="athlete-td">${avatarHtml}</div></td>
          <td class="event-message"><div class="event-message-cell">${msgHtml}</div></td>
@@ -2425,7 +2446,6 @@ const eventsPageAssets = document.currentScript.dataset;
                     imgEl.replaceWith(fallback);
                 }, { once: true });
             }
-            nextNodes.push(tr);
 
             if (isCustomEvent) {
                 tr.classList.add("custom-event-row");
@@ -2486,22 +2506,42 @@ const eventsPageAssets = document.currentScript.dataset;
                     toggleOpen();
                 };
                 tr.addEventListener('click', tr._feedToggle);
-
-                nextNodes.push(detailsTr);
             }
+        }
+
+        // The calendar needs every date immediately. The controls, portraits and
+        // detail panels of an older story can wait until its row is mounted.
+        const units = rows.map((r, idx) => {
+            const row = existingRows.get(String(r.id)) || document.createElement('tr');
+            if (r.id) row.dataset.eventId = String(r.id);
+            const occurredAt = r.displayOccurredAt || r.occurredAt;
+            const day = occurredAt && new Date(occurredAt);
+            if (day && !isNaN(day)) row.dataset.day = `${day.getFullYear()}-${day.getMonth() + 1}-${day.getDate()}`;
+            else delete row.dataset.day;
+            const unit = [row];
+            unit.render = () => {
+                renderRow(r, idx, row);
+                if (chapters) row.classList.toggle('day-continues', !!row.dataset.day && row.dataset.day === units[idx + 1]?.[0].dataset.day);
+                if (row._feedDetails) unit.push(row._feedDetails);
+                if (chapters && r.type === EVENT_TYPE.Joined) {
+                    table._joinedRows.push(row);
+                    updateHighlightFlags([row], feedAthletesIndex);
+                }
+                delete unit.render;
+            };
+            return unit;
         });
 
         if (chapters) {
             // Long timelines render a first chunk; the rest follows on scroll.
-            updateHighlightFlags(table._joinedRows, athletesIndex);
-            const frag = document.createDocumentFragment();
-            frag.append(...nextNodes);
-            const units = splitIntoUnits(frag);
             const requestedId = getRequestedEventId();
             const requestedIndex = requestedId ? units.findIndex(unit => unit[0].dataset?.eventId === requestedId) : -1;
             const retainedEnd = units.findLastIndex(unit => previousFeed?.positions.has(unit[0].dataset.eventId));
             const keep = Math.max(FEED_CHUNK, retainedEnd + 1, requestedIndex + 10, restoredFeed?.rendered || 0);
-            units.slice(0, keep).forEach(unit => tbody.append(...unit));
+            units.slice(0, keep).forEach(unit => {
+                unit.render();
+                tbody.append(...unit);
+            });
             table._feedPending = units.slice(keep);
             window.highlightsCalendar?.update(units, async (row, isCurrent) => {
                 if (!row.isConnected) {
@@ -2512,7 +2552,6 @@ const eventsPageAssets = document.currentScript.dataset;
                     while (pending.length && !row.isConnected && isCurrent()) {
                         const added = pending.splice(0, FEED_CHUNK);
                         appendFeedUnits(table, added);
-                        added.forEach(([event]) => event.classList.add('is-visible'));
                         if (!row.isConnected && pending.length)
                             await (window.scheduler?.yield?.() ?? new Promise(resolve => setTimeout(resolve, 0)));
                     }
@@ -2527,7 +2566,8 @@ const eventsPageAssets = document.currentScript.dataset;
             // Keep unchanged rows and their images attached. Reattaching the
             // whole table restarts image decoding and produces visible flashes.
             let cursor = tbody.firstChild;
-            for (const node of nextNodes) {
+            units.forEach(unit => unit.render());
+            for (const node of units.flat()) {
                 if (node === cursor) cursor = cursor.nextSibling;
                 else tbody.insertBefore(node, cursor);
             }
