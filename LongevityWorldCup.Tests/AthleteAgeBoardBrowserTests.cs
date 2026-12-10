@@ -380,6 +380,28 @@ public sealed class AthleteAgeBoardBrowserTests(
     }
 
     [Fact]
+    public async Task NarrowDivisionLink_LeavesTheHighlightOnItsTile()
+    {
+        await using var context = await NewContextAsync(390, true, true);
+        var page = await OpenAsync(context, "max", true);
+        var link = page.Locator("#athleteDivision a");
+        await link.HoverAsync();
+        await Assertions.Expect(link).ToHaveCSSAsync("background-color", "rgba(0, 0, 0, 0)");
+        Assert.True(await link.EvaluateAsync<bool>("""
+            link => link.getBoundingClientRect().height <= parseFloat(getComputedStyle(link).lineHeight) + 1
+            """));
+
+        await page.Mouse.MoveAsync(0, 0);
+        await page.Locator("#athleteRank a").FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(link).ToBeFocusedAsync();
+        await Assertions.Expect(link).ToHaveCSSAsync("background-color", "rgba(0, 0, 0, 0)");
+        Assert.True(await link.EvaluateAsync<bool>("""
+            link => getComputedStyle(link, '::after').outlineStyle === 'solid'
+            """));
+    }
+
+    [Fact]
     public async Task CrowdRefresh_PreservesUnchangedStandingsAndMissingBestRankIsEmpty()
     {
         await using var context = await NewContextAsync(390, true, true);
