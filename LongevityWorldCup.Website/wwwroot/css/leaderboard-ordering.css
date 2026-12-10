@@ -129,6 +129,8 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
         border-radius:var(--lwc-radius-lg,12px); overflow:clip;
     }
     .leaderboard--ordered > table > thead, .leaderboard--ordered > table > tbody { display:block; width:100%; }
+    .leaderboard--ordered > table > tbody > tr.no-results,
+    .leaderboard--ordered > table > tbody > tr.no-results > td { display:block; }
     /* Headings and rows share tracks; selected fields take priority over context. */
     #athleteLeaderboard.leaderboard--ordered > table > :is(thead,tbody) > tr {
         --order-value-count:1; --order-metric-offset:0;

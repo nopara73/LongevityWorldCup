@@ -1233,6 +1233,7 @@
 }
 
 .event-athlete-preview.is-compact {
+    width: min(16.5rem, calc(100vw - 16px));
     grid-template-columns: 36px minmax(0, 1fr);
     align-items: center;
     column-gap: .6rem;

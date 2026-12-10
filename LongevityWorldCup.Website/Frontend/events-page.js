@@ -1596,9 +1596,10 @@ const eventsPageAssets = document.currentScript.dataset;
             const vw = document.documentElement.clientWidth;
             const view = window.lwcVisibleFrame?.() || { top: 0, bottom: window.innerHeight };
             const topEdge = Math.max(view.top, window.lwcPageHeaderInset?.(link) ?? 0);
+            const bottomEdge = Math.min(view.bottom, window.lwcPopupBottom?.(link) ?? view.bottom);
             card.style.maxHeight = '';
             card.classList.remove('is-compact');
-            const belowRoom = view.bottom - r.bottom - 18, aboveRoom = r.top - topEdge - 18;
+            const belowRoom = bottomEdge - r.bottom - 18, aboveRoom = r.top - topEdge - 18;
             const shortOnSpace = card.offsetHeight > Math.max(belowRoom, aboveRoom);
             const beside = topEdge > view.top && shortOnSpace
                 ? window.lwcPopupLeftBeside?.(r, card.offsetWidth, 10, 8) ?? null : null;
@@ -1606,13 +1607,17 @@ const eventsPageAssets = document.currentScript.dataset;
                 // Keep the facts beside the portrait when neither vertical space fits the full band.
                 card.classList.add('is-compact');
             }
-            const below = card.offsetHeight <= belowRoom || belowRoom >= aboveRoom;
-            const room = view.bottom - topEdge - 16;
-            card.style.maxHeight = `${Math.max(48, beside !== null ? room : Math.min(room, below ? belowRoom : aboveRoom))}px`;
+            const height = card.offsetHeight;
+            const below = height <= belowRoom || belowRoom >= aboveRoom;
+            const slot = below ? belowRoom : aboveRoom;
+            const room = bottomEdge - topEdge - 16;
+            // On a short phone neither slot may fit even the compact card. Use the clear area for reading.
+            const useFullHeight = beside !== null || (bottomEdge < view.bottom && height > slot && card.classList.contains('is-compact'));
+            card.style.maxHeight = `${Math.max(0, useFullHeight ? room : Math.min(room, Math.max(48, slot)))}px`;
             const cw = card.offsetWidth, ch = card.offsetHeight;
             const left = beside ?? Math.min(Math.max(8, r.left + Math.min(r.width, 160) / 2 - cw / 2), vw - cw - 8);
             const preferredTop = beside !== null ? r.top + (r.height - ch) / 2 : below ? r.bottom + 10 : r.top - 10 - ch;
-            const top = Math.max(topEdge + 8, Math.min(preferredTop, view.bottom - ch - 8));
+            const top = Math.max(topEdge + 8, Math.min(preferredTop, bottomEdge - ch - 8));
             card.dataset.side = beside !== null ? 'beside' : below ? 'below' : 'above';
             card.style.left = `${Math.round(left)}px`;
             card.style.top = `${Math.round(top)}px`;
@@ -1768,7 +1773,9 @@ const eventsPageAssets = document.currentScript.dataset;
             }
         }, { passive: true });
         window.addEventListener('resize', () => hide(true), { passive: true });
-        window.addEventListener('lwc:sticky-header-change', () => { if (anchor && !card.hidden) place(anchor); });
+        const refitOpenPreview = () => { if (anchor && !card.hidden) place(anchor); };
+        window.addEventListener('lwc:sticky-header-change', refitOpenPreview);
+        window.visualViewport?.addEventListener('resize', refitOpenPreview);
         document.addEventListener('visibilitychange', () => { if (document.hidden) { hide(true); suppressClickFor = null; } });
         window.addEventListener('pagehide', () => { hide(true); suppressClickFor = null; });
 

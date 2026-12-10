@@ -219,6 +219,10 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         const viewportWidth = document.documentElement.clientWidth;
         const roomRight = viewportWidth - x - 24;
         const roomLeft = x - 24;
+        const topEdge = Math.max(window.visualViewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(row) ?? 0) + 8;
+        const bottomEdge = (window.lwcPopupBottom?.(row) ?? window.innerHeight) - 8;
+        if (rowBox.bottom <= topEdge || rowBox.top >= bottomEdge) { hidePeek(); return; }
+        peek.style.maxHeight = `${Math.max(0, bottomEdge - topEdge)}px`;
         peek.style.maxWidth = "";
         const preferred = peek.offsetWidth;
         const right = roomRight >= preferred || (roomLeft < preferred && roomRight >= roomLeft);
@@ -235,8 +239,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         peekRegion.classList.toggle("to-right", right);
         peekRegion.classList.toggle("below", below);
         peekRegion.style.left = `${Math.max(12, Math.min(viewportWidth - width - 12, left))}px`;
-        const topEdge = (window.lwcPageHeaderInset?.(row) ?? 0) + 8;
-        peekRegion.style.top = `${Math.max(topEdge, Math.min(window.innerHeight - height - 8, top))}px`;
+        peekRegion.style.top = `${Math.max(topEdge, Math.min(bottomEdge - height, top))}px`;
     }
 
     function cancelPeekTimer(): void {
@@ -340,7 +343,14 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         if (!refreshing && !peekRegion.contains(event.relatedTarget as Node | null) && event.relatedTarget !== peekRow?.querySelector(".athlete-name")) hidePeek();
     });
     document.addEventListener("pointerdown", event => { if (!peekRegion.contains(event.target as Node | null)) hidePeek(); }, true);
-    window.addEventListener("resize", hidePeek);
+    function refitTouchPeek(): void {
+        if (!peekRow && !pendingPeekRow) return;
+        if (peekRow && document.documentElement.dataset["lwcInput"] === "touch") placePeek(peekRow, placedAtX);
+        else hidePeek();
+    }
+    window.addEventListener("resize", refitTouchPeek);
+    window.visualViewport?.addEventListener("resize", refitTouchPeek);
+    window.visualViewport?.addEventListener("scroll", refitTouchPeek);
     window.addEventListener("lwc:sticky-header-change", () => { if (peekRow) placePeek(peekRow, placedAtX); });
     window.addEventListener("pagehide", hidePeek);
     finePointer.addEventListener("change", hidePeek);

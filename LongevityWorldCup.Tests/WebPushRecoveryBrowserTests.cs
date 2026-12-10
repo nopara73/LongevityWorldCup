@@ -170,8 +170,28 @@ public sealed class WebPushRecoveryBrowserTests(PlaywrightBrowserFixture browser
         Assert.False(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth > innerWidth"));
         await Capture(page, width, "after");
 
+        await page.WaitForDocumentLoadedAsync("/events");
         await context.UnrouteAsync("**/api/web-push/subscribe");
-        await page.EvaluateAsync("dispatchEvent(new Event('online'))");
+        var renewalStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRenewal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/api/web-push/subscribe", async route =>
+        {
+            renewalStarted.TrySetResult();
+            await releaseRenewal.Task;
+            await route.FulfillAsync(new() { Status = 503 });
+        }, new() { Times = 1 });
+        try
+        {
+            // Reconnect while a refresh started before the network came back is still in flight.
+            await page.EvaluateAsync("dispatchEvent(new PageTransitionEvent('pageshow'))");
+            await renewalStarted.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            await Assertions.Expect(bell).ToHaveAttributeAsync("aria-busy", "true");
+            await page.EvaluateAsync("dispatchEvent(new Event('online'))");
+        }
+        finally
+        {
+            releaseRenewal.TrySetResult();
+        }
         await Assertions.Expect(bell).ToHaveAttributeAsync("aria-pressed", "true");
         await Assertions.Expect(page.Locator("#webPushStatus")).ToHaveTextAsync("");
         await context.RouteAsync("**/api/web-push/unsubscribe", route => route.FulfillAsync(new() { Status = 503 }));
