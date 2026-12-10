@@ -10,6 +10,7 @@ public sealed class LeagueOgImageServiceTests
     [InlineData("Ultimate League", "ultimate")]
     [InlineData("women's", "womens")]
     [InlineData("womens league", "womens")]
+    [InlineData("16th Century League", "16th-century")]
     [InlineData("silent generation", "silent-generation")]
     [InlineData("baby boomers league", "baby-boomers")]
     [InlineData("gen x", "gen-x")]

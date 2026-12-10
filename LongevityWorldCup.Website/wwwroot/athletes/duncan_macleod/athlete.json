@@ -1,0 +1,75 @@
+{
+  "Name": "Duncan MacLeod",
+  "DisplayName": null,
+  "MediaContact": "https://www.instagram.com/adrianpaulofficial/",
+  "DateOfBirth": {
+    "Year": 1592,
+    "Month": 12,
+    "Day": 21
+  },
+  "Biomarkers": [
+    {
+      "Date": "2026-12-07",
+      "AlbGL": 54.0,
+      "AlpUL": 38.0,
+      "CreatUmolL": 50.0,
+      "UreaMmolL": 7.7,
+      "CystatinCMgL": 0.4,
+      "GluMmolL": 4.42,
+      "Hba1cMmolMol": 26.0,
+      "CholesterolMmolL": 4.88,
+      "ApoA1GL": 1.86,
+      "AltUL": 26.0,
+      "GgtUL": 0.6,
+      "CrpMgL": 9.97e-139,
+      "ShbgNmolL": 0.11,
+      "VitaminDNmolL": 116.0,
+      "Wbc1000cellsuL": 4.8,
+      "NeutrophilPc": 40.4,
+      "LymPc": 51.6,
+      "MonocytePc": 5.4,
+      "Rbc10e12L": 5.67,
+      "McvFL": 84.8,
+      "MchPg": 27.6,
+      "RdwPc": 11.7
+    }
+  ],
+  "Division": "Men's",
+  "Flag": "Scotland",
+  "Why": "There can be only one",
+  "PersonalLink": "https://highlander.fandom.com/wiki/Duncan_MacLeod#Clan_MacLeod",
+  "SocialProfiles": {
+    "X": {
+      "Url": "https://x.com/adrianpaul1",
+      "EvidenceUrls": [
+        "https://babyboomer.org/shows/the-vibes-broadcast-network/highlander-returns-with-a-new-sword-experience/",
+        "https://www.jillun.com/hlrewatchchron03.html"
+      ],
+      "VerifiedOn": "2026-12-10"
+    },
+    "Instagram": {
+      "Url": "https://www.instagram.com/adrianpaulofficial/",
+      "EvidenceUrls": [
+        "https://babyboomer.org/shows/the-vibes-broadcast-network/highlander-returns-with-a-new-sword-experience/",
+        "https://narrativegroup.co/talents/adrian-paul/"
+      ],
+      "VerifiedOn": "2026-12-10"
+    },
+    "Facebook": {
+      "Url": "https://www.facebook.com/adrianpaulofficial/",
+      "EvidenceUrls": [
+        "https://babyboomer.org/shows/the-vibes-broadcast-network/highlander-returns-with-a-new-sword-experience/",
+        "https://www.youtube.com/watch?v=8FnO2VCpHFw"
+      ],
+      "VerifiedOn": "2026-12-10"
+    },
+    "YouTube": {
+      "Url": "https://www.youtube.com/channel/UCeGXDD5DR-SVGSTQJMBR2Xg",
+      "EvidenceUrls": [
+        "https://swordxp.com/",
+        "https://babyboomer.org/shows/the-vibes-broadcast-network/highlander-returns-with-a-new-sword-experience/"
+      ],
+      "VerifiedOn": "2026-12-10"
+    }
+  }
+}

@@ -405,7 +405,21 @@ public sealed class AthleteAgeBoardBrowserTests(
     public async Task CrowdRefresh_PreservesUnchangedStandingsAndMissingBestRankIsEmpty()
     {
         await using var context = await NewContextAsync(390, true, true);
+        await RouteAthleteFixtureAsync(context, athletes =>
+        {
+            // The runner-up leads their flag until the Crowd Age result qualifies.
+            var leader = RedemptionArcTests.Athlete("leader", RedemptionArcTests.Panel("2026-06-01", 0));
+            var target = RedemptionArcTests.Athlete("benjamin_garden", RedemptionArcTests.Panel("2026-06-01", 1));
+            target["Name"] = "Benjamin Garden";
+            target["Flag"] = "Scotland";
+            athletes.Clear();
+            athletes.Add(leader);
+            athletes.Add(target);
+        });
         var page = await OpenAsync(context, "benjamin-garden", true);
+        var bestLink = page.Locator("#athleteRank a");
+        var originalHref = await bestLink.GetAttributeAsync("href");
+        Assert.NotEqual("/league/crowd", originalHref);
         Assert.True(await page.EvaluateAsync<bool>("""
             () => {
                 const tiles = document.querySelector('.athlete-info-basics');
@@ -417,6 +431,15 @@ public sealed class AthleteAgeBoardBrowserTests(
                     && document.activeElement === link;
             }
             """));
+        await Assertions.Expect(bestLink).ToHaveAttributeAsync("href", "/league/crowd");
+        await Assertions.Expect(bestLink).ToHaveTextAsync("Crowd Age leaderboard");
+        var crowdLink = page.Locator("#athleteRankings a[data-competition='crowd']");
+        await crowdLink.FocusAsync();
+        await page.EvaluateAsync("window.updateAthleteCrowdAge('benjamin-garden', 50, 121)");
+        await Assertions.Expect(crowdLink).ToBeFocusedAsync();
+        await page.EvaluateAsync("window.updateAthleteCrowdAge('benjamin-garden', null, 0)");
+        await Assertions.Expect(bestLink).ToHaveAttributeAsync("href", originalHref!);
+        await Assertions.Expect(bestLink).ToBeFocusedAsync();
         Assert.Equal("", await page.EvaluateAsync<string>("window.LwcLeaderboardBestRank.renderBestRankLink(null)"));
     }
 

@@ -769,7 +769,7 @@ public sealed class AthleteDataAnalyticsBrowserTests(
         await page.WaitForFunctionAsync("() => window.Chart?.getChart('ageRadarChart')?.scales.r.drawingArea > 0");
         await page.EvaluateAsync("""
             () => {
-                const values = [46, 45, 88, 5, -2, 6, 26, 92, 12.5, 51];
+                const values = [46, 45, 88, 5, Math.log(1.25e-8 / 10), 6, 26, 92, 12.5, 51];
                 const peer = { bestBiomarkerValues: values, chronoAtLowestPhenoAge: 46 };
                 const entry = { values, date: '2026-01-01', bio: 40, chrono: 46 };
                 window.PhenoAge = { ...PhenoAge, calculateKidneyPhenoAgeContributor: undefined };
@@ -800,6 +800,8 @@ public sealed class AthleteDataAnalyticsBrowserTests(
                 return c.getActiveElements()[0]?.index === 3 && c.tooltip.getActiveElements()[0]?.index === 3;
             }
             """));
+        await canvas.PressAsync("End");
+        await Expect(page.Locator("#ageRadarFocus")).ToContainTextAsync("CRP: 1.25e-8 mg/L");
         await canvas.PressAsync("Escape");
         Assert.True(await canvas.EvaluateAsync<bool>("canvas => !Chart.getChart(canvas).tooltip.getActiveElements().length"));
         await Expect(page.Locator("#ageRadarFocus")).ToBeEmptyAsync();

@@ -143,6 +143,7 @@
     function formatTooltipValue(val: number | undefined): string {
         if (val !== val || val === undefined) return '—';
         if (Number.isInteger(val)) return String(val);
+        if (Math.abs(val) < 0.005) return String(Number(val.toPrecision(3)));
         return Number(val).toFixed(2).replace(/\.?0+$/, '');
     }
 

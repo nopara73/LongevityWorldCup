@@ -948,6 +948,7 @@ const leagueFilterRoutes = Object.freeze({
     womens: { label: "Women's", canonical: true },
     mens: { label: "Men's", canonical: true },
     open: { label: 'Open', canonical: true },
+    '16th-century': { label: '16th Century', canonical: true },
     'silent-generation': { label: 'Silent Generation', canonical: true },
     'baby-boomers': { label: 'Baby Boomers', canonical: true },
     'gen-x': { label: 'Gen X', canonical: true },
@@ -1518,41 +1519,20 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     bestBiomarkers.CrpMgL, bestBiomarkers.Wbc1000cellsuL, bestBiomarkers.LymPc,
                     bestBiomarkers.McvFL, bestBiomarkers.RdwPc, bestBiomarkers.AlpUL
                 ].every(Number.isFinite) && bestBiomarkers.CrpMgL > 0
-                    ? [
-                        chronologicalAgeNow,
-                        bestBiomarkers.AlbGL,
-                        bestBiomarkers.CreatUmolL,
-                        bestBiomarkers.GluMmolL,
-                        Math.log(bestBiomarkers.CrpMgL / 10),
-                        bestBiomarkers.Wbc1000cellsuL,
-                        bestBiomarkers.LymPc,
-                        bestBiomarkers.McvFL,
-                        bestBiomarkers.RdwPc,
-                        bestBiomarkers.AlpUL
-                    ]
+                    ? prepareBiomarkerValues(bestBiomarkers, chronologicalAgeNow)
                     : null;
 
                 // Compute the actually lowest PhenoAge across real submissions
                 let lowestPhenoAge = Infinity;
                 let valuesForLowestPhenoAge = null;
+                let chronoAtLowestPhenoAge = chronologicalAgeNow;
                 let phenoRankResult = null;
 
                 athlete.Biomarkers.forEach(entry => {
                     const entryDate = getBiomarkerTestDate(entry.Date);
                     const ageAtEntry = window.calculateAgeAtDate(dob, entryDate);
 
-                    const candidateValues = [
-                        ageAtEntry,
-                        entry.AlbGL,
-                        entry.CreatUmolL,
-                        entry.GluMmolL,
-                        Math.log(entry.CrpMgL / 10),
-                        entry.Wbc1000cellsuL,
-                        entry.LymPc,
-                        entry.McvFL,
-                        entry.RdwPc,
-                        entry.AlpUL
-                    ];
+                    const candidateValues = prepareBiomarkerValues(entry, ageAtEntry);
 
                     // Only consider submissions with complete numeric data
                     if (candidateValues.every(Number.isFinite)) {
@@ -1565,32 +1545,17 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                         if (ph < lowestPhenoAge) {
                             lowestPhenoAge = ph;
                             valuesForLowestPhenoAge = candidateValues;
+                            chronoAtLowestPhenoAge = ageAtEntry;
                         }
                     }
                 });
-
-                const chronoAtLowestPhenoAge =
-                    Number.isFinite(lowestPhenoAge) && valuesForLowestPhenoAge
-                        ? valuesForLowestPhenoAge[0]
-                        : chronologicalAgeNow;
 
                 // Fallback: if nothing valid (should be rare), use the last submission
                 if (!Number.isFinite(lowestPhenoAge)) {
                     if (completeBiomarkerSets.length > 0) {
                         const last = completeBiomarkerSets[completeBiomarkerSets.length - 1];
                         const ageAtLast = window.calculateAgeAtDate(dob, getBiomarkerTestDate(last.Date));
-                        valuesForLowestPhenoAge = [
-                            ageAtLast,
-                            last.AlbGL,
-                            last.CreatUmolL,
-                            last.GluMmolL,
-                            Math.log(last.CrpMgL / 10),
-                            last.Wbc1000cellsuL,
-                            last.LymPc,
-                            last.McvFL,
-                            last.RdwPc,
-                            last.AlpUL
-                        ];
+                        valuesForLowestPhenoAge = prepareBiomarkerValues(last, ageAtLast);
                         lowestPhenoAge = window.PhenoAge.calculatePhenoAge(valuesForLowestPhenoAge);
                     } else {
                         lowestPhenoAge = chronologicalAgeNow; // no complete data → neutral (no reduction/acceleration)
@@ -1613,43 +1578,10 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     let bortzMin = Infinity;
                     let chronoAtBortzMin = null;
                     const completeBortzBiomarkerSets = athlete.Biomarkers.filter(isCompleteBortzBiomarkerSet);
-                    const buildBortzValues = (entry) => {
+                    completeBortzBiomarkerSets.forEach(entry => {
                         const entryDate = getBiomarkerTestDate(entry.Date);
                         const ageAtEntry = window.calculateAgeAtDate(dob, entryDate);
-                        const wbc = entry.Wbc1000cellsuL;
-                        const monoCount = wbc * entry.MonocytePc / 100;
-                        const neutCount = wbc * entry.NeutrophilPc / 100;
-                        return {
-                            ageAtEntry,
-                            values: [
-                                ageAtEntry,
-                                entry.AlbGL,
-                                entry.AlpUL,
-                                entry.UreaMmolL,
-                                entry.CholesterolMmolL,
-                                entry.CreatUmolL,
-                                entry.CystatinCMgL,
-                                entry.Hba1cMmolMol,
-                                entry.CrpMgL,
-                                entry.GgtUL,
-                                entry.Rbc10e12L,
-                                entry.McvFL,
-                                entry.RdwPc,
-                                monoCount,
-                                neutCount,
-                                entry.LymPc,
-                                entry.AltUL,
-                                entry.ShbgNmolL,
-                                entry.VitaminDNmolL,
-                                entry.GluMmolL,
-                                entry.MchPg,
-                                entry.ApoA1GL
-                            ]
-                        };
-                    };
-
-                    completeBortzBiomarkerSets.forEach(entry => {
-                        const { ageAtEntry, values: bortzValues } = buildBortzValues(entry);
+                        const bortzValues = prepareBortzValues(entry, ageAtEntry);
                         const bortzAge = window.BortzAge.calculateBortzAge(ageAtEntry, bortzValues);
                         if (Number.isFinite(bortzAge) && (!bortzRankResult ||
                             bortzAge - ageAtEntry < bortzRankResult.bio - bortzRankResult.chrono ||
@@ -1798,7 +1730,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
             });
 
             // Assign ranks based on generations
-            const generations = [...new Set(athleteResults.map(athlete => athlete.generation))];
+            const generations = [...new Set(athleteResults.map(athlete => athlete.generation).filter(Boolean))];
             generations.forEach(generation => {
                 const athletesInGeneration = athleteResults.filter(athlete => athlete.generation === generation);
                 athletesInGeneration.sort(window.compareAthleteRank);
@@ -5051,7 +4983,7 @@ function generateGenerationFilters(athletes) {
     }, {});
 
     // Order generations from oldest to youngest
-    const orderedGenerations = ["Silent Generation", "Baby Boomers", "Gen X", "Millennials", "Gen Z", "Gen Alpha"];
+    const orderedGenerations = ["16th Century", "Silent Generation", "Baby Boomers", "Gen X", "Millennials", "Gen Z", "Gen Alpha"];
 
     orderedGenerations.forEach(generation => {
         const count = generationCounts[generation] || 0;
@@ -5182,6 +5114,42 @@ function getModalTitleRankMarkup(rank) {
     return rankText ? `<span class="modal-rank-text"> (${rankText})</span>` : '';
 }
 
+// A crowd update can change the destination of a league link while it has keyboard focus.
+function updateProfileRankingMarkup(container, markup) {
+    if (container.innerHTML === markup) return;
+    const template = document.createElement('template');
+    template.innerHTML = markup;
+    const focused = container.contains(document.activeElement) ? document.activeElement : null;
+    syncRankingChildren(container, template.content);
+    if (focused && !focused.isConnected) {
+        const nextLink = container.querySelector('a[href]') || getRuntimeElementById('athleteRank').querySelector('a[href]');
+        (nextLink || getRuntimeElementById('shareAthleteProfile')).focus({ preventScroll: true });
+    }
+}
+
+function syncRankingChildren(parent, source) {
+    const children = Array.from(source.childNodes);
+    for (const [index, next] of children.entries()) {
+        const current = parent.childNodes[index];
+        if (!current) {
+            parent.append(next);
+        } else if (!current.isEqualNode(next)) {
+            if (current.nodeType !== Node.ELEMENT_NODE || current.nodeName !== next.nodeName) {
+                current.replaceWith(next);
+                continue;
+            }
+            for (const name of current.getAttributeNames()) {
+                if (!next.hasAttribute(name)) current.removeAttribute(name);
+            }
+            for (const { name, value } of next.attributes) {
+                if (current.getAttribute(name) !== value) current.setAttribute(name, value);
+            }
+            syncRankingChildren(current, next);
+        }
+    }
+    while (parent.childNodes.length > children.length) parent.lastChild.remove();
+}
+
 function renderProfileRankings(athleteData, ultimateRank) {
     const rankings = getRuntimeElementById('athleteRankings');
     const ultimateRankText = getModalRankText(ultimateRank);
@@ -5195,7 +5163,7 @@ function renderProfileRankings(athleteData, ultimateRank) {
     athleteName.querySelector('.modal-rank-text')?.remove();
     if (ultimateRankText && !bestView) {
         athleteName.insertAdjacentHTML('beforeend', getModalTitleRankMarkup(ultimateRank));
-        rankings.replaceChildren();
+        updateProfileRankingMarkup(rankings, '');
         rankings.hidden = true;
         return;
     }
@@ -5203,9 +5171,9 @@ function renderProfileRankings(athleteData, ultimateRank) {
         { leagueType: 'ultimate', leagueName: 'Ultimate League', rank: ultimateRank, href: '/leaderboard' },
         bestView
     ].filter(candidate => candidate?.href && getModalRankText(candidate.rank));
-    rankings.innerHTML = candidates.map(candidate =>
+    updateProfileRankingMarkup(rankings, candidates.map(candidate =>
         `<a class="league-link" data-competition="${candidate.leagueType}" href="${escapeHtml(candidate.href)}#rank-${candidate.rank}" aria-label="${escapeHtml(candidate.leagueName)}${candidate.leagueType === 'ultimate' ? '' : ' League'} rank ${candidate.rank}"><span>${escapeHtml(candidate.leagueName)}</span><strong>${getModalRankText(candidate.rank)}</strong></a>`
-    ).join('');
+    ).join(''));
     rankings.hidden = candidates.length === 0;
 }
 
@@ -5223,9 +5191,7 @@ function renderLeagueStanding(league, ranks) {
 }
 
 function updateBestStanding(candidate) {
-    const value = getRuntimeElementById('athleteRank');
-    const markup = renderBestRankLink(candidate);
-    if (value.innerHTML !== markup) value.innerHTML = markup;
+    updateProfileRankingMarkup(getRuntimeElementById('athleteRank'), renderBestRankLink(candidate));
 }
 
 // The flag rides on the portrait's edge, opposite the PRO badge, and leads to the flag's team.
@@ -6547,6 +6513,7 @@ function populateModal(fullAthleteData, athleteData, rankSummary) {
     updateBestStanding(rankSummary?.bestCandidate);
     getRuntimeElementById('athleteDivision').innerHTML = renderLeagueStanding(athleteData.division, athleteData.ranks);
     getRuntimeElementById('athleteGeneration').innerHTML = renderLeagueStanding(athleteData.generation, athleteData.ranks);
+    getRuntimeElementById('athleteGenerationContainer').hidden = !athleteData.generation;
     getRuntimeElementById('athleteFlag').innerHTML = renderAthleteFlagDetail(fullAthleteData.Flag || athleteData.canonicalFlag, athleteData);
     // The server-rendered profile is already on screen: hydrate its tiles in place.
     if (!runtimeRoot.querySelector('#detailsModal .modal-content')?.hasAttribute('data-server-rendered-profile')) animateProfileStandings();
@@ -6859,33 +6826,7 @@ function buildBiomarkerHistory(fullAthleteData) {
         // Bortz Age (when full Bortz set available)
         let bortzAge = null;
         if (window.BortzAge && typeof window.BortzAge.calculateBortzAge === 'function' && isCompleteBortzBiomarkerSet(entry)) {
-            const wbc = entry.Wbc1000cellsuL;
-            const monoCount = wbc * entry.MonocytePc / 100;
-            const neutCount = wbc * entry.NeutrophilPc / 100;
-            const bortzValues = [
-                chronoAgeAtEntry,
-                entry.AlbGL,
-                entry.AlpUL,
-                entry.UreaMmolL,
-                entry.CholesterolMmolL,
-                entry.CreatUmolL,
-                entry.CystatinCMgL,
-                entry.Hba1cMmolMol,
-                entry.CrpMgL,
-                entry.GgtUL,
-                entry.Rbc10e12L,
-                entry.McvFL,
-                entry.RdwPc,
-                monoCount,
-                neutCount,
-                entry.LymPc,
-                entry.AltUL,
-                entry.ShbgNmolL,
-                entry.VitaminDNmolL,
-                entry.GluMmolL,
-                entry.MchPg,
-                entry.ApoA1GL
-            ];
+            const bortzValues = prepareBortzValues(entry, chronoAgeAtEntry);
             const computed = window.BortzAge.calculateBortzAge(chronoAgeAtEntry, bortzValues);
             if (Number.isFinite(computed)) {
                 bortzAge = computed;
@@ -7599,9 +7540,9 @@ function initializeBiomarkersRaw() {
     };
 }
 
-function prepareBiomarkerValues(entry, chronoAgeAtEntry) {
+function prepareBiomarkerValues(entry, ageAtEntry) {
     return [
-        chronoAgeAtEntry,
+        ageAtEntry,
         entry.AlbGL,
         entry.CreatUmolL,
         entry.GluMmolL,
@@ -7611,6 +7552,33 @@ function prepareBiomarkerValues(entry, chronoAgeAtEntry) {
         entry.McvFL,
         entry.RdwPc,
         entry.AlpUL
+    ];
+}
+
+function prepareBortzValues(entry, ageAtEntry) {
+    return [
+        ageAtEntry,
+        entry.AlbGL,
+        entry.AlpUL,
+        entry.UreaMmolL,
+        entry.CholesterolMmolL,
+        entry.CreatUmolL,
+        entry.CystatinCMgL,
+        entry.Hba1cMmolMol,
+        entry.CrpMgL,
+        entry.GgtUL,
+        entry.Rbc10e12L,
+        entry.McvFL,
+        entry.RdwPc,
+        entry.Wbc1000cellsuL * entry.MonocytePc / 100,
+        entry.Wbc1000cellsuL * entry.NeutrophilPc / 100,
+        entry.LymPc,
+        entry.AltUL,
+        entry.ShbgNmolL,
+        entry.VitaminDNmolL,
+        entry.GluMmolL,
+        entry.MchPg,
+        entry.ApoA1GL
     ];
 }
 
