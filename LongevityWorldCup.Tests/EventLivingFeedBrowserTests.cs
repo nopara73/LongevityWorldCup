@@ -316,15 +316,17 @@ public sealed class EventLivingFeedBrowserTests(
         await Assertions.Expect(target).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-open"));
     }
 
-    [Fact]
-    public async Task Chunks_AppendWithoutRestylingTheMonthsAlreadyOnTheBoard()
+    [Theory]
+    [InlineData(1440, 24)]
+    [InlineData(390, 1)]
+    public async Task Chunks_AppendWithoutRestylingTheMonthsAlreadyOnTheBoard(int width, int hoursBetweenStories)
     {
         var events = Enumerable.Range(0, 200).Select(i => new
         {
             Id = "restyle-" + i, Type = 1, Text = "slug[feed-a]",
-            OccurredAt = new DateTime(2026, 10, 24, 0, 0, 0, DateTimeKind.Utc).AddDays(-i).ToString("O")
+            OccurredAt = new DateTime(2026, 10, 24, 0, 0, 0, DateTimeKind.Utc).AddHours(-i * hoursBetweenStories).ToString("O")
         });
-        await using var context = await OpenAsync(events: JsonSerializer.Serialize(events), pauseClock: true);
+        await using var context = await OpenAsync(events: JsonSerializer.Serialize(events), width: width, pauseClock: true);
         var page = context.Pages[0];
         await page.WaitForFunctionAsync("() => !!document.querySelector('#eventsTable')?._feedIdleTimer");
         await page.Clock.RunForAsync(2100);
@@ -351,7 +353,7 @@ public sealed class EventLivingFeedBrowserTests(
         };
         cdp.Event("Tracing.tracingComplete").OnEvent += (_, _) => complete.TrySetResult();
         await cdp.SendAsync("Tracing.start", new() { ["categories"] = "devtools.timeline", ["transferMode"] = "ReportEvents" });
-        // The next idle chunk swaps the loading band for another month of rows.
+        // Measure the next history appends after the initial rows have settled.
         await page.Clock.RunForAsync(1000);
         var rows = await page.EvaluateAsync<int>("() => document.body.getBoundingClientRect().height && document.querySelectorAll('#eventsTable tr.main-row').length");
         await cdp.SendAsync("Tracing.end");
@@ -361,6 +363,72 @@ public sealed class EventLivingFeedBrowserTests(
         Assert.NotEmpty(restyledCounts);
         Assert.True(restyledCounts.Max() < mounted[0] / 2,
             $"Appending {rows - mounted[1]} rows restyled {restyledCounts.Max()} elements; the board already held {mounted[0]}.");
+    }
+
+    [Fact]
+    public async Task CompletedMonths_KeepTheirScrollHeightWithoutRenderingTheOffscreenArchive()
+    {
+        var events = Enumerable.Range(0, 200).Select(i => new
+        {
+            Id = "chapter-" + i, Type = 1, Text = "slug[feed-a]",
+            OccurredAt = new DateTime(2026, 10, 24, 0, 0, 0, DateTimeKind.Utc).AddDays(-i).ToString("O")
+        });
+        await using var context = await OpenAsync(events: JsonSerializer.Serialize(events), width: 390);
+        var page = context.Pages[0];
+        await page.Keyboard.PressAsync("Control+f");
+        var month = page.Locator("#eventsTable tbody[data-month]").Last;
+        await Assertions.Expect(page.Locator("#eventsTable tr.main-row")).ToHaveCountAsync(200);
+        await page.WaitForFunctionAsync("""
+            () => !document.querySelector('#eventsTable tbody:last-child tr.main-row')
+                .checkVisibility({contentVisibilityAuto: true})
+            """);
+        var reservedHeight = await month.EvaluateAsync<double>("el => el.getBoundingClientRect().height");
+        await month.ScrollIntoViewIfNeededAsync();
+        await page.WaitForFunctionAsync("""
+            () => document.querySelector('#eventsTable tbody:last-child tr.main-row')
+                .checkVisibility({contentVisibilityAuto: true})
+            """);
+        var renderedHeight = await month.EvaluateAsync<double>("el => el.getBoundingClientRect().height");
+        Assert.True(reservedHeight > 0);
+        Assert.InRange(Math.Abs(renderedHeight - reservedHeight), 0, 2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BackgroundHistory_YieldsBetweenStoriesAndKeepsTheLoadingBand(bool atLoadingBand)
+    {
+        var events = Enumerable.Range(0, 160).Select(i => new
+        {
+            Id = $"story-{i}", Type = 6, Text = $"Story {i}\n\nDetails {i}",
+            OccurredAt = new DateTime(2026, 10, 24, 0, 0, 0, DateTimeKind.Utc).AddDays(-i).ToString("O")
+        });
+        await using var context = await OpenAsync(events: JsonSerializer.Serialize(events), pauseClock: true);
+        var page = context.Pages[0];
+        await page.WaitForFunctionAsync("() => !!document.querySelector('#eventsTable')?._feedIdleTimer");
+        await page.EvaluateAsync("""
+            () => {
+                const table = document.querySelector('#eventsTable');
+                const band = table.querySelector('.events-more');
+                const opener = table.querySelector('.custom-event-expander');
+                let count = table.querySelectorAll('.main-row').length;
+                window.historySlices = [];
+                new MutationObserver(() => {
+                    const next = table.querySelectorAll('.main-row').length;
+                    if (next === count) return;
+                    historySlices.push({ added: next - count, sameBand: band.isConnected });
+                    if (historySlices.length === 1) setTimeout(() => opener.click(), 0);
+                    count = next;
+                }).observe(table, { childList: true, subtree: true });
+            }
+            """);
+        if (atLoadingBand)
+            await page.Locator("#eventsTable .events-more").EvaluateAsync("el => el.scrollIntoView({block: 'center', behavior: 'instant'})");
+        await page.Clock.RunForAsync(2000);
+        await Assertions.Expect(page.Locator(".custom-event-expander").First).ToHaveAttributeAsync("aria-expanded", "true");
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => historySlices.length >= 2 && historySlices.every(s => s.added <= 8 && s.sameBand)
+            """), "Idle history should give input a turn between small appends and retain its loading band.");
     }
 
     [Fact]

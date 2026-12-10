@@ -140,6 +140,34 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
     }
 
     [Fact]
+    public async Task OffscreenHighlights_GrowTheirTouchTargetsWhenApproached()
+    {
+        await using var context = await ContextAsync();
+        var page = await FixtureAsync(context);
+        await page.EvaluateAsync("""
+            async () => {
+                const board = document.createElement('section');
+                board.className = 'event-board-page';
+                board.innerHTML = '<table id="eventsTable"><tbody></tbody></table>';
+                board.style.marginTop = '3000px';
+                document.body.append(board);
+                await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+                const row = board.querySelector('tbody').insertRow();
+                row.innerHTML = '<td style="height:80px"><button id="archive-hit" style="width:24px;height:24px;padding:0;border:0">+</button></td>';
+                const button = row.querySelector('button');
+                const bounds = button.getBoundingClientRect.bind(button);
+                window.archiveHitReads = 0;
+                button.getBoundingClientRect = () => { archiveHitReads++; return bounds(); };
+            }
+            """);
+        await page.EvaluateAsync("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))))");
+        Assert.Equal(0, await page.EvaluateAsync<int>("archiveHitReads"));
+        var button = page.Locator("#archive-hit");
+        await button.ScrollIntoViewIfNeededAsync();
+        await Assertions.Expect(button).ToHaveAttributeAsync("data-lwc-hit", new System.Text.RegularExpressions.Regex("after|before"));
+    }
+
+    [Fact]
     public async Task DialogUpdates_DoNotMeasureTheInertBackgroundForTouchTargets()
     {
         await using var context = await ContextAsync();

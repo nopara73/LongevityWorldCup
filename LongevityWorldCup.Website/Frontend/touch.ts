@@ -313,17 +313,40 @@ interface Window {
     document.addEventListener("touchstart", () => undefined, { passive: true });
 
     // ----------------------------------------------------------- hit areas
+    // Rows appended to the Highlights archive cannot receive a tap offscreen.
+    // A scroll or calendar jump brings their hit areas up to date before arrival.
+    function growVisibleFeedTargets(): void {
+        const dialog = document.querySelector("dialog:modal");
+        if (dialog) dialog.addEventListener("close", growVisibleFeedTargets, { once: true });
+        else growTargets();
+    }
+    const feedHitAreas = typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) growVisibleFeedTargets();
+    }, { rootMargin: "320px 0px" }) : null;
+
     function growTargets(): void {
         if (!coarse.matches) return;
-        document.querySelectorAll<HTMLElement>('[data-lwc-hit]').forEach(element => {
+        const scope = document.querySelector("dialog:modal") ?? document;
+        const skippedMonths = new Set<Element>();
+        if (scope === document && feedHitAreas) {
+            feedHitAreas.disconnect();
+            for (const month of document.querySelectorAll(".event-board-page tbody[data-month]")) {
+                if (month.firstElementChild?.checkVisibility?.({ contentVisibilityAuto: true }) !== false) continue;
+                skippedMonths.add(month);
+                feedHitAreas.observe(month);
+            }
+        }
+        scope.querySelectorAll<HTMLElement>('[data-lwc-hit]').forEach(element => {
             delete element.dataset['lwcHit'];
             delete element.dataset['lwcHitAnchor'];
         });
         // Collapsed proof piles and inert backgrounds cannot receive a tap.
         // Use the same rectangle for collision checks and hit-area sizing.
         const measured: Array<{ element: HTMLElement; rect: DOMRect }> = [];
-        for (const element of document.querySelectorAll(`${tappable}, ${smallControls}`)) {
+        for (const element of scope.querySelectorAll(`${tappable}, ${smallControls}`)) {
             if (!(element instanceof HTMLElement) || element.closest("[hidden], [inert]")) continue;
+            const month = skippedMonths.size ? element.closest("tbody") : null;
+            if (month && skippedMonths.has(month)) continue;
             const rect = element.getBoundingClientRect();
             if (rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden")
                 measured.push({ element, rect });
@@ -852,7 +875,11 @@ interface Window {
             additions.forEach(node => {
                 if (!node.isConnected) return;
                 const scope = node.parentElement ?? node;
-                if (node.matches(smallControls) || node.querySelector(smallControls)) controlsChanged = true;
+                if (coarse.matches && (node.matches(smallControls) || node.querySelector(smallControls))) {
+                    if (feedHitAreas && node.closest(".event-board-page #eventsTable"))
+                        feedHitAreas.observe(node.closest("tr") ?? node);
+                    else controlsChanged = true;
+                }
                 if (node.matches(scrollerSelectors) || node.querySelector(scrollerSelectors)) findScrollers(scope);
             });
             if (controlsChanged) growTargets();

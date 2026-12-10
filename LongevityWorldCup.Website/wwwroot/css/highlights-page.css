@@ -720,7 +720,7 @@ main.event-board-page {
 }
 
 .event-board-page .events-board tbody tr.events-empty-row > td,
-.event-board-page .events-board tbody tr:has(.events-recovery) > td {
+.event-board-page .events-board tbody tr.events-recovery-row > td {
     display: block;
     padding: var(--lwc-space-7, 48px) var(--feed-pad-x);
     color: var(--events-muted);
@@ -728,7 +728,7 @@ main.event-board-page {
     text-align: center;
 }
 
-.event-board-page .events-board tbody tr:has(.events-recovery),
+.event-board-page .events-board tbody tr.events-recovery-row,
 .event-board-page .events-board tbody tr.events-empty-row {
     display: block;
     background: transparent !important;
@@ -800,7 +800,7 @@ main.event-board-page {
     --event-day-rule: var(--event-rail);
 }
 
-.event-board-page .events-board tbody tr.main-row:not(.custom-event-row):has(+ tr.main-row.day-repeat) {
+.event-board-page .events-board tbody tr.main-row.day-continues:not(.custom-event-row) {
     padding-bottom: 0;
 }
 
@@ -1166,15 +1166,7 @@ main.event-board-page {
 
 .event-board-page .events-board tbody.events-more > tr.events-skeleton-row {
     opacity: .55;
-    transition: opacity var(--feed-move, 260ms) var(--feed-ease, ease);
 }
-
-.event-board-page .events-board tbody.events-more.is-loading > tr.events-skeleton-row {
-    opacity: 1;
-}
-
-.event-board-page .events-board tbody.events-more > tr.events-skeleton-row:nth-child(2) { transition-delay: 40ms; }
-.event-board-page .events-board tbody.events-more > tr.events-skeleton-row:nth-child(3) { transition-delay: 80ms; }
 
 @media (prefers-color-scheme: dark) {
     .event-board-page .events-board tbody tr.events-month-row.is-pinned > th {
@@ -1184,8 +1176,7 @@ main.event-board-page {
 
 @media (prefers-reduced-motion: reduce) {
     .event-board-page .events-board tbody tr.events-month-row > th,
-    .event-board-page .events-board tbody tr.events-month-row > th::after,
-    .event-board-page .events-board tbody.events-more > tr.events-skeleton-row {
+    .event-board-page .events-board tbody tr.events-month-row > th::after {
         transition: none;
     }
 
