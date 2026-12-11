@@ -9,6 +9,52 @@ public sealed class SwaggerLayoutBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    [Theory]
+    [InlineData(1440, 900, "light")]
+    [InlineData(390, 844, "dark")]
+    public async Task ApiDocsAreASitePageWithChaptersOfRowsInOneCard(int width, int height, string theme)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(),
+            ViewportSize = new() { Width = width, Height = height },
+            ColorScheme = theme == "dark" ? ColorScheme.Dark : ColorScheme.Light,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/swagger/index.html");
+        await page.Locator("#model-PublicEventApiDocument").WaitForAsync();
+
+        await Assertions.Expect(page.Locator("#lwc-site-header")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("footer.footer")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".swagger-ui .topbar")).ToBeHiddenAsync();
+        Assert.EndsWith("/swagger/index.html", await page.Locator("link[rel=canonical]").GetAttributeAsync("href"));
+        Assert.Equal(theme == "dark", await page.EvaluateAsync<bool>("document.documentElement.classList.contains('dark-mode')"));
+
+        // [cover, toolbar, chapters and schemas inside the one card; operations touch; schemas touch; rows span their list;
+        //  the title, servers and chapter heads share the card's inset].
+        var layout = await page.EvaluateAsync<int[]>("""
+            () => {
+                const card = document.querySelector('.api-docs-document').getBoundingClientRect();
+                const inside = e => { const r = e.getBoundingClientRect(); return r.left >= card.left - 1 && r.right <= card.right + 1 && r.top >= card.top - 1 && r.bottom <= card.bottom + 1; };
+                const parts = ['.information-container', '.scheme-container', '.filter-container', '.opblock-tag-section', 'section.models'].flatMap(s => [...document.querySelectorAll(s)]);
+                const contiguous = rows => rows.every((row, i) => i === 0 || Math.abs(row.getBoundingClientRect().top - rows[i - 1].getBoundingClientRect().bottom) <= 1.5);
+                const spanList = rows => rows.every(row => { const r = row.getBoundingClientRect(), list = row.closest('.operation-tag-content, section.models .no-margin').getBoundingClientRect(); return Math.abs(r.left - list.left) <= 1.5 && Math.abs(r.right - list.right) <= 1.5; });
+                const operations = [...document.querySelectorAll('.operation-tag-content')].map(list => [...list.querySelectorAll(':scope > span > .opblock')]);
+                const schemas = [...document.querySelectorAll('section.models .model-container')];
+                return [
+                    parts.length >= 5 && parts.every(inside) ? 1 : 0,
+                    operations.length >= 2 && operations.every(contiguous) ? 1 : 0,
+                    schemas.length > 10 && contiguous(schemas) ? 1 : 0,
+                    operations.every(spanList) && spanList(schemas) ? 1 : 0,
+                    ['.servers select', '.opblock-tag', 'section.models h4'].every(s => [...document.querySelectorAll(s)].every(e => Math.abs(e.getBoundingClientRect().left - document.querySelector('.info .title').getBoundingClientRect().left) <= 1.5)) ? 1 : 0
+                ];
+            }
+            """);
+        Assert.Equal(new[] { 1, 1, 1, 1, 1 }, layout);
+    }
+
     [Fact]
     public async Task AccessFactsAndResponseSchemaFitWithEnlargedPhoneText()
     {

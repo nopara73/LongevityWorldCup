@@ -26,6 +26,7 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_BIOAGEFORM_CSS}}"] = "/css/bioageform.css",
         ["{{ASSET_BORTZ_AGE_JS}}"] = "/js/bortz-age.js",
         ["{{ASSET_RO_GUIDE_CSS}}"] = "/css/ro-guide.css",
+        ["{{ASSET_SWAGGER_UI_MOBILE_CSS}}"] = "/css/swagger-ui-mobile.css",
         ["{{ASSET_RO_TIMELINE_JS}}"] = "/js/ro-timeline.js",
         ["{{ASSET_LANDING_PAGE_CSS}}"] = "/css/landing-page.css",
         ["{{ASSET_ENTRY_JOURNEY_CSS}}"] = "/css/entry-journey.css",

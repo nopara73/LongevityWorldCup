@@ -1129,6 +1129,16 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     noCardDescription,
                     defaultOgImage
                 ),
+                "/swagger/index.html" => new SeoMeta(
+                    canonicalPath,
+                    "Public no-auth JSON endpoints for Longevity World Cup athlete, Event, field, biological aging clock calculation, and rank-preview data.",
+                    "index, follow",
+                    canonicalUrl,
+                    "Longevity World Cup Public API",
+                    "Longevity World Cup Public API",
+                    noCardDescription,
+                    defaultOgImage
+                ),
                 "/reddit-terms.html" => new SeoMeta(
                     canonicalPath,
                     "Terms for the longevityworldcup Reddit app and its announcement workflow.",

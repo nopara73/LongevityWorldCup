@@ -397,7 +397,6 @@ namespace LongevityWorldCup.Website
 
             var lf = app.Services.GetRequiredService<ILoggerFactory>();
             EnvironmentHelpers.Log = lf.CreateLogger(nameof(EnvironmentHelpers));
-            var assetVersionProvider = app.Services.GetRequiredService<AssetVersionProvider>();
 
             // Configure the HTTP request pipeline.
             app.UseForwardedHeaders();
@@ -466,12 +465,15 @@ namespace LongevityWorldCup.Website
                     ];
                 });
             });
+            // The API docs are a site page: wwwroot/swagger/index.html carries the site's head,
+            // header and footer and loads Swagger UI's bundle and generated index.js from here.
+            app.UseWhen(
+                context => context.Request.Path.Equals("/swagger/index.html", StringComparison.OrdinalIgnoreCase),
+                apiDocs => apiDocs.UseMiddleware<HtmlInjectionMiddleware>());
             app.UseSwaggerUI(options =>
             {
                 options.RoutePrefix = "swagger";
                 options.SwaggerEndpoint("/swagger/v1/swagger.json", "Longevity World Cup Public API v1");
-                options.DocumentTitle = "Longevity World Cup Public API";
-                options.HeadContent = "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">";
                 options.DocExpansion(DocExpansion.List);
                 options.DefaultModelExpandDepth(2);
                 options.DefaultModelsExpandDepth(1);
@@ -480,7 +482,6 @@ namespace LongevityWorldCup.Website
                 options.DisplayRequestDuration();
                 options.EnableDeepLinking();
                 options.EnableFilter();
-                options.InjectStylesheet(assetVersionProvider.AppendVersion("/css/swagger-ui-mobile.css"));
                 options.EnableTryItOutByDefault();
                 options.ShowCommonExtensions();
                 options.ShowExtensions();
