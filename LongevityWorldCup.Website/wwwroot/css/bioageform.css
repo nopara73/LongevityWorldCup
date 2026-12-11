@@ -2975,28 +2975,40 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
         box-sizing: border-box;
     }
 
-    /* Back keeps its width; at large text Continue takes its own row before any word breaks. */
-    body > #lwcStepOneActions.flow-action-stack.flow-action-stack--docked {
-        display: flex;
-        flex-direction: row;
-        flex-wrap: wrap;
-        justify-content: stretch;
-        gap: 0.75rem;
+    /* From 960px the site's dock centres the primary action, as on /apply: Back takes the
+       card's inset and an equal empty column balances it, so Continue stays centred.
+       Below 960px Back keeps its width and Continue fills the rest; at large text Continue
+       takes its own row before any word breaks. */
+    @media (width >= 960px) {
+        body > #lwcStepOneActions.flow-action-stack.flow-action-stack--docked {
+            grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr) minmax(0, 8.5rem);
+            justify-content: stretch;
+        }
     }
 
-    body > #lwcStepOneActions.flow-action-stack.flow-action-stack--docked > .flow-action:not(.back-button) {
-        flex: 1 1 min-content;
-        order: 2;
-        width: auto;
-        min-width: 0;
-        max-width: none;
-    }
+    @media (width < 960px) {
+        body > #lwcStepOneActions.flow-action-stack.flow-action-stack--docked {
+            display: flex;
+            flex-direction: row;
+            flex-wrap: wrap;
+            justify-content: stretch;
+            gap: 0.75rem;
+        }
 
-    body > #lwcStepOneActions.flow-action-stack.flow-action-stack--docked > .back-button.flow-action--icon-left {
-        flex: 0 0 auto;
-        order: 1;
-        width: 8.5rem;
-        max-width: 100%;
+        body > #lwcStepOneActions.flow-action-stack.flow-action-stack--docked > .flow-action:not(.back-button) {
+            flex: 1 1 min-content;
+            order: 2;
+            width: auto;
+            min-width: 0;
+            max-width: none;
+        }
+
+        body > #lwcStepOneActions.flow-action-stack.flow-action-stack--docked > .back-button.flow-action--icon-left {
+            flex: 0 0 auto;
+            order: 1;
+            width: 8.5rem;
+            max-width: 100%;
+        }
     }
 
     /* In a window tall enough to release the dock, the result's band is the result
