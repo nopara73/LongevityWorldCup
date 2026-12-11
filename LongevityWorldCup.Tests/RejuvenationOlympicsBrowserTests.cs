@@ -99,13 +99,13 @@ public sealed class RejuvenationOlympicsBrowserTests(
     [InlineData(320, 640, 100)]
     [InlineData(1440, 900, 200)]
     [InlineData(820, 1180, 200)]
-    [InlineData(768, 900, 200)]
     [InlineData(701, 900, 200)]
-    public async Task PosterTagline_StaysClearOfTheRacingLineAndIntroCard(int width, int height, int textPercent)
+    [InlineData(390, 844, 200)]
+    public async Task Poster_OpensTheSheetAsItsBannerWithoutARaceTrack(int width, int height, int textPercent)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = height }
+            ViewportSize = new() { Width = width, Height = height }, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
         await page.GotoAsync("/rejuvenation-olympics");
@@ -116,57 +116,39 @@ public sealed class RejuvenationOlympicsBrowserTests(
             await page.WaitForFunctionAsync(
                 "() => parseFloat(getComputedStyle(document.documentElement).fontSize) >= 32", null, new() { Timeout = 5000 });
         }
+        await page.Locator(".ro-milestones[data-ro-live]").WaitForAsync();
         await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-        var overlaps = await page.EvaluateAsync<string[]>(
+        var issues = await page.EvaluateAsync<string[]>(
             """
-            () => {
-                const box = selector => document.querySelector(selector)?.getBoundingClientRect();
-                const hits = (a, b) => !!b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-                const tagline = box('.ro-sport-mark');
-                const artwork = box('.ro-artwork');
-                return [
-                    artwork.left < 0 || artwork.right > innerWidth + 1 ? 'poster overflows viewport' : '',
-                    hits(tagline, box('.ro-racing-line')) ? 'racing line' : '',
-                    hits(tagline, box('.ro-intro')) ? 'intro card' : '',
-                    hits(tagline, box('.ro-artwork-mark')) ? 'RO x LWC mark' : '',
-                    tagline.left < artwork.left || tagline.right > artwork.right || tagline.bottom > artwork.bottom ? 'poster edge' : ''
-                ].filter(Boolean);
+            readingEdge => {
+                const essay = document.querySelector('.ro-essay');
+                const poster = document.querySelector('.ro-artwork');
+                if (essay.firstElementChild !== poster) return ['the poster is not the sheet\'s banner'];
+                const box = element => element.getBoundingClientRect();
+                const hits = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+                const sheet = box(essay), art = box(poster), intro = box(document.querySelector('.ro-intro'));
+                const border = getComputedStyle(essay);
+                const issues = [];
+                if (Math.abs(art.left - sheet.left - parseFloat(border.borderLeftWidth)) > 1
+                    || Math.abs(sheet.right - parseFloat(border.borderRightWidth) - art.right) > 1
+                    || Math.abs(art.top - sheet.top - parseFloat(border.borderTopWidth)) > 1) issues.push('banner does not span the top of the sheet');
+                if (Math.abs(intro.top - art.bottom) > 1) issues.push('the cover does not follow the banner');
+                if (art.left < 0 || art.right > innerWidth + 1) issues.push('banner overflows viewport');
+                const parts = { mark: '.ro-artwork-mark', tagline: '.ro-sport-mark', phoenix: '.ro-phoenix' };
+                const boxes = Object.fromEntries(Object.entries(parts).map(([name, selector]) => [name, box(document.querySelector(selector))]));
+                for (const [name, part] of Object.entries(boxes)) {
+                    if (part.left < art.left - 1 || part.right > art.right + 1 || part.top < art.top - 1 || part.bottom > art.bottom + 1)
+                        issues.push(`${name} leaves the banner`);
+                }
+                if (hits(boxes.mark, boxes.tagline)) issues.push('tagline hits the mark');
+                if (hits(boxes.mark, boxes.phoenix) || hits(boxes.tagline, boxes.phoenix)) issues.push('phoenix hits the words');
+                const title = box(document.querySelector('.ro-intro h1'));
+                if (readingEdge && Math.abs(boxes.mark.left - title.left) > 1.5) issues.push('mark is off the reading edge');
+                if (document.querySelector('.ro-lanes, .ro-racing-line, .ro-lane, .ro-strip-runner')) issues.push('a race track is still drawn');
+                return issues;
             }
-            """);
-        Assert.Empty(overlaps);
-    }
-
-    [Fact]
-    public async Task ReadingLane_RetainsAlignedWaypointsAfterResizingInForcedColors()
-    {
-        await using var context = await NewContextAsync(Browser, App, new()
-        {
-            ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
-        });
-        var page = await context.NewPageAsync();
-        await page.GotoAsync("/rejuvenation-olympics");
-        var finish = page.Locator(".ro-lane-mark.is-finish");
-        await Assertions.Expect(finish).ToBeVisibleAsync();
-        await using var originalFinish = await finish.ElementHandleAsync();
-        await page.EmulateMediaAsync(new() { ForcedColors = ForcedColors.Active });
-        await Assertions.Expect(page.Locator(".ro-lane")).ToBeHiddenAsync();
-        await page.SetViewportSizeAsync(390, 844);
-        await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-        await page.EmulateMediaAsync(new() { ForcedColors = ForcedColors.None });
-        await Assertions.Expect(finish).ToBeVisibleAsync();
-        Assert.True(await originalFinish!.EvaluateAsync<bool>("e => e.isConnected"));
-        await page.EvaluateAsync("window.scrollTo(0, document.documentElement.scrollHeight)");
-        await Assertions.Expect(page.Locator(".ro-lane")).ToHaveClassAsync(new System.Text.RegularExpressions.Regex(@"\bis-finished\b"));
-        Assert.True(await finish.EvaluateAsync<bool>("""
-            e => {
-                const strip = document.querySelector('.ro-standings');
-                const flag = e.getBoundingClientRect();
-                const centre = flag.top + flag.height / 2;
-                const stripCentre = strip.getBoundingClientRect().top + parseFloat(getComputedStyle(strip, '::before').height) / 2;
-                const runner = document.querySelector('.ro-lane-runner').getBoundingClientRect();
-                return Math.abs(centre - stripCentre) <= 1 && Math.abs(centre - runner.top) <= 1;
-            }
-            """));
+            """, textPercent == 100);
+        Assert.True(issues.Length == 0, $"{width}px at {textPercent}% text: {string.Join("; ", issues)}");
     }
 
     [Theory]
@@ -198,7 +180,7 @@ public sealed class RejuvenationOlympicsBrowserTests(
                 range.setEnd(text, start + word.length);
                 return range.getClientRects().length === 1;
             }
-            """), "The fact badge must leave room for ordinary words at enlarged text sizes.");
+            """), "Enlarged text must keep ordinary words of the essay whole.");
         var overflowing = await page.EvaluateAsync<string[]>(
             """
             () => [...document.querySelectorAll('.ro-intro, .ro-intro h1, .ro-actions, .ro-actions a')]
@@ -209,43 +191,6 @@ public sealed class RejuvenationOlympicsBrowserTests(
                 .map(element => element.className || element.tagName)
             """);
         Assert.Empty(overflowing);
-    }
-
-    [Fact]
-    public async Task JoinLink_KeepsAPressWhenTheSheetFinishesItsEntrance()
-    {
-        await using var context = await NewContextAsync(Browser, App, new()
-        {
-            ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.NoPreference
-        });
-        var page = await context.NewPageAsync();
-        await page.GotoAsync("/rejuvenation-olympics");
-        var join = page.GetByRole(AriaRole.Link, new() { Name = "Join Longevity World Cup" });
-        await join.FocusAsync();
-        await page.Locator(".ro-standings.is-ready.is-settled").WaitForAsync();
-        await join.EvaluateAsync("""
-            async link => {
-                await document.fonts.ready;
-                link.scrollIntoView({ block: 'center', behavior: 'instant' });
-                for (const animation of link.closest('.ro-essay').getAnimations()) {
-                    animation.pause();
-                    animation.currentTime = 0;
-                }
-            }
-            """);
-        var box = (await join.BoundingBoxAsync())!;
-        var x = box.X + box.Width / 2;
-        var y = box.Y + box.Height / 2;
-        await page.Mouse.MoveAsync(x, y);
-        await page.Mouse.DownAsync();
-        await join.EvaluateAsync("""
-            link => {
-                for (const animation of link.closest('.ro-essay').getAnimations())
-                    animation.currentTime = animation.effect.getComputedTiming().endTime;
-            }
-            """);
-        await page.Mouse.UpAsync();
-        await Assertions.Expect(page.Locator("#joinTrackPanel")).ToBeVisibleAsync();
     }
 
     [Theory]

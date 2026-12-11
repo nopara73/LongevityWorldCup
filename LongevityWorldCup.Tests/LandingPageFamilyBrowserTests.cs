@@ -101,7 +101,10 @@ public sealed class LandingPageFamilyBrowserTests(
                     if (bar.width !== '48px' || bar.height !== '4px' || bar.backgroundColor !== accent) issues.push(`accent bar ${bar.width}x${bar.height} ${bar.backgroundColor}`);
                     if (getComputedStyle(cover).backgroundColor !== muted) issues.push('cover band is not the muted surface');
                     const sheetBox = sheet.getBoundingClientRect(), coverBox = cover.getBoundingClientRect();
-                    if (Math.abs(coverBox.top - sheetBox.top) > 1.5 || Math.abs(coverBox.width - sheetBox.width) > 2.5) issues.push('cover band does not span the top of the sheet');
+                    // A decorative poster banner may open the sheet; the cover band then follows it directly.
+                    const banner = cover.previousElementSibling;
+                    const top = banner?.getAttribute('aria-hidden') === 'true' ? banner.getBoundingClientRect().bottom : sheetBox.top;
+                    if (Math.abs(coverBox.top - top) > 1.5 || Math.abs(coverBox.width - sheetBox.width) > 2.5) issues.push('cover band does not span the top of the sheet');
                     if (getComputedStyle(title).fontWeight !== '700') issues.push(`title weight ${getComputedStyle(title).fontWeight}`);
                     const fonts = [...document.fonts].filter(font => font.family.replaceAll('"', '') === 'Roboto' && font.status === 'loaded');
                     if (!fonts.some(font => font.weight === '700')) issues.push('Roboto Bold is not loaded, so bold headings fall back');
@@ -122,7 +125,7 @@ public sealed class LandingPageFamilyBrowserTests(
     [InlineData(768, 1024, "light")]
     [InlineData(390, 844, "dark")]
     [InlineData(320, 640, "light")]
-    public async Task RejuvenationOlympics_IsOneSheetOverThePosterWithTimelineAndActionBands(int width, int height, string theme)
+    public async Task RejuvenationOlympics_IsOneSheetOpenedByItsPosterWithTimelineAndActionBands(int width, int height, string theme)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -139,8 +142,9 @@ public sealed class LandingPageFamilyBrowserTests(
                 const box = selector => document.querySelector(selector)?.getBoundingClientRect();
                 const sheet = box('.ro-essay.landing-sheet'), poster = box('.ro-artwork');
                 if (!sheet) return ['the essay is not one sheet'];
-                if (!(sheet.top < poster.bottom - 16)) issues.push('sheet does not ride over the poster');
-                for (const selector of ['.ro-intro', '.ro-body', '.ro-timeline', '.ro-actions']) {
+                if (document.querySelector('.ro-essay').firstElementChild !== document.querySelector('.ro-artwork')
+                    || Math.abs(poster.top - sheet.top) > 1.5) issues.push('the poster does not open the sheet');
+                for (const selector of ['.ro-artwork', '.ro-intro', '.ro-body', '.ro-timeline', '.ro-actions']) {
                     const part = box(`.ro-essay > ${selector}`);
                     if (!part || Math.abs(part.width - sheet.width) > 2.5) issues.push(`${selector} is not a full-width band of the sheet`);
                 }
@@ -148,7 +152,8 @@ public sealed class LandingPageFamilyBrowserTests(
                 if (actions && Math.abs(actions.bottom - sheet.bottom) > 1.5) issues.push('actions do not close the sheet');
                 const buttons = [...document.querySelectorAll('.ro-actions a')].map(a => a.getBoundingClientRect());
                 const left = Math.min(...buttons.map(b => b.left)) - actions.left, right = actions.right - Math.max(...buttons.map(b => b.right));
-                if (innerWidth > 700 && Math.abs(left - right) > 2) issues.push(`actions are not centred (${left.toFixed(1)} vs ${right.toFixed(1)})`);
+                const edge = box('.ro-intro h1').left - actions.left;
+                if (Math.abs(left - edge) > 1.5) issues.push(`actions are off the reading edge (${left.toFixed(1)} vs ${edge.toFixed(1)}, ${right.toFixed(1)} right)`);
                 for (const time of document.querySelectorAll('.ro-milestones time')) {
                     if (!getComputedStyle(time).fontFamily.includes('Orbitron')) issues.push('milestone dates are not competition marks');
                     if (time.scrollWidth > time.clientWidth + 1 || time.getBoundingClientRect().right > sheet.right) issues.push(`${time.textContent} overflows`);

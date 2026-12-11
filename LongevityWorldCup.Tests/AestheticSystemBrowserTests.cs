@@ -1444,7 +1444,6 @@ public sealed class AestheticSystemBrowserTests(
                     Assert.Equal("max", condition.Bound);
                     Assert.Equal("rem", condition.Unit);
                     if (condition.Name == "ro-timeline") Assert.Equal(36, condition.Value);
-                    else if (condition.Name == "ro-body") Assert.Equal(13, condition.Value);
                     else
                     {
                         Assert.Null(condition.Name);
@@ -1461,14 +1460,7 @@ public sealed class AestheticSystemBrowserTests(
                                 await document.fonts.ready;
                                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                                 let compact, companion;
-                                if (Name === 'ro-body') {
-                                    const cards = [...container.querySelectorAll('p')];
-                                    compact = cards.every(card => getComputedStyle(card, '::before').position === 'static');
-                                    companion = cards.every(card => {
-                                        const style = getComputedStyle(card);
-                                        return style.paddingInlineStart === style.paddingInlineEnd;
-                                    });
-                                } else if (Name === 'ro-timeline') {
+                                if (Name === 'ro-timeline') {
                                     const [first, second] = [...container.querySelectorAll('.ro-milestones li')].map(e => e.getBoundingClientRect());
                                     compact = second.top >= first.bottom - 1;
                                     companion = getComputedStyle(container.querySelector('.ro-milestones')).gridTemplateColumns.split(' ').length === 1;
