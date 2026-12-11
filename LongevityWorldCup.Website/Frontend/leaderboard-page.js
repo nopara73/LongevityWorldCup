@@ -6866,14 +6866,36 @@ function resultDecimalPlaces(value) {
     return Math.max(0, (significand.split('.')[1] || '').length - Number(exponent));
 }
 
-function resultDisplayDecimals(value, measure) {
+const whiteCellDifferentials = new Set(['Lymphocytes (%)', 'Monocytes (%)', 'Neutrophils (%)']);
+
+function getResultSeries(history, key) {
+    if (key === 'bortz') return { key, clock: key, values: history.bortzAges };
+    if (key === 'pheno') return { key, clock: key, values: history.phenoAges };
+    return {
+        key, values: history.biomarkersRaw[key],
+        whiteCellCounts: whiteCellDifferentials.has(key) ? history.biomarkersRaw['WBC (10^3 cells/µL)'] : null,
+        upperBounds: key === 'CRP (mg/L)' ? history.crpUpperBounds : null
+    };
+}
+
+function resultDisplayDecimals(measure, index) {
     if (measure.clock) return 1;
+    const value = measure.values[index];
     const decimals = resultDecimalPlaces(value);
     if (typeof value !== 'number' || decimals < 12) return decimals;
     // Legacy records retain canonical values, not the input unit or precision.
     // Abbreviate only long tails reproduced EXACTLY by a supported calculator
     // conversion of a short lab reading. Other high precision (including tiny
     // measurements and explicitly supplied decimal strings) stays intact.
+    // Absolute differentials use the total white-cell count from the same lab panel.
+    const wbc = measure.whiteCellCounts?.[index];
+    if (isBiomarkerHistoryValue(wbc) && wbc > 0) {
+        const count = Number((value * wbc / 100).toFixed(4));
+        if (count > 0 && (count / wbc * 100 === value || count * 100 / wbc === value)) {
+            const rounded = Number(value.toFixed(2));
+            return rounded === 0 ? decimals : resultDecimalPlaces(rounded);
+        }
+    }
     const factors = {
         'Albumin (g/L)': [0.1], 'Creatinine (µmol/L)': [0.0113], 'Glucose (mmol/L)': [18.016],
         'CRP (mg/L)': [0.1], 'Cystatin C (mg/L)': [0.1], 'Vitamin D (nmol/L)': [0.4],
@@ -6897,12 +6919,13 @@ function resultDisplayDecimals(value, measure) {
     return decimals;
 }
 
-function formatResultValue(value, measure, upperBound = false) {
+function formatResultValue(measure, index, date) {
+    const value = measure.values[index];
     if (!isBiomarkerHistoryValue(value)) return '—';
     if (measure.clock) return Number(value).toFixed(1);
-    const decimals = resultDisplayDecimals(value, measure);
+    const decimals = resultDisplayDecimals(measure, index);
     const reading = decimals < resultDecimalPlaces(value) ? String(Number(Number(value).toFixed(decimals))) : String(value);
-    return upperBound ? '<' + reading : reading;
+    return measure.upperBounds?.has(date) ? '<' + reading : reading;
 }
 
 function resultUnit(text) {
@@ -6932,14 +6955,13 @@ function renderBiomarkerHistory(history, athletes) {
     section.querySelector('.biomarker-overview-range').textContent = firstDate
         ? (firstDate === lastDate ? formatResultDate(firstDate) : `${formatResultDate(firstDate)} → ${formatResultDate(lastDate)}`) : '';
     const measures = [
-        { key: 'bortz', name: 'Bortz Age', unit: 'years', clock: 'bortz', values: history.bortzAges },
-        { key: 'pheno', name: 'Pheno Age', unit: 'years', clock: 'pheno', values: history.phenoAges },
+        { ...getResultSeries(history, 'bortz'), name: 'Bortz Age', unit: 'years' },
+        { ...getResultSeries(history, 'pheno'), name: 'Pheno Age', unit: 'years' },
         ...Object.keys(history.biomarkersRaw)
             .sort((a, b) => a.localeCompare(b))
             .map(label => {
                 const split = label.lastIndexOf(' (');
-                return { key: label, name: label.slice(0, split), unit: label.slice(split + 2, -1), values: history.biomarkersRaw[label],
-                    upperBounds: label === 'CRP (mg/L)' ? history.crpUpperBounds : null };
+                return { ...getResultSeries(history, label), name: label.slice(0, split), unit: label.slice(split + 2, -1) };
             })
     ].filter(measure => measure.values.some(isBiomarkerHistoryValue));
     const firstBiomarkerIndex = measures.findIndex(measure => !measure.clock);
@@ -6949,7 +6971,6 @@ function renderBiomarkerHistory(history, athletes) {
     measures.forEach((measure, measureIndex) => {
         const measuredIndices = measure.values.flatMap((value, index) => isBiomarkerHistoryValue(value) ? [index] : []);
         const latestIndex = measuredIndices.at(-1);
-        const latest = measure.values[latestIndex];
         const row = document.createElement('tr');
         row.className = 'result-summary' + (measure.clock ? ' result-clock'
             : measureIndex === firstBiomarkerIndex && firstBiomarkerIndex > 0 ? ' result-first-biomarker' : '');
@@ -7008,7 +7029,7 @@ function renderBiomarkerHistory(history, athletes) {
         result.className = 'biomarker-overview-result';
         const current = document.createElement('span');
         current.className = 'biomarker-overview-current';
-        current.textContent = formatResultValue(latest, measure, measure.upperBounds?.has(history.labels[latestIndex]));
+        current.textContent = formatResultValue(measure, latestIndex, history.labels[latestIndex]);
         readingChars = Math.max(readingChars, current.textContent.length);
         const arrow = document.createElement('span');
         arrow.className = 'biomarker-overview-arrow';
@@ -7047,10 +7068,12 @@ function renderBiomarkerHistory(history, athletes) {
 // Calculate from unrounded canonical readings; format at their displayed precision.
 function createResultChange(measure, indices) {
     if (indices.length < 2) return null;
-    const first = Number(measure.values[indices[0]]);
-    const latest = Number(measure.values[indices.at(-1)]);
+    const firstIndex = indices[0];
+    const latestIndex = indices.at(-1);
+    const first = Number(measure.values[firstIndex]);
+    const latest = Number(measure.values[latestIndex]);
     if (!Number.isFinite(first) || !Number.isFinite(latest) || !Number.isFinite(latest - first)) return null;
-    const precision = Math.max(resultDisplayDecimals(measure.values[indices[0]], measure), resultDisplayDecimals(measure.values[indices.at(-1)], measure));
+    const precision = Math.max(resultDisplayDecimals(measure, firstIndex), resultDisplayDecimals(measure, latestIndex));
     const delta = precision <= 100 ? Number((latest - first).toFixed(precision)) : latest - first;
     const change = document.createElement('span');
     change.className = 'biomarker-overview-change';
@@ -7090,7 +7113,7 @@ function createClockHistory(history, measure, indices) {
         reading.setAttribute('role', 'listitem');
         reading.dataset.date = history.labels[index];
         reading.title = formatResultDate(history.labels[index]);
-        reading.textContent = formatResultValue(measure.values[index], measure);
+        reading.textContent = formatResultValue(measure, index);
         reading.setAttribute('aria-label', `${reading.title}: ${reading.textContent} years`);
         track.appendChild(reading);
     });
@@ -7203,7 +7226,7 @@ function createResultHistoryTable(history, measure) {
         cell.appendChild(time);
         row.appendChild(cell);
         const result = row.insertCell();
-        result.textContent = formatResultValue(measure.values[index], measure, measure.upperBounds?.has(date));
+        result.textContent = formatResultValue(measure, index, date);
         if (!isBiomarkerHistoryValue(measure.values[index])) result.setAttribute('aria-label', 'Not available');
     });
     return table;
@@ -7213,14 +7236,13 @@ function getResultComparisonPoints(history, measure) {
     history.comparisonHistories ||= history.sourceAthletes.map(buildBiomarkerHistory);
     const points = [];
     history.comparisonHistories.forEach(data => {
-        const values = measure.clock === 'bortz' ? data.bortzAges
-            : measure.clock === 'pheno' ? data.phenoAges : data.biomarkersRaw[measure.key];
+        const series = getResultSeries(data, measure.key);
         data.labels.forEach((date, index) => {
-            const value = values[index];
+            const value = series.values[index];
             if (!isBiomarkerHistoryValue(value) || !Number.isFinite(data.chronologicalAges[index])) return;
             points.push({ date, x: data.chronologicalAges[index], y: Number(value),
                 name: data.athleteName, athleteKey: data.athleteKey, isAthlete: data.athleteKey === history.athleteKey, index,
-                upperBound: measure.key === 'CRP (mg/L)' && data.crpUpperBounds.has(date) });
+                reading: formatResultValue(series, index, date) });
         });
     });
     return points.sort((a, b) => a.x - b.x || a.date.localeCompare(b.date));
@@ -7396,7 +7418,7 @@ function drawResultPlot(state) {
                             title: items => items.length ? titleLines(items[0].raw.name) : '',
                             beforeBody: items => items.length ? formatResultDate(items[0].raw.date) : '',
                             label: item => [
-                                ...titleLines(`${measure.name}: ${formatResultValue(item.raw.value ?? item.raw.y, measure, item.raw.upperBound)} ${measure.unit}`),
+                                ...titleLines(`${measure.name}: ${item.raw.reading} ${measure.unit}`),
                                 ...titleLines(`Chronological age: ${Number(item.raw.x).toFixed(1)} years`)
                             ]
                         }
