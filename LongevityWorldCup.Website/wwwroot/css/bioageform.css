@@ -2910,6 +2910,124 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     to { transform: translateY(0); }
 }
 
+/* Calculator foot. As on /apply and /edit-profile, the actions close the card:
+   Back keeps the card's left edge and the way forward (Continue, or the live
+   reading with its progress or Next) fills the rest. When the band docks it stays
+   in the card's column instead of crossing the window. Phones and short landscape
+   windows keep the full-width dock. The update sheet has its own foot. */
+@media (width > 760px) and (not ((max-width: 1024px) and (max-height: 600px) and (orientation: landscape))) {
+    body {
+        --bioage-foot-width: 600px;
+        --bioage-foot-pad: var(--lwc-space-5, 1.5rem);
+    }
+
+    :is(#phenoAgeForm, #bortzAgeForm):not(.bioage-update) :is(#lwcStepOneActions, .bioage-live-actions):not(.flow-action-stack--docked) {
+        padding: 0.55rem var(--bioage-pad-x);
+    }
+
+    :is(#phenoAgeForm, #bortzAgeForm):not(.bioage-update) #lwcStepOneActions:not(.flow-action-stack--docked) {
+        display: flex;
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: stretch;
+        gap: 0.75rem;
+    }
+
+    :is(#phenoAgeForm, #bortzAgeForm):not(.bioage-update) #lwcStepOneActions:not(.flow-action-stack--docked) > .flow-action {
+        flex: 1 1 min-content;
+        order: 2;
+        width: auto;
+        min-width: 0;
+        max-width: none;
+        margin: 0;
+    }
+
+    :is(#phenoAgeForm, #bortzAgeForm):not(.bioage-update) #lwcStepOneActions:not(.flow-action-stack--docked) > .back-button.flow-action--icon-left {
+        flex: 0 0 auto;
+        order: 1;
+        width: 8.5rem;
+        max-width: 100%;
+    }
+
+    .flow-action-stack.bioage-live-actions[data-flow-dock] {
+        grid-template-columns: minmax(0, 8.5rem) minmax(0, 9rem) minmax(min-content, 1fr) !important;
+        justify-content: stretch;
+        gap: 0.75rem;
+    }
+
+    /* Before any value, Back is the band's only action; it keeps its arrow beside its label. */
+    .flow-action-stack.bioage-live-actions[data-flow-dock] > .back-button > .flow-action__label {
+        flex: 0 1 auto;
+        width: auto;
+    }
+
+    /* Both the step and the result band, once docked, keep to the card's column. */
+    :is(body > #lwcStepOneActions, body > .bioage-live-actions).flow-action-stack.flow-action-stack--docked {
+        right: auto !important;
+        left: calc(50% - min(50% - 1rem, var(--bioage-foot-width) / 2)) !important;
+        width: min(100% - 2rem, var(--bioage-foot-width)) !important;
+        padding-inline: var(--bioage-foot-pad);
+        border: 1px solid var(--lwc-border);
+        border-bottom: 0;
+        border-radius: var(--lwc-radius-lg, 12px) var(--lwc-radius-lg, 12px) 0 0;
+        background: var(--lwc-surface-muted);
+        box-shadow: 0 -8px 20px rgb(15 23 42 / 0.08);
+        box-sizing: border-box;
+    }
+
+    /* Back keeps its width; at large text Continue takes its own row before any word breaks. */
+    body > #lwcStepOneActions.flow-action-stack.flow-action-stack--docked {
+        display: flex;
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: stretch;
+        gap: 0.75rem;
+    }
+
+    body > #lwcStepOneActions.flow-action-stack.flow-action-stack--docked > .flow-action:not(.back-button) {
+        flex: 1 1 min-content;
+        order: 2;
+        width: auto;
+        min-width: 0;
+        max-width: none;
+    }
+
+    body > #lwcStepOneActions.flow-action-stack.flow-action-stack--docked > .back-button.flow-action--icon-left {
+        flex: 0 0 auto;
+        order: 1;
+        width: 8.5rem;
+        max-width: 100%;
+    }
+
+    /* In a window tall enough to release the dock, the result's band is the result
+       card's foot. A hidden dock slot sits between the two. */
+    main > :is(.phenoage-result-actions, .bioage-result-actions).bioage-live-actions:not([hidden], .flow-action-stack--docked) {
+        width: min(100%, var(--bioage-foot-width));
+        max-width: calc(100vw - 2rem);
+        margin: 0 auto 2rem;
+        padding: 0.55rem var(--bioage-foot-pad);
+        border: 1px solid var(--lwc-border);
+        border-top-color: var(--lwc-border);
+        border-radius: 0 0 var(--lwc-radius-lg, 12px) var(--lwc-radius-lg, 12px);
+        background: var(--lwc-surface-muted);
+        box-sizing: border-box;
+    }
+
+    :is(#phenoAgeResult, #bortzAgeResult).show:has(~ .bioage-live-actions:not([hidden], .flow-action-stack--docked)) {
+        margin-bottom: 0;
+        border-bottom: 0;
+        border-bottom-left-radius: 0;
+        border-bottom-right-radius: 0;
+    }
+}
+
+@media (min-width: 960px) and (min-height: 640px) {
+    body {
+        --bioage-foot-width: 760px;
+        --bioage-foot-pad: var(--lwc-space-6, 2rem);
+    }
+}
+
 @media (forced-colors: active) {
     .bioage-age-lane {
         --lane-tone: Highlight;
