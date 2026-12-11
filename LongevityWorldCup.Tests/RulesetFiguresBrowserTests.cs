@@ -45,7 +45,6 @@ public sealed class RulesetFiguresBrowserTests(
                                 return {
                                     widths: figures.map(figure => parseFloat(getComputedStyle(figure).width)),
                                     line: columns('.ruleset-figure--money .rf-line'), steps: columns('.ruleset-figure--steps .rf-line'), flow: columns('.rf-flow'),
-                                    medal: document.querySelector('.rf-medal').getBoundingClientRect().width,
                                     duel: columns('.rf-duel'), map: columns('.rf-map'), portrait: columns('.rf-portrait')
                                 };
                             }
@@ -58,11 +57,9 @@ public sealed class RulesetFiguresBrowserTests(
                         Columns("line", down, 1, 6);
                         Columns("steps", down, 1, 2);
                         Columns("flow", down, 1, 4);
-                        Assert.Equal((width <= 26 * fontSize ? 5 : 7) * fontSize, result.GetProperty("medal").GetDouble(), 1);
-                        var stacked = width <= 18 * fontSize;
-                        Columns("duel", stacked, 1, 3);
-                        Columns("map", stacked, 2, 3);
-                        Columns("portrait", stacked, 1, 3);
+                        Columns("map", down, 1, 2);
+                        Columns("duel", width <= 26 * fontSize, 1, 3);
+                        Columns("portrait", width <= 18 * fontSize, 1, 3);
                         var problems = await FindClippedWordsAsync(page);
                         Assert.True(problems.Length == 0, $"{scenario}: {string.Join("; ", problems)}");
                     }
@@ -135,65 +132,83 @@ public sealed class RulesetFiguresBrowserTests(
     }
 
     [Theory]
-    [InlineData(ReducedMotion.NoPreference, 1440, 900, 100)]
-    [InlineData(ReducedMotion.NoPreference, 320, 640, 200)]
-    [InlineData(ReducedMotion.Reduce, 1440, 900, 100)]
-    public async Task PrizeMoneyToken_MeasuresBeforePlaybackAndRunsOnce(ReducedMotion motion, int width, int height, int textPercent)
+    [InlineData(1440, ColorScheme.Light)]
+    [InlineData(1440, ColorScheme.Dark)]
+    [InlineData(390, ColorScheme.Dark)]
+    public async Task Diagrams_ReadInThePagesOwnPlainLanguage(int width, ColorScheme theme)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = height }, ReducedMotion = motion
+            ViewportSize = new() { Width = width, Height = 900 }, ColorScheme = theme,
+            IsMobile = width < 600, HasTouch = width < 600, ReducedMotion = ReducedMotion.NoPreference
         });
-        await context.AddInitScriptAsync("""
-            window.moneyPlayback = { tokens: 0, coins: 0, readsDuringPlayback: 0 };
-            const animate = Element.prototype.animate;
-            Element.prototype.animate = function (...args) {
-                if (this.closest('.ruleset-figure--money')) {
-                    if (this.matches('.rf-token')) window.moneyPlayback.tokens++;
-                    if (this.matches('.rf-coin')) window.moneyPlayback.coins++;
-                }
-                return animate.apply(this, args);
-            };
-            const bounds = Element.prototype.getBoundingClientRect;
-            Element.prototype.getBoundingClientRect = function () {
-                if (this.matches('.rf-coin') && this.closest('.ruleset-figure--money')?.querySelector('.rf-token'))
-                    window.moneyPlayback.readsDuringPlayback++;
-                return bounds.call(this);
-            };
-            """);
         var page = await context.NewPageAsync();
-        for (var visit = 0; visit < 2; visit++)
+        await NavigateAndSettleAsync(page, "/ruleset");
+        await page.EvaluateAsync("() => document.querySelectorAll('.ruleset-faq-answer').forEach(answer => answer.removeAttribute('hidden'))");
+
+        // Reaching each diagram plays nothing: no token, no hop, no pop.
+        foreach (var figure in await page.Locator(".ruleset-figure").AllAsync())
         {
-            await NavigateAndSettleAsync(page, "/ruleset");
-            var figure = page.Locator(".ruleset-figure--money");
-            await page.EvaluateAsync("percent => document.documentElement.style.fontSize = percent + '%'", textPercent);
-            var firstCoin = figure.Locator(".rf-coin").First;
-            await firstCoin.EvaluateAsync("el => el.scrollIntoView({ block: 'center', behavior: 'instant' })");
-            await firstCoin.EvaluateAsync("""
-                el => new Promise(resolve => {
+            await figure.EvaluateAsync("""
+                figure => new Promise(resolve => {
+                    figure.scrollIntoView({ block: 'center', behavior: 'instant' });
                     const observer = new IntersectionObserver(entries => {
-                        if (entries.some(e => e.isIntersecting)) {
+                        if (entries.some(entry => entry.isIntersecting)) {
                             observer.disconnect();
                             requestAnimationFrame(() => requestAnimationFrame(resolve));
                         }
                     });
-                    observer.observe(el);
+                    observer.observe(figure);
                 })
                 """);
-            var plays = visit == 0 && motion == ReducedMotion.NoPreference;
-            var playback = await page.EvaluateAsync<JsonElement>("window.moneyPlayback");
-            Assert.Equal(plays ? 1 : 0, playback.GetProperty("tokens").GetInt32());
-            Assert.Equal(plays ? 6 : 0, playback.GetProperty("coins").GetInt32());
-            Assert.Equal(0, playback.GetProperty("readsDuringPlayback").GetInt32());
-            await page.WaitForFunctionAsync("""
-                () => {
-                    const figure = document.querySelector('.ruleset-figure--money');
-                    return !figure.querySelector('.rf-token') && figure.getAnimations({subtree:true}).length === 0;
-                }
-                """, options: new() { Timeout = 3000 });
-            if (motion == ReducedMotion.Reduce)
-                Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('lwc-ruleset-figures-seen')"));
+            Assert.Equal(0, await figure.EvaluateAsync<int>("figure => figure.getAnimations({ subtree: true }).length + figure.querySelectorAll('.rf-token').length"));
         }
+        Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('lwc-ruleset-figures-seen')"));
+
+        var problems = await page.EvaluateAsync<string[]>("""
+            () => {
+                const issues = [];
+                const box = element => element.getBoundingClientRect();
+                const style = element => getComputedStyle(element);
+
+                // Every name band reads from the start edge, like the page around it.
+                for (const head of document.querySelectorAll('.rf-title, .rf-hub'))
+                    if (!['start', 'left'].includes(style(head).textAlign)) issues.push(`"${head.textContent.trim()}" is ${style(head).textAlign}`);
+
+                // One tile for every mark: the same square, with corners, not a disc.
+                const marks = [...document.querySelectorAll('.rf-medal, .rf-coin')];
+                const sizes = new Set(marks.map(mark => `${Math.round(box(mark).width)}x${Math.round(box(mark).height)}`));
+                if (sizes.size !== 1) issues.push(`marks come in ${[...sizes].join(', ')}`);
+                for (const mark of marks) {
+                    if (parseFloat(style(mark).borderTopLeftRadius) >= box(mark).width / 4) issues.push('a mark is a disc');
+                    if (style(mark).backgroundImage !== 'none') issues.push('a mark is painted with a gradient');
+                }
+
+                // Contenders sit on straight halves, and the word between them stays small.
+                for (const side of document.querySelectorAll('.rf-side')) {
+                    const before = getComputedStyle(side, '::before');
+                    if (before.content !== 'none' && before.clipPath !== 'none') issues.push('a contender is cut by a bolt');
+                    if (!['start', 'left'].includes(style(side).textAlign)) issues.push('a contender is centred');
+                }
+                for (const word of document.querySelectorAll('.rf-versus span'))
+                    if (parseFloat(style(word).fontSize) > parseFloat(style(document.body).fontSize)) issues.push('VS is louder than the text');
+
+                // The money's steps share one row on a full plate and one column on a narrow one.
+                const coins = [...document.querySelectorAll('.ruleset-figure--money .rf-coin')].map(box);
+                const rows = new Set(coins.map(coin => Math.round(coin.top)));
+                const columns = new Set(coins.map(coin => Math.round(coin.left)));
+                if (rows.size !== 1 && columns.size !== 1) issues.push('the money steps zigzag');
+
+                // Each biomarker is a ruled row led by its tile; its names never ride beside the name.
+                for (const leaf of document.querySelectorAll('.rf-leaf')) {
+                    const chip = box(leaf.querySelector('.rf-chip'));
+                    for (const alias of leaf.querySelectorAll('.rf-alias'))
+                        if (box(alias).top < chip.bottom - 1) issues.push(`"${alias.textContent}" rides beside its name`);
+                }
+                return issues;
+            }
+            """);
+        Assert.True(problems.Length == 0, $"{width}px / {theme}: {string.Join("; ", problems)}");
     }
 
     [Fact]

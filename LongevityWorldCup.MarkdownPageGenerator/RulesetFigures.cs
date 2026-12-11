@@ -116,7 +116,6 @@ internal static partial class RulesetFigures
 
     private static Figure Line(string kind, string title, params (string Color, string Icon, string Label)[] stops) => new(kind, $"""
         {Title(title)}<div class="rf-line" style="--rf-stops:{stops.Length}">
-        <span class="rf-axis"></span>
         {string.Join("\n", stops.Select(stop => $"<div class=\"rf-stop rf-{stop.Color}\"><span class=\"rf-coin\">{Icon(stop.Icon)}</span><span class=\"rf-label\">{stop.Label}</span></div>"))}
         </div>
         """);
