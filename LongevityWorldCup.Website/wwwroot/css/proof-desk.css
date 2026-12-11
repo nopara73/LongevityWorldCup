@@ -10,23 +10,124 @@
  *   layout as soon as files are being prepared, so the first page lands in
  *   place instead of moving everything a second time.
  * Tracker: a thicker meter, and each confirmed item gets a stamp and a wash.
+ * Card: everything sits in one flow card like the other play pages: a head
+ *   with the athlete's portrait and name, the sheet or desk as its body, and
+ *   a muted foot band with Back and Submit, unless the action row is docked.
  *
  * Landscape phones (max-height 480px) keep the page's existing compact grid. */
 
 @media not ((max-height: 480px) and (orientation: landscape)) {
     :root body.play-flow-route .proof-upload-main {
         --desk-width: 1080px;
-        width: min(100%, var(--desk-width));
+        --proof-card-pad: clamp(1rem, 3vw, 1.5rem);
+        --proof-card-radius: var(--lwc-radius-lg, 12px);
+        --proof-page-gap: clamp(0.75rem, 3vw, 1rem);
+        width: min(100% - 2 * var(--proof-page-gap), 720px);
         max-width: var(--desk-width);
-        margin-inline: auto;
+        margin: clamp(1rem, 3dvh, 2.5rem) auto 0;
+        padding: 0 var(--proof-card-pad);
+        align-items: stretch;
+        border: 1px solid var(--lwc-border);
+        border-radius: var(--proof-card-radius);
+        background: var(--lwc-surface);
+        box-shadow: var(--lwc-shadow-sm);
         box-sizing: border-box;
         container: proof-desk / inline-size;
+    }
+
+    :root body.play-flow-route:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main {
+        width: min(100% - 2 * var(--proof-page-gap), var(--desk-width));
+    }
+
+    /* ===== Card head: whose desk this is ===== */
+    :root body .proof-upload-main .proof-upload-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.85rem;
+        margin: 0 calc(-1 * var(--proof-card-pad)) var(--proof-card-pad);
+        padding: var(--proof-card-pad);
+        border-bottom: 1px solid var(--lwc-border);
+    }
+
+    :root body .proof-upload-main .proof-upload-portrait {
+        flex: 0 0 auto;
+        width: min(3.25rem, 64px);
+        height: min(3.25rem, 64px);
+        overflow: hidden;
+        border-radius: 50%;
+        background: var(--lwc-surface-muted);
+        box-shadow: 0 0 0 1px var(--lwc-border);
+    }
+
+    :root body .proof-upload-main .proof-upload-portrait-image {
+        display: block;
+        width: 100%;
+        height: 100%;
+        max-width: none;
+        margin: 0;
+        object-fit: cover;
+    }
+
+    /* Long names and enlarged text move below the portrait before a word breaks. */
+    :root body .proof-upload-main .proof-upload-head .proof-upload-title {
+        flex: 1 1 10rem;
+        min-width: 0;
+        margin: 0;
+        color: var(--lwc-ink);
+        font-size: clamp(1.5rem, 1.15rem + 1.2vw, 2rem);
+        line-height: 1.12;
+        text-align: left;
+        overflow-wrap: break-word;
+    }
+
+    /* ===== Card foot: the journey's muted band with Back and Submit ===== */
+    :root body .proof-upload-main > .options-container.proof-upload-final-actions:not(.flow-action-stack--docked) {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: stretch;
+        gap: 0.75rem;
+        width: auto;
+        max-width: none;
+        margin: var(--proof-card-pad) calc(-1 * var(--proof-card-pad)) 0;
+        padding: 0.55rem var(--proof-card-pad);
+        border-top: 1px solid var(--lwc-border);
+        border-radius: 0 0 calc(var(--proof-card-radius) - 1px) calc(var(--proof-card-radius) - 1px);
+        background: var(--lwc-surface-muted);
+    }
+
+    /* Back leads on the left whatever order the dock left the buttons in;
+       a lone Back keeps that place instead of centring itself. */
+    :root body .proof-upload-main > .proof-upload-final-actions:not(.flow-action-stack--docked) > .option-button {
+        flex: 1 1 min-content;
+        order: 2;
+        width: auto;
+        min-width: 0;
+        margin: 0;
+    }
+
+    :root body .proof-upload-main > .proof-upload-final-actions:not(.flow-action-stack--docked) > .back-button.flow-action--icon-left {
+        flex: 0 0 auto !important;
+        order: 1;
+        width: 8.5rem !important;
+        max-width: 100% !important;
+        margin: 0 !important;
+        align-self: stretch;
+        background: var(--lwc-surface);
+    }
+
+    /* Docked: the dock's slot keeps its height as the card's last row, so at
+       the end of the page the pinned band lies over it as the card's foot. */
+    :root body .proof-upload-main > .flow-action-dock-placeholder {
+        width: auto;
+        max-width: none;
+        margin: var(--proof-card-pad) calc(-1 * var(--proof-card-pad)) 0;
     }
 
     /* ===== Drop sheet (empty) ===== */
     :root body .proof-upload-main .proof-upload-start {
         position: relative;
-        width: min(100%, 720px);
+        width: 100%;
         border: 2px dashed var(--lwc-border-strong, var(--lwc-border));
         border-radius: var(--lwc-radius-lg, 12px);
         background:
@@ -221,9 +322,41 @@
     }
 }
 
+/* Laptop-height windows keep the empty sheet and its Back in the first screen. */
+@media (min-width: 769px) and (max-height: 820px) and (not ((max-height: 480px) and (orientation: landscape))) {
+    :root body .proof-upload-main .proof-upload-head {
+        margin-bottom: 1rem;
+        padding-block: 0.75rem;
+    }
+
+    :root body .proof-upload-main .proof-upload-portrait {
+        width: min(2.75rem, 52px);
+        height: min(2.75rem, 52px);
+    }
+
+    :root body:not(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-intro {
+        padding-top: 1.25rem;
+    }
+
+    :root body:not(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-start .options-container.proof-upload-primary-action {
+        padding-bottom: 1.25rem;
+    }
+
+    :root body .proof-upload-main > .options-container.proof-upload-final-actions:not(.flow-action-stack--docked),
+    :root body .proof-upload-main > .flow-action-dock-placeholder {
+        margin-top: 1rem;
+    }
+}
+
+/* The smallest phones give the card's frame back to the content: the card
+   runs edge to edge, so the desk keeps the width it had before the card. */
 @media (max-width: 360px) {
     :root body.play-flow-route .proof-upload-main {
-        padding-inline: min(1rem, 4vw);
+        --proof-card-pad: min(1rem, 4vw);
+        --proof-card-radius: 0px;
+        --proof-page-gap: 0px;
+        border-inline: 0;
+        box-shadow: none;
     }
 }
 
@@ -254,6 +387,22 @@
     :root body #biomarker-checklist .biomarker-item > span {
         flex: 1 1 12rem;
         min-width: 0;
+    }
+}
+
+/* Wide windows pin the docked band to the card's column, so it closes the
+   card as its foot rather than spanning the window. */
+@media (width > 760px) and (not ((max-height: 480px) and (orientation: landscape))) {
+    body > .proof-upload-final-actions.flow-action-stack.flow-action-stack--docked {
+        right: auto !important;
+        left: calc(50% - min(50% - 1rem, 540px)) !important;
+        width: min(100% - 2rem, 1080px) !important;
+        border: 1px solid var(--lwc-border);
+        border-bottom: 0;
+        border-radius: var(--lwc-radius-lg, 12px) var(--lwc-radius-lg, 12px) 0 0;
+        background: var(--lwc-surface-muted);
+        box-shadow: 0 -8px 20px rgb(15 23 42 / 0.08);
+        box-sizing: border-box;
     }
 }
 

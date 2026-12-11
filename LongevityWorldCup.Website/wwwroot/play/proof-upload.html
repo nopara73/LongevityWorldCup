@@ -599,10 +599,15 @@
 
         /* Landscape phones keep their existing compact grid. */
         @media (min-width: 640px) and (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {
+            .proof-upload-head,
             .proof-upload-start,
             .proof-upload-intro,
             .proof-upload-intro-copy {
                 display: contents;
+            }
+
+            .proof-upload-portrait {
+                display: none;
             }
 
             .proof-upload-start .options-container.proof-upload-primary-action {
@@ -623,7 +628,10 @@
 <body class="play-flow-route">
     <!--HEADER-->
     <main class="proof-upload-main initial-view-main">
-        <h1 id="character-title" class="proof-upload-title" data-aos="fade" data-aos-duration="700" data-aos-delay="250">Upload proofs and results</h1>
+        <div class="proof-upload-head">
+            <span class="proof-upload-portrait" aria-hidden="true"><img class="proof-upload-portrait-image" alt="" width="1024" height="1024" decoding="async"></span>
+            <h1 id="character-title" class="proof-upload-title" data-aos="fade" data-aos-duration="700" data-aos-delay="250">Upload proofs and results</h1>
+        </div>
         <div class="proof-upload-start">
             <div class="proof-upload-intro">
                 <div class="proof-upload-visual" data-aos="fade" data-aos-duration="700" data-aos-delay="300">
@@ -1050,6 +1058,20 @@
             return typeof athlete?.Name === 'string' ? athlete.Name : '';
         }
 
+        // The card's head shows whose desk this is: the athlete's own portrait,
+        // or the shared headshot placeholder when there is none or it fails.
+        function showAthletePortrait() {
+            const image = document.querySelector('.proof-upload-portrait-image');
+            const placeholder = document.querySelector('meta[name="lwc-athlete-placeholder"]')?.content || '';
+            const source = [athlete?.ProfilePicThumb, athlete?.ProfilePicLeaderboardThumb, athlete?.ProfilePic]
+                .find(value => typeof value === 'string' && value.trim()) || placeholder;
+            if (!image || !source) return;
+            image.addEventListener('error', () => {
+                if (placeholder && image.getAttribute('src') !== placeholder) image.src = placeholder;
+            });
+            image.src = source.trim();
+        }
+
         async function waitForPageModules() {
             try {
                 await Promise.resolve(window.modulesReady || undefined);
@@ -1111,6 +1133,7 @@
             }
 
             document.getElementById('character-title').textContent = getAthleteDisplayName();
+            showAthletePortrait();
 
             applyProofInstructionCopy();
 
