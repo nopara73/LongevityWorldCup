@@ -8,11 +8,11 @@ namespace LongevityWorldCup.Tests;
 public sealed class BioageComparisonBrowserTests(PlaywrightBrowserFixture browserFixture, BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    private async Task<IPage> OpenAsync(IBrowserContext context, string clock)
+    private async Task<IPage> OpenAsync(IBrowserContext context, string clock, string athleteFields = "")
     {
-        await context.AddInitScriptAsync("""
+        await context.AddInitScriptAsync($$"""
             sessionStorage.setItem('selectedAthlete', JSON.stringify({
-                Name:'Comparison Athlete', DateOfBirth:{Year:1980,Month:5,Day:20},
+                Name:'Comparison Athlete', DateOfBirth:{Year:1980,Month:5,Day:20},{{athleteFields}}
                 Biomarkers:[{Date:'2026-06-01',AlbGL:45,AlpUL:83,AltUL:22,ApoA1GL:1.52,
                     CholesterolMmolL:5.6,CreatUmolL:72,CrpMgL:1.35,CystatinCMgL:0.9,GluMmolL:5.1,
                     GgtUL:29,Hba1cMmolMol:35.5,LymPc:28.6,MchPg:31.8,McvFL:92,MonocytePc:7.2,
@@ -115,5 +115,59 @@ public sealed class BioageComparisonBrowserTests(PlaywrightBrowserFixture browse
                     && chip.scrollWidth <= chip.clientWidth + 1 && chip.scrollHeight <= chip.clientHeight + 1;
             })
             """));
+    }
+
+    [Theory]
+    [InlineData("pheno", 1440, "light")]
+    [InlineData("bortz", 390, "dark")]
+    public async Task UpdateSheet_OpensWithTheAthleteAndBackLeadsEachFoot(string clock, int width, string theme)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = width > 760 ? 900 : 844 }, ReducedMotion = ReducedMotion.Reduce,
+            ColorScheme = theme == "dark" ? ColorScheme.Dark : ColorScheme.Light
+        });
+        var page = await OpenAsync(context, clock,
+            "ProfilePicThumb:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',");
+        await page.WaitForFunctionAsync("() => document.querySelector('.bioage-update-portrait-image')?.naturalWidth > 0");
+
+        // Head: the card's first row carries the athlete's own portrait beside
+        // the name and the instruction line, and the count follows under it.
+        Assert.Equal(new[] { 1, 1, 1, 1, 1 }, await page.EvaluateAsync<int[]>("""
+            () => {
+                const form = document.querySelector('form.bioageform'), head = form.querySelector('.bioage-update-head');
+                const portrait = head?.querySelector('.bioage-update-portrait-image'), title = head?.querySelector('#mainPageTitleH2');
+                const lines = head?.querySelector('#mainInstructions'), count = form.querySelector('.bioage-biomarker-progress');
+                if (!head || !portrait || !title || !lines || !count) return [0, 0, 0, 0, 0];
+                const f = form.getBoundingClientRect(), h = head.getBoundingClientRect(), p = portrait.getBoundingClientRect(), t = title.getBoundingClientRect();
+                return [
+                    +(form.firstElementChild === head && title.textContent.trim() === 'Comparison Athlete'),
+                    +(h.left >= f.left - 1 && h.right <= f.right + 1 && h.top >= f.top - 1),
+                    +(p.right <= t.left && Math.abs(p.top - t.top) < 12),
+                    +(count.getBoundingClientRect().top >= h.bottom - 1),
+                    +portrait.currentSrc.startsWith('data:image/png')
+                ];
+            }
+            """));
+
+        var foot = """
+            ([selector, cardSelector]) => {
+                const stack = document.querySelector(selector), card = document.querySelector(cardSelector);
+                const back = stack?.querySelector('.back-button'), next = [...(stack?.children || [])].find(child => child.matches('.option-button:not(.back-button)'));
+                if (!stack || !back || !next) return [0, 0];
+                const s = stack.getBoundingClientRect(), b = back.getBoundingClientRect(), n = next.getBoundingClientRect(), c = card.getBoundingClientRect();
+                const pinned = !stack.classList.contains('flow-action-stack--docked') || innerWidth <= 760
+                    || (Math.abs(s.left - c.left) <= 1 && Math.abs(s.right - c.right) <= 1);
+                return [+(b.right <= n.left && b.left - s.left < s.width / 4), +pinned];
+            }
+            """;
+        Assert.Equal(new[] { 1, 1 }, await page.EvaluateAsync<int[]>(foot, new[] { "#lwcStepTwoActions", "form.bioageform" }));
+
+        await page.Locator("#albumin").FillAsync("4.1");
+        await page.Locator("#calculateBioageButton").ClickAsync();
+        await Assertions.Expect(page.Locator($"#{clock}AgeResult.show")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#continueButton")).ToBeVisibleAsync();
+        Assert.Equal(new[] { 1, 1 }, await page.EvaluateAsync<int[]>(foot,
+            new[] { clock == "pheno" ? ".phenoage-result-actions" : ".bioage-result-actions", $"#{clock}AgeResult" }));
     }
 }

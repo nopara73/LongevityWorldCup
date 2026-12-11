@@ -2625,6 +2625,7 @@
 
                 document.getElementById('mainPageTitleH2').textContent = athlete.Name;
                 document.getElementById('mainInstructions').textContent = 'Enter the blood draw date and at least one new biomarker value. Unchanged values will carry over from your latest result.';
+                bioageFlow.showUpdateAthleteHead(document.getElementById('bortzAgeForm'), athlete);
 
                 // Fill out the date of birth because we'll need it for calculations, but hide it as well so the user doesn't wanna change that.
                 document.getElementById('dob-year').value = athlete.DateOfBirth.Year;
