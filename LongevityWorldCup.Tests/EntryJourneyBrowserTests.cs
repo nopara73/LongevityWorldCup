@@ -165,7 +165,7 @@ public sealed class EntryJourneyBrowserTests(
     [InlineData(390, 844, false)]
     [InlineData(390, 844, true)]
     [InlineData(320, 640, false)]
-    public async Task JoinStage_LeadsWithTheStartTitleAndTracksRiseOutOfIt(int width, int height, bool dark)
+    public async Task JoinStage_HeadsTheCardOnTheReadingEdgeAndTheTracksFollowIt(int width, int height, bool dark)
     {
         await using var context = await NewJourneyContextAsync(width, height, dark, reducedMotion: true);
         var page = await OpenJoinAsync(context);
@@ -178,17 +178,22 @@ public sealed class EntryJourneyBrowserTests(
                 const head = panel.querySelector('.play-join-head');
                 const title = panel.querySelector('.play-join-title');
                 const ts = getComputedStyle(title);
-                if (ts.textTransform !== 'uppercase' || ts.fontStyle !== 'italic') issues.push('title is not the start screen wordmark style');
+                if (ts.textTransform !== 'none' || ts.fontStyle !== 'normal') issues.push('title is not set like the apply cards\' titles');
                 const rule = getComputedStyle(title, '::after');
                 if (rule.content === 'none' || parseFloat(rule.height) < 3 || parseFloat(rule.width) < 40) issues.push('title has no accent rule');
                 if (!rule.backgroundColor.includes('25, 195, 209')) issues.push(`accent rule is ${rule.backgroundColor}`);
                 if (!getComputedStyle(head).backgroundImage.includes('radial-gradient')) issues.push('stage has no crest halo');
                 const h = head.getBoundingClientRect();
-                const intro = panel.querySelector('.play-join-intro').getBoundingClientRect();
+                const edge = h.left + parseFloat(getComputedStyle(head).paddingLeft);
+                const range = document.createRange();
+                for (const part of [title, panel.querySelector('.play-join-intro')]) {
+                    range.selectNodeContents(part);
+                    if (Math.abs(range.getClientRects()[0].left - edge) > 2) issues.push(`${part.className} is off the reading edge`);
+                }
+                if (Math.abs(parseFloat(rule.marginLeft)) > 0.5) issues.push('accent rule is not on the reading edge');
                 const cards = [...panel.querySelectorAll('.play-join-card')];
                 const first = cards[0].getBoundingClientRect();
-                if (first.top >= h.bottom - 16) issues.push(`tracks do not rise out of the stage (${Math.round(h.bottom - first.top)}px overlap)`);
-                if (first.top < intro.bottom + 8) issues.push('tracks cover the stage lead');
+                if (first.top < h.bottom) issues.push(`tracks still overlap the stage by ${Math.round(h.bottom - first.top)}px`);
                 if (innerWidth <= 760) {
                     const shadow = getComputedStyle(head).boxShadow;
                     if (!/\d{3,}px/.test(shadow)) issues.push('phone stage does not run edge to edge');
@@ -218,11 +223,12 @@ public sealed class EntryJourneyBrowserTests(
     }
 
     [Theory]
-    [InlineData(1440, 900)]
-    [InlineData(390, 844)]
-    public async Task JoinEntrance_RisesTitleAndTracksWhileTheFooterStaysReadableAndStill(int width, int height)
+    [InlineData(1440, 900, false)]
+    [InlineData(1280, 720, true)]
+    [InlineData(390, 844, true)]
+    public async Task JoinCard_ArrivesWholeWithItsTracksBelowTheBandAndAFlatPrizeTag(int width, int height, bool dark)
     {
-        await using var context = await NewJourneyContextAsync(width, height, dark: false, reducedMotion: false);
+        await using var context = await NewJourneyContextAsync(width, height, dark, reducedMotion: false);
         // Keep every animation that starts, so finished ones can still be read.
         await context.AddInitScriptAsync("""
             window.__lwcAnimations = new Set();
@@ -230,50 +236,37 @@ public sealed class EntryJourneyBrowserTests(
             """);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/join");
-        await page.WaitForFunctionAsync("() => window.__lwcAnimations.size > 0");
+        await page.WaitForFunctionAsync("() => !document.getElementById('joinGoProButton')?.disabled");
+        await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
 
-        var report = await page.EvaluateAsync<string[]>(
+        var problems = await page.EvaluateAsync<string[]>(
             """
             () => {
                 const issues = [];
                 const panel = document.getElementById('joinTrackPanel');
-                const recorded = [...window.__lwcAnimations];
-                const of = element => recorded.filter(a => a.effect?.target === element && !a.effect.pseudoElement);
-                const timing = a => a.effect.getComputedTiming();
-                const title = of(panel.querySelector('.play-join-title'));
-                const rule = recorded.filter(a => a.effect?.target === panel.querySelector('.play-join-title') && a.effect.pseudoElement === '::after');
-                const cards = [...panel.querySelectorAll('.play-join-card')].map(of);
-                const foot = of(panel.querySelector('.play-join-foot'));
-                if (!title.length) issues.push('title does not rise');
-                if (!rule.length) issues.push('accent rule does not draw');
-                if (cards.some(list => !list.length)) issues.push('a track does not rise');
-                if (getComputedStyle(panel.querySelector('.play-join-foot')).opacity !== '1') issues.push('foot is not immediately readable');
-                const all = [...title, ...rule, ...cards.flat(), ...foot];
-                for (const a of all) {
-                    const t = timing(a);
-                    if (t.duration < 120 || t.duration > 400) issues.push(`${a.animationName} lasts ${t.duration}ms`);
-                    if (t.delay + t.duration > 600) issues.push(`${a.animationName} ends after ${t.delay + t.duration}ms`);
-                }
-                if (cards.every(list => list.length) && !(timing(cards[1][0]).delay > timing(cards[0][0]).delay)) issues.push('tracks do not rise one after the other');
-                if (cards.every(list => list.length) && !(timing(cards[0][0]).delay >= timing(title[0] || cards[0][0]).delay)) issues.push('tracks rise before the title');
-                for (const a of foot) {
-                    if (a.effect.getKeyframes().some(k => k.transform && k.transform !== 'none')) issues.push('foot moves while the dock measures it');
-                    if (a.effect.getKeyframes().some(k => k.opacity !== undefined && Number(k.opacity) < 1)) issues.push('foot hides its controls during arrival');
-                }
+                const staged = [...window.__lwcAnimations, ...document.getAnimations()]
+                    .filter(a => panel.contains(a.effect?.target ?? null) && a.animationName);
+                for (const a of new Set(staged)) issues.push(`${a.effect.target.className || a.effect.target.tagName} plays ${a.animationName}`);
+
+                const title = getComputedStyle(panel.querySelector('.play-join-title'));
+                if (title.textTransform === 'uppercase' || title.fontStyle === 'italic') issues.push('the title is still the start screen wordmark');
+                if (!['start', 'left'].includes(title.textAlign)) issues.push(`the title is ${title.textAlign}`);
+                const band = panel.querySelector('.play-join-head').getBoundingClientRect();
+                for (const card of panel.querySelectorAll('.play-join-card'))
+                    if (card.getBoundingClientRect().top < band.bottom) issues.push(`${card.querySelector('.track-name').textContent} rises into the band`);
+
+                const tag = panel.querySelector('.play-join-card--pro .play-join-ribbon > span');
+                const slot = panel.querySelector('.play-join-card--pro .play-join-ribbon');
+                if (getComputedStyle(tag).transform !== 'none') issues.push('the prize tag is turned');
+                if (getComputedStyle(slot).position !== 'static' || getComputedStyle(tag).position !== 'static') issues.push('the prize tag is pinned over the corner');
+                const name = panel.querySelector('.play-join-card--pro .play-join-card-head h2').getBoundingClientRect();
+                const t = tag.getBoundingClientRect();
+                if (t.left < name.left) issues.push('the prize tag leads the name instead of following it');
                 return issues;
             }
             """);
-        Assert.True(report.Length == 0, $"{width}x{height}: {string.Join("; ", report)}");
-
-        await page.WaitForFunctionAsync("() => !document.getElementById('joinGoProButton')?.disabled");
-        await SettleAnimationsAsync(page);
-        var settled = await page.EvaluateAsync<string[]>(
-            """
-            () => [...document.querySelectorAll('.play-join-card, .play-join-foot, .play-join-title')]
-                .filter(e => getComputedStyle(e).opacity !== '1' || !['none', 'matrix(1, 0, 0, 1, 0, 0)'].includes(getComputedStyle(e).transform))
-                .map(e => e.className)
-            """);
-        Assert.True(settled.Length == 0, $"still moving after the entrance: {string.Join(", ", settled)}");
+        Assert.True(problems.Length == 0, $"{width}x{height}: {string.Join("; ", problems)}");
+        await ExpectNoHorizontalOverflowAsync(page);
     }
 
     [Fact]

@@ -2047,7 +2047,7 @@ public sealed class AestheticSystemBrowserTests(
                         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                         return {
                             ContainerWidth: parseFloat(getComputedStyle(tracks).width),
-                            IsCompact: getComputedStyle(card.querySelector('.play-join-ribbon')).position === 'static',
+                            IsCompact: card.querySelector('.play-join-ribbon-slot').getBoundingClientRect().bottom <= card.querySelector('.play-join-card-head h2').getBoundingClientRect().top + 1,
                             HorizontalOverflow: Math.max(0, card.scrollWidth - card.clientWidth)
                         };
                     }

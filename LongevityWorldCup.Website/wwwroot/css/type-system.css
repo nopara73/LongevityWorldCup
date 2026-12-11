@@ -136,11 +136,6 @@ main :where(main h1:not(.visually-hidden):not(.not-found-title),
     letter-spacing: var(--lwc-tracking-h1);
 }
 
-/* The join title keeps its uppercase voice, so it opens up instead. */
-main :where(.play-hub-main .play-join-head .play-join-title) {
-    letter-spacing: 0.02em;
-}
-
 /* Display: the title of a reading or showcase page. */
 main :where(:is(
     .documentation-document h1,

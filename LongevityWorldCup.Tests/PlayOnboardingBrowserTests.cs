@@ -73,9 +73,8 @@ public sealed class PlayOnboardingBrowserTests(
                 if (Math.abs(f.bottom - p.bottom) > 2 || f.left < p.left - 1 || f.right > p.right + 1) issues.push('foot is not the card foot');
                 for (const card of panel.querySelectorAll('.play-join-card')) {
                     const c = card.getBoundingClientRect();
-                    // The tiles rise out of the band's lower edge, below its lead line.
-                    const intro = panel.querySelector('.play-join-intro').getBoundingClientRect();
-                    if (c.top < intro.bottom || c.top >= h.bottom || c.bottom > f.top || c.left < p.left || c.right > p.right) issues.push('track tile does not rise out of the band into the card body');
+                    // The tiles follow the band in the card body.
+                    if (c.top < h.bottom || c.bottom > f.top || c.left < p.left || c.right > p.right) issues.push('track tile does not follow the band in the card body');
                 }
                 const back = document.getElementById('joinTrackBackBtn');
                 const actions = document.querySelector('.play-join-actions');
@@ -269,20 +268,15 @@ public sealed class PlayOnboardingBrowserTests(
                     const list = card.querySelector('.play-join-biomarkers');
                     const ls = getComputedStyle(list);
                     if (parseFloat(ls.borderLeftWidth) < 1 || parseFloat(ls.borderTopLeftRadius) < 4) issues.push(`${name}: biomarkers are not a bordered row`);
-                    const ribbon = card.querySelector('.play-join-ribbon > span');
-                    if (ribbon && getComputedStyle(card.querySelector('.play-join-ribbon')).position !== 'static') {
-                        // Map each corner of the rank line's text into the rotated ribbon's own frame.
-                        const r = ribbon.getBoundingClientRect();
-                        const cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
-                        const halfW = ribbon.offsetWidth / 2, halfH = ribbon.offsetHeight / 2, k = Math.SQRT1_2;
-                        const range = document.createRange();
-                        range.selectNodeContents(card.querySelector('.play-join-tagline'));
-                        const covered = [...range.getClientRects()].some(t =>
-                            [[t.left, t.top], [t.right, t.top], [t.left, t.bottom], [t.right, t.bottom]].some(([x, y]) => {
-                                const dx = x - cx, dy = y - cy;
-                                return Math.abs(dx * k + dy * k) < halfW && Math.abs(-dx * k + dy * k) < halfH;
-                            }));
-                        if (covered) issues.push(`${name}: the ribbon covers the rank line`);
+                    const tag = card.querySelector('.play-join-ribbon > span');
+                    if (tag) {
+                        // The prize-money tag is a flat chip in the head that touches neither the name nor the rank line.
+                        const t = tag.getBoundingClientRect(), headBox = card.querySelector('.play-join-card-head').getBoundingClientRect();
+                        const meets = other => Math.min(t.right, other.right) - Math.max(t.left, other.left) > 1 && Math.min(t.bottom, other.bottom) - Math.max(t.top, other.top) > 1;
+                        if (getComputedStyle(tag).transform !== 'none') issues.push(`${name}: the prize tag is turned`);
+                        if (t.top < headBox.top || t.bottom > headBox.bottom || t.left < headBox.left || t.right > headBox.right) issues.push(`${name}: the prize tag leaves the head`);
+                        for (const other of [card.querySelector('.play-join-card-head h2'), card.querySelector('.play-join-tagline')])
+                            if ([...other.getClientRects()].some(meets)) issues.push(`${name}: the prize tag covers ${other.tagName === 'H2' ? 'the name' : 'the rank line'}`);
                     }
                 }
                 return issues;
@@ -386,8 +380,7 @@ public sealed class PlayOnboardingBrowserTests(
                 const header = document.querySelector('header[role=banner]').getBoundingClientRect();
                 if (h.top - header.bottom > 1) issues.push(`stage starts ${Math.round(h.top - header.bottom)}px under the site header`);
                 const cards = [...document.querySelectorAll('.play-join-card')].map(c => c.getBoundingClientRect());
-                const intro = document.querySelector('.play-join-intro').getBoundingClientRect();
-                if (cards[0].top < intro.bottom || cards[0].top >= h.bottom) issues.push('tracks do not rise out of the stage');
+                if (cards[0].top < h.bottom || cards[0].top - h.bottom > 40) issues.push('tracks do not follow the stage');
                 if (Math.abs(h.left - cards[0].left) > 1 || Math.abs(h.right - cards[0].right) > 1) issues.push('stage content and tiles do not share edges');
                 const note = document.querySelector('.play-join-challenge-note').getBoundingClientRect();
                 const reserve = document.querySelector('.play-join-foot > .flow-action-dock-placeholder');

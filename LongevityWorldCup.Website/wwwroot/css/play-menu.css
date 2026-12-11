@@ -499,56 +499,54 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     box-shadow: none;
 }
 
+/* Each track head: its name, then Pro's prize-money tag on the same line
+   while it fits, then the tagline. */
+.play-join-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 0.75rem;
+}
+
 .play-join-ribbon-slot {
-    grid-row: 1;
-    position: static;
-    width: 100%;
-    height: 0;
-    min-height: 0;
-    overflow: visible;
+    order: 1;
+    flex: none;
+    margin-bottom: 0.35rem;
 }
 
 .play-join-ribbon {
-    position: absolute;
-    top: 0;
-    right: 0;
-    overflow: hidden;
-    width: 128px;
-    height: 128px;
+    display: inline-flex;
     pointer-events: none;
 }
 
 .play-join-ribbon > span {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    justify-content: center;
     gap: 0.35rem;
-    position: absolute;
-    right: -34px;
-    top: 30px;
-    width: 148px;
-    padding: 6px 12px;
+    padding: 0.3rem 0.65rem;
+    border-radius: 999px;
     font-size: var(--lwc-type-xs);
     font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0;
+    letter-spacing: 0.04em;
     white-space: nowrap;
     color: #5c4a0a;
     background: linear-gradient(135deg, #f7931a 0%, #ffc107 50%, #f7931a 100%);
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
-    transform: rotate(45deg);
     line-height: 1.25;
 }
 
 .play-join-card h2 {
+    flex: 0 0 auto;
+    max-width: 100%;
     margin: 0 0 0.35rem;
     line-height: 1.2;
     text-align: left;
     white-space: normal;
 }
 
-.play-join-card--pro h2 {
-    padding-right: 5.25rem;
+.play-join-card-head .play-join-tagline {
+    order: 2;
+    flex: 1 0 100%;
 }
 
 .play-join-card .track-name {
@@ -797,10 +795,6 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
 
     .play-join-card {
         padding: 1.25rem;
-    }
-
-    .play-join-card--pro h2 {
-        padding-right: 4.75rem;
     }
 
     .play-join-tagline {
@@ -1344,10 +1338,6 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
         grid-row: 1;
     }
 
-    .play-join-card--pro h2 {
-        padding-right: 4rem;
-    }
-
     .play-join-meta {
         gap: 0.4rem 0.8rem;
     }
@@ -1413,7 +1403,7 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     }
 }
 
-/* Phones: size both track titles so "Professional athlete" stays on one line beside the ribbon. */
+/* Phones: size both track titles so "Professional athlete" stays on one line. */
 @media (max-width: 600px) {
     .play-join-card .track-name {
         font-size: 1.6rem;
@@ -1422,10 +1412,6 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     .play-join-card .track-label {
         font-size: 0.95rem;
         white-space: nowrap;
-    }
-
-    .play-join-card--pro h2 {
-        padding-right: 3.9rem;
     }
 }
 
@@ -1438,29 +1424,12 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
         padding: 1.25rem;
     }
 
-    .play-join-card--pro h2 {
-        padding-right: 3.6rem;
-    }
-
     .play-join-card .track-name {
         font-size: 1.9rem;
     }
 
     .play-join-card .track-label {
         font-size: 0.95rem;
-    }
-
-    .play-join-ribbon {
-        width: 108px;
-        height: 108px;
-    }
-
-    .play-join-ribbon > span {
-        top: 24px;
-        right: -30px;
-        width: 128px;
-        padding: 5px 10px;
-        font-size: 0.62rem;
     }
 }
 
@@ -1610,10 +1579,6 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
         padding: 1.15rem;
     }
 
-    .play-join-card--pro h2 {
-        padding-right: 4.25rem;
-    }
-
     .play-join-tagline {
         margin-bottom: 0.7rem;
     }
@@ -1729,10 +1694,6 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
         grid-row: 1;
     }
 
-    .play-join-card--pro h2 {
-        padding-right: 3rem;
-    }
-
     .play-join-meta {
         gap: 0.15rem;
     }
@@ -1805,12 +1766,8 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     }
 }
 
-/* The corner ribbon becomes a badge when text no longer fits beside it. */
+/* A narrow track area puts the prize-money tag above the name it would crowd. */
 @container play-track (max-width: 18rem) {
-    .play-join-card h2 {
-        padding-right: 0;
-    }
-
     .play-join-card .track-name {
         font-size: min(1.6rem, 15cqi);
         white-space: normal;
@@ -1818,25 +1775,9 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     }
 
     .play-join-ribbon-slot {
-        height: auto;
-        margin-bottom: 0.75rem;
-    }
-
-    .play-join-ribbon {
-        position: static;
-        display: inline-block;
-        width: auto;
-        height: auto;
-        border-radius: 4px;
-    }
-
-    .play-join-ribbon > span {
-        position: static;
-        width: auto;
-        padding: 0.3em 0.6em;
-        font-size: 0.75rem;
-        transform: none;
-        box-shadow: none;
+        order: -1;
+        flex-basis: 100%;
+        margin-bottom: 0.6rem;
     }
 }
 
@@ -2485,26 +2426,27 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
     }
 }
 
-/* ===== Join: one entry stage =====
-   The track choice opens on the start screen's night stage: the same italic
-   title with its accent rule and the crest's halo. The two tracks rise out of
-   the stage's lower edge as tiles, each led by its entry price. Back and the lifestyle detour share the
-   muted foot band the apply card uses. */
+/* ===== Join: the first card of the apply journey =====
+   The track choice keeps the start screen's night band and the crest's halo as
+   its head, read like every apply card: the title, its accent rule and the
+   lead on the reading edge. The two tracks follow below the band, each led by
+   its entry price. Back and the lifestyle detour share the muted foot band the
+   apply card uses. */
 .play-hub-main .play-join-head {
     position: relative;
     width: 100%;
     margin: 0;
-    padding: 1.75rem 1.5rem 4.5rem;
+    padding: 1.6rem 1.5rem 1.7rem;
     border: 0;
     border-radius: 0;
     background:
-        radial-gradient(ellipse 34rem 15rem at 50% 0%,
+        radial-gradient(ellipse 34rem 15rem at 12% 0%,
             rgba(25, 195, 209, 0.18) 0%,
             rgba(25, 195, 209, 0.06) 55%,
             rgba(25, 195, 209, 0) 100%),
         var(--play-track-it-bg, #101820);
     color: #ffffff;
-    text-align: center;
+    text-align: start;
     box-sizing: border-box;
     box-shadow: none;
 }
@@ -2512,43 +2454,37 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
 .play-hub-main .play-join-head .play-join-title {
     margin: 0;
     color: #ffffff;
-    font-size: 2.45rem;
-    font-weight: 700;
-    font-style: italic;
-    font-synthesis: style;
-    line-height: 1.05;
-    letter-spacing: 0;
-    text-transform: uppercase;
-    text-shadow: 0 3px 10px rgba(0, 0, 0, 0.42);
+    font-weight: 800;
+    text-align: start;
 }
 
-/* The start screen's accent rule, under the title. */
+/* The start screen's accent rule, under the title on the reading edge. */
 .play-hub-main .play-join-head .play-join-title::after {
     content: "";
     display: block;
-    width: 5.5rem;
+    width: 4.5rem;
     height: 4px;
-    margin: 0.8rem auto 0.85rem;
+    margin: 0.7rem 0 0.8rem;
     border-radius: 999px;
     background: var(--lwc-accent-bright, #19c3d1);
 }
 
 .play-hub-main .play-join-head .play-join-intro {
     width: min(100%, 44rem);
-    margin: 0 auto;
+    margin: 0;
     color: rgba(255, 255, 255, 0.78);
     font-size: 1rem;
+    text-align: start;
 }
 
 .play-hub-main .play-join-head .play-join-intro strong {
     color: #ffffff;
 }
 
-/* The tiles overlap the stage's lower edge. */
+/* The tracks follow the band. */
 .play-hub-main .play-join-cards {
     position: relative;
-    z-index: 1;
-    margin-top: -3rem;
+    margin-top: 1.25rem;
 }
 
 /* Each track: head, the price-led spec rows, then the biomarker list and the
@@ -2666,12 +2602,6 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
     vertical-align: 0.35em;
 }
 
-/* The tagline clears the corner ribbon; once the ribbon turns into a badge
-   (cards at or under 18rem) the clearance collapses to nothing. */
-.play-hub-main .play-join-card--pro .play-join-tagline {
-    padding-right: min(3.75rem, max(0px, (100cqi - 18rem) * 1000));
-}
-
 .play-hub-main .play-join-card--pro .play-join-meta dt,
 .play-hub-main .play-join-card--pro .play-join-meta dd {
     border-top-color: color-mix(in srgb, var(--lwc-success, #1f7a38) 22%, var(--lwc-border));
@@ -2766,7 +2696,7 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
     }
 
     .play-hub-main .play-join-head {
-        padding: 1.5rem var(--join-pad) 4.25rem;
+        padding: 1.5rem var(--join-pad) 1.6rem;
     }
 
     .play-hub-main .play-join-head .play-join-intro {
@@ -2778,7 +2708,7 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
     }
 
     .play-hub-main .play-join-cards {
-        margin-top: -2.85rem;
+        margin-top: 0;
     }
 
     .play-hub-main .play-join-card {
@@ -2795,7 +2725,7 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
 
     .play-hub-main .play-join-cards {
         gap: 1.25rem;
-        padding: 0 var(--join-pad) var(--join-pad);
+        padding: var(--join-pad);
         box-sizing: border-box;
     }
 
@@ -2839,11 +2769,7 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
     }
 
     .play-hub-main .play-join-head {
-        padding-block: 1rem 3.4rem;
-    }
-
-    .play-hub-main .play-join-head .play-join-title {
-        font-size: 2.05rem;
+        padding-block: 1rem 1.1rem;
     }
 
     .play-hub-main .play-join-head .play-join-title::after {
@@ -2852,7 +2778,6 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
 
     .play-hub-main .play-join-cards {
         gap: 1rem;
-        margin-top: -2.4rem;
     }
 
     .play-hub-main .play-join-card-head {
@@ -2908,11 +2833,11 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
     }
 
     .play-hub-main .play-join-head {
-        padding: 1.5rem 0.25rem 3.75rem;
+        padding: 1.5rem 0.25rem 1.6rem;
         /* The halo fades out by the band's own edges, so it meets the painted
            gutters without a seam. */
         background:
-            radial-gradient(ellipse 50% 100% at 50% 0%,
+            radial-gradient(ellipse 60% 100% at 12% 0%,
                 rgba(25, 195, 209, 0.18) 0%,
                 rgba(25, 195, 209, 0.06) 55%,
                 rgba(25, 195, 209, 0) 100%),
@@ -2926,7 +2851,7 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
     }
 
     .play-hub-main .play-join-cards {
-        margin-top: -2.5rem;
+        margin-top: 1.25rem;
     }
 
     /* The detour reads right under the tracks; the dock's reserve follows it. */
@@ -2946,15 +2871,10 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
 
 @media (max-width: 600px) {
     .play-hub-main .play-join-head {
-        padding: 1.35rem 0 3.5rem;
-    }
-
-    .play-hub-main .play-join-head .play-join-title {
-        font-size: 2rem;
+        padding: 1.35rem 0 1.5rem;
     }
 
     .play-hub-main .play-join-head .play-join-title::after {
-        width: 4.5rem;
         margin-block: 0.65rem 0.7rem;
     }
 
@@ -3001,11 +2921,9 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
 }
 
 /* ===== Join in motion =====
-   Entering: the title rises on the stage, its accent rule draws, then the two
-   tracks rise out of the stage's edge one after the other. The foot only
-   fades, so the action dock always measures it in place. Hover lifts a track,
-   pressing its action gives way, and the chosen track holds the ring while the
-   other steps back as the apply flow takes over. */
+   The card arrives whole. Hover lifts a track, pressing its action gives way,
+   and the chosen track holds the ring while the other steps back as the apply
+   flow takes over. */
 .play-hub-main .play-join-card {
     transition:
         transform var(--lwc-duration-normal, 220ms) var(--lwc-ease, cubic-bezier(0.2, 0, 0, 1)),
@@ -3066,7 +2984,7 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
     transform: scale(0.98);
 }
 
-/* The tile's surface stays solid over the stage; only its contents fade. */
+/* The tile's surface stays solid; only its contents fade. */
 .play-hub-main .play-join-card > * {
     transition: opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, cubic-bezier(0.2, 0, 0, 1));
 }
@@ -3074,31 +2992,6 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
 .play-hub-main .play-join-panel[data-join-choice="amateur"] .play-join-card--pro > *,
 .play-hub-main .play-join-panel[data-join-choice="pro"] .play-join-card:not(.play-join-card--pro) > * {
     opacity: 0.4;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-    .play-join-panel:not([hidden]) .play-join-head .play-join-title {
-        animation: play-join-title-rise 300ms var(--lwc-ease, cubic-bezier(0.2, 0, 0, 1)) both;
-    }
-
-    .play-join-panel:not([hidden]) .play-join-head .play-join-title::after {
-        animation: play-rule-draw 260ms var(--lwc-ease, cubic-bezier(0.2, 0, 0, 1)) 100ms both;
-    }
-
-    .play-join-panel:not([hidden]) .play-join-head .play-join-intro {
-        animation: play-join-fade 240ms var(--lwc-ease, cubic-bezier(0.2, 0, 0, 1)) 80ms both;
-    }
-
-    .play-join-panel:not([hidden]) .play-join-card {
-        animation: play-join-tile-rise 300ms var(--lwc-ease, cubic-bezier(0.2, 0, 0, 1)) 90ms backwards;
-    }
-
-    .play-join-panel:not([hidden]) .play-join-card--pro {
-        animation-delay: 150ms;
-    }
-
-    /* The footer stays readable and stationary while its actions are measured
-       and moved into the shared dock. The title and track tiles own arrival. */
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3117,40 +3010,6 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
         transform: none;
     }
 }
-
-@keyframes play-join-title-rise {
-    from {
-        opacity: 0;
-        transform: translate3d(0, 0.35em, 0);
-    }
-
-    to {
-        opacity: 1;
-        transform: translate3d(0, 0, 0);
-    }
-}
-
-@keyframes play-join-tile-rise {
-    from {
-        transform: translate3d(0, 28px, 0);
-    }
-
-    to {
-        opacity: 1;
-        transform: translate3d(0, 0, 0);
-    }
-}
-
-@keyframes play-join-fade {
-    from {
-        opacity: 0;
-    }
-
-    to {
-        opacity: 1;
-    }
-}
-
 
 /* ===== Player stage =====
    Athlete selection and the dashboard share one stage. The portrait sits over a
