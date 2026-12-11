@@ -201,6 +201,12 @@
     text-wrap: balance;
 }
 
+/* Across the wire, a step's label may use the gap beside it, so a long word such as
+   "Organizational" stays whole just above the plate's 42rem turn. */
+.rf-line .rf-label {
+    max-width: calc(100% + var(--rf-gap));
+}
+
 /* --- Nine biomarkers as ruled term rows ----------------------------------------------------- */
 
 .rf-map {
