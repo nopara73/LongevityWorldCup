@@ -559,6 +559,7 @@ async function readNewsletterSubscription(email) {
             (async () => {
                 const response = await fetchWithTimeout('/api/home/subscribe', {
                     method: 'POST',
+                    redirect: 'error',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ email }),
                     signal: controller?.signal
@@ -615,8 +616,10 @@ newsletterForm.addEventListener('submit', async function (e) {
     renderNewsletterAction();
     try {
         const { response, message } = await readNewsletterSubscription(email);
+        // A gateway can return an HTML error page with status 200.
+        const subscribed = response.status === 200 && message === 'Subscription successful.';
         const alreadySubscribed = response.status === 400 && message === 'This email is already subscribed.';
-        if (!response.ok && !alreadySubscribed) {
+        if (!subscribed && !alreadySubscribed) {
             const explanation = response.status === 400 && response.headers.get('content-type')?.includes('text/plain') && message
                 ? message
                 : 'Couldn’t confirm the subscription. Try again.';
