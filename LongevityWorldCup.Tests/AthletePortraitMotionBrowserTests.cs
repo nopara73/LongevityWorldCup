@@ -711,10 +711,11 @@ public sealed class AthletePortraitMotionBrowserTests(
                 if (event.target.closest?.(".podium a[href='/athlete/benjamin-garden']")) window.championStarts++;
             }, true);
             """);
+        var card = page.Locator(".podium-item:has(a[href='/athlete/benjamin-garden'])");
         try
         {
             await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-            var photo = page.Locator(".podium a[href='/athlete/benjamin-garden'] img.podium-portrait");
+            var photo = card.Locator("img.podium-portrait");
             await photo.EvaluateAsync("img => { window.firstChampion = img; return img.decode(); }");
             await Assertions.Expect(page.Locator(".podium")).ToHaveAttributeAsync("data-server-rendered", "true");
             await Assertions.Expect(photo.Locator("..").Locator("video")).ToHaveCountAsync(0);
@@ -723,17 +724,19 @@ public sealed class AthletePortraitMotionBrowserTests(
             await ExpectPortraitPlayingAsync(photo.Locator("..").Locator("video"));
             await page.EvaluateAsync("""
                 () => {
-                    document.querySelector('.podium-item.first .age-reduction').textContent = 'old score';
-                    window.oldThird = document.querySelector('.podium-item.third img.podium-portrait');
-                    window.oldThird.removeAttribute('src');
+                    window.firstChampion.closest('.podium-item').querySelector('.age-reduction').textContent = 'old score';
+                    // Damage a different portrait regardless of the current podium order.
+                    window.stalePortrait = [...document.querySelectorAll('.podium-item img.podium-portrait')]
+                        .find(img => img !== window.firstChampion);
+                    window.stalePortrait.removeAttribute('src');
                 }
                 """);
         }
         finally { release.TrySetResult(); }
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         Assert.True(await page.EvaluateAsync<bool>("() => window.firstChampion.isConnected && window.championStarts === 1"));
-        Assert.False(await page.EvaluateAsync<bool>("() => window.oldThird.isConnected"));
-        await Assertions.Expect(page.Locator(".podium-item.first .age-reduction")).Not.ToHaveTextAsync("old score");
+        Assert.False(await page.EvaluateAsync<bool>("() => window.stalePortrait.isConnected"));
+        await Assertions.Expect(card.Locator(".age-reduction")).Not.ToHaveTextAsync("old score");
     }
 
     private static async Task ExpectPortraitPlayingAsync(ILocator overlay)
