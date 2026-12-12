@@ -2314,9 +2314,11 @@ header[role="banner"] > .site-menu-toggle {
 
 /* Focus travels: chrome controls carry a resting, invisible ring that pulls
    in when focused, so each Tab lands with one quick settle. */
-:is(header[role="banner"] .header-link, header[role="banner"] .join-game, .scrolled-button, .site-menu-toggle, .site-sticky-header-link, .footer-link, .back-button) {
-    outline: 3px solid transparent;
-    outline-offset: 9px;
+@media (forced-colors: none) {
+    :is(header[role="banner"] .header-link, header[role="banner"] .join-game, .scrolled-button, .site-menu-toggle, .site-sticky-header-link, .footer-link, .back-button) {
+        outline: 3px solid transparent;
+        outline-offset: 9px;
+    }
 }
 
 :is(header[role="banner"] .header-link, header[role="banner"] .join-game, .scrolled-button, .site-menu-toggle, .site-sticky-header-link, .footer-link, .back-button):focus-visible {
@@ -2640,6 +2642,18 @@ body.site-menu-open {
 @media (forced-colors: active) {
     .site-menu-close { border-color: ButtonText; }
     .has-nav-glide > .footer-link.footer-link:focus-visible { outline-color: Highlight; }
+
+    /* Background fills become the canvas color. Draw the controls in ink. */
+    .site-menu-toggle-bars > span,
+    .site-menu-close > span::before,
+    .site-menu-close > span::after,
+    .site-menu-grip::after {
+        border-top: 2px solid ButtonText;
+    }
+}
+
+@media (forced-colors: active) and (prefers-color-scheme: light) {
+    .main-logo-image { filter: none; }
 }
 
 /* Group PLAY and Menu, wrapping the controls only when their row cannot fit. */

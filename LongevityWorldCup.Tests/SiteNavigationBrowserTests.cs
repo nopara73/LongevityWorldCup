@@ -312,6 +312,41 @@ public sealed class SiteNavigationBrowserTests(
     }
 
     [Theory]
+    [InlineData(390, false)]
+    [InlineData(1440, true)]
+    public async Task ForcedColors_DistinguishFocusAndKeepMenuSymbolsVisible(int width, bool dark)
+    {
+        await using var context = await ContextAsync(width, 844, dark);
+        var page = await context.NewPageAsync();
+        await page.EmulateMediaAsync(new() { ForcedColors = ForcedColors.Active });
+        await OpenAsync(page);
+        await page.Keyboard.PressAsync("Tab");
+        await page.Locator("#site-menu .footer-follow-links a").First.FocusAsync();
+        var issues = await page.EvaluateAsync<string[]>("""
+            () => {
+                const issues = [];
+                for (const link of document.querySelectorAll('.footer-link, .site-menu-toggle, .footer-crest')) {
+                    const style = getComputedStyle(link);
+                    const outlined = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2;
+                    if (outlined !== link.matches(':focus-visible'))
+                        issues.push('Misleading outline on ' + link.getAttribute('aria-label'));
+                }
+                const bars = document.querySelector('header .site-menu-toggle-bars span');
+                const close = document.querySelector('.site-menu-close span');
+                const canvas = getComputedStyle(document.body).backgroundColor;
+                for (const [element, pseudo] of [[bars, null], [close, '::before'], [close, '::after']]) {
+                    const style = getComputedStyle(element, pseudo);
+                    const border = style.borderTopStyle !== 'none' && parseFloat(style.borderTopWidth) >= 2;
+                    if ((border ? style.borderTopColor : style.backgroundColor) === canvas)
+                        issues.push('Invisible menu stroke');
+                }
+                return issues;
+            }
+            """);
+        Assert.Empty(issues);
+    }
+
+    [Theory]
     [InlineData(160, 100)]
     [InlineData(320, 200)]
     [InlineData(390, 100)]

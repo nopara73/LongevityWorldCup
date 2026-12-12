@@ -604,11 +604,18 @@
 
 @media (forced-colors: active) {
     .nav-glide {
+        outline: none;
         background: Highlight;
         opacity: 0.35;
     }
     .nav-glide:not(.is-shown) { opacity: 0; }
+    .footer-link[aria-current="page"] { text-decoration: underline; }
+    a.footer-crest:not(:focus-visible) { outline: none; }
     .has-nav-glide > .footer-link:focus-visible { outline-color: Highlight; }
+}
+
+@media (forced-colors: active) and (prefers-color-scheme: light) {
+    .footer-crest-mark { filter: none; }
 }
 
 /* The crest doubles as the way back up: it lifts toward the top on hover. */
