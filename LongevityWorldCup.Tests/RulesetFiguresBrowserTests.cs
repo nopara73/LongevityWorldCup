@@ -97,11 +97,11 @@ public sealed class RulesetFiguresBrowserTests(
         Assert.Equal(new[]
         {
             "Season Duration|Defines competition cycle|VS|Test Validity|Specifies test acceptance",
-            "How to optimize test submissions for LWC2025 ranking?|Multiple Submissions|Potentially higher ranking but increased cost and effort|VS|Single Strategic Submission|Cost-effective and manageable but may miss optimal results",
-            "LWC2025 Prize Money Distribution|Bitcoin Donations Received|Donation Allocation|Organizational Costs Covered|Prize Money Pool Funded|Payouts in January|Wallet Setup Assistance",
-            "Registration Process for Longevity World Cup|Visit Website|Follow Instructions",
-            "Biomarkers for PhenoAge Calculation|Glucose|Blood Sugar|MCV|Average Red Blood Cell Size|CRP|CRP|hs-CRP|Lymphocyte Percentage|Lymphocyte %|Absolute Lymphocyte Count|WBC Count|WBC Count|Leukocyte Count|ALP|Alkaline Phosphatase|Alk Phos|Albumin|Serum Albumin|Creatinine|Serum Creatinine|RDW|RDW-CV",
-            "Compare biological age reduction|Is there a tie?|Compare chronological age|Older wins",
+            "How to optimize test submissions for LWC ranking?|Multiple Submissions|Potentially higher ranking but more effort and possible lab costs|VS|Single Strategic Submission|Cost-effective and manageable but may miss optimal results",
+            "LWC Prize Money Distribution|Bitcoin Donations Received|Donation Allocation|Organizational Costs Covered|Prize Money Pool Funded|Wallet Setup Assistance|Payouts in mid-January",
+            "Registration Process for Longevity World Cup|Play the game|I'm new here",
+            "Biomarkers for PhenoAge Calculation|Glucose|Blood Sugar|MCV|Average Red Blood Cell Size|CRP|C-Reactive Protein|hs-CRP|Lymphocyte Percentage|Lymphocyte %|WBC Count|White Blood Cell Count|Leukocyte Count|ALP|Alkaline Phosphatase|Alk Phos|Albumin|Serum Albumin|Creatinine|Serum Creatinine|RDW|RDW-CV",
+            "Compare biological age reduction|Is there a tie?|Older wins|Same birth date? Sort by name",
             "Profile Picture Compliance|Editing Freedom|Personal Image"
         }, await page.Locator(".ruleset-figure").EvaluateAllAsync<string[]>("""
             figures => figures.map(figure => {
@@ -199,12 +199,40 @@ public sealed class RulesetFiguresBrowserTests(
                 const columns = new Set(coins.map(coin => Math.round(coin.left)));
                 if (rows.size !== 1 && columns.size !== 1) issues.push('the money steps zigzag');
 
-                // Each biomarker is a ruled row led by its tile; its names never ride beside the name.
-                for (const leaf of document.querySelectorAll('.rf-leaf')) {
+                // Each tile joins the same line under the hub, even after the map stacks.
+                const hub = box(document.querySelector('.rf-hub'));
+                const leaves = document.querySelectorAll('.rf-leaf');
+                const joints = [];
+                let connectedTo = hub.bottom;
+                for (const leaf of leaves) {
+                    const bounds = box(leaf);
                     const chip = box(leaf.querySelector('.rf-chip'));
+                    const tile = box(leaf.querySelector('svg'));
+                    const wire = getComputedStyle(leaf, '::before');
+                    const trunk = getComputedStyle(leaf, '::after');
+                    if (trunk.content !== 'none') {
+                        if (Math.abs(bounds.top - connectedTo) > 1) issues.push('gap in biomarker line');
+                        connectedTo = bounds.top + parseFloat(trunk.height);
+                        joints.push(bounds.left + parseFloat(trunk.left) + parseFloat(trunk.width) / 2);
+                    }
+                    if (wire.content === 'none' || !parseFloat(wire.width) || !parseFloat(wire.height)) {
+                        issues.push(`Missing branch for ${leaf.textContent}`);
+                    } else {
+                        const x = bounds.left + parseFloat(wire.left);
+                        const end = x + parseFloat(wire.width);
+                        if (Math.abs(end - tile.left) <= 1) joints.push(x);
+                        else if (Math.abs(x - tile.right) <= 1) joints.push(end);
+                        else if (Math.abs((x + end) - (tile.left + tile.right)) <= 2 && Math.abs(bounds.top + parseFloat(wire.height) - tile.top) <= 1)
+                            joints.push((x + end) / 2);
+                        else issues.push(`Detached branch for ${leaf.textContent}`);
+                    }
+                    if (leaf.matches(':last-child') && connectedTo < bounds.top + parseFloat(wire.top) - 1)
+                        issues.push('line ends before the last tile');
                     for (const alias of leaf.querySelectorAll('.rf-alias'))
                         if (box(alias).top < chip.bottom - 1) issues.push(`"${alias.textContent}" rides beside its name`);
                 }
+                if (leaves.length !== 9 || !joints.length || Math.max(...joints) - Math.min(...joints) > 1 || joints[0] < hub.left || joints[0] > hub.right)
+                    issues.push(`Biomarkers do not share one line: ${joints}`);
                 return issues;
             }
             """);
@@ -224,7 +252,7 @@ public sealed class RulesetFiguresBrowserTests(
         var expected = new Dictionary<string, string>
         {
             ["Glucose"] = "Glucose (Blood Sugar)", ["MCV"] = "Mean Corpuscular Volume (MCV or Average Red Blood Cell Size)",
-            ["CRP"] = "C-Reactive Protein (CRP or hs-CRP)", ["Lymphocyte Percentage"] = "Lymphocyte Percentage (Lymphocyte % or Absolute Lymphocyte Count)",
+            ["CRP"] = "C-Reactive Protein (CRP or hs-CRP)", ["Lymphocyte Percentage"] = "Lymphocyte Percentage (Lymphocyte %)",
             ["WBC Count"] = "White Blood Cell Count (WBC Count, Leukocyte Count)", ["ALP"] = "Alkaline Phosphatase (ALP, Alk Phos)",
             ["Albumin"] = "Albumin (Serum Albumin)", ["Creatinine"] = "Creatinine (Serum Creatinine)", ["RDW"] = "Red Cell Distribution Width (RDW, RDW-CV)"
         };

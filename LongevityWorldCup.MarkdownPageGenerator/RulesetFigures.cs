@@ -14,14 +14,15 @@ internal static partial class RulesetFigures
 
     private sealed record Figure(string Kind, string Html);
 
+    private const string Calendar = "M11 11H9a3 3 0 0 0-3 3v25a3 3 0 0 0 3 3h30a3 3 0 0 0 3-3V14a3 3 0 0 0-3-3h-2M20 11h8M15.5 5v9.5M32.5 5v9.5";
     private const string BitcoinGlyph = "M20.5 18h5.5a3 3 0 0 1 0 6h-5.5zm0 6h6.3a3 3 0 0 1 0 6h-6.3zM22.5 15.5V18M25.5 15.5V18M22.5 30v2.5M25.5 30v2.5";
     private const string WalletBody = "M15.5 21H10a3 3 0 0 0-3 3v16a3 3 0 0 0 3 3h28a3 3 0 0 0 3-3V24a3 3 0 0 0-3-3h-5.5M41 28h-7a4 4 0 0 0 0 8h7M34 32h.01";
 
     // One stroke, one grid. The donation share is drawn to scale: a tenth of the circle is cut out.
     private static readonly Dictionary<string, string> Icons = new(StringComparer.Ordinal)
     {
-        ["season"] = "<path d=\"M11 11H9a3 3 0 0 0-3 3v25a3 3 0 0 0 3 3h30a3 3 0 0 0 3-3V14a3 3 0 0 0-3-3h-2M20 11h8M15.5 5v9.5M32.5 5v9.5\"/><circle cx=\"24\" cy=\"27.5\" r=\"5\"/><path d=\"M24 17.5v2M24 35.5v2M14 27.5h2M32 27.5h2M17 20.5l1.4 1.4M29.6 33.1l1.4 1.4M31 20.5l-1.4 1.4M18.4 33.1 17 34.5\"/>",
-        ["globe"] = "<path d=\"M14.5 35a16 16 0 1 1 19 0M13 35h22l4 8H9zM13 39h22\"/><circle cx=\"24\" cy=\"18\" r=\"3.5\"/><circle cx=\"24\" cy=\"27.5\" r=\"6\"/><path class=\"rf-snow\" d=\"M15 19h.01M18 11.5h.01M30.5 12h.01M33 19.5h.01M16 27h.01M32.5 27h.01M24 8.5h.01\"/>",
+        ["season"] = $"<path d=\"{Calendar}\"/><circle cx=\"24\" cy=\"27.5\" r=\"5\"/><path d=\"M24 17.5v2M24 35.5v2M14 27.5h2M32 27.5h2M17 20.5l1.4 1.4M29.6 33.1l1.4 1.4M31 20.5l-1.4 1.4M18.4 33.1 17 34.5\"/>",
+        ["valid"] = $"<path d=\"{Calendar}M6 20h36M16 30l5.5 5.5L32 25\"/>",
         ["meter"] = "<path d=\"M15 5h18a4 4 0 0 1 4 4v15c0 7-3 12-8 14H19c-5-2-8-7-8-14V9a4 4 0 0 1 4-4z\"/><rect x=\"17\" y=\"11\" width=\"14\" height=\"13\" rx=\"2\"/><path d=\"M24 13.5c2 2.5 2.8 3.7 2.8 5a2.8 2.8 0 0 1-5.6 0c0-1.3.8-2.5 2.8-5zM17.5 29.5h3M27.5 29.5h3M21 38v6h6v-6M24 33.5v.01\"/>",
         ["checklist"] = "<path d=\"M7 8h20v26l-7 7H7zM27 34h-7v7M12 17l2.5 2.5 4-4.5M21 18h2.5M12 26l2.5 2.5 4-4.5M21 27h2.5\"/><path d=\"M33 7h6v25l-3 8-3-8zM33 14h6M39 11h3.5v10M36 40v3\"/>",
         ["donation"] = $"<circle cx=\"24\" cy=\"13\" r=\"9\"/><path transform=\"translate(5.3 -5.2) scale(.76)\" d=\"{BitcoinGlyph}\"/><path d=\"{WalletBody}\"/>",
@@ -51,26 +52,26 @@ internal static partial class RulesetFigures
     {
         [Attachment + "337ab8a6-935b-4986-8e63-28aa6f494582"] = Duel(null,
             ("blue", "season", "Season Duration", "Defines competition cycle"),
-            ("green", "globe", "Test Validity", "Specifies test acceptance")),
-        [Attachment + "968fc0b2-3389-40a3-93e9-4a415f565b11"] = Duel("How to optimize test submissions for LWC2025 ranking?",
-            ("red", "meter", "Multiple Submissions", "Potentially higher ranking but increased cost and effort"),
+            ("green", "valid", "Test Validity", "Specifies test acceptance")),
+        [Attachment + "968fc0b2-3389-40a3-93e9-4a415f565b11"] = Duel("How to optimize test submissions for LWC ranking?",
+            ("red", "meter", "Multiple Submissions", "Potentially higher ranking but more effort and possible lab costs"),
             ("blue", "checklist", "Single Strategic Submission", "Cost-effective and manageable but may miss optimal results")),
-        [Attachment + "9a41f400-92a1-496d-8553-b727186580b2"] = Line("money", "LWC2025 Prize Money Distribution",
+        [Attachment + "9a41f400-92a1-496d-8553-b727186580b2"] = Line("money", "LWC Prize Money Distribution",
             ("blue", "donation", "Bitcoin Donations Received"),
             ("green", "share", "Donation Allocation"),
             ("red", "costs", "Organizational Costs Covered"),
             ("lime", "bitcoin", "Prize Money Pool Funded"),
-            ("sky", "payout", "Payouts in January"),
-            ("orange", "wallet", "Wallet Setup Assistance")),
+            ("orange", "wallet", "Wallet Setup Assistance"),
+            ("sky", "payout", "Payouts in mid-January")),
         [Attachment + "38c545e9-13e5-4ba2-b2e0-d52bbf149207"] = Line("steps", "Registration Process for Longevity World Cup",
-            ("blue", "website", "Visit Website"),
-            ("green", "clipboard", "Follow Instructions")),
+            ("blue", "website", "Play the game"),
+            ("green", "clipboard", "I'm new here")),
         [Attachment + "4770485d-440c-4ce6-be6a-b547798696c3"] = Map("Biomarkers for PhenoAge Calculation", "face",
             ("green", "meter", "Glucose", 2, ["Blood Sugar"]),
             ("lime", "inspect", "MCV", 5, ["Average Red Blood Cell Size"]),
-            ("violet", "report", "CRP", 3, ["CRP", "hs-CRP"]),
-            ("red", "percent", "Lymphocyte Percentage", 4, ["Lymphocyte %", "Absolute Lymphocyte Count"]),
-            ("yellow", "gauge", "WBC Count", 8, ["WBC Count", "Leukocyte Count"]),
+            ("violet", "report", "CRP", 3, ["C-Reactive Protein", "hs-CRP"]),
+            ("red", "percent", "Lymphocyte Percentage", 4, ["Lymphocyte %"]),
+            ("yellow", "gauge", "WBC Count", 8, ["White Blood Cell Count", "Leukocyte Count"]),
             ("sky", "flask", "ALP", 7, ["Alkaline Phosphatase", "Alk Phos"]),
             ("indigo", "albumin", "Albumin", 0, ["Serum Albumin"]),
             ("violet", "muscle", "Creatinine", 1, ["Serum Creatinine"]),
@@ -79,8 +80,8 @@ internal static partial class RulesetFigures
             <div class="rf-flow">
             <span class="rf-node"><span>Compare biological age reduction</span></span>
             <span class="rf-node rf-node--tie"><span>Is there a tie?</span></span>
-            <span class="rf-node"><span>Compare chronological age</span></span>
             <span class="rf-node rf-node--winner">{Icon("trophy")}<span>Older wins</span></span>
+            <span class="rf-node"><span>Same birth date? Sort by name</span></span>
             </div>
             """),
         [Attachment + "613afebb-4ec7-4b0d-a961-8a09e26391ab"] = new("portrait", $"""

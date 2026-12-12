@@ -1,13 +1,13 @@
 /* The Ruleset's diagrams, drawn by the page (LongevityWorldCup.MarkdownPageGenerator/RulesetFigures.cs).
    They speak the reading pages' own language: a bordered plate, a muted head band read from the
-   start edge, one icon tile for every mark, thin wires between steps and ruled rows for terms. Each
+   start edge, one icon tile for every mark and thin wires between related marks. Each
    item keeps the colour of the picture it replaces, mixed into the page's own ink and surface so
-   that both themes read the same way. Nothing moves; a biomarker and its row light each other up. */
+   that both themes read the same way. A biomarker and its branch light each other up. */
 
 .documentation-document .ruleset-figure {
     --rf-tile: 2.75rem;
     --rf-pad: 1.25rem;
-    --rf-wire: color-mix(in srgb, var(--lwc-ink) 32%, var(--lwc-surface));
+    --rf-wire: color-mix(in srgb, var(--lwc-ink) 55%, var(--lwc-surface));
     container: ruleset-figure / inline-size;
     margin: 1.75rem 0 2rem;
     border: 1px solid var(--lwc-border);
@@ -207,51 +207,60 @@
     max-width: calc(100% + var(--rf-gap));
 }
 
-/* --- Nine biomarkers as ruled term rows ----------------------------------------------------- */
+/* --- Nine branches of one calculation ------------------------------------------------------- */
 
 .rf-map {
+    --rf-branch: 1.6rem;
+    --rf-chip-tile: 2rem;
+    --rf-chip-gap: 0.6rem;
+    --rf-inset: 0.65rem;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-bottom: 0.5rem;
 }
 
 .rf-hub {
     grid-column: 1 / -1;
+    justify-content: center;
 }
 
-/* The tile and name lead each row; its laboratory names follow under the name. */
 .rf-leaf {
-    --rf-chip-tile: 2rem;
-    --rf-chip-gap: 0.75rem;
+    position: relative;
     display: flex;
-    flex-wrap: wrap;
-    align-content: start;
-    column-gap: 0.5rem;
+    flex-direction: column;
+    align-items: start;
     min-width: 0;
-    padding: 0.7rem var(--rf-pad) 0.75rem calc(var(--rf-pad) + var(--rf-chip-tile) + var(--rf-chip-gap));
-    border-top: 1px solid var(--lwc-border);
+    padding: var(--rf-inset) var(--rf-pad) var(--rf-inset) var(--rf-branch);
     color: var(--lwc-muted);
     font-size: 0.92rem;
     transition: background-color var(--lwc-duration-fast, 140ms) ease;
 }
 
-.rf-hub + .rf-leaf,
-.rf-hub + .rf-leaf + .rf-leaf {
-    border-top: 0;
+/* The right-hand branch carries the trunk for the full height of the pair, including
+   wrapped names. The last tile hangs directly from its end. */
+.rf-leaf::before,
+.rf-leaf::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: calc(var(--rf-inset) + var(--rf-chip-tile) / 2 - 1px);
+    width: var(--rf-branch);
+    height: 2px;
+    background: var(--rf-wire);
 }
 
-.rf-leaf:nth-child(odd) {
-    border-inline-start: 1px solid var(--lwc-border);
+.rf-leaf::after {
+    top: 0;
+    left: -1px;
+    width: 2px;
+    height: 100%;
 }
 
 .rf-chip {
-    box-sizing: border-box;
     display: flex;
-    /* A whole line: the basis gives back the room its tile borrows from the indent. */
-    flex: 1 0 calc(100% + var(--rf-chip-tile) + var(--rf-chip-gap));
     align-items: center;
     gap: var(--rf-chip-gap);
-    min-width: 0;
-    margin-inline-start: calc(-1 * (var(--rf-chip-tile) + var(--rf-chip-gap)));
+    max-width: 100%;
     color: var(--lwc-ink);
     font-size: 1rem;
     font-weight: 700;
@@ -276,13 +285,56 @@
 }
 
 .rf-alias {
-    min-width: 0;
     max-width: 100%;
+    padding-inline-start: calc(var(--rf-chip-tile) + var(--rf-chip-gap));
 }
 
-.rf-alias:has(+ .rf-alias)::after {
-    content: "·";
-    margin-inline-start: 0.5rem;
+/* Mirror only the left side of the wide map. On phones all tiles hang on the right. */
+@container ruleset-figure (width > 42rem) {
+    .rf-leaf:nth-child(even) {
+        padding-inline: var(--rf-pad) var(--rf-branch);
+        align-items: end;
+        text-align: end;
+    }
+
+    .rf-leaf:nth-child(even)::before {
+        left: calc(100% - var(--rf-branch));
+    }
+
+    .rf-leaf:nth-child(even)::after {
+        content: none;
+    }
+
+    .rf-leaf:nth-child(even) .rf-chip {
+        flex-direction: row-reverse;
+    }
+
+    .rf-leaf:nth-child(even) .rf-alias {
+        padding-inline: 0 calc(var(--rf-chip-tile) + var(--rf-chip-gap));
+    }
+
+    .rf-leaf:last-child {
+        grid-column: 1 / -1;
+        padding-inline: var(--rf-pad);
+        align-items: center;
+        text-align: center;
+    }
+
+    .rf-leaf:last-child::before {
+        left: calc(50% - 1px);
+        top: 0;
+        width: 2px;
+        height: var(--rf-inset);
+    }
+
+    .rf-leaf:last-child .rf-chip {
+        flex-direction: column;
+        gap: 0.2rem;
+    }
+
+    .rf-leaf:last-child .rf-alias {
+        padding: 0;
+    }
 }
 
 .rf-leaf.is-lit,
@@ -444,15 +496,20 @@
     }
 
     .rf-map {
+        --rf-branch: 1.1rem;
         grid-template-columns: minmax(0, 1fr);
     }
 
-    .rf-hub + .rf-leaf + .rf-leaf {
-        border-top: 1px solid var(--lwc-border);
+    .rf-hub {
+        justify-content: start;
     }
 
-    .rf-leaf:nth-child(odd) {
-        border-inline-start: 0;
+    .rf-leaf {
+        margin-inline-start: calc(var(--rf-pad) + 0.8rem);
+    }
+
+    .rf-leaf:last-child::after {
+        height: calc(var(--rf-inset) + var(--rf-chip-tile) / 2 + 1px);
     }
 
     .rf-flow {
@@ -536,19 +593,27 @@
         font-size: 1rem;
     }
 
-    /* Every row starts at the plate's edge; a long name goes under its tile. */
-    .rf-leaf {
-        --rf-chip-gap: 0.55rem;
-        padding-inline-start: var(--rf-pad);
+    /* Keep the wire and let a long name wrap below its tile. */
+    .rf-map {
+        --rf-branch: 0.7rem;
     }
 
+    .rf-leaf {
+        margin-inline-start: 0.55rem;
+        padding-inline-end: 0.4rem;
+    }
+
+    .rf-hub,
     .rf-chip {
-        flex-basis: 100%;
         flex-wrap: wrap;
         row-gap: 0.3rem;
-        margin-inline-start: 0;
     }
 
+    .rf-alias {
+        padding: 0;
+    }
+
+    .rf-hub > span,
     .rf-chip > span {
         flex: 1 1 min-content;
     }
