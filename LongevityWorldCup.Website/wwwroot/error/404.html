@@ -15,7 +15,7 @@
            portrait astride the card's top edge, and the scoreboard, the line
            and Home stand centred beneath him. */
         .not-found-main {
-            --fan-cam: clamp(132px, 22vw, 184px);
+            --fan-cam: min(clamp(132px, 22vw, 184px), 60vw);
             box-sizing: border-box;
             width: 100%;
             max-width: 640px;
@@ -26,15 +26,11 @@
             align-content: center;
         }
 
-        .not-found-main [data-aos]:not(.aos-animate) {
-            opacity: 1;
-            transform: none;
-        }
-
         .not-found-card {
             display: grid;
+            grid-template-columns: minmax(0, 1fr);
             justify-items: center;
-            padding: 0 clamp(1.25rem, 5vw, 2.75rem) clamp(1.5rem, 5vw, 2.5rem);
+            padding: 0 min(7vw, clamp(1.25rem, 5vw, 2.75rem)) clamp(1.5rem, 5vw, 2.5rem);
             text-align: center;
             background: var(--lwc-surface);
             border: 1px solid var(--lwc-border);
@@ -48,8 +44,6 @@
             height: var(--fan-cam);
             margin: calc(var(--fan-cam) / -2) 0 1.25rem;
             border-radius: 50%;
-            cursor: pointer;
-            perspective: 600px;
         }
 
         /* A quiet accent ring around the seat, like the outage retry ring at rest. */
@@ -61,7 +55,6 @@
             border: 3px solid var(--lwc-border);
             border-top-color: var(--lwc-accent);
             border-right-color: var(--lwc-accent);
-            rotate: -45deg;
         }
 
         .not-found-visual picture {
@@ -89,6 +82,8 @@
 
         .not-found-body {
             display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            max-width: 100%;
             justify-items: center;
             gap: 0.9rem;
             min-width: 0;
@@ -129,7 +124,12 @@
             min-width: 0;
             max-width: none;
             margin: 0;
-            padding-inline: 1.75rem;
+            min-height: 44px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding-inline: min(1.75rem, 5vw);
+            text-decoration: none;
             box-sizing: border-box;
         }
 
@@ -143,7 +143,14 @@
             }
         }
 
-        @media (prefers-reduced-motion: no-preference) {
+        /* The corners of the rotated ring need room at high browser zoom. */
+        @media (min-width: 260px) {
+            .not-found-visual::before {
+                rotate: -45deg;
+            }
+        }
+
+        @media (min-width: 260px) and (prefers-reduced-motion: no-preference) {
             /* The ring draws in around the seat as the camera cuts to Herold. */
             .not-found-visual::before {
                 animation: nf-ring-in 700ms 200ms cubic-bezier(0.2, 0, 0, 1) backwards;
@@ -211,54 +218,24 @@
     <!--HEADER-->
     <main class="not-found-main">
         <section class="not-found-card">
-        <div class="not-found-visual" data-aos="fade" data-aos-duration="700" data-aos-delay="200">
+        <div class="not-found-visual">
             <picture>
                 <img src="/error/herold.png" alt="Illustration for page not found" class="illustration" width="480" height="480" decoding="async">
             </picture>
         </div>
         <div class="not-found-body">
-        <h1 id="appReviewTitle" class="not-found-title" aria-label="404 not found" data-aos="fade" data-aos-duration="700" data-aos-delay="200"><span class="nf-score" aria-hidden="true"><span class="nf-digit"><span class="nf-reel" data-reel="7&#10;1&#10;9&#10;2">4</span></span><span class="nf-digit"><span class="nf-reel" data-reel="8&#10;3&#10;6&#10;5&#10;9">0</span></span><span class="nf-digit"><span class="nf-reel" data-reel="2&#10;8&#10;1&#10;6&#10;3&#10;7">4</span></span></span> <span class="nf-rest">not found</span></h1>
-        <p class="not-found-copy" data-aos="fade" data-aos-duration="700" data-aos-delay="300">
+        <h1 id="appReviewTitle" class="not-found-title" aria-label="404 not found"><span class="nf-score" aria-hidden="true"><span class="nf-digit"><span class="nf-reel" data-reel="7&#10;1&#10;9&#10;2">4</span></span><span class="nf-digit"><span class="nf-reel" data-reel="8&#10;3&#10;6&#10;5&#10;9">0</span></span><span class="nf-digit"><span class="nf-reel" data-reel="2&#10;8&#10;1&#10;6&#10;3&#10;7">4</span></span></span> <span class="nf-rest">not found</span></h1>
+        <p class="not-found-copy">
             This page didn’t qualify for the Longevity World Cup
         </p>
-        <div class="options-container not-found-actions" data-aos="fade" data-aos-duration="700" data-aos-delay="400">
-            <button class="option-button back-button" onclick="window.location.href = '/'">
+        <div class="options-container not-found-actions">
+            <a class="option-button back-button" href="/">
                 <i class="fas fa-home"></i>&nbsp;Home
-            </button>
+            </a>
         </div>
         </div>
         </section>
     </main>
     <!--FOOTER-->
-    <script>
-        // Herold leans toward the pointer and shakes his head when tapped.
-        (function () {
-            const card = document.querySelector(".not-found-card");
-            const visual = document.querySelector(".not-found-visual");
-            if (!card || !visual || typeof window.matchMedia !== "function"
-                || !window.matchMedia("(prefers-reduced-motion: no-preference)").matches) return;
-            if (window.matchMedia("(hover: hover)").matches) {
-                card.addEventListener("pointermove", event => {
-                    const box = visual.getBoundingClientRect();
-                    const x = Math.max(-1, Math.min(1, (event.clientX - box.left) / box.width * 2 - 1));
-                    const y = Math.max(-1, Math.min(1, (event.clientY - box.top) / box.height * 2 - 1));
-                    visual.style.setProperty("--nf-tilt-x", x.toFixed(3));
-                    visual.style.setProperty("--nf-tilt-y", y.toFixed(3));
-                });
-                card.addEventListener("pointerleave", () => {
-                    visual.style.removeProperty("--nf-tilt-x");
-                    visual.style.removeProperty("--nf-tilt-y");
-                });
-            }
-            visual.addEventListener("click", () => {
-                visual.removeAttribute("data-nope");
-                void visual.offsetWidth;
-                visual.setAttribute("data-nope", "");
-            });
-            visual.addEventListener("animationend", event => {
-                if (event.animationName === "nf-nope") visual.removeAttribute("data-nope");
-            });
-        })();
-    </script>
 </body>
 </html>

@@ -1,233 +1,4 @@
-:root {
-    color-scheme: light;
-    --error-ink: #17212b;
-    --error-muted: #52606d;
-    --error-canvas: #f3f5f7;
-    --error-surface: #ffffff;
-    --error-surface-muted: #eef2f5;
-    --error-border: #d7e0e6;
-    --error-accent: #087685;
-    --error-accent-hover: #065d68;
-}
-
-body {
-    color: var(--error-ink);
-    background: var(--error-canvas);
-    font-synthesis: none;
-}
-
-.error-card {
-    width: min(100%, 800px);
-    border: 1px solid var(--error-border);
-    border-radius: 12px;
-    background: var(--error-surface);
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
-}
-
-.card-bar {
-    min-height: 64px;
-    flex-direction: row;
-    align-items: center;
-    border-bottom: 1px solid var(--error-border);
-    background: var(--error-surface-muted);
-}
-
-.brand {
-    font-weight: 700;
-}
-
-.mark {
-    border: 0;
-    border-radius: 4px;
-    background: transparent;
-    box-shadow: none;
-}
-
-.code {
-    border: 1px solid var(--error-border);
-    border-radius: 4px;
-    background: var(--error-surface);
-    color: var(--error-muted);
-    font-weight: 700;
-}
-
-.visual {
-    display: block;
-    margin: 0;
-    overflow: hidden;
-    border: 1px solid var(--error-border);
-    border-radius: 8px;
-    background: var(--error-surface-muted);
-}
-
-.visual img {
-    display: block;
-    width: 100%;
-    height: auto;
-    aspect-ratio: 2 / 3;
-    object-fit: contain;
-    object-position: center;
-}
-
-.card-body {
-    display: grid;
-    grid-template-columns: minmax(170px, 210px) minmax(0, 1fr);
-    align-items: center;
-    gap: clamp(1.25rem, 4vw, 2rem);
-    max-width: none;
-    margin: 0;
-    padding: clamp(1.25rem, 4vw, 2.5rem);
-}
-
-h1 {
-    margin: 0;
-    color: var(--error-ink);
-    font-size: clamp(2rem, 6vw, 3.25rem);
-    line-height: 1.15;
-    text-wrap: initial;
-    white-space: nowrap;
-}
-
-.joke {
-    color: var(--error-ink);
-    font-weight: 700;
-}
-
-.note {
-    color: var(--error-muted);
-    line-height: 1.5;
-}
-
-button {
-    min-height: 44px;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    background: var(--error-accent);
-    color: #ffffff;
-    box-shadow: none;
-    font-weight: 700;
-    transition: background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, cubic-bezier(0.2, 0, 0, 1));
-    font-family: inherit;
-    font-size: 1rem;
-    line-height: 1.5;
-}
-
-button:hover,
-button:active {
-    background: var(--error-accent-hover);
-    box-shadow: none;
-    transform: none;
-}
-
-button:focus-visible {
-    outline: 3px solid #19c3d1;
-    outline-offset: 3px;
-}
-
-@media (max-width: 700px) {
-    .card-body {
-        grid-template-columns: 1fr;
-    }
-
-    .visual {
-        width: min(100%, 10.5rem);
-        justify-self: center;
-    }
-}
-
-@media (max-width: 480px) {
-    .card-bar {
-        min-height: 56px;
-        flex-direction: row;
-        align-items: center;
-        padding: .75rem;
-    }
-
-    .brand {
-        gap: .5rem;
-        font-size: .9rem;
-    }
-
-    .mark {
-        width: 2rem;
-        height: 2rem;
-    }
-
-    .code {
-        margin-left: auto;
-        font-size: 0.875rem;
-        line-height: 1.5;
-    }
-
-    .card-body {
-        padding: 1.5rem 1.25rem;
-    }
-
-    h1 {
-        font-size: 2rem;
-        white-space: normal;
-    }
-}
-
-@media (min-width: 560px) and (max-width: 700px) and (max-height: 480px) {
-    body {
-        place-items: center;
-        padding: 0.75rem;
-    }
-
-    .error-card {
-        width: min(100%, 640px);
-    }
-
-    .card-body {
-        grid-template-columns: minmax(110px, 140px) minmax(0, 1fr);
-        gap: 1rem;
-        padding: 0.9rem 1rem;
-    }
-
-    .visual {
-        width: 100%;
-    }
-
-    .visual img {
-        aspect-ratio: 4 / 3;
-    }
-
-    h1 {
-        font-size: clamp(2rem, 7vw, 3rem);
-        white-space: nowrap;
-    }
-}
-
-@media (prefers-color-scheme: dark) {
-    :root {
-        color-scheme: dark;
-        --error-ink: #e6edf3;
-        --error-muted: #aebdca;
-        --error-canvas: #0d141b;
-        --error-surface: #17212b;
-        --error-surface-muted: #202d38;
-        --error-border: #42515e;
-        --error-accent: #087685;
-        --error-accent-hover: #0a6977;
-    }
-}
-
-@media (forced-colors: active) {
-    button:focus-visible {
-        outline-color: Highlight;
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    button {
-        transition: none;
-    }
-}
-
-/* Site chrome on the outage pages: the card opens with the same dark band,
-   phoenix lockup and hairline as the header, so a brief outage still looks
-   like the Longevity World Cup. */
+/* The static documents own layout and recovery. These enhancements can load late. */
 @font-face {
     font-family: 'Roboto';
     font-style: normal;
@@ -244,13 +15,6 @@ button:focus-visible {
     src: url('/assets/fonts/Roboto-Bold.woff2') format('woff2');
 }
 
-:root {
-    --error-chrome: #101820;
-    --error-chrome-image: linear-gradient(120deg, #0b1117 0%, #2d3942 100%);
-    --error-chrome-line: rgba(255, 255, 255, 0.16);
-    --error-chrome-ink-soft: #cbd5e1;
-}
-
 body {
     background:
         radial-gradient(ellipse 70% 45% at 50% 0%, rgba(8, 118, 133, 0.08), transparent 70%),
@@ -258,111 +22,11 @@ body {
 }
 
 .error-card {
-    overflow: hidden;
-    border-radius: 12px;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), 0 18px 40px -24px rgba(15, 23, 42, 0.35);
 }
 
-.card-bar {
-    min-height: 68px;
-    flex-wrap: wrap;
-    padding: 0.75rem 1.25rem;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.09);
-    background: var(--error-chrome) var(--error-chrome-image);
-    color: #ffffff;
-}
-
-.brand {
-    gap: 0.85rem;
-    flex: 1 1 min-content;
-    flex-wrap: wrap;
-    max-width: 100%;
-    font-size: 1.1rem;
-    letter-spacing: 0.005em;
-}
-
-.brand > :last-child {
-    flex: 1 1 min-content;
-    min-width: min-content;
-    overflow-wrap: normal;
-}
-
-.mark {
-    width: 2.25rem;
-    height: 2.25rem;
-    padding-right: 0.85rem;
-    border-right: 1px solid var(--error-chrome-line);
-    border-radius: 0;
-    box-sizing: content-box;
-}
-
-.mark img {
-    padding: 0;
-    filter: invert(100%);
-}
-
-.code {
-    padding: 0.3rem 0.75rem;
-    flex: 0 1 auto;
-    max-width: 100%;
-    margin-left: auto;
-    white-space: normal;
-    overflow-wrap: normal;
-    text-align: center;
-    border: 1px solid var(--error-chrome-line);
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.05);
-    color: var(--error-chrome-ink-soft);
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-}
-
-.visual {
-    box-shadow: none;
-    border-radius: 12px;
-}
-
-h1 {
-    font-weight: 700;
-    letter-spacing: -0.01em;
-}
-
-.joke {
-    margin-top: 0.85rem;
-}
-
-.actions {
-    margin-top: 1.5rem;
-}
-
-button {
-    padding: 0 1.5rem;
-}
-
-@media (max-width: 480px) {
-    .card-bar {
-        min-height: 60px;
-        padding: 0.6rem min(1rem, 16px);
-    }
-
-    .mark {
-        width: 1.9rem;
-        height: 1.9rem;
-        padding-right: 0.6rem;
-    }
-
-    .brand {
-        gap: 0.6rem;
-        font-size: 0.95rem;
-    }
-
-    .code {
-        padding: 0.25rem 0.55rem;
-        font-size: 0.66rem;
-        letter-spacing: 0.08em;
-    }
+.visual img {
+    box-shadow: 0 0 0 5px var(--error-surface), 0 12px 28px -14px rgba(15, 23, 42, 0.55);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -375,42 +39,14 @@ button {
     .error-card {
         box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 18px 40px -24px rgba(0, 0, 0, 0.7);
     }
+
+    .visual img {
+        box-shadow: 0 0 0 5px var(--error-surface), 0 12px 28px -14px rgba(0, 0, 0, 0.85);
+    }
 }
 
-/* Alive, not broken: the status pill breathes like a beacon, Herold breathes
-   with it, a hairline under the band fills toward the next quiet check, and
-   Try again answers: it spins while it checks, shakes if the site is still
-   away, and lifts the card away when it is back. */
-.code {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-}
-
-.code::before {
-    content: "";
-    flex: 0 0 auto;
-    width: 0.5rem;
-    height: 0.5rem;
-    border-radius: 50%;
-    background: #19c3d1;
-    box-shadow: 0 0 0 0 rgba(25, 195, 209, 0.55);
-}
-
-.retry-meter {
-    display: block;
-    height: 3px;
-    overflow: hidden;
-    background: var(--error-surface-muted);
-}
-
-.retry-meter::after {
-    content: "";
-    display: block;
-    height: 100%;
-    background: linear-gradient(90deg, rgba(8, 118, 133, 0.35), var(--error-accent));
-    transform: scaleX(0);
-    transform-origin: left center;
+@media (max-width: 480px) {
+    .error-card { box-shadow: none; }
 }
 
 button[data-retry] {
@@ -442,15 +78,6 @@ button[data-retry]::before {
         animation: outage-beacon 2.4s ease-out infinite;
     }
 
-    .visual img {
-        animation: outage-breathe 6s ease-in-out infinite;
-        transform-origin: 50% 85%;
-    }
-
-    .retry-meter.is-running::after {
-        animation: outage-meter 20s linear both;
-    }
-
     button[data-retry] {
         transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), scale 90ms cubic-bezier(0.2, 0, 0, 1);
     }
@@ -467,19 +94,8 @@ button[data-retry]::before {
         animation: outage-spin 700ms linear infinite;
     }
 
-    .error-card[data-retry="checking"] .retry-meter::after {
-        animation: outage-scan 900ms cubic-bezier(0.2, 0, 0, 1) infinite;
-        transform: scaleX(0.3);
-    }
-
     .error-card[data-retry="still"] button[data-retry] {
         animation: outage-still 420ms cubic-bezier(0.2, 0, 0, 1);
-    }
-
-    .error-card[data-retry="back"] {
-        transition: opacity 240ms cubic-bezier(0.3, 0, 1, 1), translate 240ms cubic-bezier(0.3, 0, 1, 1);
-        opacity: 0;
-        translate: 0 -10px;
     }
 }
 
@@ -491,15 +107,6 @@ button[data-retry]::before {
 @keyframes outage-breathe {
     0%, 100% { scale: 1; }
     50% { scale: 1.025; }
-}
-
-@keyframes outage-meter {
-    to { transform: scaleX(1); }
-}
-
-@keyframes outage-scan {
-    from { translate: -100% 0; }
-    to { translate: 340% 0; }
 }
 
 @keyframes outage-spin {
@@ -514,72 +121,10 @@ button[data-retry]::before {
     80% { translate: 2px 0; }
 }
 
-/* ===== Fan-cam stage =====
-   One layout for the whole status family: Herold sits in a round fan-cam
-   portrait astride the brand band, and the message stands centred beneath
-   him like a stadium screen, instead of a photo beside a paragraph. The
-   ring around the portrait is the retry clock: it fills toward the next
-   quiet check, sweeps while checking, and the portrait shakes its head if
-   the site is still away. */
-
 @property --outage-ring {
     syntax: "<angle>";
     inherits: false;
     initial-value: 0deg;
-}
-
-.error-card {
-    --fan-cam: 168px;
-    width: min(100%, 640px);
-}
-
-.card-bar {
-    padding-bottom: calc(var(--fan-cam) / 2 + 0.75rem);
-}
-
-/* The old hairline meter stays in the DOM for the retry script; the ring shows it. */
-.retry-meter {
-    height: 0;
-}
-
-.card-body {
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: center;
-    gap: 0;
-    padding: 0 clamp(1.25rem, 5vw, 2.75rem) clamp(1.5rem, 5vw, 2.5rem);
-    text-align: center;
-}
-
-.card-body > section {
-    display: grid;
-    justify-items: center;
-}
-
-.visual {
-    position: relative;
-    width: var(--fan-cam);
-    height: var(--fan-cam);
-    margin: calc(var(--fan-cam) / -2) 0 1.25rem;
-    overflow: visible;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-}
-
-.visual img {
-    position: relative;
-    z-index: 1;
-    width: 100%;
-    height: 100%;
-    aspect-ratio: 1;
-    object-fit: cover;
-    object-position: center 16%;
-    border-radius: 50%;
-    background: var(--error-surface-muted);
-    /* If the picture fails, the seat stays a clean round placeholder: the
-       alt text is still read aloud, just not painted inside the circle. */
-    color: transparent;
-    box-shadow: 0 0 0 5px var(--error-surface), 0 12px 28px -14px rgba(15, 23, 42, 0.55);
 }
 
 /* The retry ring: a track, and an accent arc that grows with --outage-ring. */
@@ -593,141 +138,8 @@ button[data-retry]::before {
     mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3.5px));
 }
 
-h1 {
-    white-space: normal;
-    text-wrap: balance;
-}
-
-.joke {
-    margin-top: 0.6rem;
-}
-
-.note {
-    max-width: 34ch;
-    margin-inline: auto;
-}
-
-.actions {
-    justify-content: center;
-}
-
-@media (max-width: 700px) {
-    .card-body {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    .visual {
-        width: var(--fan-cam);
-        justify-self: center;
-    }
-}
-
-/* Phones: the card is the whole screen, like a stadium screen. The lockup
-   stays on one line with the status beneath it, and the spare height is
-   shared by the band and the stage instead of left blank under a card
-   pinned to the top. */
-@media (max-width: 480px) {
-    body {
-        min-height: 100vh;
-        min-height: 100dvh;
-        padding: 0;
-        place-items: stretch;
-    }
-
-    .error-card {
-        display: flex;
-        flex-direction: column;
-        width: 100%;
-        min-height: 100vh;
-        min-height: 100dvh;
-        border: 0;
-        border-radius: 0;
-        box-shadow: none;
-    }
-
-    .card-bar {
-        flex: 2 0 auto;
-        flex-direction: column;
-        flex-wrap: nowrap;
-        justify-content: center;
-        align-items: center;
-        gap: 0.65rem;
-        padding: 1.25rem 1rem calc(var(--fan-cam) / 2 + 1.25rem);
-    }
-
-    .brand {
-        flex: 0 0 auto;
-        justify-content: center;
-    }
-
-    .code {
-        margin-left: 0;
-    }
-
-    .card-body {
-        flex: 3 0 auto;
-        align-content: start;
-    }
-}
-
-/* Short landscape phones: Herold stays a portrait, and one-line sentences with
-   a tighter rhythm keep the whole stage, Try again included, on the first screen. */
 @media (min-width: 560px) and (max-height: 480px) {
-    body {
-        padding-block: 0.5rem;
-    }
-
-    .error-card {
-        --fan-cam: 104px;
-    }
-
-    .card-bar {
-        min-height: 0;
-        padding-top: 0.45rem;
-        padding-bottom: calc(var(--fan-cam) / 2 + 0.3rem);
-    }
-
-    .card-body {
-        grid-template-columns: minmax(0, 1fr);
-        padding-bottom: 0.9rem;
-    }
-
-    .visual img {
-        aspect-ratio: 1;
-    }
-
-    .visual {
-        margin-bottom: 0.4rem;
-    }
-
-    .visual::before {
-        inset: -8px;
-    }
-
-    h1 {
-        font-size: clamp(1.6rem, 7.5vh, 2.25rem);
-        line-height: 1.1;
-    }
-
-    .joke {
-        margin-top: 0.25rem;
-    }
-
-    .note {
-        max-width: none;
-        margin-top: 0.2rem;
-        line-height: 1.35;
-    }
-
-    .actions {
-        margin-top: 0.6rem;
-    }
-}
-
-@media (prefers-color-scheme: dark) {
-    .visual img {
-        box-shadow: 0 0 0 5px var(--error-surface), 0 12px 28px -14px rgba(0, 0, 0, 0.8);
-    }
+    .visual::before { inset: -8px; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

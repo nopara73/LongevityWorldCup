@@ -5,8 +5,7 @@
  * visits. Each gets one moment that answers the visitor:
  *
  * - 404: the score rolls in like a stadium board and the last 4 trips over
- *   the line, because this page didn't qualify. Herold leans toward the
- *   pointer and shakes his head when tapped.
+ *   the line, because this page didn't qualify.
  * - Unsubscribe: the button gives way, sweeps while it works, then the
  *   envelope is sent off and comes back stamped with a check. A refusal
  *   shakes the field once.
@@ -72,16 +71,6 @@
     white-space: pre;
 }
 
-.not-found-visual {
-    perspective: 900px;
-}
-
-.not-found-visual picture {
-    display: block;
-    position: absolute;
-    inset: 0;
-}
-
 @media (prefers-reduced-motion: no-preference) {
     .nf-reel::before {
         display: block;
@@ -98,24 +87,6 @@
     /* The last digit lands, catches its toe and steadies itself. */
     .nf-digit:nth-child(3) {
         animation: nf-stumble 720ms 1080ms var(--lwc-ease-standard, ease) both;
-    }
-
-    /* Herold, the line and Home are there on the first frame; only the
-       score rolls. Herold then follows the pointer. */
-    .not-found-visual .illustration {
-        transform:
-            rotateY(calc(var(--nf-tilt-x, 0) * 7deg))
-            rotateX(calc(var(--nf-tilt-y, 0) * -5deg))
-            scale(var(--nf-zoom, 1));
-        transition: transform 420ms var(--lwc-ease-standard, ease);
-    }
-
-    .not-found-card:hover .not-found-visual {
-        --nf-zoom: 1.035;
-    }
-
-    .not-found-visual[data-nope] .illustration {
-        animation: nf-nope 560ms var(--lwc-ease-standard, ease);
     }
 
     .not-found-actions .option-button .fa-home {
@@ -139,14 +110,6 @@
     52% { rotate: -5deg; }
     74% { rotate: 3deg; }
     100% { rotate: 0deg; }
-}
-
-@keyframes nf-nope {
-    0%, 100% { translate: 0 0; }
-    18% { translate: -9px 0; rotate: -1.5deg; }
-    38% { translate: 8px 0; rotate: 1.2deg; }
-    58% { translate: -5px 0; rotate: -0.6deg; }
-    78% { translate: 3px 0; }
 }
 
 /* ---------- Unsubscribe: sent off, stamped, done ---------- */
