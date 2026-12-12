@@ -4756,6 +4756,18 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 }
 #flagPageInvitation .flag-athlete-rank { display:none; }
 #flagPageInvitation .flag-seat-copy small { color:var(--lwc-muted); }
+.flag-clock-choice {
+    width:100%; max-width:32rem; border:1px solid var(--lwc-border); border-radius:var(--lwc-radius-md);
+    color:var(--lwc-ink); background:var(--lwc-surface-accent); overflow-wrap:anywhere;
+    text-align:center; padding-top:var(--lwc-space-3);
+}
+.flag-clock-choice > div { display:flex; margin-top:var(--lwc-space-2); border-top:1px solid var(--lwc-border); }
+.flag-clock-choice a {
+    display:flex; flex:1; align-items:center; justify-content:center; gap:.5rem; min-height:44px;
+    font-size:var(--lwc-type-sm); font-weight:700; color:var(--lwc-accent); text-decoration:none;
+}
+.flag-clock-choice a + a { border-inline-start:1px solid var(--lwc-border); }
+.flag-clock-choice a:is(:hover,:focus-visible) { background:var(--lwc-surface); }
 .flag-first {
     display:grid; justify-items:center; gap:var(--lwc-space-4); padding:clamp(1.5rem, 6vw, 3.5rem) var(--lwc-space-4);
     text-align:center; color:var(--lwc-ink); overflow-wrap:anywhere;

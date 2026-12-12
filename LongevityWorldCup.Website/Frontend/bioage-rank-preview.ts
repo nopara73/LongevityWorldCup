@@ -559,9 +559,10 @@ declare global {
             lastFlag = flag;
             const primary = flag ? projectFlag(rows, entrant, clock, flag) : null;
             const secondary = flag && clock === 'bortz' ? projectFlag(rows, entrant, 'pheno', flag) : null;
-            // A new team, or the very same teammate, needs only one invitation.
-            const shared = primary && secondary && !primary.after.rank && !secondary.after.rank &&
-                primary.before?.top[0] === secondary.before?.top[0];
+            // Combine the clocks only if the same teammates and the same change in rank would be shown twice.
+            const shared = primary && secondary && primary.before?.rank === secondary.before?.rank &&
+                primary.after.rank === secondary.after.rank && primary.after.top.length === secondary.after.top.length &&
+                primary.after.top.every(row => row.isYou || secondary.after.top.includes(row));
             target.innerHTML = shared ? flagImpact(primary, true) : flagImpact(primary) + flagImpact(secondary);
             target.hidden = !target.childElementCount;
             installAvatarFallbacks(target);
