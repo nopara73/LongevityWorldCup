@@ -291,7 +291,6 @@ function pickIconForServerBadge(b: ServerBadge): string {
         if (place === 1) return 'fa-trophy';
         if (place === 2) return 'fa-medal';
         if (place === 3) return 'fa-award';
-        if (place && place >= 4 && place <= 20) return 'fa-ranking-star';
         return 'fa-ranking-star';
     }
 
@@ -644,7 +643,7 @@ function makeUnformattedTooltipFromServerBadge(
         if (place === 2) return `${tag} · 2nd place: finished 2nd in the ${seasonText}`;
         if (place === 3) return `${tag} · 3rd place: finished 3rd in the ${seasonText}`;
         if (place && place >= 4 && place <= 10) return `${tag} · top 10: finished among the top 10 in the ${seasonText}`;
-        if (place && place >= 11 && place <= 20) return `${tag} · top 20: finished among the top 20 in the ${seasonText}`;
+        if (year === 2025 && place && place >= 11 && place <= 20) return `${tag} · top 20: finished among the top 20 in the ${seasonText}`;
         return `${tag} · seasonal finish`;
     }
 
@@ -752,10 +751,16 @@ function rarityAttr(b: ServerBadge): string {
 }
 
 // Build one server badge bubble HTML
-function describeServerBadge(b: ServerBadge, athlete: BadgeAthlete): RenderedBadgeItem {
+function describeServerBadge(b: ServerBadge, athlete: BadgeAthlete): RenderedBadgeItem | null {
+    const label = getLabel(b);
+    const year = getSeasonBadgeYear(label);
+    if (year !== null) {
+        const place = getPlace(b);
+        if (place === null || !Number.isInteger(place) || place < 1 || place > (year === 2025 ? 20 : 10)) return null;
+    }
     const tooltip = makeTooltipFromServerBadge(b, athlete);
     const url = pickClickUrl(b, athlete);
-    const podcast = getLabel(b) === 'Podcast';
+    const podcast = label === 'Podcast';
     const ariaLabel = url ? tooltip + (podcast ? '. Open podcast' : '. Open league') : tooltip;
     return {
         order: computeOrder(b),
@@ -802,6 +807,7 @@ function describeAthleteBadges(athlete: BadgeAthlete, separateNameLinks: boolean
 
     serverBadges.forEach(b => {
         const item = describeServerBadge(b, athlete);
+        if (!item) return;
         const isNameLink = separateNameLinks && item.nameLink;
         (isNameLink ? nameLinks : items).push(item);
     });
