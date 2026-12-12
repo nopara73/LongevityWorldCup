@@ -32,8 +32,7 @@ public sealed class RedditDeliveryStore(DatabaseManager db, ILogger<RedditDelive
 
     internal void Activate()
     {
-        // The first authenticated poll is the activation boundary, including Custom Events
-        // selected while the app was still being set up.
+        // The first IFTTT dispatch baselines historical Events, including explicitly selected ones.
         SocialDeliveryStore.InitializeChannel(db, SocialDeliveryStore.Reddit, baselineSelectedTargets: true);
         db.Run(sqlite =>
         {
@@ -109,8 +108,7 @@ public sealed class RedditDeliveryStore(DatabaseManager db, ILogger<RedditDelive
         return skipped;
     });
 
-    internal RedditBeginResult Begin(string key, DateTimeOffset now, string? iftttFingerprint = null,
-        string[]? confirmedBans = null) => db.Run(sqlite =>
+    internal RedditBeginResult Begin(string key, DateTimeOffset now, string[]? confirmedBans = null) => db.Run(sqlite =>
     {
         using var tx = sqlite.BeginTransaction();
         using var cmd = sqlite.CreateCommand();
@@ -126,6 +124,7 @@ public sealed class RedditDeliveryStore(DatabaseManager db, ILogger<RedditDelive
         DateTime occurredAt;
         string? blockedLink;
         string? skipReason;
+        RedditPostRequest prepared;
         using (var reader = cmd.ExecuteReader())
         {
             if (!reader.Read()) return RedditBeginResult.NotPending;
@@ -135,7 +134,7 @@ public sealed class RedditDeliveryStore(DatabaseManager db, ILogger<RedditDelive
             occurredAt = DateTime.Parse(reader.GetString(5), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
             skipReason = RedditEventPolicy.SkipReason((EventType)reader.GetInt32(1), reader.GetString(4),
                 occurredAt, now);
-            var prepared = JsonSerializer.Deserialize<RedditPostRequest>(reader.GetString(3))
+            prepared = JsonSerializer.Deserialize<RedditPostRequest>(reader.GetString(3))
                 ?? throw new InvalidOperationException("The saved Reddit request is invalid.");
             blockedLink = RedditLinkPolicy.FindBlockedPostLink(prepared, confirmedBans);
             if (blockedLink is null && custom)
@@ -156,20 +155,17 @@ public sealed class RedditDeliveryStore(DatabaseManager db, ILogger<RedditDelive
             LogBlockedLink(id, blockedLink);
             return RedditBeginResult.NotPending;
         }
-        if (iftttFingerprint is not null)
-        {
-            // Keep receipt windows for identical copy from overlapping, even if the first post was already confirmed.
-            cmd.CommandText = """
-                SELECT EXISTS(
-                    SELECT 1 FROM RedditIftttAttempts a JOIN SocialDeliveries d
-                        ON d.Platform = 'reddit' AND d.RecordKey = a.RecordKey
-                    WHERE a.Fingerprint = @fingerprint AND d.FirstAttemptAtUtc >= @since
-                );
-                """;
-            cmd.Parameters.AddWithValue("@fingerprint", iftttFingerprint);
-            cmd.Parameters.AddWithValue("@since", (now - RedditIftttPost.ConfirmationWindow - TimeSpan.FromSeconds(1)).UtcDateTime.ToString("o"));
-            if (Convert.ToInt32(cmd.ExecuteScalar()) != 0) return RedditBeginResult.IdenticalPostInReceiptWindow;
-        }
+        // Keep receipt windows for identical copy from overlapping, even if the first post was already confirmed.
+        cmd.CommandText = """
+            SELECT EXISTS(
+                SELECT 1 FROM RedditIftttAttempts a JOIN SocialDeliveries d
+                    ON d.Platform = 'reddit' AND d.RecordKey = a.RecordKey
+                WHERE a.Fingerprint = @fingerprint AND d.FirstAttemptAtUtc >= @since
+            );
+            """;
+        cmd.Parameters.AddWithValue("@fingerprint", RedditIftttPost.Fingerprint(prepared.Title, prepared.Text));
+        cmd.Parameters.AddWithValue("@since", (now - RedditIftttPost.ConfirmationWindow - TimeSpan.FromSeconds(1)).UtcDateTime.ToString("o"));
+        if (Convert.ToInt32(cmd.ExecuteScalar()) != 0) return RedditBeginResult.IdenticalPostInReceiptWindow;
         if (!custom)
         {
             cmd.CommandText = "INSERT OR IGNORE INTO RedditDailyDeliveries (UtcDate, EventId) VALUES (@date, @id);";
@@ -182,7 +178,7 @@ public sealed class RedditDeliveryStore(DatabaseManager db, ILogger<RedditDelive
         cmd.CommandText = "UPDATE SocialDeliveries SET FirstAttemptAtUtc = @now WHERE Platform = 'reddit' AND RecordKey = @key AND FirstAttemptAtUtc IS NULL AND Status = 'pending';";
         cmd.Parameters.AddWithValue("@now", now.UtcDateTime.ToString("o"));
         var updated = cmd.ExecuteNonQuery();
-        if (updated == 1 && iftttFingerprint is not null)
+        if (updated == 1)
         {
             cmd.CommandText = "INSERT INTO RedditIftttAttempts (RecordKey, Fingerprint) VALUES (@key, @fingerprint);";
             cmd.ExecuteNonQuery();
@@ -222,7 +218,7 @@ public sealed class RedditDeliveryStore(DatabaseManager db, ILogger<RedditDelive
         cmd.CommandText = """
             UPDATE SocialDeliveries SET Status = 'review', LastErrorCode = 'UnconfirmedPost', UpdatedAtUtc = @now
             WHERE Platform = 'reddit' AND RecordKey = @key AND RecordJson IS NOT NULL
-                AND Status IN ('pending', 'review');
+                AND FirstAttemptAtUtc IS NOT NULL AND Status IN ('pending', 'review');
             """;
         cmd.Parameters.AddWithValue("@key", key);
         cmd.Parameters.AddWithValue("@now", now.UtcDateTime.ToString("o"));
@@ -274,12 +270,6 @@ public sealed class RedditDeliveryStore(DatabaseManager db, ILogger<RedditDelive
         var matched = Complete(cmd, key, postId, now);
         tx.Commit();
         return matched;
-    });
-
-    internal bool Complete(string key, string postId, DateTimeOffset now) => db.Run(sqlite =>
-    {
-        using var cmd = sqlite.CreateCommand();
-        return Complete(cmd, key, postId, now);
     });
 
     private static bool Complete(SqliteCommand cmd, string key, string postId, DateTimeOffset now)

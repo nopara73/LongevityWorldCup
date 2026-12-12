@@ -653,7 +653,12 @@ public sealed class HomepageLoadingBrowserTests(
         var ranks = new[] { "first", "second", "third" };
         for (var index = 0; index < ranks.Length; index++)
         {
-            var bounds = await page.Locator($".podium-item.{ranks[index]} .podium-item-lower").BoundingBoxAsync();
+            var card = page.Locator($".podium-item.{ranks[index]}");
+            var medal = card.Locator(".podium-rank");
+            Assert.Equal(index == 0 ? "" : (index + 1).ToString(), await medal.TextContentAsync());
+            if (index == 0)
+                Assert.NotEqual("none", await medal.EvaluateAsync<string>("el => getComputedStyle(el, '::before').maskImage"));
+            var bounds = await card.Locator(".podium-item-lower").BoundingBoxAsync();
             Assert.NotNull(bounds);
             Assert.InRange(Math.Abs(bounds.Height - stepHeights[index]), 0, 1);
         }

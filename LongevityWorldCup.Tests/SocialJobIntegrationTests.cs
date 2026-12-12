@@ -957,6 +957,41 @@ public sealed class SocialJobIntegrationTests
     }
 
     [Theory]
+    [InlineData("/me/threads")]
+    [InlineData("/container")]
+    [InlineData("/me/threads_publish")]
+    public async Task ThreadsJob_KeepsEventPendingUntilAccountCheckpointClears(string blockedPath)
+    {
+        var blocked = true;
+        using var fixture = SocialJobFixture.Create(enableThreads: true, seedLeaderboardAssets: true, responseOverride: request =>
+        {
+            if (blocked && request.RequestUri!.AbsolutePath == blockedPath)
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized)
+                {
+                    Content = new StringContent("""{"error":{"type":"OAuthException","code":190,"error_subcode":0,"message":"Error validating access token: This Threads account needs to complete a checkpoint before it can access this app."}}""")
+                };
+
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"id":"container","status":"FINISHED"}""") };
+        });
+        var winner = fixture.Athletes.GetLeagueSlugsInRankOrder("ultimate").First();
+        var id = fixture.InsertEvent(EventType.NewRank, $"slug[{winner}] rank[1]", DateTime.UtcNow, threadsProcessed: 0);
+        var job = fixture.CreateThreadsJob();
+
+        await job.Execute(TestJobExecutionContext.Now());
+
+        Assert.Equal((0, null), fixture.ReadPlatformState(id, "Threads"));
+        Assert.Equal(blockedPath, fixture.ThreadsRequests.Last().RequestUri!.AbsolutePath);
+        Assert.DoesNotContain(fixture.ThreadsRequests, r => r.RequestUri!.AbsolutePath == "/refresh_access_token");
+
+        blocked = false;
+        fixture.ThreadsRequests.Clear();
+        await job.Execute(TestJobExecutionContext.Now());
+
+        Assert.Equal((1, null), fixture.ReadPlatformState(id, "Threads"));
+        Assert.Equal(["/me/threads", "/container", "/me/threads_publish"], fixture.ThreadsRequests.Select(r => r.RequestUri!.AbsolutePath));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ThreadsSend_DoesNotRestartAfterPermanentClientFailure(bool imagePost)

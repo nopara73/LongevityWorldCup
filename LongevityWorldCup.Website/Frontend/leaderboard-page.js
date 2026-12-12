@@ -1823,17 +1823,16 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                         if (metric.textContent !== score) metric.textContent = score;
                     } else {
                         podiumItem.classList.add('podium-item', rankClass);
+                        const place = ['1st Place', '2nd Place', '3rd Place'][athlete.rank - 1];
 
                         podiumItem.innerHTML = `
-                            <div class="podium-rank" title="${athlete.rank === 1 ? '1st Place' : athlete.rank === 2 ? '2nd Place' : '3rd Place'}">
-                            </div>
+                            <div class="podium-rank" role="img" aria-label="${place}" title="${place}">${athlete.rank === 1 ? '' : athlete.rank}</div>
                             <a class="athlete-profile-link" href="${escapeHtml(profileHref)}" aria-label="View stats of ${escapeHtml(athlete.displayName)}"><img src="${podiumPortraitUrl}" alt="${escapeHtml(athlete.displayName)} portrait" class="podium-portrait" loading="eager" decoding="async"${athlete.rank === 1 ? ' fetchpriority="high"' : ''}></a>
                             <div class="name-row">
                                 <a class="athlete-name" href="${escapeHtml(profileHref)}" title="View stats of ${escapeHtml(athlete.displayName)}">${escapeHtml(athlete.displayName)}</a>
                             </div>
-                            <div class="podium-link-row">
-                            </div>
                             <div class="podium-score"><span class="age-reduction">${score}</span> reduced</div>
+                            <div class="podium-link-row"></div>
                             <a class="podium-item-lower" href="#contribute" aria-label="Donate to the prize pool" aria-busy="true">
                                 <div class="btc-amount">&nbsp;</div>
                                 <div class="prize-money">&mdash;</div>
@@ -2063,14 +2062,14 @@ function buildPodiumSkeletonHtml() {
             <div class="name-row">
                 <span class="athlete-name skeleton-shimmer">&nbsp;</span>
             </div>
+            <div class="podium-score">
+                <span class="age-reduction skeleton-shimmer">&nbsp;</span>
+                <span class="podium-skeleton-caption skeleton-shimmer">&nbsp;</span>
+            </div>
             <div class="podium-link-row">
                 <span class="podium-skeleton-link skeleton-shimmer"></span>
                 <span class="podium-skeleton-link skeleton-shimmer"></span>
                 <span class="podium-skeleton-link skeleton-shimmer"></span>
-            </div>
-            <div class="podium-score">
-                <span class="age-reduction skeleton-shimmer">&nbsp;</span>
-                <span class="podium-skeleton-caption skeleton-shimmer">&nbsp;</span>
             </div>
             <div class="podium-item-lower podium-skeleton-prize">
                 <div class="btc-amount">&nbsp;</div>
@@ -2911,38 +2910,28 @@ function initializeScrollProgress(modalContent) {
     const progressBar = getRuntimeElementById('modalScrollProgress');
     const stickyHeader = getRuntimeElementById('modalStickyHeader');
     const name = getRuntimeElementById('athleteName');
-    const portrait = modalContent.querySelector('#athlete-profile .portrait-wrapper');
 
     if (modalContent._scrollProgressListener) {
         modalContent.removeEventListener('scroll', modalContent._scrollProgressListener);
     }
 
-    let lastStage;
     const render = () => {
         const scrollTop = modalContent.scrollTop;
         const scrollHeight = modalContent.scrollHeight - modalContent.clientHeight;
-        const guessing = modalContent.classList.contains('guess-mode');
-        const nameTop = name && !guessing ? name.offsetTop : 0;
         const progress = scrollHeight > 0 ? Math.min(Math.max(scrollTop / scrollHeight, 0), 1) : 0;
+        // Both boxes stay in place. Wait until the compact bar can cover the
+        // entire name, including wrapped lines and enlarged text.
+        const showHeader = scrollTop > 0 && !!name && !!stickyHeader && !modalContent.classList.contains('guess-mode')
+            && name.getBoundingClientRect().bottom <= stickyHeader.getBoundingClientRect().bottom;
 
         if (progressBar) {
             progressBar.style.setProperty('--modal-scroll-progress', String(progress));
             progressBar.setAttribute('aria-valuenow', Math.round(progress * 100));
             progressBar.classList.toggle('visible', scrollHeight > 50);
         }
-        const showHeader = !!name && !guessing && scrollTop > nameTop - 30;
         if (stickyHeader && stickyHeader.classList.contains('visible') !== showHeader) {
             stickyHeader.classList.toggle('visible', showHeader);
             window.dispatchEvent(new Event('lwc:sticky-header-change'));
-        }
-
-        // Only these two elements move. Keep the rest of the profile outside
-        // their per-frame style changes, including all scrolling below the name.
-        const stage = guessing || scrollTop <= 0 ? '' : Math.min(1, Math.max(0, scrollTop / Math.max(120, nameTop - 24))).toFixed(3);
-        if (stage !== lastStage) {
-            portrait?.style.setProperty('--stage-p', stage);
-            name?.style.setProperty('--stage-p', stage);
-            lastStage = stage;
         }
     };
 
@@ -3749,42 +3738,110 @@ function updateLeaderboardStructuredData(entries) {
 }
 
 function buildFlagTeams(entries, view) {
-    const groups = new Map();
-    entries.forEach(entry => {
-        const key = getFlagRouteSlug(entry.athlete.flag);
-        if (!key) return;
-        if (!groups.has(key)) groups.set(key, { key, flag: getCanonicalFlagName(entry.athlete.flag), entries: [] });
-        groups.get(key).entries.push(entry);
-    });
-    const definitions = {
+    return window.LwcFlags.buildTeams(entries, view, {
         bortz: [a => a.bortzAgeReduction, a => Number.isFinite(a.bortzAgeReduction), window.compareAthleteRank],
         pheno: [a => a.ageReduction, a => a.hasPhenoRankData && Number.isFinite(a.ageReduction), window.compareAthleteRankPhenoOnly],
         crowd: [a => a.crowdAgeReduction, a => a.crowdCount >= 100 && Number.isFinite(a.crowdAgeReduction), window.compareAthleteRankCrowdAge],
         improvement: [a => a.phenoAgeImprovement, a => Number.isFinite(a.phenoAgeImprovement), window.compareAthleteRankPhenoImprovement],
         'bortz-improvement': [a => a.bortzAgeImprovement, a => Number.isFinite(a.bortzAgeImprovement), window.compareAthleteRankBortzImprovement]
-    };
-    const teams = [...groups.values()].map(group => {
-        const candidates = (view === 'ultimate' ? ['bortz', 'pheno'] : [view]).map(clock => {
-            const [metric, eligible, compare] = definitions[clock];
-            const eligibleEntries = group.entries.filter(entry => eligible(entry.athlete));
-            const top = eligibleEntries.map(entry => entry.athlete).sort(compare).slice(0, 3);
-            return { ...group, eligibleEntries, view: clock, top, values: top.map(metric), score: top.reduce((sum, athlete) => sum + metric(athlete), 0) };
-        });
-        return candidates.sort((a, b) => b.top.length - a.top.length || (a.view === 'bortz' ? -1 : 1))[0];
-    }).filter(team => team.top.length > 0).sort((a, b) =>
-        b.top.length - a.top.length ||
-        (view === 'ultimate' ? Number(b.view === 'bortz') - Number(a.view === 'bortz') : 0) ||
-        a.score - b.score || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-    let rank = null;
-    teams.forEach((team, index) => {
-        if (team.top.length < 3) { team.rank = null; return; }
-        if (!index || teams[index - 1].view !== team.view || teams[index - 1].score !== team.score) rank = index + 1;
-        team.rank = rank;
     });
-    return teams;
 }
 
-function renderFlagTeams(teams, view, cohort, searchOnly, revisedSearch) {
+function flagEntryUrl(flag, clock) {
+    return '/' + clock + '-age?team=' + encodeURIComponent(flag);
+}
+
+// Only the worldwide competition can be compared with the new entrant's result.
+// A division, generation or track filter can make an already qualified team look incomplete.
+function canInviteTeam(state) {
+    return ['ultimate', 'pheno', 'bortz'].includes(state.view) && !state.divisions.length &&
+        !state.generations.length && !state.exclusiveLeagues.length && state.leagueTracks.length !== 1;
+}
+
+function flagInvitationTitle(team) {
+    const name = escapeHtml(team.flag);
+    return team.top.length === 2 ? `See where ${name} would rank` : `Join ${name}’s team`;
+}
+
+function teamInvitation(team, showClock) {
+    if (!team || team.rank || !window.LwcFlags.canEnter(team.flag)) return '';
+    const clock = team.view === 'bortz' ? 'Bortz Age' : 'Pheno Age';
+    const title = flagInvitationTitle(team);
+    const detail = showClock ? `${clock} · ${team.top.length}/3 to qualify` : '';
+    return `<a class="flag-seat" href="${escapeHtml(flagEntryUrl(team.flag, team.view))}">
+        <span class="flag-athlete-rank" aria-hidden="true">${team.top.length + 1}</span>
+        <span class="flag-seat-portrait" aria-hidden="true"><i class="fa-solid fa-plus"></i></span>
+        <span class="flag-seat-copy"><strong>${showClock ? title : 'You?'}</strong><small>${detail || title}</small></span>
+        <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>`;
+}
+
+function flagPageInvitation(teams) {
+    const [first, second] = teams;
+    if (!second || first.top.length !== second.top.length) return teamInvitation(first, true);
+    if (!window.LwcFlags.canEnter(first.flag)) return '';
+    const name = escapeHtml(first.flag);
+    const options = teams.map(team => {
+        const label = team.view === 'bortz' ? 'Bortz Age' : 'Pheno Age';
+        return `<a href="${escapeHtml(flagEntryUrl(first.flag, team.view))}">${label} <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>`;
+    });
+    return `<div class="flag-clock-choice" role="group" aria-label="${name} · ${first.top.length}/3 to qualify">
+        <strong>${flagInvitationTitle(first)}</strong>
+        <div>${options.join('')}</div></div>`;
+}
+
+function updateFlagPageInvitation(state, query, getFieldEntries) {
+    const slot = getRuntimeElementById('flagPageInvitation');
+    if (!slot) return;
+    let invitation = '';
+    if (!query && !state.byFlag && state.flags.length === 1 && canInviteTeam(state)) {
+        const entries = getFieldEntries(state);
+        // Profiles link to the flag's Ultimate page. Prefer the team nearest
+        // qualification, even when its other clock has a complete trio.
+        const clocks = state.view === 'ultimate' ? ['pheno', 'bortz'] : [state.view];
+        const eligible = clocks.flatMap(clock => buildFlagTeams(entries, clock))
+            .filter(team => !team.rank)
+            .sort((a, b) => b.top.length - a.top.length);
+        invitation = flagPageInvitation(eligible);
+    }
+    if (slot._invitation !== invitation) {
+        slot._invitation = invitation;
+        slot.innerHTML = invitation;
+        slot.hidden = !invitation;
+    }
+}
+
+let selectableFlags;
+async function offerFirstFlag(container, state, query, cohort) {
+    if (!canInviteTeam(state) || query.length < 3) return;
+    const key = getFlagFilterKey(query);
+    if (cohort.some(team => getFlagFilterKey(team.flag) === key)) return;
+    selectableFlags ??= fetch('/api/data/flags').then(async response => {
+        if (!response.ok) throw new Error('Flag directory unavailable');
+        const flags = await response.json();
+        return new Map(flags.map(name => [getFlagFilterKey(name), getCanonicalFlagName(name)]));
+    }).catch(() => { selectableFlags = null; });
+    const flag = (await selectableFlags)?.get(key);
+    if (!flag || !window.LwcFlags.canEnter(flag) || !container.isConnected) return;
+    const current = getSelectedLeaderboardState();
+    if (!current.byFlag || !canInviteTeam(current) || current.view !== state.view ||
+        getRuntimeElementById('athleteSearch').value.trim() !== query || container.querySelector('.flag-first')) return;
+    const clock = state.view === 'bortz' ? 'bortz' : 'pheno';
+    const name = escapeHtml(flag);
+    const first = document.createElement('div');
+    first.className = 'flag-first';
+    first.setAttribute('role', 'status');
+    first.innerHTML = `${window.LwcFlags.renderFlagIcon(flag)}
+        <strong>Start ${name}’s ${clock === 'pheno' ? 'Pheno' : 'Bortz'} Age team</strong>
+        <a href="${escapeHtml(flagEntryUrl(flag, clock))}">Represent ${name} <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>`;
+    // An athlete's name or bio can match an unrepresented country. Keep those results too.
+    container.querySelector('.flag-empty')?.remove();
+    container.prepend(first);
+    scheduleLeaderboardTableHeightSync();
+}
+
+function renderFlagTeams(teams, state, cohort, searchOnly, revisedSearch) {
+    const view = state.view;
+    const invitations = canInviteTeam(state);
     // Search and the homepage limit preserve both the rank and its scale.
     const scales = new Map();
     for (const team of cohort) {
@@ -3795,7 +3852,7 @@ function renderFlagTeams(teams, view, cohort, searchOnly, revisedSearch) {
     const container = getRuntimeElementById('flagLeaderboard');
     const focused = document.activeElement;
     const focusedTeam = focused?.closest?.('.flag-team');
-    const focusedHref = focused?.closest?.('.flag-athlete-link')?.getAttribute('href');
+    const focusedHref = focused?.closest?.('.flag-athlete-link, .flag-seat')?.getAttribute('href');
     const existingTeams = new Map([...container.querySelectorAll('.flag-team')].map(element => [element.id, element]));
     const existingHeadings = new Map([...container.querySelectorAll('.flag-section-heading')].map(element => [element.textContent, element]));
     const open = new Set([...container.querySelectorAll('details[open]')].map(element => element.id));
@@ -3819,6 +3876,9 @@ function renderFlagTeams(teams, view, cohort, searchOnly, revisedSearch) {
                 for (const attribute of nextPart.attributes) currentPart.setAttribute(attribute.name, attribute.value);
                 currentPart.replaceChildren(...nextPart.childNodes);
             }
+            existing.querySelector('.flag-seat')?.remove();
+            const seat = incoming.querySelector('.flag-seat');
+            if (seat) existing.append(seat);
             existing._flagMarkup = nextMarkup;
         }
         existing.className = incoming.className;
@@ -3852,7 +3912,7 @@ function renderFlagTeams(teams, view, cohort, searchOnly, revisedSearch) {
             <span class="flag-team-name"><span class="flag-team-icon" aria-hidden="true">${icon ? `<span class="fi fi-${icon}"></span>` : '<i class="fas fa-flag"></i>'}</span><span>${escapeHtml(team.flag)}</span></span>
             <span class="flag-team-portraits" aria-hidden="true">${team.top.map(a => `<img src="${escapeHtml(getAthletePortraitUrl(a))}" data-athlete-name="${escapeHtml(a.displayName)}" alt="" loading="lazy">`).join('')}</span>
             <span class="flag-team-score">${team.rank ? signed(team.score, 2) : `${team.top.length}/3`} <small>${team.rank ? 'years total' : 'to qualify'}</small></span><span class="flag-team-chevron" aria-hidden="true">⌄</span></summary>
-            <ol class="flag-team-athletes" aria-label="Top ${labels[team.view]} athletes for ${escapeHtml(team.flag)}">${team.top.map((a, index) => `<li data-delta="${team.values[index]}"><a class="flag-athlete-link" href="${escapeHtml(getAthleteProfileHref(a))}"><span class="flag-athlete-rank" title="Rank within this team">${index + 1}</span><img src="${escapeHtml(getAthletePortraitUrl(a))}" alt="" loading="lazy"><span class="flag-athlete-name">${escapeHtml(a.displayName)}<small>${hasBortzRankData(a) ? 'Pro' : 'Amateur'}</small></span><span class="flag-athlete-metric">${signed(team.values[index], 1)} <small>years</small></span></a></li>`).join('')}</ol></details>`;
+            <ol class="flag-team-athletes" aria-label="Top ${labels[team.view]} athletes for ${escapeHtml(team.flag)}">${team.top.map((a, index) => `<li data-delta="${team.values[index]}"><a class="flag-athlete-link" href="${escapeHtml(getAthleteProfileHref(a))}"><span class="flag-athlete-rank" title="Rank within this team">${index + 1}</span><img src="${escapeHtml(getAthletePortraitUrl(a))}" alt="" loading="lazy"><span class="flag-athlete-name">${escapeHtml(a.displayName)}<small>${hasBortzRankData(a) ? 'Pro' : 'Amateur'}</small></span><span class="flag-athlete-metric">${signed(team.values[index], 1)} <small>years</small></span></a></li>`).join('')}</ol>${invitations ? teamInvitation(team, view === 'ultimate') : ''}</details>`;
         const row = reconcileTeam(template.content.firstElementChild);
         row.addEventListener('toggle', scheduleLeaderboardTableHeightSync);
         row.querySelectorAll('.flag-team-portraits img').forEach((img, i) => wirePortraitFallback(img, team.top[i]));
@@ -3877,7 +3937,7 @@ function renderFlagTeams(teams, view, cohort, searchOnly, revisedSearch) {
     if (focusedTeam && document.activeElement !== focused) {
         const retained = existingTeams.get(focusedTeam.id);
         const matchingLink = retained?.isConnected && focusedHref
-            ? [...retained.querySelectorAll('.flag-athlete-link')].find(link => link.getAttribute('href') === focusedHref)
+            ? [...retained.querySelectorAll('.flag-athlete-link, .flag-seat')].find(link => link.getAttribute('href') === focusedHref)
             : null;
         const focusTarget = focused.isConnected ? focused : matchingLink || (retained?.isConnected ? retained.querySelector('summary') : getRuntimeElementById('athleteSearch'));
         focusTarget?.focus({ preventScroll: true });
@@ -4160,6 +4220,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     });
     const getMatchingEntries = state => searchEntries(getFieldEntries(state), state);
 
+    updateFlagPageInvitation(selectedState, query, getFieldEntries);
     if (selectedState.byFlag) {
         leaderboardOrderingSnapshot = null;
         const matchingTeamsByState = new Map();
@@ -4185,7 +4246,8 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         };
         const getMatchingFlagEntries = state => getMatchingFlagTeams(state).matching.flatMap(team => team.eligibleEntries);
         const { cohort, matching: matchingTeams } = getMatchingFlagTeams(selectedState);
-        renderFlagTeams(matchingTeams.slice(0, maxAthletesGlobal), currentLeaderboardView, cohort, searchOnly, revisedSearch);
+        renderFlagTeams(matchingTeams.slice(0, maxAthletesGlobal), selectedState, cohort, searchOnly, revisedSearch);
+        offerFirstFlag(getRuntimeElementById('flagLeaderboard'), selectedState, searchInput.value.trim(), cohort);
         markFlagSearchReasons(uniqueSearchTerms, matchingTeams, athleteBadgeTextByName);
         updateViewAllAthletesButton(matchingTeams.length, true, updateUrl, boardGliding);
         updateFilterCounts(selectedState, getMatchingFlagEntries, getMatchingFlagEntries(selectedState));
@@ -6866,14 +6928,36 @@ function resultDecimalPlaces(value) {
     return Math.max(0, (significand.split('.')[1] || '').length - Number(exponent));
 }
 
-function resultDisplayDecimals(value, measure) {
+const whiteCellDifferentials = new Set(['Lymphocytes (%)', 'Monocytes (%)', 'Neutrophils (%)']);
+
+function getResultSeries(history, key) {
+    if (key === 'bortz') return { key, clock: key, values: history.bortzAges };
+    if (key === 'pheno') return { key, clock: key, values: history.phenoAges };
+    return {
+        key, values: history.biomarkersRaw[key],
+        whiteCellCounts: whiteCellDifferentials.has(key) ? history.biomarkersRaw['WBC (10^3 cells/µL)'] : null,
+        upperBounds: key === 'CRP (mg/L)' ? history.crpUpperBounds : null
+    };
+}
+
+function resultDisplayDecimals(measure, index) {
     if (measure.clock) return 1;
+    const value = measure.values[index];
     const decimals = resultDecimalPlaces(value);
     if (typeof value !== 'number' || decimals < 12) return decimals;
     // Legacy records retain canonical values, not the input unit or precision.
     // Abbreviate only long tails reproduced EXACTLY by a supported calculator
     // conversion of a short lab reading. Other high precision (including tiny
     // measurements and explicitly supplied decimal strings) stays intact.
+    // Absolute differentials use the total white-cell count from the same lab panel.
+    const wbc = measure.whiteCellCounts?.[index];
+    if (isBiomarkerHistoryValue(wbc) && wbc > 0) {
+        const count = Number((value * wbc / 100).toFixed(4));
+        if (count > 0 && (count / wbc * 100 === value || count * 100 / wbc === value)) {
+            const rounded = Number(value.toFixed(2));
+            return rounded === 0 ? decimals : resultDecimalPlaces(rounded);
+        }
+    }
     const factors = {
         'Albumin (g/L)': [0.1], 'Creatinine (µmol/L)': [0.0113], 'Glucose (mmol/L)': [18.016],
         'CRP (mg/L)': [0.1], 'Cystatin C (mg/L)': [0.1], 'Vitamin D (nmol/L)': [0.4],
@@ -6897,12 +6981,13 @@ function resultDisplayDecimals(value, measure) {
     return decimals;
 }
 
-function formatResultValue(value, measure, upperBound = false) {
+function formatResultValue(measure, index, date) {
+    const value = measure.values[index];
     if (!isBiomarkerHistoryValue(value)) return '—';
     if (measure.clock) return Number(value).toFixed(1);
-    const decimals = resultDisplayDecimals(value, measure);
+    const decimals = resultDisplayDecimals(measure, index);
     const reading = decimals < resultDecimalPlaces(value) ? String(Number(Number(value).toFixed(decimals))) : String(value);
-    return upperBound ? '<' + reading : reading;
+    return measure.upperBounds?.has(date) ? '<' + reading : reading;
 }
 
 function resultUnit(text) {
@@ -6932,14 +7017,13 @@ function renderBiomarkerHistory(history, athletes) {
     section.querySelector('.biomarker-overview-range').textContent = firstDate
         ? (firstDate === lastDate ? formatResultDate(firstDate) : `${formatResultDate(firstDate)} → ${formatResultDate(lastDate)}`) : '';
     const measures = [
-        { key: 'bortz', name: 'Bortz Age', unit: 'years', clock: 'bortz', values: history.bortzAges },
-        { key: 'pheno', name: 'Pheno Age', unit: 'years', clock: 'pheno', values: history.phenoAges },
+        { ...getResultSeries(history, 'bortz'), name: 'Bortz Age', unit: 'years' },
+        { ...getResultSeries(history, 'pheno'), name: 'Pheno Age', unit: 'years' },
         ...Object.keys(history.biomarkersRaw)
             .sort((a, b) => a.localeCompare(b))
             .map(label => {
                 const split = label.lastIndexOf(' (');
-                return { key: label, name: label.slice(0, split), unit: label.slice(split + 2, -1), values: history.biomarkersRaw[label],
-                    upperBounds: label === 'CRP (mg/L)' ? history.crpUpperBounds : null };
+                return { ...getResultSeries(history, label), name: label.slice(0, split), unit: label.slice(split + 2, -1) };
             })
     ].filter(measure => measure.values.some(isBiomarkerHistoryValue));
     const firstBiomarkerIndex = measures.findIndex(measure => !measure.clock);
@@ -6949,7 +7033,6 @@ function renderBiomarkerHistory(history, athletes) {
     measures.forEach((measure, measureIndex) => {
         const measuredIndices = measure.values.flatMap((value, index) => isBiomarkerHistoryValue(value) ? [index] : []);
         const latestIndex = measuredIndices.at(-1);
-        const latest = measure.values[latestIndex];
         const row = document.createElement('tr');
         row.className = 'result-summary' + (measure.clock ? ' result-clock'
             : measureIndex === firstBiomarkerIndex && firstBiomarkerIndex > 0 ? ' result-first-biomarker' : '');
@@ -7008,7 +7091,7 @@ function renderBiomarkerHistory(history, athletes) {
         result.className = 'biomarker-overview-result';
         const current = document.createElement('span');
         current.className = 'biomarker-overview-current';
-        current.textContent = formatResultValue(latest, measure, measure.upperBounds?.has(history.labels[latestIndex]));
+        current.textContent = formatResultValue(measure, latestIndex, history.labels[latestIndex]);
         readingChars = Math.max(readingChars, current.textContent.length);
         const arrow = document.createElement('span');
         arrow.className = 'biomarker-overview-arrow';
@@ -7047,10 +7130,12 @@ function renderBiomarkerHistory(history, athletes) {
 // Calculate from unrounded canonical readings; format at their displayed precision.
 function createResultChange(measure, indices) {
     if (indices.length < 2) return null;
-    const first = Number(measure.values[indices[0]]);
-    const latest = Number(measure.values[indices.at(-1)]);
+    const firstIndex = indices[0];
+    const latestIndex = indices.at(-1);
+    const first = Number(measure.values[firstIndex]);
+    const latest = Number(measure.values[latestIndex]);
     if (!Number.isFinite(first) || !Number.isFinite(latest) || !Number.isFinite(latest - first)) return null;
-    const precision = Math.max(resultDisplayDecimals(measure.values[indices[0]], measure), resultDisplayDecimals(measure.values[indices.at(-1)], measure));
+    const precision = Math.max(resultDisplayDecimals(measure, firstIndex), resultDisplayDecimals(measure, latestIndex));
     const delta = precision <= 100 ? Number((latest - first).toFixed(precision)) : latest - first;
     const change = document.createElement('span');
     change.className = 'biomarker-overview-change';
@@ -7090,7 +7175,7 @@ function createClockHistory(history, measure, indices) {
         reading.setAttribute('role', 'listitem');
         reading.dataset.date = history.labels[index];
         reading.title = formatResultDate(history.labels[index]);
-        reading.textContent = formatResultValue(measure.values[index], measure);
+        reading.textContent = formatResultValue(measure, index);
         reading.setAttribute('aria-label', `${reading.title}: ${reading.textContent} years`);
         track.appendChild(reading);
     });
@@ -7203,7 +7288,7 @@ function createResultHistoryTable(history, measure) {
         cell.appendChild(time);
         row.appendChild(cell);
         const result = row.insertCell();
-        result.textContent = formatResultValue(measure.values[index], measure, measure.upperBounds?.has(date));
+        result.textContent = formatResultValue(measure, index, date);
         if (!isBiomarkerHistoryValue(measure.values[index])) result.setAttribute('aria-label', 'Not available');
     });
     return table;
@@ -7213,14 +7298,13 @@ function getResultComparisonPoints(history, measure) {
     history.comparisonHistories ||= history.sourceAthletes.map(buildBiomarkerHistory);
     const points = [];
     history.comparisonHistories.forEach(data => {
-        const values = measure.clock === 'bortz' ? data.bortzAges
-            : measure.clock === 'pheno' ? data.phenoAges : data.biomarkersRaw[measure.key];
+        const series = getResultSeries(data, measure.key);
         data.labels.forEach((date, index) => {
-            const value = values[index];
+            const value = series.values[index];
             if (!isBiomarkerHistoryValue(value) || !Number.isFinite(data.chronologicalAges[index])) return;
             points.push({ date, x: data.chronologicalAges[index], y: Number(value),
                 name: data.athleteName, athleteKey: data.athleteKey, isAthlete: data.athleteKey === history.athleteKey, index,
-                upperBound: measure.key === 'CRP (mg/L)' && data.crpUpperBounds.has(date) });
+                reading: formatResultValue(series, index, date) });
         });
     });
     return points.sort((a, b) => a.x - b.x || a.date.localeCompare(b.date));
@@ -7396,7 +7480,7 @@ function drawResultPlot(state) {
                             title: items => items.length ? titleLines(items[0].raw.name) : '',
                             beforeBody: items => items.length ? formatResultDate(items[0].raw.date) : '',
                             label: item => [
-                                ...titleLines(`${measure.name}: ${formatResultValue(item.raw.value ?? item.raw.y, measure, item.raw.upperBound)} ${measure.unit}`),
+                                ...titleLines(`${measure.name}: ${item.raw.reading} ${measure.unit}`),
                                 ...titleLines(`Chronological age: ${Number(item.raw.x).toFixed(1)} years`)
                             ]
                         }

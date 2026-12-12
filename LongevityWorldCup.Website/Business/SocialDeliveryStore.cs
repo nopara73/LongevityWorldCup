@@ -10,7 +10,7 @@ internal sealed record PendingSocialDelivery(EventItem Event, SocialHeadline Hea
 
 internal sealed record SocialPostReceipt(string Id, string Url);
 
-public sealed class SocialDeliveryStore(DatabaseManager db)
+public sealed partial class SocialDeliveryStore(DatabaseManager db)
 {
     internal const string Bluesky = "bluesky";
     internal const string WebPush = "webpush";
@@ -61,6 +61,7 @@ public sealed class SocialDeliveryStore(DatabaseManager db)
         cmd.Parameters.AddWithValue("@baselineSelected", baselineSelectedTargets ? 1 : 0);
         cmd.Parameters.AddWithValue("@now", Timestamp(DateTimeOffset.UtcNow));
         cmd.ExecuteNonQuery();
+        if (platform == Instagram) InitializeInstagramSpotlights(cmd);
         tx.Commit();
     });
 

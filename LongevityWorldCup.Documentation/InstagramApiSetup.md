@@ -43,11 +43,22 @@ The daily job selects at most one eligible Event at **15:12 UTC**. The minute jo
 handles selected Custom Events and retries of prepared announcements. Both share a
 dispatch gate. Instagram announces every recorded donation and every athlete-count
 milestone the competition emits. Milestones use their designated artwork when available.
-Automatic ranking posts cover first through third overall in the Ultimate League.
-Podium updates expire after seven days and athletes have a two-day posting cooldown.
+Overall podium changes use the standings card. The individual clock card can appear
+when an athlete first enters the overall top ten at #4–10 or beats their previous
+best age reduction by at least three years on the same Ultimate League clock.
+For personal bests the accepted panel must be the latest ranked result, tested
+within 30 days of acceptance. A first submission or clock switch alone cannot qualify.
+Athlete updates expire after seven days and have a two-day posting cooldown.
 Donations, athlete-count milestones, and admin-selected Custom Events remain eligible while queued.
 
-Overall podium posts use the Prism foil athlete card and label the rank as overall.
+Individual results follow existing announcements in the queue. At most one can post
+in seven days, with 90 days between individual cards for the same athlete. A linked
+Instagram account is preferred when choosing among eligible results. Enabling the
+feature skips existing results while retaining their rank history.
+To preview the current standings or an individual ranked result, POST
+`{"platform":"instagram","instagramPodiumRank":2}` or
+`{"platform":"instagram","instagramResultSlug":"athlete-slug"}` to
+`/api/custom-event-preview/image`. Both return a 1080 × 1350 PNG without queuing a post.
 Every post includes a JPEG, a caption, and alt text. Images are public, immutable content-addressed files
 in `wwwroot/generated/instagram/`, which deployment preserves. Unsupported image
 dimensions are padded to a supported square. Captions have a conservative 2,200

@@ -8,15 +8,18 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CheckInTimeout_AStalledResponseBodyRetainsTheDraftAndCanRetry(bool withPhotos)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    public async Task CheckInTimeout_AStalledResponseBodyRetainsTheDraftAndCanRetry(bool withPhotos, bool reattach, bool truncated)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         var state = CheckInWorkspaceState();
         var page = await OpenCheckInWorkspaceAsync(context, state);
         await page.Clock.InstallAsync();
         var requests = 0;
+        var retryRequest = new TaskCompletionSource<IRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
         var backOnline = false;
         const string originalNote = "Keep this stalled draft.";
         const string editedNote = "Edited after the connection returned.";
@@ -33,12 +36,10 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await page.RouteAsync("**/api/longevitymaxxing/check-in", async route =>
         {
             requests++;
+            retryRequest.TrySetResult(route.Request);
             var saved = SavedCheckIn(withPhotos ? editedNote : originalNote, 0);
             if (withPhotos)
             {
-                // The first upload committed. Editing its note must send only the new text.
-                Assert.StartsWith("application/json", route.Request.Headers["content-type"]);
-                Assert.Contains(editedNote, route.Request.PostData);
                 saved["images"] = JsonSerializer.SerializeToNode(new[] { CheckInImage("/generated/longevitymaxxing/check-in-photos/walk.webp") });
             }
             state["eligibleDays"]![0]!["existing"] = saved;
@@ -55,6 +56,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
                                 document.documentElement.setAttribute('data-stalled-checkin-body', 'true');
                                 options.signal.addEventListener('abort', () => controller.error(new DOMException('Aborted body', 'AbortError')), {once:true});
                                 controller.enqueue(new TextEncoder().encode('{'));
+                                window.endTruncatedReply = () => controller.close();
                             }
                         }), {status:200, headers:{'content-type':'application/json'}});
                     }
@@ -73,9 +75,14 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(save).ToHaveAccessibleNameAsync("Saving…");
         await Assertions.Expect(save).ToHaveAttributeAsync("aria-busy", "true");
         await Assertions.Expect(form.Locator("[data-checkin-progress]")).ToBeEmptyAsync();
-        await page.Clock.FastForwardAsync(65001);
-        await receiptUnavailable.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        await page.Clock.FastForwardAsync(31000);
+        if (truncated)
+            await page.EvaluateAsync("() => window.endTruncatedReply()");
+        else
+        {
+            await page.Clock.FastForwardAsync(65001);
+            await receiptUnavailable.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await page.Clock.FastForwardAsync(31000);
+        }
         await Assertions.Expect(save).ToHaveTextAsync("Retry");
         await Assertions.Expect(save).ToBeEnabledAsync();
         Assert.Null(await save.GetAttributeAsync("aria-busy"));
@@ -85,8 +92,21 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(form.Locator("[data-photo-previews] img")).ToHaveCountAsync(withPhotos ? 1 : 0);
         Assert.Equal(0, requests);
         backOnline = true;
+        if (reattach)
+        {
+            await form.Locator("[data-remove-photo]").ClickAsync();
+            await AddCheckInPhotosAsync(form, "walk.png");
+            await Assertions.Expect(form.Locator("[data-photo-previews] img")).ToHaveCountAsync(1);
+        }
         if (withPhotos) await form.Locator("textarea").FillAsync(editedNote);
         await save.ClickAsync();
+        if (withPhotos)
+        {
+            // The first upload committed. Editing its note must send only the new text.
+            var retry = await retryRequest.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.StartsWith("application/json", retry.Headers["content-type"]);
+            Assert.Contains(editedNote, retry.PostData);
+        }
         await Assertions.Expect(page.Locator(".lmx-checkin-switcher button[data-day='17'] em")).ToHaveTextAsync("Saved");
         Assert.Equal(1, requests);
     }

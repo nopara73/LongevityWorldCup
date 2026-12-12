@@ -10,7 +10,7 @@
     <script src="{{ASSET_SITE_STATISTICS_TRACKING_JS}}" defer></script>
     <link rel="stylesheet" href="{{ASSET_BIOAGEFORM_CSS}}">
     <link rel="stylesheet" href="{{ASSET_ENTRY_JOURNEY_CSS}}">
-    <link rel="expect" href="#lwc-site-header" blocking="render">
+    <link rel="expect" href="#inputForm" blocking="render">
     <link rel="stylesheet" href="{{ASSET_APPLY_FLOW_FEEL_CSS}}">
     <script src="{{ASSET_APPLY_FLOW_FEEL_JS}}" defer></script>
     <link rel="stylesheet" href="{{ASSET_APPLY_CARD_CSS}}">
@@ -692,6 +692,14 @@
                 #personalDetails > #divisionError { grid-area: division-error; }
                 #personalDetails > label[for="flag"] { grid-area: flag-label; }
                 #personalDetails > .autocomplete-container { grid-area: flag-input; }
+                #personalDetails > #flagImpact:not([hidden]) {
+                    grid-column: 1 / -1;
+                    display: grid;
+                    grid-auto-flow: column;
+                    grid-auto-columns: minmax(0, 1fr);
+                    gap: 1rem;
+                }
+                #flagImpact .flag-impact-row { justify-content: center; }
             }
 
             #inputForm.bioageform > fieldset > label {
@@ -974,7 +982,8 @@
             <form id="descriptionForm" class="bioageform" data-aos="fade" data-aos-duration="700" data-aos-delay="450">
                 <div class="convergence-visual">
                     <picture id="illustrationPicture" style="display:''">
-                        <source type="image/webp" srcset="../assets/content-images/apply-arena.webp">
+                        <source type="image/webp" srcset="../assets/content-images/apply-arena-640.webp 640w, ../assets/content-images/apply-arena-1280.webp 1280w, ../assets/content-images/apply-arena.webp 2170w"
+                                sizes="(max-width: 240px) calc(100vw - 6px), (max-width: 640px) calc(100vw - 2rem - 2px), min(638px, 100vw - 3rem - 2px)">
                         <source type="image/jpeg" srcset="../assets/content-images/apply-arena.jpg">
                         <img id="illustrationImage" src="../assets/content-images/apply-arena.jpg" alt="Hooded applicant enters a sunlit stadium with longevity athletes" class="illustration" width="2170" height="725" loading="eager" fetchpriority="high" decoding="async">
                     </picture>
@@ -1039,6 +1048,7 @@
                         <input type="text" id="flag" name="flag" required aria-required="true" aria-describedby="flagError" minlength="3" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Cyberspace" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="flag-autocomplete-list">
                         <span id="flagError" class="error-message" aria-live="polite"></span>
                     </div>
+                    <div id="flagImpact" class="flag-impact" role="status" aria-live="polite" aria-atomic="true" hidden></div>
                 </fieldset>
                 <fieldset id="privacyDetails">
                     <p>
@@ -1305,6 +1315,17 @@
 
         // Restore before asynchronous modules or directory reads can delay typing.
         initializeApplicationDraft();
+        const invitedFlag = urlParams.get('team');
+        if (invitedFlag !== null) {
+            // Consume an invitation once. Subsequent reloads restore the entrant's edits.
+            const cleanUrl = new URL(location.href);
+            cleanUrl.searchParams.delete('team');
+            history.replaceState(history.state, '', cleanUrl);
+            if (!isFake && validateFlag(invitedFlag).valid) {
+                document.getElementById('flag').value = invitedFlag.trim();
+                saveApplicationDraft();
+            }
+        }
 
         // Update the progress bar to the appropriate stage
         // Assuming updateMainProgress and updateSubProgress are defined elsewhere
@@ -1811,26 +1832,6 @@
                 : '/pheno-age';
         }
 
-        function normalizeCheckoutLink(value) {
-            if (typeof value !== 'string') return null;
-            const trimmed = value.trim();
-            if (!trimmed) return null;
-            try {
-                const checkoutUrl = new URL(trimmed, window.location.origin);
-                return checkoutUrl.protocol === 'http:' || checkoutUrl.protocol === 'https:'
-                    ? checkoutUrl.href
-                    : null;
-            } catch (_) {
-                return null;
-            }
-        }
-
-        function getCheckoutLink(submitResult) {
-            return submitResult && submitResult.paymentRequired
-                ? normalizeCheckoutLink(submitResult.checkoutLink)
-                : null;
-        }
-
         function isPaymentRequired(submitResult) {
             return !!(submitResult && submitResult.paymentRequired);
         }
@@ -1856,7 +1857,7 @@
             applyCard.classList.add('is-stamped');
             window.LwcInitialView.hold();
             await window.clearProofRedactionDraft?.(proofRedactionScope);
-            const checkoutLink = getCheckoutLink(submitResult);
+            const checkoutLink = window.getApplicationCheckoutLink(submitResult);
             const invoiceId = getInvoiceId(submitResult);
             const paymentRequired = isPaymentRequired(submitResult);
             const paymentUnavailable = isPaymentUnavailable(submitResult);
@@ -1993,6 +1994,28 @@
         let stageEntranceTimer = 0;
         let hasShownFirstStage = false;
         let stageIllustrationVersion = 0;
+        // Phones and standard screens take a banner sized for them. While a stage is
+        // read, the next stage's banner downloads quietly, so Next shows it at once.
+        const stageBanners = ['apply-arena', 'apply-encouragement', 'apply-interview', 'apply-reveal', 'apply-bloodwork', 'apply-daydream', 'apply-first-step'];
+        const bannerSrcset = (imageName, width) => [640, 1280]
+            .map(size => `../assets/content-images/${imageName}-${size}.webp ${size}w`)
+            .concat(`../assets/content-images/${imageName}.webp ${width}w`)
+            .join(', ');
+        const warmedBanners = new Set();
+        function warmNextBanner(stage, currentSrc) {
+            const nextName = stageBanners[stage];
+            if (!nextName || navigator.connection?.saveData) return;
+            // All seven scenes share the same variant suffixes. Reuse the browser's
+            // selected file so a resize or JPEG fallback warms only the next scene.
+            const source = currentSrc.replace('/' + stageBanners[stage - 1], '/' + nextName);
+            if (warmedBanners.has(source)) return;
+            warmedBanners.add(source);
+            const image = new Image();
+            image.fetchPriority = 'low';
+            image.decoding = 'async';
+            image.src = source;
+            image.decode().catch(() => warmedBanners.delete(source));
+        }
         const stageEntranceMotion = window.matchMedia('(prefers-reduced-motion: no-preference)');
         function cancelStageEntrance() {
             window.clearTimeout(stageEntranceTimer);
@@ -2044,8 +2067,9 @@
             const webpSource = illustrationPicture.querySelector('source[type="image/webp"]');
             const jpegSource = illustrationPicture.querySelector('source[type="image/jpeg"]');
 
-            function updateIllustration(imageName, format, webpSource, jpegSource, illustrationImage, width = 2172, height = 724) {
-                const source = `../assets/content-images/${imageName}.${format}`;
+            function updateIllustration(width = 2172, height = 724) {
+                const imageName = stageBanners[stage - 1];
+                const source = `../assets/content-images/${imageName}.jpg`;
                 if (illustrationImage.getAttribute('src') === source && illustrationPicture.dataset.bannerState === 'ready') return;
                 const version = ++stageIllustrationVersion;
                 illustrationPicture.dataset.bannerState = 'loading';
@@ -2054,7 +2078,10 @@
                 const reveal = async () => {
                     try {
                         await illustrationImage.decode();
-                        if (version === stageIllustrationVersion) illustrationPicture.dataset.bannerState = 'ready';
+                        if (version === stageIllustrationVersion) {
+                            illustrationPicture.dataset.bannerState = 'ready';
+                            warmNextBanner(stage, illustrationImage.currentSrc);
+                        }
                     } catch (_) {
                         if (version === stageIllustrationVersion && illustrationImage.complete && !illustrationImage.naturalWidth) {
                             illustrationPicture.dataset.bannerState = 'failed';
@@ -2066,8 +2093,8 @@
                     if (version === stageIllustrationVersion) illustrationPicture.dataset.bannerState = 'failed';
                 };
                 illustrationImage.loading = 'eager';
-                webpSource.srcset = `../assets/content-images/${imageName}.webp`;
-                jpegSource.srcset = `../assets/content-images/${imageName}.${format}`;
+                webpSource.srcset = bannerSrcset(imageName, width);
+                jpegSource.srcset = source;
                 illustrationImage.src = source;
                 illustrationImage.width = width;
                 illustrationImage.height = height;
@@ -2086,7 +2113,7 @@
                 case 1:
                     // Stage 1: Enter the Arena
                     document.querySelector('h1').textContent = "Enter the arena";
-                    updateIllustration("apply-arena", "jpg", webpSource, jpegSource, illustrationImage, 2170, 725);
+                    updateIllustration(2170, 725);
                     illustrationImage.alt = "Hooded applicant enters a sunlit stadium with longevity athletes";
                     document.getElementById('personalDetails').style.display = '';
                     nextButton.innerHTML = '<span class="flow-action__label">Next</span><i class="fas fa-arrow-right" aria-hidden="true"></i>';
@@ -2107,7 +2134,7 @@
                 case 2:
                     // Stage 2: Finding Your Why
                     document.querySelector('h1').textContent = "Finding your why";
-                    updateIllustration("apply-encouragement", "jpg", webpSource, jpegSource, illustrationImage);
+                    updateIllustration();
                     illustrationImage.alt = "Dave Pascoe offers a helping hand to the hooded applicant";
                     document.getElementById('whyField').style.display = 'block';
                     nextButton.innerHTML = '<span class="flow-action__label">Next</span><i class="fas fa-arrow-right" aria-hidden="true"></i>';
@@ -2126,7 +2153,7 @@
                 case 3:
                     // Stage 3: The price of glory
                     document.querySelector('h1').textContent = "The price of glory";
-                    updateIllustration("apply-interview", "jpg", webpSource, jpegSource, illustrationImage);
+                    updateIllustration();
                     illustrationImage.alt = "Siim Land and Wong join the hooded applicant for a press interview";
                     document.getElementById('privacyText').style.display = '';
                     document.getElementById('privacyDetails').style.display = '';
@@ -2140,7 +2167,7 @@
                 case 4:
                     // Stage 4: Almost There
                     document.querySelector('h1').textContent = "Almost there";
-                    updateIllustration("apply-reveal", "jpg", webpSource, jpegSource, illustrationImage);
+                    updateIllustration();
                     illustrationImage.alt = "The applicant lifts their hood to reveal their identity";
                     document.getElementById('profilePicText').style.display = '';
                     document.getElementById('profileUploadSection').style.display = '';
@@ -2167,7 +2194,7 @@
                 case 5:
                     // Stage 5: Don't Trust, Verify
                     document.querySelector('h1').textContent = "Don't trust, verify";
-                    updateIllustration("apply-bloodwork", "jpg", webpSource, jpegSource, illustrationImage);
+                    updateIllustration();
                     illustrationImage.alt = "A surprised judge examines the applicant's bloodwork";
                     document.getElementById('proofText').style.display = '';
                     document.getElementById('proofUploadSection').style.display = '';
@@ -2196,7 +2223,7 @@
                 case 6:
                     // Stage 6: Final Details
                     document.querySelector('h1').textContent = "Final details";
-                    updateIllustration("apply-daydream", "jpg", webpSource, jpegSource, illustrationImage);
+                    updateIllustration();
                     illustrationImage.alt = "The applicant imagines a trophy victory alongside longevity athletes";
                     document.getElementById('finalDetailsText').style.display = '';
                     document.getElementById('finalDetails').style.display = '';
@@ -2220,7 +2247,7 @@
                 case 7:
                     // Stage 7: Application
                     document.querySelector('h1').textContent = "Application";
-                    updateIllustration("apply-first-step", "jpg", webpSource, jpegSource, illustrationImage);
+                    updateIllustration();
                     illustrationImage.alt = "The applicant takes a first step across the stadium's painted field line";
                     document.getElementById('congratsText').style.display = '';
                     document.getElementById('applyDetails').style.display = '';
@@ -2362,10 +2389,16 @@
             ])
                 .then(([flags, athletes]) => {
                     const flagOptions = window.LwcFlags.buildFlagOptions(flags, athletes);
-                    window.LwcFlags.bindAutocomplete(document.getElementById('flag'), {
+                    const input = document.getElementById('flag');
+                    window.LwcFlags.bindAutocomplete(input, {
                         getOptions: () => flagOptions,
                         inline: true
                     });
+                    if (!isFake && Array.isArray(athletes) && athletes.length) {
+                        window.LwcBioAgeRankPreview?.bindFlagPreview(
+                            input, document.getElementById('flagImpact'), flagOptions, athletes,
+                            getSessionItem('biomarkerData'), getSessionItem('bioageClock'));
+                    }
                 });
 
             const fallbackDivisions = ["Men's", "Women's", "Open"];
@@ -2558,7 +2591,7 @@
                         if (submissionWait) void submissionWait('error');
                         else hideLoading();
                         const displayError = error && error.message ? error.message : String(error);
-                        const alertMessage = `Your connection was interrupted. Your application may have been received. Submission ID: ${submissionId}. Please contact LWC before trying again.`;
+                        const alertMessage = window.applicationSubmissionWarning(error, submissionKind, submissionId);
                         void window.trySendApplicationSubmissionReport(applicantData, submissionId, 'failed', submissionKind, {
                             type: error && error.name || 'Error',
                             message: displayError

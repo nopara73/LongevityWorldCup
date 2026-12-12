@@ -811,14 +811,15 @@
             try {
                 const response = await fetch('/api/application/payment-status', {
                     method: 'POST',
+                    redirect: 'error',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ invoiceId: pending.invoiceId }),
                     signal: controller.signal
                 });
-                if (!response.ok) throw new Error('Payment status unavailable');
+                if (response.status !== 200) throw new Error('Payment status unavailable');
                 const result = await response.json();
                 if (paymentCheckStopped || paymentCheckAbort !== controller) return;
-                if (!result || result.checkedInvoice !== true || typeof result.isPaid !== 'boolean') {
+                if (!result || result.success === false || result.checkedInvoice !== true || typeof result.isPaid !== 'boolean') {
                     throw new Error('Payment status unconfirmed');
                 }
 

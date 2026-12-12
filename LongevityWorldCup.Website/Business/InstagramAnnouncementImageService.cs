@@ -20,7 +20,7 @@ namespace LongevityWorldCup.Website.Business;
 // Instagram gets a portrait composition, not a small landscape text fallback.
 public sealed class InstagramAnnouncementImageService(
     IWebHostEnvironment environment, AthleteDataService athletes, IHttpClientFactory http,
-    ILogger<InstagramAnnouncementImageService> log)
+    ILogger<InstagramAnnouncementImageService> log, TimeProvider? clock = null)
 {
     private const int Width = 1080;
     private const int Height = 1350;
@@ -47,8 +47,14 @@ public sealed class InstagramAnnouncementImageService(
                     throw new InvalidOperationException("Prepared Instagram artwork must be 1080 by 1350 pixels.");
                 return await EncodePngAsync(portrait, ct);
             }
+            if (visual.IndividualResult is { } result)
+                return await RenderCardAsync(result, ct);
             if (visual.Placement is { } placement)
-                return await RenderPlacementAsync(placement, visual.Headline, visual.AthleteSlugs[0], ct);
+            {
+                var card = AthleteCard(visual.AthleteSlugs[0], placement, visual.Headline)
+                    ?? throw new InvalidOperationException("An Instagram placement needs a featured athlete.");
+                return await RenderCardAsync(card, ct);
+            }
             artworkPath ??= visual.Artwork?.FullPath(environment.WebRootPath);
             _bold ??= _fonts.Add(Asset("fonts", "Poppins-Bold.ttf"));
             _regular ??= _fonts.Add(Asset("fonts", "Poppins-Regular.ttf"));
@@ -127,48 +133,34 @@ public sealed class InstagramAnnouncementImageService(
         return stream;
     }
 
-    private async Task<MemoryStream> RenderPlacementAsync(InstagramPlacement placement, string name, string slug, CancellationToken ct)
+    internal async Task<MemoryStream?> PreviewAthleteAsync(string? resultSlug, int? podiumRank, CancellationToken ct)
     {
-        var fonts = ShareCardCanvas.GetFonts(environment.WebRootPath);
-        using var image = new Image<Rgba32>(Width, Height, Ink);
-        var athlete = FindAthlete(athletes.GetAthletesSnapshot().OfType<JsonObject>(), slug);
-        var portrait = ProfilePath(athlete?["ProfilePic"]?.GetValue<string>());
-        using var photo = portrait is null ? null : await LoadPlacementPhotoAsync(portrait, ct);
-        // The frame's transparent portrait window starts at (59, 195).
-        if (photo is null)
-            image.Mutate(x => ShareCardCanvas.DrawMonogramDisc(x, fonts, name, 600, 625, 230, Teal));
-        else
+        await _gate.WaitAsync(ct);
+        try
         {
-            photo.Mutate(x => x.AutoOrient().Resize(new ResizeOptions { Size = new Size(960, 925), Mode = ResizeMode.Crop }));
-            image.Mutate(x => x.DrawImage(photo, new Point(59, 195), 1f));
+            var placement = podiumRank is int rank ? new InstagramPlacement(rank, InstagramPlacement.Overall) : null;
+            var card = AthleteCard(resultSlug, placement);
+            return card is null ? null : await RenderCardAsync(card, ct);
         }
+        finally { _gate.Release(); }
+    }
 
-        using var frame = await ImageInput.LoadAsync<Rgba32>(Asset("social", "instagram-prism-frame.webp"), ct);
-        var rank = FormattableString.Invariant($"#{placement.Place}");
-        var rankFont = fonts.Display.CreateFont(154, FontStyle.Bold);
-        var silver = new LinearGradientBrush(new PointF(80, 220), new PointF(112, 364), GradientRepetitionMode.None,
-            new ColorStop(0, Color.ParseHex("9eb5ca")), new ColorStop(.38f, Color.ParseHex("f8efdb")),
-            new ColorStop(.50f, Color.ParseHex("d3c9e1")), new ColorStop(.52f, Color.ParseHex("8a9eaa")),
-            new ColorStop(1, Color.ParseHex("d7efe9")));
-        var (lines, nameFont) = ShareCardCanvas.FitHeadline(fonts, name, 108, 62, 940, 2, 46);
-        if (lines.Count > 1)
-            (lines, nameFont) = ShareCardCanvas.FitHeadline(fonts, name, 66, 62, 940, 2, 46);
-        var lineHeight = nameFont.Size * 1.09f;
-        var league = placement.Leaderboard.ToUpperInvariant();
-        var leagueFont = ImageTextLayout.FitFontToWidth(fonts.Display, league, 46, 30, 932);
-        image.Mutate(ctx =>
-        {
-            ctx.DrawImage(frame, Point.Empty, 1f);
-            ctx.DrawText(rank, rankFont, silver, Pens.Solid(Ink, 5), new PointF(69, 207));
-            ShareCardCanvas.DrawLines(ctx, fonts, lines, nameFont, Color.White, 70,
-                1122 - lines.Count * lineHeight / 2, lineHeight);
-            ctx.DrawText(league, leagueFont, Ink, new PointF(72, ShareCardCanvas.CenterTextY(league, leagueFont, 1267)));
-        });
+    private InstagramAthleteCard? AthleteCard(string? slug, InstagramPlacement? placement, string? name = null) =>
+        InstagramAthleteCard.Create(athletes.GetAthletesSnapshot(), (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime,
+            slug, placement, name);
+
+    private async Task<MemoryStream> RenderCardAsync(InstagramAthleteCard card, CancellationToken ct)
+    {
+        var renderer = new InstagramAthleteCardRenderer(ShareCardCanvas.GetFonts(environment.WebRootPath), LoadPlacementPhotoAsync);
+        using var image = new Image<Rgba32>(Width, Height);
+        var logo = Asset("HdLogo_thumb_sm.png");
+        await renderer.DrawAsync(image, card, File.Exists(logo) ? logo : Asset("HdLogo.png"), ct);
         return await EncodePngAsync(image, ct);
     }
 
-    private async Task<Image<Rgba32>?> LoadPlacementPhotoAsync(string path, CancellationToken ct)
+    private async Task<Image<Rgba32>?> LoadPlacementPhotoAsync(string? url, CancellationToken ct)
     {
+        if (ProfilePath(url) is not { } path) return null;
         try { return await ImageInput.LoadAsync<Rgba32>(path, ct); }
         catch (Exception ex) when (ex is IOException or UnknownImageFormatException or InvalidImageContentException)
         {

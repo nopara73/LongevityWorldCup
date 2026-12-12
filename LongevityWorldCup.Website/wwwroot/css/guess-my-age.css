@@ -231,7 +231,7 @@
 }
 
 #detailsModal .modal-content.guess-mode:not(.gma-result-ready) > #closeAthleteDetailsModal,
-#detailsModal .modal-content.guess-mode > .modal-sticky-header {
+#detailsModal .modal-content.guess-mode > .athlete-header-anchor {
     display: none !important;
 }
 

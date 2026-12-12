@@ -19,13 +19,12 @@ public sealed class InstagramAnnouncementService(
 
     public async Task DispatchAsync(bool customOnly, CancellationToken ct = default)
     {
-        _ = events; // Finish schema initialization and historical baselining first.
         if (!api.IsConfigured || !await _dispatchGate.WaitAsync(0, ct)) return;
         try
         {
             await api.EnsureAccessTokenFreshAsync(ct);
             var now = time.GetUtcNow();
-            var candidates = athletes.ReadPublishedEvents(() => deliveries.GetPending(SocialDeliveryStore.Instagram, customOnly, now));
+            var (candidates, spotlights) = athletes.ReadPublishedEvents(() => Candidates(customOnly, now));
             if (candidates.Count == 0) return;
 
             var snapshot = athletes.GetAthletesForX();
@@ -35,23 +34,30 @@ public sealed class InstagramAnnouncementService(
             var mentions = snapshot.ToDictionary(x => x.Slug, x => x.MentionFor(SocialPlatform.Instagram), StringComparer.OrdinalIgnoreCase);
             string ResolveMention(string slug) => mentions.GetValueOrDefault(slug) ?? ResolveName(slug);
 
-            foreach (var pending in candidates)
+            // Preserve the queue's existing order for retries and announcements.
+            // New result cards follow those, with a taggable athlete preferred.
+            var ordered = candidates.OrderBy(p => spotlights.ContainsKey(p.Event.Id))
+                .ThenByDescending(p => spotlights.TryGetValue(p.Event.Id, out var result) &&
+                    mentions.GetValueOrDefault(result.Slug) is not null);
+            foreach (var pending in ordered)
             {
                 ct.ThrowIfCancellationRequested();
                 var item = pending.Event;
+                spotlights.TryGetValue(item.Id, out var spotlight);
                 // Recheck even prepared containers until media_publish starts. Once attempted,
                 // keep the original request available for receipt recovery.
                 if (pending.FirstAttemptAtUtc is null)
                 {
                     var skip = pending.HiddenForMissingAthlete ? "MissingAthlete" :
-                        SocialEventSkipPolicy.InstagramSkipReason(item, pending.Headline, now)?.ToString();
+                        SocialEventSkipPolicy.InstagramSkipReason(item, pending.Headline, now, spotlight)?.ToString();
                     if (skip is not null)
                     {
                         deliveries.SkipUnattempted(SocialDeliveryStore.Instagram, item.Id, skip, now);
                         continue;
                     }
                 }
-                var subject = pending.Headline.Subject;
+                if (spotlight is not null && deliveries.InstagramSpotlightOnCooldown(item.Id, spotlight.Slug, now)) continue;
+                var subject = spotlight?.Slug ?? pending.Headline.Subject;
                 if (pending.RecordJson is null && subject is not null &&
                     deliveries.IsSubjectOnCooldown(SocialDeliveryStore.Instagram, subject, now)) continue;
 
@@ -60,13 +66,15 @@ public sealed class InstagramAnnouncementService(
                     var json = pending.RecordJson;
                     if (json is null)
                     {
-                        var request = await BuildRequestAsync(item, ResolveName, ResolveMention, ct);
+                        var request = await BuildRequestAsync(item, ResolveName, ResolveMention, ct, spotlight);
                         if (request is null)
                         {
                             deliveries.Skip(SocialDeliveryStore.Instagram, item.Id, SocialEventSkipReason.EmptyMessage.ToString(), now);
                             continue;
                         }
-                        (_, json) = deliveries.Prepare(SocialDeliveryStore.Instagram, item.Id, JsonSerializer.Serialize(request), subject, time.GetUtcNow());
+                        var key = spotlight is null ? null : SocialDeliveryStore.InstagramResultKeyPrefix + item.Id;
+                        (_, json) = deliveries.Prepare(SocialDeliveryStore.Instagram, item.Id, JsonSerializer.Serialize(request),
+                            subject, time.GetUtcNow(), key);
                     }
                     var prepared = JsonSerializer.Deserialize<InstagramPostRequest>(json)
                         ?? throw new InvalidOperationException("The saved Instagram request is invalid.");
@@ -107,14 +115,38 @@ public sealed class InstagramAnnouncementService(
         finally { _dispatchGate.Release(); }
     }
 
+    private (IReadOnlyList<PendingSocialDelivery>, Dictionary<string, InstagramSpotlight>) Candidates(
+        bool customOnly, DateTimeOffset now)
+    {
+        var pending = deliveries.GetPending(SocialDeliveryStore.Instagram, customOnly, now);
+        var possible = pending.Where(p => p.FirstAttemptAtUtc is null &&
+                InstagramSpotlight.IsCandidate(p.Event.Type, p.Event.Text) &&
+                p.Event.OccurredAtUtc >= now.UtcDateTime.AddDays(-7))
+            .Select(p => p.Event).ToArray();
+        if (possible.Length == 0) return (pending, []);
+
+        // Previous ranks matter even when the original event was never posted.
+        var history = events.GetEvents(EventType.NewRank)
+            .Concat(events.GetEvents(EventType.SeasonFinalResult))
+            .Concat(events.GetEvents(EventType.TestResultAccepted, fromUtc: now.UtcDateTime.AddDays(-7))).ToArray();
+        var board = new PublicLeaderboardSnapshot(athletes.GetAthletesSnapshot(), now.UtcDateTime.Date);
+        return (pending, InstagramSpotlight.Select(possible, history, board, now));
+    }
+
     internal async Task<InstagramPostRequest?> BuildRequestAsync(EventItem item, Func<string, string> resolveName,
-        Func<string, string> resolveMention, CancellationToken ct)
+        Func<string, string> resolveMention, CancellationToken ct, InstagramSpotlight? spotlight = null)
     {
         string caption;
         InstagramVisual visual;
         string alt;
         string? artworkPath = null;
-        if (item.Type == EventType.CustomEvent)
+        if (spotlight is not null)
+        {
+            caption = InstagramPost.Truncate(spotlight.Caption(resolveMention(spotlight.Slug)), InstagramPost.MaxCaptionLength);
+            alt = spotlight.AltText();
+            visual = new(spotlight.Card.Featured.Name, "", null, null, null, [spotlight.Slug], IndividualResult: spotlight.Card);
+        }
+        else if (item.Type == EventType.CustomEvent)
         {
             var plan = InstagramPost.BuildPlan(item.Id, item.Text, resolveMention, item.VisibleOnWebsite);
             caption = plan.PostText;

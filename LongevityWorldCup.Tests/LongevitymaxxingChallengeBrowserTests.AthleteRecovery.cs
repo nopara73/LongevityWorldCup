@@ -185,14 +185,17 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await page.RouteAsync("**/api/longevitymaxxing/signup", async route =>
         {
             signup = JsonSerializer.Deserialize<JsonElement>(route.Request.PostData!);
-            await FulfillJsonAsync(route, """{"message":"Check your email."}""");
+            await FulfillJsonAsync(route, """{"success":true,"message":"Check your email."}""");
         });
         await page.GotoAsync("/longevitymaxxing", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.Locator("#lmxSignupEmail").FillAsync("recover@example.test");
         await page.Locator("#lmxSignupName").FillAsync("Recovery Participant");
         Assert.Equal(0, await page.Locator(".lmx-athlete-feedback").CountAsync());
         await page.Locator("#lmxSignupForm button[type=submit]").ClickAsync();
-        await Assertions.Expect(page.Locator("#lmxSignupStatus")).ToContainTextAsync("Check your email.");
+        var confirmation = page.Locator("#lmxSignupDonePanel h2");
+        await Assertions.Expect(confirmation).ToBeVisibleAsync();
+        await Assertions.Expect(confirmation).ToHaveTextAsync("Open the link in your email");
+        await Assertions.Expect(page.Locator("#lmxSignupStatus")).ToBeEmptyAsync();
         Assert.NotNull(signup);
         Assert.Equal("Recovery Participant", signup.Value.GetProperty("displayName").GetString());
         Assert.Equal(JsonValueKind.Null, signup.Value.GetProperty("athleteLink").ValueKind);

@@ -1657,7 +1657,7 @@
                         if (submissionWait) void submissionWait('error');
                         else hideLoading();
                         const displayError = error && error.message ? error.message : String(error);
-                        const alertMessage = `Your connection was interrupted. Your change request may have been received. Submission ID: ${submissionId}. Please contact LWC before trying again.`;
+                        const alertMessage = window.applicationSubmissionWarning(error, submissionKind, submissionId);
                         void window.trySendApplicationSubmissionReport(applicantData, submissionId, 'failed', submissionKind, {
                             type: error && error.name || 'Error',
                             message: displayError

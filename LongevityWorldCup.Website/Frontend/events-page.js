@@ -2314,7 +2314,8 @@ const eventsPageAssets = document.currentScript.dataset;
 
                 const clockRaw = r.clockId ? String(r.clockId).trim() : "";
                 const clockNorm = clockRaw.toLowerCase().replace(/\s+/g,"");
-                const clockText = clockNorm === "phenoage" ? "Pheno Age" : (clockRaw || "Pheno Age");
+                const clockText = clockNorm === "bortzage" ? "Bortz Age"
+                    : clockNorm === "phenoage" ? "Pheno Age" : (clockRaw || "Pheno Age");
 
                 const ageDiffN = Number.isFinite(r.ageDiff) ? r.ageDiff : null;
                 const dir = (ageDiffN !== null && ageDiffN < 0) ? "younger" : "older";

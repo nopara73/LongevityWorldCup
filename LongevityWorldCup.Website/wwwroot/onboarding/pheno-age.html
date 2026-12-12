@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="{{ASSET_ENTRY_JOURNEY_CSS}}">
     <link rel="stylesheet" href="{{ASSET_BIOAGE_DATES_CSS}}">
     <script src="{{ASSET_BIOAGE_DATES_JS}}" defer></script>
-    <link rel="expect" href="#lwc-site-header" blocking="render">
+    <link rel="expect" href="#phenoAgeForm" blocking="render">
     <style>
         /* Match join-game biological age intro styling; align width with .bioageform */
         .lab-reassurance {
@@ -2333,7 +2333,7 @@
              if (isUpdate) {
                  window.location.href = '/proofs';
              } else {
-                 window.location.href = '/apply';
+                 window.location.href = window.LwcBioAgeRankPreview?.applicationUrl() || '/apply';
              }
         }
         function fillFakeData() {

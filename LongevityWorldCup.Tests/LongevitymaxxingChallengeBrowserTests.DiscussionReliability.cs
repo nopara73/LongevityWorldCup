@@ -100,7 +100,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             var payload = JsonNode.Parse(route.Request.PostData!)!.AsObject();
             payloads.Add(payload);
             if (payloads.Count == 1) await route.FulfillAsync(new() { Status = 503 });
-            else { AppendReliabilityReply(state, payload); await FulfillJsonAsync(route, state.ToJsonString()); }
+            else { AppendReliabilityReply(state, payload); await FulfillReplyMutationAsync(route, state.ToJsonString()); }
         });
         var thread = DiscussionThread(page, "p7", 5, "#lmxNotes");
         await thread.Locator("[data-discussion-reply-id='r3'] [data-discussion-reply-to]").ClickAsync();
@@ -178,7 +178,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
                 replies.Single(reply => (string?)reply!["id"] == "context-child")!["replyTo"] = null;
                 post["replyCount"] = post["replyCount"]!.GetValue<int>() - 1;
             }
-            await FulfillJsonAsync(route, state.ToJsonString());
+            await FulfillReplyMutationAsync(route, state.ToJsonString());
         });
         var thread = DiscussionThread(page, "p7", 5);
         var parentItem = thread.Locator("[data-discussion-reply-id='r6']");
@@ -374,7 +374,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             requested.SetResult();
             await release.Task;
             AppendReliabilityReply(state, payload);
-            await FulfillJsonAsync(route, state.ToJsonString());
+            await FulfillReplyMutationAsync(route, state.ToJsonString());
         });
         try
         {

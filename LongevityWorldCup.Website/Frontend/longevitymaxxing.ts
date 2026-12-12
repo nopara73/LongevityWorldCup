@@ -375,9 +375,12 @@
         garden: GardenState;
         pendingAdvicePrompt?: AdvicePrompt | null;
         updatedDiscussionThread?: ParticipantNote | null;
+        savedReplyId?: string | null;
+        deletedReplyId?: string | null;
     }
 
-    interface SignupResult {
+    interface EmailActionResult {
+        success: true;
         message: string;
     }
 
@@ -1110,8 +1113,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                     timeZoneId: requiredSelect("lmxSignupTimeZone").value,
                     athleteLink: getIdentityAthletePayload("signup")
                 };
-                const result = await postJson(`${API}/signup`, payload);
-                setStatus("lmxSignupStatus", result.message || "Check your email.", false);
+                await postJson(`${API}/signup`, payload);
+                window.LwcSiteStats?.trackGoogleKeyEvent?.("challenge_signup_succeeded");
+                setStatus("lmxSignupStatus", "", false);
                 signupForm.reset();
                 clearAthleteSelector("lmxSignupAthlete");
                 setIdentityMode("signup", "participant");
@@ -2024,11 +2028,13 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                     "This email preference link has been retired. Your Challenge emails are unchanged.",
                     false);
             } else {
-                await postJson(`${API}/stop-emails`, { token: params.get("stop") || "" });
-                setStatus(
-                    "lmxEmailActionStatus",
-                    "Challenge reminder emails stopped.",
-                    false);
+                try {
+                    const result = await postJson(`${API}/stop-emails`, { token: params.get("stop") || "" });
+                    setStatus("lmxEmailActionStatus", result.message, false);
+                } catch (err) {
+                    setStatus("lmxEmailActionStatus", hasProperties(err, "status")
+                        ? messageOf(err) : "Couldn’t confirm your email preference. Try the link again.", true);
+                }
             }
             shouldClean = true;
         }
@@ -6115,6 +6121,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 ...(publish ? { story: adviceStoryDraft?.body || "" } : {})
             });
             if (accessToken !== token) return;
+            if (result.participant.id !== participantState?.participant.id || result.pendingAdvicePrompt?.id === prompt.id) {
+                throw new Error("Couldn’t confirm the change.");
+            }
             try { sessionStorage.removeItem(adviceStoryStorageKey(prompt.id)); } catch { /* Nothing to clear. */ }
             adviceStoryDraft = null;
             dialog.close();
@@ -6410,7 +6419,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             const retained = (submittedDay.existing?.images || []).filter(image => !draft.removedPhotoNames.includes(photoName(image)));
             const submission = await prepareCheckInSubmission(key, currentAccessToken, values, notePhotos, retained.length, draft.removedPhotoNames);
             if (accessToken !== currentAccessToken) return;
-            const uploadPhotos = notePhotos.filter(photo => !submission.previouslySavedPhotos.has(photo));
+            const uploadPhotos = submission.photos.filter(photo => !submission.previouslySavedPhotos.has(photo));
             const payload: CheckInPayload = {
                 accessToken: currentAccessToken,
                 challengeDay: Number(form.dataset.day),
@@ -6480,9 +6489,15 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             if (quoteBucket && stillViewingSubmittedDay && !result.pendingAdvicePrompt) void showRandomCheckInQuote(quoteBucket);
         } catch (err) {
             if (accessToken === currentAccessToken) {
-                const received = checkInSubmissions.get(key)?.receipt === "received";
-                if (received) checkInErrors.set(key, { label: "Saved", message: "Retry to refresh this day." });
-                else if (err instanceof UnconfirmedCheckInError || isTemporaryCheckInFailure(err)) {
+                const attempt = checkInSubmissions.get(key);
+                // A truncated or mismatched success body can hide a committed upload.
+                // Check its receipt before retrying, including after editing the note.
+                if (attempt?.receipt === "unchecked" && (err instanceof UnconfirmedCheckInError ||
+                    (err instanceof ApiTransportError && err.httpStatus >= 200 && err.httpStatus < 300))) {
+                    attempt.receipt = "unknown";
+                }
+                if (attempt?.receipt === "received") checkInErrors.set(key, { label: "Saved", message: "Retry to refresh this day." });
+                else if (attempt?.receipt === "unknown" || err instanceof UnconfirmedCheckInError || isTemporaryCheckInFailure(err)) {
                     checkInErrors.set(key, { label: "Save unconfirmed", message: err instanceof UnconfirmedCheckInError ? err.message : "Your draft is here. Retry to check." });
                 } else checkInErrors.set(key, { label: "Not saved", message: messageOf(err) });
                 rolledBack = true;
@@ -6521,6 +6536,24 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
     async function prepareCheckInSubmission(key: string, token: string, values: string, photos: File[], savedPhotoCount: number, removedNames: string[]): Promise<CheckInSubmission> {
         const previous = checkInSubmissions.get(key);
+        if (previous && photos.length) {
+            // A picker creates a new File when the same picture is reattached. Compare
+            // upload bytes only for replacements, never on first submit or while typing.
+            const candidates = [...new Set([...previous.photos, ...previous.previouslySavedPhotos])]
+                .filter(file => !photos.includes(file));
+            if (candidates.length && photos.some(file => !previous.photos.includes(file))) {
+                const hash = async (file: File) => discussionPhotoHash(await prepareNotePhotoFile(file));
+                const hashes = await Promise.all(candidates.map(hash));
+                photos = await Promise.all(photos.map(async file => {
+                    if (previous.photos.includes(file) || previous.previouslySavedPhotos.has(file)) return file;
+                    const digest = await hash(file);
+                    const index = hashes.indexOf(digest);
+                    if (index < 0) return file;
+                    hashes.splice(index, 1);
+                    return candidates.splice(index, 1)[0]!;
+                }));
+            }
+        }
         if (previous && previous.values === values && previous.photos.length === photos.length && previous.photos.every((photo, i) => photo === photos[i])) return previous;
 
         const previouslySavedPhotos = new Set(previous?.previouslySavedPhotos);
@@ -6831,7 +6864,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         try {
             let result = await postJson(`${API}/edit`, { accessToken: currentAccessToken, timeZoneId: submittedTimeZone });
             // Reject the response before a concurrent refresh can supersede it.
-            if (result.participant.id !== draft.participantId) throw invalidApiResponse(`${API}/edit`);
+            if (result.participant.id !== draft.participantId ||
+                preferredTimeZoneId(result.participant.timeZoneId) !== preferredTimeZoneId(submittedTimeZone)) {
+                throw invalidApiResponse(`${API}/edit`);
+            }
             // A check-in may have completed while this older profile snapshot was in flight.
             // Picture-only updates are merged below without replacing the whole state.
             while (accessToken === currentAccessToken && responseState !== participantState) {
@@ -6891,7 +6927,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
             const result = await postForm(`${API}/profile-picture`, formData);
             if (profilePictureDraft !== draft || accessToken !== currentAccessToken || participantState.participant.id !== draft.participantId) return;
-            if (result.participant.id !== draft.participantId) throw invalidApiResponse(`${API}/profile-picture`);
+            if (result.participant.id !== draft.participantId || !result.participant.profileImageUrl?.trim()) {
+                throw invalidApiResponse(`${API}/profile-picture`);
+            }
             // This response owns only the picture. A concurrent timezone save or
             // another view may already have newer state and unfinished edits.
             const image = result.participant.profileImageUrl;
@@ -7195,6 +7233,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 let result = files.length
                     ? await postForm(`${API}/discussion/post/edit`, await discussionEditFormData(payload, files, photoUploads))
                     : await postJson(`${API}/discussion/post/edit`, payload);
+                const updated = result.updatedDiscussionThread;
+                const retained = note.images.filter(image => !removed.includes(photoName(image)));
+                if (result.participant.id !== note.participantId ||
+                    (updated && (updated.participantId !== note.participantId || updated.challengeDay !== note.challengeDay)) ||
+                    (updated?.note || "").replace(/\r\n/g, "\n") !== body ||
+                    !confirmsDiscussionPhotos(updated?.images, retained.length + files.length, removed)) {
+                    throw new Error("Couldn’t confirm the changes. Your draft is kept.");
+                }
                 result = await reconcileDiscussionEdit(result, note, token, generation);
                 if (token !== accessToken || result.participant.id !== note.participantId) return;
                 const day = result.eligibleDays.find(day => day.challengeDay === note.challengeDay);
@@ -7250,6 +7296,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             data.append("photos", photo, photo.name);
         });
         return data;
+    }
+
+    function confirmsDiscussionPhotos(images: CheckInImage[] = [], minimum: number, removed: string[] = []): boolean {
+        return images.length >= minimum && !images.some(image => removed.includes(photoName(image)));
     }
 
     async function reconcileDiscussionEdit(result: ParticipantState, note: ParticipantNote, token: string, generation: number): Promise<ParticipantState> {
@@ -7340,9 +7390,16 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             refresh();
             try {
                 const saved = await postJson(`${API}/advice/edit`, { accessToken: token, adviceId: advice.id, version: latest.version, story: submitted });
+                const updated = saved.updatedDiscussionThread ?? saved.notes.find(post => post.advice?.id === advice.id);
+                if (saved.participant.id !== note.participantId || updated?.advice?.id !== advice.id || updated.advice.story !== submitted) {
+                    throw new Error("Couldn’t confirm the changes. Your draft is kept.");
+                }
                 const result = await reconcileDiscussionEdit(saved, note, token, generation);
+                if (token !== accessToken || result.participant.id !== note.participantId) {
+                    void finishWait?.("idle");
+                    return;
+                }
                 void finishWait?.("success");
-                if (token !== accessToken || result.participant.id !== note.participantId) return;
                 original = submitted;
                 const finished = adviceStoryEditors.get(key)?.form === form && textarea.value.trim() === submitted;
                 const restoreFocus = finished && (form.contains(document.activeElement) || document.activeElement === document.body);
@@ -8604,6 +8661,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         try {
             const result = await postJson(`${API}/discussion/replies/delete`, payload);
             if (accessToken !== currentAccessToken || participantState?.participant.id !== reply.participantId) return;
+            if (result.participant.id !== reply.participantId || result.deletedReplyId !== replyId) {
+                throw new Error("Couldn’t confirm the deletion. Refresh to check the discussion.");
+            }
             reconcileDiscussionReplyReference(replyId, null);
             const postKey = discussionPermalink({ participantId: String(thread.dataset.discussionPostParticipantId || ""),
                 challengeDay: Number(thread.dataset.discussionPostChallengeDay), systemPostId: thread.dataset.discussionSystemPostId || null });
@@ -8751,6 +8811,11 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                     updated = await postForm(`${API}/discussion/replies/edit`, form);
                 } else updated = await postJson(`${API}/discussion/replies/edit`, payload);
                 if (accessToken !== currentAccessToken || participantState?.participant.id !== draft.participantId) return;
+                if (updated.id !== draft.editReplyId || updated.participantId !== draft.participantId || updated.isDeleted ||
+                    updated.body.replace(/\r\n/g, "\n") !== body ||
+                    !confirmsDiscussionPhotos(updated.images, keptReplyPhotos(draft).length + (draft.photos?.length || 0), draft.removedPhotoNames)) {
+                    throw invalidApiResponse(`${API}/discussion/replies/edit`);
+                }
                 replaceDiscussionReplyEverywhere(updated);
                 stateAcceptanceGeneration++;
                 // This edit is already in the feed, which may be newer than the last full state.
@@ -8763,6 +8828,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 };
                 const result = await postDiscussionDraft(draft, payload);
                 if (accessToken !== currentAccessToken || participantState?.participant.id !== draft.participantId) return;
+                if (result.participant.id !== draft.participantId || result.savedReplyId !== payload.replyId) {
+                    throw invalidApiResponse(`${API}/discussion/replies`);
+                }
                 acceptParticipantState(result);
             }
             const focused = document.activeElement;
@@ -10305,16 +10373,18 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             (!hasProperties(value, "updatedDiscussionThread") || value.updatedDiscussionThread === null || isParticipantNote(value.updatedDiscussionThread));
     }
 
-    function isSignupResult(value: unknown): value is SignupResult {
-        return hasProperties(value, "message") && typeof value.message === "string";
+    function isEmailActionResult(value: unknown): value is EmailActionResult {
+        return hasProperties(value, "success", "message") && value.success === true &&
+            typeof value.message === "string" && value.message.trim().length > 0;
     }
 
     function isAccessResult(value: unknown): value is AccessResult {
         return hasProperties(value, "accessToken", "state") &&
-            typeof value.accessToken === "string" && isParticipantState(value.state);
+            typeof value.accessToken === "string" && value.accessToken.trim().length > 0 && isParticipantState(value.state);
     }
 
     function invalidApiResponse(url: string): Error {
+        if (url === `${API}/check-in`) return new UnconfirmedCheckInError();
         return new Error(`${url} returned an unexpected response shape.`);
     }
 
@@ -10326,7 +10396,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return data;
     }
 
-    async function postJson(url: `${typeof API}/signup` | `${typeof API}/resend`, payload: object): Promise<SignupResult>;
+    async function postJson(url: `${typeof API}/signup` | `${typeof API}/resend` | `${typeof API}/stop-emails`, payload: object): Promise<EmailActionResult>;
     async function postJson(url: `${typeof API}/confirm`, payload: object): Promise<AccessResult>;
     async function postJson(url: `${typeof API}/check-in/receipt`, payload: object): Promise<boolean>;
     async function postJson(url: `${typeof API}/discussion/replies/page`, payload: object): Promise<DiscussionReplyPage>;
@@ -10338,22 +10408,24 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         url: `${typeof API}/edit` | `${typeof API}/participant` | `${typeof API}/check-in` | `${typeof API}/discussion/replies` | `${typeof API}/discussion/replies/delete` | `${typeof API}/discussion/post/edit` | `${typeof API}/advice/publish` | `${typeof API}/advice/dismiss` | `${typeof API}/advice/edit`,
         payload: object
     ): Promise<ParticipantState>;
-    async function postJson(
-        url: `${typeof API}/stop-emails`,
-        payload: object
-    ): Promise<unknown>;
     async function postJson(url: string, payload: object): Promise<unknown>;
     async function postJson(url: string, payload: object): Promise<unknown> {
+        const attempt = url === `${API}/signup` || url === `${API}/resend`
+            ? await window.beginFormSubmission(url, payload) : null;
         const data = await requestJson(url, {
             method: "POST",
             headers: {
                 "Accept": "application/json",
-                "Content-Type": "application/json"
+                "Content-Type": "application/json",
+                ...(attempt ? { "Idempotency-Key": attempt.id } : {})
             },
             body: JSON.stringify(payload)
         }, url === `${API}/check-in/receipt` ? 5000 : REQUEST_TIMEOUT_MS);
         if (url === `${API}/check-in/receipt` && typeof data !== "boolean") throw invalidApiResponse(url);
-        if ((url === `${API}/signup` || url === `${API}/resend`) && !isSignupResult(data)) throw invalidApiResponse(url);
+        if ((url === `${API}/signup` || url === `${API}/resend` || url === `${API}/stop-emails`) && !isEmailActionResult(data)) {
+            throw new ApiTransportError("Couldn’t confirm the email was sent. Try again.");
+        }
+        attempt?.confirmed();
         if (url === `${API}/confirm` && !isAccessResult(data)) throw invalidApiResponse(url);
         if (url === `${API}/discussion/replies/page` && !isDiscussionReplyPage(data)) throw invalidApiResponse(url);
         if (url === `${API}/discussion/feed` && !isDiscussionFeedPage(data)) throw invalidApiResponse(url);
@@ -10399,10 +10471,18 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
         try {
             const response = await fetch(url, {
-                ...(options || {}),
+                ...options,
+                ...(options.method === "POST" ? { redirect: "error" } : {}),
                 ...(controller ? { signal: controller.signal } : {})
             });
-            return await readJsonResponse(response, url);
+            if (options.method === "POST" && response.ok && response.status !== 200) {
+                throw new ApiTransportError("Couldn’t confirm the change. Try again.", response.status);
+            }
+            const result = await readJsonResponse(response, url);
+            if (options.method === "POST" && hasProperties(result, "success") && result.success !== true) {
+                throw new ApiTransportError("Couldn’t confirm the change. Try again.", response.status);
+            }
+            return result;
         } catch (err) {
             if (controller?.signal.aborted || (hasStringProperty(err, "name") && err.name === "AbortError")) throw new ApiTransportError("Request timed out");
             if (err instanceof TypeError) throw new ApiTransportError(err.message);

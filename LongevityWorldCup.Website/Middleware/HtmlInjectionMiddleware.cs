@@ -910,6 +910,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     ModulePaths:
                     [
                         "/js/misc.js",
+                        "/js/flags.js",
                         "/js/pheno-age.js",
                         "/js/bioage-rank-preview.js"
                     ],
@@ -919,6 +920,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     ModulePaths:
                     [
                         "/js/misc.js",
+                        "/js/flags.js",
                         "/js/pheno-age.js",
                         "/js/bortz-age.js",
                         "/js/bioage-rank-preview.js",
@@ -932,6 +934,9 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         "/js/misc.js",
                         "/js/flags.js",
                         "/js/leagueIcons.js",
+                        "/js/pheno-age.js",
+                        "/js/bortz-age.js",
+                        "/js/bioage-rank-preview.js",
                         "/js/proof-helpers.js"
                     ],
                     BlockingScriptPaths: ["/js/flow-action-dock.js"]),
@@ -1126,26 +1131,6 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     canonicalUrl,
                     "Privacy Policy | Longevity World Cup",
                     "Privacy Policy",
-                    noCardDescription,
-                    defaultOgImage
-                ),
-                "/reddit-terms.html" => new SeoMeta(
-                    canonicalPath,
-                    "Terms for the longevityworldcup Reddit app and its announcement workflow.",
-                    "index, follow",
-                    canonicalUrl,
-                    "Reddit App Terms | Longevity World Cup",
-                    "Reddit App Terms",
-                    noCardDescription,
-                    defaultOgImage
-                ),
-                "/reddit-privacy.html" => new SeoMeta(
-                    canonicalPath,
-                    "Privacy policy for the longevityworldcup Reddit app and its announcement delivery records.",
-                    "index, follow",
-                    canonicalUrl,
-                    "Reddit App Privacy Policy | Longevity World Cup",
-                    "Reddit App Privacy Policy",
                     noCardDescription,
                     defaultOgImage
                 ),
