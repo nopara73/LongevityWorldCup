@@ -2775,7 +2775,9 @@ function initializeScrollProgress(modalContent) {
         // scroll position by the full header height in either direction.
         const inset = header?.height && !modalContent.classList.contains('guess-mode')
             ? Math.ceil(header.height) + 8 + 'px' : '';
-        if (modalContent.style.scrollPaddingTop !== inset) modalContent.style.scrollPaddingTop = inset;
+        if (modalContent.style.getPropertyValue('--athlete-header-clearance') !== inset) {
+            modalContent.style.setProperty('--athlete-header-clearance', inset);
+        }
         if (stickyHeader && stickyHeader.classList.contains('visible') !== visible) {
             stickyHeader.classList.toggle('visible', visible);
             window.dispatchEvent(new Event('lwc:sticky-header-change'));
@@ -2796,7 +2798,7 @@ function initializeScrollProgress(modalContent) {
     update.dispose = () => {
         resize?.disconnect();
         cancelAnimationFrame(frame);
-        modalContent.style.scrollPaddingTop = '';
+        modalContent.style.removeProperty('--athlete-header-clearance');
     };
     modalContent._scrollProgressListener = update;
     modalContent.addEventListener('scroll', update, { passive: true });
