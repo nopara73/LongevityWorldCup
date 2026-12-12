@@ -1164,6 +1164,7 @@
         </div>
     </div>
 
+    <script src="{{ASSET_SUBMISSION_RETRY_JS}}"></script>
     <script src="{{ASSET_CUSTOM_EVENT_MARKUP_JS}}"></script>
     <script>
         const LIMITS = { x: 280, threads: 500, mastodon: 500, nostr: 16000, reddit: 40000, bluesky: 300, instagram: 2200, telegram: 4096 };
@@ -1192,6 +1193,7 @@
         const secretHashOutput = document.getElementById("secretHashOutput");
         const secretHashState = document.getElementById("secretHashState");
         const postEventBtn = document.getElementById("postEventBtn");
+        let postingEvent = false;
         const copyCleanupCommandBtn = document.getElementById("copyCleanupCommandBtn");
         const cleanupCommandOutput = document.getElementById("cleanupCommandOutput");
         const directPostStatus = document.getElementById("directPostStatus");
@@ -2698,7 +2700,7 @@
             webpagePreviewSurface.hidden = !sendWebpage.checked;
             commandValidationHint.hidden = !titleValidationRevealed || hasTitle;
             copyCommandBtn.disabled = !hasTitle;
-            postEventBtn.disabled = !hasTitle || !hasDestination;
+            postEventBtn.disabled = postingEvent || !hasTitle || !hasDestination;
             postValidationHint.hidden = (!titleValidationRevealed || hasTitle)
                 && (!destinationValidationRevealed || hasDestination);
 
@@ -2754,6 +2756,7 @@
         }
 
         async function postEvent() {
+            if (postingEvent) return;
             const payload = buildEventPayload();
             if (!payload.title || !hasSelectedDestination(payload)) {
                 titleValidationRevealed = true;
@@ -2763,6 +2766,7 @@
                 return;
             }
 
+            postingEvent = true;
             postEventBtn.disabled = true;
             setDirectPostStatus("Queueing...", "");
             redditLinkNotice.hidden = true;
@@ -2770,15 +2774,18 @@
             clearCleanupCommand();
 
             try {
+                const secret = designerSecretInput.value;
+                const attempt = await window.beginFormSubmission("custom-event", payload);
                 const response = await fetch("/api/custom-events", {
                     method: "POST",
                     redirect: "error",
                     headers: {
                         "Content-Type": "application/json",
-                        "Accept": "application/json"
+                        "Accept": "application/json",
+                        "Idempotency-Key": attempt.id
                     },
                     body: JSON.stringify({
-                        secret: designerSecretInput.value,
+                        secret,
                         ...payload
                     })
                 });
@@ -2809,12 +2816,14 @@
                     setDirectPostStatus("Couldn’t confirm the event was queued. Check the queue before retrying.", "error");
                     return;
                 }
+                attempt.confirmed();
                 setCleanupCommand(body.eventId);
                 setDirectPostStatus(`Queued event ${body.eventId} for ${targets.join(", ")}.`, "success");
             } catch {
                 clearCleanupCommand();
                 setDirectPostStatus("Couldn’t confirm the event was queued. Check the queue before retrying.", "error");
             } finally {
+                postingEvent = false;
                 update();
             }
         }

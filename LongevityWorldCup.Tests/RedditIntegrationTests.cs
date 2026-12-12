@@ -150,6 +150,32 @@ public sealed class RedditIntegrationTests
     }
 
     [Fact]
+    public async Task CustomEventRetryAcknowledgesOneQueueEntryAndStillRequiresAuthorization()
+    {
+        using var fixture = Fixture.Create();
+        var clock = new Clock(DateTimeOffset.UtcNow);
+        var config = IftttConfig();
+        config.CustomEventDesignerSecretHash = TestHash();
+        await Service(fixture, clock, config).ClaimNextIftttAsync();
+        var store = new RedditDeliveryStore(fixture.Database);
+        var controller = new CustomEventsController(fixture.Events, config, NullLogger<CustomEventsController>.Instance, store);
+        var request = new CustomEventsController.CreateCustomEventRequest("test-only-reddit-key", "Mock event", "Test only",
+            true, false, false, false, false, SendToReddit: true);
+        var id = Guid.NewGuid();
+        string? Queue(Guid key) => JsonSerializer.SerializeToElement(
+            Assert.IsType<OkObjectResult>(controller.Create(request, key)).Value).GetProperty("eventId").GetString();
+
+        var first = Queue(id);
+        Assert.Equal(first, Queue(id));
+        Assert.IsType<UnauthorizedObjectResult>(controller.Create(request with { Secret = "wrong" }, id));
+        Assert.IsType<ConflictObjectResult>(controller.Create(request with { SendToWebpage = false }, id));
+        var social = new SocialDeliveryStore(fixture.Database);
+        Assert.Equal(first, Assert.Single(social.GetPending(SocialDeliveryStore.Reddit, true, clock.GetUtcNow())).Event.Id);
+        Assert.NotEqual(first, Queue(Guid.NewGuid()));
+        Assert.Equal(2, social.GetPending(SocialDeliveryStore.Reddit, true, clock.GetUtcNow()).Count);
+    }
+
+    [Fact]
     public async Task CustomEventApi_DoesNotPromiseRedditDeliveryBeforeActivation()
     {
         using var fixture = Fixture.Create();

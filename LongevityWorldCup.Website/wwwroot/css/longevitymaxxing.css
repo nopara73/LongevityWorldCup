@@ -145,8 +145,7 @@
     flex-wrap: wrap;
 }
 
-.lmx-status-pill,
-.lmx-mini-label {
+.lmx-status-pill {
     display: inline-flex;
     align-items: center;
     justify-self: start;

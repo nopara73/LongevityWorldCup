@@ -6419,7 +6419,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             const retained = (submittedDay.existing?.images || []).filter(image => !draft.removedPhotoNames.includes(photoName(image)));
             const submission = await prepareCheckInSubmission(key, currentAccessToken, values, notePhotos, retained.length, draft.removedPhotoNames);
             if (accessToken !== currentAccessToken) return;
-            const uploadPhotos = notePhotos.filter(photo => !submission.previouslySavedPhotos.has(photo));
+            const uploadPhotos = submission.photos.filter(photo => !submission.previouslySavedPhotos.has(photo));
             const payload: CheckInPayload = {
                 accessToken: currentAccessToken,
                 challengeDay: Number(form.dataset.day),
@@ -6489,9 +6489,15 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             if (quoteBucket && stillViewingSubmittedDay && !result.pendingAdvicePrompt) void showRandomCheckInQuote(quoteBucket);
         } catch (err) {
             if (accessToken === currentAccessToken) {
-                const received = checkInSubmissions.get(key)?.receipt === "received";
-                if (received) checkInErrors.set(key, { label: "Saved", message: "Retry to refresh this day." });
-                else if (err instanceof UnconfirmedCheckInError || isTemporaryCheckInFailure(err)) {
+                const attempt = checkInSubmissions.get(key);
+                // A truncated or mismatched success body can hide a committed upload.
+                // Check its receipt before retrying, including after editing the note.
+                if (attempt?.receipt === "unchecked" && (err instanceof UnconfirmedCheckInError ||
+                    (err instanceof ApiTransportError && err.httpStatus >= 200 && err.httpStatus < 300))) {
+                    attempt.receipt = "unknown";
+                }
+                if (attempt?.receipt === "received") checkInErrors.set(key, { label: "Saved", message: "Retry to refresh this day." });
+                else if (attempt?.receipt === "unknown" || err instanceof UnconfirmedCheckInError || isTemporaryCheckInFailure(err)) {
                     checkInErrors.set(key, { label: "Save unconfirmed", message: err instanceof UnconfirmedCheckInError ? err.message : "Your draft is here. Retry to check." });
                 } else checkInErrors.set(key, { label: "Not saved", message: messageOf(err) });
                 rolledBack = true;
@@ -6530,6 +6536,24 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
     async function prepareCheckInSubmission(key: string, token: string, values: string, photos: File[], savedPhotoCount: number, removedNames: string[]): Promise<CheckInSubmission> {
         const previous = checkInSubmissions.get(key);
+        if (previous && photos.length) {
+            // A picker creates a new File when the same picture is reattached. Compare
+            // upload bytes only for replacements, never on first submit or while typing.
+            const candidates = [...new Set([...previous.photos, ...previous.previouslySavedPhotos])]
+                .filter(file => !photos.includes(file));
+            if (candidates.length && photos.some(file => !previous.photos.includes(file))) {
+                const hash = async (file: File) => discussionPhotoHash(await prepareNotePhotoFile(file));
+                const hashes = await Promise.all(candidates.map(hash));
+                photos = await Promise.all(photos.map(async file => {
+                    if (previous.photos.includes(file) || previous.previouslySavedPhotos.has(file)) return file;
+                    const digest = await hash(file);
+                    const index = hashes.indexOf(digest);
+                    if (index < 0) return file;
+                    hashes.splice(index, 1);
+                    return candidates.splice(index, 1)[0]!;
+                }));
+            }
+        }
         if (previous && previous.values === values && previous.photos.length === photos.length && previous.photos.every((photo, i) => photo === photos[i])) return previous;
 
         const previouslySavedPhotos = new Set(previous?.previouslySavedPhotos);
@@ -10360,6 +10384,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     }
 
     function invalidApiResponse(url: string): Error {
+        if (url === `${API}/check-in`) return new UnconfirmedCheckInError();
         return new Error(`${url} returned an unexpected response shape.`);
     }
 
@@ -10385,11 +10410,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     ): Promise<ParticipantState>;
     async function postJson(url: string, payload: object): Promise<unknown>;
     async function postJson(url: string, payload: object): Promise<unknown> {
+        const attempt = url === `${API}/signup` || url === `${API}/resend`
+            ? await window.beginFormSubmission(url, payload) : null;
         const data = await requestJson(url, {
             method: "POST",
             headers: {
                 "Accept": "application/json",
-                "Content-Type": "application/json"
+                "Content-Type": "application/json",
+                ...(attempt ? { "Idempotency-Key": attempt.id } : {})
             },
             body: JSON.stringify(payload)
         }, url === `${API}/check-in/receipt` ? 5000 : REQUEST_TIMEOUT_MS);
@@ -10397,6 +10425,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if ((url === `${API}/signup` || url === `${API}/resend` || url === `${API}/stop-emails`) && !isEmailActionResult(data)) {
             throw new ApiTransportError("Couldn’t confirm the email was sent. Try again.");
         }
+        attempt?.confirmed();
         if (url === `${API}/confirm` && !isAccessResult(data)) throw invalidApiResponse(url);
         if (url === `${API}/discussion/replies/page` && !isDiscussionReplyPage(data)) throw invalidApiResponse(url);
         if (url === `${API}/discussion/feed` && !isDiscussionFeedPage(data)) throw invalidApiResponse(url);

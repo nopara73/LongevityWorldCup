@@ -994,6 +994,33 @@ const PENDING_APPLICATION_SUBMISSION_STORAGE_KEY = 'pendingApplicationSubmission
 const PENDING_APPLICATION_SUBMISSION_LIFETIME_MS = 24 * 24 * 60 * 60 * 1000;
 const APPLICATION_ENTRY_STORAGE_KEY = 'applicationEntryId';
 
+// Only the latest submission owns automatic recovery and the checkout handoff.
+// Keep enough to recognize a manual retry if another form took over that slot.
+type ApplicationAttempt = Omit<PendingApplicationSubmission, 'accountEmail' | 'applicantName'>;
+const applicationAttemptsKey = 'pendingApplicationIds';
+let applicationAttempts: ApplicationAttempt[] = [];
+let canStoreAttempts = true;
+
+function readApplicationAttempts(): ApplicationAttempt[] {
+    if (canStoreAttempts) {
+        try {
+            const stored: unknown = JSON.parse(localStorage.getItem(applicationAttemptsKey) || '[]');
+            if (Array.isArray(stored)) applicationAttempts = stored;
+        } catch { canStoreAttempts = false; }
+    }
+    return applicationAttempts.filter(item => typeof item?.submissionId === 'string' && item.submissionId
+        && typeof item.createdAt === 'number' && item.createdAt + PENDING_APPLICATION_SUBMISSION_LIFETIME_MS > Date.now());
+}
+
+function saveApplicationAttempts(attempts: ApplicationAttempt[]): void {
+    applicationAttempts = attempts.slice(-32);
+    if (!canStoreAttempts) return;
+    try {
+        if (applicationAttempts.length) localStorage.setItem(applicationAttemptsKey, JSON.stringify(applicationAttempts));
+        else localStorage.removeItem(applicationAttemptsKey);
+    } catch { canStoreAttempts = false; }
+}
+
 function readApplicationEntryId(): string | null {
     try { return window.sessionStorage.getItem(APPLICATION_ENTRY_STORAGE_KEY); }
     catch (_) { return null; }
@@ -1006,6 +1033,8 @@ window.beginApplicationEntry = function (): boolean {
         || `entry-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
     try {
         window.sessionStorage.setItem(APPLICATION_ENTRY_STORAGE_KEY, entryId);
+        delete window.__pendingApplicationSubmissionId;
+        delete window.__pendingApplicationSubmissionFingerprint;
         return window.sessionStorage.getItem(APPLICATION_ENTRY_STORAGE_KEY) === entryId;
     } catch (_) { return false; }
 };
@@ -1181,14 +1210,11 @@ window.createApplicationSubmissionId = function (payloadFingerprint?: string) {
         return window.__pendingApplicationSubmissionId;
     }
 
-    const storedSubmission = normalizedFingerprint === undefined
-        ? null
-        : readPendingApplicationSubmission();
-    if (storedSubmission
-        && normalizedFingerprint !== undefined
-        && storedSubmission.payloadFingerprint === normalizedFingerprint
-        && (storedSubmission.submissionKind !== 'full-application'
-            || storedSubmission.entryId === readApplicationEntryId())) {
+    const matches = (item: ApplicationAttempt) => item.payloadFingerprint === normalizedFingerprint
+        && (item.submissionKind !== 'full-application' || item.entryId === readApplicationEntryId());
+    const latest = readPendingApplicationSubmission();
+    const storedSubmission = latest && matches(latest) ? latest : readApplicationAttempts().find(matches);
+    if (storedSubmission && normalizedFingerprint !== undefined) {
         window.__pendingApplicationSubmissionId = storedSubmission.submissionId;
         window.__pendingApplicationSubmissionFingerprint = normalizedFingerprint;
         return storedSubmission.submissionId;
@@ -1227,6 +1253,9 @@ window.rememberPendingApplicationSubmission = function (details) {
     };
     window.__pendingApplicationSubmissionId = submissionId;
     window.__pendingApplicationSubmissionFingerprint = payloadFingerprint;
+    const attempts = readApplicationAttempts().filter(item => item.submissionId !== submissionId);
+    attempts.push({ submissionId, payloadFingerprint, submissionKind, entryId: pending.entryId, createdAt: pending.createdAt });
+    saveApplicationAttempts(attempts);
     storePendingApplicationSubmission(pending);
 };
 
@@ -1237,12 +1266,13 @@ window.getPendingApplicationSubmission = function (submissionKind?: string) {
 };
 
 window.clearPendingApplicationSubmission = function (submissionId?: string) {
+    saveApplicationAttempts(submissionId ? readApplicationAttempts().filter(item => item.submissionId !== submissionId) : []);
     const pending = readPendingApplicationSubmission();
-    if (submissionId && pending && pending.submissionId !== submissionId) return;
-
-    try {
-        window.localStorage.removeItem(PENDING_APPLICATION_SUBMISSION_STORAGE_KEY);
-    } catch (_) {
+    if (!submissionId || !pending || pending.submissionId === submissionId) {
+        try {
+            window.localStorage.removeItem(PENDING_APPLICATION_SUBMISSION_STORAGE_KEY);
+        } catch (_) {
+        }
     }
     if (!submissionId || window.__pendingApplicationSubmissionId === submissionId) {
         delete window.__pendingApplicationSubmissionId;

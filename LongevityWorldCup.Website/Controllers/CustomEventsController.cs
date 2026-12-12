@@ -39,7 +39,8 @@ public sealed class CustomEventsController(EventDataService events, Config confi
 
     [HttpPost]
     [RequestSizeLimit(MaxRequestBytes)]
-    public IActionResult Create([FromBody] CreateCustomEventRequest? request)
+    public IActionResult Create([FromBody] CreateCustomEventRequest? request,
+        [FromHeader(Name = "Idempotency-Key")] Guid? submissionId = null)
     {
         if (request is null)
             return BadRequest("Request body is required.");
@@ -108,13 +109,18 @@ public sealed class CustomEventsController(EventDataService events, Config confi
         if (targets.SendToTelegram && _config.Telegram is null)
             return StatusCode(StatusCodes.Status503ServiceUnavailable, "Telegram announcements are not configured.");
 
-        var eventId = _events.CreateCustomEvent(
-            titleRaw: title,
-            contentRaw: content,
-            deliveryTargets: targets);
+        string eventId;
+        try
+        {
+            eventId = _events.CreateCustomEvent(title, content, deliveryTargets: targets, submissionId: submissionId);
+        }
+        catch (FormSubmissionConflictException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
 
         _log.LogInformation(
-            "Custom Event Designer direct queue created event {EventId} for targets {Targets}.",
+            "Custom Event Designer direct queue acknowledged event {EventId} for targets {Targets}.",
             eventId,
             string.Join(",", selectedTargets));
 

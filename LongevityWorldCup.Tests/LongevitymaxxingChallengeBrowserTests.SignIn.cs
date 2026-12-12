@@ -196,12 +196,47 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     }
 
     [Fact]
+    public async Task SignIn_LostResponseReusesTheRequestAcrossReloadUntilConfirmed()
+    {
+        await using var context = await SignInContextAsync();
+        var ids = new List<string?>();
+        await context.RouteAsync("**/api/longevitymaxxing/resend", route =>
+        {
+            ids.Add(route.Request.Headers.GetValueOrDefault("idempotency-key"));
+            return ids.Count == 1 ? route.AbortAsync("connectionreset")
+                : FulfillJsonAsync(route, """{"success":true,"message":"Link sent."}""");
+        });
+        var page = await OpenSignInAsync(context);
+        var input = page.Locator("#lmxResendEmail");
+        var send = page.Locator("#lmxResendButton");
+        await input.FillAsync("reader@example.test");
+        await send.ClickAsync();
+        await Assertions.Expect(send).ToHaveTextAsync("Retry");
+        await page.ReloadAsync();
+        await page.Locator("#lmxSigninTab").ClickAsync();
+        await input.FillAsync("reader@example.test");
+        await send.ClickAsync();
+        await Assertions.Expect(page.Locator("#lmxResendStatus.success")).ToBeVisibleAsync();
+        await send.ClickAsync();
+        await Assertions.Expect(page.Locator("#lmxResendStatus.success")).ToBeVisibleAsync();
+        Assert.Equal(3, ids.Count);
+        Assert.All(ids, id => Assert.True(Guid.TryParse(id, out _)));
+        Assert.Equal(ids[0], ids[1]);
+        Assert.NotEqual(ids[1], ids[2]);
+    }
+
+    [Fact]
     public async Task Signup_UnconfirmedReplyKeepsTheFormReadyForRetry()
     {
         await using var context = await SignInContextAsync();
         var attempts = 0;
-        await context.RouteAsync("**/api/longevitymaxxing/signup", route => FulfillJsonAsync(route,
-            ++attempts == 1 ? """{"message":"Signup failed."}""" : """{"success":true,"message":"Check your email."}"""));
+        var ids = new List<string?>();
+        await context.RouteAsync("**/api/longevitymaxxing/signup", route =>
+        {
+            ids.Add(route.Request.Headers.GetValueOrDefault("idempotency-key"));
+            return FulfillJsonAsync(route,
+                ++attempts == 1 ? """{"message":"Signup failed."}""" : """{"success":true,"message":"Check your email."}""");
+        });
         var page = await context.NewPageAsync();
         await page.GotoAsync("/longevitymaxxing");
         await page.EvaluateAsync("""
@@ -223,6 +258,8 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(page.Locator("#lmxSignupDonePanel")).ToBeVisibleAsync();
         Assert.Equal(1, await page.EvaluateAsync<int>("confirmedSignups"));
         Assert.Equal(2, attempts);
+        Assert.True(Guid.TryParse(ids[0], out _));
+        Assert.Equal(ids[0], ids[1]);
     }
 
     [Fact]

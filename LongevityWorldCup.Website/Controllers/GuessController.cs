@@ -26,7 +26,8 @@ namespace LongevityWorldCup.Website.Controllers
         public IActionResult PostAthleteAgeGuess(
             [FromQuery] string athleteName,
             [FromQuery] int ageGuess,
-            [FromQuery] string? profileImageId)
+            [FromQuery] string? profileImageId,
+            [FromHeader(Name = "Idempotency-Key")] Guid? submissionId = null)
         {
             // normalize incoming name (hyphens → underscores)
             var key = athleteName.Replace('-', '_');
@@ -74,20 +75,20 @@ namespace LongevityWorldCup.Website.Controllers
             if (!unrealistic)
             {
                 var clientIdentifier = ClientIdentifier.From(HttpContext);
-                if (_crowdAgeGuessRateLimiter.TryAccept(
-                        clientIdentifier,
-                        key,
-                        normalizedProfileImageId,
-                        out var retryAfter))
+                var retryAfter = TimeSpan.Zero;
+                try
                 {
-                    // Revalidate under AthleteDataService's reload lock so a picture
-                    // replacement between the initial check and persistence is rejected.
-                    if (!_svc.TryAddAgeGuess(key, normalizedProfileImageId, ageGuess, out previousCrowdAge))
-                        return ProfileImageChanged();
-
-                    accepted = true;
+                    var outcome = _svc.SubmitAgeGuess(key, normalizedProfileImageId, ageGuess, submissionId,
+                        () => _crowdAgeGuessRateLimiter.TryAccept(clientIdentifier, key, normalizedProfileImageId, out retryAfter),
+                        out previousCrowdAge);
+                    if (outcome == AthleteDataService.GuessOutcome.ProfileChanged) return ProfileImageChanged();
+                    accepted = outcome != AthleteDataService.GuessOutcome.RateLimited;
                 }
-                else
+                catch (FormSubmissionConflictException ex)
+                {
+                    return BadRequest(new ProblemDetails { Status = StatusCodes.Status400BadRequest, Title = ex.Message });
+                }
+                if (!accepted)
                 {
                     Response.Headers.RetryAfter = Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
                     _logger.LogDebug(
@@ -97,8 +98,7 @@ namespace LongevityWorldCup.Website.Controllers
                 }
             }
 
-            // Rate-limited and unrealistic guesses do not enter TryAddAgeGuess, so
-            // recheck them too before disclosing the athlete's chronological age.
+            // Recheck the portrait before disclosing age, including on a replay.
             if (!_svc.TryGetCrowdStatsForProfileImage(
                     key,
                     normalizedProfileImageId,

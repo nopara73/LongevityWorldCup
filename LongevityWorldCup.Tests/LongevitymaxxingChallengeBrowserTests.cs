@@ -300,9 +300,21 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
             Assert.Single(highlightDiagnostics);
             BrowserContrast.AssertMinimum($"{scheme} athlete autocomplete highlight", highlightDiagnostics);
 
+            await page.RouteAsync("**/api/longevitymaxxing/signup",
+                route => FulfillJsonAsync(route, """{"success":true,"message":"Check your email."}"""));
+            await highlightedMatch.ClickAsync();
+            await page.Locator("#lmxSignupEmail").FillAsync("reader@example.test");
+            await page.Locator("#lmxSignupForm button[type=submit]").ClickAsync();
+            await Assertions.Expect(page.Locator("#lmxSignupDonePanel")).ToBeVisibleAsync();
+            var confirmation = await BrowserContrast.MeasureVisibleTextAsync(
+                page, "#lmxSignupDonePanel h2", "#lmxSignupDonePanel .lmx-card-copy", "#lmxSignupAgain");
+            Assert.Equal(3, confirmation.Length);
+            BrowserContrast.AssertMinimum($"{scheme} signup confirmation", confirmation);
+
             await page.CloseAsync();
             await context.AddInitScriptAsync("window.localStorage.setItem('lmxAccessToken', 'browser-token');");
             var participantPage = await context.NewPageAsync();
+            await participantPage.Clock.SetFixedTimeAsync(new DateTime(2026, 6, 28, 12, 0, 0, DateTimeKind.Utc));
             await participantPage.RouteAsync(
                 "**/api/longevitymaxxing/state",
                 route => FulfillJsonAsync(route, JsonSerializer.Serialize(BuildPublicState())));
@@ -313,6 +325,8 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
                 "/longevitymaxxing",
                 new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
             await participantPage.Locator(".lmx-ops-tile").First.WaitForAsync();
+            await participantPage.Locator(".lmx-habit-history > summary").ClickAsync();
+            await Assertions.Expect(participantPage.Locator(".lmx-dashboard-day.today")).ToBeVisibleAsync();
 
             var participantDiagnostics = await BrowserContrast.MeasureVisibleTextAsync(
                 participantPage,
@@ -322,7 +336,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
                 ".lmx-ops-label",
                 ".lmx-ops-tile strong",
                 ".lmx-dashboard-period",
-                ".lmx-mini-label",
+                ".lmx-dashboard-day.today",
                 ".lmx-dashboard-category span",
                 ".lmx-dashboard-category strong",
                 "#lmxBoardMeta",
@@ -350,7 +364,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
                     probe.remove();
                     const selectors = [
                         '.lmx-status-pill:not(.muted)',
-                        '.lmx-mini-label',
+                        '.lmx-dashboard-day.today',
                         '.lmx-workflow-step i'
                     ];
                     return selectors.map(selector => [

@@ -8,6 +8,33 @@ namespace LongevityWorldCup.Tests;
 public sealed class RedditDesignerBrowserTests(PlaywrightBrowserFixture browserFixture, BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    [Fact]
+    public async Task Queue_LostResponseKeepsTheSameKeyOnlyForTheSameEvent()
+    {
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        await context.RouteAsync("**/api/**", route => route.Request.Method == "GET"
+            ? route.FallbackAsync() : route.FulfillAsync(new() { Status = 503 }));
+        var ids = new List<string?>();
+        await context.RouteAsync("**/api/custom-events", route =>
+        {
+            ids.Add(route.Request.Headers.GetValueOrDefault("idempotency-key"));
+            return route.AbortAsync("connectionreset");
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/internal/custom-event-designer.html");
+        foreach (var title in new[] { "A mock event", "A mock event", "Another mock event" })
+        {
+            await page.Locator("#titleInput").FillAsync(title);
+            await page.Locator("#postEventBtn").ClickAsync();
+            await Assertions.Expect(page.Locator("#directPostStatus.is-error")).ToBeVisibleAsync();
+        }
+        Assert.Equal(3, ids.Count);
+        Assert.All(ids, id => Assert.True(Guid.TryParse(id, out _)));
+        Assert.Equal(ids[0], ids[1]);
+        Assert.NotEqual(ids[1], ids[2]);
+    }
+
     [Theory]
     [InlineData(1280)]
     [InlineData(360)]

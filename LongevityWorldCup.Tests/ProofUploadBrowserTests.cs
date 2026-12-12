@@ -516,6 +516,51 @@ public sealed class ProofUploadBrowserTests(
     }
 
     [Fact]
+    public async Task LostResultReceipt_SurvivesAnInterveningProfileEditAndReload()
+    {
+        await using var context = await NewContextAsync(Browser, App);
+        await RoutePageDependenciesAsync(context, delayProofHelper: false);
+        var recorded = new HashSet<string>();
+        await context.RouteAsync("**/api/application/application", route =>
+        {
+            using var payload = JsonDocument.Parse(route.Request.PostData!);
+            var id = payload.RootElement.GetProperty("submissionId").GetString()!;
+            recorded.Add(id);
+            return route.AbortAsync("connectionreset");
+        });
+        await context.RouteAsync("**/api/application/submission-status", route => route.AbortAsync());
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/");
+        await page.WaitForFunctionAsync("() => typeof window.submitApplicationWithRecovery === 'function'");
+        var first = await page.EvaluateAsync<string>("""
+            async () => {
+                const data = { name: 'Fixture', proofPics: ['proof-a'] };
+                const key = window.createApplicationSubmissionPayloadKey(data);
+                const id = window.createApplicationSubmissionId(key);
+                window.rememberPendingApplicationSubmission({submissionId:id, payloadFingerprint:key, submissionKind:'result-upload'});
+                await window.submitApplicationWithRecovery({...data, submissionId:id}).catch(() => {});
+                const edit = window.createApplicationSubmissionId('edited-profile');
+                window.rememberPendingApplicationSubmission({submissionId:edit, payloadFingerprint:'edited-profile', submissionKind:'edit-request'});
+                window.clearPendingApplicationSubmission(edit);
+                return id;
+            }
+            """);
+        Assert.Equal(first, Assert.Single(recorded));
+        await page.ReloadAsync();
+        await page.WaitForFunctionAsync("() => typeof window.submitApplicationWithRecovery === 'function'");
+        var ids = await page.EvaluateAsync<string[]>("""
+            first => {
+                const key = window.createApplicationSubmissionPayloadKey({ name: 'Fixture', proofPics: ['proof-a'] });
+                const recovered = window.createApplicationSubmissionId(key);
+                window.clearPendingApplicationSubmission(first);
+                return [recovered, window.createApplicationSubmissionId(key)];
+            }
+            """, first);
+        Assert.Equal(first, ids[0]);
+        Assert.NotEqual(first, ids[1]);
+    }
+
+    [Fact]
     public async Task ApplicationSubmission_RecoversCheckoutAfterThePostConnectionDrops()
     {
         var app = App;

@@ -1119,6 +1119,50 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
     }
 
     [Fact]
+    public async Task LinkRetrySurvivesLostResponsesWithoutSuppressingIntentionalRequests()
+    {
+        using var fixture = TestChallengeFixture.Create();
+        var signup = new LongevitymaxxingSignupRequest("reader@example.test", "Test Reader", "UTC", null);
+        var id = Guid.NewGuid();
+        using var disconnected = new CancellationTokenSource();
+        var accepted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Email.ConfirmationDelivery = accepted.Task;
+        var first = fixture.Service.SignupAsync(signup, ct: disconnected.Token, submissionId: id);
+        Assert.Single(fixture.Email.Confirmations);
+        disconnected.Cancel();
+        var retry = fixture.Service.SignupAsync(signup, submissionId: id);
+        accepted.SetResult();
+        Assert.Equal(await first, await retry);
+        Assert.Single(fixture.Email.Confirmations);
+
+        var restarted = new LongevitymaxxingChallengeService(fixture.Db, fixture.Config, fixture.Http,
+            fixture.Environment, fixture.Email, NullLogger<LongevitymaxxingChallengeService>.Instance, fixture.Athletes);
+        Assert.Equal(await first, await restarted.SignupAsync(signup, submissionId: id));
+        await Assert.ThrowsAsync<FormSubmissionConflictException>(() =>
+            restarted.SignupAsync(signup with { DisplayName = "Another Reader" }, submissionId: id));
+        Assert.Single(fixture.Email.Confirmations);
+
+        var resend = await restarted.ResendAccessLinkAsync(signup.Email, submissionId: id);
+        Assert.Equal(resend, await restarted.ResendAccessLinkAsync(signup.Email, submissionId: id));
+        Assert.Equal(2, fixture.Email.Confirmations.Count);
+        await restarted.ResendAccessLinkAsync(signup.Email, submissionId: Guid.NewGuid());
+        Assert.Equal(3, fixture.Email.Confirmations.Count);
+    }
+
+    [Fact]
+    public async Task FailedLinkDeliveryCanBeRetriedWithTheSameId()
+    {
+        using var fixture = TestChallengeFixture.Create();
+        var signup = new LongevitymaxxingSignupRequest("reader@example.test", "Test Reader", "UTC", null);
+        var id = Guid.NewGuid();
+        fixture.Email.ConfirmationDelivery = Task.FromException(new IOException("Mock SMTP failure"));
+        await Assert.ThrowsAsync<IOException>(() => fixture.Service.SignupAsync(signup, submissionId: id));
+        fixture.Email.ConfirmationDelivery = Task.CompletedTask;
+        Assert.True((await fixture.Service.SignupAsync(signup, submissionId: id)).Success);
+        Assert.Equal(2, fixture.Email.Confirmations.Count);
+    }
+
+    [Fact]
     public async Task SignupAndResendNormalizeCopiedEmailLinks()
     {
         using var fixture = TestChallengeFixture.Create();
@@ -3144,11 +3188,12 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         public List<LongevitymaxxingReminderCandidate> DailyReminders { get; } = [];
         public List<LongevitymaxxingChallengeStartCandidate> Starts { get; } = [];
         public bool ThrowOnDailyReminder { get; set; }
+        public Task ConfirmationDelivery { get; set; } = Task.CompletedTask;
 
         public Task SendConfirmationAsync(string email, string displayName, string confirmationUrl, CancellationToken ct = default)
         {
             Confirmations.Add((email, confirmationUrl));
-            return Task.CompletedTask;
+            return ConfirmationDelivery.WaitAsync(ct);
         }
 
         public Task SendAccessLinkAsync(string email, string displayName, string accessUrl, CancellationToken ct = default)

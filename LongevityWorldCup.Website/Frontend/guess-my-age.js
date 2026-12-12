@@ -1658,7 +1658,10 @@ gmaSubmitBtn.addEventListener('click', async function () {
             profileImageId: presentation.profileImageId,
             ageGuess: String(userGuess)
         });
-        const response = await fetch(`/api/Guess/athlete-age?${query}`, { method: 'POST', redirect: 'error' });
+        const attempt = await window.beginFormSubmission('age-guess', query.toString());
+        const response = await fetch(`/api/Guess/athlete-age?${query}`, {
+            method: 'POST', redirect: 'error', headers: { 'Idempotency-Key': attempt.id }
+        });
 
         if (response.status === 409) {
             // The server must not disclose actual age for a portrait that is
@@ -1688,6 +1691,7 @@ gmaSubmitBtn.addEventListener('click', async function () {
             ('profileImageId' in result && result.profileImageId !== submittedProfileImageId.toLowerCase())) {
             throw new Error('Invalid guess result for this portrait');
         }
+        attempt.confirmed();
 
         // GuessAccepted describes inclusion in the public Crowd Age aggregate, not whether
         // the player completed the game. Always reveal a successful response: asking the

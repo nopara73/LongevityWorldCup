@@ -164,6 +164,7 @@ public sealed partial class EventDataService : IDisposable
         Directory.CreateDirectory(dataDir);
 
         _db.Run(InitializeEventSchema);
+        _db.Run(FormSubmission.Initialize);
 
         InitializeCrowdAgeAnnouncements();
         SocialDeliveryStore.InitializeChannel(_db, SocialDeliveryStore.Mastodon);
@@ -1623,12 +1624,14 @@ public sealed partial class EventDataService : IDisposable
         DateTime? occurredAtUtc = null,
         double relevance = 15d,
         bool visibleOnWebsite = true,
-        CustomEventDeliveryTargets? deliveryTargets = null)
+        CustomEventDeliveryTargets? deliveryTargets = null,
+        Guid? submissionId = null)
     {
         if (string.IsNullOrWhiteSpace(titleRaw)) throw new ArgumentNullException(nameof(titleRaw));
         contentRaw ??= "";
 
         var combinedRaw = titleRaw + "\n\n" + contentRaw;
+        var submission = FormSubmission.Create("custom-event", submissionId, new { titleRaw, contentRaw, deliveryTargets });
         var occurredAt = EnsureUtc(occurredAtUtc ?? DateTime.UtcNow).ToString("o");
         var eventId = Guid.NewGuid().ToString("N");
         var storageFlags = deliveryTargets?.ToStorageFlags()
@@ -1642,7 +1645,12 @@ public sealed partial class EventDataService : IDisposable
 
         _db.Run(sqlite =>
         {
-            using var tx = sqlite.BeginTransaction();
+            using var tx = sqlite.BeginTransaction(deferred: false);
+            if (submission?.Read(sqlite, tx) is string existingId)
+            {
+                eventId = existingId;
+                return;
+            }
 
             using var insertCmd = sqlite.CreateCommand();
             insertCmd.Transaction = tx;
@@ -1680,6 +1688,7 @@ public sealed partial class EventDataService : IDisposable
             SocialDeliveryStore.SelectCustomEventTarget(sqlite, tx, eventId,
                 deliveryTargets?.SendToTelegram ?? _telegramConfigured, SocialDeliveryStore.Telegram);
 
+            submission?.Complete(sqlite, tx, eventId);
             tx.Commit();
         });
 
