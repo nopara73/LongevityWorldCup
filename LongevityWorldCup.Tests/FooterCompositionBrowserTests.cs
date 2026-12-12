@@ -239,6 +239,7 @@ public sealed class FooterCompositionBrowserTests(
     }
 
     [Theory]
+    [InlineData(257, 600)] // 272px with a 15px scrollbar
     [InlineData(305, 640)] // 320px with a 15px scrollbar
     [InlineData(640, 320)]
     public async Task EnlargedPlatformNames_ClearTheStickyBarAndViewportEdges(int width, int height)
@@ -259,7 +260,9 @@ public sealed class FooterCompositionBrowserTests(
             Assert.True(await label.EvaluateAsync<bool>("""
                 label => {
                     const box = label.getBoundingClientRect();
+                    const rail = label.closest('.footer-follow-links--primary')?.getBoundingClientRect();
                     return box.width > 1 && box.left >= 0 && box.right <= document.documentElement.clientWidth
+                        && (!rail || (box.left >= rail.left - 1 && box.right <= rail.right + 1))
                         && [box.top + 2, box.bottom - 2].every(y =>
                             document.elementFromPoint(box.left + box.width / 2, y) === label);
                 }

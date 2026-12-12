@@ -199,9 +199,12 @@
 
 .footer-follow-links--primary {
     --cell-radius: calc(var(--lwc-radius-lg, 12px) - 1px);
+    --featured-columns: 3;
+    --half-cell: calc((100cqw - 2px) / (2 * var(--featured-columns)));
+    --right-label: min(-50%, var(--half-cell) - 100%);
     flex: 0 0 100%;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--featured-columns), minmax(0, 1fr));
     gap: 0;
     box-sizing: border-box;
     border: 1px solid var(--footer-line);
@@ -244,16 +247,18 @@
 }
 
 .footer-follow-links--primary .footer-link:first-child {
+    --label-x: max(-50%, -1 * var(--half-cell));
     border-radius: var(--cell-radius) 0 0 var(--cell-radius);
 }
 
 .footer-follow-links--primary .footer-link:last-child {
+    --label-x: var(--right-label);
     border-radius: 0 var(--cell-radius) var(--cell-radius) 0;
 }
 
 @container (max-width: 9rem) {
     .footer-follow-links--primary {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        --featured-columns: 2;
     }
 
     .footer-follow-links--primary .footer-link:first-child {
@@ -261,10 +266,12 @@
     }
 
     .footer-follow-links--primary .footer-link:nth-child(2) {
+        --label-x: var(--right-label);
         border-top-right-radius: var(--cell-radius);
     }
 
     .footer-follow-links--primary .footer-link:last-child {
+        --label-x: -50%;
         grid-column: 1 / -1;
         border-left: 0;
         border-top: 1px solid var(--footer-line);
@@ -273,7 +280,7 @@
 }
 
 @container (max-width: 6rem) {
-    .footer-follow-links--primary { grid-template-columns: minmax(0, 1fr); }
+    .footer-follow-links--primary { --featured-columns: 1; }
     .footer-follow-links--primary .footer-link:first-child { border-top-right-radius: var(--cell-radius); }
     .footer-follow-links--primary .footer-link:nth-child(2) {
         border-radius: 0;
@@ -382,19 +389,11 @@
     right: 0;
 }
 
-/* Featured names centre over their cells; the outer two stop at the rail's edges. */
+/* Use the same columns as the dividers when keeping names inside the rail. */
 .footer-follow-links.footer-follow-links--primary .footer-link .footer-link-label {
     left: 50%;
     right: auto;
-    translate: -50% 0;
-}
-
-.footer-follow-links.footer-follow-links--primary .footer-link:first-child .footer-link-label {
-    translate: max(-50%, (2px - 100cqw) / 6) 0;
-}
-
-.footer-follow-links.footer-follow-links--primary .footer-link:last-child .footer-link-label {
-    translate: min(-50%, (100cqw - 2px) / 6 - 100%) 0;
+    translate: var(--label-x, -50%) 0;
 }
 
 /* Give subscriptions their own row when the line of marks cannot hold them. */
@@ -511,6 +510,11 @@
 @media (max-width: 280px) {
     .footer-container {
         padding-inline: min(1rem, 5vw);
+    }
+
+    /* Avoid a lone final mark and leave space for names at both edges. */
+    .footer-follow-links:not(.footer-follow-links--primary) {
+        max-width: calc(3 * var(--footer-icon-size) + 2 * var(--footer-icon-gap));
     }
 
     .footer-column--explore .footer-link {
