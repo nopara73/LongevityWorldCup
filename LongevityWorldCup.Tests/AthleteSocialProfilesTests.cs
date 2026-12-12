@@ -51,7 +51,8 @@ public sealed class AthleteSocialProfilesTests
         var athlete = JsonNode.Parse("""
             {"MediaContact":"https://x.com/original", "PersonalLink":"https://instagram.com/own.page",
              "SocialProfiles":{"X":{"Url":"https://twitter.com/verified"},
-                               "Threads":{"Url":"@verified.threads"}}}
+                               "Threads":{"Url":"@verified.threads"},
+                               "Facebook":{"Url":"https://www.facebook.com/verified.page/"}}}
             """)!.AsObject();
         var original = athlete.ToJsonString();
         Assert.Equal("@verified", AthleteSocialProfiles.ResolveMention(athlete, SocialPlatform.X));
@@ -189,6 +190,10 @@ public sealed class AthleteSocialProfilesTests
                 Assert.Matches(@"^[0-9a-f]{64}$", publicKey);
                 Assert.Equal("/p/" + NostrProtocol.EncodeIdentifier(publicKey, "npub"), path);
                 return platform + ":" + publicKey;
+            case "Facebook":
+                Assert.Contains(host, new[] { "facebook.com", "www.facebook.com" });
+                Assert.Matches(@"^/[a-zA-Z0-9][a-zA-Z0-9.]*$", path);
+                break;
             case "YouTube":
                 Assert.Contains(host, new[] { "youtube.com", "www.youtube.com" });
                 Assert.Matches(@"^/@[a-zA-Z0-9_.-]+$|^/channel/UC[a-zA-Z0-9_-]{22}$", path);

@@ -20,11 +20,25 @@
             link.setAttribute('data-label-dismissed', '');
         });
     });
+    let labelFrame = 0;
     for (const eventName of ['focusin', 'pointerover']) {
         footer?.addEventListener(eventName, event => {
             if (!(event.target instanceof Element)) return;
             const link = event.target.closest('.footer-column--follow .footer-link');
-            if (link && !link.contains(event.relatedTarget)) link.removeAttribute('data-label-dismissed');
+            if (!link || link.contains(event.relatedTarget)) return;
+            link.removeAttribute('data-label-dismissed');
+            const label = link.querySelector('.footer-link-label');
+            if (!label) return;
+
+            // A visible link can still have its name behind the sticky header.
+            // Check only the entered link after the browser's focus scroll.
+            cancelAnimationFrame(labelFrame);
+            label.classList.remove('is-below');
+            labelFrame = requestAnimationFrame(() => {
+                const box = label.getBoundingClientRect();
+                if (box.width > 1 && box.top < (window.lwcPageHeaderInset?.(link) ?? 0) + 4)
+                    label.classList.add('is-below');
+            });
         });
     }
 })();

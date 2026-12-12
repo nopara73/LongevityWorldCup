@@ -9,6 +9,7 @@
     "professional": "fa-trophy"
   },
   "generation": {
+    "16th century": "fa-scroll",
     "silent generation": "fa-radio",
     "baby boomers": "fa-tv",
     "gen x": "fa-desktop",

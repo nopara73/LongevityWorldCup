@@ -1,0 +1,28 @@
+{
+  "Name": "Hoyoung Kim",
+  "DisplayName": null,
+  "MediaContact": "asdf122118@gmail.com",
+  "DateOfBirth": {
+    "Year": 1989,
+    "Month": 3,
+    "Day": 26
+  },
+  "Biomarkers": [
+    {
+      "Date": "2026-10-27",
+      "AlbGL": 50.599999999999994,
+      "CreatUmolL": 92.9203539823009,
+      "GluMmolL": 5.273090586145649,
+      "CrpMgL": 0.19,
+      "LymPc": 54.9,
+      "McvFL": 96.7,
+      "RdwPc": 12.7,
+      "AlpUL": 106,
+      "Wbc1000cellsuL": 6.1
+    }
+  ],
+  "Division": "Men's",
+  "Flag": "Korea, South",
+  "Why": "I want to explore a better way of living",
+  "PersonalLink": null
+}

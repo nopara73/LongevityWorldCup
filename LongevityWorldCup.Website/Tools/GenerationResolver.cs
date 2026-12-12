@@ -35,6 +35,7 @@ public static class GenerationResolver
 
     private static string? GetGenerationFromBirthYear(int birthYear)
     {
+        if (birthYear is >= 1501 and <= 1600) return "16th Century";
         if (birthYear >= 1928 && birthYear <= 1945) return "Silent Generation";
         if (birthYear >= 1946 && birthYear <= 1964) return "Baby Boomers";
         if (birthYear >= 1965 && birthYear <= 1980) return "Gen X";

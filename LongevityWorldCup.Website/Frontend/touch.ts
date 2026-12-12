@@ -313,29 +313,65 @@ interface Window {
     document.addEventListener("touchstart", () => undefined, { passive: true });
 
     // ----------------------------------------------------------- hit areas
+    // Rows appended to the Highlights archive cannot receive a tap offscreen.
+    // A scroll or calendar jump brings their hit areas up to date before arrival.
+    function growVisibleFeedTargets(): void {
+        const dialog = document.querySelector("dialog:modal");
+        if (dialog) dialog.addEventListener("close", growVisibleFeedTargets, { once: true });
+        else growTargets();
+    }
+    const feedHitAreas = typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) growVisibleFeedTargets();
+    }, { rootMargin: "320px 0px" }) : null;
+
     function growTargets(): void {
         if (!coarse.matches) return;
-        document.querySelectorAll<HTMLElement>('[data-lwc-hit]').forEach(element => {
+        const scope = document.querySelector("dialog:modal") ?? document;
+        const skippedMonths = new Set<Element>();
+        if (scope === document && feedHitAreas) {
+            feedHitAreas.disconnect();
+            for (const month of document.querySelectorAll(".event-board-page tbody[data-month]")) {
+                if (month.firstElementChild?.checkVisibility?.({ contentVisibilityAuto: true }) !== false) continue;
+                skippedMonths.add(month);
+                feedHitAreas.observe(month);
+            }
+        }
+        scope.querySelectorAll<HTMLElement>('[data-lwc-hit]').forEach(element => {
             delete element.dataset['lwcHit'];
             delete element.dataset['lwcHitAnchor'];
         });
         // Collapsed proof piles and inert backgrounds cannot receive a tap.
         // Use the same rectangle for collision checks and hit-area sizing.
         const measured: Array<{ element: HTMLElement; rect: DOMRect }> = [];
-        for (const element of document.querySelectorAll(`${tappable}, ${smallControls}`)) {
+        for (const element of scope.querySelectorAll(`${tappable}, ${smallControls}`)) {
             if (!(element instanceof HTMLElement) || element.closest("[hidden], [inert]")) continue;
+            const month = skippedMonths.size ? element.closest("tbody") : null;
+            if (month && skippedMonths.has(month)) continue;
             const rect = element.getBoundingClientRect();
             if (rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden")
                 measured.push({ element, rect });
         }
-        const boxes = measured.filter(({ element }) => element.matches(tappable));
+        // Only boxes within vertical reach can collide. Long feeds hold thousands
+        // of controls, so every control is checked against its neighbours only.
+        const boxes = measured.filter(({ element }) => element.matches(tappable)).sort((a, b) => a.rect.top - b.rect.top);
+        const tallest = boxes.reduce((most, { rect }) => Math.max(most, rect.height), 0);
+        const firstFrom = (top: number): number => {
+            let low = 0, high = boxes.length;
+            while (low < high) {
+                const mid = (low + high) >> 1;
+                if ((boxes[mid]?.rect.top ?? Infinity) < top) low = mid + 1;
+                else high = mid;
+            }
+            return low;
+        };
         const extensions: Array<{ element: HTMLElement; slot: string; anchor: boolean }> = [];
         for (const { element, rect } of measured) {
             if (rect.width >= minTarget && rect.height >= minTarget) continue;
             if (!element.matches(smallControls)) continue;
             const padX = Math.min(10, Math.max(0, (minTarget - rect.width) / 2));
             const padY = Math.min(10, Math.max(0, (minTarget - rect.height) / 2));
-            if (boxes.some(({ element: other, rect: box }) => {
+            const near = boxes.slice(firstFrom(rect.top - padY - 10 - tallest), firstFrom(rect.bottom + padY + 10));
+            if (near.some(({ element: other, rect: box }) => {
                 if (other === element || other.contains(element) || element.contains(other)) return false;
                 const x = Math.min(10, Math.max(0, (minTarget - box.width) / 2));
                 const y = Math.min(10, Math.max(0, (minTarget - box.height) / 2));
@@ -839,7 +875,11 @@ interface Window {
             additions.forEach(node => {
                 if (!node.isConnected) return;
                 const scope = node.parentElement ?? node;
-                if (node.matches(smallControls) || node.querySelector(smallControls)) controlsChanged = true;
+                if (coarse.matches && (node.matches(smallControls) || node.querySelector(smallControls))) {
+                    if (feedHitAreas && node.closest(".event-board-page #eventsTable"))
+                        feedHitAreas.observe(node.closest("tr") ?? node);
+                    else controlsChanged = true;
+                }
                 if (node.matches(scrollerSelectors) || node.querySelector(scrollerSelectors)) findScrollers(scope);
             });
             if (controlsChanged) growTargets();

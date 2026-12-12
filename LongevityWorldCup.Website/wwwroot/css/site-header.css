@@ -2314,9 +2314,11 @@ header[role="banner"] > .site-menu-toggle {
 
 /* Focus travels: chrome controls carry a resting, invisible ring that pulls
    in when focused, so each Tab lands with one quick settle. */
-:is(header[role="banner"] .header-link, header[role="banner"] .join-game, .scrolled-button, .site-menu-toggle, .site-sticky-header-link, .footer-link, .back-button) {
-    outline: 3px solid transparent;
-    outline-offset: 9px;
+@media (forced-colors: none) {
+    :is(header[role="banner"] .header-link, header[role="banner"] .join-game, .scrolled-button, .site-menu-toggle, .site-sticky-header-link, .footer-link, .back-button) {
+        outline: 3px solid transparent;
+        outline-offset: 9px;
+    }
 }
 
 :is(header[role="banner"] .header-link, header[role="banner"] .join-game, .scrolled-button, .site-menu-toggle, .site-sticky-header-link, .footer-link, .back-button):focus-visible {
@@ -2525,11 +2527,6 @@ body.site-menu-open {
     justify-content: center;
 }
 
-#site-menu .site-menu-follow .footer-follow-links--primary {
-    --footer-icon-size: 52px;
-    gap: var(--space-4);
-}
-
 /* The panel carries its links together, so its first visible frame already
    contains readable actions rather than empty tiles awaiting a stagger. */
 .site-menu.is-open .site-menu-body .footer-link {
@@ -2628,7 +2625,7 @@ body.site-menu-open {
 }
 .site-menu-body { padding: 3px; margin: -3px; container-type: inline-size; flex: 0 1 auto; }
 #site-menu .site-menu-pages .footer-link { min-width: 0; overflow-wrap: anywhere; }
-#site-menu .site-menu-follow { flex-shrink: 0; --footer-ink-soft: #cbd5e1; --footer-accent: #19c3d1; --footer-line-strong: var(--chrome-line-strong); }
+#site-menu .site-menu-follow { flex-shrink: 0; --footer-ink-soft: #cbd5e1; --footer-accent: #19c3d1; --footer-line: var(--chrome-line); --footer-line-strong: var(--chrome-line-strong); }
 @container (max-width: 16em) {
     #site-menu .site-menu-pages { grid-template-columns: minmax(0, 1fr); }
     #site-menu .site-menu-pages .footer-link { border-right: 0; }
@@ -2645,6 +2642,18 @@ body.site-menu-open {
 @media (forced-colors: active) {
     .site-menu-close { border-color: ButtonText; }
     .has-nav-glide > .footer-link.footer-link:focus-visible { outline-color: Highlight; }
+
+    /* Background fills become the canvas color. Draw the controls in ink. */
+    .site-menu-toggle-bars > span,
+    .site-menu-close > span::before,
+    .site-menu-close > span::after,
+    .site-menu-grip::after {
+        border-top: 2px solid ButtonText;
+    }
+}
+
+@media (forced-colors: active) and (prefers-color-scheme: light) {
+    .main-logo-image { filter: none; }
 }
 
 /* Group PLAY and Menu, wrapping the controls only when their row cannot fit. */
@@ -2706,6 +2715,28 @@ html:has(#site-menu[open][data-page-scrollbar]) { scrollbar-gutter: stable; }
 
 .site-menu[data-layout="panel"] .site-menu-body {
     padding-top: 0.75rem;
+}
+
+/* Fit the whole menu on short screens at normal text size. When text
+   grows, reserve space for Close and scroll only the links. */
+@media (max-height: 480px) {
+    .site-menu[data-layout] .site-menu-panel {
+        gap: 6px;
+        padding-block: 6px max(6px, env(safe-area-inset-bottom, 0px));
+    }
+
+    .site-menu[data-layout="sheet"] .site-menu-panel {
+        max-height: calc(100dvh - 8px);
+    }
+
+    .site-menu-body { gap: 0.75rem; }
+    #site-menu .site-menu-pages .footer-link { min-height: max(44px, 2.75rem); }
+    #site-menu .site-menu-follow { row-gap: 0.5rem; }
+    #site-menu .footer-follow-links--primary .footer-link { min-height: max(48px, 2.25rem); }
+
+    #site-menu .site-menu-follow .footer-link {
+        scroll-margin-block: 2.75rem 6px;
+    }
 }
 
 /* The current page's tile keeps its accent even while the pointer is elsewhere. */

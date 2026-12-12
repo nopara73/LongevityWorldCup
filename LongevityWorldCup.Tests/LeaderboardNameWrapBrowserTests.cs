@@ -145,8 +145,15 @@ public sealed class LeaderboardNameWrapBrowserTests(
                 await AssertNameGeometryAsync(page);
             }
             // CSS fallback must disappear when space returns, with the same rows and data.
+            await Assertions.Expect(page.Locator(".leaderboard tbody tr[data-athlete-name]:visible")).ToHaveCountAsync(renderedNames.Count);
             await page.SetViewportSizeAsync(1440, 900);
-            await page.WaitForFunctionAsync("() => getComputedStyle(document.querySelector('.leaderboard tbody tr[data-athlete-name]')).display === 'table-row'");
+            await page.WaitForFunctionAsync("""
+                () => {
+                    const visible = [...document.querySelectorAll('.leaderboard tbody tr[data-athlete-name]')]
+                        .filter(row => row.getClientRects().length);
+                    return visible.length > 0 && visible.every(row => getComputedStyle(row).display === 'table-row');
+                }
+                """);
             await AssertNameGeometryAsync(page);
             await page.SetViewportSizeAsync(width, 844);
             await AssertNameGeometryAsync(page);

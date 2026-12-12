@@ -1,0 +1,40 @@
+{
+  "Name": "Einar Polis",
+  "DisplayName": null,
+  "MediaContact": "https://www.linkedin.com/in/einar-polis-9860834/",
+  "DateOfBirth": {
+    "Year": 1971,
+    "Month": 9,
+    "Day": 12
+  },
+  "Biomarkers": [
+    {
+      "Date": "2025-06-12",
+      "AlbGL": 45,
+      "CreatUmolL": 74,
+      "GluMmolL": 5.1,
+      "CrpMgL": 0.4,
+      "LymPc": 34.63414634146342,
+      "McvFL": 97.1,
+      "RdwPc": 12,
+      "AlpUL": 51,
+      "Wbc1000cellsuL": 4.1
+    },
+    {
+      "Date": "2026-12-10",
+      "AlbGL": 43,
+      "CreatUmolL": 71,
+      "GluMmolL": 4.7,
+      "CrpMgL": 0.4,
+      "LymPc": 34.77272727272727,
+      "McvFL": 98.5,
+      "RdwPc": 11.8,
+      "AlpUL": 61,
+      "Wbc1000cellsuL": 4.4
+    }
+  ],
+  "Division": "Men's",
+  "Flag": "Estonia",
+  "Why": "The desire to remain healthy, active, and mentally sharp for as long as possible",
+  "PersonalLink": null
+}

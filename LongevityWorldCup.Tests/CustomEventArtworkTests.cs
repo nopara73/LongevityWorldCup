@@ -18,6 +18,38 @@ public sealed class CustomEventArtworkTests(TestWebApplicationFactory factory)
     private const string StoryRaw = "CrossFit vs HYROX\n\nWhat can Longevity World Cup learn from their growth?\n\n[Read the story](" + StoryUrl + ")";
 
     [Theory]
+    [InlineData("https://longevityclinic.guide/athletes/zhivko-gichev/", "clinic-guide-zhivko-qa-20261207")]
+    [InlineData("https://longevityclinic.guide/how-to-lower-biological-age/", "clinic-guide-athlete-comparison-20261208")]
+    public void ClinicGuideAnnouncement_UsesBothApprovedArtworkFormatsAndKeepsItsSource(string source, string file)
+    {
+        var raw = $"[Original article]({source})";
+        var artwork = CustomEventArtwork.ForLinkedPage(raw);
+        Assert.NotNull(artwork);
+        Assert.Equal($"assets/social/{file}.png", artwork.AssetPath);
+        Assert.Equal($"assets/social/{file}-instagram.png", InstagramVisual.ForCustom(raw).Artwork?.InstagramAssetPath);
+        var plan = CustomEventSocialComposer.BuildPlan("event", raw, 280);
+        Assert.Equal(CustomEventPostMode.Artwork, plan.Mode);
+        Assert.Equal(source, plan.EventUrl);
+        Assert.Equal($"Original article\n\n{source}", plan.PostText);
+    }
+
+    [Fact]
+    public void ClinicGuideInterview_UsesVerifiedCreditsOnlyOnTheirSocialPlatforms()
+    {
+        const string source = "https://longevityclinic.guide/athletes/zhivko-gichev/";
+        var raw = $"[mention](zhivko-gichev) talks with Thomas Prommer about [his training week]({source}).";
+
+        Assert.Equal($"Zhivko Gichev talks with @thomas_prommer about his training week.\n\n{source}",
+            XCustomEventPost.BuildPlan("event", raw, _ => "Zhivko Gichev").PostText);
+        Assert.Equal($"@zhivkogichev talks with @tomprommer about his training week.\n\n{source}",
+            InstagramPost.BuildPlan("event", raw, _ => "@zhivkogichev", visibleOnWebsite: true).PostText);
+        Assert.Equal($"Zhivko Gichev talks with Thomas Prommer about his training week.\n\n{source}",
+            CustomEventSocialComposer.BuildPlan("event", raw, 500, _ => "Zhivko Gichev").PostText);
+        Assert.Equal("A different story with Thomas Prommer",
+            XCustomEventPost.BuildPlan("event", "A different story with Thomas Prommer").PostText);
+    }
+
+    [Theory]
     [InlineData(280)]
     [InlineData(300)]
     [InlineData(500)]

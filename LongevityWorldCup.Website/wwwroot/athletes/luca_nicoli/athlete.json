@@ -1,0 +1,28 @@
+{
+  "Name": "Luca Nicoli",
+  "DisplayName": null,
+  "MediaContact": "lucalogikfit",
+  "DateOfBirth": {
+    "Year": 1987,
+    "Month": 5,
+    "Day": 22
+  },
+  "Biomarkers": [
+    {
+      "Date": "2026-11-25",
+      "AlbGL": 47,
+      "CreatUmolL": 101,
+      "GluMmolL": 4.5,
+      "CrpMgL": 0.3,
+      "LymPc": 27.5,
+      "McvFL": 90,
+      "RdwPc": 13.2,
+      "AlpUL": 54,
+      "Wbc1000cellsuL": 4
+    }
+  ],
+  "Division": "Men's",
+  "Flag": "Italy",
+  "Why": "Live better and longer to enjoy life with my family.",
+  "PersonalLink": null
+}
