@@ -14,6 +14,7 @@
     let worker = null;
     let preference = { enabled: null, current: null, pending: [], synced: '' };
     let busy = false;
+    let reconnectPending = false;
     let failure = '';
     let retryTimer;
     // A background check keeps the switch as it stands; only a slow one shows its spinner.
@@ -116,7 +117,12 @@
         clearTimeout(retryTimer);
         // Also recover on reload, reconnect and returning to the page. This bounded
         // foreground retry works in browsers without Background Sync.
-        if (failure) retryTimer = setTimeout(() => refresh(), 60000);
+        const retryAfterReconnect = reconnectPending;
+        reconnectPending = false;
+        if (failure) {
+            retryTimer = setTimeout(() => refresh(), 60000);
+            if (retryAfterReconnect) void refresh();
+        }
     }
 
     async function refresh() {
@@ -169,7 +175,11 @@
 
     title?.addEventListener('focus', followShortcut);
     window.addEventListener('hashchange', followShortcut);
-    window.addEventListener('online', refresh);
+    window.addEventListener('online', () => {
+        // A reconnect can arrive before a request on the previous connection has failed.
+        if (busy) reconnectPending = true;
+        else void refresh();
+    });
     push.onChange(refresh);
     window.addEventListener('pageshow', refresh);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });

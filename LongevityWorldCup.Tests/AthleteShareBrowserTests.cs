@@ -209,6 +209,31 @@ public sealed class AthleteShareBrowserTests(PlaywrightBrowserFixture browserFix
         Assert.Empty(await CopyCallsAsync(page));
     }
 
+    [Fact]
+    public async Task TappingAnOpenNativeFallback_ClosesItWithoutSharingAgain()
+    {
+        await using var context = await CreateContextAsync(width: 390, height: 844, native: "error-then-cancel");
+        var page = await OpenProfileAsync(context);
+        var share = page.Locator("#shareAthleteProfile");
+        var menu = page.Locator("#athleteShareMenu");
+
+        await share.TapAsync();
+        await Assertions.Expect(menu).ToBeVisibleAsync();
+        await Assertions.Expect(share).ToHaveAttributeAsync("aria-expanded", "true");
+        await share.TapAsync();
+        Assert.Equal(1, await page.EvaluateAsync<int>("() => window.__nativeCalls.length"));
+        await Assertions.Expect(menu).ToBeHiddenAsync();
+        await Assertions.Expect(share).ToHaveAttributeAsync("aria-expanded", "false");
+        await Assertions.Expect(share).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#detailsModal")).ToBeVisibleAsync();
+
+        await share.TapAsync();
+        await Assertions.Expect(share).ToHaveAttributeAsync("aria-busy", "false");
+        Assert.Equal(2, await page.EvaluateAsync<int>("() => window.__nativeCalls.length"));
+        await Assertions.Expect(menu).ToBeHiddenAsync();
+        Assert.Empty(await CopyCallsAsync(page));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -301,7 +326,10 @@ public sealed class AthleteShareBrowserTests(PlaywrightBrowserFixture browserFix
                 Object.defineProperty(navigator,'share',{configurable:true,value:payload=>{
                     window.__nativeCalls.push(payload);
                     if(options.native==='hold') return held('native');
-                    if(options.native==='cancel' || options.native==='error') return Promise.reject(new DOMException('Share unavailable',options.native==='cancel'?'AbortError':'NotAllowedError'));
+                    const cancel = options.native==='cancel' || (options.native==='error-then-cancel' && window.__nativeCalls.length>1);
+                    if(cancel || options.native==='error' || options.native==='error-then-cancel') {
+                        return Promise.reject(new DOMException('Share unavailable',cancel?'AbortError':'NotAllowedError'));
+                    }
                     return Promise.resolve();
                 }});
             }

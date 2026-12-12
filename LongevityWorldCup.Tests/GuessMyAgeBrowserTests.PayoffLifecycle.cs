@@ -9,6 +9,23 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class GuessMyAgePayoffBrowserTests
 {
     [Theory]
+    [InlineData(1440, false)]
+    [InlineData(390, true)]
+    public async Task Reveal_ShowsTheFullAgeBeyondTheSliderMaximum(int width, bool reducedMotion)
+    {
+        await using var context = await NewStageContextAsync(Browser, App.BaseAddress,
+            """{"previousCrowdAge":49,"crowdAge":49,"crowdCount":12,"actualAge":433,"guessAccepted":true}""", width, 844);
+        var page = await OpenStageAsync(context, "beyond-the-slider", 54);
+        if (reducedMotion)
+            await page.EmulateMediaAsync(new PageEmulateMediaOptions { ReducedMotion = ReducedMotion.Reduce });
+
+        await SubmitAndSettleAsync(page);
+
+        Assert.Equal("433", await page.Locator("#gmaRealBubble").InnerTextAsync());
+        Assert.Equal("130", await page.Locator("#gmaRange").InputValueAsync());
+    }
+
+    [Theory]
     [InlineData(1, 54)]
     [InlineData(130, 54)]
     public async Task PayoffGeometry_UsesLocalCoordinatesWhileTheCardScales(int actual, int guess)

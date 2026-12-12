@@ -654,6 +654,18 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         Assert.Equal(chosenArea, await page.Locator(".proof-edit-sheet rect[data-area]").EvaluateAsync<string>("e => ['x','y','width','height'].map(key => e.getAttribute(key)).join(',')"));
         await Assertions.Expect(Areas(page)).ToHaveCountAsync(1);
         await stage.FocusAsync();
+        // Hiding Move page can unwrap the controls and leave a resize-driven fit pending.
+        await page.WaitForFunctionAsync("""
+            () => {
+                const stage = document.querySelector('.proof-edit-stage').getBoundingClientRect();
+                const sheet = document.querySelector('.proof-edit-sheet').getBoundingClientRect();
+                const left = sheet.left - stage.left, right = stage.right - sheet.right;
+                const top = sheet.top - stage.top, bottom = stage.bottom - sheet.bottom;
+                return Math.min(left, right, top, bottom) >= 15
+                    && Math.abs(left - right) < 1 && Math.abs(top - bottom) < 1
+                    && Math.min(left, top) <= 17;
+            }
+            """);
         var imageZoom = await page.Locator(".proof-edit-sheet").GetAttributeAsync("style");
         await page.EvaluateAsync("""
             () => document.addEventListener('keydown', event => {

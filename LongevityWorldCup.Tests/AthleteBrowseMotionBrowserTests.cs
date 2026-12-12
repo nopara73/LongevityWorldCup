@@ -145,7 +145,13 @@ public sealed class AthleteBrowseMotionBrowserTests(
         await rows.Nth(1).Locator("a.athlete-name").ClickAsync();
         await WaitForProfileAsync(page);
         await page.EvaluateAsync("() => document.getElementById('athlete-stats').scrollIntoView()");
-        for (var index = 2; index <= 16; index++)
+        var stickyNext = page.Locator("#modalStickyHeader [data-step=next]");
+        await Assertions.Expect(stickyNext).ToBeVisibleAsync();
+        await stickyNext.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#athleteName")).ToContainTextAsync(names[2]);
+        await WaitForProfileAsync(page);
+        await Assertions.Expect(page.Locator(".modal-content > .athlete-steps [data-step=next]")).ToBeFocusedAsync();
+        for (var index = 3; index <= 16; index++)
         {
             await page.Keyboard.PressAsync("ArrowRight");
             await Assertions.Expect(page.Locator("#athleteName")).ToContainTextAsync(names[index]);
