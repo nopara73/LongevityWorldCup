@@ -1287,6 +1287,9 @@ public sealed class AestheticSystemBrowserTests(
                 case "css/homepage.css":
                     await AssertNewsletterContainerBoundariesAsync(page, source.ToArray());
                     break;
+                case "unsubscribe.html":
+                    await NewsletterUnsubscribeBrowserTests.AssertContainerBoundariesAsync(page, source.ToArray());
+                    break;
                 case "css/prize-pool.css":
                     await AssertPrizePoolContainerBoundariesAsync(page, source.ToArray());
                     break;

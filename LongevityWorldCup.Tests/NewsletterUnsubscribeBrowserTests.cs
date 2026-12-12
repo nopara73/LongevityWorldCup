@@ -332,6 +332,47 @@ public sealed class NewsletterUnsubscribeBrowserTests(
             """);
     }
 
+    internal static async Task AssertContainerBoundariesAsync(IPage page, ResponsiveContainerCondition[] conditions)
+    {
+        Assert.Equal(new[] { 11.25, 14, 31 }, conditions.Select(c => c.Value).Order());
+        await NavigateAndSettleAsync(page, "/unsubscribe");
+        foreach (var condition in conditions)
+        {
+            Assert.Null(condition.Name);
+            Assert.Equal("rem", condition.Unit);
+            Assert.Equal(condition.Value == 31 ? "min" : "max", condition.Bound);
+            foreach (var font in new[] { 16, 32 })
+            foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+            {
+                var width = font * condition.Value + delta;
+                var issues = await page.EvaluateAsync<string[]>("""
+                    ({ font, width }) => {
+                        document.documentElement.style.fontSize = font + 'px';
+                        const panel = document.querySelector('.unsubscribe-panel');
+                        Object.assign(panel.style, { boxSizing: 'content-box', width: width + 'px', maxWidth: 'none' });
+                        const form = document.querySelector('#unsubscribe-form');
+                        const input = form.querySelector('input');
+                        const style = getComputedStyle(input);
+                        const field = input.getBoundingClientRect();
+                        const action = form.querySelector('button').getBoundingClientRect();
+                        const issues = [];
+                        if (panel.clientWidth !== width) issues.push('panel width');
+                        if (form.scrollWidth > form.clientWidth + 1) issues.push('form overflow');
+                        if ((parseFloat(style.paddingBottom) > parseFloat(style.paddingTop) + 1) !== (width <= 11.25 * font))
+                            issues.push('two-line placeholder');
+                        if (parseFloat(style.paddingInlineStart) !== font * (width <= 14 * font ? 0.5 : 1))
+                            issues.push('field padding');
+                        if (width >= 31 * font ? field.right !== action.left || field.top !== action.top
+                                               : field.bottom > action.top || field.width !== action.width)
+                            issues.push('field and action layout');
+                        return issues;
+                    }
+                    """, new { font, width });
+                Assert.True(issues.Length == 0, $"Unsubscribe at {width}px with {font}px text: {string.Join(", ", issues)}.");
+            }
+        }
+    }
+
     private sealed class SequenceLayout
     {
         public bool Joined { get; set; }
