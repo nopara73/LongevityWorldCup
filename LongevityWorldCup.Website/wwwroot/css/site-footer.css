@@ -347,6 +347,11 @@
     z-index: 1;
 }
 
+.footer .footer-column--follow .footer-link-label.is-below {
+    bottom: auto;
+    top: calc(100% + 0.55rem);
+}
+
 /* Keyboard focus also needs its name on touch screens with a keyboard. */
 .footer-column--follow .footer-link:focus-visible:not([data-label-dismissed]) .footer-link-label {
     width: max-content;

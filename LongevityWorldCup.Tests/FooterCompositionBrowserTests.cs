@@ -238,6 +238,35 @@ public sealed class FooterCompositionBrowserTests(
         }
     }
 
+    [Fact]
+    public async Task HoveringAnEnlargedPlatformNearTheStickyHeader_KeepsItsWholeNameVisible()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 844, Height = 390 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/ruleset");
+        await page.EvaluateAsync("""
+            () => {
+                document.documentElement.style.fontSize = '200%';
+                window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' });
+            }
+            """);
+        await SettleAsync(page);
+        var instagram = page.Locator(".footer .footer-follow-links--primary a").First;
+        var box = (await instagram.BoundingBoxAsync())!;
+        await page.Mouse.MoveAsync(box.X + box.Width / 2, box.Y + box.Height / 2);
+        await SettleAsync(page);
+        Assert.True(await instagram.EvaluateAsync<bool>("""
+            a => {
+                const name = a.querySelector('.footer-link-label'), r = name.getBoundingClientRect(), link = a.getBoundingClientRect();
+                return r.width > 1 && (r.bottom <= link.top || r.top >= link.bottom)
+                    && [r.top + 2, r.bottom - 2].every(y => document.elementFromPoint(r.left + r.width / 2, y) === name);
+            }
+            """));
+    }
+
     [Theory]
     [InlineData(257, 600)] // 272px with a 15px scrollbar
     [InlineData(305, 640)] // 320px with a 15px scrollbar
