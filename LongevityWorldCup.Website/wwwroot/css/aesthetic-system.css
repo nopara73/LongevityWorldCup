@@ -1742,20 +1742,25 @@ html body .leaderboard .athlete-name {
 
 .leaderboard .rank { color: var(--lwc-muted); font-family: Orbitron, Roboto, sans-serif; font-size: var(--lwc-type-sm); font-weight: 700; }
 
-/* The top three carry medal discs; the number stays inside, so place never depends on colour alone. */
+/* The same numbered medals mark the podium and the top three in each ranking. */
+.podium-rank,
+.leaderboard tbody .rank[data-place] {
+    color: #17212b;
+    background-image: linear-gradient(160deg, rgba(255, 255, 255, .4), transparent 65%);
+    box-shadow: inset 0 0 0 2px rgba(23, 33, 43, 0.14);
+}
+
 .leaderboard tbody .rank[data-place] {
     display: inline-grid;
     place-items: center;
     width: 2rem;
     aspect-ratio: 1;
     border-radius: 50%;
-    color: #17212b;
-    box-shadow: inset 0 0 0 2px rgba(23, 33, 43, 0.14);
 }
 
-.leaderboard tbody .rank[data-place="1"] { background: var(--lwc-gold); }
-.leaderboard tbody .rank[data-place="2"] { background: var(--lwc-silver); }
-.leaderboard tbody .rank[data-place="3"] { background: var(--lwc-bronze); }
+.leaderboard tbody .rank[data-place="1"] { background-color: var(--lwc-gold); }
+.leaderboard tbody .rank[data-place="2"] { background-color: var(--lwc-silver); }
+.leaderboard tbody .rank[data-place="3"] { background-color: var(--lwc-bronze); }
 
 @media (max-width: 480px) {
     .leaderboard tbody .rank[data-place] {

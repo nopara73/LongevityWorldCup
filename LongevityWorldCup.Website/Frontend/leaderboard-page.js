@@ -1823,17 +1823,16 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                         if (metric.textContent !== score) metric.textContent = score;
                     } else {
                         podiumItem.classList.add('podium-item', rankClass);
+                        const place = ['1st Place', '2nd Place', '3rd Place'][athlete.rank - 1];
 
                         podiumItem.innerHTML = `
-                            <div class="podium-rank" title="${athlete.rank === 1 ? '1st Place' : athlete.rank === 2 ? '2nd Place' : '3rd Place'}">
-                            </div>
+                            <div class="podium-rank" role="img" aria-label="${place}" title="${place}">${athlete.rank}</div>
                             <a class="athlete-profile-link" href="${escapeHtml(profileHref)}" aria-label="View stats of ${escapeHtml(athlete.displayName)}"><img src="${podiumPortraitUrl}" alt="${escapeHtml(athlete.displayName)} portrait" class="podium-portrait" loading="eager" decoding="async"${athlete.rank === 1 ? ' fetchpriority="high"' : ''}></a>
                             <div class="name-row">
                                 <a class="athlete-name" href="${escapeHtml(profileHref)}" title="View stats of ${escapeHtml(athlete.displayName)}">${escapeHtml(athlete.displayName)}</a>
                             </div>
-                            <div class="podium-link-row">
-                            </div>
                             <div class="podium-score"><span class="age-reduction">${score}</span> reduced</div>
+                            <div class="podium-link-row"></div>
                             <a class="podium-item-lower" href="#contribute" aria-label="Donate to the prize pool" aria-busy="true">
                                 <div class="btc-amount">&nbsp;</div>
                                 <div class="prize-money">&mdash;</div>
@@ -2063,14 +2062,14 @@ function buildPodiumSkeletonHtml() {
             <div class="name-row">
                 <span class="athlete-name skeleton-shimmer">&nbsp;</span>
             </div>
+            <div class="podium-score">
+                <span class="age-reduction skeleton-shimmer">&nbsp;</span>
+                <span class="podium-skeleton-caption skeleton-shimmer">&nbsp;</span>
+            </div>
             <div class="podium-link-row">
                 <span class="podium-skeleton-link skeleton-shimmer"></span>
                 <span class="podium-skeleton-link skeleton-shimmer"></span>
                 <span class="podium-skeleton-link skeleton-shimmer"></span>
-            </div>
-            <div class="podium-score">
-                <span class="age-reduction skeleton-shimmer">&nbsp;</span>
-                <span class="podium-skeleton-caption skeleton-shimmer">&nbsp;</span>
             </div>
             <div class="podium-item-lower podium-skeleton-prize">
                 <div class="btc-amount">&nbsp;</div>

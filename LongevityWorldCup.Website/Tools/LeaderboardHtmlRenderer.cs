@@ -16,14 +16,14 @@ public static class LeaderboardHtmlRenderer
         {
             var rankClass = new[] { "first", "second", "third" }[row.Rank - 1];
             var athlete = athletes.First(a => a.Row.Slug == row.Slug);
-            var place = new[] { "1st", "2nd", "3rd" }[row.Rank - 1];
+            var place = new[] { "1st Place", "2nd Place", "3rd Place" }[row.Rank - 1];
             var blurred = visibleSlugs.Contains(row.Slug) ? "" : " blurred";
             sb.Append($"<div class=\"podium-item {rankClass}{blurred}\" data-athlete-name=\"{EncodeAttribute(row.AthleteName ?? row.DisplayName)}\">")
-                .Append($"<div class=\"podium-rank\" title=\"{place} Place\"></div>")
+                .Append($"<div class=\"podium-rank\" role=\"img\" aria-label=\"{place}\" title=\"{place}\">{row.Rank}</div>")
                 .Append($"<a class=\"athlete-profile-link\" href=\"{EncodeAttribute(row.AthletePath)}\" aria-label=\"View stats of {EncodeAttribute(row.DisplayName)}\"><img src=\"{EncodeAttribute(row.LeaderboardThumbnailUrl)}\" alt=\"{EncodeAttribute(row.DisplayName)} portrait\" class=\"podium-portrait\" {PodiumPortraitLoading(row.Rank)}></a>")
                 .Append($"<div class=\"name-row\"><a class=\"athlete-name\" href=\"{EncodeAttribute(row.AthletePath)}\" title=\"View stats of {EncodeAttribute(row.DisplayName)}\">{EncodeText(row.DisplayName)}</a></div>")
-                .Append(RenderPodiumLinks(athlete))
                 .Append($"<div class=\"podium-score\"><span class=\"age-reduction\">{PublicHtmlFormat.Fixed(Math.Abs(row.EffectiveAgeReductionYears ?? 0), row.MetricDecimals)} years</span> reduced</div>")
+                .Append(RenderPodiumLinks(athlete))
                 .Append("<a class=\"podium-item-lower\" href=\"#contribute\" aria-label=\"Donate to the prize pool\" aria-busy=\"true\"><div class=\"btc-amount\">&nbsp;</div><div class=\"prize-money\">&mdash;</div></a></div>");
         }
         return sb.ToString();

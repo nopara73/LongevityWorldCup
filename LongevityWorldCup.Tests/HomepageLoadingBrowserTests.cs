@@ -653,7 +653,9 @@ public sealed class HomepageLoadingBrowserTests(
         var ranks = new[] { "first", "second", "third" };
         for (var index = 0; index < ranks.Length; index++)
         {
-            var bounds = await page.Locator($".podium-item.{ranks[index]} .podium-item-lower").BoundingBoxAsync();
+            var card = page.Locator($".podium-item.{ranks[index]}");
+            Assert.Equal((index + 1).ToString(), await card.Locator(".podium-rank").TextContentAsync());
+            var bounds = await card.Locator(".podium-item-lower").BoundingBoxAsync();
             Assert.NotNull(bounds);
             Assert.InRange(Math.Abs(bounds.Height - stepHeights[index]), 0, 1);
         }

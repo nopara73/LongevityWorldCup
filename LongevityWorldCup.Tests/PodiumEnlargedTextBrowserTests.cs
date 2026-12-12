@@ -225,5 +225,5 @@ public sealed class PodiumEnlargedTextBrowserTests(
     }
 
     private static Task<double[]> MeasureFontSizesAsync(IPage page)
-        => page.EvaluateAsync<double[]>("() => [...document.querySelectorAll('.podium-item :is(.athlete-name, .age-reduction, .prize-money)')].map(text => parseFloat(getComputedStyle(text).fontSize))");
+        => page.EvaluateAsync<double[]>("() => [...document.querySelectorAll('.podium-item :is(.podium-rank, .athlete-name, .age-reduction, .prize-money)')].map(text => parseFloat(getComputedStyle(text).fontSize))");
 }

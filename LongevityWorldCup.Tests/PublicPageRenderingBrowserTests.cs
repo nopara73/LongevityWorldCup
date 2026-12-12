@@ -130,6 +130,7 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
         Assert.Equal(initial, await ReadRows(page));
         if (path == "/")
         {
+            Assert.Equal(["1", "2", "3"], await staticPage.Locator(".podium-rank").AllTextContentsAsync());
             Assert.Equal(await staticPage.Locator(".podium .athlete-name").AllTextContentsAsync(), await page.Locator(".podium .athlete-name").AllTextContentsAsync());
             Assert.Equal(await staticPage.Locator(".podium .age-reduction").AllTextContentsAsync(), await page.Locator(".podium .age-reduction").AllTextContentsAsync());
             Assert.Equal(await ReadPodiumScoreStyles(staticPage), await ReadPodiumScoreStyles(page));
