@@ -5,7 +5,7 @@ using static LongevityWorldCup.Tests.FlowActionDockBrowserTests;
 
 namespace LongevityWorldCup.Tests;
 
-// The Rejuvenation Olympics guide, the Reddit app policy pages and Unsubscribe are one landing-page family:
+// The Rejuvenation Olympics guide and Unsubscribe are one landing-page family:
 // one sheet with a muted cover band (accent bar, eyebrow, bold title), a body and an accent-soft closing band,
 // standing between the site header and footer.
 [Collection(BrowserTestCollections.WorkloadB)]
@@ -14,7 +14,7 @@ public sealed class LandingPageFamilyBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    private static readonly string[] FamilyPages = ["/rejuvenation-olympics", "/reddit-privacy.html", "/reddit-terms.html", "/unsubscribe"];
+    private static readonly string[] FamilyPages = ["/rejuvenation-olympics", "/unsubscribe"];
 
     [Theory]
     [InlineData(1440, 200)]
@@ -64,30 +64,6 @@ public sealed class LandingPageFamilyBrowserTests(
             Assert.True(overflowing.Length == 0, $"{path} {width}px {textPercent}%: {string.Join("; ", overflowing)}");
             await ExpectNoHorizontalOverflowAsync(page);
         }
-    }
-
-    [Theory]
-    [InlineData("/reddit-privacy.html")]
-    [InlineData("/reddit-terms.html")]
-    public async Task PolicyMenu_HoverKeepsTheBarsAtTheirLayoutWidths(string path)
-    {
-        await using var context = await NewContextAsync(Browser, App, new()
-        {
-            ViewportSize = new() { Width = 1440, Height = 900 },
-            ReducedMotion = ReducedMotion.Reduce
-        });
-        var page = await context.NewPageAsync();
-        await NavigateAndSettleAsync(page, path);
-
-        // The banner and sticky toggle can trade hover under a stationary pointer.
-        // Compare both endpoints without animation timing or transform scaling.
-        var toggle = page.Locator("header .site-menu-toggle");
-        var bars = toggle.Locator(".site-menu-toggle-bars > span");
-        const string widths = "bars => bars.map(bar => bar.offsetWidth)";
-        var resting = await bars.EvaluateAllAsync<int[]>(widths);
-        Assert.NotEmpty(resting);
-        await toggle.HoverAsync();
-        Assert.Equal(resting, await bars.EvaluateAllAsync<int[]>(widths));
     }
 
     [Theory]

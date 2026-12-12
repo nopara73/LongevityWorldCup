@@ -632,7 +632,6 @@ namespace LongevityWorldCup.Website
                 NostrPublicKeyHex = "",
                 NostrRelayUrls = new[] { "wss://relay.damus.io", "wss://relay.primal.net", "wss://nostr.mom" },
                 RedditEnabled = false,
-                RedditBridgeSecretHash = "",
                 CustomEventDesignerSecretHash = "",
                 LongevitymaxxingChallenge = new LongevitymaxxingChallengeConfig()
             };
