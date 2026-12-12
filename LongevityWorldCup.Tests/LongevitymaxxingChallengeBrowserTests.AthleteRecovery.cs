@@ -185,7 +185,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await page.RouteAsync("**/api/longevitymaxxing/signup", async route =>
         {
             signup = JsonSerializer.Deserialize<JsonElement>(route.Request.PostData!);
-            await FulfillJsonAsync(route, """{"message":"Check your email."}""");
+            await FulfillJsonAsync(route, """{"success":true,"message":"Check your email."}""");
         });
         await page.GotoAsync("/longevitymaxxing", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.Locator("#lmxSignupEmail").FillAsync("recover@example.test");

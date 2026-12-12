@@ -1098,12 +1098,49 @@ async function fetchWithApplicationTimeout(
     }
 }
 
+window.getApplicationCheckoutLink = function (result: unknown): string | null {
+    if (!isRecord(result) || result.paymentRequired !== true || result.paymentUnavailable === true ||
+        typeof result.checkoutLink !== 'string' || !result.checkoutLink.trim()) return null;
+    try {
+        const url = new URL(result.checkoutLink.trim(), window.location.origin);
+        return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+    } catch {
+        return null;
+    }
+};
+
+class InvalidApplicationReceipt extends Error {}
+
+window.applicationSubmissionWarning = function (error: unknown, kind: string, submissionId: string): string {
+    const subject = kind === 'edit-request' ? 'change request' : kind === 'result-upload' ? 'results' : 'application';
+    const interruption = error instanceof InvalidApplicationReceipt ? '' : 'Your connection was interrupted. ';
+    return `${interruption}Your ${subject} may have been received. Submission ID: ${submissionId}. Please contact LWC before trying again.`;
+};
+
+// Direct submissions and status recovery return the same ApplicationSubmissionResponse.
+// A missing payment decision must never look like a free, completed application.
+async function readApplicationReceipt(response: Response): Promise<Record<string, unknown>> {
+    const receipt: unknown = await response.json().catch(() => null);
+    if (response.status !== 200 || !isRecord(receipt) || receipt.success !== true || typeof receipt.paymentRequired !== 'boolean' ||
+        (receipt.paymentUnavailable != null && typeof receipt.paymentUnavailable !== 'boolean') ||
+        (receipt.paymentUnavailable && !receipt.paymentRequired)) {
+        throw new InvalidApplicationReceipt('The submission response was invalid.');
+    }
+    if (receipt.paymentRequired && receipt.paymentUnavailable !== true &&
+        !(typeof receipt.invoiceId === 'string' && receipt.invoiceId.trim() && window.getApplicationCheckoutLink(receipt))) {
+        throw new InvalidApplicationReceipt('The submission response was missing checkout details.');
+    }
+    window.LwcSiteStats?.trackGoogleKeyEvent?.('application_submit_succeeded');
+    return receipt;
+}
+
 async function recoverApplicationSubmissionResponse(
     submissionId: string,
     timeoutMs: number
 ): Promise<Record<string, unknown> | null> {
     const response = await fetchWithApplicationTimeout('/api/application/submission-status', {
         method: 'POST',
+        redirect: 'error',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ submissionId })
@@ -1114,8 +1151,7 @@ async function recoverApplicationSubmissionResponse(
         throw new Error(`Submission recovery failed with HTTP ${response.status}`);
     }
 
-    const recovered: unknown = await response.json();
-    return isRecord(recovered) && recovered.success === true ? recovered : null;
+    return readApplicationReceipt(response);
 }
 
 window.createApplicationSubmissionPayloadKey = function (applicantData: unknown): string {
@@ -1250,6 +1286,7 @@ window.submitApplicationWithRecovery = async function (applicantData: unknown, t
     }
     const requestInit: RequestInit = {
         method: 'POST',
+        redirect: 'error',
         headers: { 'Content-Type': 'application/json' },
         body
     };
@@ -1265,8 +1302,7 @@ window.submitApplicationWithRecovery = async function (applicantData: unknown, t
             lastResponse = response;
 
             if (response.ok) {
-                const submitResult: unknown = await response.json();
-                if (!isRecord(submitResult)) throw new Error('The submission response was invalid.');
+                const submitResult = await readApplicationReceipt(response);
                 return { ok: true, response, submitResult, recovered: false };
             }
 

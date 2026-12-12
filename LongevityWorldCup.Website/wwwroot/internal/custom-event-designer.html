@@ -2358,12 +2358,11 @@
             copyCleanupCommandBtn.hidden = true;
         }
 
-        function setCleanupCommand(eventId) {
-            if (!/^[a-f0-9]{32}$/i.test(eventId || "")) {
-                clearCleanupCommand();
-                return;
-            }
+        function isEventId(eventId) {
+            return typeof eventId === "string" && /^[a-f0-9]{32}$/i.test(eventId);
+        }
 
+        function setCleanupCommand(eventId) {
             cleanupCommandOutput.value = buildCleanupCommand(eventId);
             cleanupCommandOutput.hidden = false;
             copyCleanupCommandBtn.disabled = false;
@@ -2773,6 +2772,7 @@
             try {
                 const response = await fetch("/api/custom-events", {
                     method: "POST",
+                    redirect: "error",
                     headers: {
                         "Content-Type": "application/json",
                         "Accept": "application/json"
@@ -2802,15 +2802,18 @@
                     return;
                 }
 
-                const targetList = Array.isArray(body.queuedTargets)
-                    ? body.queuedTargets
-                    : (Array.isArray(body.selectedTargets) ? body.selectedTargets : []);
-                const targets = targetList.join(", ");
+                const targets = body?.queuedTargets ?? body?.selectedTargets;
+                if (response.status !== 200 || body?.success !== true || !isEventId(body.eventId) ||
+                    !Array.isArray(targets) || targets.length === 0 ||
+                    !targets.every(target => typeof target === "string" && target.trim())) {
+                    setDirectPostStatus("Couldn’t confirm the event was queued. Check the queue before retrying.", "error");
+                    return;
+                }
                 setCleanupCommand(body.eventId);
-                setDirectPostStatus(`Queued event ${body.eventId}${targets ? ` for ${targets}` : ""}.`, "success");
+                setDirectPostStatus(`Queued event ${body.eventId} for ${targets.join(", ")}.`, "success");
             } catch {
                 clearCleanupCommand();
-                setDirectPostStatus("Queue failed. Check your connection and try again.", "error");
+                setDirectPostStatus("Couldn’t confirm the event was queued. Check the queue before retrying.", "error");
             } finally {
                 update();
             }

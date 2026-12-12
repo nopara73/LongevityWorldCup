@@ -274,8 +274,12 @@ public sealed class GuessMyAgeReducedMotionBrowserTests(
         Assert.Empty(errors);
     }
 
-    [Fact]
-    public async Task GuessSubmission_RequestFailureRestoresRetryableControls()
+    [Theory]
+    [InlineData(503, "{}")]
+    [InlineData(200, "{\"actualAge\":null,\"guessAccepted\":false}")]
+    [InlineData(200, "{\"success\":false,\"actualAge\":41,\"guessAccepted\":true}")]
+    [InlineData(200, "{\"actualAge\":41,\"guessAccepted\":true,\"profileImageId\":\"different\"}")]
+    public async Task GuessSubmission_RequestFailureRestoresRetryableControls(int status, string body)
     {
         var app = App;
         var browser = Browser;
@@ -288,9 +292,9 @@ public sealed class GuessMyAgeReducedMotionBrowserTests(
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         await context.RouteAsync("**/api/Guess/athlete-age**", route => route.FulfillAsync(new RouteFulfillOptions
         {
-            Status = 503,
+            Status = status,
             ContentType = "application/json",
-            Body = "{}"
+            Body = body
         }));
 
         var page = await context.NewPageAsync();

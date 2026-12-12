@@ -41,6 +41,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             Assert.Equal("Corrected remarks.", (string?)payload["note"]);
             Assert.Equal("ari.webp", (string?)Assert.Single(payload["removedPhotoNames"]!.AsArray()));
             if (calls == 1) { await route.FulfillAsync(new() { Status = 503 }); return; }
+            if (calls == 2) { await FulfillJsonAsync(route, state.ToJsonString()); return; }
             own["note"] = "Corrected remarks.";
             own["images"] = new JsonArray();
             UpdateNotes();
@@ -83,10 +84,13 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(editor.Locator("textarea")).ToHaveValueAsync("Corrected remarks.");
         await Assertions.Expect(editor.GetByRole(AriaRole.Button, new() { Name = "Undo removal of photo 1" })).ToBeEnabledAsync();
         await editor.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
+        await Assertions.Expect(editor.Locator(".lmx-status")).ToContainTextAsync("Couldn’t confirm");
+        await Assertions.Expect(editor.Locator("textarea")).ToHaveValueAsync("Corrected remarks.");
+        await editor.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
         await Assertions.Expect(editor).ToHaveCountAsync(0);
         await Assertions.Expect(thread.Locator(":scope > p")).ToHaveTextAsync("Corrected remarks.");
         await Assertions.Expect(thread.Locator(".lmx-note-photo")).ToHaveCountAsync(0);
-        Assert.Equal(2, calls);
+        Assert.Equal(3, calls);
 
         await edit.ClickAsync();
         var picker = editor.GetByRole(AriaRole.Button, new() { Name = "Add photos" });
@@ -364,7 +368,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
                 note["replies"]!.AsArray().Add(reply!.DeepClone());
                 note["replyCount"] = note["replyCount"]!.GetValue<int>() + 1;
             }
-            await FulfillJsonAsync(route, state.ToJsonString());
+            await FulfillReplyMutationAsync(route, state.ToJsonString(), id);
         });
         var page = await OpenDiscussionPolishAsync(context, state);
         var thread = DiscussionThread(page, "p7", 5);

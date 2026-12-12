@@ -14,6 +14,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [InlineData("http", 390, ColorScheme.Light)]
     [InlineData("network", 1280, ColorScheme.Dark)]
     [InlineData("html", 320, ColorScheme.Light)]
+    [InlineData("no-photo", 390, ColorScheme.Dark)]
     public async Task ProfilePhotoUpload_RetryKeepsTheFileAndSerializesRequests(string failure, int width, ColorScheme theme)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 844 }, ColorScheme = theme, ReducedMotion = ReducedMotion.Reduce });
@@ -27,6 +28,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             if (requests.Count == 1)
             {
                 if (failure == "network") await route.AbortAsync("failed");
+                else if (failure == "no-photo") await FulfillJsonAsync(route, ProfileWorkspaceState().ToJsonString());
                 else await route.FulfillAsync(new() { Status = 503, ContentType = failure == "html" ? "text/html" : "application/json", Body = failure == "html" ? "<h1>Service unavailable</h1>" : "{\"message\":\"Temporary upload failure\"}" });
                 return;
             }

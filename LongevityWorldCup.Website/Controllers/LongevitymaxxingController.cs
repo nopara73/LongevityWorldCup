@@ -384,7 +384,7 @@ public sealed class LongevitymaxxingController(LongevitymaxxingChallengeService 
         try
         {
             _challenge.StopChallengeEmails(request.Token);
-            return Ok(new { message = "Challenge reminder emails stopped." });
+            return Ok(new { success = true, message = "Challenge reminder emails stopped." });
         }
         catch (UnauthorizedAccessException ex)
         {

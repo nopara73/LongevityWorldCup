@@ -819,7 +819,7 @@ public sealed partial class LongevitymaxxingChallengeService
             foreach (var photo in photos) photo.Committed = true;
         });
 
-        return GetAdviceMutationState(request.AccessToken, postParticipantId, request.ChallengeDay, now);
+        return GetAdviceMutationState(request.AccessToken, postParticipantId, request.ChallengeDay, now) with { SavedReplyId = replyId };
     }
 
     public LongevitymaxxingDiscussionReply EditDiscussionReply(
@@ -960,7 +960,7 @@ public sealed partial class LongevitymaxxingChallengeService
             foreach (var photo in photos) TryDeleteFile(GetCheckInPhotoPath(photo.FileName));
         });
 
-        return GetAdviceMutationState(request.AccessToken, replyPostParticipantId, replyPostDay, now);
+        return GetAdviceMutationState(request.AccessToken, replyPostParticipantId, replyPostDay, now) with { DeletedReplyId = replyId };
     }
 
     public LongevitymaxxingDiscussionThread GetDiscussionThread(string? postParticipantId, int challengeDay, string? systemPostId = null)

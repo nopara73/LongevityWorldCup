@@ -259,6 +259,7 @@ interface LwcSiteStatisticsTrackOptions {
 
 interface LwcSiteStatisticsApi {
     track(eventName: string | null, options?: LwcSiteStatisticsTrackOptions): void;
+    trackGoogleKeyEvent(eventName: "application_submit_succeeded" | "challenge_signup_succeeded"): void;
     amountBucket(raw: unknown): string;
     fileSizeBucket(file: File | null | undefined): string;
     fileTypeBucket(file: File | null | undefined): string;
@@ -514,6 +515,8 @@ interface Window {
     clearPendingApplicationSubmission(submissionId?: string): void;
     tryRecoverPendingApplicationSubmission(submissionKind: string): Promise<RecoveredApplicationSubmission | null>;
     submitApplicationWithRecovery(applicantData: unknown, timeoutMs?: number): Promise<ApplicationSubmissionAttempt>;
+    getApplicationCheckoutLink(result: unknown): string | null;
+    applicationSubmissionWarning(error: unknown, kind: string, submissionId: string): string;
     APPLICATION_SUBMISSION_TIMEOUT_MS: number;
     APPLICATION_SUBMISSION_REPORT_TIMEOUT_MS: number;
     readApplicationErrorMessage(response: Response | null | undefined): Promise<string>;

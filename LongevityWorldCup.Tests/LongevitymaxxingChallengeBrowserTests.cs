@@ -1,6 +1,7 @@
 using Microsoft.Playwright;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
@@ -656,7 +657,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
         await page.RouteAsync("**/api/longevitymaxxing/discussion/replies", async route =>
         {
             replyPayload = route.Request.PostData;
-            await FulfillJsonAsync(route, repliedStateJson);
+            await FulfillReplyMutationAsync(route, repliedStateJson);
         });
 
         await page.GotoAsync("/longevitymaxxing", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
@@ -791,7 +792,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
                 4 => disjointReplyStateJson,
                 _ => freshAfterDelayedPageStateJson
             };
-            await FulfillJsonAsync(route, response);
+            await FulfillReplyMutationAsync(route, response);
         });
 
         await page.GotoAsync("/longevitymaxxing", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
@@ -1150,7 +1151,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
         await page.RouteAsync("**/api/longevitymaxxing/discussion/replies", route =>
         {
             replyAttempts++;
-            return FulfillJsonAsync(route, replyAttempts == 1
+            return FulfillReplyMutationAsync(route, replyAttempts == 1
                 ? afterPagingReplyStateJson
                 : backdatedReplyStateJson);
         });
@@ -1285,7 +1286,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
         await page.RouteAsync("**/api/longevitymaxxing/discussion/replies/delete", route =>
         {
             deletePayload = route.Request.PostData;
-            return FulfillJsonAsync(route, JsonSerializer.Serialize(deletedState));
+            return FulfillReplyMutationAsync(route, JsonSerializer.Serialize(deletedState));
         });
 
         await page.GotoAsync("/longevitymaxxing", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
@@ -1456,7 +1457,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
         });
         await page.RouteAsync(
             "**/api/longevitymaxxing/discussion/replies",
-            route => FulfillJsonAsync(route, JsonSerializer.Serialize(newerReplyState)));
+            route => FulfillReplyMutationAsync(route, JsonSerializer.Serialize(newerReplyState)));
 
         await page.GotoAsync("/longevitymaxxing", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
         var foxSurfaces = page.Locator(
@@ -1958,6 +1959,15 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
                     ContentType = "image/png",
                     BodyBytes = ProfilePhotoFile("discussion-fixture.png").Buffer
                 }));
+    }
+
+    private static Task FulfillReplyMutationAsync(IRoute route, string state, string? replyId = null)
+    {
+        replyId ??= JsonNode.Parse(route.Request.PostData!)!["replyId"]!.GetValue<string>();
+        var response = JsonNode.Parse(state)!;
+        var deleting = route.Request.Url.EndsWith("/delete", StringComparison.Ordinal);
+        response[deleting ? "deletedReplyId" : "savedReplyId"] = replyId;
+        return FulfillJsonAsync(route, response.ToJsonString());
     }
 
     private static Task FulfillJsonAsync(IRoute route, string body)

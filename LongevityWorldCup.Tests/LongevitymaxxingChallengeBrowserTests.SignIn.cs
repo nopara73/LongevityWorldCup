@@ -28,9 +28,9 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             {
                 started.TrySetResult();
                 await release.Task;
-                await route.FulfillAsync(new() { Status = status, ContentType = "application/json", Body = JsonSerializer.Serialize(new { message = status == 400 ? SignupMissing : status == 429 ? SignInLimited : "Link sent." }) });
+                await route.FulfillAsync(new() { Status = status, ContentType = "application/json", Body = JsonSerializer.Serialize(new { success = status == 200, message = status == 400 ? SignupMissing : status == 429 ? SignInLimited : "Link sent." }) });
             }
-            else await FulfillJsonAsync(route, "{\"message\":\"Link sent.\"}");
+            else await FulfillJsonAsync(route, "{\"success\":true,\"message\":\"Link sent.\"}");
         });
         try
         {
@@ -70,6 +70,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [InlineData("network")]
     [InlineData("gateway")]
     [InlineData("unexpected-response")]
+    [InlineData("error-with-200")]
     [InlineData("missing-signup")]
     [InlineData("rate-limit")]
     public async Task SignIn_FailureKeepsTheEmailAndKeyboardRetry(string failure)
@@ -79,7 +80,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await context.RouteAsync("**/api/longevitymaxxing/resend", async route =>
         {
             requests.Enqueue(ReadSignInEmail(route));
-            if (requests.Count > 1) await FulfillJsonAsync(route, "{\"message\":\"Link sent.\"}");
+            if (requests.Count > 1) await FulfillJsonAsync(route, "{\"success\":true,\"message\":\"Link sent.\"}");
             else if (failure == "network") await route.AbortAsync();
             else await route.FulfillAsync(new()
             {
@@ -115,7 +116,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await context.RouteAsync("**/api/longevitymaxxing/resend", route =>
         {
             requests.Enqueue(ReadSignInEmail(route));
-            return FulfillJsonAsync(route, "{\"message\":\"Link sent.\"}");
+            return FulfillJsonAsync(route, "{\"success\":true,\"message\":\"Link sent.\"}");
         });
         var page = await OpenSignInAsync(context);
         await page.Locator("#lmxResendEmail").FillAsync(value);
@@ -132,7 +133,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     {
         await using var context = await SignInContextAsync();
         var requests = 0;
-        await context.RouteAsync("**/api/longevitymaxxing/resend", route => { requests++; return FulfillJsonAsync(route, "{\"message\":\"Link sent.\"}"); });
+        await context.RouteAsync("**/api/longevitymaxxing/resend", route => { requests++; return FulfillJsonAsync(route, "{\"success\":true,\"message\":\"Link sent.\"}"); });
         var page = await OpenSignInAsync(context);
         var input = page.Locator("#lmxResendEmail");
         await input.FillAsync(email);
@@ -161,10 +162,10 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             {
                 started.TrySetResult();
                 await release.Task;
-                try { await FulfillJsonAsync(route, "{\"message\":\"Link sent.\"}"); }
+                try { await FulfillJsonAsync(route, "{\"success\":true,\"message\":\"Link sent.\"}"); }
                 finally { finished.TrySetResult(); }
             }
-            else await FulfillJsonAsync(route, "{\"message\":\"Link sent.\"}");
+            else await FulfillJsonAsync(route, "{\"success\":true,\"message\":\"Link sent.\"}");
         });
         try
         {
@@ -194,6 +195,47 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         finally { release.TrySetResult(); }
     }
 
+    [Fact]
+    public async Task Signup_UnconfirmedReplyKeepsTheFormReadyForRetry()
+    {
+        await using var context = await SignInContextAsync();
+        var attempts = 0;
+        await context.RouteAsync("**/api/longevitymaxxing/signup", route => FulfillJsonAsync(route,
+            ++attempts == 1 ? """{"message":"Signup failed."}""" : """{"success":true,"message":"Check your email."}"""));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/longevitymaxxing");
+        await page.EvaluateAsync("""
+            () => {
+                window.confirmedSignups = 0;
+                window.gtag = (kind, name) => { if (kind === 'event' && name === 'challenge_signup_succeeded') confirmedSignups++; };
+            }
+            """);
+        await Assertions.Expect(page.Locator("[data-select-id='lmxSignupTimeZone']")).ToHaveAttributeAsync("data-wired", "true");
+        var action = page.Locator("#lmxSignupForm button[type=submit]");
+        await page.Locator("#lmxSignupEmail").FillAsync("reader@example.test");
+        await page.Locator("#lmxSignupName").FillAsync("Browser Tester");
+        await action.ClickAsync();
+        await Assertions.Expect(page.Locator("#lmxSignupStatus.error")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#lmxSignupEmail")).ToHaveValueAsync("reader@example.test");
+        await Assertions.Expect(page.Locator("#lmxSignupName")).ToHaveValueAsync("Browser Tester");
+        Assert.Equal(0, await page.EvaluateAsync<int>("confirmedSignups"));
+        await action.ClickAsync();
+        await Assertions.Expect(page.Locator("#lmxSignupDonePanel")).ToBeVisibleAsync();
+        Assert.Equal(1, await page.EvaluateAsync<int>("confirmedSignups"));
+        Assert.Equal(2, attempts);
+    }
+
+    [Fact]
+    public async Task StopReminders_EmptyReplyDoesNotClaimThePreferenceChanged()
+    {
+        await using var context = await SignInContextAsync();
+        await context.RouteAsync("**/api/longevitymaxxing/stop-emails", route => FulfillJsonAsync(route, "{}"));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/longevitymaxxing?stop=browser-stop");
+        await Assertions.Expect(page.Locator("#lmxEmailActionStatus.error")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#lmxEmailActionStatus")).Not.ToContainTextAsync("emails stopped");
+    }
+
     [Theory]
     [InlineData("", "Challenge reminder emails stopped.", "stop-emails")]
     [InlineData("community-call", "This email preference link has been retired. Your Challenge emails are unchanged.", null)]
@@ -206,7 +248,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await context.RouteAsync("**/api/longevitymaxxing/stop-*", route =>
         {
             stops.Enqueue(new Uri(route.Request.Url).AbsolutePath);
-            return FulfillJsonAsync(route, "{}");
+            return FulfillJsonAsync(route, """{"success":true,"message":"Challenge reminder emails stopped."}""");
         });
         var page = await context.NewPageAsync();
         await page.GotoAsync($"/longevitymaxxing?stop=browser-stop&scope={scope}");
@@ -250,7 +292,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     public async Task SignIn_LongAddressFitsTheConfirmation(int width, bool dark)
     {
         await using var context = await SignInContextAsync(width, dark);
-        await context.RouteAsync("**/api/longevitymaxxing/resend", route => FulfillJsonAsync(route, "{\"message\":\"Link sent.\"}"));
+        await context.RouteAsync("**/api/longevitymaxxing/resend", route => FulfillJsonAsync(route, "{\"success\":true,\"message\":\"Link sent.\"}"));
         var page = await OpenSignInAsync(context);
         var email = new string('a', 60) + "@" + new string('b', 60) + "." + new string('c', 60) + ".test";
         await page.Locator("#lmxResendEmail").FillAsync(email);

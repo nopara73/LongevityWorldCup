@@ -701,7 +701,7 @@ public sealed class ProofUploadBrowserTests(
                     {
                         Status = 200,
                         ContentType = "application/json",
-                        Body = """{"paymentRequired":false}"""
+                        Body = """{"success":true,"paymentRequired":false}"""
                     });
                     return;
                 }
