@@ -20,17 +20,30 @@ public sealed class CustomEventPreviewController(
     private readonly AthleteDataService _athletes = athletes;
     private readonly CustomEventLinkPreviewService _links = links;
 
-    public sealed record ImagePreviewRequest(string? Title, string? Content, string? Platform);
+    public sealed record ImagePreviewRequest(string? Title, string? Content, string? Platform,
+        string? InstagramResultSlug = null, int? InstagramPodiumRank = null);
 
     [HttpPost("image")]
     public async Task<IActionResult> RenderImagePreview([FromBody] ImagePreviewRequest request, CancellationToken ct)
     {
         var title = request.Title?.Trim() ?? "";
         var content = request.Content?.Trim() ?? "";
+        var platform = ParsePlatform(request.Platform);
+        if (request.InstagramResultSlug is not null || request.InstagramPodiumRank is not null)
+        {
+            var target = (request.InstagramResultSlug?.Trim(), request.InstagramPodiumRank);
+            if (platform != SocialPlatform.Instagram || title.Length > 0 || content.Length > 0 ||
+                target is not ((null, >= 1 and <= 3) or ({ Length: > 0 }, null)))
+                return BadRequest("Choose one Instagram result or podium position.");
+
+            var preview = await instagramImages.PreviewAthleteAsync(request.InstagramResultSlug, request.InstagramPodiumRank, ct);
+            if (preview is null) return NotFound();
+            Response.Headers[HeaderNames.CacheControl] = "no-store,max-age=0";
+            return File(preview, "image/png");
+        }
         if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(content))
             return BadRequest("Title or content is required.");
 
-        var platform = ParsePlatform(request.Platform);
         if (platform == SocialPlatform.Instagram ? !instagramImages.IsConfigured : !_images.IsConfigured)
             return StatusCode(StatusCodes.Status503ServiceUnavailable, "Custom event image rendering is not configured.");
 
