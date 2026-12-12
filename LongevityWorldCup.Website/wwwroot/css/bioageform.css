@@ -3676,3 +3676,185 @@ body:has(:is(#phenoAgeForm, #bortzAgeForm)) #lwcToStep2Btn {
     .bioage-update .biomarker-card::after,
     .bioage-update .bioage-biomarker-progress::before { transition: none; }
 }
+
+/*
+ * Update sheet: a returning athlete's card opens with the athlete. Portrait,
+ * name and the instruction line are the first row, the count is the status
+ * band under it, and the actions close the card as the journey's foot band
+ * (Back on the left, the next step filling the rest), as on /edit-profile and
+ * /proofs. Wide windows pin the docked band to the card's column. Only update
+ * mode: the onboarding calculator keeps its own head and footer.
+ */
+body.bioage-update-route {
+    --bioage-update-card-width: 600px;
+}
+
+@media (min-width: 960px) and (min-height: 640px) {
+    body.bioage-update-route {
+        --bioage-update-card-width: 760px;
+    }
+}
+
+.bioageform.bioage-update > .bioage-update-head {
+    align-self: stretch;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.6rem 0.9rem;
+    margin: 0 calc(-1 * var(--bioage-pad-x));
+    padding: 1.1rem var(--bioage-pad-x);
+    border-bottom: 1px solid var(--bioage-hairline);
+    text-align: start;
+}
+
+.bioage-update-head .bioage-update-portrait {
+    flex: 0 0 auto;
+    width: min(3.25rem, 64px);
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--bioage-band);
+    box-shadow: 0 0 0 1px var(--bioage-hairline);
+}
+
+.bioage-update-head .bioage-update-portrait-image {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.bioage-update-head .bioage-update-head-text {
+    flex: 1 1 12rem;
+    min-width: 0;
+}
+
+.bioage-update-head #mainPageTitleH2 {
+    width: auto;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    font-size: clamp(1.3rem, 1.05rem + 0.9vw, 1.75rem);
+    line-height: 1.15;
+    text-align: start;
+    text-wrap: pretty;
+    overflow-wrap: break-word;
+}
+
+.bioage-update-head #mainInstructions {
+    width: auto;
+    max-width: none;
+    margin: 0.3rem 0 0;
+    padding: 0;
+    font-size: var(--lwc-type-sm, 0.875rem);
+    line-height: 1.45;
+    text-align: start;
+}
+
+/* The count is no longer the card's top edge once the head leads it. */
+.bioageform.bioage-update:has(> .bioage-update-head) .bioage-biomarker-progress {
+    border-radius: 0;
+}
+
+/* Foot band: Back leads on the left whatever order the dock left the buttons in. */
+:is(#phenoAgeForm, #bortzAgeForm).bioage-update .lwc-step-actions:not(.flow-action-stack--docked) {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 0.75rem;
+    padding: 0.55rem var(--bioage-pad-x);
+}
+
+:is(#phenoAgeForm, #bortzAgeForm).bioage-update .lwc-step-actions:not(.flow-action-stack--docked) > .option-button,
+body.bioage-update-route :is(.phenoage-result-actions, .bioage-result-actions):not(.flow-action-stack--docked) > .option-button {
+    flex: 1 1 min-content;
+    order: 2;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    margin: 0;
+}
+
+:is(#phenoAgeForm, #bortzAgeForm).bioage-update .lwc-step-actions:not(.flow-action-stack--docked) > .back-button.flow-action--icon-left,
+body.bioage-update-route :is(.phenoage-result-actions, .bioage-result-actions):not(.flow-action-stack--docked) > .back-button.flow-action--icon-left {
+    flex: 0 0 auto !important;
+    order: 1;
+    width: 8.5rem !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    align-self: stretch;
+    background: var(--lwc-surface);
+}
+
+/* The result's actions close the result card the same way. */
+body.bioage-update-route :is(.phenoage-result-actions, .bioage-result-actions):not([hidden], .flow-action-stack--docked) {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 0.75rem;
+    width: min(100%, var(--bioage-update-card-width));
+    max-width: min(calc(100vw - 2rem), 780px);
+    margin: 0 auto var(--lwc-space-6, 2rem);
+    padding: 0.55rem clamp(1rem, 3vw, 2rem);
+    box-sizing: border-box;
+    border: 1px solid var(--lwc-border, #d7e0e6);
+    border-top-color: var(--bioage-hairline, var(--lwc-border, #d7e0e6));
+    border-radius: 0 0 var(--lwc-radius-lg, 12px) var(--lwc-radius-lg, 12px);
+    background: var(--lwc-surface-muted, #eef2f5);
+}
+
+/* A hidden dock slot sits between them; a docked band has left for <body>. */
+body.bioage-update-route :is(#phenoAgeResult, #bortzAgeResult).show:has(~ :is(.phenoage-result-actions, .bioage-result-actions):not([hidden], .flow-action-stack--docked)) {
+    margin-bottom: 0;
+    border-bottom: 0;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+/* Wide windows pin the docked band to the card's column. */
+@media (width > 760px) and (not ((max-width: 1024px) and (max-height: 600px) and (orientation: landscape))) {
+    body.bioage-update-route > :is(.lwc-step-actions, .phenoage-result-actions, .bioage-result-actions).flow-action-stack.flow-action-stack--docked {
+        right: auto !important;
+        left: calc(50% - min(50% - 1rem, var(--bioage-update-card-width) / 2)) !important;
+        width: min(100% - 2rem, var(--bioage-update-card-width)) !important;
+        border: 1px solid var(--lwc-border);
+        border-bottom: 0;
+        border-radius: var(--lwc-radius-lg, 12px) var(--lwc-radius-lg, 12px) 0 0;
+        background: var(--lwc-surface-muted);
+        box-shadow: 0 -8px 20px rgb(15 23 42 / 0.08);
+        box-sizing: border-box;
+    }
+
+    body.bioage-update-route > .flow-action-stack.flow-action-stack--docked.flow-action-stack--back-primary-action {
+        display: grid;
+        grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr);
+        justify-content: stretch;
+        gap: 0.75rem;
+    }
+
+    body.bioage-update-route > .flow-action-stack.flow-action-stack--docked.flow-action-stack--back-primary-action > .flow-action:not(.back-button) {
+        grid-column: 2;
+        grid-row: 1;
+        width: 100%;
+        max-width: none;
+        justify-self: stretch;
+    }
+
+    body.bioage-update-route > .flow-action-stack.flow-action-stack--docked.flow-action-stack--back-primary-action > .back-button.flow-action--icon-left {
+        grid-column: 1;
+        grid-row: 1;
+        width: 100%;
+        max-width: none;
+        justify-self: stretch;
+    }
+}
+
+@media (max-width: 600px) {
+    .bioage-update-head .bioage-update-portrait {
+        width: min(2.75rem, 56px);
+    }
+
+    .bioageform.bioage-update > .bioage-update-head {
+        padding-block: 0.9rem;
+    }
+}

@@ -154,6 +154,7 @@ interface LwcBioageFlowApi {
     shouldReloadBioageUpdate: (clock: BioageClock) => boolean;
     hasFiniteBiomarkerValue: (value: unknown) => boolean;
     hideUpdateModeStepNavigation: () => void;
+    showUpdateAthleteHead: (form: HTMLElement | null, athlete: unknown) => void;
     initializeBiomarkerEntry: (options: BioageBiomarkerEntryOptions) => BioageBiomarkerEntryResult;
     isUpdateMode: (search?: string) => boolean;
     isValidSelectedAthlete: (value: unknown) => value is BioageSelectedAthlete;
@@ -2368,6 +2369,47 @@ interface Window {
         if (wizardNav) wizardNav.hidden = true;
     }
 
+    // A returning athlete's sheet opens with the athlete: portrait, name and the
+    // instruction line become the card's first row, as on the dashboard and /proofs.
+    function showUpdateAthleteHead(form: HTMLElement | null, athlete: unknown): void {
+        const title = document.getElementById('mainPageTitleH2');
+        const instructions = document.getElementById('mainInstructions');
+        if (!form || !title || form.querySelector('.bioage-update-head')) return;
+
+        const placeholder = document.querySelector<HTMLMetaElement>('meta[name="lwc-athlete-placeholder"]')?.content || '';
+        const source = isObject(athlete)
+            ? ['ProfilePicThumb', 'ProfilePicLeaderboardThumb', 'ProfilePic']
+                .map(key => Reflect.get(athlete, key))
+                .find((value): value is string => typeof value === 'string' && value.trim() !== '')
+            : undefined;
+
+        const head = document.createElement('div');
+        head.className = 'bioage-update-head';
+        const portrait = document.createElement('span');
+        portrait.className = 'bioage-update-portrait';
+        portrait.setAttribute('aria-hidden', 'true');
+        const image = document.createElement('img');
+        image.className = 'bioage-update-portrait-image';
+        image.alt = '';
+        image.width = 1024;
+        image.height = 1024;
+        image.decoding = 'async';
+        image.addEventListener('error', () => {
+            if (placeholder && image.getAttribute('src') !== placeholder) image.src = placeholder;
+        });
+        const imageSource = source?.trim() || placeholder;
+        if (imageSource) image.src = imageSource;
+        portrait.append(image);
+
+        const text = document.createElement('div');
+        text.className = 'bioage-update-head-text';
+        text.append(title);
+        if (instructions) text.append(instructions);
+        head.append(portrait, text);
+        form.prepend(head);
+        document.body.classList.add('bioage-update-route');
+    }
+
     // ---- Live instrument -------------------------------------------------
     // Once the panel is complete the result follows every edit: the age rolls
     // to its new value, the lane follows it, and nothing scrolls the page
@@ -2836,6 +2878,7 @@ interface Window {
         getSessionItem,
         hasFiniteBiomarkerValue,
         hideUpdateModeStepNavigation,
+        showUpdateAthleteHead,
         initializeBiomarkerEntry,
         isUpdateMode,
         isValidSelectedAthlete,
