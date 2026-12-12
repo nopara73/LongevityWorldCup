@@ -184,6 +184,39 @@ public sealed partial class AthleteDialogFrameBrowserTests(
     [Theory]
     [InlineData(1440, 900)]
     [InlineData(390, 844)]
+    public async Task StickyHeader_DoesNotMoveTheProfileWhenCrossingTheNameInEitherDirection(int width, int height)
+    {
+        await using var context = await NewContextAsync(width, height, dark: false);
+        var page = await OpenProfileAsync(context, Profile, "michael-lustgarten");
+        var issues = await page.Locator("#detailsModal .modal-content").EvaluateAsync<string[]>("""
+            async content => {
+                const header = content.querySelector('#modalStickyHeader');
+                const name = content.querySelector('#athleteName');
+                const links = content.querySelector('.athlete-links');
+                const start = links.getBoundingClientRect().top;
+                const edge = Math.ceil(name.getBoundingClientRect().bottom - header.getBoundingClientRect().bottom);
+                const frame = () => new Promise(requestAnimationFrame);
+                const issues = [];
+                for (const top of [edge - 4, edge + 4, edge - 4, 0]) {
+                    content.scrollTo({ top, behavior: 'instant' });
+                    await frame();
+                    await frame();
+                    if ((getComputedStyle(header).visibility === 'visible') !== (top > edge))
+                        issues.push(`Unexpected header visibility at ${top}px`);
+                    // Scroll anchoring can hide a layout jump by moving the scroll position instead.
+                    const distance = start - links.getBoundingClientRect().top;
+                    if (Math.abs(content.scrollTop - top) > 1 || Math.abs(distance - top) > 1)
+                        issues.push(`Requested ${top}px, scrolled ${content.scrollTop}px, links moved ${distance}px`);
+                }
+                return issues;
+            }
+            """);
+        Assert.Empty(issues);
+    }
+
+    [Theory]
+    [InlineData(1440, 900)]
+    [InlineData(390, 844)]
     public async Task StickyHeader_CarriesThePortraitAndTheSteps(int width, int height)
     {
         await using var context = await NewContextAsync(width, height, dark: true);

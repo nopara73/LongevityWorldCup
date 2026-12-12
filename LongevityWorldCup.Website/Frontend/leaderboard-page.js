@@ -2910,38 +2910,28 @@ function initializeScrollProgress(modalContent) {
     const progressBar = getRuntimeElementById('modalScrollProgress');
     const stickyHeader = getRuntimeElementById('modalStickyHeader');
     const name = getRuntimeElementById('athleteName');
-    const portrait = modalContent.querySelector('#athlete-profile .portrait-wrapper');
 
     if (modalContent._scrollProgressListener) {
         modalContent.removeEventListener('scroll', modalContent._scrollProgressListener);
     }
 
-    let lastStage;
     const render = () => {
         const scrollTop = modalContent.scrollTop;
         const scrollHeight = modalContent.scrollHeight - modalContent.clientHeight;
-        const guessing = modalContent.classList.contains('guess-mode');
-        const nameTop = name && !guessing ? name.offsetTop : 0;
         const progress = scrollHeight > 0 ? Math.min(Math.max(scrollTop / scrollHeight, 0), 1) : 0;
+        // Both boxes stay in place. Wait until the compact bar can cover the
+        // entire name, including wrapped lines and enlarged text.
+        const showHeader = scrollTop > 0 && !!name && !!stickyHeader && !modalContent.classList.contains('guess-mode')
+            && name.getBoundingClientRect().bottom <= stickyHeader.getBoundingClientRect().bottom;
 
         if (progressBar) {
             progressBar.style.setProperty('--modal-scroll-progress', String(progress));
             progressBar.setAttribute('aria-valuenow', Math.round(progress * 100));
             progressBar.classList.toggle('visible', scrollHeight > 50);
         }
-        const showHeader = !!name && !guessing && scrollTop > nameTop - 30;
         if (stickyHeader && stickyHeader.classList.contains('visible') !== showHeader) {
             stickyHeader.classList.toggle('visible', showHeader);
             window.dispatchEvent(new Event('lwc:sticky-header-change'));
-        }
-
-        // Only these two elements move. Keep the rest of the profile outside
-        // their per-frame style changes, including all scrolling below the name.
-        const stage = guessing || scrollTop <= 0 ? '' : Math.min(1, Math.max(0, scrollTop / Math.max(120, nameTop - 24))).toFixed(3);
-        if (stage !== lastStage) {
-            portrait?.style.setProperty('--stage-p', stage);
-            name?.style.setProperty('--stage-p', stage);
-            lastStage = stage;
         }
     };
 

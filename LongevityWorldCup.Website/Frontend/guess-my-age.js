@@ -1480,7 +1480,7 @@ function revealGmaProfileAfterHandoff() {
         ...modalContent.querySelectorAll(':scope > #athlete-profile > *'),
         ...modalContent.querySelectorAll(':scope > :not(#athlete-profile)')
     ].filter(element => element.offsetParent !== null
-        && !element.matches('.portrait-wrapper, #modalProfilePic, #guessAgeContainer, #closeAthleteDetailsModal, .modal-sticky-header'));
+        && !element.matches('.portrait-wrapper, #modalProfilePic, #guessAgeContainer, #closeAthleteDetailsModal, .athlete-header-anchor'));
     const previousIndices = parts.map(element => [element,
         element.style.getPropertyValue('--gma-handoff-index'),
         element.style.getPropertyPriority('--gma-handoff-index')]);
