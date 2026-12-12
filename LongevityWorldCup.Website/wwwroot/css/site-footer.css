@@ -291,7 +291,8 @@
     box-shadow: inset 0 -2px 0 var(--footer-accent);
 }
 
-.footer-column--follow .footer-follow-links--primary .footer-link:focus-visible {
+/* The menu scrollport ends just below the last row. Keep the entire ring inside. */
+.footer-column.footer-column--follow .footer-link:focus-visible {
     outline-offset: -3px;
 }
 

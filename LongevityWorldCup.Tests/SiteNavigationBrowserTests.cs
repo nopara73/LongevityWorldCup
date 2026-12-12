@@ -84,6 +84,16 @@ public sealed class SiteNavigationBrowserTests(
         Assert.True(await close.EvaluateAsync<bool>("e => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }"));
         await page.Keyboard.PressAsync("Shift+Tab");
         await Assertions.Expect(last).ToBeFocusedAsync();
+        Assert.True(await last.EvaluateAsync<bool>("""
+            link => {
+                const style = getComputedStyle(link), box = link.getBoundingClientRect();
+                const body = link.closest('.site-menu-body').getBoundingClientRect();
+                const ring = parseFloat(style.outlineWidth);
+                const outside = Math.max(0, ring + parseFloat(style.outlineOffset));
+                return link.matches(':focus-visible') && ring >= 2
+                    && box.top - outside >= body.top - 1 && box.bottom + outside <= body.bottom + 1;
+            }
+            """), "The last link's focus ring must fit inside the menu.");
     }
 
     [Theory]
