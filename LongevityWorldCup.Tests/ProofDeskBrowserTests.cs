@@ -209,6 +209,65 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
         Assert.Equal(1, preparing[9]);
     }
 
+    [Theory]
+    [InlineData(1440, false)]
+    [InlineData(390, true)]
+    public async Task Desk_IsOneFlowCardWithThePortraitHeadAndBackLeadingItsFoot(int width, bool dark)
+    {
+        var phone = width < 600;
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = phone ? 844 : 900 },
+            ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
+            ReducedMotion = ReducedMotion.Reduce, IsMobile = phone, HasTouch = phone
+        });
+        await context.AddInitScriptAsync(AthleteState);
+        // A one-pixel portrait the page can show without the network.
+        await context.AddInitScriptAsync("""
+            const athlete = JSON.parse(sessionStorage.getItem('selectedAthlete'));
+            athlete.ProfilePicThumb = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+            sessionStorage.setItem('selectedAthlete', JSON.stringify(athlete));
+            """);
+        var page = await OpenAsync(context);
+        await page.WaitForFunctionAsync("() => document.querySelector('.proof-upload-portrait-image')?.naturalWidth > 0");
+        // [card shell | head, sheet and pages inside | portrait beside title | foot spans the card (or its column when docked) | foot closes the card | Back leads | portrait is the athlete's]
+        const string card = """
+            () => {
+                const main = document.querySelector('.proof-upload-main');
+                const box = element => element.getBoundingClientRect();
+                const c = box(main), border = parseFloat(getComputedStyle(main).borderTopWidth);
+                const inside = element => { const r = box(element); return r.left >= c.left - 1 && r.right <= c.right + 1 && r.top >= c.top - 1 && r.bottom <= c.bottom + 1; };
+                const head = main.querySelector('.proof-upload-head');
+                const portrait = box(head.querySelector('.proof-upload-portrait')), title = box(document.getElementById('character-title'));
+                const foot = document.querySelector('.proof-upload-final-actions');
+                const docked = foot.classList.contains('flow-action-stack--docked');
+                const f = box(foot), back = box(foot.querySelector('.back-button'));
+                const submit = document.getElementById('submitButton');
+                const s = getComputedStyle(submit).display === 'none' ? null : box(submit);
+                const surface = getComputedStyle(main).backgroundColor;
+                return [
+                    border >= 1 && surface !== 'rgba(0, 0, 0, 0)' ? 1 : 0,
+                    [head, main.querySelector('.proof-upload-start'), document.getElementById('proofImageContainer')].filter(element => element.getClientRects().length).every(inside) ? 1 : 0,
+                    portrait.right <= title.left && Math.abs((portrait.top + portrait.bottom) / 2 - (title.top + title.bottom) / 2) <= 4 ? 1 : 0,
+                    // Inline, the foot closes the card edge to edge; docked on a wide window, the band keeps the card's column.
+                    docked && innerWidth < 761 ? 1 : Math.abs(f.left - (c.left + (docked ? 0 : border))) <= 1.5 && Math.abs(f.right - (c.right - (docked ? 0 : border))) <= 1.5 ? 1 : 0,
+                    docked ? 1 : Math.abs(f.bottom - (c.bottom - border)) <= 1.5 ? 1 : 0,
+                    back.left - f.left < f.width / 4 && (!s || back.right <= s.left) ? 1 : 0,
+                    document.querySelector('.proof-upload-portrait-image').currentSrc.startsWith('data:image/png') ? 1 : 0
+                ];
+            }
+            """;
+        var empty = await page.EvaluateAsync<double[]>(card);
+        Assert.Equal(new double[] { 1, 1, 1, 1, 1, 1, 1 }, empty);
+
+        await page.Locator("#proofPicInput").SetInputFilesAsync(await CreateProofImagesAsync(context, 2));
+        await page.WaitForFunctionAsync("() => document.querySelectorAll('.proof-page-card').length === 2 && !document.getElementById('proofPicInput').disabled");
+        await page.EvaluateAsync("() => document.querySelectorAll('.biomarker-checkbox').forEach(box => box.click())");
+        await page.WaitForFunctionAsync("() => getComputedStyle(document.getElementById('submitButton')).display !== 'none'");
+        var desk = await page.EvaluateAsync<double[]>(card);
+        Assert.Equal(new double[] { 1, 1, 1, 1, 1, 1, 1 }, desk);
+    }
+
     [Fact]
     public async Task Drop_RespectsLoadingBusyAndModalEditingAndClearsDragFeedback()
     {
