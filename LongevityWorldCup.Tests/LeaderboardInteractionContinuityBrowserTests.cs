@@ -84,7 +84,7 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         await page.WaitForFunctionAsync("y => Math.abs(scrollY - y) < 3", position);
         if (search)
         {
-            // A late control update must not override native history restoration.
+            // Intentional wait: Check native restoration past the old one-second opening scroll.
             await page.WaitForTimeoutAsync(1300);
             Assert.InRange(Math.Abs(await page.EvaluateAsync<double>("scrollY") - position), 0, 2);
         }
@@ -121,7 +121,7 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         finally { release.TrySetResult(); }
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await Assertions.Expect(chip).ToBeEnabledAsync();
-        // Cover the delayed opening scroll that used to run a second after loading.
+        // Intentional wait: The old one-second scroll started after the board reported ready.
         await page.WaitForTimeoutAsync(1300);
         Assert.Equal(0, await page.EvaluateAsync<double>("scrollY"));
         var after = await rows.EvaluateAllAsync<double[]>(positions);
