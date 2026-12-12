@@ -2,11 +2,17 @@
  * The calculator is one instrument: a card whose top band carries the step
  * track, whose sections are full-width field rows, and whose footer band holds
  * the actions. Bands bleed to the card edge through --bioage-pad-x/-y.
+ * Docked actions move to body, so share the dimensions with their cards.
  */
-.bioageform {
+body {
     --bioage-card-width: 600px;
+    --bioage-form-inset: var(--lwc-space-5, 1.5rem);
+    --bioage-result-inset: clamp(1rem, 3vw, 2rem);
+}
+
+.bioageform {
     --bioage-card-max-width: calc(100vw - 2rem);
-    --bioage-pad-x: var(--lwc-space-5, 1.5rem);
+    --bioage-pad-x: var(--bioage-form-inset);
     --bioage-pad-y: var(--lwc-space-5, 1.5rem);
     --bioage-band: var(--lwc-surface-muted, #eef2f5);
     --bioage-hairline: var(--lwc-border, #d7e0e6);
@@ -867,15 +873,18 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 }
 
 @media (min-width: 960px) and (min-height: 640px) {
-    .bioageform {
+    body {
         --bioage-card-width: 760px;
+    }
+
+    :is(#phenoAgeForm, #bortzAgeForm, #lwcStepOneActions, #lwcStepTwoActions) {
+        --bioage-form-inset: var(--lwc-space-6, 2rem);
     }
 
     #phenoAgeForm,
     #bortzAgeForm {
         width: min(100%, var(--bioage-card-width));
         margin: 1.25rem auto;
-        --bioage-pad-x: var(--lwc-space-6, 2rem);
     }
 }
 
@@ -1653,8 +1662,8 @@ body #bortzAgeResult.show {
 
 body #phenoAgeResult.show,
 body #bortzAgeResult.show {
-    --bioage-pad-x: clamp(1rem, 3vw, 2rem);
-    --bioage-pad-y: clamp(1rem, 3vw, 2rem);
+    --bioage-pad-x: var(--bioage-result-inset);
+    --bioage-pad-y: var(--bioage-result-inset);
     padding: var(--bioage-pad-y) var(--bioage-pad-x);
 }
 
@@ -2942,6 +2951,123 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
 @keyframes bioage-reading-change {
     from { transform: translateY(2px); }
     to { transform: translateY(0); }
+}
+
+/* Keep the calculator's actions in the card column, including while docked.
+   Phones and short landscape windows keep their full-width dock. */
+@media (width > 760px) and (not ((max-width: 1024px) and (max-height: 600px) and (orientation: landscape))) {
+    :is(#phenoAgeForm, #bortzAgeForm):not(.bioage-update) :is(#lwcStepOneActions, .bioage-live-actions) {
+        padding: 0.55rem var(--bioage-pad-x);
+    }
+
+    /* The same row wraps to content both in the card and in the dock. */
+    #lwcStepOneActions.flow-action-stack {
+        display: flex;
+        flex-flow: row wrap;
+        justify-content: flex-start;
+        gap: 0.75rem;
+    }
+
+    #lwcStepOneActions.flow-action-stack > .flow-action {
+        flex: 1 1 min-content;
+        width: auto;
+        min-width: 0;
+        max-width: none;
+        margin: 0;
+        overflow-wrap: break-word;
+    }
+
+    #lwcStepOneActions.flow-action-stack > .back-button.flow-action--icon-left {
+        flex: 0 0 auto;
+        width: 8.5rem;
+        max-width: 100%;
+    }
+
+    /* Centre Continue when there's room to balance Back and its gap. */
+    @media (min-width: 960px) {
+        body > #lwcStepOneActions.flow-action-stack--docked {
+            container: bioage-date-actions / inline-size;
+        }
+
+        /* Include the absolute arrow and a gap in the button's intrinsic size. */
+        body > #lwcStepOneActions.flow-action-stack--docked > #lwcToStep2Btn {
+            padding-inline: 2.9rem;
+        }
+
+        @container bioage-date-actions (min-width: 30rem) {
+            #lwcStepOneActions > #lwcToStep2Btn {
+                margin-inline-end: calc(8.5rem + 0.75rem);
+            }
+        }
+    }
+
+    .flow-action-stack.bioage-live-actions[data-flow-dock] {
+        grid-template-columns: minmax(0, 8.5rem) minmax(0, 9rem) minmax(min-content, 1fr) !important;
+        justify-content: stretch;
+        gap: 0.75rem;
+    }
+
+    .flow-action-stack.bioage-live-actions[data-flow-dock] > .back-button > .flow-action__label {
+        flex: 0 1 auto;
+        width: auto;
+    }
+
+    :is(body > #lwcStepOneActions, body > .bioage-live-actions).flow-action-stack.flow-action-stack--docked {
+        margin-inline: auto !important;
+        width: min(100% - 2rem, var(--bioage-card-width)) !important;
+        padding-inline: var(--bioage-action-inset, var(--bioage-form-inset));
+        border: 1px solid var(--lwc-border);
+        border-bottom: 0;
+        border-radius: var(--lwc-radius-lg, 12px) var(--lwc-radius-lg, 12px) 0 0;
+        background: var(--lwc-surface-muted);
+        box-shadow: 0 -8px 20px rgb(15 23 42 / 0.08);
+        box-sizing: border-box;
+    }
+
+    :is(.phenoage-result-actions, .bioage-result-actions).bioage-live-actions {
+        --bioage-action-inset: var(--bioage-result-inset);
+    }
+
+    /* A hidden dock slot separates the inline actions from the result card. */
+    main > :is(.phenoage-result-actions, .bioage-result-actions).bioage-live-actions:not([hidden], .flow-action-stack--docked) {
+        width: min(100%, var(--bioage-card-width));
+        max-width: calc(100vw - 2rem);
+        margin: 0 auto 2rem;
+        padding: 0.55rem var(--bioage-result-inset);
+        border: 1px solid var(--lwc-border);
+        border-radius: 0 0 var(--lwc-radius-lg, 12px) var(--lwc-radius-lg, 12px);
+        background: var(--lwc-surface-muted);
+        box-sizing: border-box;
+    }
+
+    :is(#phenoAgeResult, #bortzAgeResult).show:has(~ .bioage-live-actions:not([hidden], .flow-action-stack--docked)) {
+        margin-bottom: 0;
+        border-bottom: 0;
+        border-bottom-left-radius: 0;
+        border-bottom-right-radius: 0;
+    }
+}
+
+/* Short landscape keeps the full-width, centred dock. At double text the
+   middle column still needs room for both Continue and its arrow. */
+@media (960px <= width <= 1024px) and (max-height: 600px) {
+    body > #lwcStepOneActions.flow-action-stack--docked {
+        grid-template-columns: minmax(0, 11rem) minmax(11rem, 19rem) minmax(0, 11rem);
+    }
+}
+
+/* Let the 1200 × 630 share preview yield space to the destinations when the
+   result dock limits the popover's height. The image keeps its aspect ratio. */
+body.bioage-result-ready > .lwc-share:not(.is-sheet) {
+    container-type: inline-size;
+}
+
+body.bioage-result-ready > .lwc-share:not(.is-sheet) > .lwc-share__preview {
+    flex: 0 1 52.5cqi;
+    align-self: center;
+    min-height: 80px;
+    max-width: 100%;
+    box-sizing: border-box;
 }
 
 @media (forced-colors: active) {

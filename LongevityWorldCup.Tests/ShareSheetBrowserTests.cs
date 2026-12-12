@@ -134,14 +134,17 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
     }
 
     [Theory]
-    [InlineData("/pheno-age")]
-    [InlineData("/bortz-age")]
-    public async Task SharingAnActualCalculatedResult_PreservesInputsAndResults(string path)
+    [InlineData("/pheno-age", 390, 844, 100)]
+    [InlineData("/bortz-age", 390, 844, 100)]
+    [InlineData("/pheno-age", 1440, 900, 200)]
+    [InlineData("/bortz-age", 1024, 768, 200)]
+    public async Task SharingAnActualCalculatedResult_PreservesInputsAndResults(string path, int width, int height, int textPercent)
     {
-        await using var context = await ContextAsync(390, 844);
+        await using var context = await ContextAsync(width, height);
         var page = await context.NewPageAsync();
         await page.BringToFrontAsync();
         await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, path);
+        await page.EvaluateAsync("percent => document.documentElement.style.fontSize = percent + '%'", textPercent);
         await FlowActionDockBrowserTests.FillBioageStepOneAsync(page, DateTime.UtcNow.Date.AddDays(-9).ToString("yyyy-MM-dd"));
         if (path == "/pheno-age") await FlowActionDockBrowserTests.FillPhenoBiomarkersAsync(page);
         else await FlowActionDockBrowserTests.FillBortzBiomarkersAsync(page);
@@ -151,6 +154,11 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         var result = await page.Locator(".bio-age-number-container").InnerTextAsync();
         await page.Locator(".bioage-result-share").ClickAsync();
         Assert.Equal("https://longevityworldcup.com" + path, await SharedUrlAsync(page));
+        await ExpectPreviewAsync(page);
+        await AssertFitAsync(page.Locator(".lwc-share"));
+        var preview = await page.Locator(".lwc-share__preview").BoundingBoxAsync();
+        Assert.NotNull(preview);
+        Assert.InRange(preview.Width / preview.Height, 1.88f, 1.93f);
         await page.Keyboard.PressAsync("Escape");
         Assert.Equal(values, await page.Locator("form input, form select").EvaluateAllAsync<string[]>("fields => fields.map(e => e.id + '=' + e.value)"));
         Assert.Equal(result, await page.Locator(".bio-age-number-container").InnerTextAsync());
