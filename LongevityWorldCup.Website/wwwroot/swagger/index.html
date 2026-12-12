@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>Longevity World Cup Public API</title>
+    <!--HEAD-->
+    <script>
+        // Swagger UI reads the system theme once; follow it like the rest of the site.
+        (() => {
+            const scheme = matchMedia("(prefers-color-scheme: dark)");
+            const sync = () => document.documentElement.classList.toggle("dark-mode", scheme.matches);
+            scheme.addEventListener("change", sync);
+            sync();
+        })();
+    </script>
+    <link rel="stylesheet" href="./swagger-ui.css">
+    <link rel="stylesheet" href="{{ASSET_SWAGGER_UI_MOBILE_CSS}}">
+</head>
+<body class="api-docs-route">
+    <!--HEADER-->
+    <div class="api-docs-page">
+        <div id="swagger-ui" class="api-docs-document"></div>
+    </div>
+    <!--FOOTER-->
+    <script src="./swagger-ui-bundle.js" charset="utf-8"></script>
+    <script src="./swagger-ui-standalone-preset.js" charset="utf-8"></script>
+    <script src="./index.js" charset="utf-8"></script>
+</body>
+</html>

@@ -195,9 +195,9 @@
         align-items: center;
         column-gap: 0.5rem;
         width: 100% !important;
-        min-height: 4rem;
+        min-height: 3rem;
         margin: 0 !important;
-        padding: 0.85rem;
+        padding: 0.6rem var(--api-row-pad, 0.85rem);
         text-align: left;
     }
 
@@ -250,28 +250,16 @@
 }
 
 
-/* ===== The public API docs in the site's own clothes =====
-   Swagger UI renders the page; this sheet dresses it like the rest of the
-   site: the dark header band with the crest, a hero card for the API, the
-   access facts as tiles, operations as cards with a method edge (GET in the
-   site accent, POST in the action green), and quick, eased motion when an
-   operation opens. Swagger's own dark mode (html.dark-mode) and the system
-   setting both get the graphite palette. No new words; redundant chrome
-   (the single-definition picker) is removed. */
-@font-face {
-    font-family: "LWC Roboto";
-    src: url("/assets/fonts/Roboto-Regular.woff2") format("woff2");
-    font-weight: 400;
-    font-display: swap;
-}
-
-@font-face {
-    font-family: "LWC Roboto";
-    src: url("/assets/fonts/Roboto-Bold.woff2") format("woff2");
-    font-weight: 700;
-    font-display: swap;
-}
-
+/* ===== The public API docs, a site page =====
+   wwwroot/swagger/index.html gives the docs the site's head, header and
+   footer, and Swagger UI renders into one document card that reads like the
+   site's long-form pages: the API's cover band (the title with its accent
+   stroke, the lede and the access facts as tiles), one toolbar row for the
+   server and the filter, then numbered chapters for the tags and the
+   schemas, each one list of hairline rows. Operations keep their method edge
+   (GET in the site accent, POST in the action green) and their quick, eased
+   unfold. Swagger's top bar gives way to the site header, and the page
+   follows the system theme like the rest of the site. No new words. */
 html {
     --api-bg: #f3f5f7;
     --api-surface: #ffffff;
@@ -283,7 +271,6 @@ html {
     --api-accent-soft: #dff5f7;
     --api-green: #217a3c;
     --api-green-soft: #e8f5ec;
-    --api-header: linear-gradient(90deg, #0f1418, #1c262d 60%, #26323a);
     --api-code: #0f1720;
     --api-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 24px -16px rgba(15, 23, 42, 0.25);
     --api-ease: cubic-bezier(0.2, 0, 0, 1);
@@ -311,6 +298,7 @@ body {
 .swagger-ui,
 .swagger-ui .info .title,
 .swagger-ui .opblock-tag,
+.swagger-ui .models-control,
 .swagger-ui .opblock .opblock-summary-description,
 .swagger-ui .btn,
 .swagger-ui input,
@@ -323,88 +311,109 @@ body {
 .swagger-ui .response-col_status,
 .swagger-ui .tab li,
 .swagger-ui label {
-    font-family: "LWC Roboto", Roboto, system-ui, sans-serif;
+    font-family: Roboto, system-ui, sans-serif;
 }
 
 .swagger-ui {
     color: var(--api-ink);
 }
 
-/* Header band: the site's dark gradient and crest; one definition needs no picker. */
+/* The site header stands in for Swagger's top bar and its theme switch. */
 .swagger-ui .topbar {
-    padding: 10px 0;
-    background: var(--api-header);
-    box-shadow: 0 6px 18px -10px rgba(0, 0, 0, 0.6);
-}
-
-.swagger-ui .topbar .topbar-wrapper {
-    max-width: 1120px;
-    margin: 0 auto;
-    padding: 0 20px;
-}
-
-.swagger-ui .topbar .link {
-    flex: 0 0 auto;
-    width: 40px;
-    height: 40px;
-    background: url("/assets/favicon-dark-512x512.png") center / contain no-repeat;
-    transition: transform 200ms var(--api-ease);
-}
-
-.swagger-ui .topbar .link:hover {
-    transform: rotate(-6deg) scale(1.06);
-}
-
-.swagger-ui .topbar .link > * {
     display: none;
 }
 
-.swagger-ui .topbar .download-url-wrapper:has(select > option:only-child) {
-    display: none;
-}
-
-/* Page column. */
-.swagger-ui .wrapper {
-    max-width: 1120px;
-    padding: 0 20px;
+/* Page: one document card on the site's reading column. */
+.api-docs-page {
     box-sizing: border-box;
+    width: min(100% - 2rem, 72rem);
+    margin: clamp(1.25rem, 3vw, 2.25rem) auto clamp(2.5rem, 6vw, 4.5rem);
 }
 
-/* Hero card for the API. */
-.swagger-ui .information-container.wrapper {
-    margin-top: 28px;
-    padding: 0;
-}
-
-.swagger-ui .information-container .info {
-    position: relative;
-    margin: 0 20px;
-    padding: 28px 32px 26px;
-    overflow: hidden;
+.api-docs-document {
+    --api-pad: clamp(1.1rem, 3.4vw, 2.6rem);
+    --api-row-pad: clamp(0.85rem, 2vw, 1.1rem);
     border: 1px solid var(--api-border);
-    border-radius: 16px;
+    border-radius: 12px;
     background: var(--api-surface);
     box-shadow: var(--api-shadow);
 }
 
-.swagger-ui .information-container .info::before {
+/* Swagger's own surfaces give way to the card; the site's page background stays outside it. */
+.api-docs-document .swagger-ui,
+.api-docs-document #operations {
+    background: transparent;
+}
+
+/* Swagger's operations are a main element; the site's page layout for main stays outside the card. */
+html body .api-docs-document main#operations {
+    width: auto;
+    max-width: none;
+    margin: 0;
+    padding: 0 0 var(--api-pad);
+}
+
+.api-docs-document .swagger-ui section.models.is-open {
+    padding-bottom: 0;
+}
+
+.api-docs-document .swagger-ui .wrapper {
+    max-width: none;
+    margin: 0;
+    padding: 0 var(--api-pad);
+    box-sizing: border-box;
+}
+
+.api-docs-document .swagger-ui .block {
+    margin: 0;
+}
+
+/* Cover band: the title with the accent stroke, the lede, then the access facts as tiles. */
+.swagger-ui .information-container.wrapper {
+    margin: 0;
+    padding: calc(var(--api-pad) * 1.15) var(--api-pad) var(--api-pad);
+    border-bottom: 1px solid var(--api-border);
+    border-radius: 11px 11px 0 0;
+    background: var(--api-surface-muted);
+}
+
+.swagger-ui .information-container .info {
+    margin: 0;
+}
+
+.swagger-ui .info hgroup.main {
+    margin: 0 0 1.35rem;
+}
+
+.swagger-ui .info hgroup.main::after {
     content: "";
-    position: absolute;
-    inset: 0 0 auto;
+    display: block;
+    width: 3.5rem;
     height: 4px;
-    background: linear-gradient(90deg, var(--api-accent), var(--api-green));
+    margin-top: 1.1rem;
+    border-radius: 2px;
+    background: var(--api-accent);
 }
 
 .swagger-ui .info .title {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
+    justify-content: flex-start;
+    gap: 0.5rem 0.75rem;
+    margin: 0 0 0.45rem;
     color: var(--api-ink);
-    font-size: clamp(1.6rem, 1.1rem + 1.8vw, 2.4rem);
+    font-size: clamp(2.1rem, 5vw, 3.35rem);
     font-weight: 700;
-    letter-spacing: -0.02em;
-    line-height: 1.1;
+    letter-spacing: 0;
+    line-height: 1.06;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.swagger-ui .info .title > span {
+    display: inline-flex;
+    gap: 0.4rem;
 }
 
 .swagger-ui .info .title small {
@@ -412,14 +421,14 @@ body {
     margin: 0;
     padding: 3px 9px;
     border-radius: 999px;
-    background: var(--api-surface-muted);
+    background: var(--api-surface);
     box-shadow: inset 0 0 0 1px var(--api-border);
     vertical-align: middle;
 }
 
 .swagger-ui .info .title small pre {
     color: var(--api-muted);
-    font-family: "LWC Roboto", Roboto, system-ui, sans-serif;
+    font-family: Roboto, system-ui, sans-serif;
     font-size: 0.75rem;
     font-weight: 700;
 }
@@ -436,16 +445,8 @@ body {
 .swagger-ui .info .main .link,
 .swagger-ui .info .main a {
     color: var(--api-accent);
-    font-size: 0.8rem;
+    font-size: 0.85rem;
     overflow-wrap: anywhere;
-}
-
-.swagger-ui .info .description,
-.swagger-ui .info .description p {
-    max-width: 72ch;
-    color: var(--api-muted);
-    font-size: 1rem;
-    line-height: 1.6;
 }
 
 .swagger-ui .info a {
@@ -453,13 +454,32 @@ body {
     text-underline-offset: 3px;
 }
 
-/* The access facts read as tiles. */
+.swagger-ui .info .description {
+    max-width: none;
+    margin: 0;
+}
+
+.swagger-ui .info .description p {
+    max-width: 38em;
+    margin: 0 0 1rem;
+    color: var(--api-muted);
+    font-size: 1rem;
+    line-height: 1.65;
+    text-align: left;
+}
+
+.swagger-ui .info .description .renderedMarkdown > p:first-child {
+    color: var(--api-ink);
+    font-size: clamp(1.12rem, 1.6vw, 1.24rem);
+    line-height: 1.6;
+}
+
 .swagger-ui .info .description ul {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
     gap: 10px;
     max-width: none;
-    margin: 12px 0 4px;
+    margin: 0.25rem 0 0;
     padding: 0;
     list-style: none;
 }
@@ -469,7 +489,7 @@ body {
     padding: 12px 14px;
     border: 1px solid var(--api-border);
     border-radius: 10px;
-    background: var(--api-surface-muted);
+    background: var(--api-surface);
     color: var(--api-muted);
     font-size: 0.9rem;
     line-height: 1.45;
@@ -484,23 +504,56 @@ body {
     text-transform: uppercase;
 }
 
-/* Servers: a slim strip under the hero. */
-.swagger-ui .scheme-container {
-    margin: 16px 0 0;
+.swagger-ui .info__contact {
+    margin: 1rem 0 0;
     padding: 0;
+}
+
+/* Toolbar: the server and the filter share one row under the cover. */
+.swagger-ui > div:has(> .information-container) {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+    align-items: end;
+}
+
+.swagger-ui > div:has(> .information-container) > :is(.information-container, #operations) {
+    grid-column: 1 / -1;
+}
+
+.swagger-ui .scheme-container {
+    margin: 0;
+    padding: 1.1rem 0 1.1rem var(--api-pad);
+    border-bottom: 1px solid var(--api-border);
     background: transparent;
     box-shadow: none;
 }
 
-.swagger-ui .scheme-container .schemes {
-    max-width: 1120px;
-    margin: 0 auto;
-    padding: 0 40px;
-    box-sizing: border-box;
+.api-docs-document .swagger-ui .scheme-container .schemes {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+}
+
+.swagger-ui > div:has(> .information-container) > div:has(> .filter-container) {
+    align-self: stretch;
+    display: flex;
+    align-items: flex-end;
+    padding: 1.1rem var(--api-pad) 1.1rem 1rem;
+    border-bottom: 1px solid var(--api-border);
+}
+
+.swagger-ui .filter-container {
+    flex: 1 1 auto;
+}
+
+.api-docs-document .swagger-ui .filter-container .filter.wrapper {
+    padding: 0;
 }
 
 .swagger-ui .scheme-container .schemes-title,
 .swagger-ui .servers-title {
+    display: block;
+    margin: 0 0 0.35rem;
     color: var(--api-muted);
     font-size: 0.72rem;
     font-weight: 700;
@@ -526,13 +579,22 @@ body {
 .swagger-ui .servers select {
     max-width: 100%;
     min-height: 44px;
+    margin: 0;
 }
 
-/* Filter: the site's search field. */
-.swagger-ui .filter-container .operation-filter-input {
+/* The server address may wrap, over the site's single-line selects. */
+html .api-docs-document .swagger-ui .servers select {
+    white-space: normal;
+}
+
+/* Filter: the site's search field, its magnifier kept over the site's field rules. */
+html .api-docs-document .swagger-ui .filter-container .operation-filter-input {
+    box-sizing: border-box;
+    width: 100%;
     max-width: none;
-    margin: 22px 0 6px;
-    padding: 12px 14px 12px 40px;
+    min-height: 44px;
+    margin: 0;
+    padding: 10px 14px 10px 40px;
     border: 1px solid var(--api-border);
     border-radius: 10px;
     background:
@@ -542,61 +604,176 @@ body {
     transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
-.swagger-ui .filter-container .operation-filter-input:focus {
+html .api-docs-document .swagger-ui .filter-container .operation-filter-input:focus {
     border-color: var(--api-accent);
     outline: none;
     box-shadow: 0 0 0 3px var(--api-accent-soft);
 }
 
-/* Tag headings: the site's uppercase section titles with the accent underline. */
-.swagger-ui .opblock-tag {
-    position: relative;
-    margin: 18px 0 8px;
-    padding: 14px 4px 12px;
-    border-bottom: 1px solid var(--api-border);
+/* Chapters: the tags and the schemas are the docs' numbered chapters. */
+.swagger-ui #operations {
+    counter-reset: api-chapter;
+}
+
+.swagger-ui .opblock-tag-section,
+.swagger-ui section.models {
+    counter-increment: api-chapter;
+}
+
+.swagger-ui .opblock-tag-section {
+    margin: 0;
+    padding-top: 2.4rem;
+}
+
+.swagger-ui .opblock-tag-section + .opblock-tag-section,
+.swagger-ui section.models {
+    margin: 2.6rem 0 0;
+    padding: 1.6rem 0 0;
+    border: 0;
+    border-top: 1px solid var(--api-border);
+    border-radius: 0;
+    background: transparent;
+}
+
+.swagger-ui .opblock-tag,
+.swagger-ui section.models h4,
+.swagger-ui section.models.is-open h4 {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem 0.85rem;
+    margin: 0 0 1rem;
+    padding: 0;
+    border: 0;
     color: var(--api-ink);
-    font-size: 0.85rem;
+    font-size: clamp(1.5rem, 2.6vw, 1.9rem);
     font-weight: 700;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-}
-
-.swagger-ui .opblock-tag::after {
-    content: "";
-    position: absolute;
-    left: 4px;
-    bottom: -1px;
-    width: 3rem;
-    height: 2px;
-    border-radius: 2px;
-    background: var(--api-accent);
-}
-
-.swagger-ui .opblock-tag small {
-    color: var(--api-muted);
-    font-size: 0.85rem;
     letter-spacing: 0;
+    line-height: 1.18;
     text-transform: none;
 }
 
+.swagger-ui .opblock-tag:hover {
+    background: transparent;
+}
+
+.swagger-ui .opblock-tag::before,
+.swagger-ui section.models h4::before {
+    content: counter(api-chapter, decimal-leading-zero);
+    display: inline-grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 2.6rem;
+    height: 2.6rem;
+    border-radius: 8px;
+    background: var(--api-accent);
+    color: #fff;
+    font-family: Roboto, system-ui, sans-serif;
+    font-size: 0.95rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    line-height: 1;
+}
+
+html.dark-mode .swagger-ui :is(.opblock-tag, section.models h4)::before {
+    color: #0b1d1a;
+}
+
+/* The title, then the accent rule fading out towards the arrow. */
+.swagger-ui .opblock-tag > a.nostyle,
+.swagger-ui section.models .models-control > span {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 0.85rem;
+    min-width: 0;
+    color: inherit;
+    font: inherit;
+}
+
+.swagger-ui .opblock-tag > a.nostyle::after,
+.swagger-ui section.models .models-control > span::after {
+    content: "";
+    flex: 1 1 0;
+    min-width: 1.5rem;
+    height: 2px;
+    background: linear-gradient(90deg, var(--api-accent), transparent 26rem);
+    opacity: 0.55;
+}
+
+.swagger-ui .opblock-tag > a.nostyle > span {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+.swagger-ui .opblock-tag.no-desc small {
+    display: none;
+}
+
+.swagger-ui .opblock-tag small {
+    flex: 0 1 auto;
+    padding: 0;
+    color: var(--api-muted);
+    font-size: 0.9rem;
+    font-weight: 400;
+}
+
+.swagger-ui section.models .models-control {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 0.85rem;
+    min-width: 0;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+}
+
+.swagger-ui .opblock-tag .expand-operation,
+.swagger-ui section.models .models-control > svg {
+    flex: 0 0 auto;
+}
+
+.swagger-ui .opblock-tag .expand-operation {
+    display: inline-grid;
+    place-items: center;
+    min-width: 44px;
+    min-height: 44px;
+    margin: 0;
+    padding: 0;
+}
+
 .swagger-ui .opblock-tag svg,
+.swagger-ui section.models h4 svg,
 .swagger-ui .opblock .opblock-summary .arrow,
 .swagger-ui .expand-operation svg {
     fill: var(--api-muted);
     transition: transform 220ms var(--api-ease), fill 140ms ease;
 }
 
-/* Operations: cards with a method edge. */
-.swagger-ui .opblock {
-    --api-method: var(--api-accent);
-    --api-method-soft: var(--api-accent-soft);
-    margin: 0 0 10px;
-    overflow: hidden;
+.swagger-ui section.models h4 svg {
+    width: 20px;
+    height: 20px;
+    margin: 0 12px;
+}
+
+/* Each chapter is one list: operations are hairline rows with a method edge. */
+.swagger-ui .operation-tag-content,
+.swagger-ui section.models .no-margin {
     border: 1px solid var(--api-border);
     border-radius: 10px;
     background: var(--api-surface);
+}
+
+.swagger-ui .opblock {
+    --api-method: var(--api-accent);
+    --api-method-soft: var(--api-accent-soft);
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
     box-shadow: inset 4px 0 0 var(--api-method);
-    transition: border-color 160ms ease, box-shadow 200ms var(--api-ease), transform 200ms var(--api-ease);
+    transition: background-color 160ms ease;
 }
 
 .swagger-ui .opblock.opblock-post {
@@ -604,21 +781,23 @@ body {
     --api-method-soft: var(--api-green-soft);
 }
 
-.swagger-ui .opblock:hover {
-    border-color: color-mix(in srgb, var(--api-method) 45%, var(--api-border));
-    box-shadow: inset 4px 0 0 var(--api-method), var(--api-shadow);
-    transform: translateY(-1px);
+.swagger-ui .operation-tag-content > span:first-child > .opblock {
+    border-top-left-radius: 9px;
+    border-top-right-radius: 9px;
 }
 
-.swagger-ui .opblock.is-open {
-    border-color: color-mix(in srgb, var(--api-method) 55%, var(--api-border));
-    box-shadow: inset 4px 0 0 var(--api-method), var(--api-shadow);
-    transform: none;
+.swagger-ui .operation-tag-content > span:last-child > .opblock {
+    border-bottom-left-radius: 9px;
+    border-bottom-right-radius: 9px;
 }
 
 .swagger-ui .opblock .opblock-summary {
-    padding: 8px 12px 8px 16px;
+    padding: 8px 12px 8px var(--api-row-pad);
     border: 0;
+}
+
+.swagger-ui .opblock:not(.is-open):hover .opblock-summary {
+    background: color-mix(in srgb, var(--api-method-soft) 70%, transparent);
 }
 
 .swagger-ui .opblock.is-open .opblock-summary {
@@ -633,20 +812,15 @@ body {
     border-radius: 6px;
     background: var(--api-method);
     color: #fff;
-    font-family: "LWC Roboto", Roboto, system-ui, sans-serif;
+    font-family: Roboto, system-ui, sans-serif;
     font-size: 0.75rem;
     font-weight: 700;
     letter-spacing: 0.08em;
     text-shadow: none;
-    transition: transform 200ms cubic-bezier(0.34, 1.4, 0.64, 1);
 }
 
 html.dark-mode .swagger-ui .opblock .opblock-summary-method {
     color: #0b1d1a;
-}
-
-.swagger-ui .opblock:hover .opblock-summary-method {
-    transform: scale(1.05);
 }
 
 .swagger-ui .opblock .opblock-summary-path,
@@ -752,9 +926,7 @@ html.dark-mode .swagger-ui .opblock .opblock-summary-method {
     border-color: var(--api-ink);
 }
 
-.swagger-ui textarea,
-.swagger-ui input[type="text"],
-.swagger-ui input[type="search"] {
+html .api-docs-document .swagger-ui :is(textarea, input[type="text"], input[type="search"]) {
     border: 1px solid var(--api-border);
     border-radius: 8px;
     background: var(--api-surface);
@@ -788,36 +960,102 @@ html.dark-mode .swagger-ui .opblock .opblock-summary-method {
 .swagger-ui .opblock .view-line-link.copy-to-clipboard button {
     width: 100%;
     height: 100%;
+    min-height: 0;
 }
 
 html:not(.dark-mode) .swagger-ui .view-line-link.copy-to-clipboard button {
     filter: brightness(0.4);
 }
 
-/* Schemas: a card like the operations. */
-.swagger-ui section.models {
-    border: 1px solid var(--api-border);
-    border-radius: 10px;
-    background: var(--api-surface);
+/* The site's control reset clears button images; Swagger's copy and download buttons are their icons. */
+@media not (forced-colors: active) {
+    #swagger-ui .swagger-ui .copy-to-clipboard button {
+        background-image: url("data:image/svg+xml;charset=utf-8,<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"15\" aria-hidden=\"true\"><path fill=\"%23fff\" fill-rule=\"evenodd\" d=\"M4 12h4v1H4zm5-6H4v1h5zm2 3V7l-3 3 3 3v-2h5V9zM6.5 8H4v1h2.5zM4 11h2.5v-1H4zm9 1h1v2c-.02.28-.11.52-.3.7s-.42.28-.7.3H3c-.55 0-1-.45-1-1V3c0-.55.45-1 1-1h3c0-1.11.89-2 2-2s2 .89 2 2h3c.55 0 1 .45 1 1v5h-1V5H3v9h10zM4 4h8c0-.55-.45-1-1-1h-1c-.55 0-1-.45-1-1s-.45-1-1-1-1 .45-1 1-.45 1-1 1H5c-.55 0-1 .45-1 1\"/></svg>");
+    }
+
+    html.dark-mode #swagger-ui .swagger-ui :is(.copy-to-clipboard, .download-contents) button {
+        background-image: url("data:image/svg+xml;charset=utf-8,<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"15\" aria-hidden=\"true\"><path fill=\"%23E4E6E6\" fill-rule=\"evenodd\" d=\"M4 12h4v1H4zm5-6H4v1h5zm2 3V7l-3 3 3 3v-2h5V9zM6.5 8H4v1h2.5zM4 11h2.5v-1H4zm9 1h1v2c-.02.28-.11.52-.3.7s-.42.28-.7.3H3c-.55 0-1-.45-1-1V3c0-.55.45-1 1-1h3c0-1.11.89-2 2-2s2 .89 2 2h3c.55 0 1 .45 1 1v5h-1V5H3v9h10zM4 4h8c0-.55-.45-1-1-1h-1c-.55 0-1-.45-1-1s-.45-1-1-1-1 .45-1 1-.45 1-1 1H5c-.55 0-1 .45-1 1\"/></svg>");
+    }
 }
 
-.swagger-ui section.models h4 {
-    color: var(--api-ink);
-    font-size: 0.85rem;
-    font-weight: 700;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+/* Schemas: the same list, a row per schema with its arrow at the edge. */
+.swagger-ui section.models .model-container,
+.swagger-ui section.models .model-container:is(:first-of-type, :last-of-type) {
+    margin: 0;
+    border-radius: 0;
+    background: transparent;
+    transition: background-color 160ms ease;
 }
 
-.swagger-ui .model-box,
-.swagger-ui section.models .model-container {
-    border-radius: 8px;
+.swagger-ui section.models .model-container + .model-container {
+    border-top: 1px solid var(--api-border);
+}
+
+.swagger-ui section.models .model-container:first-child {
+    border-top-left-radius: 9px;
+    border-top-right-radius: 9px;
+}
+
+.swagger-ui section.models .model-container:last-child {
+    border-bottom-left-radius: 9px;
+    border-bottom-right-radius: 9px;
+}
+
+.swagger-ui section.models .model-container:hover {
     background: var(--api-surface-muted);
 }
 
+.swagger-ui section.models .model-container > .model-box {
+    display: block;
+    padding: 0;
+    background: transparent;
+}
+
+.swagger-ui section.models .model-container > .model-box > .model-box-control {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    min-height: 3rem;
+    padding: 0.6rem var(--api-row-pad);
+    text-align: left;
+}
+
+.swagger-ui section.models .model-container > .model-box > .model-box-control > .model-toggle {
+    margin-left: auto;
+}
+
+.swagger-ui section.models .model-container > .model-box > .model-box-control .model-box {
+    padding: 0;
+    background: transparent;
+}
+
+.swagger-ui section.models .model-container > .model-box > .model:not(.model-box-control),
+.swagger-ui section.models .model-container > .model-box > span:not(.model-box-control) {
+    display: block;
+    padding: 0 var(--api-row-pad) 0.85rem;
+}
+
+.swagger-ui section.models .model-title,
 .swagger-ui .model-title,
 .swagger-ui .model {
     color: var(--api-ink);
+}
+
+.swagger-ui .model-box,
+.swagger-ui section.models .model-container .model-box .model-box {
+    border-radius: 8px;
+}
+
+.swagger-ui .opblock .model-box {
+    background: var(--api-surface-muted);
+}
+
+/* The site wraps long words anywhere; above phone width Swagger's tables size their columns to whole words. */
+@media (min-width: 641px) {
+    .api-docs-document .swagger-ui :is(th, td) {
+        overflow-wrap: normal;
+    }
 }
 
 /* Keyboard focus: the site ring. */
@@ -827,19 +1065,58 @@ html:not(.dark-mode) .swagger-ui .view-line-link.copy-to-clipboard button {
     outline-offset: 2px;
 }
 
+/* Swagger outlines the summary on every click; keep the ring for keyboard focus only. */
+.swagger-ui .opblock .opblock-summary-control:focus:not(:focus-visible) {
+    outline: none;
+}
+
 @media (max-width: 640px) {
-    .swagger-ui .information-container .info {
-        margin: 0 12px;
-        padding: 22px 18px 18px;
+    .api-docs-page {
+        width: calc(100% - 1.5rem);
     }
 
-    .swagger-ui .wrapper,
-    .swagger-ui .topbar .topbar-wrapper {
-        padding: 0 12px;
+    /* The server and the filter stack. */
+    .swagger-ui > div:has(> .information-container) {
+        grid-template-columns: minmax(0, 1fr);
     }
 
-    .swagger-ui .scheme-container .schemes {
-        padding: 0 24px;
+    .swagger-ui .scheme-container {
+        padding: 1rem var(--api-pad) 0.75rem;
+        border-bottom: 0;
+    }
+
+    .api-docs-document .swagger-ui .servers select {
+        width: 100%;
+    }
+
+    .swagger-ui > div:has(> .information-container) > div:has(> .filter-container) {
+        padding: 0 var(--api-pad) 1rem;
+    }
+
+    .swagger-ui .opblock-tag,
+    .swagger-ui section.models h4,
+    .swagger-ui section.models.is-open h4 {
+        gap: 0.5rem 0.7rem;
+    }
+
+    .swagger-ui .opblock-tag::before,
+    .swagger-ui section.models h4::before {
+        width: 2.3rem;
+        height: 2.3rem;
+        font-size: 0.88rem;
+    }
+
+    /* The lists run to the card's edges so operations keep the phone's width. */
+    .swagger-ui .operation-tag-content,
+    .swagger-ui section.models .no-margin {
+        margin-inline: calc(-1 * var(--api-pad));
+        border-inline: 0;
+        border-radius: 0;
+    }
+
+    .swagger-ui .operation-tag-content > span > .opblock,
+    .swagger-ui section.models .model-container:is(:first-child, :last-child) {
+        border-radius: 0;
     }
 
     /* Swagger's desktop model reserves 174px for the property name alone. */
@@ -914,15 +1191,14 @@ html:not(.dark-mode) .swagger-ui .view-line-link.copy-to-clipboard button {
     }
 }
 
-
 /* Swagger colours each method with its own rule; meet it at the same weight. */
 .swagger-ui .opblock:is(.opblock-get, .opblock-post, .opblock-put, .opblock-delete, .opblock-patch) {
-    border-color: var(--api-border);
-    background: var(--api-surface);
+    border: 0;
+    background: transparent;
 }
 
-.swagger-ui .opblock:is(.opblock-get, .opblock-post, .opblock-put, .opblock-delete, .opblock-patch):is(:hover, .is-open) {
-    border-color: color-mix(in srgb, var(--api-method) 50%, var(--api-border));
+.swagger-ui .operation-tag-content > span + span > .opblock:is(.opblock-get, .opblock-post, .opblock-put, .opblock-delete, .opblock-patch) {
+    border-top: 1px solid var(--api-border);
 }
 
 .swagger-ui .opblock:is(.opblock-get, .opblock-post, .opblock-put, .opblock-delete, .opblock-patch) .opblock-summary {
@@ -935,16 +1211,6 @@ html:not(.dark-mode) .swagger-ui .view-line-link.copy-to-clipboard button {
 
 .swagger-ui .opblock:is(.opblock-get, .opblock-post, .opblock-put, .opblock-delete, .opblock-patch) .tab-header .tab-item.active h4 span::after {
     background: var(--api-method);
-}
-
-/* The facts span the card; the prose keeps its reading measure. */
-.swagger-ui .info .description {
-    max-width: none;
-}
-
-.swagger-ui .info .description > div > p,
-.swagger-ui .info .description p {
-    max-width: 72ch;
 }
 
 /* Dark: Swagger's own bands and link colours follow the graphite palette. */
@@ -966,34 +1232,18 @@ html.dark-mode .swagger-ui section.models {
     border-color: var(--api-border);
 }
 
-.swagger-ui .info .description > div > p,
-.swagger-ui .info .description p {
-    margin-inline: 0;
-}
-
-.swagger-ui .topbar .topbar-wrapper {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: nowrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-}
-
-.swagger-ui .topbar .dark-mode-toggle button {
-    min-width: 44px;
-    min-height: 44px;
-}
-
-/* Swagger outlines the summary on every click; keep the ring for keyboard focus only. */
-.swagger-ui .opblock .opblock-summary-control:focus:not(:focus-visible) {
-    outline: none;
+html.dark-mode .swagger-ui section.models h4 {
+    border-color: transparent;
 }
 
 /* Swagger's dark mode recolours methods at a higher weight; meet it there too. */
 html.dark-mode .swagger-ui .opblock:is(.opblock-get, .opblock-post, .opblock-put, .opblock-delete, .opblock-patch) {
-    border-color: var(--api-border);
-    background: var(--api-surface);
+    border: 0;
+    background: transparent;
+}
+
+html.dark-mode .swagger-ui .operation-tag-content > span + span > .opblock:is(.opblock-get, .opblock-post, .opblock-put, .opblock-delete, .opblock-patch) {
+    border-top: 1px solid var(--api-border);
 }
 
 html.dark-mode .swagger-ui .opblock:is(.opblock-get, .opblock-post, .opblock-put, .opblock-delete, .opblock-patch) .opblock-summary-method {
@@ -1027,9 +1277,9 @@ html.dark-mode .swagger-ui .opblock .opblock-section-header .try-out__btn:hover 
 
 @media (prefers-reduced-motion: reduce) {
     .swagger-ui .opblock,
-    .swagger-ui .opblock .opblock-summary-method,
-    .swagger-ui .topbar .link,
     .swagger-ui .opblock-tag svg,
+    .swagger-ui section.models h4 svg,
+    .swagger-ui section.models .model-container,
     .swagger-ui .opblock .opblock-summary .arrow,
     .swagger-ui .btn,
     .swagger-ui .opblock .opblock-summary .view-line-link {
@@ -1042,9 +1292,6 @@ html.dark-mode .swagger-ui .opblock .opblock-section-header .try-out__btn:hover 
         animation: none;
     }
 
-    .swagger-ui .opblock:hover,
-    .swagger-ui .opblock:hover .opblock-summary-method,
-    .swagger-ui .topbar .link:hover,
     .swagger-ui .btn:active {
         transform: none;
     }
