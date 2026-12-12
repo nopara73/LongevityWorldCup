@@ -48,10 +48,35 @@ public sealed class ScrollChoreographyBrowserTests(PlaywrightBrowserFixture brow
                     }
                 });
                 observer.observe(element, { attributes: true, attributeFilter: ['data-lwc-enter-state'] });
-                window.scrollTo(0, 900);
+                // Place the entrance just inside the bottom edge as in a short scroll.
+                window.scrollTo(0, element.offsetTop - innerHeight + 60);
             }
             """, currentTime);
         await Assertions.Expect(next).ToHaveAttributeAsync("data-lwc-enter-state", "go");
+    }
+
+    [Fact]
+    public async Task PageJump_ShowsTheWholeSectionWithoutWaitingForNestedEntrances()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await Fixture(context, """
+            <section>First viewport</section>
+            <section id="next" data-lwc-enter data-lwc-stagger><p>Story</p><p>More</p></section>
+            """);
+        await Assertions.Expect(page.Locator("#next [data-lwc-enter-state=wait]")).ToHaveCountAsync(2);
+        var arrivals = await page.EvaluateAsync<string[]>("""
+            () => new Promise(resolve => {
+                const section = document.querySelector('#next');
+                const observer = new MutationObserver(() => {
+                    if (section.matches('[data-lwc-enter-state=wait]')) return;
+                    observer.disconnect();
+                    resolve([section, ...section.children].map(e => getComputedStyle(e).opacity));
+                });
+                observer.observe(section, { attributes: true, attributeFilter: ['data-lwc-enter-state'] });
+                scrollTo(0, 900);
+            })
+            """);
+        Assert.Equal(["1", "1", "1"], arrivals);
     }
 
     [Fact]

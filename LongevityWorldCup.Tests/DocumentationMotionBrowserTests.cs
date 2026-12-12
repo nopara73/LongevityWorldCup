@@ -168,7 +168,12 @@ public sealed class DocumentationMotionBrowserTests(PlaywrightBrowserFixture bro
         await NavigateAndSettleAsync(page, "/privacy");
         var toggle = page.Locator(".documentation-nav-toggle");
         await toggle.ClickAsync();
-        await page.Locator(".documentation-nav a").First.FocusAsync();
+        var articleY = await page.EvaluateAsync<double>("() => scrollY");
+        await page.Keyboard.PressAsync("End");
+        await Assertions.Expect(page.Locator(".documentation-nav-links a").Last).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Home");
+        await Assertions.Expect(page.Locator(".documentation-nav-links a").First).ToBeFocusedAsync();
+        Assert.Equal(articleY, await page.EvaluateAsync<double>("() => scrollY"));
         await page.Keyboard.PressAsync("Escape");
         Assert.Equal("false", await toggle.GetAttributeAsync("aria-expanded"));
         Assert.True(await toggle.EvaluateAsync<bool>("e => document.activeElement === e"));

@@ -2646,6 +2646,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 }
 
                 requestAnimationFrame(() => {
+                    if (window.lwcInitialJump?.aborted || !targetRow.isConnected || getRequestedEventId() !== requestedEventId) return;
                     targetRow.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: "center" });
                 });
             }

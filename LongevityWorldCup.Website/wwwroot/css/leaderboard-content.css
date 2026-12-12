@@ -857,7 +857,7 @@
  .modal-content{
      background:#fefefe; margin:1% auto; padding:20px; border:none; width:80%; height:88%; max-width:900px;
      border-radius:15px; box-shadow:0 4px 6px rgba(0,0,0,.1); overflow-y:auto; max-height:90vh; animation:fadeIn var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
-     -webkit-overflow-scrolling:touch; scroll-behavior:smooth; overscroll-behavior:contain;
+     -webkit-overflow-scrolling:touch; scroll-behavior:auto; scroll-padding-block-end:8px; overscroll-behavior:contain;
      position:relative;
  }
  #detailsModal{
@@ -4404,6 +4404,13 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 }
 @media (max-width:600px){
     #detailsModal .proofs-gallery:not([data-proof-count="1"]){ grid-template-columns:repeat(2, minmax(0, 1fr)); gap:14px 12px; }
+}
+@media (max-height:480px) and (orientation:landscape){
+    #detailsModal .proof-item{
+        /* Leave room for the pinned athlete and the focus ring on both edges. */
+        max-width:calc((100svh - 112px) * .8);
+        justify-self:center;
+    }
 }
 @container athlete-proofs (max-width:14em){
     #detailsModal .proofs-gallery:not([data-proof-count="1"]){ grid-template-columns:minmax(0, 1fr); }

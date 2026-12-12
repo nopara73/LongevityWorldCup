@@ -581,6 +581,7 @@ interface Window {
     lwcPageHeaderInset?: (owner: Element) => number;
     lwcPopupBottom?: (owner: Element) => number;
     lwcFitSheetViewport?: (sheet: HTMLElement) => void;
+    lwcKeepPanelFocusVisible?: (panel: HTMLElement) => void;
     lwcPopupLeftBeside?: (anchor: DOMRect, width: number, gap: number, margin: number) => number | null;
     LwcBadges?: {
         searchText(athlete: BadgeAthlete, guess: unknown): string;

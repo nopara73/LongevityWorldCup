@@ -1024,7 +1024,27 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
     document.addEventListener("DOMContentLoaded", init);
 
+    function fitActionCard(): void {
+        const card = document.querySelector<HTMLElement>(".lmx-action-card");
+        if (!card) return;
+        const fit = () => {
+            const root = getComputedStyle(document.documentElement);
+            const header = parseFloat(root.getPropertyValue("--site-sticky-height")) || 52;
+            const space = window.innerHeight - header - 1.5 * parseFloat(root.fontSize);
+            // When a tall form is sticky the browser can scroll the page
+            // without ever bringing its last fields into view.
+            card.classList.toggle("lmx-action-card-tall", card.offsetHeight > space);
+        };
+        const observer = new ResizeObserver(fit);
+        observer.observe(card);
+        const header = document.getElementById("site-sticky-header");
+        if (header) observer.observe(header);
+        window.addEventListener("resize", fit);
+        fit();
+    }
+
     async function init() {
+        fitActionCard();
         fillTimeZones(requiredSelect("lmxSignupTimeZone"));
         fillTimeZones(requiredSelect("lmxEditTimeZone"));
         initTimeZonePickers();
@@ -10579,6 +10599,18 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     }
 
     function initTimeZonePickers(): void {
+        let refitFrame = 0;
+        const scheduleRefit = () => {
+            if (refitFrame || !document.querySelector("[data-timezone-picker].open")) return;
+            refitFrame = requestAnimationFrame(() => {
+                refitFrame = 0;
+                const picker = document.querySelector<HTMLElement>("[data-timezone-picker].open");
+                if (picker) fitTimeZonePicker(picker);
+            });
+        };
+        window.addEventListener("resize", scheduleRefit);
+        window.visualViewport?.addEventListener("resize", scheduleRefit);
+
         document.querySelectorAll<HTMLElement>("[data-timezone-picker]").forEach(picker => {
             if (picker.dataset.wired === "true") return;
             picker.dataset.wired = "true";
@@ -10587,7 +10619,16 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             const select = getTimeZoneSelect(picker);
 
             button?.addEventListener("click", () => toggleTimeZonePicker(picker));
-            input?.addEventListener("input", () => renderTimeZoneOptions(picker, input.value));
+            if (input) {
+                const refresh = (event: Event) => {
+                    if (event instanceof InputEvent && event.isComposing) return;
+                    if (!picker.classList.contains("open")) return;
+                    renderTimeZoneOptions(picker, input.value);
+                    scheduleRefit();
+                };
+                input.addEventListener("input", refresh);
+                input.addEventListener("compositionend", refresh);
+            }
             picker.addEventListener("keydown", event => handleTimeZonePickerKeydown(event, picker));
             picker.addEventListener("focusout", event => {
                 // A pointer can blur the search without moving focus; let its click finish first.
@@ -10621,6 +10662,35 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         }
     }
 
+    // The keyboard can shrink the visual viewport while vh stays unchanged.
+    // Keep the search and its selected option together in the visible area.
+    function fitTimeZonePicker(picker: HTMLElement): void {
+        const popover = picker.querySelector<HTMLElement>(".lmx-timezone-popover");
+        const list = picker.querySelector<HTMLElement>(".lmx-timezone-list");
+        if (!popover || !list || popover.hidden || !picker.getClientRects().length) return;
+        const topEdge = Math.max(window.visualViewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(picker) ?? 0);
+        const bottomEdge = window.lwcPopupBottom?.(picker) ?? innerHeight;
+        const tight = bottomEdge - topEdge < 144;
+        popover.classList.toggle("lmx-timezone-compact", tight);
+        const top = topEdge + (tight ? 1 : 12);
+        const bottom = bottomEdge - (tight ? 1 : 12);
+        const frame = popover.offsetHeight - list.offsetHeight;
+        list.style.setProperty("--lmx-zone-room", Math.max(46, Math.floor(bottom - top - frame)) + "px");
+        const box = popover.getBoundingClientRect();
+        const delta = box.top < top || box.height > bottom - top ? box.top - top : Math.max(0, box.bottom - bottom);
+        if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
+        revealTimeZoneOption(list);
+    }
+
+    function revealTimeZoneOption(list: HTMLElement): void {
+        const active = list.querySelector<HTMLElement>(".lmx-timezone-option.active");
+        if (!active) return;
+        const option = active.getBoundingClientRect();
+        const bounds = list.getBoundingClientRect();
+        const delta = option.top < bounds.top ? option.top - bounds.top : Math.max(0, option.bottom - bounds.bottom);
+        if (delta) list.scrollTop += delta;
+    }
+
     function openTimeZonePicker(picker: HTMLElement): void {
         document.querySelectorAll<HTMLElement>("[data-timezone-picker].open").forEach(openPicker => {
             if (openPicker !== picker) closeTimeZonePicker(openPicker);
@@ -10637,7 +10707,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             renderTimeZoneOptions(picker, "");
             requestAnimationFrame(() => {
                 if (!picker.classList.contains("open")) return;
-                popover?.scrollIntoView({ block: "nearest" });
+                fitTimeZonePicker(picker);
                 input.focus({ preventScroll: true });
             });
         }
@@ -10664,8 +10734,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
     function renderTimeZoneOptions(picker: HTMLElement, query: string): void {
         const select = getTimeZoneSelect(picker);
-        const list = picker.querySelector(".lmx-timezone-list");
+        const list = picker.querySelector<HTMLElement>(".lmx-timezone-list");
         if (!select || !list) return;
+        list.scrollTop = 0;
         const selected = select.value || "UTC";
         const terms = normalizeTimeZoneQuery(query).split(" ").filter(Boolean);
         const zones = Array.from(select.options).map(option => option.value).filter(Boolean);
@@ -10762,7 +10833,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const active = options[next] ?? null;
         setActiveTimeZoneOption(picker, active);
         input?.focus({ preventScroll: true });
-        active?.scrollIntoView({ block: "nearest" });
+        // Restoring the full list from one match can expand the picker
+        // between a viewport resize and the first keyboard selection.
+        fitTimeZonePicker(picker);
     }
 
     function getAvailableTimeZones(current: string): string[] {

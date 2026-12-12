@@ -36,6 +36,18 @@
     }).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset'] });
 })();
 
+// Linked ranks and Highlights may be ready long after the page becomes
+// interactive. A native fragment scroll is fine, but never pull the reader
+// back to the original destination after they take control.
+if (/^#rank-[1-9]\d*$/.test(location.hash) || new URLSearchParams(location.search).has('event')) {
+    const initialJump = new AbortController();
+    window.lwcInitialJump = initialJump.signal;
+    for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'popstate', 'pagehide']) {
+        window.addEventListener(type, () => initialJump.abort(),
+            { capture: true, passive: true, signal: initialJump.signal });
+    }
+}
+
 const mainSiteHeader = document.querySelector('header[role="banner"]');
 const stickySiteHeader = document.getElementById('site-sticky-header');
 const scrolledJoinButton = stickySiteHeader?.querySelector('.scrolled-button');
@@ -60,6 +72,18 @@ window.lwcPopupBottom = owner => {
         : parseFloat(root.style.getPropertyValue('--flow-action-dock-height')) || 0;
     const view = window.visualViewport;
     return Math.min(window.innerHeight - Math.max(safe, dock), view ? view.offsetTop + view.height : window.innerHeight);
+};
+// A resize does not repeat the browser's native focus scroll. Keep the
+// selected control in its own panel without moving the underlying page.
+window.lwcKeepPanelFocusVisible = panel => {
+    const active = document.activeElement;
+    if (!active || !panel.contains(active) || active === panel || panel.scrollHeight <= panel.clientHeight) return;
+    const bounds = panel.getBoundingClientRect();
+    const item = active.getBoundingClientRect();
+    const top = bounds.top + panel.clientTop + 6;
+    const bottom = top + panel.clientHeight - 12;
+    const delta = item.top < top ? item.top - top : Math.max(0, item.bottom - bottom);
+    if (Math.abs(delta) > 1) panel.scrollBy({ top: delta, behavior: 'instant' });
 };
 // Fixed sheets use layout coordinates. The keyboard can shorten or pan only the visual viewport.
 window.lwcFitSheetViewport = sheet => {
@@ -1080,6 +1104,9 @@ function fetchWithTimeout(url, options = {}, timeout = 10000) {
         else trapFocusWithin(panel, event);
     });
     sheetQuery.addEventListener('change', () => close(true, true));
+    new ResizeObserver(() => {
+        if (isOpen()) window.lwcKeepPanelFocusVisible(body);
+    }).observe(body);
     window.addEventListener('pagehide', () => close(false, true));
     window.addEventListener('resize', () => { if (isOpen()) { resetDrag(); positionPanel(opener); } });
     reduceMotion.addEventListener('change', () => {

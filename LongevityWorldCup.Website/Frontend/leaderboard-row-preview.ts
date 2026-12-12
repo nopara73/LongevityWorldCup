@@ -214,7 +214,8 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     function placePeek(row: HTMLTableRowElement, clientX?: number): void {
         placedAtX = clientX;
         const rowBox = row.getBoundingClientRect();
-        const x = clientX ?? (row.querySelector(".athlete-name") ?? row).getBoundingClientRect().right;
+        const nameBox = (row.querySelector(".athlete-name") ?? row).getBoundingClientRect();
+        const x = clientX ?? nameBox.right;
         // Leave the pointer's column clear to scan vertically in either direction.
         const viewportWidth = document.documentElement.clientWidth;
         const roomRight = viewportWidth - x - 24;
@@ -229,17 +230,30 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         const room = clientX === undefined ? viewportWidth - 24 : right ? roomRight : roomLeft;
         if (room < preferred) peek.style.maxWidth = `${Math.max(0, room)}px`;
         const width = peek.offsetWidth;
-        const left = right ? x + 12 : x - 12 - width;
-        const height = peek.offsetHeight;
-        const above = rowBox.top - height - 8;
-        const header = table.tHead;
+        const left = Math.max(12, Math.min(viewportWidth - width - 12, right ? x + 12 : x - 12 - width));
+        let height = peek.offsetHeight;
         const stickyTop = parseFloat(getComputedStyle(main).getPropertyValue("--site-sticky-height")) || 52;
-        const below = above <= stickyTop + (header?.getBoundingClientRect().height ?? 0);
-        const top = below ? rowBox.bottom + 8 : above;
+        const above = rowBox.top - 8 - topEdge;
+        const below = bottomEdge - rowBox.bottom - 8;
+        let placeBelow = rowBox.top - height - 8 <= stickyTop + (table.tHead?.getBoundingClientRect().height ?? 0);
+        if (clientX === undefined && left < nameBox.right && left + width > nameBox.left) {
+            // A wide preview can span the whole screen at large text sizes.
+            // Fit it to one side of the current row so its name stays visible.
+            placeBelow = height > above && below >= above;
+            const space = Math.max(above, below);
+            if (space >= 96 && height > space) {
+                peek.style.maxHeight = space + "px";
+                height = peek.offsetHeight;
+            } else if (space < 96 && row.querySelector(".athlete-name:focus-visible")) {
+                hidePeek();
+                return;
+            }
+        }
+        const top = placeBelow ? rowBox.bottom + 8 : rowBox.top - height - 8;
         peekRegion.classList.toggle("to-right", right);
-        peekRegion.classList.toggle("below", below);
-        peekRegion.style.left = `${Math.max(12, Math.min(viewportWidth - width - 12, left))}px`;
-        peekRegion.style.top = `${Math.max(topEdge, Math.min(bottomEdge - height, top))}px`;
+        peekRegion.classList.toggle("below", placeBelow);
+        peekRegion.style.left = left + "px";
+        peekRegion.style.top = Math.max(topEdge, Math.min(bottomEdge - height, top)) + "px";
     }
 
     function cancelPeekTimer(): void {
@@ -254,7 +268,9 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
 
     function closeCard(): void {
         if (!peekRow) return;
-        peekRow.querySelector(".athlete-name")?.removeAttribute("aria-details");
+        const link = peekRow.querySelector<HTMLAnchorElement>(".athlete-name");
+        if (peek.contains(document.activeElement) && link?.isConnected) link.focus({ preventScroll: true });
+        link?.removeAttribute("aria-details");
         peekRow = null;
         peek.classList.remove("is-open");
         peek.hidden = true;
@@ -283,6 +299,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         }
         peekRow?.querySelector(".athlete-name")?.removeAttribute("aria-details");
         peek.hidden = false;
+        if (peekRow !== row) peek.scrollTop = 0;
         peek.classList.add("is-open");
         peekRow = row;
         rememberPeekScroll();

@@ -1932,9 +1932,11 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
 .autocomplete-items div {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: min(0.75rem, 12px);
     min-height: 52px;
-    padding: 0.4rem 0.6rem;
+    /* Let enlarged names use the available lines instead of scaling up
+       the gutters and pushing the last line outside the popup. */
+    padding: min(0.4rem, 6px) min(0.6rem, 10px);
 }
 
 .autocomplete-items .athlete-option-thumb {
@@ -2826,6 +2828,13 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
 
     .play-hub-main .play-join-foot .play-join-actions:not(.flow-action-stack--docked) #joinTrackBackBtn {
         background: var(--lwc-surface);
+    }
+
+    /* A dock covers the whole row. Its reserve must follow the challenge
+       link, even when the link and the inline Back button fit side by side. */
+    .play-hub-main .play-join-foot > .flow-action-dock-placeholder:not([hidden]) {
+        flex: 0 0 100%;
+        order: 1;
     }
 
     .play-hub-main .play-join-foot .play-join-challenge-note {

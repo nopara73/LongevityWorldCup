@@ -388,8 +388,10 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             if (!options.inline || !list || clearanceFrame) return;
             clearanceFrame = window.requestAnimationFrame(() => {
                 clearanceFrame = 0;
-                if (list && document.activeElement === input) {
-                    window.LwcFlowActionDock?.ensureClear?.(list);
+            if (list && document.activeElement === input) {
+                // Both the text being edited and the first result must clear
+                // the sticky header, including on a short landscape screen.
+                window.LwcFlowActionDock?.ensureClear?.(list.parentElement ?? list, { margin: 8 });
                 }
             });
         }
@@ -411,8 +413,11 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 // earlier inputs with an upward-opening popup.
                 list.style.maxHeight = "";
                 const preferredHeight = list.getBoundingClientRect().height;
-                list.style.maxHeight = Math.min(preferredHeight,
-                    Math.max(48, (viewport?.height ?? window.innerHeight) * 0.42)) + "px";
+            const top = Math.max(viewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(input) ?? 0);
+            const bottom = window.lwcPopupBottom?.(input) ?? window.innerHeight;
+            const room = bottom - top - (list.getBoundingClientRect().top - inputBox.top) - 2 * gap;
+            list.style.maxHeight = Math.min(preferredHeight,
+                Math.max(48, Math.min(room, (viewport?.height ?? window.innerHeight) * 0.42))) + "px";
                 if (currentFocus >= 0) setActive(currentFocus);
                 return;
             }
@@ -576,7 +581,12 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         }
 
         input.addEventListener("focus", open);
-        input.addEventListener("input", open);
+        input.addEventListener("input", event => {
+            if (!(event instanceof InputEvent && event.isComposing)) open();
+        });
+        input.addEventListener("compositionend", () => {
+            if (document.activeElement === input) open();
+        });
         input.addEventListener("blur", dismiss);
         input.addEventListener("keydown", event => {
             if (event.isComposing) return;

@@ -578,7 +578,8 @@ function createAthleteSelectionController(
     let resumeAthleteLoad = false;
     let isBound = false;
     let hasUserEditedInput = false;
-    const geometryObserver = new ResizeObserver(positionAthleteMatches);
+    const fitMatches = () => positionAthleteMatches(true);
+    const geometryObserver = new ResizeObserver(fitMatches);
 
     const autocompleteListId = `${input.id}-autocomplete-list`;
     input.setAttribute("role", "combobox");
@@ -623,7 +624,7 @@ function createAthleteSelectionController(
         return list ? Array.from(list.querySelectorAll<HTMLDivElement>(":scope > [role=option]")) : [];
     }
 
-    function positionAthleteMatches(): void {
+    function positionAthleteMatches(makeRoom = false): void {
         const list = document.getElementById(autocompleteListId);
         const parent = input.parentElement;
         if (!list || !parent) return;
@@ -638,7 +639,7 @@ function createAthleteSelectionController(
         }
 
         let inputBox = input.getBoundingClientRect();
-        if (document.activeElement === input && inputBox.bottom > visibleBottom) {
+        if (makeRoom && document.activeElement === input && inputBox.bottom > visibleBottom) {
             window.scrollBy({ top: inputBox.bottom - visibleBottom + gap, behavior: "instant" });
             inputBox = input.getBoundingClientRect();
         }
@@ -649,7 +650,7 @@ function createAthleteSelectionController(
         const headerBottom = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
         const currentAbove = Math.max(0, inputBox.top - Math.max(visibleTop, headerBottom + gap) - gap);
         const currentBelow = Math.max(0, visibleBottom - inputBox.bottom - gap);
-        if (document.activeElement === input && Math.max(currentAbove, currentBelow) + 1 < desiredHeight) {
+        if (makeRoom && document.activeElement === input && Math.max(currentAbove, currentBelow) + 1 < desiredHeight) {
             // Keep the preferred result space when the viewport can provide it,
             // rather than settling for a sliver above or below the field.
             const clearance = Math.min(desiredHeight - currentBelow, inputBox.top - visibleTop);
@@ -692,7 +693,12 @@ function createAthleteSelectionController(
         item.classList.add("autocomplete-active");
         item.setAttribute("aria-selected", "true");
         input.setAttribute("aria-activedescendant", item.id);
-        if (scrollIntoView && item.parentElement) keepActiveOptionVisible(item.parentElement);
+        if (scrollIntoView && item.parentElement) {
+            // The reader may have scrolled away from the field. A new key
+            // selection can request space for a wrapped option again.
+            if (item.offsetHeight > item.parentElement.clientHeight) fitMatches();
+            keepActiveOptionVisible(item.parentElement);
+        }
     }
 
     function clearCurrentAthleteSelectionIfInputChanged(value: string): void {
@@ -891,7 +897,7 @@ function createAthleteSelectionController(
         });
         input.setAttribute("aria-expanded", "true");
         input.closest(".play-athlete-panel")?.classList.add("athlete-search-open");
-        positionAthleteMatches();
+        fitMatches();
         const layout = ordered.map(item => ({ item, top: item.offsetTop, height: item.offsetHeight }));
         const contentTop = layout[0]?.top ?? 0;
         const last = layout.at(-1);
@@ -1064,11 +1070,14 @@ function createAthleteSelectionController(
             if (athleteAutocompleteReady) renderAthleteMatches();
         });
         input.addEventListener("blur", closeAllLists);
-        input.addEventListener("input", () => {
+        function updateSearch(event: Event): void {
+            if (event instanceof InputEvent && event.isComposing) return;
             hasUserEditedInput = true;
             retryAthleteLoad();
-            renderAthleteMatches();
-        });
+            if (document.activeElement === input || event.type === "input") renderAthleteMatches();
+        }
+        input.addEventListener("input", updateSearch);
+        input.addEventListener("compositionend", updateSearch);
 
         input.addEventListener("keydown", event => {
             if (event.isComposing) return;
@@ -1114,12 +1123,14 @@ function createAthleteSelectionController(
                 && event.target.closest(autocompleteRootSelector)) return;
             closeAllLists();
         });
-        window.addEventListener("resize", positionAthleteMatches);
+        // Make room when results or the keyboard change. During a scroll,
+        // only fit the list to the space the reader has left available.
+        window.addEventListener("resize", fitMatches);
         window.addEventListener("scroll", event => {
             if (event.target !== document.getElementById(autocompleteListId)) positionAthleteMatches();
         }, true);
-        window.visualViewport?.addEventListener("resize", positionAthleteMatches);
-        window.visualViewport?.addEventListener("scroll", positionAthleteMatches);
+        window.visualViewport?.addEventListener("resize", fitMatches);
+        window.visualViewport?.addEventListener("scroll", () => positionAthleteMatches());
 
         return api;
     }

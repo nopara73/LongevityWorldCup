@@ -99,7 +99,10 @@ function setDocumentationNavOpen(documentationNav, open) {
     documentationNavToggle.setAttribute("aria-expanded", String(open));
     // The closing decoration must not keep an already dismissed menu in the tab order.
     const list = documentationNav.querySelector(".documentation-nav-links");
-    if (list) list.inert = !open && window.matchMedia("(max-width: 900px)").matches;
+    if (list) {
+        list.inert = !open && window.matchMedia("(max-width: 900px)").matches;
+        if (!open) list.classList.remove("is-navigating");
+    }
     const icon = documentationNavToggle.querySelector(".documentation-nav-toggle-icon");
     if (icon) {
         icon.textContent = open ? "−" : "+";
@@ -186,6 +189,28 @@ function setDocumentationNavOpen(documentationNav, open) {
 
     // One solid marker glides along the rail to the section being read.
     const linksContainer = documentationNav?.querySelector(".documentation-nav-links");
+    linksContainer?.addEventListener("focusin", () => {
+        if (documentationNav.classList.contains("is-open")) linksContainer.classList.add("is-navigating");
+    });
+    // While the compact contents are open, navigation keys belong to the
+    // list. Native Home/End on the toggle would scroll the article behind it.
+    documentationNav?.addEventListener("keydown", event => {
+        if (!linksContainer || !documentationNav.classList.contains("is-open") ||
+            !window.matchMedia("(max-width: 900px)").matches || event.defaultPrevented ||
+            event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+            !["Home", "End", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+        const links = Array.from(linksContainer.querySelectorAll("a[href]")).filter(link => link.getClientRects().length);
+        if (!links.length) return;
+        const index = links.indexOf(document.activeElement);
+        let next;
+        if (event.key === "Home") next = links[0];
+        else if (event.key === "End") next = links.at(-1);
+        else if (event.key === "ArrowDown") next = links[Math.min(index + 1, links.length - 1)];
+        else next = index === 0 ? documentationNavToggle : (index < 0 ? links.at(-1) : links[index - 1]);
+        event.preventDefault();
+        next.focus({ preventScroll: true });
+        window.lwcKeepPanelFocusVisible?.(linksContainer);
+    });
     const ink = document.createElement("span");
     ink.className = "documentation-nav-ink";
     ink.setAttribute("aria-hidden", "true");
@@ -430,8 +455,9 @@ function setDocumentationNavOpen(documentationNav, open) {
             entries
                 .filter(entry => entry.isIntersecting)
                 .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
-                .forEach((entry, index) => revealBlock(entry.target, Math.min(index, 5) * 70));
-        }, { rootMargin: "0px 0px -7% 0px" })
+                .forEach((entry, index) => revealBlock(entry.target, Math.min(index, 4) * 24,
+                    entry.boundingClientRect.top < window.innerHeight - 88));
+        }, { rootMargin: "0px 0px 112px 0px" })
         : null;
     // A jump shows its whole path at once instead of fading blocks in as it flies past.
     function revealUpTo(target) {
@@ -618,6 +644,7 @@ function setDocumentationNavOpen(documentationNav, open) {
     window.addEventListener("resize", () => {
         updateGeometry();
         revealActiveLink();
+        if (linksContainer && documentationNav.classList.contains("is-open")) window.lwcKeepPanelFocusVisible?.(linksContainer);
         placeInk(false);
     });
     window.addEventListener("hashchange", () => window.requestAnimationFrame(synchronizeNavigationFromHash));

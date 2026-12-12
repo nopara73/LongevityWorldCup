@@ -83,7 +83,7 @@ public sealed class LeagueFilterBoardBrowserTests(PlaywrightBrowserFixture brows
     [Theory]
     [InlineData("/league/womens")]
     [InlineData("/flag/hungary")]
-    public async Task LeagueArrival_StopsWhereTheToolsDockAndCoversNoneOfTheMasthead(string path)
+    public async Task LeagueArrival_KeepsTheMastheadAndDocksToolsOnUserScroll(string path)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -92,7 +92,16 @@ public sealed class LeagueFilterBoardBrowserTests(PlaywrightBrowserFixture brows
         var page = await context.NewPageAsync();
         await page.GotoAsync(path);
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
-        // The page comes up by itself, and stops once the tools meet the header.
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        Assert.Equal(0, await page.EvaluateAsync<int>("() => scrollY"));
+        // Stop at the first docked pixel. Beyond this point the status line
+        // deliberately scrolls behind the toolbar.
+        var distance = await page.EvaluateAsync<float>("""
+            () => Math.ceil(document.querySelector('.leaderboard-toolbar').getBoundingClientRect().top
+                - document.querySelector('#site-sticky-header').offsetHeight)
+            """);
+        Assert.True(distance > 0);
+        await page.Mouse.WheelAsync(0, distance);
         await page.WaitForFunctionAsync("""
             () => Math.abs(document.querySelector('.leaderboard-toolbar').getBoundingClientRect().top
                 - document.querySelector('#site-sticky-header').getBoundingClientRect().bottom) < 1.5
@@ -103,6 +112,39 @@ public sealed class LeagueFilterBoardBrowserTests(PlaywrightBrowserFixture brows
                 - document.querySelector('.leaderboard-toolbar').getBoundingClientRect().bottom
             """);
         Assert.InRange(gap, -1.5, 1.5);
+    }
+
+    [Fact]
+    public async Task LinkedRank_DoesNotPullTheReaderBackWhenTheDirectoryArrives()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/api/data/athletes", async route =>
+        {
+            await release.Task;
+            await route.ContinueAsync();
+        });
+        try
+        {
+            await page.GotoAsync("/leaderboard#rank-27", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await page.WaitForFunctionAsync("() => scrollY > 500 && document.querySelector('#rank-27')?.getBoundingClientRect().top > 0");
+            await page.Mouse.WheelAsync(0, 450);
+            await page.WaitForFunctionAsync("() => document.querySelector('#rank-27').getBoundingClientRect().bottom < 0");
+            var position = await page.EvaluateAsync<double>("() => scrollY");
+            release.TrySetResult();
+            await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+            await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+            Assert.InRange(await page.EvaluateAsync<double>("() => scrollY"), position - 2, position + 2);
+            await Assertions.Expect(page.Locator("#rank-27")).ToHaveAttributeAsync("aria-current", "location");
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
     }
 
     [Fact]

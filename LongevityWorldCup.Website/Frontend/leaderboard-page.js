@@ -1126,51 +1126,6 @@ function syncLeaderboardRankTarget({ scroll = false } = {}) {
     row.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
 }
 
-/* ------- Scroll Performance Optimization ------- */
-(function() {
-    if (window.__scrollOptimizerInstalled) return;
-    window.__scrollOptimizerInstalled = true;
-
-    // Throttle function using requestAnimationFrame
-    function throttleRAF(func) {
-        let rafId = null;
-        return function(...args) {
-            if (rafId === null) {
-                rafId = requestAnimationFrame(() => {
-                    func.apply(this, args);
-                    rafId = null;
-                });
-            }
-        };
-    }
-
-    // Scroll position memory
-    const scrollMemory = {
-        store: function(athleteSlug, scrollTop) {
-            if (athleteSlug) {
-                sessionStorage.setItem(`modalScroll_${athleteSlug}`, String(scrollTop));
-            }
-        },
-        retrieve: function(athleteSlug) {
-            if (athleteSlug) {
-                const stored = sessionStorage.getItem(`modalScroll_${athleteSlug}`);
-                return stored ? parseInt(stored, 10) : null;
-            }
-            return null;
-        },
-        clear: function(athleteSlug) {
-            if (athleteSlug) {
-                sessionStorage.removeItem(`modalScroll_${athleteSlug}`);
-            }
-        }
-    };
-
-    window.ModalScrollOptimizer = {
-        throttleRAF: throttleRAF,
-        memory: scrollMemory
-    };
-})();
-
 let includePodiumGlobal = true
 let maxAthletesGlobal = Infinity;
 let athleteDialogBoardSequence = [];
@@ -1818,7 +1773,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 if (!refresh && returningFromReloadedProfile) {
                     restorePageAfterProfileReload();
                 } else if (!refresh && performance.getEntriesByType('navigation')[0]?.type !== 'back_forward') {
-                    syncLeaderboardRankTarget({ scroll: true });
+                    syncLeaderboardRankTarget({ scroll: !window.lwcInitialJump?.aborted });
                 }
             }
             setLeaderboardStatus('Leaderboard loaded.');
@@ -2487,6 +2442,7 @@ if (initialServerDialog) {
     initialServerDialog.classList.add('is-loading');
     lockBodyScroll();
     activateAthleteModal();
+    if (initialServerDialog.hasAttribute('data-server-rendered-profile')) initializeScrollProgress(initialServerDialog);
     replaceAthleteDialogHistory(initialServerDialog.dataset.athleteSlug);
 }
 
@@ -2651,6 +2607,7 @@ function resetModalForLoading(athleteSlug, allowPaging = false) {
         activateAthleteModal();
         return modalContent;
     }
+    stopScrollProgress(modalContent);
     delete modalContent.dataset.serverRenderedProfile;
 
     modalContent.classList.remove('has-load-error', 'guess-mode', 'gma-fast', 'gma-result-ready');
@@ -2779,69 +2736,69 @@ function restoreBodyScroll() {
     savedBodyScroll = 0;
 }
 
-// Initialize scroll progress indicator and sticky header
-// Store the scroll listener function reference on the element to allow proper removal
+function stopScrollProgress(content) {
+    const listener = content._scrollProgressListener;
+    if (!listener) return;
+    content.removeEventListener('scroll', listener);
+    listener.dispose();
+    content._scrollProgressListener = null;
+}
+
+// A profile can grow without a scroll, for example when its proofs expand,
+// a history frame finishes loading, or a wider name wraps onto another line.
 function initializeScrollProgress(modalContent) {
-    if (!modalContent) return;
+    stopScrollProgress(modalContent);
     const progressBar = getRuntimeElementById('modalScrollProgress');
     const stickyHeader = getRuntimeElementById('modalStickyHeader');
     const name = getRuntimeElementById('athleteName');
-
-    if (modalContent._scrollProgressListener) {
-        modalContent.removeEventListener('scroll', modalContent._scrollProgressListener);
-    }
-
+    let frame = 0;
+    let lastProgress = -1;
     const render = () => {
-        const scrollTop = modalContent.scrollTop;
-        const scrollHeight = modalContent.scrollHeight - modalContent.clientHeight;
-        const progress = scrollHeight > 0 ? Math.min(Math.max(scrollTop / scrollHeight, 0), 1) : 0;
-        // Both boxes stay in place. Wait until the compact bar can cover the
-        // entire name, including wrapped lines and enlarged text.
-        const showHeader = scrollTop > 0 && !!name && !!stickyHeader && !modalContent.classList.contains('guess-mode')
-            && name.getBoundingClientRect().bottom <= stickyHeader.getBoundingClientRect().bottom;
+        frame = 0;
+        const y = modalContent.scrollTop;
+        const range = modalContent.scrollHeight - modalContent.clientHeight;
+        const progress = range > 0 ? Math.min(Math.max(y / range, 0), 1) : 0;
+        const header = stickyHeader?.getBoundingClientRect();
+        const visible = y > 0 && !!name && !!header && !modalContent.classList.contains('guess-mode')
+            && name.getBoundingClientRect().bottom <= header.bottom;
 
         if (progressBar) {
-            progressBar.style.setProperty('--modal-scroll-progress', String(progress));
-            progressBar.setAttribute('aria-valuenow', Math.round(progress * 100));
-            progressBar.classList.toggle('visible', scrollHeight > 50);
+            if (progress !== lastProgress) {
+                progressBar.style.setProperty('--modal-scroll-progress', String(progress));
+                progressBar.setAttribute('aria-valuenow', String(Math.round(progress * 100)));
+                lastProgress = progress;
+            }
+            progressBar.classList.toggle('visible', range > 50);
         }
-        if (stickyHeader && stickyHeader.classList.contains('visible') !== showHeader) {
-            stickyHeader.classList.toggle('visible', showHeader);
+        // Native Tab, Shift+Tab and fragment navigation need the occupied
+        // area, including the extra row at large text sizes.
+        const inset = visible ? Math.ceil(header.height) + 8 + 'px' : '';
+        if (modalContent.style.scrollPaddingTop !== inset) modalContent.style.scrollPaddingTop = inset;
+        if (stickyHeader && stickyHeader.classList.contains('visible') !== visible) {
+            stickyHeader.classList.toggle('visible', visible);
             window.dispatchEvent(new Event('lwc:sticky-header-change'));
         }
     };
-
-    const updateProgress = window.ModalScrollOptimizer?.throttleRAF(render) ?? render;
-    modalContent._scrollProgressListener = updateProgress;
-    modalContent.addEventListener('scroll', updateProgress, { passive: true });
-    updateProgress();
-}
-
-// Scroll-to-section navigation
-function setupScrollToSectionNavigation(modalContent) {
-    // Optional: Add floating navigation menu for long content
-    // This is a lightweight implementation - can be enhanced later
-    const sections = [
-        { id: 'athlete-profile', label: 'Profile' },
-        { id: 'athlete-stats', label: 'Stats' },
-        { id: 'athlete-biomarkers', label: 'Biomarkers' },
-        { id: 'athlete-proofs', label: 'Proofs' }
-    ];
-
-    // Add smooth scroll behavior when clicking section links
-    sections.forEach(section => {
-        const sectionEl = getRuntimeElementById(section.id);
-        if (sectionEl) {
-            // Ensure smooth scrolling when programmatically scrolled to
-            sectionEl.scrollIntoView = (function(original) {
-                return function(options) {
-                    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                    const opts = options || { behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'start' };
-                    return original.call(this, opts);
-                };
-            })(Element.prototype.scrollIntoView);
-        }
-    });
+    const update = () => {
+        if (!frame) frame = requestAnimationFrame(render);
+    };
+    // Size observations already run after layout and before paint. Waiting
+    // another frame here can leave the wrong fraction visible during a refit.
+    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+        if (frame) cancelAnimationFrame(frame);
+        render();
+    }) : null;
+    resize?.observe(modalContent);
+    if (stickyHeader) resize?.observe(stickyHeader);
+    for (const section of modalContent.children) resize?.observe(section);
+    update.dispose = () => {
+        resize?.disconnect();
+        cancelAnimationFrame(frame);
+        modalContent.style.scrollPaddingTop = '';
+    };
+    modalContent._scrollProgressListener = update;
+    modalContent.addEventListener('scroll', update, { passive: true });
+    update();
 }
 
 // Keyboard navigation for modal
@@ -3096,10 +3053,7 @@ function closeModal(options) {
         }
         resetAthleteShareState();
         getRuntimeElementById('modalStickyHeader')?.classList.remove('visible');
-        if (modalContent._scrollProgressListener) {
-            modalContent.removeEventListener('scroll', modalContent._scrollProgressListener);
-            modalContent._scrollProgressListener = null;
-        }
+        stopScrollProgress(modalContent);
         disposeBiomarkerHistory();
         if (typeof window.destroyAgeRadarChart === 'function') window.destroyAgeRadarChart();
         // resetModalForLoading resets the scroll on the next open. Touching the
@@ -4714,15 +4668,20 @@ document.addEventListener('keydown', function (event) {
     }
 });
 
-// Modify the input event listener
-getRuntimeElementById('athleteSearch')?.addEventListener('input', function (event) {
+// Intermediate IME candidates must not replace the shared URL or shrink
+// the board underneath a reader. Some keyboards finish on compositionend.
+function applySearchInput(event) {
+    if (event.isComposing) return;
     const query = this.value.trim();
     if (query === '') {
         clearSearch(); // Run only when input is cleared
     } else {
         debounceFilterAthletes(event.isTrusted);
     }
-});
+}
+searchInput?.addEventListener('compositionstart', debouncedFilter.cancel);
+searchInput?.addEventListener('compositionend', applySearchInput);
+searchInput?.addEventListener('input', applySearchInput);
 
 const clearSearchButton = runtimeRoot.querySelector('.clear-icon');
 clearSearchButton?.addEventListener('click', function () {
@@ -6127,7 +6086,14 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
             }
             const rankSummary = computeBestLeagueRank(athleteData);
 
-            // Populate the modal with athlete data
+            // When the reader is already partway through the chart, keep the
+            // numbers below it in place as its controls and legend appear.
+            const stats = modalContent?.dataset.serverRenderedProfile === athleteSlug
+                && modalContent.scrollTop > 0 ? getRuntimeElementById('athlete-stats') : null;
+            const statsTop = stats?.getBoundingClientRect().top;
+            const readingStats = stats && statsTop < modalContent.getBoundingClientRect().bottom
+                && getRuntimeElementById('ageVisualization')?.getBoundingClientRect().top <= modalContent.getBoundingClientRect().top;
+
             populateModal(fullAthleteData, athleteData, rankSummary);
             modalContent.querySelectorAll('[data-profile-pending]').forEach(element => {
                 restoreInactiveProfileContent(element);
@@ -6167,18 +6133,14 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
             if (profileImageId) modalContent.dataset.profileImageId = profileImageId;
             else delete modalContent.dataset.profileImageId;
 
-            // Hide sticky header initially
-            const stickyHeader = getRuntimeElementById('modalStickyHeader');
-            if (stickyHeader) {
-                stickyHeader.classList.remove('visible');
+            if (readingStats) {
+                const shift = stats.getBoundingClientRect().top - statsTop;
+                if (Math.abs(shift) > 1) modalContent.scrollBy({ top: shift, behavior: 'instant' });
             }
 
             // Initialize scroll progress indicator
             initializeScrollProgress(modalContent);
             updateAthleteDialogSteps();
-
-            // Setup scroll-to-section navigation (optional floating menu for long content)
-            setupScrollToSectionNavigation(modalContent);
 
             var frame = getRuntimeElementById('events-frame');
             if (frame) {

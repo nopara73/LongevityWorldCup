@@ -53,7 +53,9 @@ interface Window {
     let pendingCopy = false;
     const inertSiblings = new Map<HTMLElement, boolean>();
     const layoutObserver = new ResizeObserver(() => {
-        if (sheet && current) place(sheet, current.trigger);
+        if (!sheet || !current) return;
+        place(sheet, current.trigger);
+        window.lwcKeepPanelFocusVisible?.(sheet);
     });
 
     // ---- What is being shared -------------------------------------------------
@@ -509,6 +511,7 @@ interface Window {
         links(root, payload);
         loadPreview(root, payload.image, payload.card, version);
 
+        root.inert = false;
         root.hidden = false;
         root.scrollTop = 0;
         if (scrim) scrim.hidden = !isSheetMode();
@@ -521,7 +524,7 @@ interface Window {
         });
     }
 
-    function close(restoreFocus = false): void {
+    function close(restoreFocus = false, immediately = false): void {
         if (pendingNative) pendingNative.trigger.removeAttribute("aria-busy");
         pendingNative = null;
         if (!sheet || sheet.hidden || !current) return;
@@ -533,6 +536,7 @@ interface Window {
         window.clearTimeout(feedbackTimer);
         trigger.setAttribute("aria-expanded", "false");
         if (restoreFocus && trigger.isConnected) trigger.focus({ preventScroll: true });
+        root.inert = true;
 
         const finish = () => {
             root.hidden = true;
@@ -543,7 +547,7 @@ interface Window {
             root.querySelector(".lwc-share__preview")?.classList.remove("is-loaded", "is-instant");
             if (scrim) scrim.hidden = true;
         };
-        if (reduced.matches) {
+        if (immediately || reduced.matches) {
             finish();
             return;
         }
@@ -767,6 +771,7 @@ interface Window {
     document.addEventListener("keydown", onKeydown, true);
 
     window.addEventListener("popstate", () => close(false));
+    window.addEventListener("pagehide", () => close(false, true));
     reduced.addEventListener("change", () => {
         if (reduced.matches && sheet?.classList.contains("is-closing")) {
             window.clearTimeout(closeTimer);

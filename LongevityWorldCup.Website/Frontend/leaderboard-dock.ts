@@ -137,6 +137,19 @@
     else window.addEventListener("scrollend", update, { passive: true });
     toolbar.addEventListener("focusout", () => { if (window.scrollY > leaveAt) requestAnimationFrame(update); });
 
+    // On a landscape phone the keyboard can cover an undocked search field
+    // without changing the layout viewport. Only correct a resize, never a
+    // manual scroll through the matches.
+    const revealSearch = () => {
+        const field = document.activeElement;
+        if (!search.contains(field) || !(field instanceof HTMLInputElement) || locked() || state !== "rest") return;
+        const bottom = (window.lwcPopupBottom?.(field) ?? window.innerHeight) - 12;
+        const delta = field.getBoundingClientRect().bottom - bottom;
+        if (delta > 0) window.scrollBy({ top: Math.ceil(delta), behavior: "instant" });
+    };
+    window.visualViewport?.addEventListener("resize", revealSearch);
+    window.addEventListener("resize", revealSearch);
+
     function measure(): void {
         layoutFrame = 0;
         if (locked()) return;
@@ -164,6 +177,8 @@
             : marker.top + controls!.clientTop;
         const results = board!.getBoundingClientRect();
         const headHeight = head?.getBoundingClientRect().height || 52;
+        // The metric heading can wrap onto its own sticky line at high zoom.
+        put(board, "--lb-focus-head-height", Math.ceil(headHeight) + "px");
         const strip = order && !order.hidden ? order.getBoundingClientRect() : null;
         const tools = (strip && strip.height > 0 ? strip.top : box.bottom) - box.top;
         deckHeight = !compact.matches && sidebar?.classList.contains("expanded") ? panel?.offsetHeight || 0 : 0;
@@ -230,7 +245,7 @@
     window.addEventListener("resize", scheduleLayout, { passive: true });
     if (typeof ResizeObserver === "function") {
         const observer = new ResizeObserver(scheduleLayout);
-        for (const element of [main, controls, toolbar, board, panel, status]) if (element) observer.observe(element);
+        for (const element of [main, controls, toolbar, board, head, panel, status]) if (element) observer.observe(element);
     }
     if (typeof MutationObserver === "function") {
         let wasLocked = locked();

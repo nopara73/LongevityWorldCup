@@ -9,18 +9,17 @@
  */
 
 :root {
-    --lwc-enter-distance: 22px;
-    --lwc-enter-fade: 380ms;
-    --lwc-enter-travel: 640ms;
+    --lwc-enter-distance: 10px;
+    --lwc-enter-fade: 180ms;
+    --lwc-enter-travel: 260ms;
     --lwc-enter-ease: cubic-bezier(0.16, 1, 0.3, 1);
-    --lwc-enter-step: 60ms;
+    --lwc-enter-step: 24ms;
     --lwc-parallax-drift: 7%;
 }
 
 @media (max-width: 640px) {
     :root {
-        --lwc-enter-distance: 14px;
-        --lwc-enter-step: 50ms;
+        --lwc-enter-distance: 8px;
         --lwc-parallax-drift: 4%;
     }
 }
@@ -76,6 +75,10 @@
         from { translate: 0 calc(var(--lwc-parallax-drift) * -1); scale: 1.12; }
         to { translate: 0 var(--lwc-parallax-drift); scale: 1.12; }
     }
+}
+
+[data-lwc-handoff] :is(a, button, input, [tabindex]) {
+    scroll-margin-block: calc(var(--lwc-handoff-height, 0px) + 8px) 8px;
 }
 
 /* Sticky section-header hand-off: the heading rides along while its section is read,

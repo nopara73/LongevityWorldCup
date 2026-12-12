@@ -727,7 +727,7 @@
     position: sticky;
     /* Field popovers must sit above the leaderboard's sticky cells. */
     z-index: 5;
-    top: 0.75rem;
+    top: calc(var(--site-sticky-height, 52px) + 0.75rem);
     display: grid;
     align-content: start;
     gap: 0.85rem;
@@ -1695,7 +1695,7 @@
 }
 
 .lmx-timezone-list {
-    max-height: min(16rem, 42vh);
+    max-height: min(16rem, 42vh, var(--lmx-zone-room, 42vh));
     overflow-y: auto;
     display: grid;
     grid-auto-rows: max-content;
@@ -1757,13 +1757,24 @@
 
 @media (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {
     .lmx-timezone-list {
-        max-height: min(8rem, 34vh);
+        max-height: min(8rem, 34vh, var(--lmx-zone-room, 34vh));
     }
 
     .lmx-timezone-option {
         min-height: 46px;
         padding-block: 0.34rem;
     }
+}
+
+.lmx-timezone-popover.lmx-timezone-compact {
+    gap: 2px;
+    padding: 1px;
+}
+
+.lmx-timezone-compact .lmx-timezone-option {
+    min-height: 46px;
+    gap: 0;
+    padding-block: 1px;
 }
 
 .lmx-profile-upload {
@@ -5201,6 +5212,13 @@ html[data-header-condense] .lmx-notes-header {
 
     .lmx-action-card {
         position: static;
+    }
+}
+
+@media (min-width: 1081px) {
+    .lmx-action-card-tall {
+        position: relative;
+        top: auto;
     }
 }
 
