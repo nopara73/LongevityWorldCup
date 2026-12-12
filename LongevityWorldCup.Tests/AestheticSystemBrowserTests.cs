@@ -2525,6 +2525,40 @@ public sealed class AestheticSystemBrowserTests(
                 continue;
             }
 
+            if (condition.Name == "bioage-date-actions")
+            {
+                Assert.Equal("min", condition.Bound);
+                Assert.Equal("rem", condition.Unit);
+                Assert.Equal(30, condition.Value);
+                await page.SetViewportSizeAsync(1280, 560);
+                await NavigateAndSettleAsync(page, route);
+                var dock = page.Locator("body > #lwcStepOneActions.flow-action-stack--docked");
+                foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                {
+                    var width = condition.Value * rootFontSize + delta;
+                    var layout = await dock.EvaluateAsync<double[]>("""
+                        async (actions, width) => {
+                            actions.style.boxSizing = 'content-box';
+                            actions.style.setProperty('width', `${width}px`, 'important');
+                            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                            const back = actions.querySelector('.back-button').getBoundingClientRect();
+                            const next = actions.querySelector('#lwcToStep2Btn').getBoundingClientRect();
+                            return [parseFloat(getComputedStyle(actions).width), next.left - back.right,
+                                next.right - back.left, next.left + next.width / 2 - back.left,
+                                actions.scrollWidth - actions.clientWidth];
+                        }
+                        """, width);
+                    Assert.Equal(width, layout[0], 1);
+                    Assert.True(layout[1] > 0, $"{route} Continue must follow Back at {width}px.");
+                    // Below the threshold Continue fills the row. At and above it the button is centred.
+                    if (delta < 0) Assert.Equal(width, layout[2], 1);
+                    else Assert.Equal(width / 2, layout[3], 1);
+                    Assert.True(layout[4] <= 1, $"{route} date actions overflowed at {width}px.");
+                }
+                await page.SetViewportSizeAsync(1280, 800);
+                continue;
+            }
+
             if (condition.Name == "bioage-actions")
             {
                 Assert.Equal("max", condition.Bound);
