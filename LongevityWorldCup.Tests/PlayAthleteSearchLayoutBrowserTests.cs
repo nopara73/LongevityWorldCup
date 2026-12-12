@@ -135,7 +135,7 @@ public sealed class PlayAthleteSearchLayoutBrowserTests(
                 throw;
             }
         }
-        var selectedName = await options.Last.InnerTextAsync();
+        var selectedName = await options.Last.Locator(".athlete-option-name").InnerTextAsync();
         await input.PressAsync("Enter");
         await Assertions.Expect(input).ToHaveValueAsync(selectedName);
         await Assertions.Expect(page.Locator("#playConfirmAthleteBtn")).ToBeFocusedAsync();

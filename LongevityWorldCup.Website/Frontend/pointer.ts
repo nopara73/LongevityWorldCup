@@ -177,18 +177,22 @@ interface Window {
         const margin = 8;
         const gap = 9;
         const viewportWidth = document.documentElement.clientWidth;
-        const viewportHeight = window.innerHeight;
-        tip.style.maxWidth = `${Math.min(320, viewportWidth - margin * 2)}px`;
-        tip.style.maxHeight = `${viewportHeight - margin * 2}px`;
+        const profile = owner.closest("#detailsModal .modal-content");
+        const profileBox = profile?.getBoundingClientRect();
+        const profileHeader = profile?.querySelector(".modal-sticky-header.visible")?.getBoundingClientRect();
+        const topEdge = Math.max(0, profileBox?.top ?? 0, profileHeader?.bottom ?? window.lwcPageHeaderInset?.(owner) ?? 0) + margin;
+        const bottomEdge = Math.min(window.lwcPopupBottom?.(owner) ?? window.innerHeight, profileBox?.bottom ?? Infinity) - margin;
+        tip.style.maxWidth = `min(20rem, ${viewportWidth - margin * 2}px)`;
+        tip.style.maxHeight = `${Math.max(0, bottomEdge - topEdge)}px`;
         const width = tip.offsetWidth;
         const height = tip.offsetHeight;
         const centre = rect.left + rect.width / 2;
         const left = Math.min(Math.max(margin, centre - width / 2), viewportWidth - width - margin);
         const above = bounds.top - gap - height;
-        const fitsAbove = above >= margin;
-        const fitsBelow = bounds.bottom + gap + height <= viewportHeight - margin;
+        const fitsAbove = above >= topEdge;
+        const fitsBelow = bounds.bottom + gap + height <= bottomEdge;
         const placeBelow = !fitsAbove && fitsBelow;
-        const top = Math.max(margin, Math.min(placeBelow ? bounds.bottom + gap : above, viewportHeight - height - margin));
+        const top = Math.max(topEdge, Math.min(placeBelow ? bounds.bottom + gap : above, bottomEdge - height));
         tip.dataset.side = placeBelow ? "bottom" : "top";
         tip.style.left = `${Math.round(left)}px`;
         tip.style.top = `${Math.round(top)}px`;
@@ -376,6 +380,10 @@ interface Window {
         if (tipOwner && !(event.target instanceof Node && tip.contains(event.target))) hideTip(true);
     }, { passive: true, capture: true });
     window.addEventListener("blur", () => hideTip(true));
+    const refitOpenTip = (): void => { if (tipOwner && !tip.hidden) placeTip(tipOwner); };
+    window.addEventListener("lwc:sticky-header-change", refitOpenTip);
+    window.addEventListener("lwc:flow-dock-change", refitOpenTip);
+    window.visualViewport?.addEventListener("resize", refitOpenTip);
     window.addEventListener("resize", () => hideTip(true), { passive: true });
 
     // ------------------------------------------------------------- focus ring

@@ -468,6 +468,16 @@ public sealed partial class BadgeFamilyBrowserTests(
         await Assertions.Expect(tip).ToBeHiddenAsync();
         await Assertions.Expect(chip).ToBeFocusedAsync();
         await FlowActionDockBrowserTests.ExpectNoHorizontalOverflowAsync(page);
+
+        // In landscape the same tray is anchored and keeps its final row above the gesture bar.
+        await page.SetViewportSizeAsync(740, 360);
+        await PhonePopupBottomBrowserTests.SetBottomInsetAsync(page, 21);
+        await StickyHeaderPopupBrowserTests.PositionAsync(chip, 95);
+        await chip.TapAsync();
+        await Assertions.Expect(tip).ToHaveAttributeAsync("aria-modal", "false");
+        await PhonePopupBottomBrowserTests.AssertAboveAsync(tip, 360 - 21);
+        await tip.Locator(".badge-tip-content").EvaluateAsync("e => e.scrollTop = e.scrollHeight");
+        await PhonePopupBottomBrowserTests.AssertAboveAsync(tip.Locator(".badge-tip-row").Last, 360 - 21);
     }
 
     private async Task<IBrowserContext> NewBadgeContextAsync(int width, int height, bool dark, JsonArray? badges = null)

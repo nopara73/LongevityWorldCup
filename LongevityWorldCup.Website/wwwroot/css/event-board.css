@@ -1232,6 +1232,25 @@
     margin-top: 8px;
 }
 
+.event-athlete-preview.is-compact {
+    width: min(16.5rem, calc(100vw - 16px));
+    grid-template-columns: 36px minmax(0, 1fr);
+    align-items: center;
+    column-gap: .6rem;
+    padding: .5rem .75rem;
+}
+
+.event-athlete-preview.is-compact .event-athlete-preview-band { display: none; }
+.event-athlete-preview.is-compact .event-athlete-preview-portrait {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    width: 36px;
+    height: 36px;
+    margin: 0;
+}
+.event-athlete-preview.is-compact :is(.event-athlete-preview-name, .event-athlete-preview-meta) { grid-column: 2; }
+.event-athlete-preview.is-compact .event-athlete-preview-badges { grid-column: 1 / -1; margin-top: 2px; }
+
 .event-athlete-preview.is-entering .event-athlete-preview-badges > * {
     animation: lwc-preview-badge 260ms var(--feed-ease-pop) both;
 }

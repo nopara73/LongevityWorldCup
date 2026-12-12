@@ -1,0 +1,41 @@
+{
+  "Name": "Michael Taflove",
+  "DisplayName": null,
+  "MediaContact": "mtaflove@gmail.com",
+  "DateOfBirth": {
+    "Year": 1979,
+    "Month": 1,
+    "Day": 12
+  },
+  "Biomarkers": [
+    {
+      "Date": "2026-11-30",
+      "AlbGL": 45.99999999999999,
+      "CreatUmolL": 66.3716814159292,
+      "GluMmolL": 5.3841030195381885,
+      "CrpMgL": 0.2,
+      "LymPc": 41.8,
+      "McvFL": 90.3,
+      "RdwPc": 11.8,
+      "AlpUL": 77,
+      "Wbc1000cellsuL": 5,
+      "NeutrophilPc": 46.8,
+      "MonocytePc": 9.2,
+      "Rbc10e12L": 4.44,
+      "MchPg": 28.8,
+      "UreaMmolL": 4.641199571581578,
+      "CystatinCMgL": 0.83,
+      "Hba1cMmolMol": 37.70505,
+      "CholesterolMmolL": 1.499870700801655,
+      "ApoA1GL": 1.19,
+      "AltUL": 32,
+      "GgtUL": 13,
+      "ShbgNmolL": 37,
+      "VitaminDNmolL": 122.5
+    }
+  ],
+  "Division": "Men's",
+  "Flag": "United States",
+  "Why": "To build a bridge to the next bridge, until science makes aging a solvable problem. I’m not simply pursuing a longer life, but a future without biological limits on human potential.",
+  "PersonalLink": "https://www.instagram.com/liquidtaffy/"
+}

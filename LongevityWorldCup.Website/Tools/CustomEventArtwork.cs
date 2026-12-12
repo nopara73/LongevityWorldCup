@@ -2,13 +2,28 @@ namespace LongevityWorldCup.Website.Tools;
 
 // The artwork is attached separately; the landing page remains the destination.
 public sealed record CustomEventArtwork(string AssetPath, string AltText, string? QrAssetPath = null,
-    string? PreviewTitle = null, string? PreviewDescription = null, string? InstagramAssetPath = null)
+    string? PreviewTitle = null, string? PreviewDescription = null, string? InstagramAssetPath = null,
+    CustomEventCredit? Credit = null)
 {
     public string PublicUrl => "https://longevityworldcup.com/" + AssetPath;
     public string FullPath(string webRoot) => Path.Combine(webRoot, AssetPath.Replace('/', Path.DirectorySeparatorChar));
 
     public static CustomEventArtwork? ForLinkedPage(string rawText)
         => ForUrl(CustomEventMarkup.GetSingleHyperlink(rawText));
+
+    internal static string ApplyCreditMention(string rawText, SocialPlatform platform)
+    {
+        if (ForLinkedPage(rawText)?.Credit is not { } credit)
+            return rawText;
+
+        var handle = platform switch
+        {
+            SocialPlatform.X => credit.XHandle,
+            SocialPlatform.Instagram => credit.InstagramHandle,
+            _ => null
+        };
+        return handle is null ? rawText : rawText.Replace(credit.Name, handle, StringComparison.Ordinal);
+    }
 
     public static CustomEventArtwork? ForUrl(string? url)
     {
@@ -42,7 +57,18 @@ public sealed record CustomEventArtwork(string AssetPath, string AltText, string
             ("www.buzzsprout.com", "/2529295/episodes/20132993-protocoles-et-complements-anti-age-jusqu-ou-aller-valerie-orsoni") => new("assets/social/valerie-orsoni-heiven-20261116.png",
                 "Valérie Orsoni and Vladimir Smekhov beside a microphone on a blue Experts Longévité podcast cover with the Longevity World Cup phoenix.",
                 InstagramAssetPath: "assets/social/valerie-orsoni-heiven-20261116-instagram.png"),
+            ("longevityclinic.guide", "/athletes/zhivko-gichev") => new("assets/social/clinic-guide-zhivko-qa-20261207.png",
+                "Zhivko Gichev in a navy shirt beside the headline Q&A with Thomas Prommer.",
+                PreviewTitle: "Zhivko Gichev Interview: Training, Diet and Blood Tests",
+                InstagramAssetPath: "assets/social/clinic-guide-zhivko-qa-20261207-instagram.png",
+                Credit: new("Thomas Prommer", "@thomas_prommer", "@tomprommer")),
+            ("longevityclinic.guide", "/how-to-lower-biological-age") => new("assets/social/clinic-guide-athlete-comparison-20261208.png",
+                "Benjamin Garden and Zhivko Gichev beside the headline Two Athletes, Six Questions.",
+                PreviewTitle: "How to Lower Your Biological Age: 10 Habits the Top Longevity Athletes Share",
+                InstagramAssetPath: "assets/social/clinic-guide-athlete-comparison-20261208-instagram.png"),
             _ => null
         };
     }
 }
+
+public sealed record CustomEventCredit(string Name, string? XHandle = null, string? InstagramHandle = null);

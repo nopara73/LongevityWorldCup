@@ -223,6 +223,7 @@ For approved accepted changes:
 1. Restore a new applicant's reviewed pending folder only into an absent destination; verify the restored files match the review.
 2. Recheck `git status`, stage only accepted files/supporting changes, and commit with a short message.
 3. Push `origin master` only from `master` with approval to push; ask before switching/pushing from another branch.
+4. Verify the new athlete is on the public roster before sending a congratulations reply that says their profile is live. For a verified Stripe fiat entry fee, the same approval covers the billing attachment. Follow “The congratulations email” in the private Athlete Billing README. Attach the single PDF from `entry.py congratulations` to the approved draft, including a draft saved before admission. Append `congratulations_footer` once when returned. Check the attachment and footer in the saved draft and verify both again in the sent message.
 
 For either email branch:
 

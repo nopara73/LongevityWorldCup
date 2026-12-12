@@ -116,6 +116,58 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
     }
 
     [Fact]
+    public async Task TouchTargets_InLongFeedsOnlyCheckTheirNeighbours()
+    {
+        await using var context = await ContextAsync();
+        var page = await FixtureAsync(context);
+        var result = await page.EvaluateAsync<int[]>("""
+            async () => {
+                const host = document.createElement('div');
+                host.innerHTML = Array.from({length:400}, (_,i) => `<p style="margin:0;height:60px"><button class="hit-probe" style="width:24px;height:24px;padding:0;border:0">${i}</button></p>`).join('');
+                document.body.append(host);
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                let comparisons = 0;
+                const contains = Node.prototype.contains;
+                Node.prototype.contains = function (...args) { comparisons++; return contains.apply(this, args); };
+                LwcTouch.refresh();
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                Node.prototype.contains = contains;
+                return [comparisons, host.querySelectorAll('[data-lwc-hit]').length];
+            }
+            """);
+        Assert.Equal(400, result[1]);
+        Assert.True(result[0] < 4000, $"Growing 400 feed targets made {result[0]} pairwise comparisons.");
+    }
+
+    [Fact]
+    public async Task OffscreenHighlights_GrowTheirTouchTargetsWhenApproached()
+    {
+        await using var context = await ContextAsync();
+        var page = await FixtureAsync(context);
+        await page.EvaluateAsync("""
+            async () => {
+                const board = document.createElement('section');
+                board.className = 'event-board-page';
+                board.innerHTML = '<table id="eventsTable"><tbody></tbody></table>';
+                board.style.marginTop = '3000px';
+                document.body.append(board);
+                await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+                const row = board.querySelector('tbody').insertRow();
+                row.innerHTML = '<td style="height:80px"><button id="archive-hit" style="width:24px;height:24px;padding:0;border:0">+</button></td>';
+                const button = row.querySelector('button');
+                const bounds = button.getBoundingClientRect.bind(button);
+                window.archiveHitReads = 0;
+                button.getBoundingClientRect = () => { archiveHitReads++; return bounds(); };
+            }
+            """);
+        await page.EvaluateAsync("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))))");
+        Assert.Equal(0, await page.EvaluateAsync<int>("archiveHitReads"));
+        var button = page.Locator("#archive-hit");
+        await button.ScrollIntoViewIfNeededAsync();
+        await Assertions.Expect(button).ToHaveAttributeAsync("data-lwc-hit", new System.Text.RegularExpressions.Regex("after|before"));
+    }
+
+    [Fact]
     public async Task DialogUpdates_DoNotMeasureTheInertBackgroundForTouchTargets()
     {
         await using var context = await ContextAsync();

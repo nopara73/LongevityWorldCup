@@ -74,7 +74,11 @@ public static partial class PublicProfileHtmlRenderer
         // Cohort places use the same ordered snapshot and tie breakers as the league pages.
         var ahead = snapshot.Athletes.Take(row.Rank - 1);
         html = SetContent(html, "athleteDivision", LeagueStanding(row.Division, ahead.Count(a => a.Row.Division == row.Division) + 1));
-        html = SetContent(html, "athleteGeneration", LeagueStanding(row.Generation, ahead.Count(a => a.Row.Generation == row.Generation) + 1));
+        if (!string.IsNullOrWhiteSpace(row.Generation))
+        {
+            html = ShowRow(html, "athleteGenerationContainer");
+            html = SetContent(html, "athleteGeneration", LeagueStanding(row.Generation, ahead.Count(a => a.Row.Generation == row.Generation) + 1));
+        }
         html = SetContent(html, "athleteFlag", FlagRouteCatalog.TryCreate(row.Flag, out var flag)
             ? Standing(ahead.Count(a => FlagRouteCatalog.TryCreate(a.Row.Flag, out var other) && other.Slug == flag.Slug) + 1,
                 $"<a class=\"league-link\" href=\"{Encode(flag.Path)}\">{Encode(flag.Name)}</a>") : "");
@@ -161,7 +165,7 @@ public static partial class PublicProfileHtmlRenderer
         "<template data-profile-inactive>(.*?)</template>", "$1", RegexOptions.Singleline);
 
     private static string DeferHiddenContent(string html) => Regex.Replace(html,
-        "(?<opening><(?<tag>tr|div)\\b[^>]*\\bid=\"(?:athleteLoadError|chronologicalAgeContainer|crowdAgeContainer|yourGuessContainer|lowestBortzAgeContainer|lowestPhenoAgeContainer|bortzPaceOfAgingContainer|paceOfAgingContainer|bortzAgeReductionContainer|ageReductionContainer|athleteRankContainer)\"[^>]*\\bhidden(?=[\\s>])[^>]*>)(?<content>.*?)(?<closing></\\k<tag>>)",
+        "(?<opening><(?<tag>tr|div)\\b[^>]*\\bid=\"(?:athleteLoadError|chronologicalAgeContainer|crowdAgeContainer|yourGuessContainer|lowestBortzAgeContainer|lowestPhenoAgeContainer|bortzPaceOfAgingContainer|paceOfAgingContainer|bortzAgeReductionContainer|ageReductionContainer|athleteRankContainer|athleteGenerationContainer)\"[^>]*\\bhidden(?=[\\s>])[^>]*>)(?<content>.*?)(?<closing></\\k<tag>>)",
         match => match.Groups["opening"].Value + "<template data-profile-inactive>" +
             match.Groups["content"].Value + "</template>" + match.Groups["closing"].Value,
         RegexOptions.Singleline);

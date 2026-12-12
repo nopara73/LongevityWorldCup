@@ -364,7 +364,7 @@
     /* Only the long flag list scrolls; the short groups keep their natural height.
        It shows as many rows as the window leaves room for above the first result. */
     #athleteLeaderboard > .sidebar.expanded .sidebar-filter-list #flag-filter-section ul {
-        max-height: clamp(4.6rem, 100dvh - 48rem, 11.5rem);
+        max-height: clamp(var(--flag-list-min, 4.6rem), 100dvh - 48rem - var(--extra-filter-row, 0px), 11.5rem);
         margin: -2px;
         padding: 2px;
         overflow-y: auto;
@@ -376,6 +376,13 @@
         #athleteLeaderboard > .sidebar.expanded .sidebar-filter-list {
             display: grid;
             grid-template-columns: repeat(5, minmax(0, 1fr));
+        }
+
+        /* A sixth generation adds a 44px tile row and a 6px gap. Give it space
+           from the scrollable flags and keep the first athlete in view. */
+        #athleteLeaderboard > .sidebar.expanded .sidebar-filter-list:has(#generation-filter-section li:nth-child(6)) {
+            --extra-filter-row: 50px;
+            --flag-list-min: 3.25rem;
         }
 
         #athleteLeaderboard > .sidebar.expanded .filter-section { grid-column: span var(--tiles, 5); }
@@ -433,12 +440,12 @@
     #athleteLeaderboard > .sidebar {
         top: auto;
         right: 0;
-        bottom: 0;
+        bottom: var(--lwc-sheet-bottom, 0px);
         left: 0;
         width: 100%;
         max-width: none;
         height: auto;
-        max-height: min(88dvh, 760px);
+        max-height: min(calc(var(--lwc-sheet-height, 100dvh) * .88), 760px);
         margin: 0;
         padding-top: 1.35rem;
         border-radius: 22px 22px 0 0;

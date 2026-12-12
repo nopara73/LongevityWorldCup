@@ -170,6 +170,7 @@ canvas[data-lwc-chart="radar"][data-lwc-draw="in"] {
     transform: translate(var(--lwc-guide-x, 0), var(--lwc-guide-y, 0)) scale(.4);
 }
 .lwc-chart-tip {
+    --lwc-chart-safe-bottom: env(safe-area-inset-bottom, 0px);
     position: fixed;
     display: grid;
     box-sizing: border-box;

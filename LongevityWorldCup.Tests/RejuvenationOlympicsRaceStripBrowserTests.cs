@@ -210,6 +210,8 @@ public sealed class RejuvenationOlympicsRaceStripBrowserTests(
         await page.GotoAsync("/rejuvenation-olympics");
         // Contrast belongs to the revealed reading state, after its entrance has settled.
         await page.Locator(".ro-timeline").ScrollIntoViewIfNeededAsync();
+        // A pending reveal can still report full opacity before its transition starts.
+        await page.Locator(".ro-timeline.is-in").WaitForAsync();
         await Assertions.Expect(page.Locator(".ro-milestones li[data-ro-state=past] time"))
             .ToHaveCSSAsync("opacity", "1");
         await page.WaitForFunctionAsync("() => [...document.querySelectorAll('.ro-milestones li > :is(time,h3,p)')].every(e => getComputedStyle(e).opacity === '1')");

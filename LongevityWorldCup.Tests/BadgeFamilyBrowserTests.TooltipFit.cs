@@ -141,6 +141,25 @@ public sealed partial class BadgeFamilyBrowserTests
     }
 
     [Fact]
+    public async Task ShortLandscapeBadge_StaysFullyReadableAboveTheGestureArea()
+    {
+        await using var context = await NewBadgeContextAsync(740, 360, dark: true);
+        var page = await OpenCollectibleFixtureAsync(context, fontSize: 24);
+        await PhonePopupBottomBrowserTests.SetBottomInsetAsync(page, 21);
+        await page.Locator("#collectible-fixture").EvaluateAsync(
+            "host => { host.style.left = '42%'; host.style.top = '175px'; window.scrollTo({top: 600, behavior: 'instant'}); }");
+        var badge = page.Locator("#collectible-fixture .badge-class");
+        await badge.FocusAsync();
+        await page.Keyboard.PressAsync("Enter");
+        var card = page.Locator(".badge-tip");
+        await Assertions.Expect(card).ToHaveAttributeAsync("aria-modal", "false");
+        await PhonePopupBottomBrowserTests.AssertAboveAsync(card, 360 - 21);
+        var content = card.Locator(".badge-tip-content");
+        Assert.True(await content.EvaluateAsync<bool>("e => e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1"),
+            "The short explanation should fit in the clear space beside its badge.");
+    }
+
+    [Fact]
     public async Task Tooltip_ContentFitsWithoutPhantomScrolling_AndLongContentRemainsReachable()
     {
         // Playwright normally launches headless Chromium with --hide-scrollbars.

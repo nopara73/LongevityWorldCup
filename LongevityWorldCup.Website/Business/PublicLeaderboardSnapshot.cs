@@ -13,7 +13,7 @@ public sealed class PublicLeaderboardSnapshot
     public static readonly IReadOnlyDictionary<string, string> LeagueFilters = new Dictionary<string, string>
     {
         ["amateur"] = "Amateur", ["professional"] = "Professional", ["womens"] = "Women's",
-        ["mens"] = "Men's", ["open"] = "Open", ["silent-generation"] = "Silent Generation",
+        ["mens"] = "Men's", ["open"] = "Open", ["16th-century"] = "16th Century", ["silent-generation"] = "Silent Generation",
         ["baby-boomers"] = "Baby Boomers", ["gen-x"] = "Gen X", ["millennials"] = "Millennials",
         ["gen-z"] = "Gen Z", ["gen-alpha"] = "Gen Alpha", ["prosperan"] = "Prosperan"
     };
@@ -64,7 +64,7 @@ public sealed class PublicLeaderboardSnapshot
             filters = [flag.Name];
 
         var divisions = MatchValues(filters, a => a.Row.Division, ["Women's", "Men's", "Open"]);
-        var generations = MatchValues(filters, a => a.Row.Generation, ["Silent Generation", "Baby Boomers", "Gen X", "Millennials", "Gen Z", "Gen Alpha"]);
+        var generations = MatchValues(filters, a => a.Row.Generation, ["16th Century", "Silent Generation", "Baby Boomers", "Gen X", "Millennials", "Gen Z", "Gen Alpha"]);
         var exclusive = MatchValues(filters, a => a.Row.ExclusiveLeague, ["Prosperan"]);
         var byFlag = string.Equals(query["group"].FirstOrDefault(), "flags", StringComparison.OrdinalIgnoreCase);
         var ordering = LeaderboardOrderState.Parse(query);

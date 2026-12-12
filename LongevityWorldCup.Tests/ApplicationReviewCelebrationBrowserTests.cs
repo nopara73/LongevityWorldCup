@@ -195,6 +195,47 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
     }
 
     [Theory]
+    [InlineData(1440, 900, false)]
+    [InlineData(390, 844, true)]
+    public async Task Review_ProfileEditDoesNotInheritAnEarlierCheckout(int width, int height, bool useLegacySource)
+    {
+        await using var context = await NewReviewContextAsync(width, height, "light");
+        var invoice = System.Text.Json.JsonSerializer.Serialize(PendingInvoice);
+        await context.AddInitScriptAsync($$"""
+            sessionStorage.setItem('reviewSubmission', '{"kind":"edit","id":"edit-82"}');
+            sessionStorage.setItem('contactEmail', 'edit@example.test');
+            localStorage.setItem('contactEmail', 'edit@example.test');
+            localStorage.setItem('pendingPaymentInvoicePersistent', {{invoice}});
+            """);
+        if (useLegacySource)
+            await context.AddInitScriptAsync("sessionStorage.setItem('came-from', 'edit-profile');");
+        else
+            await context.AddInitScriptAsync($"sessionStorage.setItem('pendingPaymentInvoice', {invoice});");
+
+        var paymentChecks = 0;
+        await context.RouteAsync("**/api/application/payment-status", route =>
+        {
+            Interlocked.Increment(ref paymentChecks);
+            return route.FulfillAsync(new()
+            {
+                ContentType = "application/json",
+                Body = """{"checkedInvoice":true,"isPaid":true,"status":"Settled"}"""
+            });
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, useLegacySource ? "/review" : "/review?from=edit-profile");
+
+        await Assertions.Expect(page.Locator("#appReviewText")).ToHaveTextAsync("Edit review");
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("edit@example.test");
+        await Assertions.Expect(page.Locator("[data-step='payment']")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("[data-step='review']")).ToHaveClassAsync("is-current");
+        Assert.Equal(0, Volatile.Read(ref paymentChecks));
+        Assert.Equal(PendingInvoice, await page.EvaluateAsync<string?>("localStorage.getItem('pendingPaymentInvoicePersistent')"));
+        Assert.Equal(useLegacySource ? null : PendingInvoice, await page.EvaluateAsync<string?>("sessionStorage.getItem('pendingPaymentInvoice')"));
+        Assert.Equal("edit@example.test", await page.EvaluateAsync<string?>("sessionStorage.getItem('contactEmail')"));
+    }
+
+    [Theory]
     [InlineData("{\"checkedInvoice\":false,\"isPaid\":true}", "is-waiting")]
     [InlineData("{\"checkedInvoice\":true,\"isPaid\":\"false\"}", "is-waiting")]
     [InlineData("{\"checkedInvoice\":true,\"isPaid\":false,\"status\":\"Processing\"}", "is-waiting")]

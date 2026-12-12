@@ -422,27 +422,39 @@ public sealed class AthleteDataAnalyticsBrowserTests(
         })).ToBeVisibleAsync();
     }
 
-    [Fact]
-    public async Task ConvertedReadingDisplay_RemovesOnlyReproducibleUnitTailsAndKeepsCanonicalDataAndMicroPrecision()
+    [Theory]
+    [InlineData(1440)]
+    [InlineData(390)]
+    public async Task ConvertedReadingDisplay_RemovesOnlyReproducibleUnitTailsAndKeepsCanonicalDataAndMicroPrecision(int width)
     {
-        await using var context = await NewContextAsync(390, true);
+        await using var context = await NewContextAsync(width, true);
         var page = await OpenAsync(context);
         var failures = await page.EvaluateAsync<string[]>("""
             () => {
                 const failures = [], {buildBiomarkerHistory, renderBiomarkerHistory, createResultChange} = window.analyticsTest;
                 const athlete = {Name:'Synthetic conversion fixture', DateOfBirth:{Year:1980,Month:1,Day:1}, Biomarkers:[
-                    {Date:'2026-02-01', CreatUmolL:73.4, GluMmolL:5, AlbGL:45.1, CrpMgL:1.7},
-                    {Date:'2026-01-01', CreatUmolL:0.72/0.0113, GluMmolL:84/18.016, AlbGL:42.199999999999996, CrpMgL:1.6799999999999997}
+                    {Date:'2026-02-01', CreatUmolL:73.4, GluMmolL:5, AlbGL:45.1, CrpMgL:1.7,
+                        Wbc1000cellsuL:4.4, LymPc:1.53/4.4*100, MonocytePc:0.3/4.4*100, NeutrophilPc:2.55/4.4*100},
+                    {Date:'2026-01-01', CreatUmolL:0.72/0.0113, GluMmolL:84/18.016, AlbGL:42.199999999999996, CrpMgL:1.6799999999999997,
+                        Wbc1000cellsuL:4.1, LymPc:1.42/4.1*100, MonocytePc:0.35/4.1*100, NeutrophilPc:2.2/4.1*100}
+                ]};
+                const peer = {...athlete, Name:'Comparison athlete', Biomarkers:[
+                    {Date:'2026-01-01', Wbc1000cellsuL:6.9, LymPc:1.6/6.9*100}
                 ]};
                 const original = JSON.stringify(athlete), history = buildBiomarkerHistory(athlete);
-                renderBiomarkerHistory(history, [athlete]);
+                renderBiomarkerHistory(history, [athlete, peer]);
                 for (const [key, first, latest, delta] of [
                     ['Creatinine (µmol/L)', '63.72', '73.4', '+9.68'], ['Glucose (mmol/L)', '4.66', '5', '+0.34'],
-                    ['Albumin (g/L)', '42.2', '45.1', '+2.9'], ['CRP (mg/L)', '1.68', '1.7', '+0.02']
+                    ['Albumin (g/L)', '42.2', '45.1', '+2.9'], ['CRP (mg/L)', '1.68', '1.7', '+0.02'],
+                    ['Monocytes (%)', '8.54', '6.82', '−1.72'], ['Neutrophils (%)', '53.66', '57.95', '+4.30'],
+                    ['Lymphocytes (%)', '34.63', '34.77', '+0.14']
                 ]) {
                     const row = [...document.querySelectorAll('.result-summary')].find(row => row.dataset.measure === key);
-                    if (row.querySelector('.biomarker-overview-current').textContent !== latest) failures.push(`${key}: latest changed`);
-                    if (row.querySelector('.biomarker-overview-change').textContent !== delta) failures.push(`${key}: conversion tail in change`);
+                    const current = row.querySelector('.biomarker-overview-current'), change = row.querySelector('.biomarker-overview-change');
+                    if (current.textContent !== latest) failures.push(`${key}: latest changed`);
+                    if (change.textContent !== delta) failures.push(`${key}: conversion tail in change`);
+                    if ([current, change].some(el => el.clientHeight >= 2 * parseFloat(getComputedStyle(el).lineHeight)))
+                        failures.push(`${key}: reading or change wraps`);
                     row.querySelector('button').click();
                     const ledger = document.querySelector('.result-detail-row:not([hidden]) .biomarker-history-table');
                     if (ledger.querySelector('tbody td').textContent !== first) failures.push(`${key}: conversion tail in dated reading`);
@@ -470,12 +482,27 @@ public sealed class AthleteDataAnalyticsBrowserTests(
                     const change = createResultChange({key, unit:'test unit', values}, [0,1]);
                     if (change.textContent !== expected) failures.push(`unmatched canonical precision changed: ${change.textContent}`);
                 }
-                if (JSON.stringify(athlete) !== original || history.biomarkersRaw['Creatinine (µmol/L)'][0] !== 0.72/0.0113)
+                if (JSON.stringify(athlete) !== original || history.biomarkersRaw['Creatinine (µmol/L)'][0] !== 0.72/0.0113
+                    || history.biomarkersRaw['Lymphocytes (%)'][1] !== 1.53/4.4*100)
                     failures.push('canonical data rounded or mutated');
                 return failures;
             }
             """);
         Assert.Empty(failures);
+        var canvas = page.Locator(".result-detail-row:not([hidden]) canvas");
+        await page.WaitForFunctionAsync("() => window.Chart?.getChart(document.querySelector('.result-detail-row:not([hidden]) canvas'))");
+        await canvas.ScrollIntoViewIfNeededAsync();
+        var peerPoint = await canvas.EvaluateAsync<double[]>("""
+            el => {
+                const chart = Chart.getChart(el), point = chart.getDatasetMeta(1).data[0];
+                const {left, top} = el.getBoundingClientRect();
+                return [left + point.x, top + point.y, chart.data.datasets[1].data[0].y];
+            }
+            """);
+        Assert.Equal(1.6 / 6.9 * 100, peerPoint[2]);
+        if (width < 600) await page.Touchscreen.TapAsync((float)peerPoint[0], (float)peerPoint[1]);
+        else await page.Mouse.MoveAsync((float)peerPoint[0], (float)peerPoint[1]);
+        await Expect(page.Locator(".result-detail-row:not([hidden]) .lwc-chart-readout")).ToContainTextAsync("Lymphocytes: 23.19 %");
     }
 
     [Fact]
@@ -566,6 +593,12 @@ public sealed class AthleteDataAnalyticsBrowserTests(
                         chart.tooltip.setActiveElements([{ datasetIndex: 0, index }], { x: point.x, y: point.y });
                         chart.update('none');
                         const t = chart.tooltip;
+                        if (t.afterBody.filter(line => line.trim()).length === 1) {
+                            const { padding, titleFont, bodyFont, titleMarginBottom } = t.options;
+                            const contentHeight = Chart.helpers.toPadding(padding).height + Chart.helpers.toFont(titleFont).lineHeight
+                                + titleMarginBottom + Chart.helpers.toFont(bodyFont).lineHeight;
+                            if (t.height > contentHeight + 1) failures.push(`${chart.data.labels[index]}: spare line in the tooltip`);
+                        }
                         if (![t.x, t.y, t.width, t.height].every(Number.isFinite) || t.x < -.5 || t.y < -.5 || t.x + t.width > chart.width + .5 || t.y + t.height > chart.height + .5)
                             failures.push(`${chart.canvas.dataset.clock} ${index}: tooltip [${t.x}, ${t.y}, ${t.width}, ${t.height}] is cropped by ${chart.width} × ${chart.height} canvas`);
                     });
@@ -763,7 +796,7 @@ public sealed class AthleteDataAnalyticsBrowserTests(
         await page.WaitForFunctionAsync("() => window.Chart?.getChart('ageRadarChart')?.scales.r.drawingArea > 0");
         await page.EvaluateAsync("""
             () => {
-                const values = [46, 45, 88, 5, -2, 6, 26, 92, 12.5, 51];
+                const values = [46, 45, 88, 5, Math.log(1.25e-8 / 10), 6, 26, 92, 12.5, 51];
                 const peer = { bestBiomarkerValues: values, chronoAtLowestPhenoAge: 46 };
                 const entry = { values, date: '2026-01-01', bio: 40, chrono: 46 };
                 window.PhenoAge = { ...PhenoAge, calculateKidneyPhenoAgeContributor: undefined };
@@ -794,6 +827,8 @@ public sealed class AthleteDataAnalyticsBrowserTests(
                 return c.getActiveElements()[0]?.index === 3 && c.tooltip.getActiveElements()[0]?.index === 3;
             }
             """));
+        await canvas.PressAsync("End");
+        await Expect(page.Locator("#ageRadarFocus")).ToContainTextAsync("CRP: 1.25e-8 mg/L");
         await canvas.PressAsync("Escape");
         Assert.True(await canvas.EvaluateAsync<bool>("canvas => !Chart.getChart(canvas).tooltip.getActiveElements().length"));
         await Expect(page.Locator("#ageRadarFocus")).ToBeEmptyAsync();

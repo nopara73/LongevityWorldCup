@@ -231,6 +231,11 @@ public sealed class UiInteractionBrowserTests(
                 Assert.InRange(box.Y + box.Height, 843, 845);
                 if (day == 15)
                 {
+                    // The keyboard changes the outer visual viewport while the history iframe keeps its height.
+                    await PhonePopupBottomBrowserTests.SetKeyboardViewportAsync(page, 444);
+                    var keyboardBox = (await tip.BoundingBoxAsync())!;
+                    Assert.InRange(keyboardBox.Y + keyboardBox.Height, 443, 445);
+                    await PhonePopupBottomBrowserTests.SetKeyboardViewportAsync(page, 844);
                     // A wheel gesture on the iframe backdrop must leave the profile in place.
                     await page.Mouse.MoveAsync(width / 2, 250);
                     await page.Mouse.WheelAsync(0, 200);

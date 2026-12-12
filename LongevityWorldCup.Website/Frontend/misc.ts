@@ -639,6 +639,7 @@ window.compareAthleteRankCrowdAge = function (a, b) {
 };
 
 window.getGeneration = function (birthYear) {
+    if (birthYear >= 1501 && birthYear <= 1600) return "16th Century";
     if (birthYear >= 1928 && birthYear <= 1945) {
         return "Silent Generation";
     } else if (birthYear >= 1946 && birthYear <= 1964) {
@@ -652,7 +653,7 @@ window.getGeneration = function (birthYear) {
     } else if (birthYear >= 2013) {
         return "Gen Alpha";
     } else {
-        return "Unknown Generation";
+        return "";
     }
 }
 
