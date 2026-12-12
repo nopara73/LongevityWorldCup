@@ -3064,6 +3064,14 @@ function closeModal(options) {
         const returnFocusElement = resolveAthleteModalOpener(returnFocus);
         const focusTarget = returnFocusElement?.isConnected && !returnFocusElement.closest('[inert], [hidden]')
             && returnFocusElement.getClientRects().length ? returnFocusElement : document.querySelector('a.header-link');
+        // The unlocked board may wrap differently after rotation or zoom.
+        // Correct only the remaining clipping, before the first unlocked paint.
+        if (focusTarget && focusTarget === returnFocusElement) {
+            const rect = focusTarget.getBoundingClientRect();
+            if (rect.top < 0 || rect.bottom > innerHeight) {
+                focusTarget.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+            }
+        }
         focusTarget?.focus({ preventScroll: true });
         modal.dispatchEvent(new Event('athlete-dialog-closed'));
     });

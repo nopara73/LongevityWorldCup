@@ -161,10 +161,8 @@
         ], { duration: token("--lwc-motion-base", 200), easing: enterEase() });
     }
 
-    // Closing retains the complete card throughout the existing shared fade.
-    // Only the return scroll/focus target changes when paging reached a new row.
-    // If browsing reaches a different athlete, line up the locked board
-    // with the return position before the fade exposes it.
+    // Line up the locked board before the fade exposes it. A rotation or
+    // text resize may have moved even the original link off the screen.
     function bringRowIntoView(row: HTMLElement): number | null {
         const body = document.body;
         if (!body.classList.contains("athlete-scroll-locked")) return null;
@@ -177,10 +175,13 @@
         const bannerBottom = document.querySelector("header[role='banner']")?.getBoundingClientRect().bottom ?? 0;
         const coveredTop = Math.max(0, bannerBottom, ...Array.from(head?.querySelectorAll("th") ?? [])
             .map(cell => cell.getBoundingClientRect().bottom));
-        if (rect.top >= coveredTop && rect.bottom <= innerHeight) return null;
+        // Native scroll anchoring may already have followed a reflow.
+        // Unlock at that position, not the offset from before the resize.
+        if (rect.top >= coveredTop && rect.bottom <= innerHeight) return saved;
         const max = Math.max(0, body.scrollHeight - body.clientHeight);
-        const target = Math.round(Math.min(max, Math.max(0, rect.top + saved - (innerHeight - rect.height) / 2)));
-        if (Math.abs(target - saved) < 1) return null;
+        const top = coveredTop > 0 && coveredTop + rect.height <= innerHeight ? coveredTop : 0;
+        const target = Math.round(Math.min(max, Math.max(0, rect.top + saved - (top + innerHeight - rect.height) / 2)));
+        if (Math.abs(target - saved) < 1) return saved;
         body.scrollTo({ top: target, behavior: "instant" });
         return body.scrollTop;
     }
@@ -189,13 +190,13 @@
         clearMotion();
         resetCounts();
         const slug = currentSlug();
-        const row = findRow(slug);
-        const scrollTo = row && slug !== openerSlug ? bringRowIntoView(row) : null;
-        if (scrollTo !== null) state.scrollTop = scrollTo;
-        if (row && slug !== openerSlug) {
+        const row = slug !== openerSlug ? findRow(slug) : null;
+        if (row) {
             const link = row.querySelector<HTMLElement>("a.athlete-name") || row.querySelector<HTMLElement>("a.athlete-profile-link");
             if (shown(link)) state.returnFocusTo = link;
         }
+        const target = row ?? state.returnFocusTo;
+        if (shown(target)) state.scrollTop = bringRowIntoView(target) ?? state.scrollTop;
     }
 
     // A horizontal swipe drags the profile and steps on release.

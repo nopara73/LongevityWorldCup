@@ -257,6 +257,37 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
         await Assertions.Expect(track).ToBeCheckedAsync();
     }
 
+    [Fact]
+    public async Task AthleteSearch_PreservesTheBoardUntilTheInputMethodCommits()
+    {
+        var (context, page) = await OpenAsync(390, 844, dark: false);
+        await using var _ = context;
+        var search = page.Locator("#athleteSearch");
+        await search.FillAsync("mi");
+        await Assertions.Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex(@"[?&]search=mi(&|$)"));
+        await search.PressAsync("End");
+        var url = page.Url;
+        var board = page.Locator("#athleteLeaderboard");
+        var rows = await board.Locator("tbody tr").CountAsync();
+        Assert.True(rows > 0);
+
+        var cdp = await context.NewCDPSessionAsync(page);
+        await cdp.SendAsync("Input.imeSetComposition", new()
+        {
+            ["text"] = "東京", ["selectionStart"] = 2, ["selectionEnd"] = 2
+        });
+        // Filtering runs in the next animation frame. An unfinished character
+        // must not replace the results or the address on that frame.
+        await page.EvaluateAsync("() => new Promise(requestAnimationFrame)");
+        await Assertions.Expect(search).ToHaveValueAsync("mi東京");
+        Assert.Equal(url, page.Url);
+        Assert.Equal(rows, await board.Locator("tbody tr").CountAsync());
+
+        await cdp.SendAsync("Input.insertText", new() { ["text"] = "ch" });
+        await Assertions.Expect(search).ToHaveValueAsync("mich");
+        await Assertions.Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex(@"[?&]search=mich(&|$)"));
+    }
+
     [Theory]
     [InlineData(1440)]
     [InlineData(390)]

@@ -150,7 +150,9 @@ public sealed class ImageViewerBrowserTests(
             """);
         var page = await OpenDocumentAsync(context, "/history");
         var pair = page.Locator(".history-evidence[data-count='2']").First;
-        await pair.ScrollIntoViewIfNeededAsync();
+        // Enter at the bottom edge. Jumping to the middle of the screen
+        // intentionally skips the deal and shows the finished prints.
+        await pair.EvaluateAsync("e => scrollBy({ top: e.getBoundingClientRect().top - innerHeight + 32, behavior: 'instant' })");
         await page.WaitForFunctionAsync("() => window.focusedPrintOpacity !== undefined");
         Assert.Equal("1", await page.EvaluateAsync<string>("window.focusedPrintOpacity"));
         await page.ReloadAsync();

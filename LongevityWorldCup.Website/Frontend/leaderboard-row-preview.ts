@@ -349,8 +349,14 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         event.stopPropagation();
         showPeek(row);
     }, true);
+    // Returning focus after closing a full profile isn't a request to
+    // open a second overlay. Normal Tab navigation still shows previews.
+    const profile = document.getElementById("detailsModal");
+    let returningToBoard = false;
+    profile?.addEventListener("athlete-dialog-closing", () => { returningToBoard = true; });
+    profile?.addEventListener("athlete-dialog-closed", () => { returningToBoard = false; });
     body.addEventListener("focusin", event => {
-        if (!(event.target instanceof Element) || !event.target.matches(".athlete-name:focus-visible")
+        if (returningToBoard || !(event.target instanceof Element) || !event.target.matches(".athlete-name:focus-visible")
             || document.documentElement.dataset["lwcInput"] === "touch") return;
         const row = event.target.closest<HTMLTableRowElement>(rowSelector);
         if (row && row !== peekRow) showPeek(row);

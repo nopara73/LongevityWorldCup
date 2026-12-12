@@ -152,10 +152,14 @@
 
     function measure(): void {
         layoutFrame = 0;
-        if (locked()) return;
+        // A profile locks the board in a fixed, scrolled body. Refit its
+        // toolbar on rotation before measuring the return row for the fade.
+        const behindProfile = document.body.classList.contains("athlete-scroll-locked");
+        if (locked() && !behindProfile) return;
         const font = px(getComputedStyle(root).fontSize) || 16;
         const width = window.innerWidth;
         const sizeChanged = width !== measuredWidth || font !== measuredFont || compact.matches !== measuredCompact;
+        if (behindProfile && !sizeChanged) return;
         if (state !== "rest" && sizeChanged && (compact.matches || measuredCompact)) {
             // At a new size measure the wrapped rankings in their natural place.
             dockAt = Infinity;
@@ -168,7 +172,7 @@
         measuredFont = font;
         measuredCompact = compact.matches;
         const resting = state === "rest";
-        const y = window.scrollY;
+        const y = behindProfile ? document.body.scrollTop : window.scrollY;
         const marker = origin.getBoundingClientRect();
         const left = compact.matches ? controls!.getBoundingClientRect().left + controls!.clientLeft : 0;
         const innerWidth = compact.matches ? controls!.clientWidth : 0;

@@ -639,8 +639,9 @@ function createAthleteSelectionController(
         }
 
         let inputBox = input.getBoundingClientRect();
-        if (makeRoom && document.activeElement === input && inputBox.bottom > visibleBottom) {
-            window.scrollBy({ top: inputBox.bottom - visibleBottom + gap, behavior: "instant" });
+        if (makeRoom && document.activeElement === input && (inputBox.bottom > visibleBottom || inputBox.top < visibleTop)) {
+            const top = inputBox.top < visibleTop ? inputBox.top - visibleTop : inputBox.bottom - visibleBottom + gap;
+            window.scrollBy({ top, behavior: "instant" });
             inputBox = input.getBoundingClientRect();
         }
         list.style.maxHeight = "";

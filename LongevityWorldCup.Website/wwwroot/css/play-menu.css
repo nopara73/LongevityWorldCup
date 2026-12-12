@@ -2168,6 +2168,16 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     }
 }
 
+/* Keep the field in the same space between searches, even when a typo
+   or Escape dismisses the list before the phone keyboard goes away. */
+.flow-input-keyboard-open .play-athlete-panel:has(#playAthleteInput:focus) .play-athlete-visual {
+    display: block;
+    height: 0;
+    margin: 0;
+    overflow: clip;
+    transition: none;
+}
+
 @media (max-height: 480px) {
     /* Free the search space while keeping its heading in the accessibility tree. */
     .play-athlete-panel.athlete-search-open .play-athlete-visual {
