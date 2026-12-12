@@ -16,20 +16,20 @@ The Longevity World Cup has multiple tracks: **Amateur** and **Professional**. T
 
 ## Point system (ranking)
 - What counts is **biological age reduction**: the more your biological age is below your chronological age, the higher you rank.
-- You can submit as many tests as you want.
+- You can submit as many tests as you want. Result updates are free unless you’re upgrading from Amateur to Pro.
   - For **all-time clocks** ([pheno age](https://pmc.ncbi.nlm.nih.gov/articles/PMC5940111/pdf/aging-10-101414.pdf)), the site uses your **greatest biological age reduction** across your full submission history, comparing each result with your chronological age at that test.
   - For **seasonal clocks** ([bortz age](https://www.nature.com/articles/s42003-023-05456-z)), the site uses your **greatest biological age reduction** achieved during the 2026 season’s valid window, comparing each result with your chronological age at that test.
   - **Partial or non-same-day submissions are not allowed for a given clock**. Required biomarkers must come from the same blood draw or report date.
 - The competition also uses **leagues** (for example generation-based or other category-based rankings). You can rank globally and still compete within your generation league.
 
-![Multiple submissions may improve ranking at higher cost, while one strategic submission is cheaper but may miss the optimum](https://github.com/user-attachments/assets/968fc0b2-3389-40a3-93e9-4a415f565b11)
+![Multiple submissions may improve ranking but can mean extra lab costs. One strategic submission may miss the optimum.](https://github.com/user-attachments/assets/968fc0b2-3389-40a3-93e9-4a415f565b11)
 ## Prizes and payouts
 - Prize money is awarded to the top three athletes in the Ultimate League.
 - Bitcoin donations fund the prize money pool.
 - 10% of donations covers operating costs, and 90% funds the prize money pool.
 - Payouts are made in Bitcoin in mid-January. If you need a Bitcoin wallet, we'll help you set one up. We recommend [Green Wallet](https://blockstream.com/green/) for mobile or [Wasabi Wallet](https://wasabiwallet.io/) for desktop. Fun fact: Wasabi Wallet and the Longevity World Cup share the same creator.
 
-![Prize money timeline from Bitcoin donations through allocation, funding, costs, wallet setup, and January payouts](https://github.com/user-attachments/assets/9a41f400-92a1-496d-8553-b727186580b2)
+![Prize money timeline from Bitcoin donations through allocation, costs, prize pool funding, optional wallet setup, and mid-January payouts](https://github.com/user-attachments/assets/9a41f400-92a1-496d-8553-b727186580b2)
 
 ## FAQ
 
@@ -38,9 +38,9 @@ The Longevity World Cup has multiple tracks: **Amateur** and **Professional**. T
 Anyone interested in longevity and capable of submitting valid test results can participate.
 
 #### How do I register for the competition?
-Apply through the [Longevity World Cup website](https://www.longevityworldcup.com/).
+Apply through the [Longevity World Cup website](https://www.longevityworldcup.com/). Choose your track and submit your results and proof for review.
 
-![Registration process: visit the website, then follow the instructions](https://github.com/user-attachments/assets/38c545e9-13e5-4ba2-b2e0-d52bbf149207)
+![Start registration by selecting Play the game, then I'm new here](https://github.com/user-attachments/assets/38c545e9-13e5-4ba2-b2e0-d52bbf149207)
 
 #### Can I withdraw from the competition?
 Yes. Email `hi@longevityworldcup.com`.
@@ -53,15 +53,19 @@ Yes. Email `hi@longevityworldcup.com`.
 [Bortz age](https://www.nature.com/articles/s42003-023-05456-z) is based on blood biomarkers such as Cystatin C, HbA1c, and ApoA1. It reflects physiological aging, not just years lived, and helps assess health and disease risk.
 
 #### From which biomarkers can I calculate my [pheno age](https://pmc.ncbi.nlm.nih.gov/articles/PMC5940111/pdf/aging-10-101414.pdf)?
+The calculation uses your age on the test date and these nine biomarkers.
+
 - Albumin (Serum Albumin)
 - Creatinine (Serum Creatinine)
 - Glucose (Blood Sugar)
 - C-Reactive Protein (CRP or hs-CRP)
-- Lymphocyte Percentage (Lymphocyte % or Absolute Lymphocyte Count)
+- Lymphocyte Percentage (Lymphocyte %)
 - Mean Corpuscular Volume (MCV or Average Red Blood Cell Size)
 - Red Cell Distribution Width (RDW, RDW-CV)
 - Alkaline Phosphatase (ALP, Alk Phos)
 - White Blood Cell Count (WBC Count, Leukocyte Count)
+
+If your lab reports an absolute lymphocyte count, the calculator uses your white blood cell count to convert it to a percentage.
 
 ![Biomarkers used in pheno age calculation and their common laboratory names](https://github.com/user-attachments/assets/4770485d-440c-4ce6-be6a-b547798696c3)
 
@@ -102,9 +106,9 @@ The Longevity World Cup bortz age calculator is built for biological realism. Ot
 Each season closes in mid-January, giving your lab enough time to process a test from December 31.
 
 #### What if there's a tie?
-Ties break by older chronological age, then username alphabetically.
+In the Ultimate League, Pro athletes rank ahead of Amateurs. If two athletes in the same track have the same age reduction, the older athlete wins. If they share a birth date, they rank alphabetically by name.
 
-![Compare biological age reduction. If there is a tie, compare chronological age. The older athlete wins.](diagrams/ranking-tie-break.svg)
+![Compare biological age reduction within a track. If tied, the older athlete wins. For the same birth date, sort by name.](diagrams/ranking-tie-break.svg)
 
 #### How is my score calculated if I submit multiple results?
 If you submit multiple test results, the **best** result is used for your season standing for the relevant clock. This encourages incremental updates and fair comparisons between strategic and transparent participants.
@@ -126,7 +130,7 @@ Coming from RO? See [the closing timetable and LWC bloodwork checklist](https://
 
 ### Practical matters
 #### How much can I edit my profile picture?
-Your profile picture must show you facing the camera, but you can edit it freely, including as a drawing or AI-generated version. Choose a picture that represents you well and works for age estimation from a photo.
+Your profile picture must show you facing the camera, but you can edit it freely, including as a drawing or AI-generated version. Include your head and shoulders. Choose a picture that represents you well and works for age estimation from a photo.
 
 ![Profile picture compliance balances editing freedom with use of a personal image](https://github.com/user-attachments/assets/613afebb-4ec7-4b0d-a961-8a09e26391ab)
 
