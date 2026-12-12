@@ -1218,7 +1218,9 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 .flag-impact-row small { display:block; margin-top:.2rem; font-size:.8rem; color:var(--lwc-muted); }
 .flag-impact-faces { display:flex; align-items:center; flex:none; }
 .flag-impact-row .flag-impact-faces > * {
-    display:grid; place-items:center; width:var(--face-size); height:var(--face-size); border:1px solid var(--lwc-border);
+    /* Keep the portrait track independent of the image's responsive sizes attribute. */
+    display:grid; grid-template:100% / 100%; place-items:center;
+    width:var(--face-size); height:var(--face-size); border:1px solid var(--lwc-border);
     border-radius:50%; background:var(--lwc-surface); color:var(--lwc-accent); box-sizing:border-box;
     box-shadow:0 0 0 2px var(--lwc-surface); font:700 clamp(11px, 3.6cqi, 12px)/1 Roboto, sans-serif; overflow:hidden;
 }
