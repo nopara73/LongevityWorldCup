@@ -224,8 +224,7 @@ function setDocumentationNavOpen(documentationNav, open) {
             next = up
                 ? links.slice().reverse().find(link => link.offsetTop <= origin - distance) ?? links[0]
                 : links.find(link => link.offsetTop >= origin + distance) ?? links.at(-1);
-        }
-        else if (event.key === "ArrowDown") next = links[Math.min(index + 1, links.length - 1)];
+        } else if (event.key === "ArrowDown") next = links[Math.min(index + 1, links.length - 1)];
         else next = index === 0 ? documentationNavToggle : (index < 0 ? links.at(-1) : links[index - 1]);
         event.preventDefault();
         next.focus({ preventScroll: true });
@@ -649,18 +648,22 @@ function setDocumentationNavOpen(documentationNav, open) {
         updateActiveFromScroll();
     };
 
-    let ticking = false;
-    window.addEventListener("scroll", () => {
-        if (ticking) {
-            return;
-        }
-
-        ticking = true;
-        window.requestAnimationFrame(() => {
+    // The measured space under the toggle sets the list's own max-height.
+    // Never resize that list inside its ResizeObserver delivery. Merge
+    // scroll and resize work if they arrive during the same frame.
+    let geometryFrame = 0;
+    let repositionInk = false;
+    const scheduleGeometry = (resized = false) => {
+        repositionInk ||= resized;
+        if (geometryFrame) return;
+        geometryFrame = requestAnimationFrame(() => {
+            geometryFrame = 0;
             updateGeometry();
-            ticking = false;
+            if (repositionInk) placeInk(false);
+            repositionInk = false;
         });
-    }, { passive: true });
+    };
+    window.addEventListener("scroll", () => scheduleGeometry(), { passive: true });
     window.addEventListener("resize", () => {
         updateGeometry();
         revealActiveLink();
@@ -683,10 +686,7 @@ function setDocumentationNavOpen(documentationNav, open) {
         finishDocumentationFolds();
     });
 
-    const geometryObserver = new ResizeObserver(() => {
-        updateGeometry();
-        placeInk(false);
-    });
+    const geometryObserver = new ResizeObserver(() => scheduleGeometry(true));
     for (const element of [document.getElementById("site-sticky-header"), documentationNavToggle, documentationArticle, linksContainer]) {
         if (element) geometryObserver.observe(element);
     }

@@ -2770,9 +2770,11 @@ function initializeScrollProgress(modalContent) {
             }
             progressBar.classList.toggle('visible', range > 50);
         }
-        // Native Tab, Shift+Tab and fragment navigation need the occupied
-        // area, including the extra row at large text sizes.
-        const inset = visible ? Math.ceil(header.height) + 8 + 'px' : '';
+        // Reserve focus clearance even before the pinned name appears.
+        // Changing scroll-padding at the threshold can move WebKit's
+        // scroll position by the full header height in either direction.
+        const inset = header?.height && !modalContent.classList.contains('guess-mode')
+            ? Math.ceil(header.height) + 8 + 'px' : '';
         if (modalContent.style.scrollPaddingTop !== inset) modalContent.style.scrollPaddingTop = inset;
         if (stickyHeader && stickyHeader.classList.contains('visible') !== visible) {
             stickyHeader.classList.toggle('visible', visible);

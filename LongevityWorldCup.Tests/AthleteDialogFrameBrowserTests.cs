@@ -194,6 +194,7 @@ public sealed partial class AthleteDialogFrameBrowserTests(
                 const name = content.querySelector('#athleteName');
                 const links = content.querySelector('.athlete-links');
                 const start = links.getBoundingClientRect().top;
+                const clearance = getComputedStyle(content).scrollPaddingTop;
                 const edge = Math.ceil(name.getBoundingClientRect().bottom - header.getBoundingClientRect().bottom);
                 const frame = () => new Promise(requestAnimationFrame);
                 const issues = [];
@@ -205,6 +206,8 @@ public sealed partial class AthleteDialogFrameBrowserTests(
                         issues.push(`Unexpected header visibility at ${top}px`);
                     // Scroll anchoring can hide a layout jump by moving the scroll position instead.
                     const distance = start - links.getBoundingClientRect().top;
+                    if (getComputedStyle(content).scrollPaddingTop !== clearance)
+                        issues.push(`Keyboard clearance changed while crossing the header at ${top}px`);
                     if (Math.abs(content.scrollTop - top) > 1 || Math.abs(distance - top) > 1)
                         issues.push(`Requested ${top}px, scrolled ${content.scrollTop}px, links moved ${distance}px`);
                 }
