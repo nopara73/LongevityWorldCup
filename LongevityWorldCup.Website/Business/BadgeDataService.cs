@@ -856,8 +856,13 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
             // Places are shared across the Ultimate League, even when the
             // clock used for an individual finish differs between tracks.
             cmd.CommandText = """
-                SELECT SeasonId, AthleteSlug, Place, SeasonClosesAtUtc FROM SeasonFinalResults
-                WHERE Place BETWEEN 1 AND 20 ORDER BY SeasonId, Place;
+                WITH finishes AS (
+                    SELECT SeasonId, AthleteSlug, Place, SeasonClosesAtUtc,
+                           CASE WHEN SeasonId = 2025 THEN 20 ELSE 10 END AS TopN
+                    FROM SeasonFinalResults
+                )
+                SELECT SeasonId, AthleteSlug, Place, SeasonClosesAtUtc, TopN FROM finishes
+                WHERE Place BETWEEN 1 AND TopN ORDER BY SeasonId, Place;
                 """;
             using var reader = cmd.ExecuteReader();
             var ruleHashes = new Dictionary<int, string>();
@@ -866,7 +871,7 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
                 var seasonId = reader.GetInt32(0);
                 var label = BuildSeasonLabel(seasonId);
                 if (!ruleHashes.TryGetValue(seasonId, out var hash))
-                    ruleHashes[seasonId] = hash = BuildSeasonFinalRuleHash(label, seasonId, topN: 20);
+                    ruleHashes[seasonId] = hash = BuildSeasonFinalRuleHash(label, seasonId, topN: reader.GetInt32(4));
                 awards.Add(new AwardRow
                 {
                     BadgeLabel = label,

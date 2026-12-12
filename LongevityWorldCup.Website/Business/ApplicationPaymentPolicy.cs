@@ -268,7 +268,7 @@ internal static partial class ApplicationPaymentPolicy
                 2 => 90m,
                 3 => 80m,
                 >= 4 and <= 10 => 70m,
-                >= 11 and <= 20 => 60m,
+                >= 11 and <= 20 when label.Equals("S25", StringComparison.OrdinalIgnoreCase) => 60m,
                 _ => 0m
             };
         }

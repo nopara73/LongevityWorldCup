@@ -43,7 +43,7 @@ public sealed class SeasonFinalizerTests
         var root = Directory.CreateTempSubdirectory("lwc-season-close-");
         try
         {
-            // Two Pro and nineteen Amateur athletes put both clocks in the Top 20.
+            // Both clocks share the same season badge cutoff.
             for (var i = 0; i < 21; i++)
             {
                 var slug = $"finisher_{i:00}";
@@ -122,9 +122,23 @@ public sealed class SeasonFinalizerTests
         Assert.Contains("1. [bold](finisher_00)", announcement.Text);
         Assert.Contains("3. [bold](finisher_02)", announcement.Text);
         Assert.DoesNotContain("finisher_03", announcement.Text);
+        // Compare the same 21 places across seasons, including a future one.
+        Run("""
+            INSERT INTO SeasonFinalResults
+                SELECT 2025, 'PhenoAge', AthleteSlug, Place, AgeDiff, '2026-01-16T07:41:50Z', '2026-01-16T07:41:50Z'
+                FROM SeasonFinalResults WHERE SeasonId=2026 AND Place>1;
+            INSERT INTO SeasonFinalResults
+                SELECT 2027, ClockId, AthleteSlug, Place, AgeDiff, '2028-01-16T07:41:50Z', '2028-01-16T07:41:50Z'
+                FROM SeasonFinalResults WHERE SeasonId=2026;
+            """);
         factory.Services.GetRequiredService<BadgeDataService>().ComputeAndPersistAwards();
-        Assert.Equal(20, Count("SELECT COUNT(*) FROM BadgeAwards WHERE BadgeLabel='S26'"));
-        Assert.Equal(1, Count("SELECT COUNT(*) FROM BadgeAwards WHERE BadgeLabel='S26' AND Place=20 AND AthleteSlug='finisher_19'"));
+        Assert.Equal(20, Count("SELECT COUNT(*) FROM BadgeAwards WHERE BadgeLabel='S25'"));
         Assert.Equal(1, Count("SELECT COUNT(*) FROM BadgeAwards WHERE BadgeLabel='S25' AND AthleteSlug='previous'"));
+        Assert.Equal(1, Count("SELECT COUNT(*) FROM BadgeAwards WHERE BadgeLabel='S25' AND Place=20 AND AthleteSlug='finisher_19'"));
+        Assert.Equal(10, Count("SELECT COUNT(*) FROM BadgeAwards WHERE BadgeLabel='S26'"));
+        Assert.Equal(1, Count("SELECT COUNT(*) FROM BadgeAwards WHERE BadgeLabel='S26' AND Place=10 AND AthleteSlug='finisher_09'"));
+        Assert.Equal(10, Count("SELECT COUNT(*) FROM BadgeAwards WHERE BadgeLabel='S27'"));
+        Assert.Equal(0, Count("SELECT COUNT(*) FROM BadgeAwards WHERE BadgeLabel IN ('S26','S27') AND Place>10"));
+        Assert.Equal(21, Count("SELECT COUNT(*) FROM SeasonFinalResults WHERE SeasonId=2026"));
     }
 }

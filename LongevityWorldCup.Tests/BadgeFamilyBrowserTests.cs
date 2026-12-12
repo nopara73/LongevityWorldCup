@@ -16,6 +16,25 @@ public sealed partial class BadgeFamilyBrowserTests(
 {
     private const string Slug = "michael-lustgarten";
 
+    [Fact]
+    public async Task OnlyTheInauguralSeasonShowsAndDiscountsPlacesElevenToTwenty()
+    {
+        await using var context = await NewBadgeContextAsync(390, 844, dark: false);
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/play");
+        var results = await page.EvaluateAsync<string[]>("""
+            () => [['S25', 20], ['S26', 10], ['S26', 11], ['S27', 20]].map(([BadgeLabel, Place]) => {
+                const badge = { BadgeLabel, Place, LeagueCategory: 'Global' };
+                const row = document.createElement('div');
+                row.className = 'badge-section';
+                window.setBadges({ Badges: [badge] }, row);
+                const title = row.firstElementChild?.title.split(':')[0] ?? '';
+                return title + '/' + window.proDiscounts.weightForBadge(badge);
+            })
+            """);
+        Assert.Equal(["LWC25 · Top 20/60", "LWC26 · Top 10/70", "/0", "/0"], results);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

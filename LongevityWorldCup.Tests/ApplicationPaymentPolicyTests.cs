@@ -287,7 +287,13 @@ public sealed class ApplicationPaymentPolicyTests
     [InlineData("Chronological age – youngest", "Global", 3, 10)]
     [InlineData("Crowd – most guessed", "Global", 2, 90)]
     [InlineData("First applicants", "Global", 8, 70)]
-    [InlineData("S26", "Global", 15, 60)]
+    [InlineData("S25", "Global", 11, 60)]
+    [InlineData("S25", "Global", 20, 60)]
+    [InlineData("S25", "Global", 21, 0)]
+    [InlineData("S26", "Global", 10, 70)]
+    [InlineData("S26", "Global", 11, 0)]
+    [InlineData("S26", "Global", 15, 0)]
+    [InlineData("S27", "Global", 20, 0)]
     [InlineData("Perfect application", "Global", null, 10)]
     public void ServerBadgeWeights_MatchPublishedFrontendPricing(
         string label,
