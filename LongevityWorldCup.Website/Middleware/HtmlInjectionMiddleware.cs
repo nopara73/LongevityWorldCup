@@ -910,6 +910,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     ModulePaths:
                     [
                         "/js/misc.js",
+                        "/js/flags.js",
                         "/js/pheno-age.js",
                         "/js/bioage-rank-preview.js"
                     ],
@@ -919,6 +920,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     ModulePaths:
                     [
                         "/js/misc.js",
+                        "/js/flags.js",
                         "/js/pheno-age.js",
                         "/js/bortz-age.js",
                         "/js/bioage-rank-preview.js",
@@ -932,6 +934,9 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         "/js/misc.js",
                         "/js/flags.js",
                         "/js/leagueIcons.js",
+                        "/js/pheno-age.js",
+                        "/js/bortz-age.js",
+                        "/js/bioage-rank-preview.js",
                         "/js/proof-helpers.js"
                     ],
                     BlockingScriptPaths: ["/js/flow-action-dock.js"]),

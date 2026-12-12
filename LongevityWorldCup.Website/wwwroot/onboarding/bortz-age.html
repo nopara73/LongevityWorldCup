@@ -2881,7 +2881,7 @@
              if (isUpdate) {
                  window.location.href = '/proofs';
              } else {
-                 window.location.href = '/apply';
+                 window.location.href = window.LwcBioAgeRankPreview?.applicationUrl() || '/apply';
              }
         }
         // Reference: compare fake-data bortz age result with longevity-tools.com calculator (age 60, same biomarker set):

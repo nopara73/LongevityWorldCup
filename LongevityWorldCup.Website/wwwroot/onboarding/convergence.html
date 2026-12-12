@@ -692,6 +692,14 @@
                 #personalDetails > #divisionError { grid-area: division-error; }
                 #personalDetails > label[for="flag"] { grid-area: flag-label; }
                 #personalDetails > .autocomplete-container { grid-area: flag-input; }
+                #personalDetails > #flagImpact:not([hidden]) {
+                    grid-column: 1 / -1;
+                    display: grid;
+                    grid-auto-flow: column;
+                    grid-auto-columns: minmax(0, 1fr);
+                    gap: 1rem;
+                }
+                #flagImpact .flag-impact-row { justify-content: center; }
             }
 
             #inputForm.bioageform > fieldset > label {
@@ -1040,6 +1048,7 @@
                         <input type="text" id="flag" name="flag" required aria-required="true" aria-describedby="flagError" minlength="3" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Cyberspace" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="flag-autocomplete-list">
                         <span id="flagError" class="error-message" aria-live="polite"></span>
                     </div>
+                    <div id="flagImpact" class="flag-impact" role="status" aria-live="polite" aria-atomic="true" hidden></div>
                 </fieldset>
                 <fieldset id="privacyDetails">
                     <p>
@@ -1306,6 +1315,17 @@
 
         // Restore before asynchronous modules or directory reads can delay typing.
         initializeApplicationDraft();
+        const invitedFlag = urlParams.get('team');
+        if (invitedFlag !== null) {
+            // Consume an invitation once. Subsequent reloads restore the entrant's edits.
+            const cleanUrl = new URL(location.href);
+            cleanUrl.searchParams.delete('team');
+            history.replaceState(history.state, '', cleanUrl);
+            if (!isFake && validateFlag(invitedFlag).valid) {
+                document.getElementById('flag').value = invitedFlag.trim();
+                saveApplicationDraft();
+            }
+        }
 
         // Update the progress bar to the appropriate stage
         // Assuming updateMainProgress and updateSubProgress are defined elsewhere
@@ -2389,10 +2409,16 @@
             ])
                 .then(([flags, athletes]) => {
                     const flagOptions = window.LwcFlags.buildFlagOptions(flags, athletes);
-                    window.LwcFlags.bindAutocomplete(document.getElementById('flag'), {
+                    const input = document.getElementById('flag');
+                    window.LwcFlags.bindAutocomplete(input, {
                         getOptions: () => flagOptions,
                         inline: true
                     });
+                    if (!isFake && Array.isArray(athletes) && athletes.length) {
+                        window.LwcBioAgeRankPreview?.bindFlagPreview(
+                            input, document.getElementById('flagImpact'), flagOptions, athletes,
+                            getSessionItem('biomarkerData'), getSessionItem('bioageClock'));
+                    }
                 });
 
             const fallbackDivisions = ["Men's", "Women's", "Open"];

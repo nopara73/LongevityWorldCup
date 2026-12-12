@@ -2333,7 +2333,7 @@
              if (isUpdate) {
                  window.location.href = '/proofs';
              } else {
-                 window.location.href = '/apply';
+                 window.location.href = window.LwcBioAgeRankPreview?.applicationUrl() || '/apply';
              }
         }
         function fillFakeData() {
