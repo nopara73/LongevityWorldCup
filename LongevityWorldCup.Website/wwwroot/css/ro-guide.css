@@ -1,13 +1,12 @@
 .ro-guide {
     --ro-column: 44rem;
     --ro-card-pad: var(--lwc-space-7);
-    /* The poster's arena colours, shared by the race strip and the finish line. */
+    /* The poster's colours, shared by its banner and the timeline band. */
     --ro-field: #101c22;
     --ro-field-ink: #f3f7f8;
     --ro-field-muted: rgb(243 247 248 / 72%);
     --ro-lane: #36525c;
     --ro-racing: #5bd5dd;
-    --ro-check: 5px;
     /* Page motion: quick and eased; the settle curve overshoots a touch for landings. */
     --ro-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
     --ro-ease-settle: cubic-bezier(0.34, 1.4, 0.64, 1);
@@ -22,6 +21,7 @@
     color: var(--lwc-ink);
 }
 
+
 .ro-guide *, .ro-guide *::before, .ro-guide *::after {
     box-sizing: border-box;
 }
@@ -30,33 +30,36 @@
     margin: 0;
     text-align: left;
 }
+/* One sheet carries the whole guide, top to bottom: the RO x LWC poster as its banner, the cover,
+   the essay, the timeline band, the standings and the closing actions. */
+.ro-guide .ro-essay {
+    --landing-pad: var(--ro-card-pad);
+    --landing-column: var(--ro-column);
+    width: min(100%, var(--ro-column) + 2 * var(--ro-card-pad));
+    margin-inline: auto;
+}
 
-/* Poster stage: the RO x LWC banner spans the page and the intro card rides over its lower edge. */
+/* The poster banner spans the sheet. The mark and tagline start on the sheet's reading edge and
+   the phoenix stands opposite. The art is sized from the banner's own width, so enlarged page
+   text cannot push its pieces into each other. */
 .ro-artwork {
     --ro-poster-accent: var(--ro-racing);
+    container-type: inline-size;
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: 1fr auto;
-    width: 100%;
-    aspect-ratio: 2.35;
-    min-height: 16rem;
-    overflow: hidden;
-    isolation: isolate;
-    border-radius: var(--lwc-radius-lg);
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 1fr auto auto 1fr;
+    column-gap: 4%;
+    aspect-ratio: 3.2;
+    padding: 0 var(--ro-card-pad);
     background: var(--ro-field);
     color: var(--ro-field-ink);
-    box-shadow: var(--lwc-shadow-md);
 }
 
 .ro-artwork .ro-artwork-mark {
-    z-index: 1;
     grid-column: 1;
-    grid-row: 1;
-    align-self: center;
-    padding-left: clamp(var(--lwc-space-5), 6vw, 4.5rem);
-    transform: translateY(calc(-0.5 * var(--lwc-space-7)));
+    grid-row: 2;
     font-family: 'Orbitron', sans-serif;
-    font-size: clamp(1.5rem, 4.4vw, 3.25rem);
+    font-size: min(7.5cqi, 3.25rem);
     font-weight: 700;
     line-height: 1;
     white-space: nowrap;
@@ -66,50 +69,12 @@
     color: var(--ro-poster-accent);
 }
 
-.ro-arena {
-    position: relative;
-    grid-column: 2;
-    grid-row: 1 / -1;
-    display: grid;
-    place-items: center;
-    min-width: 0;
-}
-
-.ro-lanes {
-    position: absolute;
-    inset: -8% -4% auto;
-    width: 108%;
-    max-width: none;
-    height: 116%;
-    stroke: var(--ro-lane);
-    stroke-width: 1;
-}
-
-.ro-lanes .ro-racing-line {
-    stroke: var(--ro-poster-accent);
-    stroke-width: 5;
-}
-
-.ro-lanes .ro-racing-glint {
-    stroke: none;
-}
-
-.ro-phoenix {
-    position: relative;
-    width: 62%;
-    height: auto;
-    margin-bottom: 12%;
-    opacity: 0.93;
-    transform: rotate(-9deg);
-}
-
-/* The tagline sits in the open dark field under the mark, clear of the racing line. */
-.ro-sport-mark {
-    position: absolute;
-    left: calc(-100% + clamp(var(--lwc-space-5), 6vw, 4.5rem));
-    top: calc(50% + var(--lwc-space-5));
+.ro-artwork .ro-sport-mark {
+    grid-column: 1;
+    grid-row: 3;
+    margin-top: 1.1em;
     font-family: 'Orbitron', sans-serif;
-    font-size: clamp(0.625rem, 1.4vw, 0.875rem);
+    font-size: clamp(0.625rem, 2cqi, 0.875rem);
     font-weight: 700;
     line-height: 1.4;
     letter-spacing: 0.12em;
@@ -117,28 +82,16 @@
     opacity: 0.86;
 }
 
-/* One landing sheet rides over the poster's lower edge: cover, essay, timeline band, closing actions. */
-.ro-guide .ro-essay {
-    --landing-pad: var(--ro-card-pad);
-    --landing-column: var(--ro-column);
-    z-index: 1;
-    width: min(100% - 2 * var(--lwc-space-6), var(--ro-column) + 2 * var(--ro-card-pad));
-    margin: clamp(-6rem, -8vw, -3rem) auto 0;
+.ro-phoenix {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    align-self: center;
+    width: 26cqi;
+    height: auto;
+    opacity: 0.93;
+    transform: rotate(-9deg);
 }
 
-.ro-guide .ro-intro {
-    padding-top: var(--lwc-space-6);
-}
-
-.ro-guide .ro-body {
-    padding-block: var(--lwc-space-6);
-}
-
-.ro-guide .ro-body p {
-    color: var(--lwc-ink);
-    font-size: 1.125rem;
-    line-height: 1.7;
-}
 
 .ro-guide a {
     text-underline-offset: 0.2em;
@@ -149,8 +102,9 @@
     outline-offset: 5px;
 }
 
-/* The closing timeline is the poster's race strip: the same dark field, lane and racing accent, so the
-   page opens and closes on the RO x LWC arena. The rail fills leg by leg up to today. */
+/* The closing timeline is a band of the poster's dark field. Its three deadlines share one row,
+   each headed by a meter segment that fills as its run-up passes, like the entry cards' step
+   meter: a passed deadline is full, the one under way shows how far along it is. */
 .ro-guide .ro-timeline {
     position: relative;
     isolation: isolate;
@@ -165,7 +119,7 @@
     align-items: baseline;
     justify-content: space-between;
     gap: var(--lwc-space-2) var(--lwc-space-4);
-    margin-bottom: var(--lwc-space-7);
+    margin-bottom: var(--lwc-space-6);
 }
 
 .ro-guide .ro-timeline h2 {
@@ -192,11 +146,8 @@
     outline-color: var(--ro-racing);
 }
 
-/* The milestones run along one rail that ends at a filled finish marker. */
 .ro-milestones {
-    --ro-node: 24px;
-    --ro-track: 4px;
-    --ro-runner: 16px;
+    --ro-meter: 4px;
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--lwc-space-5);
@@ -206,81 +157,23 @@
 }
 
 .ro-milestones li {
-    --ro-leg: 0;
+    --ro-progress: 0;
     position: relative;
-    padding-top: calc(var(--ro-node) + var(--lwc-space-5));
+    padding-top: calc(var(--ro-meter) + var(--lwc-space-4));
 }
 
 .ro-milestones li::before {
     content: '';
     position: absolute;
-    z-index: 1;
-    top: 0;
-    left: 0;
-    width: var(--ro-node);
-    height: var(--ro-node);
-    border: 4px solid var(--ro-racing);
-    border-radius: 50%;
-    background: var(--ro-field);
-}
-
-.ro-milestones li:last-child::before {
-    background: var(--ro-racing);
-    box-shadow: 0 0 0 4px var(--ro-field), 0 0 0 6px var(--ro-racing);
-}
-
-.ro-milestones li:not(:last-child)::after {
-    content: '';
-    position: absolute;
-    top: calc((var(--ro-node) - var(--ro-track)) / 2);
-    left: var(--ro-node);
-    right: calc(-1 * var(--lwc-space-5));
-    height: var(--ro-track);
-    border-radius: var(--ro-track);
+    inset: 0 0 auto;
+    height: var(--ro-meter);
+    border-radius: var(--ro-meter);
     background: linear-gradient(90deg,
-        var(--ro-racing) calc(var(--ro-leg) * 100%), var(--ro-lane) calc(var(--ro-leg) * 100%));
-}
-
-/* Live states: run legs are filled, the next deadline carries the halo, later ones wait on the lane.
-   A passed deadline is checked off inside its node. */
-.ro-milestones li[data-ro-state='past']::before {
-    content: '\f00c' / '';
-    display: grid;
-    place-items: center;
-    background: var(--ro-racing);
-    color: var(--ro-field);
-    font: 900 0.6875rem/1 'Font Awesome 6 Free';
-}
-
-/* Today rides the rail: the runner from the page's own lane stands where the current leg's
-   fill ends, and moves with it. */
-.ro-milestones .ro-strip-runner {
-    position: absolute;
-    z-index: 2;
-    top: calc((var(--ro-node) - var(--ro-runner)) / 2);
-    left: calc(var(--ro-node) + var(--ro-leg) * (100% - var(--ro-node) + var(--lwc-space-5)) - var(--ro-runner) / 2);
-    width: var(--ro-runner);
-    height: var(--ro-runner);
-    border-radius: 50%;
-    background: var(--ro-field);
-    box-shadow: 0 0 0 3px var(--ro-racing), 0 0 14px 2px rgb(91 213 221 / 55%);
-    pointer-events: none;
+        var(--ro-racing) calc(var(--ro-progress) * 100%), var(--ro-lane) calc(var(--ro-progress) * 100%));
 }
 
 .ro-guide .ro-milestones li[data-ro-state='past'] :is(time, h3) {
     color: var(--ro-field-muted);
-}
-
-.ro-milestones li[data-ro-state='next']::before {
-    box-shadow: 0 0 0 6px rgb(91 213 221 / 22%);
-}
-
-.ro-milestones li[data-ro-state='next']:last-child::before {
-    box-shadow: 0 0 0 4px var(--ro-field), 0 0 0 6px var(--ro-racing), 0 0 0 12px rgb(91 213 221 / 22%);
-}
-
-.ro-milestones li[data-ro-state='future']:not(:last-child)::before {
-    border-color: var(--ro-lane);
 }
 
 .ro-milestones li[data-ro-state='future'] time {
@@ -292,7 +185,7 @@
     display: block;
     color: var(--ro-racing);
     font-family: 'Orbitron', 'Roboto', sans-serif;
-    font-size: clamp(1.125rem, 2vw, 1.5rem);
+    font-size: clamp(1.125rem, 2vw, 1.375rem);
     font-weight: 700;
     line-height: 1.2;
     letter-spacing: 0.02em;
@@ -317,7 +210,7 @@
 }
 
 /* Side by side, the three milestones share rows: dates, the clock, headings and notes line up
-   across the strip, and the clock's row stays open beside the other dates. The vertical strip
+   across the band, and the clock's row stays open beside the other dates. The stacked band
    (phones, enlarged text) hands each milestone its own rows again. */
 @supports (grid-template-rows: subgrid) {
     .ro-milestones {
@@ -337,7 +230,7 @@
     .ro-milestones li > p { grid-row: 4; }
 }
 
-/* The qualifying rule is the strip's footnote, ruled off the milestones like a race-card footer. */
+/* The qualifying rule is the band's footnote, ruled off the milestones. */
 .ro-guide .ro-timeline .ro-timeline-note {
     margin-top: var(--lwc-space-7);
     padding: var(--lwc-space-5) 0 0;
@@ -351,31 +244,13 @@
     color: var(--ro-racing);
 }
 
-/* Closing band: the two ways forward share one centred row. */
+/* Closing band: the two ways forward start on the sheet's reading edge, like its text. */
 .ro-guide .ro-actions {
-    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: center;
-    gap: var(--lwc-space-4);
-    padding-block: var(--lwc-space-6);
-}
-
-.ro-guide:not(:has(.ro-standings:not([hidden]))) .ro-actions {
-    padding-top: calc(var(--lwc-space-6) + 2 * var(--ro-check));
-    border-top: 0;
-}
-
-/* The strip ends on a chequered finish line: the standings stand right behind it. Without standings
-   the finish line hands straight over to the two ways forward. */
-.ro-guide .ro-standings::before,
-.ro-guide:not(:has(.ro-standings:not([hidden]))) .ro-actions::before {
-    content: '';
-    position: absolute;
-    inset: 0 0 auto;
-    height: calc(2 * var(--ro-check));
-    background: repeating-conic-gradient(var(--ro-field) 0 25%, var(--ro-field-ink) 0 50%) 0 0 / calc(2 * var(--ro-check)) calc(2 * var(--ro-check));
+    justify-content: flex-start;
+    gap: var(--lwc-space-3) var(--lwc-space-4);
 }
 
 .ro-guide :is(.ro-button, .ro-text-action) {
@@ -429,63 +304,21 @@
         padding-inline: min(var(--lwc-space-4), 4vw);
     }
 
-    /* Phone poster: the mark heads the frame and the phoenix gets the full width below it. */
+    /* Phone banner: taller, so the mark and the phoenix keep their weight in the narrow frame. */
     .ro-artwork {
-        grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: auto minmax(0, 1fr);
-        aspect-ratio: 1.15;
-        min-height: 0;
+        aspect-ratio: 2;
     }
 
     .ro-artwork .ro-artwork-mark {
-        align-self: start;
-        padding: var(--lwc-space-5) var(--lwc-space-5) 0;
-        font-size: min(2rem, 7vw);
-        transform: none;
+        font-size: 8.5cqi;
     }
 
-    .ro-arena {
-        grid-column: 1;
-        grid-row: 1 / -1;
-    }
-
-    .ro-lanes {
-        inset: -4% -6% auto auto;
-        width: 82%;
-        height: 108%;
+    .ro-artwork .ro-sport-mark {
+        font-size: max(0.5625rem, 2.9cqi);
     }
 
     .ro-phoenix {
-        width: 54%;
-        margin: 4% 0 0 24%;
-    }
-
-    .ro-sport-mark {
-        left: var(--lwc-space-5);
-        top: auto;
-        bottom: 22vw;
-        font-size: min(0.625rem, 2.6vw);
-    }
-
-    .ro-guide .ro-essay {
-        width: calc(100% - 6vw);
-        margin-top: -14vw;
-    }
-
-    .ro-guide .ro-intro {
-        padding-block: var(--lwc-space-5);
-    }
-
-    .ro-guide .ro-intro::before {
-        margin-bottom: var(--lwc-space-4);
-    }
-
-    .ro-guide .ro-body {
-        padding-block: var(--lwc-space-5);
-    }
-
-    .ro-guide .ro-body p {
-        font-size: var(--lwc-type-body);
+        width: 33cqi;
     }
 
     .ro-guide .ro-timeline {
@@ -493,7 +326,7 @@
     }
 
     .ro-timeline-heading {
-        margin-bottom: var(--lwc-space-6);
+        margin-bottom: var(--lwc-space-5);
     }
 
     .ro-milestones {
@@ -506,27 +339,16 @@
         display: block;
         grid-row: auto;
         padding-top: 0;
-        padding-left: calc(var(--ro-node) + var(--lwc-space-4));
+        padding-left: calc(var(--ro-meter) + var(--lwc-space-4));
     }
 
+    /* Stacked, each deadline's meter runs down beside it. */
     .ro-milestones li::before {
-        top: 2px;
-    }
-
-    .ro-milestones li:not(:last-child)::after {
-        top: calc(2px + var(--ro-node));
-        bottom: calc(-1 * var(--lwc-space-5) - 2px);
-        left: calc((var(--ro-node) - var(--ro-track)) / 2);
-        right: auto;
-        width: var(--ro-track);
+        inset: 0 auto 0 0;
+        width: var(--ro-meter);
         height: auto;
         background: linear-gradient(180deg,
-            var(--ro-racing) calc(var(--ro-leg) * 100%), var(--ro-lane) calc(var(--ro-leg) * 100%));
-    }
-
-    .ro-milestones .ro-strip-runner {
-        top: calc(2px + var(--ro-node) + var(--ro-leg) * (100% - var(--ro-node) + var(--lwc-space-5)) - var(--ro-runner) / 2);
-        left: calc((var(--ro-node) - var(--ro-runner)) / 2);
+            var(--ro-racing) calc(var(--ro-progress) * 100%), var(--ro-lane) calc(var(--ro-progress) * 100%));
     }
 
     .ro-guide :is(.ro-button, .ro-text-action) {
@@ -537,7 +359,6 @@
     .ro-guide .ro-actions {
         align-items: stretch;
         flex-direction: column;
-        padding-block: var(--lwc-space-5);
     }
 }
 
@@ -550,15 +371,15 @@
 }
 
 /* ---------- Live clock: the next deadline counts down under its date ----------
-   The digits sit in flap tiles cut from the poster's lane colour, like a race
-   clock beside the track; the day mark and colons stand between them untiled. */
+   Plain figures in the dates' face. Each digit keeps a fixed cell, so the line never shifts
+   as the seconds change; a changed digit drops into its cell. */
 .ro-guide .ro-clock {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.3em;
+    gap: 0.35em;
     max-width: 100%;
     align-items: center;
-    margin-top: var(--lwc-space-3);
+    margin-top: var(--lwc-space-2);
     overflow: hidden;
     color: var(--ro-field-ink);
     font-family: 'Orbitron', 'Roboto', sans-serif;
@@ -572,7 +393,6 @@
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 2px;
     max-width: 100%;
     letter-spacing: 0;
 }
@@ -580,18 +400,13 @@
 .ro-clock-part > span {
     display: inline-grid;
     place-items: center;
-    width: 0.86em;
-    height: 1.5em;
+    width: 0.8em;
+    height: 1.35em;
     text-align: center;
 }
 
 .ro-clock-part > span:not(.is-sep) {
     overflow: hidden;
-    border-radius: 3px;
-    background:
-        linear-gradient(to bottom, transparent calc(50% - 0.5px), rgb(0 0 0 / 34%) 0 calc(50% + 0.5px), transparent 0),
-        color-mix(in srgb, var(--ro-lane) 62%, var(--ro-field));
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ro-field-ink) 10%, transparent);
 }
 
 .ro-clock-part > .is-sep {
@@ -604,7 +419,7 @@
 .ro-guide .ro-standings {
     container-type: inline-size;
     position: relative;
-    padding: calc(var(--lwc-space-7) + 2 * var(--ro-check)) var(--ro-card-pad) var(--lwc-space-6);
+    padding: var(--lwc-space-7) var(--ro-card-pad) var(--lwc-space-6);
     background: var(--lwc-surface);
 }
 
@@ -916,141 +731,38 @@
 }
 
 /* ---------- Motion ---------- */
-@property --ro-leg {
+@property --ro-progress {
     syntax: '<number>';
     inherits: true;
     initial-value: 0;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    /* Poster: the lanes draw themselves, the racing line follows, the phoenix lifts into place. */
-    .ro-lanes rect {
-        stroke-dasharray: 1;
-        animation: ro-draw 1100ms var(--ro-ease-out) both;
-    }
-
-    .ro-lanes rect:nth-child(2) { animation-delay: 110ms; }
-    .ro-lanes rect:nth-child(3) { animation-delay: 220ms; }
-
-    .ro-lanes .ro-racing-line {
-        stroke-dasharray: 1;
-        animation: ro-draw 700ms var(--ro-ease-out) 700ms both;
-    }
-
-    /* Now and then a light runs the racing line, like a timing beam. */
-    .ro-lanes .ro-racing-glint {
-        stroke: var(--ro-field-ink);
-        stroke-width: 5;
-        stroke-linecap: round;
-        stroke-dasharray: 0.1 1.1;
-        stroke-dashoffset: 0.1;
-        opacity: 0.85;
-        animation: ro-glint 7s linear 1.6s infinite;
-    }
-
-    .ro-phoenix {
-        animation: ro-rise 820ms var(--ro-ease-out) 220ms both;
-    }
-
-    .ro-artwork .ro-artwork-mark {
-        animation: ro-slide-in 560ms var(--ro-ease-out) 80ms both;
-    }
-
-    .ro-artwork-mark span {
-        display: inline-block;
-        animation: ro-spin-in 520ms var(--ro-ease-settle) 380ms both;
-    }
-
-    .ro-sport-mark {
-        animation: ro-fade-in 600ms var(--ro-ease-out) 900ms both;
-    }
-
-    .ro-guide .ro-essay {
-        animation: ro-sheet-fade 620ms var(--ro-ease-out) 120ms both;
-    }
-
     /* Bands below the fold arrive as they scroll in. */
-    .ro-timeline.ro-reveal > :not(script, .ro-milestones),
+    .ro-timeline.ro-reveal > :not(script),
     .ro-actions.ro-reveal > * {
         transition: opacity 420ms var(--ro-ease-out), transform 420ms var(--ro-ease-out);
     }
 
-    .ro-timeline.ro-reveal:not(.is-in) > :not(script, .ro-milestones),
+    .ro-timeline.ro-reveal:not(.is-in) > :not(script),
     .ro-actions.ro-reveal:not(.is-in) > * {
         opacity: 0;
         transform: translateY(16px);
     }
 
-    .ro-timeline.ro-reveal > .ro-timeline-note { transition-delay: 700ms; }
+    .ro-timeline.ro-reveal > .ro-timeline-note { transition-delay: 240ms; }
     .ro-actions.ro-reveal > :nth-child(2) { transition-delay: 90ms; }
 
-    /* Milestones: each node pops, its leg of rail runs out to the next, then the text follows. */
+    /* Once the band is in, each meter fills to today's progress, one deadline after another. */
     .ro-milestones li:nth-child(2) { --ro-i: 1; }
     .ro-milestones li:nth-child(3) { --ro-i: 2; }
 
-    .ro-timeline.ro-reveal .ro-milestones li::before {
-        transition: transform 360ms var(--ro-ease-settle) calc(120ms + var(--ro-i, 0) * 180ms);
-    }
-
-    .ro-timeline.ro-reveal .ro-milestones li::after {
-        transform-origin: 0 50%;
-        transition: transform 520ms var(--ro-ease-out) calc(220ms + var(--ro-i, 0) * 180ms);
-    }
-
     .ro-timeline.ro-reveal .ro-milestones li {
-        transition: --ro-leg 900ms var(--ro-ease-out) calc(500ms + var(--ro-i, 0) * 180ms);
-    }
-
-    .ro-timeline.ro-reveal .ro-milestones li > * {
-        transition: opacity 360ms var(--ro-ease-out), transform 360ms var(--ro-ease-out);
-        transition-delay: calc(200ms + var(--ro-i, 0) * 180ms);
+        transition: --ro-progress 700ms var(--ro-ease-out) calc(200ms + var(--ro-i, 0) * 140ms);
     }
 
     .ro-timeline.ro-reveal:not(.is-in) .ro-milestones li {
-        --ro-leg: 0 !important;
-    }
-
-    .ro-timeline.ro-reveal:not(.is-in) .ro-milestones li::before {
-        transform: scale(0);
-    }
-
-    .ro-timeline.ro-reveal:not(.is-in) .ro-milestones li::after {
-        transform: scaleX(0);
-    }
-
-    .ro-timeline.ro-reveal:not(.is-in) .ro-milestones li > * {
-        opacity: 0;
-        transform: translateY(10px);
-    }
-
-    /* Dates are the strip's fixed marks: they fade in where they stand, so the next deadline's
-       ping, drawn from its date, never rides the rise away from its node. */
-    .ro-timeline.ro-reveal:not(.is-in) .ro-milestones li > time {
-        transform: none;
-    }
-
-    /* The runner pops onto the rail with the first node, then runs its leg as the fill draws. */
-    .ro-timeline.ro-reveal .ro-milestones li > .ro-strip-runner {
-        transition: transform 360ms var(--ro-ease-settle) 300ms;
-    }
-
-    .ro-timeline.ro-reveal:not(.is-in) .ro-milestones li > .ro-strip-runner {
-        opacity: 1;
-        transform: scale(0);
-    }
-
-    /* The next deadline breathes: a ring pings out from its node, and its clock digits roll. */
-    .ro-guide .ro-milestones li[data-ro-state='next'] time::before {
-        content: '';
-        position: absolute;
-        top: 0;
-        left: 0;
-        width: var(--ro-node);
-        height: var(--ro-node);
-        border: 2px solid var(--ro-racing);
-        border-radius: 50%;
-        pointer-events: none;
-        animation: ro-ping 2.4s var(--ro-ease-out) 1.2s infinite both;
+        --ro-progress: 0 !important;
     }
 
     .ro-clock-part .is-rolling {
@@ -1087,50 +799,15 @@
         box-shadow: 0 14px 26px -16px rgb(0 0 0 / 55%), 0 0 0 1px var(--lwc-border);
     }
 
-    /* The champion's moment: a gold ring bursts off the portrait and light sweeps the plinth. */
-    .ro-step.is-crowned .ro-step-portrait::after {
-        content: '';
-        position: absolute;
-        inset: -3px;
-        border: 3px solid var(--ro-metal);
-        border-radius: 50%;
-        pointer-events: none;
-        animation: ro-burst 900ms var(--ro-ease-out) both;
-    }
-
-    .ro-step.is-crowned .ro-step-block::after {
-        content: '';
-        position: absolute;
-        inset: 0;
-        background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 55%) 50%, transparent 70%);
-        transform: translateX(-110%);
-        pointer-events: none;
-        animation: ro-sweep 900ms var(--ro-ease-out) 120ms both;
-    }
-
     .ro-step.is-skeleton :is(.ro-step-portrait, .ro-step-name, .ro-step-block),
     .ro-row.is-skeleton {
         animation: ro-breathe 1.4s ease-in-out infinite alternate;
     }
 
-    /* Calls to action: lift on hover, the arrow leans in, a sheen crosses the green; press sinks. */
+    /* Calls to action: lift on hover and the arrow leans in; press sinks. */
     .ro-guide :is(.ro-button, .ro-text-action) > span {
         display: inline-block;
         transition: transform 200ms var(--ro-ease-out);
-    }
-
-    .ro-guide .ro-button {
-        position: relative;
-        overflow: hidden;
-    }
-
-    .ro-guide .ro-button::after {
-        content: '';
-        position: absolute;
-        inset: 0;
-        background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 26%) 50%, transparent 65%);
-        transform: translateX(-120%);
-        pointer-events: none;
     }
 
     .ro-guide :is(.ro-button, .ro-text-action):is(:hover, :focus-visible) {
@@ -1145,11 +822,6 @@
         box-shadow: var(--lwc-shadow-sm);
     }
 
-    .ro-guide .ro-button:is(:hover, :focus-visible)::after {
-        transform: translateX(120%);
-        transition: transform 700ms var(--ro-ease-out);
-    }
-
     .ro-guide :is(.ro-button, .ro-text-action):is(:hover, :focus-visible) > span {
         transform: translateX(4px);
     }
@@ -1159,53 +831,22 @@
         box-shadow: var(--lwc-shadow-sm);
         transition-duration: 80ms;
     }
-
-    /* When the closing band arrives, the join button calls once. */
-    .ro-actions.ro-reveal.is-in .ro-button {
-        animation: ro-call 1200ms var(--ro-ease-out) 520ms;
-    }
 }
 
-@keyframes ro-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-@keyframes ro-glint {
-    0% { stroke-dashoffset: 0.1; }
-    16%, 100% { stroke-dashoffset: -1.1; }
-}
-@keyframes ro-rise {
-    from { opacity: 0; transform: translateY(22px) rotate(-17deg) scale(0.94); }
-    to { opacity: 0.93; transform: rotate(-9deg); }
-}
-@keyframes ro-slide-in { from { opacity: 0; translate: -18px 0; } }
-@keyframes ro-spin-in { from { opacity: 0; transform: rotate(-135deg) scale(0.4); } }
-@keyframes ro-fade-in { from { opacity: 0; } }
-@keyframes ro-sheet-fade { from { opacity: 0.2; } }
-/* A changed digit drops into its tile from above, clipped by the tile like a flap. */
+/* A changed digit drops into its cell from above, clipped by the cell. */
 @keyframes ro-roll {
     from { transform: translateY(-100%); }
-}
-@keyframes ro-ping {
-    0% { opacity: 0.9; transform: scale(1); }
-    70%, 100% { opacity: 0; transform: scale(2.4); }
 }
 @keyframes ro-pop {
     0% { transform: scale(0); }
     70% { transform: scale(1.18); }
 }
 @keyframes ro-climb-flash { from { background-color: var(--lwc-success-soft); } }
-@keyframes ro-burst {
-    from { opacity: 1; transform: scale(1); }
-    to { opacity: 0; transform: scale(1.7); }
-}
-@keyframes ro-sweep { to { transform: translateX(110%); } }
 @keyframes ro-breathe { from { opacity: 1; } to { opacity: 0.55; } }
-@keyframes ro-call {
-    from { box-shadow: var(--lwc-shadow-md), 0 0 0 0 var(--lwc-accent); }
-    to { box-shadow: var(--lwc-shadow-md), 0 0 0 16px transparent; }
-}
 
 @media (max-width: 700px) {
     .ro-guide .ro-standings {
-        padding-top: calc(var(--lwc-space-6) + 2 * var(--ro-check));
+        padding-top: var(--lwc-space-6);
         padding-bottom: var(--lwc-space-5);
     }
 
@@ -1241,21 +882,6 @@
             radial-gradient(circle 18px at calc(var(--lwc-space-2) + 1.5rem + var(--lwc-space-3) + 18px) 50%, var(--lwc-surface-muted) 98%, transparent),
             linear-gradient(var(--lwc-surface-muted) 0 0) var(--ro-skeleton-text) 19px / 40% 0.75rem no-repeat,
             linear-gradient(var(--lwc-surface-muted) 0 0) var(--ro-skeleton-text) 42px / calc(100% - var(--ro-skeleton-text) - var(--lwc-space-2)) 4px no-repeat;
-    }
-}
-
-/* The phone rail runs down, so its legs grow downwards. */
-@media (max-width: 700px) and (prefers-reduced-motion: no-preference) {
-    .ro-timeline.ro-reveal .ro-milestones li::after {
-        transform-origin: 50% 0;
-    }
-
-    .ro-timeline.ro-reveal:not(.is-in) .ro-milestones li::after {
-        transform: scaleY(0);
-    }
-
-    .ro-guide .ro-milestones li[data-ro-state='next'] time::before {
-        top: 2px;
     }
 }
 
@@ -1317,40 +943,25 @@
     .ro-row-link .ro-climb { margin-right: 0; }
 }
 
-/* Enlarged text needs the same vertical race strip as a narrow viewport. */
+/* Enlarged text needs the same stacked band as a narrow viewport. */
 .ro-timeline { container: ro-timeline / inline-size; }
 @container ro-timeline (max-width: 36rem) {
-    .ro-clock-part { gap: 1px; }
     .ro-clock-part > .is-sep { padding-inline: 0; }
     .ro-milestones { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; row-gap: var(--lwc-space-5); }
     .ro-milestones li {
         display: block;
         grid-row: auto;
         padding-top: 0;
-        padding-left: calc(var(--ro-node) + var(--lwc-space-4));
+        padding-left: calc(var(--ro-meter) + var(--lwc-space-4));
     }
-    .ro-milestones li::before { top: 2px; }
-    .ro-milestones li:not(:last-child)::after {
-        top: calc(2px + var(--ro-node));
-        bottom: calc(-1 * var(--lwc-space-5) - 2px);
-        left: calc((var(--ro-node) - var(--ro-track)) / 2);
-        right: auto;
-        width: var(--ro-track);
+    .ro-milestones li::before {
+        inset: 0 auto 0 0;
+        width: var(--ro-meter);
         height: auto;
         background: linear-gradient(180deg,
-            var(--ro-racing) calc(var(--ro-leg) * 100%), var(--ro-lane) calc(var(--ro-leg) * 100%));
-    }
-    .ro-milestones .ro-strip-runner {
-        top: calc(2px + var(--ro-node) + var(--ro-leg) * (100% - var(--ro-node) + var(--lwc-space-5)) - var(--ro-runner) / 2);
-        left: calc((var(--ro-node) - var(--ro-runner)) / 2);
-    }
-    @media (prefers-reduced-motion: no-preference) {
-        .ro-timeline.ro-reveal .ro-milestones li::after { transform-origin: 50% 0; }
-        .ro-timeline.ro-reveal:not(.is-in) .ro-milestones li::after { transform: scaleY(0); }
-        .ro-guide .ro-milestones li[data-ro-state='next'] time::before { top: 2px; }
+            var(--ro-racing) calc(var(--ro-progress) * 100%), var(--ro-lane) calc(var(--ro-progress) * 100%));
     }
 }
-
 
 /* ---------- The chase: the pack measured against the podium ----------
    The podium and pack share one centred column (landing-sheet resets list
@@ -1450,303 +1061,5 @@
     .ro-row.is-chasing .ro-row-bar::after,
     .ro-step-block {
         transition: none;
-    }
-}
-
-
-/* ---------- The race, page-long ----------
-   The poster's track does not stop at the poster. A dashed lane leaves the
-   poster's lower edge and runs down the gutter beside the sheet to the
-   chequered finish line, with a waypoint at every section. The runner (the
-   racing colour) holds the reader's line and fills the lane behind it, each
-   waypoint lights as it is passed, and when the runner reaches the finish the
-   whole lane turns to the racing colour and its ring to gold. The two facts
-   paragraphs become lanes of their own, marked with a flag and a caution
-   sign. No new words. */
-.ro-guide {
-    position: relative;
-}
-
-.ro-lane {
-    /* The lane's axis sits 40px out from the sheet, or mid-gutter where the gutter is narrower. */
-    --ro-axis: max(-40px, calc(var(--ro-gutter, 80px) * -0.5));
-    --ro-lane-width: 4px;
-    --ro-stop: 14px;
-    --ro-runner: 18px;
-    --ro-runner-ring: 3px;
-    --ro-runner-glow: 18px;
-    --ro-lane-track: color-mix(in srgb, var(--ro-lane) 70%, transparent);
-    position: absolute;
-    z-index: 0;
-    width: 0;
-    pointer-events: none;
-}
-
-/* The dashed track. */
-.ro-lane::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: calc(var(--ro-axis) - var(--ro-lane-width) / 2);
-    width: var(--ro-lane-width);
-    border-radius: var(--ro-lane-width);
-    background: repeating-linear-gradient(to bottom, var(--ro-lane-track) 0 12px, transparent 12px 22px);
-}
-
-/* The filled lane rides up from the runner and is cut off at the start line. */
-.ro-lane-trail {
-    position: absolute;
-    inset: 0;
-    overflow: visible clip;
-}
-
-.ro-lane-fill,
-.ro-lane-runner {
-    position: sticky;
-    top: var(--ro-line, 38vh);
-    display: block;
-    height: 0;
-}
-
-.ro-lane-fill::before {
-    content: "";
-    position: absolute;
-    bottom: 0;
-    left: calc(var(--ro-axis) - var(--ro-lane-width) / 2);
-    width: var(--ro-lane-width);
-    height: 150vh;
-    border-radius: var(--ro-lane-width);
-    background: linear-gradient(to top, var(--ro-racing), color-mix(in srgb, var(--ro-racing) 30%, transparent));
-    box-shadow: 0 0 12px color-mix(in srgb, var(--ro-racing) 45%, transparent);
-}
-
-.ro-lane-runner {
-    z-index: 2;
-}
-
-.ro-lane-runner::after {
-    content: "";
-    position: absolute;
-    left: calc(var(--ro-axis) - var(--ro-runner) / 2);
-    top: calc(var(--ro-runner) / -2);
-    width: var(--ro-runner);
-    height: var(--ro-runner);
-    border-radius: 50%;
-    background: var(--ro-field);
-    box-shadow: 0 0 0 var(--ro-runner-ring) var(--ro-racing), 0 0 var(--ro-runner-glow) 2px color-mix(in srgb, var(--ro-racing) 60%, transparent);
-}
-
-.ro-lane-mark {
-    position: absolute;
-    z-index: 1;
-    left: calc(var(--ro-axis) - var(--ro-stop) / 2);
-    width: var(--ro-stop);
-    height: var(--ro-stop);
-    margin-top: calc(var(--ro-stop) / -2);
-    border-radius: 50%;
-    background: var(--lwc-surface, #fff);
-    box-shadow: inset 0 0 0 2px var(--ro-lane-track);
-}
-
-.ro-lane-mark.is-passed {
-    background: var(--ro-racing);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ro-racing) 25%, transparent);
-    transform: scale(1.1);
-}
-
-/* The finish waypoint is a chequered flag tile; it stays on top of the runner. */
-.ro-lane-mark.is-finish {
-    z-index: 3;
-    left: calc(var(--ro-axis) - var(--ro-runner) / 2);
-    width: var(--ro-runner);
-    height: var(--ro-runner);
-    margin-top: calc(var(--ro-runner) / -2);
-    border-radius: 3px;
-    background: repeating-conic-gradient(var(--ro-field) 0 25%, var(--ro-field-ink) 0 50%) 0 0 / calc(var(--ro-runner) / 2) calc(var(--ro-runner) / 2);
-    box-shadow: 0 0 0 2px var(--ro-lane-track);
-    transform: none;
-}
-
-.ro-lane.is-finished .ro-lane-fill::before {
-    background: var(--ro-racing);
-}
-
-.ro-lane.is-finished .ro-lane-runner::after {
-    box-shadow: 0 0 0 var(--ro-runner-ring) var(--lwc-gold, #f5c542), 0 0 calc(var(--ro-runner-glow) + 4px) 4px color-mix(in srgb, var(--lwc-gold, #f5c542) 55%, transparent);
-}
-
-.ro-lane.is-finished .ro-lane-mark.is-finish {
-    box-shadow: 0 0 0 2px var(--lwc-gold, #f5c542);
-}
-
-.ro-lane.is-live .ro-lane-mark {
-    transition: box-shadow 220ms ease, background-color 220ms ease, transform 280ms var(--ro-ease-settle);
-}
-
-.ro-lane.is-live .ro-lane-runner::after,
-.ro-lane.is-live .ro-lane-fill::before {
-    transition: box-shadow 220ms ease, background 220ms ease;
-}
-
-@media (prefers-color-scheme: dark) {
-    .ro-lane {
-        --ro-lane-track: color-mix(in srgb, var(--ro-lane), var(--ro-field-ink) 30%);
-    }
-}
-
-/* Phones keep a slim lane in the narrow gutter beside the sheet. */
-@media (max-width: 700px) {
-    .ro-lane {
-        --ro-lane-width: 2px;
-        --ro-stop: 9px;
-        --ro-runner: 12px;
-        --ro-runner-ring: 2px;
-        --ro-runner-glow: 8px;
-        --ro-lane-lead: 14px;
-    }
-
-    .ro-lane::before {
-        background: repeating-linear-gradient(to bottom, var(--ro-lane-track) 0 8px, transparent 8px 14px);
-    }
-
-    .ro-lane-fill::before {
-        width: 3px;
-        left: calc(var(--ro-axis) - 1.5px);
-        box-shadow: 0 0 6px color-mix(in srgb, var(--ro-racing) 45%, transparent);
-    }
-
-    .ro-lane-mark.is-passed {
-        box-shadow: 0 0 0 2px color-mix(in srgb, var(--ro-racing) 25%, transparent);
-    }
-
-    .ro-lane-mark.is-finish {
-        border-radius: 2px;
-    }
-}
-
-@media (forced-colors: active), print {
-    .ro-lane {
-        display: none;
-    }
-}
-
-/* The two facts become lanes: flag for what you get, caution for what does not carry over. */
-.ro-guide .ro-body {
-    display: grid;
-    gap: var(--lwc-space-4);
-    container: ro-body / inline-size;
-}
-
-.ro-guide .ro-body p {
-    position: relative;
-    padding: var(--lwc-space-4) var(--lwc-space-5) var(--lwc-space-4) calc(var(--lwc-space-5) + 2.25rem);
-    border-radius: var(--lwc-radius-md);
-    background: var(--lwc-surface-muted, #eef2f5);
-    box-shadow: inset 4px 0 0 var(--ro-racing);
-}
-
-.ro-guide .ro-body p + p {
-    margin-top: 0;
-    box-shadow: inset 4px 0 0 var(--lwc-warning, #b7791f);
-}
-
-.ro-guide .ro-body p::before {
-    content: "\f11e" / "";
-    position: absolute;
-    left: var(--lwc-space-4);
-    top: calc(var(--lwc-space-4) + 0.3em);
-    display: grid;
-    place-items: center;
-    width: 1.75rem;
-    height: 1.75rem;
-    border-radius: 50%;
-    background: var(--ro-field);
-    box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 35%, transparent);
-    color: var(--ro-racing);
-    font-family: "Font Awesome 6 Free";
-    font-size: 0.8rem;
-    font-weight: 900;
-}
-
-.ro-guide .ro-body p + p::before {
-    content: "\f071" / "";
-    color: var(--lwc-gold, #f5c542);
-}
-
-/* The fact lanes arrive with the page's other bands, once: each slides in and
-   its edge draws, then its badge settles. */
-@media (prefers-reduced-motion: no-preference) {
-    .ro-body.ro-reveal > p {
-        transition: opacity 420ms var(--ro-ease-out), transform 420ms var(--ro-ease-out), box-shadow 420ms var(--ro-ease-out) 160ms;
-    }
-
-    .ro-body.ro-reveal > p::before {
-        transition: transform 360ms var(--ro-ease-settle) 240ms;
-    }
-
-    .ro-body.ro-reveal > p + p {
-        transition-delay: 90ms, 90ms, 250ms;
-    }
-
-    .ro-body.ro-reveal > p + p::before {
-        transition-delay: 330ms;
-    }
-
-    .ro-body.ro-reveal:not(.is-in) > p {
-        opacity: 0;
-        transform: translateX(-18px);
-        box-shadow: inset 0 0 0 var(--ro-racing);
-    }
-
-    .ro-body.ro-reveal:not(.is-in) > p + p {
-        box-shadow: inset 0 0 0 var(--lwc-warning, #b7791f);
-    }
-
-    .ro-body.ro-reveal:not(.is-in) > p::before {
-        transform: scale(0.6);
-    }
-
-    /* The lane arrives with the sheet it runs beside. */
-    .ro-lane {
-        animation: ro-sheet-fade 620ms var(--ro-ease-out) 120ms both;
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .ro-lane.is-live .ro-lane-mark,
-    .ro-lane.is-live .ro-lane-runner::after,
-    .ro-lane.is-live .ro-lane-fill::before {
-        transition: none;
-    }
-}
-
-/* Phones give the facts the card's full width: the badge leads the first line, and the
-   lines below it run back under it instead of keeping a badge column. */
-@media (max-width: 700px) {
-    .ro-guide .ro-body p {
-        padding: var(--lwc-space-4);
-    }
-
-    .ro-guide .ro-body p::before {
-        position: static;
-        float: left;
-        width: 1.6rem;
-        height: 1.6rem;
-        margin: 0.05em 0.6em 0 0;
-        font-size: 0.75rem;
-    }
-}
-
-/* At large text sizes a permanent badge column can leave only a few letters per line. */
-@container ro-body (max-width: 13rem) {
-    .ro-guide .ro-body p {
-        padding: min(var(--lwc-space-4), 7cqi);
-    }
-
-    .ro-guide .ro-body p::before {
-        position: static;
-        float: none;
-        margin: 0 0 0.4em;
     }
 }

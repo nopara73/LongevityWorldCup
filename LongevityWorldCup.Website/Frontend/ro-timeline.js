@@ -5,13 +5,13 @@
 
     const guide = list.closest('.ro-guide');
     const standings = guide?.querySelector('[data-ro-standings]');
-    // No-script pages use the finish-line fallback. Measure the enhanced board only after revealing it.
+    // No-script pages go straight from the timeline to the actions. Measure the board only after revealing it.
     if (standings) standings.hidden = false;
     const defaultPortrait = script.dataset.defaultPortrait || '';
     const motionQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
     const moving = () => !motionQuery?.matches;
 
-    // ---- Closing timeline: live states, rail legs and the ticking clock ----
+    // ---- Closing timeline: live states, meter progress and the ticking clock ----
 
     const items = [...list.children];
     // Date-only milestones include their entire UTC calendar day, independently
@@ -23,10 +23,6 @@
     let timer;
     let clockTimer;
     let clock;
-    // Today's runner rides the leg that is under way, between the last deadline passed and the next.
-    const runner = document.createElement('span');
-    runner.className = 'ro-strip-runner';
-    runner.setAttribute('aria-hidden', 'true');
 
     // The clock is a row of single characters so only the digits that change roll.
     const renderClock = (host, text) => {
@@ -97,12 +93,10 @@
                 if (state === 'next') item.setAttribute('aria-current', 'step');
                 else item.removeAttribute('aria-current');
             }
-            const leg = i + 1 < ends.length ? (now - ends[i]) / (ends[i + 1] - ends[i]) : 0;
-            item.style.setProperty('--ro-leg', String(Math.min(1, Math.max(0, leg))));
+            // Each deadline's meter fills with the share of its run-up already behind us.
+            const progress = state === 'past' ? 1 : state === 'next' && i > 0 ? (now - ends[i - 1]) / (ends[i] - ends[i - 1]) : 0;
+            item.style.setProperty('--ro-progress', String(Math.min(1, Math.max(0, progress))));
         });
-        const running = next > 0 ? items[next - 1] : null;
-        if (!running) runner.remove();
-        else if (runner.parentElement !== running) running.prepend(runner);
         list.dataset.roLive = '';
         tick();
         // Refresh progress while open, and meet the next deadline exactly.
@@ -135,7 +129,7 @@
         if (Array.isArray(callbacks)) callbacks.forEach(callback => callback());
     };
 
-    const bands = guide ? [...guide.querySelectorAll('.ro-body, .ro-timeline, .ro-standings, .ro-actions')] : [];
+    const bands = guide ? [...guide.querySelectorAll('.ro-timeline, .ro-standings, .ro-actions')] : [];
     if (bands.length && 'IntersectionObserver' in window && moving()) {
         const fold = window.innerHeight;
         const observer = new IntersectionObserver(entries => entries.forEach(entry => {
@@ -158,7 +152,6 @@
 
     // ---- Standings board: the current top of the Ultimate League ----
 
-    const remeasureLane = addReadingLane();
     if (!standings) return;
 
     const podium = standings.querySelector('.ro-podium');
@@ -413,7 +406,7 @@
     });
 
     const fail = () => {
-        // Without data the finish line hands straight over to the closing actions.
+        // Without data the timeline hands straight over to the closing actions.
         settleEntrance();
         standings.remove();
     };
@@ -428,117 +421,5 @@
         })
         .then(rows => { if (!controller.signal.aborted) render(rows); })
         .catch(fail)
-        .finally(() => {
-            clearTimeout(deadline);
-            remeasureLane?.();
-        });
-
-    // The runner and the filled track are CSS-sticky. JavaScript measures the
-    // section boundaries when the page changes, then lights the marks as they pass.
-    function addReadingLane() {
-        const essay = guide?.querySelector('.ro-essay');
-        if (!essay) return;
-        const poster = guide.querySelector('.ro-artwork');
-        const sections = [...essay.querySelectorAll(':scope > :is(.ro-body, .ro-timeline)')];
-
-        const lane = document.createElement('div');
-        lane.className = 'ro-lane';
-        lane.setAttribute('aria-hidden', 'true');
-        const trail = document.createElement('span');
-        trail.className = 'ro-lane-trail';
-        const fill = document.createElement('span');
-        fill.className = 'ro-lane-fill';
-        trail.append(fill);
-        const runner = document.createElement('span');
-        runner.className = 'ro-lane-runner';
-        lane.append(trail, runner);
-
-        const mark = (finish = false) => {
-            const element = document.createElement('span');
-            element.className = finish ? 'ro-lane-mark is-finish' : 'ro-lane-mark';
-            lane.append(element);
-            return element;
-        };
-        const marks = [mark(), ...sections.map(() => mark()), mark(true)];
-        guide.append(lane);
-
-        let positions = [];
-        let length = 0;
-        let line = 0;
-        let laneTop = 0;
-        let frame = 0;
-        let needsLayout = true;
-
-        function measure(scrollTop) {
-            const finish = essay.querySelector(':scope > .ro-standings:not([hidden])') || essay.querySelector(':scope > .ro-actions');
-            if (!finish) {
-                lane.hidden = true;
-                positions = [];
-                length = 0;
-                return;
-            }
-
-            // Finish all geometry reads before positioning the lane or its marks.
-            const essayTop = essay.offsetTop;
-            const left = essay.offsetLeft;
-            const posterEnd = poster ? poster.offsetTop + poster.offsetHeight : 0;
-            const lead = parseFloat(getComputedStyle(lane).getPropertyValue('--ro-lane-lead')) || 0;
-            const top = Math.max(essayTop, posterEnd + lead);
-            const start = top - essayTop - essay.clientTop;
-            const check = parseFloat(getComputedStyle(guide).getPropertyValue('--ro-check')) || 0;
-            const guideBox = guide.getBoundingClientRect();
-            const height = window.innerHeight;
-            const lastScroll = document.documentElement.scrollHeight - height;
-            laneTop = guideBox.top + scrollTop + top;
-            length = Math.max(0, finish.offsetTop + check - start);
-            positions = [0, ...sections.map(section => section.offsetTop - start), length];
-            // A short page may need a lower reading line to reach the finish.
-            line = Math.round(Math.min(height - 24, Math.max(height * 0.38, laneTop + length - lastScroll)));
-
-            lane.hidden = false;
-            lane.style.top = `${top}px`;
-            lane.style.left = `${left}px`;
-            lane.style.height = `${length}px`;
-            lane.style.setProperty('--ro-gutter', `${guideBox.left + left}px`);
-            lane.style.setProperty('--ro-line', `${line}px`);
-            marks.forEach((element, i) => {
-                const y = positions[i];
-                element.hidden = i > 0 && i < marks.length - 1 && (y <= 0 || y >= length);
-                element.style.top = `${y}px`;
-            });
-        }
-
-        function update() {
-            frame = 0;
-            const scrollTop = window.scrollY;
-            if (needsLayout) {
-                needsLayout = false;
-                measure(scrollTop);
-            }
-            const at = Math.min(Math.max(line - laneTop + scrollTop, 0), length);
-            positions.forEach((y, i) => marks[i].classList.toggle('is-passed', y <= at + 0.5));
-            lane.classList.toggle('is-finished', length > 0 && at >= length - 0.5);
-        }
-        const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
-        const remeasure = () => { needsLayout = true; schedule(); };
-
-        window.addEventListener('scroll', schedule, { passive: true });
-        window.addEventListener('resize', remeasure);
-        if (typeof ResizeObserver === 'function') {
-            const resized = new ResizeObserver(remeasure);
-            resized.observe(essay);
-            resized.observe(document.body);
-        }
-        if (document.readyState !== 'complete') window.addEventListener('load', remeasure, { once: true });
-        requestAnimationFrame(() => {
-            // Share the sheet's entrance clock, including when this script loads late.
-            const entrance = element => element.getAnimations?.().find(animation => animation.animationName === 'ro-sheet-fade');
-            const sheetEntrance = entrance(essay);
-            const laneEntrance = entrance(lane);
-            if (sheetEntrance && laneEntrance) sheetEntrance.ready.then(() => { laneEntrance.startTime = sheetEntrance.startTime; }, () => {});
-            requestAnimationFrame(() => lane.classList.add('is-live'));
-        });
-        schedule();
-        return remeasure;
-    }
+        .finally(() => clearTimeout(deadline));
 })();

@@ -11,15 +11,15 @@ public sealed class RejuvenationOlympicsRaceStripBrowserTests(
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
-    [InlineData("2026-10-21T12:00:00Z", "next,future,future", 0, 0)]
-    [InlineData("2026-10-30T23:59:59.999Z", "next,future,future", 0, 0)]
-    [InlineData("2026-10-31T00:00:00Z", "past,next,future", 0, 0)]
-    [InlineData("2027-01-14T12:00:00Z", "past,next,future", 0.5, 0)]
-    [InlineData("2027-03-31T00:00:00Z", "past,past,next", 1, 0)]
-    [InlineData("2027-04-08T00:00:00Z", "past,past,next", 1, 0.5)]
-    [InlineData("2027-04-16T00:00:00Z", "past,past,past", 1, 1)]
-    [InlineData("2027-05-01T12:00:00Z", "past,past,past", 1, 1)]
-    public async Task Timeline_TracksTodayAlongTheRaceStrip(string now, string states, double firstLeg, double secondLeg)
+    [InlineData("2026-10-21T12:00:00Z", "next,future,future", 0, 0, 0)]
+    [InlineData("2026-10-30T23:59:59.999Z", "next,future,future", 0, 0, 0)]
+    [InlineData("2026-10-31T00:00:00Z", "past,next,future", 1, 0, 0)]
+    [InlineData("2027-01-14T12:00:00Z", "past,next,future", 1, 0.5, 0)]
+    [InlineData("2027-03-31T00:00:00Z", "past,past,next", 1, 1, 0)]
+    [InlineData("2027-04-08T00:00:00Z", "past,past,next", 1, 1, 0.5)]
+    [InlineData("2027-04-16T00:00:00Z", "past,past,past", 1, 1, 1)]
+    [InlineData("2027-05-01T12:00:00Z", "past,past,past", 1, 1, 1)]
+    public async Task Timeline_FillsEachDeadlinesMeterUpToToday(string now, string states, double first, double second, double third)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -34,72 +34,57 @@ public sealed class RejuvenationOlympicsRaceStripBrowserTests(
             """
             () => {
                 const items = [...document.querySelectorAll('.ro-milestones li')];
-                const leg = item => parseFloat(getComputedStyle(item).getPropertyValue('--ro-leg'));
                 return {
                     States: items.map(item => item.dataset.roState ?? '').join(','),
-                    FirstLeg: leg(items[0]),
-                    SecondLeg: leg(items[1]),
-                    Strip: getComputedStyle(document.querySelector('.ro-timeline')).backgroundColor,
+                    Progress: items.map(item => parseFloat(getComputedStyle(item).getPropertyValue('--ro-progress'))),
+                    Band: getComputedStyle(document.querySelector('.ro-timeline')).backgroundColor,
                     Poster: getComputedStyle(document.querySelector('.ro-artwork')).backgroundColor,
-                    PastNodes: items.filter(item => item.dataset.roState === 'past')
-                        .map(item => getComputedStyle(item, '::before').backgroundColor),
-                    Racing: getComputedStyle(items[0], '::before').borderTopColor,
-                    NextHalo: items.filter(item => item.dataset.roState === 'next')
-                        .map(item => getComputedStyle(item, '::before').boxShadow)
+                    Meters: items.map(item => getComputedStyle(item, '::before').backgroundImage),
+                    Accent: getComputedStyle(document.querySelector('.ro-timeline-heading a')).color,
+                    NextDates: items.filter(item => item.dataset.roState === 'next')
+                        .map(item => getComputedStyle(item.querySelector('time')).color)
                 };
             }
             """);
 
         Assert.Equal(states, timeline.States);
-        Assert.True(double.IsFinite(timeline.FirstLeg) && double.IsFinite(timeline.SecondLeg));
-        Assert.Equal(firstLeg, timeline.FirstLeg, precision: 10);
-        Assert.Equal(secondLeg, timeline.SecondLeg, precision: 10);
-        Assert.Equal(timeline.Poster, timeline.Strip);
-        Assert.All(timeline.PastNodes, color => Assert.Equal(timeline.Racing, color));
-        Assert.All(timeline.NextHalo, shadow => Assert.NotEqual("none", shadow));
+        Assert.Equal(new[] { first, second, third }, timeline.Progress);
+        Assert.Equal(timeline.Poster, timeline.Band);
+        Assert.All(timeline.Meters, meter => Assert.Contains("linear-gradient", meter));
+        Assert.All(timeline.NextDates, color => Assert.Equal(timeline.Accent, color));
     }
 
     [Theory]
-    [InlineData("2026-10-21T12:00:00Z", -1, 0, 1440)]
-    [InlineData("2027-01-14T12:00:00Z", 0, 0.5, 1440)]
-    [InlineData("2027-04-08T00:00:00Z", 1, 0.5, 1440)]
-    [InlineData("2027-05-01T12:00:00Z", -1, 0, 1440)]
-    [InlineData("2027-01-14T12:00:00Z", 0, 0.5, 390)]
-    public async Task Runner_StandsAtTodayOnTheLegUnderWayAndTheColumnsShareRows(string now, int leg, double progress, int width)
+    [InlineData(1440)]
+    [InlineData(390)]
+    public async Task Meter_HeadsEachColumnOrRunsBesideEachStackedDeadline(int width)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
             ViewportSize = new() { Width = width, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
-        await page.Clock.SetFixedTimeAsync(DateTime.Parse(now, null, System.Globalization.DateTimeStyles.AdjustToUniversal));
+        await page.Clock.SetFixedTimeAsync(new DateTime(2027, 1, 14, 12, 0, 0, DateTimeKind.Utc));
         await page.GotoAsync("/rejuvenation-olympics");
         await Assertions.Expect(page.Locator(".ro-milestones[data-ro-live]")).ToHaveCountAsync(1);
-        var runner = page.Locator(".ro-strip-runner");
-        if (leg < 0)
-        {
-            await Assertions.Expect(runner).ToHaveCountAsync(0);
-            return;
-        }
-
-        await Assertions.Expect(page.Locator($".ro-milestones > li:nth-child({leg + 1}) > .ro-strip-runner")).ToHaveCountAsync(1);
-        var offsets = await runner.EvaluateAsync<double[]>("""
-            (runner, progress) => {
-                const item = runner.parentElement.getBoundingClientRect();
-                const next = runner.parentElement.nextElementSibling.getBoundingClientRect();
-                const node = parseFloat(getComputedStyle(runner.closest('.ro-milestones')).getPropertyValue('--ro-node'));
-                const box = runner.getBoundingClientRect();
-                const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
-                const vertical = next.top >= item.bottom - 1;
-                // The fill runs from the end of this node to the start of the next one.
-                const nodeTop = vertical ? parseFloat(getComputedStyle(runner.parentElement, '::before').top) : 0;
-                const expected = vertical
-                    ? [item.left + node / 2, item.top + nodeTop + node + progress * (next.top - item.top - node)]
-                    : [item.left + node + progress * (next.left - item.left - node), item.top + node / 2];
-                return [x - expected[0], y - expected[1]];
+        var issues = await page.EvaluateAsync<string[]>("""
+            () => {
+                const items = [...document.querySelectorAll('.ro-milestones > li')];
+                const stacked = items[1].getBoundingClientRect().top >= items[0].getBoundingClientRect().bottom - 1;
+                return items.flatMap((item, i) => {
+                    const meter = getComputedStyle(item, '::before');
+                    const box = item.getBoundingClientRect();
+                    const [w, h] = [parseFloat(meter.width), parseFloat(meter.height)];
+                    const fits = stacked
+                        ? w === 4 && Math.abs(h - box.height) <= 1 && meter.backgroundImage.startsWith('linear-gradient(rgb')
+                        : h === 4 && Math.abs(w - box.width) <= 1 && meter.backgroundImage.includes('90deg');
+                    return fits ? [] : [`deadline ${i + 1}: ${w}x${h} ${meter.backgroundImage}`];
+                });
             }
-            """, progress);
-        Assert.All(offsets, offset => Assert.InRange(offset, -1, 1));
+            """);
+        Assert.True(issues.Length == 0, string.Join("; ", issues));
+        Assert.Equal(width < 701, await page.EvaluateAsync<bool>(
+            "() => { const [a, b] = [...document.querySelectorAll('.ro-milestones > li')].map(e => e.getBoundingClientRect()); return b.top >= a.bottom - 1; }"));
         if (width < 1000) return;
 
         var rows = await page.EvaluateAsync<double[]>("""
@@ -165,7 +150,7 @@ public sealed class RejuvenationOlympicsRaceStripBrowserTests(
         await page.Clock.SetFixedTimeAsync(DateTime.Parse("2027-04-08T00:00:00Z", null, System.Globalization.DateTimeStyles.AdjustToUniversal));
         await page.Clock.RunForAsync(60000);
         await Assertions.Expect(items.Nth(2)).ToHaveAttributeAsync("aria-current", "step");
-        Assert.Equal(0.5, await items.Nth(1).EvaluateAsync<double>("e => Number(e.style.getPropertyValue('--ro-leg'))"));
+        Assert.Equal(0.5, await items.Nth(2).EvaluateAsync<double>("e => Number(e.style.getPropertyValue('--ro-progress'))"));
 
         foreach (var resumeEvent in new[] { "pageshow", "visibilitychange" })
         {
@@ -290,7 +275,7 @@ public sealed class RejuvenationOlympicsRaceStripBrowserTests(
     [InlineData(1440, ColorScheme.Dark)]
     [InlineData(390, ColorScheme.Light)]
     [InlineData(390, ColorScheme.Dark)]
-    public async Task ClosingBand_CrossesAFinishLineToInternalActionsThatStayOnOneLine(int width, ColorScheme colorScheme)
+    public async Task ClosingBand_FollowsTheBoardWithInternalActionsThatStayOnOneLine(int width, ColorScheme colorScheme)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -306,12 +291,10 @@ public sealed class RejuvenationOlympicsRaceStripBrowserTests(
             """
             () => {
                 const issues = [];
-                const finishHost = document.querySelector('.ro-standings:not([hidden])') || document.querySelector('.ro-actions');
-                const finish = getComputedStyle(finishHost, '::before');
-                if (!finish.backgroundImage.includes('conic-gradient')) issues.push('no finish line');
-                const strip = document.querySelector('.ro-timeline').getBoundingClientRect();
-                const actions = finishHost.getBoundingClientRect();
-                if (Math.abs(actions.top - strip.bottom) > 1) issues.push('finish line does not follow the strip');
+                const next = document.querySelector('.ro-standings:not([hidden])') || document.querySelector('.ro-actions');
+                if (getComputedStyle(next, '::before').content !== 'none') issues.push('a finish line still divides the band from the board');
+                const band = document.querySelector('.ro-timeline').getBoundingClientRect();
+                if (Math.abs(next.getBoundingClientRect().top - band.bottom) > 1) issues.push('the board does not follow the timeline band');
                 for (const link of document.querySelectorAll('.ro-actions a')) {
                     const arrow = link.querySelector('[aria-hidden="true"]')?.textContent;
                     if (arrow !== '→') issues.push(`${link.textContent.trim()} uses an external-link arrow for an internal page`);
@@ -335,12 +318,11 @@ public sealed class RejuvenationOlympicsRaceStripBrowserTests(
     private sealed class TimelineState
     {
         public string States { get; set; } = "";
-        public double FirstLeg { get; set; }
-        public double SecondLeg { get; set; }
-        public string Strip { get; set; } = "";
+        public double[] Progress { get; set; } = [];
+        public string Band { get; set; } = "";
         public string Poster { get; set; } = "";
-        public string[] PastNodes { get; set; } = [];
-        public string Racing { get; set; } = "";
-        public string[] NextHalo { get; set; } = [];
+        public string[] Meters { get; set; } = [];
+        public string Accent { get; set; } = "";
+        public string[] NextDates { get; set; } = [];
     }
 }

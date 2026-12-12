@@ -219,7 +219,7 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
     [InlineData("failure")]
     [InlineData("invalid")]
     [InlineData("stalled")]
-    public async Task UnavailableStandings_ReturnFinishLineToActions(string mode)
+    public async Task UnavailableStandings_HandTheTimelineStraightToTheActions(string mode)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         if (mode == "stalled")
@@ -235,7 +235,8 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
         var page = await context.NewPageAsync();
         await page.GotoAsync("/rejuvenation-olympics");
         await Assertions.Expect(page.Locator(".ro-standings")).ToHaveCountAsync(0, new() { Timeout = 15000 });
-        Assert.Contains("conic-gradient", await page.Locator(".ro-actions").EvaluateAsync<string>("e => getComputedStyle(e,'::before').backgroundImage"));
+        Assert.True(await page.Locator(".ro-actions").EvaluateAsync<bool>(
+            "e => Math.abs(e.getBoundingClientRect().top - document.querySelector('.ro-timeline').getBoundingClientRect().bottom) <= 1"));
         await Assertions.Expect(page.Locator(".ro-actions a").First).ToBeVisibleAsync();
         await ExpectNoHorizontalOverflowAsync(page);
     }
