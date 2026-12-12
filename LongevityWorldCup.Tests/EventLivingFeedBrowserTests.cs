@@ -546,6 +546,22 @@ public sealed class EventLivingFeedBrowserTests(
     }
 
 
+    [Fact]
+    public async Task Preview_ResizeKeepsPendingKeyboardIntentAndDismissesAnOpenCard()
+    {
+        await using var context = await OpenAsync();
+        var page = context.Pages[0];
+        var link = page.Locator(".event-message a[data-athlete-slug='feed-a']");
+        await page.Keyboard.PressAsync("Tab");
+        // The profile can apply the Highlights frame's final height just after focus.
+        await link.EvaluateAsync("link => { link.focus(); window.dispatchEvent(new Event('resize')); }");
+        var preview = page.Locator("#eventAthletePreview");
+        await Assertions.Expect(preview).ToBeVisibleAsync();
+        await page.EvaluateAsync("() => window.dispatchEvent(new Event('resize'))");
+        await Assertions.Expect(preview).ToBeHiddenAsync();
+        await Assertions.Expect(link).ToBeFocusedAsync();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
