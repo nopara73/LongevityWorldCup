@@ -17,9 +17,10 @@ public static class LeaderboardHtmlRenderer
             var rankClass = new[] { "first", "second", "third" }[row.Rank - 1];
             var athlete = athletes.First(a => a.Row.Slug == row.Slug);
             var place = new[] { "1st Place", "2nd Place", "3rd Place" }[row.Rank - 1];
+            var medal = row.Rank == 1 ? "" : row.Rank.ToString(CultureInfo.InvariantCulture);
             var blurred = visibleSlugs.Contains(row.Slug) ? "" : " blurred";
             sb.Append($"<div class=\"podium-item {rankClass}{blurred}\" data-athlete-name=\"{EncodeAttribute(row.AthleteName ?? row.DisplayName)}\">")
-                .Append($"<div class=\"podium-rank\" role=\"img\" aria-label=\"{place}\" title=\"{place}\">{row.Rank}</div>")
+                .Append($"<div class=\"podium-rank\" role=\"img\" aria-label=\"{place}\" title=\"{place}\">{medal}</div>")
                 .Append($"<a class=\"athlete-profile-link\" href=\"{EncodeAttribute(row.AthletePath)}\" aria-label=\"View stats of {EncodeAttribute(row.DisplayName)}\"><img src=\"{EncodeAttribute(row.LeaderboardThumbnailUrl)}\" alt=\"{EncodeAttribute(row.DisplayName)} portrait\" class=\"podium-portrait\" {PodiumPortraitLoading(row.Rank)}></a>")
                 .Append($"<div class=\"name-row\"><a class=\"athlete-name\" href=\"{EncodeAttribute(row.AthletePath)}\" title=\"View stats of {EncodeAttribute(row.DisplayName)}\">{EncodeText(row.DisplayName)}</a></div>")
                 .Append($"<div class=\"podium-score\"><span class=\"age-reduction\">{PublicHtmlFormat.Fixed(Math.Abs(row.EffectiveAgeReductionYears ?? 0), row.MetricDecimals)} years</span> reduced</div>")

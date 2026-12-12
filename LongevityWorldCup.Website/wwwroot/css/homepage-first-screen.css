@@ -121,7 +121,6 @@ html body main.homepage-main .podium {
     --champion-light:
         conic-gradient(at 50% -14%, transparent 170deg, color-mix(in srgb, var(--lwc-gold) 16%, transparent) 180deg, transparent 190deg),
         radial-gradient(ellipse 30% 46% at 50% 34%, color-mix(in srgb, var(--lwc-gold) 12%, transparent), transparent 100%);
-    position: relative;
     margin: 0 0 var(--home-gap);
     padding: var(--lwc-space-5) 0 0;
     overflow: hidden;
@@ -134,18 +133,6 @@ html body main.homepage-main .podium {
     box-shadow: var(--lwc-shadow-sm);
 }
 
-/* The track runs behind the portraits and fades into the centre light. */
-html body main.homepage-main .podium::before {
-    content: "";
-    position: absolute;
-    inset: 0 0 auto;
-    height: 215px;
-    pointer-events: none;
-    opacity: .18;
-    background: linear-gradient(90deg, var(--lwc-accent), transparent 47% 53%, var(--lwc-accent));
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1120 200' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='black'%3E%3Cpath d='M-10 96 Q560 -42 1130 96 M-10 111 Q560 -46 1130 111 M-10 128 Q560 -49 1130 128 M-10 147 Q560 -52 1130 147 M-10 168 Q560 -54 1130 168 M-10 191 Q560 -55 1130 191'/%3E%3Cpath stroke-width='3' d='M86 75l36 69 M1034 75l-36 69 M337 37l11 44 M783 37l-11 44'/%3E%3C/g%3E%3C/svg%3E") center / 100% 100% no-repeat;
-}
-
 html body main.homepage-main .podium-item {
     max-width: none;
 }
@@ -154,24 +141,8 @@ html body main.homepage-main .podium-rank {
     box-shadow: 0 0 0 3px var(--lwc-surface), inset 0 0 0 2px rgba(23, 33, 43, .14), 0 3px 6px rgba(23, 33, 43, .18);
 }
 
-/* Mirror one laurel branch around the champion, clear of the portrait's hit area. */
-.homepage-main .podium-item.first > .athlete-profile-link::before,
-.homepage-main .podium-item.first > .athlete-profile-link::after {
-    content: "";
-    position: absolute;
-    width: 63%;
-    height: calc(.77 * var(--podium-portrait-size));
-    top: calc(.27 * var(--podium-portrait-size));
-    right: 62%;
-    pointer-events: none;
-    background: linear-gradient(50deg, color-mix(in srgb, var(--lwc-gold) 75%, #8d5610), var(--lwc-gold) 58%);
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 120'%3E%3Cpath d='M99 114C39 109 10 65 17 21C13 68 49 107 99 112Z M17 28Q10 14 23 1Q24 18 17 28 M16 45Q3 39 3 20Q17 31 16 45 M18 46Q17 32 29 24Q28 39 18 46 M22 65Q7 61 0 43Q17 49 22 65 M24 64Q19 52 30 39Q32 55 24 64 M33 83Q14 82 5 67Q25 69 33 83 M35 81Q26 70 34 55Q40 69 35 81 M49 98Q31 101 16 88Q37 86 49 98 M51 96Q39 89 42 72Q52 84 51 96 M70 109Q53 117 36 107Q54 100 70 109 M71 107Q55 104 55 87Q69 94 71 107 M93 114Q81 124 61 119Q75 110 93 114 M92 112Q78 112 73 99Q87 102 92 112'/%3E%3C/svg%3E") center / contain no-repeat;
-}
-
-.homepage-main .podium-item.first > .athlete-profile-link::after {
-    right: auto;
-    left: 62%;
-    transform: scaleX(-1);
+html body main.homepage-main .podium-item.first .podium-rank {
+    box-shadow: 0 0 0 3px var(--lwc-surface);
 }
 
 /* Steps meet the card's edges, so only the champion's step keeps its corners. */
@@ -193,11 +164,6 @@ html body main.homepage-main .podium-item.third .podium-item-lower {
         padding: 0;
     }
 
-    html body main.homepage-main .podium::before {
-        height: 120px;
-        opacity: .11;
-    }
-
     html body main.homepage-main .podium-item {
         width: 50%;
         margin: 0;
@@ -210,7 +176,7 @@ html body main.homepage-main .podium-item.third .podium-item-lower {
         width: 100%;
         max-width: none;
         border-bottom: 1px solid var(--lwc-border);
-        background: radial-gradient(ellipse 30% 90% at 50% 0, color-mix(in srgb, var(--lwc-gold) 15%, transparent), transparent);
+        background-image: var(--champion-light);
     }
 
     html body main.homepage-main .podium-item.second {
@@ -246,7 +212,7 @@ html body main.homepage-main .podium-item.third .podium-item-lower {
     /* The champion's row centres on the stage instead of hugging its left
        edge; the medal shares the portrait's cell so it follows the portrait. */
     html body main.homepage-main .podium-item.first {
-        grid-template-columns: minmax(var(--lwc-space-4), 1fr) calc(1.36 * var(--podium-portrait-size)) var(--lwc-space-4) minmax(0, max-content) minmax(var(--lwc-space-4), 1fr);
+        grid-template-columns: minmax(var(--lwc-space-4), 1fr) var(--podium-portrait-size) var(--lwc-space-4) minmax(0, max-content) minmax(var(--lwc-space-4), 1fr);
         grid-template-areas:
             ". portrait . name ."
             ". portrait . score ."
@@ -254,11 +220,6 @@ html body main.homepage-main .podium-item.third .podium-item-lower {
             "prize prize prize prize prize";
         column-gap: 0;
         padding-inline: 0;
-    }
-
-    html body main.homepage-main .podium-item.first > :is(.athlete-profile-link, .podium-skeleton-portrait) {
-        justify-self: center;
-        margin-top: 8px;
     }
 
     html body main.homepage-main .podium-item.first > .podium-item-lower {
@@ -272,7 +233,7 @@ html body main.homepage-main .podium-item.third .podium-item-lower {
         grid-area: portrait;
         align-self: start;
         justify-self: center;
-        margin: calc(var(--podium-portrait-size) - 8px) 0 0;
+        margin: calc(var(--podium-portrait-size) - 16px) 0 0;
     }
 }
 

@@ -93,7 +93,6 @@ html body main .podium .podium-item.first img.podium-portrait{
  }
 
  /* PODIUM portrait (bounded even if not wrapped) */
- .podium-item > .athlete-profile-link{ position:relative; line-height:0; }
  .podium-item .podium-portrait{
      display:block;
      width:var(--podium-portrait-size); height:var(--podium-portrait-size); aspect-ratio:1 / 1; border-radius:50%; object-fit:cover;
@@ -223,26 +222,30 @@ html body main .podium .podium-item.first img.podium-portrait{
      }
  }
 
- /* Keep the same numbered medals on portraits and in the standings. */
+ /* A crown for the champion, numbered medals for the other placings. */
  .podium-rank{
      position:absolute; top:calc(var(--podium-portrait-size) - 18px); left:50%; z-index:2; width:32px; height:32px; margin-left:-16px; padding:0;
      display:flex; justify-content:center; align-items:center; box-sizing:border-box;
      border-radius:50%; background-color:var(--podium-metal);
      font:700 .9375rem/1 Orbitron, Roboto, sans-serif;
  }
- /* Keep first-screen glyphs here so working links paint with their cards. */
+ /* Keep the Font Awesome Free crown and link glyphs on the first paint. */
+ .podium-item.first .podium-rank::before,
  .podium-personal-link::before,
  .podium-podcast-link::before,
  .podium-media-link[data-contact-glyph]::before{
      content:""; width:1.25em; height:1.25em; background:currentColor;
      mask:var(--podium-glyph) center / contain no-repeat;
  }
+ .podium-item.first .podium-rank::before{ width:.85rem; height:.85rem; color:#17212b; }
+ .podium-item.first .podium-rank{ --podium-glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 576 534'%3E%3Cpath transform='translate(0 459) scale(1 -1)' d='M309 342Q327 354 328 376Q328 393 316 404Q305 416 288 416Q271 416 260 404Q248 393 248 376Q249 353 267 342L210 227Q202 214 188 210Q174 207 161 217L72 288Q80 298 80 312Q80 329 68 340Q57 352 40 352Q23 352 12 340Q0 329 0 312Q0 295 12 284Q23 272 40 272Q40 272 40 272Q41 272 41 272L86 21Q91 -3 108 -17Q126 -32 149 -32H427Q450 -32 468 -17Q485 -3 490 21L535 272Q535 272 536 272Q536 272 536 272Q553 272 564 284Q576 295 576 312Q576 329 564 340Q553 352 536 352Q519 352 508 340Q496 329 496 312Q496 298 504 288L415 217Q402 207 388 210Q374 214 366 227L309 342Z'/%3E%3C/svg%3E"); }
  .podium-personal-link{ --podium-glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13.6a4 4 0 0 0 5.7.4l3-3a4 4 0 0 0-5.7-5.7l-1.4 1.4 M14 10.4a4 4 0 0 0-5.7-.4l-3 3a4 4 0 0 0 5.7 5.7l1.4-1.4'/%3E%3C/g%3E%3C/svg%3E"); }
  .podium-podcast-link{ --podium-glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21'/%3E%3C/g%3E%3C/svg%3E"); }
  .podium-media-link[data-contact-glyph]{ --podium-glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='3'/%3E%3Cpath d='m4 7 7 5a2 2 0 0 0 2 0l7-5'/%3E%3C/g%3E%3C/svg%3E"); }
  @media (forced-colors:active){
      .podium-link-row a::before{ forced-color-adjust:none; background:LinkText; }
      .podium-rank{ border:2px solid CanvasText; }
+     .podium-item.first .podium-rank::before{ forced-color-adjust:none; background:CanvasText; }
  }
 
  .podium .athlete-name{ color:var(--lwc-ink); text-decoration-color:color-mix(in srgb, var(--lwc-accent) 40%, transparent); text-decoration-thickness:1px; }
@@ -345,7 +348,7 @@ html body main .podium .podium-item.first img.podium-portrait{
          width:calc((100% - var(--lwc-space-3)) / 2); max-width:none; padding:var(--lwc-space-3) var(--lwc-space-2) 0; overflow:hidden;
          border:1px solid var(--lwc-border); border-radius:var(--lwc-radius-lg); background:var(--lwc-surface); box-shadow:var(--lwc-shadow-sm);
      }
-     .podium-item.first{ --podium-portrait-size:clamp(84px, 23vw, 104px); order:1; width:100%; max-width:440px; }
+     .podium-item.first{ --podium-portrait-size:104px; order:1; width:100%; max-width:440px; }
      .podium-item.second{ --podium-portrait-size:clamp(72px, 22vw, 84px); order:2; margin-top:0; }
      .podium-item.third{ --podium-portrait-size:clamp(72px, 22vw, 84px); order:3; margin-top:0; }
      .podium-item .podium-portrait,
@@ -355,6 +358,7 @@ html body main .podium .podium-item.first img.podium-portrait{
      .podium-item .name-row{ justify-content:center; }
      .podium .athlete-name{ font-size:var(--lwc-type-body); }
      .podium-rank{ top:calc(var(--lwc-space-3) + var(--podium-portrait-size) - 16px); width:28px; height:28px; margin-left:-14px; font-size:.875rem; }
+     .podium-item.first .podium-rank::before{ width:.75rem; height:.75rem; }
      .podium-link-row{ gap:0; margin-bottom:var(--lwc-space-1); }
      /* Leave both scores on the same baseline when just one name wraps. */
      .podium-score{ display:block; padding:0; margin-top:auto; }

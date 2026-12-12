@@ -1826,7 +1826,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                         const place = ['1st Place', '2nd Place', '3rd Place'][athlete.rank - 1];
 
                         podiumItem.innerHTML = `
-                            <div class="podium-rank" role="img" aria-label="${place}" title="${place}">${athlete.rank}</div>
+                            <div class="podium-rank" role="img" aria-label="${place}" title="${place}">${athlete.rank === 1 ? '' : athlete.rank}</div>
                             <a class="athlete-profile-link" href="${escapeHtml(profileHref)}" aria-label="View stats of ${escapeHtml(athlete.displayName)}"><img src="${podiumPortraitUrl}" alt="${escapeHtml(athlete.displayName)} portrait" class="podium-portrait" loading="eager" decoding="async"${athlete.rank === 1 ? ' fetchpriority="high"' : ''}></a>
                             <div class="name-row">
                                 <a class="athlete-name" href="${escapeHtml(profileHref)}" title="View stats of ${escapeHtml(athlete.displayName)}">${escapeHtml(athlete.displayName)}</a>

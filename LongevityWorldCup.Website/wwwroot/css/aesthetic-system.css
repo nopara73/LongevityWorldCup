@@ -1742,8 +1742,8 @@ html body .leaderboard .athlete-name {
 
 .leaderboard .rank { color: var(--lwc-muted); font-family: Orbitron, Roboto, sans-serif; font-size: var(--lwc-type-sm); font-weight: 700; }
 
-/* The same numbered medals mark the podium and the top three in each ranking. */
-.podium-rank,
+/* Silver and bronze share the numbered medals used in the standings. */
+.podium-item:where(.second, .third) .podium-rank,
 .leaderboard tbody .rank[data-place] {
     color: #17212b;
     background-image: linear-gradient(160deg, rgba(255, 255, 255, .4), transparent 65%);
