@@ -245,6 +245,17 @@ public sealed partial class AthleteDialogFrameBrowserTests(
         Assert.True(row[2] is >= 0 and < 32, $"{width}px: the steps should end the header ({row[2]:0}px from its edge).");
         Assert.True(row[3] <= 1, $"{width}px: close and steps should share the header's centre line.");
         Assert.True(row[4] <= 0, $"{width}px: the name should not run under the steps.");
+
+        var profile = page.Locator("#detailsModal .modal-content");
+        await Assertions.Expect(page.Locator("#stickyCloseBtn")).ToBeEnabledAsync();
+        var position = await profile.EvaluateAsync<double>("el => el.scrollTop");
+        foreach (var button in await page.Locator("#modalStickyHeader button:enabled").AllAsync())
+        {
+            await button.FocusAsync();
+            await Assertions.Expect(button).ToBeFocusedAsync();
+            Assert.Equal(position, await profile.EvaluateAsync<double>("el => el.scrollTop"));
+        }
+
         await FlowActionDockBrowserTests.ExpectNoHorizontalOverflowAsync(page);
     }
 

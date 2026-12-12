@@ -890,6 +890,7 @@
      -webkit-backdrop-filter: blur(10px) saturate(.8);
  }
  #detailsModal .modal-content{
+     scroll-padding-block-start:var(--athlete-header-clearance, 0px);
      background: var(--athlete-modal-surface);
      background-clip: padding-box;
      color: var(--athlete-modal-text);
@@ -949,6 +950,11 @@
      visibility:hidden;
      opacity:0;
      pointer-events:none;
+ }
+ /* The pinned buttons sit inside the reserved space. Shift their scroll
+    targets below it so focusing one leaves the reader in place. */
+ #detailsModal .modal-sticky-header button{
+     scroll-margin-block:calc(-1 * var(--athlete-header-clearance, 0px)) var(--athlete-header-clearance, 0px);
  }
  .modal-sticky-header.visible{
      visibility:visible;
