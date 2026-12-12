@@ -209,6 +209,71 @@ public sealed class FooterCompositionBrowserTests(
     }
 
     [Theory]
+    [InlineData(320, 200)]
+    [InlineData(160, 100)]
+    public async Task WrappedFeaturedLinks_KeepTheOutsideCornersAndInsideDividers(int width, int textPercent)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 640 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/ruleset");
+        await page.EvaluateAsync("percent => document.documentElement.style.fontSize = percent + '%'", textPercent);
+        await page.Locator("header .site-menu-toggle").ClickAsync();
+        await SettleAsync(page);
+        foreach (var scope in new[] { ".footer", "#site-menu" })
+        {
+            var rail = page.Locator($"{scope} .footer-follow-links--primary");
+            var cells = await rail.Locator("a").EvaluateAllAsync<string[]>("""
+                links => links.map(link => {
+                    const box = link.getBoundingClientRect(), style = getComputedStyle(link);
+                    const top = box.top < link.parentElement.getBoundingClientRect().top + 2;
+                    const corners = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft']
+                        .filter(c => parseFloat(style['border' + c + 'Radius']) > 0);
+                    return [top ? 'first' : 'second', style.borderLeftWidth, style.borderTopWidth, ...corners].join(' ');
+                })
+                """);
+            Assert.Equal(["first 0px 0px TopLeft", "first 1px 0px TopRight", "second 0px 1px BottomRight BottomLeft"], cells);
+        }
+    }
+
+    [Theory]
+    [InlineData(305, 640)] // 320px with a 15px scrollbar
+    [InlineData(640, 320)]
+    public async Task EnlargedPlatformNames_ClearTheStickyBarAndViewportEdges(int width, int height)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
+        await NavigateAndSettleAsync(page, "/ruleset");
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await page.Locator(".footer-column--explore .footer-link").Last.FocusAsync();
+        foreach (var label in await page.Locator(".footer .footer-follow-links .footer-link-label").AllAsync())
+        {
+            await page.Keyboard.PressAsync("Tab");
+            await SettleAsync(page);
+            Assert.True(await label.EvaluateAsync<bool>("""
+                label => {
+                    const box = label.getBoundingClientRect();
+                    return box.width > 1 && box.left >= 0 && box.right <= document.documentElement.clientWidth
+                        && [box.top + 2, box.bottom - 2].every(y =>
+                            document.elementFromPoint(box.left + box.width / 2, y) === label);
+                }
+                """), $"Obscured {await label.TextContentAsync()} at {width}×{height}");
+        }
+
+        // A pause on Telegram should leave its own name visible exactly once.
+        await page.Clock.FastForwardAsync(1000);
+        Assert.Equal(0, await page.Locator(".lwc-tip.is-open").CountAsync());
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator(".lwc-tip.is-open")).ToHaveTextAsync("RSS");
+    }
+
+    [Theory]
     [InlineData(376)]
     [InlineData(377)]
     [InlineData(378)]

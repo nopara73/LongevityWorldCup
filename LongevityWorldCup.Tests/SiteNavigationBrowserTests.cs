@@ -72,7 +72,7 @@ public sealed class SiteNavigationBrowserTests(
             """);
         Assert.Empty(issues);
         Assert.Equal(16, await page.Locator("#site-menu .footer-link").CountAsync());
-        if (textPercent == 100 && height >= 640 && width >= 320)
+        if (textPercent == 100 && (height >= 640 && width >= 320 || height >= 320 && width >= 640))
             Assert.True(await page.Locator(".site-menu-body").EvaluateAsync<bool>("b => b.scrollHeight <= b.clientHeight + 1"), "Ordinary short navigation should not need an internal scrollbar.");
 
         var last = page.Locator("#site-menu .footer-link").Last;
@@ -316,9 +316,10 @@ public sealed class SiteNavigationBrowserTests(
     [InlineData(320, 200)]
     [InlineData(390, 100)]
     [InlineData(1440, 100)]
-    public async Task PlatformLabels_FitTheirScrollportWithoutAddingShortMenuScrollbars(int width, int textPercent)
+    [InlineData(640, 200, 320)]
+    public async Task PlatformLabels_FitTheirScrollportWithoutAddingShortMenuScrollbars(int width, int textPercent, int height = 844)
     {
-        await using var context = await ContextAsync(width, 844);
+        await using var context = await ContextAsync(width, height);
         var page = await context.NewPageAsync();
         await OpenAsync(page, textPercent);
         await page.Keyboard.PressAsync("Tab");

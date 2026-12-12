@@ -184,7 +184,7 @@
    quiet line of marks. */
 .footer-column--follow {
     --footer-icon-size: 44px;
-    --footer-icon-gap: 0.25rem;
+    --footer-icon-gap: min(0.25rem, 4px);
     gap: 0.75rem var(--footer-icon-gap);
     width: 100%;
     container-type: inline-size;
@@ -198,7 +198,10 @@
 }
 
 .footer-follow-links--primary {
+    --cell-radius: calc(var(--lwc-radius-lg, 12px) - 1px);
     flex: 0 0 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0;
     box-sizing: border-box;
     border: 1px solid var(--footer-line);
@@ -227,12 +230,11 @@
     color: var(--footer-ink-soft);
 }
 
-/* Equal cells that wrap only when enlarged text leaves one under 2.75rem. */
+/* The grid and its dividers change rows together. Keep the labels outside it. */
 .footer-follow-links--primary .footer-link {
-    flex: 1 0 max(44px, 2.75rem);
     width: auto;
-    height: 3.5rem;
-    min-height: 3.5rem;
+    height: auto;
+    min-height: max(56px, 2.25rem);
     border-radius: 0;
     color: #ffffff;
 }
@@ -242,11 +244,42 @@
 }
 
 .footer-follow-links--primary .footer-link:first-child {
-    border-radius: calc(var(--lwc-radius-lg, 12px) - 1px) 0 0 calc(var(--lwc-radius-lg, 12px) - 1px);
+    border-radius: var(--cell-radius) 0 0 var(--cell-radius);
 }
 
 .footer-follow-links--primary .footer-link:last-child {
-    border-radius: 0 calc(var(--lwc-radius-lg, 12px) - 1px) calc(var(--lwc-radius-lg, 12px) - 1px) 0;
+    border-radius: 0 var(--cell-radius) var(--cell-radius) 0;
+}
+
+@container (max-width: 9rem) {
+    .footer-follow-links--primary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .footer-follow-links--primary .footer-link:first-child {
+        border-bottom-left-radius: 0;
+    }
+
+    .footer-follow-links--primary .footer-link:nth-child(2) {
+        border-top-right-radius: var(--cell-radius);
+    }
+
+    .footer-follow-links--primary .footer-link:last-child {
+        grid-column: 1 / -1;
+        border-left: 0;
+        border-top: 1px solid var(--footer-line);
+        border-radius: 0 0 var(--cell-radius) var(--cell-radius);
+    }
+}
+
+@container (max-width: 6rem) {
+    .footer-follow-links--primary { grid-template-columns: minmax(0, 1fr); }
+    .footer-follow-links--primary .footer-link:first-child { border-top-right-radius: var(--cell-radius); }
+    .footer-follow-links--primary .footer-link:nth-child(2) {
+        border-radius: 0;
+        border-left: 0;
+        border-top: 1px solid var(--footer-line);
+    }
 }
 
 .footer-column--follow .footer-link:is(:hover, :focus-visible) {
@@ -258,8 +291,12 @@
     box-shadow: inset 0 -2px 0 var(--footer-accent);
 }
 
-.footer-follow-links--primary .footer-link:focus-visible {
+.footer-column--follow .footer-follow-links--primary .footer-link:focus-visible {
     outline-offset: -3px;
+}
+
+.footer .footer-column--follow .footer-link {
+    scroll-margin-top: 3rem;
 }
 
 .footer-column--follow .footer-link :is(i, svg) {
@@ -422,7 +459,7 @@
     }
 
     .footer-container {
-        padding: 0 1rem;
+        padding: 0 min(1rem, 16px);
         gap: 1.75rem;
     }
 }

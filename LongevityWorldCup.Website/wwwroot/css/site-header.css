@@ -2703,6 +2703,28 @@ html:has(#site-menu[open][data-page-scrollbar]) { scrollbar-gutter: stable; }
     padding-top: 0.75rem;
 }
 
+/* Fit the whole menu on short screens at normal text size. When text
+   grows, reserve space for Close and scroll only the links. */
+@media (max-height: 480px) {
+    .site-menu[data-layout] .site-menu-panel {
+        gap: 6px;
+        padding-block: 6px max(6px, env(safe-area-inset-bottom, 0px));
+    }
+
+    .site-menu[data-layout="sheet"] .site-menu-panel {
+        max-height: calc(100dvh - 8px);
+    }
+
+    .site-menu-body { gap: 0.75rem; }
+    #site-menu .site-menu-pages .footer-link { min-height: max(44px, 2.75rem); }
+    #site-menu .site-menu-follow { row-gap: 0.5rem; }
+    #site-menu .footer-follow-links--primary .footer-link { min-height: max(48px, 2.25rem); }
+
+    #site-menu .site-menu-follow .footer-link {
+        scroll-margin-block: 2.75rem 6px;
+    }
+}
+
 /* The current page's tile keeps its accent even while the pointer is elsewhere. */
 #site-menu .site-menu-pages .footer-link[aria-current="page"] {
     color: #ffffff;
