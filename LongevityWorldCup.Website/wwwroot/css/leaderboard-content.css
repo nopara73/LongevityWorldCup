@@ -6150,9 +6150,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     --stage-glide: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* ------------------------------------------------------------ the halo
-   A thin cream ring around the portrait with one bright notch, like a
-   watch bezel. */
+/* Thin cream ring around the portrait. */
 #detailsModal #athlete-profile .profile-stage-halo {
     position: absolute;
     inset: -11px;
@@ -6163,19 +6161,6 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
         0 0 0 6px rgba(246, 244, 237, 0.04),
         0 0 34px rgba(246, 244, 237, 0.07);
     pointer-events: none;
-}
-
-#detailsModal #athlete-profile .profile-stage-halo::after {
-    content: "";
-    position: absolute;
-    top: -4.5px;
-    left: 50%;
-    width: 7px;
-    height: 7px;
-    margin-left: -3.5px;
-    border-radius: 50%;
-    background: var(--athlete-modal-cream, rgba(246, 244, 237, 0.92));
-    box-shadow: 0 0 10px rgba(246, 244, 237, 0.6);
 }
 
 #detailsModal #athlete-profile.is-pro .profile-stage-halo {
