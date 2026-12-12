@@ -67,6 +67,30 @@ public sealed class LandingPageFamilyBrowserTests(
     }
 
     [Theory]
+    [InlineData("/reddit-privacy.html")]
+    [InlineData("/reddit-terms.html")]
+    public async Task PolicyMenu_HoverKeepsTheBarsAtTheirLayoutWidths(string path)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1440, Height = 900 },
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, path);
+
+        // The banner and sticky toggle can trade hover under a stationary pointer.
+        // Compare both endpoints without animation timing or transform scaling.
+        var toggle = page.Locator("header .site-menu-toggle");
+        var bars = toggle.Locator(".site-menu-toggle-bars > span");
+        const string widths = "bars => bars.map(bar => bar.offsetWidth)";
+        var resting = await bars.EvaluateAllAsync<int[]>(widths);
+        Assert.NotEmpty(resting);
+        await toggle.HoverAsync();
+        Assert.Equal(resting, await bars.EvaluateAllAsync<int[]>(widths));
+    }
+
+    [Theory]
     [InlineData(1440, 900, "light")]
     [InlineData(1024, 768, "dark")]
     [InlineData(768, 1024, "light")]

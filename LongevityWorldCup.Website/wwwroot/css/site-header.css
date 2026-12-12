@@ -2239,7 +2239,8 @@ header[role="banner"] .join-game:not(.scrolled-button) .join-game-end {
 .site-menu-toggle-bars > span:nth-child(2) { top: 6px; width: 70%; left: auto; right: 0; }
 .site-menu-toggle-bars > span:nth-child(3) { top: 12px; }
 
-.site-menu-toggle:hover .site-menu-toggle-bars > span:nth-child(2) {
+/* Keep the policy pages' bars fixed as the sticky header moves under the pointer. */
+:where(body:not(.landing-policy-page)) .site-menu-toggle:hover .site-menu-toggle-bars > span:nth-child(2) {
     width: 100%;
 }
 
