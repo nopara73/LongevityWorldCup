@@ -17,28 +17,31 @@
         }
     }
 
-    function resetPlayFlowScroll() {
-        if (!isPlayFlowRoute()) return;
-        if (window.location.hash) return;
+    function initializePlayFlowScroll(restored = false) {
+        if (!isPlayFlowRoute() || window.location.hash) return;
 
         setManualFlowScrollRestoration();
 
-        window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+        // On a new visit the form can be usable before shared scripts arrive.
+        // Only a restored document has an old scroll position to discard.
+        const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+        const reset = restored || navigation?.type === 'reload' || navigation?.type === 'back_forward';
+        if (reset) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
         window.requestAnimationFrame(() => {
-            window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+            if (reset && !window.location.hash) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
             window.LwcFlowActionDock?.refresh?.();
         });
     }
 
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', resetPlayFlowScroll, { once: true });
+        document.addEventListener('DOMContentLoaded', () => initializePlayFlowScroll(), { once: true });
     } else {
-        resetPlayFlowScroll();
+        initializePlayFlowScroll();
     }
 
     window.addEventListener('pageshow', event => {
         if (event.persisted) {
-            resetPlayFlowScroll();
+            initializePlayFlowScroll(true);
         } else {
             setManualFlowScrollRestoration();
         }

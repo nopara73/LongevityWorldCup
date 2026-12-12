@@ -417,11 +417,15 @@ button.option-button:disabled {
         transform: scale(1.1); /* Subtle zoom */
     }
 
-.no-scroll {
+/* Alerts and loading panels leave the document at its reading position. */
+html:has(> body.no-scroll) {
     overflow: hidden;
-    position: fixed;
-    width: 100%;
-    /* top and scroll position are handled by JavaScript for iOS compatibility */
+    overscroll-behavior: none;
+}
+body.no-scroll { width: var(--locked-body-width, auto); }
+body.athlete-scroll-locked {
+    inset-block: 0;
+    overflow: hidden;
 }
 
 .smaller-text {
@@ -920,6 +924,8 @@ button.option-button:disabled {
 /* Sticky header bar (phoenix + title) when main header scrolls out of view */
 .site-sticky-header {
     position: fixed;
+    box-sizing: border-box;
+    max-width: var(--locked-body-width, var(--sidebar-body-width, none));
     top: 0;
     left: 0;
     right: 0;

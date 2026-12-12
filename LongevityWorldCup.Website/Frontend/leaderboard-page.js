@@ -1028,11 +1028,9 @@ function applyLeaderboardUrlControls(url) {
     const filterValues = filtersParam ? parseFiltersParam(filtersParam) : [league.filterLabel].filter(Boolean);
     const namedFilters = new Set(filterValues.map(value => value.toLowerCase()));
     const flagFilters = new Set(filtersParam ? filterValues.map(getFlagFilterKey) : [flag.flagKey].filter(Boolean));
-    let flagSelected = false;
     for (const input of runtimeRoot.querySelectorAll('input[name="division"], input[name="generation"], input[name="exclusiveLeague"], input[name="leagueTrack"], input[name="flag"]')) {
         if (input.name === 'flag') {
             input.checked = flagFilters.has(getFlagFilterKey(input.value));
-            flagSelected ||= input.checked;
         } else {
             input.checked = namedFilters.has(input.value.toLowerCase());
         }
@@ -1046,8 +1044,6 @@ function applyLeaderboardUrlControls(url) {
     const viewId = view === 'pheno-improvement' ? 'improvement' : view;
     const viewRadio = runtimeRoot.querySelector(`input[name="leaderboardView"][id="view-${CSS.escape(viewId)}"]`) || getRuntimeElementById('view-ultimate');
     viewRadio.checked = true;
-
-    return Boolean(searchParam || filtersParam || league.filterLabel || flagSelected || viewRadio.value !== 'ultimate');
 }
 
 function getLeaderboardFilterUrlKey(url) {
@@ -1175,13 +1171,6 @@ function syncLeaderboardRankTarget({ scroll = false } = {}) {
     };
 })();
 
-function canAutoScroll() {
-    if (window.location.hash) return false;
-    if (document.body.classList.contains('no-scroll')) return false;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
-    return true;
-}
-
 let includePodiumGlobal = true
 let maxAthletesGlobal = Infinity;
 let athleteDialogBoardSequence = [];
@@ -1242,7 +1231,7 @@ function ensureRankChangeWrapper(imgEl) {
     return wrapper;
 }
 
-function applyRankUpUI(imgEl, placesUp, rowEl) {
+function applyRankUpUI(imgEl, placesUp) {
     const wrapper = ensureRankChangeWrapper(imgEl);
 
     // If "new" is active, never show the green arrow
@@ -1250,9 +1239,6 @@ function applyRankUpUI(imgEl, placesUp, rowEl) {
         wrapper.classList.remove('rank-up');
         const existing = wrapper.querySelector('.rank-arrow');
         if (existing) existing.remove();
-        if (rowEl) {
-            rowEl.classList.remove('is-rank-up-athlete', 'is-rank-up-revealed');
-        }
         return;
     }
 
@@ -1277,14 +1263,10 @@ function applyRankUpUI(imgEl, placesUp, rowEl) {
     arrow.setAttribute('aria-label', msg);
     imgEl.title = msg; // hovering the portrait shows the same tooltip
 
-    if (rowEl) {
-        rowEl.classList.add('is-rank-up-athlete');
-        rowEl.classList.remove('is-rank-up-revealed');
-        revealRowOnView(rowEl, 'is-rank-up-revealed');
-    }
+    rankMarkerObserver?.observe(arrow);
 }
 
-function applyNewUI(imgEl, rowEl) {
+function applyNewUI(imgEl) {
     const msg = 'New athlete';
     imgEl.title = msg;
     const wrapper = ensureRankChangeWrapper(imgEl);
@@ -1299,11 +1281,7 @@ function applyNewUI(imgEl, rowEl) {
     bubble.title = msg;
     bubble.setAttribute('aria-label', msg);
 
-    if (rowEl) {
-        rowEl.classList.add('is-new-athlete');
-        rowEl.classList.remove('is-new-revealed');
-        revealRowOnView(rowEl, 'is-new-revealed');
-    }
+    rankMarkerObserver?.observe(bubble);
 
     // Ensure any green bits are cleared
     wrapper.classList.remove('rank-up');
@@ -1311,91 +1289,15 @@ function applyNewUI(imgEl, rowEl) {
     if (arrow) arrow.remove();
 }
 
-const rowRevealTargets = new Map();
-const rowRevealQueue = [];
-let rowRevealFrame = 0;
-let rowRevealListening = false;
-let rowRevealInProgress = false;
-let rowRevealSequence = 0;
-const rowRevealStaggerMs = 220;
-
-function revealRowOnView(markerEl, revealedClass) {
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    rowRevealTargets.set(markerEl, revealedClass);
-    if (!rowRevealListening) {
-        rowRevealListening = true;
-        window.addEventListener('scroll', scheduleRowRevealCheck, { passive: true });
-        window.addEventListener('resize', scheduleRowRevealCheck);
+// Only the small movement marker should enter. Reading every pending row's
+// bounds on every scroll also forced layout on long boards.
+const rankMarkerObserver = window.IntersectionObserver && new IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        rankMarkerObserver.unobserve(target);
+        if (window.LwcMotion?.enabled()) target.classList.add('is-revealed');
     }
-    scheduleRowRevealCheck();
-}
-
-function scheduleRowRevealCheck() {
-    if (rowRevealFrame) return;
-    rowRevealFrame = requestAnimationFrame(checkRowReveals);
-}
-
-function checkRowReveals() {
-    rowRevealFrame = 0;
-    const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
-    const revealLeadPx = 120;
-    rowRevealTargets.forEach((revealedClass, markerEl) => {
-        if (!markerEl.isConnected) {
-            rowRevealTargets.delete(markerEl);
-            return;
-        }
-        const rect = markerEl.getBoundingClientRect();
-        if (rect.width <= 0 || rect.height <= 0) return;
-        if (rect.top < viewportHeight + revealLeadPx && rect.bottom > -revealLeadPx) {
-            enqueueRowReveal(markerEl, revealedClass);
-            rowRevealTargets.delete(markerEl);
-        }
-    });
-    processRowRevealQueue();
-}
-
-function enqueueRowReveal(markerEl, revealedClass) {
-    if (markerEl.classList.contains(revealedClass)) return;
-    if (rowRevealQueue.some(item => item.markerEl === markerEl && item.revealedClass === revealedClass)) return;
-    rowRevealQueue.push({ markerEl, revealedClass });
-    rowRevealQueue.sort(compareRowRevealItems);
-}
-
-function compareRowRevealItems(a, b) {
-    const rankA = Number(a.markerEl.dataset.rank || Number.POSITIVE_INFINITY);
-    const rankB = Number(b.markerEl.dataset.rank || Number.POSITIVE_INFINITY);
-    if (rankA !== rankB) return rankA - rankB;
-    return a.markerEl.sectionRowIndex - b.markerEl.sectionRowIndex;
-}
-
-function resetRowRevealQueue() {
-    rowRevealTargets.clear();
-    rowRevealQueue.length = 0;
-    rowRevealInProgress = false;
-    rowRevealSequence += 1;
-    if (rowRevealFrame) {
-        cancelAnimationFrame(rowRevealFrame);
-        rowRevealFrame = 0;
-    }
-}
-
-function processRowRevealQueue() {
-    if (rowRevealInProgress) return;
-    while (rowRevealQueue.length > 0 && !rowRevealQueue[0].markerEl.isConnected) {
-        rowRevealQueue.shift();
-    }
-    const nextReveal = rowRevealQueue.shift();
-    if (!nextReveal) return;
-
-    rowRevealInProgress = true;
-    const revealSequence = rowRevealSequence;
-    nextReveal.markerEl.classList.add(nextReveal.revealedClass);
-    window.setTimeout(() => {
-        if (revealSequence !== rowRevealSequence) return;
-        rowRevealInProgress = false;
-        processRowRevealQueue();
-    }, rowRevealStaggerMs);
-}
+});
 
 function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh = false) {
     window.initializeSharedPageData();
@@ -1872,7 +1774,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
             tableBody.setAttribute('aria-busy', 'false');
             tableBody.removeAttribute('data-server-rendered');
             tableBody.removeAttribute('data-hydrating');
-            resetRowRevealQueue();
+            rankMarkerObserver?.disconnect();
             // Hydrate the rows painted for this URL. performFilter fills the selected board below.
             const athletesByName = new Map(athleteResults.map(athlete => [athlete.name, athlete]));
             for (const row of [...tableBody.children]) {
@@ -1902,31 +1804,10 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                     }
                 }
             } else {
-                const searchOrFilterApplied = applyLeaderboardUrlControls(new URL(window.location.href));
+                applyLeaderboardUrlControls(new URL(window.location.href));
                 const selectedViewRadio = runtimeRoot.querySelector('input[name="leaderboardView"]:checked');
                 updateRankingExplanation(selectedViewRadio ? selectedViewRadio.value : 'ultimate');
                 updateLeaderboardTitles(getSelectedLeaderboardState());
-
-                if (searchOrFilterApplied) {
-                    // Position a new incoming selection at its controls without
-                    // overwriting the reader's native Back/Forward restoration.
-                    const incomingScrollY = window.scrollY;
-                    setTimeout(() => {
-                        const filtersPanel = runtimeRoot.querySelector('.sidebar');
-                        const returning = performance.getEntriesByType('navigation')[0]?.type === 'back_forward';
-                        if (!returning && !returningFromReloadedProfile && canAutoScroll() && window.scrollY === incomingScrollY &&
-                            !filtersPanel?.matches(':hover, .expanded') && document.activeElement !== searchInput) {
-                            if (isMobileDrawerViewport()) {
-                                searchInput.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                            } else {
-                                // Stop before the toolbar docks, so it covers none of the league's masthead.
-                                const top = searchInput.closest('.leaderboard-toolbar').getBoundingClientRect().top;
-                                const header = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 52;
-                                window.scrollTo({ top: Math.floor(window.scrollY + top - header), behavior: 'smooth' });
-                            }
-                        }
-                    }, 1000);
-                }
             }
 
             if (!isAthleteDialogOnlyRuntime) {
@@ -2008,11 +1889,11 @@ function createLeaderboardRow(athlete, serverRow) {
     wirePortraitFallback(portraitImg, athlete);
     if (athlete.isNew) {
         portraitImg.classList.add('is-new');
-        applyNewUI(portraitImg, row);
+        applyNewUI(portraitImg);
     }
     if (athlete.rankImproved) {
         const placesUp = athlete.lastMonthRank - athlete.rank; // e.g. 12 → 7  => 5 places up
-        applyRankUpUI(portraitImg, placesUp, row);
+        applyRankUpUI(portraitImg, placesUp);
     }
 
     const athleteNameSpan = athleteCell.querySelector('.athlete-name');
@@ -2870,15 +2751,14 @@ function lockBodyScroll() {
         savedBodyScrollRestoration ??= history.scrollRestoration;
         history.scrollRestoration = 'manual';
     }
-    document.body.classList.add('no-scroll');
-
-    // Prevent iOS bounce
-    const scrollY = savedBodyScroll;
+    // Keep the iOS lock, but scroll the locked viewport to the same point.
+    // Shifting the entire body offscreen also takes sticky controls with it.
+    document.body.classList.add('no-scroll', 'athlete-scroll-locked');
     document.body.style.position = 'fixed';
-    document.body.style.top = `-${scrollY}px`;
-    document.body.style.width = getLockedBodyWidth(bodyWidth);
+    document.body.style.setProperty('--locked-body-width', getLockedBodyWidth(bodyWidth));
     savedBodyBackground = document.body.style.backgroundColor;
     document.body.style.backgroundColor = bodyBackground;
+    document.body.scrollTo({ top: savedBodyScroll, behavior: 'instant' });
 }
 
 function restoreAthleteHistoryScroll() {
@@ -2888,19 +2768,15 @@ function restoreAthleteHistoryScroll() {
 }
 
 function restoreBodyScroll() {
-    if (!document.body.classList.contains('no-scroll')) return;
+    if (!document.body.classList.contains('athlete-scroll-locked')) return;
 
-    document.body.classList.remove('no-scroll');
+    document.body.classList.remove('no-scroll', 'athlete-scroll-locked');
     document.body.style.position = '';
-    document.body.style.top = '';
-    document.body.style.width = '';
+    document.body.style.removeProperty('--locked-body-width');
     document.body.style.backgroundColor = savedBodyBackground;
 
-    // Restore scroll position
-    if (savedBodyScroll !== undefined) {
-        window.scrollTo(0, savedBodyScroll);
-        savedBodyScroll = 0;
-    }
+    window.scrollTo({ top: savedBodyScroll, behavior: 'instant' });
+    savedBodyScroll = 0;
 }
 
 // Initialize scroll progress indicator and sticky header
@@ -3483,13 +3359,8 @@ function updateLeaderboardSelectionSummary(count, allowMotion, boardGliding) {
             close.textContent = '×';
             close.setAttribute('aria-hidden', 'true');
             button.append(document.createElement('span'), close);
-            button.addEventListener('click', event => {
-                const neighbor = button.nextElementSibling || button.previousElementSibling || toggle;
-                currentSelectionChoices.find(item => item.key === button.dataset.chipKey)?.remove();
-                performFilter({ animateLeague: event.isTrusted });
-                (neighbor?.isConnected ? neighbor : toggle)?.focus({ preventScroll: true });
-            });
         }
+        if (button.disabled) button.disabled = false;
         if (button.firstElementChild.textContent !== choice.label) {
             button.firstElementChild.textContent = choice.label;
             button.setAttribute('aria-label', `Remove ${choice.label} filter`);
@@ -3497,7 +3368,9 @@ function updateLeaderboardSelectionSummary(count, allowMotion, boardGliding) {
         if (button !== next) chips.insertBefore(button, next);
         next = button.nextElementSibling;
     }
-    getRuntimeElementById('clearLeaderboardSelection').hidden = !choices.length;
+    const clear = getRuntimeElementById('clearLeaderboardSelection');
+    clear.disabled = false;
+    clear.hidden = !choices.length;
 
     if (motion && sheetOpen && showResults && choices.some(choice => !previous.has(choice.key))) {
         animateSelection(showResults, [{ transform: 'scale(1)' }, { transform: 'scale(1.035)', boxShadow: '0 0 0 3px var(--lwc-accent-soft)' }, { transform: 'scale(1)' }], { duration: 320 });
@@ -4871,6 +4744,15 @@ clearSearchButton?.addEventListener('keydown', function (event) {
 });
 
 const clearSidebarFiltersButton = getRuntimeElementById('clearSidebarFiltersBtn');
+getRuntimeElementById('leaderboardSelectionChips')?.addEventListener('click', event => {
+    const button = event.target.closest('button[data-chip-key]');
+    if (!button || button.disabled) return;
+    const toggle = runtimeRoot.querySelector('.sidebar-toggle');
+    const neighbor = button.nextElementSibling || button.previousElementSibling || toggle;
+    currentSelectionChoices.find(item => item.key === button.dataset.chipKey)?.remove();
+    performFilter({ animateLeague: event.isTrusted });
+    (neighbor?.isConnected ? neighbor : toggle)?.focus({ preventScroll: true });
+});
 getRuntimeElementById('clearLeaderboardSelection')?.addEventListener('click', () => {
     showAllAthletes();
     getRuntimeElementById('athleteSearch')?.focus({ preventScroll: true });
@@ -6094,7 +5976,7 @@ function captureAthleteDialogOrigin() {
     const opener = athleteDialogReturnFocus?.element;
     const href = opener?.getAttribute('href');
     return {
-        scrollY: document.body.classList.contains('no-scroll') ? savedBodyScroll : window.scrollY,
+        scrollY: document.body.classList.contains('athlete-scroll-locked') ? savedBodyScroll : window.scrollY,
         href,
         documentLinkRegion: isAthleteDialogOnlyRuntime ? opener?.closest('[id][aria-busy]')?.id : null,
         documentLinkIndex: isAthleteDialogOnlyRuntime && href ? documentLinksWithHref(href).indexOf(opener) : null,

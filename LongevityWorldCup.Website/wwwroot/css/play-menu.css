@@ -228,6 +228,12 @@ body.play-route-hydrating .play-hub-main::before {
     box-sizing: border-box;
 }
 
+/* The hidden track cards still need their full height for dock measurements.
+   Keep the loading card in view until that content is actually available. */
+html[data-play-entry="join"][data-initial-view="pending"] {
+    overflow-y: hidden;
+}
+
 /* While a hub entry resolves, its hidden panel keeps its layout; the card
    floats over it instead of a lone spinner, centred on the column. */
 html[data-initial-view="pending"]:not([data-play-entry="start"]) .play-hub-main::before {

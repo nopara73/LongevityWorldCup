@@ -518,10 +518,12 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         match => match.Groups[1].Value.TrimEnd('>') +
                             $" title=\"{System.Net.WebUtility.HtmlEncode(selection.RailTitle)}\" aria-label=\"{System.Net.WebUtility.HtmlEncode(selection.RailTitle)}\">" +
                             System.Net.WebUtility.HtmlEncode(selection.RailTitle.ToUpperInvariant()) + match.Groups[2].Value, RegexOptions.Singleline);
+                    var search = DecodeSharedSearchQuery(context.Request.Query["search"].ToString());
                     html = html.Replace("value=\"ultimate\" checked", "value=\"ultimate\"", StringComparison.Ordinal)
                         .Replace($"value=\"{selection.View}\" aria-label=", $"value=\"{selection.View}\" checked aria-label=", StringComparison.Ordinal)
                         .Replace($"name=\"agingClockView\" value=\"{selection.View}\"", $"name=\"agingClockView\" value=\"{selection.View}\" checked", StringComparison.Ordinal)
-                        .Replace("id=\"athleteSearch\"", $"id=\"athleteSearch\" value=\"{System.Net.WebUtility.HtmlEncode(DecodeSharedSearchQuery(context.Request.Query["search"].ToString()))}\"", StringComparison.Ordinal);
+                        .Replace("id=\"athleteSearch\"", $"id=\"athleteSearch\" value=\"{System.Net.WebUtility.HtmlEncode(search)}\"", StringComparison.Ordinal);
+                    html = LeaderboardHtmlRenderer.ApplySelectionChips(html, selection, search);
                 }
                 if (selection is not null && ShouldRenderLeaderboardRows(context))
                 {

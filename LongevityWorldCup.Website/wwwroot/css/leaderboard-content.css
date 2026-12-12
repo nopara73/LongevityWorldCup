@@ -672,39 +672,17 @@
 
  /* Rings (green = rank-up only in table, blue = new athlete) */
  .rank-change.rank-up img.portrait{ border-color:#2ecc71; }
- .leaderboard tr.is-new-athlete.is-new-revealed,
- .leaderboard tr.is-rank-up-athlete.is-rank-up-revealed{
-     --leaderboard-change-duration:calc(var(--lwc-duration-normal, 220ms) * 4);
- }
- .leaderboard tr.is-new-athlete.is-new-revealed > td{
-     animation:newAthleteEntrySlide var(--leaderboard-change-duration) var(--lwc-ease, ease) 1 both;
- }
- .leaderboard tr.is-rank-up-athlete.is-rank-up-revealed > td{
-     animation:rankUpAthleteClimb var(--leaderboard-change-duration) var(--lwc-ease, ease) 1 both;
- }
- @keyframes newAthleteEntrySlide{
-     0%{
-         transform:translateX(-24px);
-         opacity:.72;
+ @media (prefers-reduced-motion: no-preference) {
+     .rank-change .new-bubble.is-revealed i,
+     .rank-change .rank-arrow.is-revealed i {
+         animation: rankMarkerArrive var(--lwc-motion-move, 260ms) var(--lwc-ease-enter, ease-out);
      }
-     100%{
-         transform:translateX(0);
-         opacity:1;
+     .rank-change .new-bubble { --marker-start: translateX(-4px); }
+     .rank-change .rank-arrow { --marker-start: translateY(4px); }
+     @keyframes rankMarkerArrive {
+         from { transform: var(--marker-start); opacity: .6; }
+         to { transform: none; opacity: 1; }
      }
- }
- @keyframes rankUpAthleteClimb{
-     0%{
-         transform:translateY(16px);
-         opacity:.72;
-     }
-     100%{
-         transform:translateY(0);
-         opacity:1;
-     }
- }
- @media (prefers-reduced-motion: reduce){
-     .leaderboard tr.is-new-athlete.is-new-revealed > td,
-     .leaderboard tr.is-rank-up-athlete.is-rank-up-revealed > td{ animation:none; }
  }
 
  /* Rank-up and new-athlete arrow bubbles */
@@ -2045,7 +2023,6 @@
      }
      html:has(body.sidebar-drawer-open){ overflow:hidden; }
      body.sidebar-drawer-open{
-         overflow:hidden;
          width:var(--sidebar-body-width, 100%);
      }
      body:has(:where(#leaderboardFilters))::before{
@@ -3179,6 +3156,11 @@
  #leaderboardResultCount {
      margin-inline-end: var(--lwc-space-2); color: var(--lwc-ink); font-size: var(--lwc-type-sm); font-weight: 700;
      font-variant-numeric: tabular-nums; white-space: nowrap;
+ }
+ /* Search counts arrive with the badge index. Keep their space even when
+    a short result like "1 athlete" would pull the chips onto another line. */
+ .leaderboard-selection-summary:has([data-chip-key="search"]) #leaderboardResultCount {
+     min-inline-size: 10ch; min-block-size: 1lh;
  }
  /* Count, chips and Clear all wrap as one line of items, in reading and tab order. */
  .leaderboard-selection-chips { display: contents; }

@@ -163,13 +163,12 @@
 
     // Closing retains the complete card throughout the existing shared fade.
     // Only the return scroll/focus target changes when paging reached a new row.
-    // While the dialog is open the page is held by a fixed body offset. When
-    // the athlete on screen is not where the visitor left the board, move that
-    // offset so their row is in view for the return.
+    // If browsing reaches a different athlete, line up the locked board
+    // with the return position before the fade exposes it.
     function bringRowIntoView(row: HTMLElement): number | null {
         const body = document.body;
-        if (body.style.position !== "fixed") return null;
-        const saved = -parseFloat(body.style.top || "0") || 0;
+        if (!body.classList.contains("athlete-scroll-locked")) return null;
+        const saved = body.scrollTop;
         const rect = row.getBoundingClientRect();
         // A visible return target should stay where the visitor left it. The
         // old percentage margins re-centered visible rows near the bottom,
@@ -179,11 +178,11 @@
         const coveredTop = Math.max(0, bannerBottom, ...Array.from(head?.querySelectorAll("th") ?? [])
             .map(cell => cell.getBoundingClientRect().bottom));
         if (rect.top >= coveredTop && rect.bottom <= innerHeight) return null;
-        const max = Math.max(0, body.scrollHeight - innerHeight);
+        const max = Math.max(0, body.scrollHeight - body.clientHeight);
         const target = Math.round(Math.min(max, Math.max(0, rect.top + saved - (innerHeight - rect.height) / 2)));
         if (Math.abs(target - saved) < 1) return null;
-        body.style.top = `-${target}px`;
-        return target;
+        body.scrollTo({ top: target, behavior: "instant" });
+        return body.scrollTop;
     }
 
     function onClosing(state: CloseReturn): void {

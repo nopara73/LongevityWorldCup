@@ -9,6 +9,38 @@ public static class LeaderboardHtmlRenderer
 {
     public const string ServerRenderedTbodyAttributes = "data-server-rendered=\"true\" aria-busy=\"false\"";
 
+    // Use the same keys as updateLeaderboardSelectionSummary so loading the
+    // interactive board can enable the existing controls without moving rows.
+    public static string ApplySelectionChips(string html, PublicLeaderboardSelection selection, string search)
+    {
+        var chips = new StringBuilder();
+        void AddChip(string key, string label)
+        {
+            chips.Append($"<button type=\"button\" class=\"leaderboard-selection-chip\" data-chip-key=\"{EncodeAttribute(key)}\" disabled")
+                .Append($" aria-label=\"Remove {EncodeAttribute(label)} filter\"><span>{EncodeText(label)}</span><span aria-hidden=\"true\">×</span></button>");
+        }
+
+        if (selection.ByFlag) AddChip("by-flag", "By Flag");
+        var viewLabel = selection.View switch
+        {
+            "bortz" => "Bortz age", "pheno" => "Pheno age", "crowd" => "Crowd age",
+            "improvement" => "Pheno improvement", "bortz-improvement" => "Bortz improvement", _ => ""
+        };
+        if (viewLabel.Length > 0) AddChip("view:" + selection.View, viewLabel);
+        foreach (var (group, value) in selection.ActiveFilters)
+            AddChip($"{group}:{value}", group == "leagueTrack" && value == "Professional" ? "Pro" : value);
+        var filterCount = selection.ActiveFilters.Count + (selection.ByFlag ? 1 : 0) + (viewLabel.Length > 0 ? 1 : 0);
+        if (filterCount > 0)
+            html = html.Replace("class=\"sidebar-toggle\"",
+                $"class=\"sidebar-toggle has-active-state\" data-filter-count=\"{filterCount}\" aria-description=\"{filterCount} active filter{(filterCount == 1 ? "" : "s")}\"", StringComparison.Ordinal);
+        if (!string.IsNullOrWhiteSpace(search)) AddChip("search", $"Search: {search.Trim()}");
+        if (chips.Length == 0) return html;
+
+        return PublicProfileHtmlRenderer.SetContent(html, "leaderboardSelectionChips", chips.ToString())
+            .Replace("id=\"leaderboardSelectionSummary\" hidden", "id=\"leaderboardSelectionSummary\"", StringComparison.Ordinal)
+            .Replace("class=\"leaderboard-clear-all\" hidden", "class=\"leaderboard-clear-all\" disabled", StringComparison.Ordinal);
+    }
+
     public static string RenderPodium(LeaderboardSnapshot snapshot, IReadOnlySet<string> visibleSlugs, IReadOnlyList<PublicAthlete> athletes)
     {
         var sb = new StringBuilder();
@@ -168,12 +200,16 @@ public static class LeaderboardHtmlRenderer
             return "";
         }
 
+        var label = EncodeAttribute($"Contact {row.DisplayName}");
+        if (row.MediaContact.StartsWith('@'))
+            return $"<span class=\"media-contact-handle\" title=\"{label}\">{EncodeText(row.MediaContact)}</span>";
+
         var href = row.MediaContact.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
                    row.MediaContact.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
             ? row.MediaContact
             : $"https://{row.MediaContact}";
 
-        return $"<a href=\"{EncodeAttribute(href)}\" target=\"_blank\" rel=\"noopener\" class=\"media-contact\">Contact</a>";
+        return $"<a href=\"{EncodeAttribute(href)}\" target=\"_blank\" rel=\"noopener\" class=\"media-contact\" aria-label=\"{label}\" title=\"{label}\"><i class=\"fa fa-link\" aria-hidden=\"true\"></i></a>";
     }
 
     private static bool IsGeneratedAssetUrl(string? url)

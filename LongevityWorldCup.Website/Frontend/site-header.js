@@ -110,7 +110,7 @@ function queueHeaderFit() {
 // Profile and check-in dialogs temporarily isolate both headers. Reconcile the
 // active controls when their owner releases the banner, including after a resize.
 if (mainSiteHeader) new MutationObserver(() => {
-    if (!mainSiteHeader.inert) syncStickyHeaderVisibility(window.scrollY, true);
+    if (!mainSiteHeader.inert) restoreHeaderScroll();
 }).observe(mainSiteHeader, { attributes: true, attributeFilter: ['inert'] });
 const headerResizeObserver = new ResizeObserver(queueHeaderFit);
 for (const element of [mainSiteHeader, stickySiteHeader, mainSiteHeader?.querySelector('.header-link'),
@@ -139,8 +139,8 @@ function setHeaderProperty(style, name, value) {
     return true;
 }
 
-// History restores the reader's position without a gesture. It can deliver
-// the restored scroll before pageshow when the page is still loading.
+// History and closing a dialog restore the reader's position without a
+// gesture. Match the restored position before painting the controls.
 function restoreHeaderScroll() {
     restoringHeaderScroll = false;
     cancelAnimationFrame(condenseFrame);
@@ -340,9 +340,27 @@ let customAlertDeal = null;
 customAlertMotion?.addEventListener?.('change', () => customAlertDeal?.cancel());
 let customAlertActive = null;
 let customAlertPreviousFocus = null;
-let customAlertOwnsScrollLock = false;
 let loadingDialogPreviousFocus = null;
-let loadingDialogOwnsScrollLock = false;
+let feedbackOwnsScrollLock = false;
+
+// Alerts and the loading indicator can overlap or hand over to one another.
+// Leave a lock owned by an underlying profile or cropper untouched.
+function syncFeedbackScrollLock() {
+    const body = document.body;
+    if (!customAlertDialog.hidden || !loadingDialog.hidden || customAlertQueue.length) {
+        if (body.classList.contains('no-scroll')) return;
+        // Reserve the scrollbar on the page only. A root gutter would also
+        // narrow the fixed backdrop and leave an uncovered strip beside it.
+        const gutter = window.innerWidth - document.documentElement.clientWidth;
+        if (gutter > 0) body.style.setProperty('--locked-body-width', `calc(100% - ${gutter}px)`);
+        body.classList.add('no-scroll');
+        feedbackOwnsScrollLock = true;
+    } else if (feedbackOwnsScrollLock) {
+        body.classList.remove('no-scroll');
+        body.style.removeProperty('--locked-body-width');
+        feedbackOwnsScrollLock = false;
+    }
+}
 
 function closeCustomAlert() {
     window.LwcCelebrate?.skip();
@@ -360,13 +378,7 @@ function closeCustomAlert() {
     customAlertDialog.hidden = true;
     customAlertPreviousFocus = null;
 
-    if (!customAlertQueue.length) {
-        if (customAlertOwnsScrollLock) {
-            if (loadingDialog.hidden) document.body.classList.remove('no-scroll');
-            else loadingDialogOwnsScrollLock = true;
-        }
-        customAlertOwnsScrollLock = false;
-    }
+    syncFeedbackScrollLock();
 
     if (!loadingDialog.hidden) {
         loadingDialog.querySelector('.loading-dialog-panel')?.focus({ preventScroll: true });
@@ -536,8 +548,7 @@ function showNextCustomAlert() {
     renderCustomAlertMessage(message);
 
     customAlertDialog.hidden = false;
-    customAlertOwnsScrollLock ||= !document.body.classList.contains('no-scroll');
-    document.body.classList.add('no-scroll');
+    syncFeedbackScrollLock();
     if (entry.handover && customAlertMotion?.matches) {
         customAlertDeal = customAlertDialog.querySelector('.custom-alert-panel').animate?.(
             [{ transform: 'translateY(-10px) scale(.96)' }, { transform: 'none' }],
@@ -584,11 +595,8 @@ function showLoading() {
     const activeElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     loadingDialogPreviousFocus = !customAlertDialog.hidden && customAlertDialog.contains(activeElement)
         ? customAlertPreviousFocus : activeElement;
-    loadingDialogOwnsScrollLock = !document.body.classList.contains('no-scroll');
-
     loadingDialog.hidden = false;
-
-    document.body.classList.add('no-scroll');
+    syncFeedbackScrollLock();
     if (customAlertDialog.hidden) loadingDialog.querySelector('.loading-dialog-panel')?.focus({ preventScroll: true });
 }
 
@@ -597,11 +605,7 @@ function hideLoading() {
     const restoreFocus = loadingDialog.contains(document.activeElement) || document.activeElement === document.body;
     loadingDialog.hidden = true;
 
-    if (loadingDialogOwnsScrollLock) {
-        if (customAlertDialog.hidden) document.body.classList.remove('no-scroll');
-        else customAlertOwnsScrollLock = true;
-    }
-    loadingDialogOwnsScrollLock = false;
+    syncFeedbackScrollLock();
 
     if (customAlertDialog.hidden && restoreFocus && loadingDialogPreviousFocus?.isConnected
         && !loadingDialogPreviousFocus.closest('[hidden], [inert]') && !loadingDialogPreviousFocus.disabled

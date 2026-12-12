@@ -25,6 +25,51 @@ public sealed class InitialViewBrowserTests(PlaywrightBrowserFixture browserFixt
         """;
 
     [Theory]
+    [InlineData("/pheno-age")]
+    [InlineData("/bortz-age")]
+    [InlineData("/join")]
+    public async Task DelayedSharedScript_KeepsVisibleFieldsInPlaceAndHiddenTracksOutOfScroll(string path)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 844, Height = 390 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/js/misc.js*", async route =>
+        {
+            requested.TrySetResult();
+            await release.Task;
+            await route.ContinueAsync();
+        });
+        double position;
+        try
+        {
+            await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.Commit });
+            await requested.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            var pending = path == "/join";
+            await page.Locator(pending ? "html[data-initial-view=pending] .play-hub-main" : "#blood-draw-date").WaitForAsync();
+            await page.EvaluateAsync("() => document.fonts.ready");
+            await page.WheelAndWaitForInputAsync(0, 240);
+            if (!pending) await page.WaitForFunctionAsync("() => scrollY > 0");
+            await NextPaintAsync(page);
+            position = await page.EvaluateAsync<double>("scrollY");
+            if (pending) Assert.Equal(0, position);
+        }
+        finally { release.TrySetResult(); }
+        await page.WaitForLoadStateAsync(LoadState.Load);
+        await page.WaitForFunctionAsync("() => !document.documentElement.hasAttribute('data-initial-view')");
+        await NextPaintAsync(page);
+        Assert.InRange(Math.Abs(await page.EvaluateAsync<double>("scrollY") - position), 0, 1);
+        if (path == "/join")
+        {
+            await page.WheelAndWaitForInputAsync(0, 240);
+            await page.WaitForFunctionAsync("() => scrollY > 0");
+        }
+    }
+
+    [Theory]
     [InlineData("/edit-profile", "#character-title", "Initial View Athlete", 390)]
     [InlineData("/proofs", "#character-title", "Initial View Athlete", 1280)]
     [InlineData("/review?from=proof-upload", "#appReviewText", "Result review", 390)]
