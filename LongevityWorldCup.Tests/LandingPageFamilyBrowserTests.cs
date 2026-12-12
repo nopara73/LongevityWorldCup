@@ -6,7 +6,8 @@ using static LongevityWorldCup.Tests.FlowActionDockBrowserTests;
 namespace LongevityWorldCup.Tests;
 
 // The Rejuvenation Olympics guide, the Reddit app policy pages and Unsubscribe are one landing-page family:
-// one sheet with a muted cover band (accent bar, eyebrow, bold title), a body and an accent-soft closing band.
+// one sheet with a muted cover band (accent bar, eyebrow, bold title), a body and an accent-soft closing band,
+// standing between the site header and footer.
 [Collection(BrowserTestCollections.WorkloadB)]
 public sealed class LandingPageFamilyBrowserTests(
     PlaywrightBrowserFixture browserFixture,
@@ -66,6 +67,30 @@ public sealed class LandingPageFamilyBrowserTests(
     }
 
     [Theory]
+    [InlineData("/reddit-privacy.html")]
+    [InlineData("/reddit-terms.html")]
+    public async Task PolicyMenu_HoverKeepsTheBarsAtTheirLayoutWidths(string path)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1440, Height = 900 },
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, path);
+
+        // The banner and sticky toggle can trade hover under a stationary pointer.
+        // Compare both endpoints without animation timing or transform scaling.
+        var toggle = page.Locator("header .site-menu-toggle");
+        var bars = toggle.Locator(".site-menu-toggle-bars > span");
+        const string widths = "bars => bars.map(bar => bar.offsetWidth)";
+        var resting = await bars.EvaluateAllAsync<int[]>(widths);
+        Assert.NotEmpty(resting);
+        await toggle.HoverAsync();
+        Assert.Equal(resting, await bars.EvaluateAllAsync<int[]>(widths));
+    }
+
+    [Theory]
     [InlineData(1440, 900, "light")]
     [InlineData(1024, 768, "dark")]
     [InlineData(768, 1024, "light")]
@@ -113,6 +138,46 @@ public sealed class LandingPageFamilyBrowserTests(
                 """);
             Assert.True(problems.Length == 0, $"{scenario}: {string.Join("; ", problems)}");
             await ExpectNoHorizontalOverflowAsync(page);
+        }
+    }
+
+    [Theory]
+    [InlineData(1440, 900, "light")]
+    [InlineData(768, 1024, "dark")]
+    [InlineData(390, 844, "dark")]
+    public async Task EveryFamilyPage_StandsBetweenTheSiteHeaderAndFooterWithoutConsoleErrors(int width, int height, string theme)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height },
+            ColorScheme = theme == "dark" ? ColorScheme.Dark : ColorScheme.Light,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        var errors = new List<string>();
+        page.Console += (_, message) => { if (message.Type == "error") errors.Add(message.Text); };
+        foreach (var path in FamilyPages)
+        {
+            errors.Clear();
+            await NavigateAndSettleAsync(page, path);
+            var problems = await page.EvaluateAsync<string[]>(
+                """
+                () => {
+                    const issues = [];
+                    const sheet = document.querySelector('main .landing-sheet')?.getBoundingClientRect();
+                    const header = document.querySelector('#lwc-site-header')?.getBoundingClientRect();
+                    const footer = document.querySelector('footer.footer')?.getBoundingClientRect();
+                    if (!sheet) return ['no landing sheet'];
+                    if (!header) issues.push('no site header');
+                    else if (header.bottom > sheet.top + 1) issues.push('the site header does not stand above the sheet');
+                    if (!footer) issues.push('no site footer');
+                    else if (footer.top < sheet.bottom - 1) issues.push('the site footer does not close the page below the sheet');
+                    if (!document.querySelector('link[rel="icon"]')) issues.push('no site icon');
+                    return issues;
+                }
+                """);
+            Assert.True(problems.Length == 0 && errors.Count == 0,
+                $"{path} at {width}px {theme}: {string.Join("; ", problems.Concat(errors))}");
         }
     }
 
