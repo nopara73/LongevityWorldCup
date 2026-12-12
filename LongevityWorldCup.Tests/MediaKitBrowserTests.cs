@@ -248,7 +248,7 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
     [InlineData(320, 740, false, 100)]
     [InlineData(320, 740, true, 200)]
     [InlineData(768, 1024, true, 100)]
-    public async Task PictureTiles_ShowThePictureAsTheCardWithDownloadOnItsCorner(int width, int height, bool dark, int textSize)
+    public async Task PictureTiles_KeepDownloadsBesideLogoNamesAndOnPhotoCorners(int width, int height, bool dark, int textSize)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -278,7 +278,12 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
                     const caption = tile.querySelector('.media-file-name').getBoundingClientRect();
                     if (Math.abs(thumb.left - box.left) > 2 || Math.abs(thumb.right - box.right) > 2 || Math.abs(thumb.top - box.top) > 2)
                         issues.push(`${name}: the picture should fill the card edge to edge`);
-                    if (buttonBox.top < thumb.top - 1 || buttonBox.bottom > thumb.bottom + 1 || buttonBox.right > thumb.right + 1)
+                    if (tile.closest('.media-kit-logos')) {
+                        if (buttonBox.top < thumb.bottom || buttonBox.left < caption.right
+                            || buttonBox.right > box.right - 6 || buttonBox.bottom > box.bottom - 6
+                            || buttonBox.top >= caption.bottom || buttonBox.bottom <= caption.top)
+                            issues.push(`${name}: download and its focus ring must fit beside the name below the mark`);
+                    } else if (buttonBox.top < thumb.top - 1 || buttonBox.bottom > thumb.bottom + 1 || buttonBox.right > thumb.right + 1)
                         issues.push(`${name}: download should sit on the picture's corner`);
                     if (buttonBox.width < 44 || buttonBox.height < 44)
                         issues.push(`${name}: download target is ${Math.round(buttonBox.width)}x${Math.round(buttonBox.height)}`);

@@ -249,11 +249,10 @@
             --media-kit-row: 40rem;
         }
 
-        /* Logos are marks to inspect: a taller row, and no mark so small that
-           its download control covers it. */
+        /* Leave room for the logo's filename and download side by side. */
         .media-kit-tiles.media-kit-logos {
             --media-kit-row: clamp(9.5rem, 4.5rem + 16vw, 16rem);
-            --media-kit-min-tile: 8rem;
+            --media-kit-min-tile: 9rem;
         }
 
         .media-file-row {
@@ -263,8 +262,7 @@
             background: var(--lwc-surface);
         }
 
-        /* A tile is its picture with the name as the caption below,
-           and download is a round mark on the picture's corner. */
+        /* Photos keep the download on the corner. Logos need the whole frame. */
         .media-file-tile {
             position: relative;
             display: grid;
@@ -419,6 +417,31 @@
             right: 0.75rem;
             width: 48px;
             height: 48px;
+        }
+
+        .media-kit-logos .media-file-tile {
+            grid-template-columns: minmax(0, 1fr) auto;
+        }
+
+        .media-kit-logos .media-file-thumb {
+            grid-column: 1 / -1;
+            min-height: 0;
+            outline: 1px solid var(--lwc-border);
+        }
+
+        .media-kit-logos .media-file-tile > :is(.media-file-name, .media-file-details) {
+            align-content: center;
+            padding-inline-end: 0;
+            border-top: 0;
+        }
+
+        .media-kit-logos .media-file-button {
+            position: relative;
+            inset: auto;
+            align-self: center;
+            margin: 8px;
+            border-color: var(--lwc-border);
+            box-shadow: none;
         }
 
         .media-file-button::before {
@@ -705,15 +728,10 @@
         });
 
         function appendFileName(target, path) {
-            for (const part of path.split(/([/_.-])/)) {
-                if (!part) continue;
-
-                // A long name wraps after a separator, or before its extension.
-                if (part === ".") target.appendChild(document.createElement("wbr"));
+            // Allow breaks at separators, the extension and word boundaries in names like BlackOnTransparent.
+            for (const part of path.split(/(?<=[/_-])|(?=\.)|(?<=[a-z])(?=[A-Z])/)) {
+                if (target.hasChildNodes()) target.appendChild(document.createElement("wbr"));
                 target.appendChild(document.createTextNode(part));
-                if (part === "/" || part === "_" || part === "-") {
-                    target.appendChild(document.createElement("wbr"));
-                }
             }
         }
 
@@ -934,11 +952,15 @@
             for (const change of changes) change?.();
         }
 
-        // The page is observed too, so a text-size change re-balances lists whose width stays the same.
-        const balancedLists = 'ResizeObserver' in window
-            ? new ResizeObserver(() => layOut(document.querySelectorAll('#fileList .media-kit-tiles')))
-            : null;
-        if (balancedLists) balancedLists.observe(document.documentElement);
+        // Row heights use both rem and vw. Ignore height-only notifications,
+        // including those caused by the rows we just sized.
+        let sheetSize;
+        function sizeSheet() {
+            const size = [listEl.clientWidth, innerWidth, getComputedStyle(document.documentElement).fontSize].join(' ');
+            if (size === sheetSize) return;
+            sheetSize = size;
+            layOut(listEl.querySelectorAll('.media-kit-tiles'));
+        }
 
         async function loadList() {
             try {
@@ -1207,7 +1229,6 @@
                         item.li.style.setProperty('--media-tile-i', String(index));
                         list.appendChild(item.li);
                     });
-                    if (balancedLists) balancedLists.observe(list);
                     return list;
                 }
 
@@ -1258,16 +1279,19 @@
                     }
                     listEl.appendChild(group);
                 }
-                layOut(listEl.querySelectorAll('.media-kit-tiles'));
+                sizeSheet();
+                if ('ResizeObserver' in window) {
+                    const observer = new ResizeObserver(sizeSheet);
+                    observer.observe(listEl);
+                    observer.observe(document.documentElement);
+                }
             } catch (e) {
                 console.error(e);
                 fallbackEl.style.display = 'flex';
             } finally {
                 loadingEl.style.display = 'none';
                 if (previewEl.style.minHeight) {
-                    // A wide gallery is shorter until its folders lay out their rows.
-                    // Finish that layout before releasing the restored scroll range.
-                    layOut(listEl.querySelectorAll('.media-kit-tiles'));
+                    // The rows are sized before releasing the restored scroll range.
                     previewEl.style.removeProperty('min-height');
                 }
             }

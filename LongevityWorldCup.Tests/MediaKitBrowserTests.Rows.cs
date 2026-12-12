@@ -129,12 +129,35 @@ public sealed partial class MediaKitBrowserTests
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         await context.AddInitScriptAsync(HeldPreviews);
         var page = await context.NewPageAsync();
+        // The archive starts after DOMContentLoaded. Its transfer can outlast page load.
+        var archiveResponse = page.WaitForResponseAsync(response =>
+            new Uri(response.Url).AbsolutePath == "/assets/media-kit/MediaKit.zip");
         await page.GotoAsync("/media");
+        var response = await archiveResponse;
+        Assert.True(response.Ok);
+        Assert.Null(await response.FinishedAsync());
         await Assertions.Expect(page.Locator("#fileList .media-kit-group").First).ToBeVisibleAsync();
         var previewed = await page.Locator("#fileList .media-file-thumb img").EvaluateAllAsync<string[]>("images => images.map(image => image.dataset.path)");
         Assert.NotEmpty(previewed);
         var problems = await page.EvaluateAsync<string[]>(SheetProblems, previewed.ToDictionary(path => path, path => shapes[path]));
         Assert.True(problems.Length == 0, string.Join("; ", problems.Take(6)));
+
+        // A height change outside the sheet must not remeasure every folder.
+        Assert.Equal(0, await page.EvaluateAsync<int>("""
+            async () => {
+                const frame = () => new Promise(requestAnimationFrame);
+                await document.fonts.ready;
+                await frame(); await frame();
+                let reads = 0;
+                const width = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth').get;
+                for (const list of document.querySelectorAll('#fileList .media-kit-tiles')) {
+                    Object.defineProperty(list, 'clientWidth', { get() { reads++; return width.call(this); } });
+                }
+                document.querySelector('.media-kit-contact').style.marginBottom = '110px';
+                await frame(); await frame();
+                return reads;
+            }
+            """));
     }
 
     private static Dictionary<string, double> PictureShapes(IReadOnlyDictionary<string, string> files) => files
