@@ -259,12 +259,14 @@ interface Window {
         status.setAttribute("aria-live", "polite");
 
         root.append(handle, figure, copy, recovery, destinations, status);
+        root.onwheel = window.lwcKeepPanelWheel ?? null;
         bindDrag(root, handle);
         document.body.appendChild(root);
 
         const shade = document.createElement("div");
         shade.className = "lwc-share-scrim";
         shade.hidden = true;
+        shade.onwheel = window.lwcKeepPanelWheel ?? null;
         shade.addEventListener("click", () => close(true));
         document.body.appendChild(shade);
         scrim = shade;
@@ -618,6 +620,7 @@ interface Window {
             place(root, open.trigger);
             manual.focus({ preventScroll: true });
             manual.select();
+            window.lwcKeepPanelFocusVisible?.(root);
         } finally {
             if (current?.version === open.version) {
                 pendingCopy = false;
@@ -641,29 +644,59 @@ interface Window {
     // ---- Keyboard and drag ----------------------------------------------------
 
     function onKeydown(event: KeyboardEvent): void {
-        if (!sheet || !current) return;
-        if (event.key === "Escape") {
+        if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+        const target = event.target instanceof HTMLElement ? event.target : null;
+        const panel = current ? sheet : target?.closest<HTMLElement>(".athlete-share-menu:not([hidden])");
+        if (!panel) return;
+        if (event.key === "Escape" && current) {
             event.preventDefault();
             event.stopPropagation();
+            const trigger = current.trigger;
             close(true);
+            trigger.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
             return;
         }
-        if (event.key !== "Tab") return;
-        const focusable = Array.from(sheet.querySelectorAll<HTMLElement>("button, a[href], input:not([hidden])"))
-            .filter(element => element.getClientRects().length > 0);
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (!first || !last) return;
-        if (!sheet.contains(document.activeElement)) {
-            event.preventDefault();
-            first.focus();
-        } else if (event.shiftKey && document.activeElement === first) {
-            event.preventDefault();
-            last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-            event.preventDefault();
-            first.focus();
+        // Keyboard scrolling can chain straight through a fitting sheet to
+        // the page or athlete behind it. Preserve native button activation.
+        const key = event.key;
+        if (key !== "Tab") {
+            if (!target || !panel.contains(target)) return;
+            // Some browsers scroll past a read-only URL instead of moving
+            // its caret. Keep Home/End and Shift selection in the text.
+            if (target instanceof HTMLInputElement && target.readOnly && (key === "Home" || key === "End")) {
+                const edge = key === "Home" ? 0 : target.value.length;
+                const anchor = target.selectionDirection === "backward" ? target.selectionEnd : target.selectionStart;
+                const start = event.shiftKey ? anchor ?? edge : edge;
+                event.preventDefault();
+                target.setSelectionRange(Math.min(start, edge), Math.max(start, edge), edge < start ? "backward" : "forward");
+                target.scrollLeft = edge ? target.scrollWidth : 0;
+                return;
+            }
+            if (target.matches("input, textarea, select") || target.isContentEditable) return;
+            const space = key === " " && target.matches("a[href]");
+            if (event.shiftKey && !space) return;
+            if (space || key === "PageDown" || key === "PageUp" || key === "ArrowDown" || key === "ArrowUp") {
+                event.preventDefault();
+                const up = key === "PageUp" || key === "ArrowUp" || event.shiftKey;
+                const step = key.startsWith("Arrow") ? 40 : panel.clientHeight * .9;
+                panel.scrollBy({ top: up ? -step : step, behavior: "instant" });
+                return;
+            }
+            if (key !== "Home" && key !== "End") return;
         }
+        // WebKit may skip links during native Tab navigation, letting
+        // focus escape even when the first and last controls are trapped.
+        const focusable = Array.from(panel.querySelectorAll<HTMLElement>("button:enabled, a[href], input:enabled"))
+            .filter(element => element.getClientRects().length > 0);
+        if (!focusable.length) return;
+        event.preventDefault();
+        let next = key === "End" ? focusable.length - 1 : 0;
+        if (key === "Tab") {
+            const index = focusable.findIndex(element => element === document.activeElement);
+            next = event.shiftKey ? Math.max(0, index) - 1 : (index + 1) % focusable.length;
+        }
+        focusable.at(next)?.focus({ preventScroll: true });
+        window.lwcKeepPanelFocusVisible?.(panel);
     }
 
     // On phones the sheet follows a downward drag and lets go past a third of its height.

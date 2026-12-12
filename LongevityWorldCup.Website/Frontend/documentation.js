@@ -80,6 +80,12 @@ window.LwcDocumentationArrive = target => {
     target.lwcArriveTimer = setTimeout(() => target.classList.remove("is-arriving"), 1700);
 };
 
+function syncDocumentationList(list, open) {
+    const compact = window.matchMedia("(max-width: 900px)").matches;
+    list.inert = compact && !open;
+    list.onwheel = compact && open ? window.lwcKeepPanelWheel : null;
+}
+
 function setDocumentationNavOpen(documentationNav, open) {
     const documentationNavToggle = documentationNav?.querySelector(".documentation-nav-toggle");
     if (!documentationNav || !documentationNavToggle) {
@@ -100,7 +106,7 @@ function setDocumentationNavOpen(documentationNav, open) {
     // The closing decoration must not keep an already dismissed menu in the tab order.
     const list = documentationNav.querySelector(".documentation-nav-links");
     if (list) {
-        list.inert = !open && window.matchMedia("(max-width: 900px)").matches;
+        syncDocumentationList(list, open);
         if (!open) list.classList.remove("is-navigating");
     }
     const icon = documentationNavToggle.querySelector(".documentation-nav-toggle-icon");
@@ -615,7 +621,7 @@ function setDocumentationNavOpen(documentationNav, open) {
         const offset = getOffset();
         document.documentElement.style.setProperty("--documentation-anchor-offset", `${offset}px`);
         if (documentationNavToggle) {
-            if (linksContainer) linksContainer.inert = window.matchMedia("(max-width: 900px)").matches && !documentationNav.classList.contains("is-open");
+            if (linksContainer) syncDocumentationList(linksContainer, documentationNav.classList.contains("is-open"));
             const available = Math.max(44, innerHeight - documentationNavToggle.getBoundingClientRect().bottom - 8);
             documentationNav.style.setProperty("--documentation-list-height", `${available}px`);
         }

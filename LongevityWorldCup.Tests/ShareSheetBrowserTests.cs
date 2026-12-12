@@ -211,6 +211,63 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         await Assertions.Expect(page.Locator("#leaderboardTitle [data-lwc-share]")).ToBeFocusedAsync();
     }
 
+    [Theory]
+    [InlineData("/leaderboard", "#leaderboardTitle [data-lwc-share]", ".lwc-share__copy", ".lwc-share__destination[data-network=email]")]
+    [InlineData("/athlete/michael-lustgarten", "#shareAthleteProfile", "#copyAthleteProfileLink", "#shareAthleteProfileEmail")]
+    public async Task ShareNavigation_StaysInsideSheetAndLeavesReadingPositionAlone(string path, string opener, string copy, string email)
+    {
+        await using var context = await ContextAsync(1280, 720);
+        var page = await context.NewPageAsync();
+        await page.BringToFrontAsync();
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, path);
+        if (path == "/leaderboard")
+            await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        else
+            await Assertions.Expect(page.Locator("#detailsModal .modal-content:not(.is-loading)")).ToBeVisibleAsync();
+
+        var trigger = page.Locator(opener);
+        await trigger.ClickAsync();
+        await Assertions.Expect(page.Locator(copy)).ToBeFocusedAsync();
+        const string position = "() => [scrollY, document.querySelector('#detailsModal .modal-content').scrollTop]";
+        var before = await page.EvaluateAsync<double[]>(position);
+        await page.Keyboard.PressAsync("End");
+        await Assertions.Expect(page.Locator(email)).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator(copy)).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(page.Locator(email)).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Home");
+        await Assertions.Expect(page.Locator(copy)).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("PageDown");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(trigger).ToBeFocusedAsync();
+        await Assertions.Expect(trigger).ToBeInViewportAsync();
+        Assert.Equal(before, await page.EvaluateAsync<double[]>(position));
+    }
+
+    [Fact]
+    public async Task EnlargedAthleteShare_RevealsTheSelectedLinkInsideTheShortMenu()
+    {
+        await using var context = await ContextAsync(390, 316);
+        await context.AddInitScriptAsync("navigator.clipboard.writeText = async () => { throw new Error('denied'); }");
+        var page = await context.NewPageAsync();
+        await page.BringToFrontAsync();
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, "/athlete/michael-lustgarten");
+        await Assertions.Expect(page.Locator("#detailsModal .modal-content:not(.is-loading)")).ToBeVisibleAsync();
+        await page.EvaluateAsync("() => document.documentElement.style.fontSize='32px'");
+        await page.Locator("#shareAthleteProfile").ClickAsync();
+        await Assertions.Expect(page.Locator("#copyAthleteProfileLink")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Space");
+        var link = page.Locator("#athleteShareLink");
+        await Assertions.Expect(link).ToBeFocusedAsync();
+        await Assertions.Expect(link).ToBeInViewportAsync(new() { Ratio = .95f });
+        await page.Keyboard.PressAsync("Home");
+        await page.Keyboard.PressAsync("Shift+End");
+        Assert.True(await link.EvaluateAsync<bool>("e => e.selectionStart === 0 && e.selectionEnd === e.value.length"));
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator("#shareAthleteProfileX")).ToBeInViewportAsync(new() { Ratio = .9f });
+    }
+
     [Fact]
     public async Task FailedPreviewAndCopy_LeaveAReachableSelectedLinkAndOutsideDismissal()
     {
@@ -224,6 +281,8 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         await page.Locator(".lwc-share__copy").ClickAsync();
         await Assertions.Expect(page.Locator(".lwc-share__manual")).ToBeFocusedAsync();
         Assert.True(await page.Locator(".lwc-share__manual").EvaluateAsync<bool>("e => e.selectionStart === 0 && e.selectionEnd === e.value.length"));
+        await page.Keyboard.PressAsync("End");
+        Assert.True(await page.Locator(".lwc-share__manual").EvaluateAsync<bool>("e => document.activeElement === e && e.selectionStart === e.value.length"));
         await AssertFitAsync(page.Locator(".lwc-share"));
         await page.Mouse.ClickAsync(10, 100);
         await Assertions.Expect(page.Locator(".lwc-share")).ToBeHiddenAsync();

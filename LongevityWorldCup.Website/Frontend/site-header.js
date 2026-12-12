@@ -73,6 +73,15 @@ window.lwcPopupBottom = owner => {
     const view = window.visualViewport;
     return Math.min(window.innerHeight - Math.max(safe, dock), view ? view.offsetTop + view.height : window.innerHeight);
 };
+// A fitting popover may not count as a scroller for overscroll-behavior.
+// At either edge keep the wheel off the underlying page. Inside the
+// panel the browser still owns scrolling, momentum and pinch zoom.
+window.lwcKeepPanelWheel = event => {
+    if (!event.deltaY || event.ctrlKey || event.metaKey || !event.cancelable) return;
+    const panel = event.currentTarget;
+    const limit = panel.scrollHeight - panel.clientHeight;
+    if (event.deltaY < 0 ? panel.scrollTop <= 0 : panel.scrollTop >= limit - .5) event.preventDefault();
+};
 // A resize does not repeat the browser's native focus scroll. Keep the
 // selected control in its own panel without moving the underlying page.
 window.lwcKeepPanelFocusVisible = panel => {
@@ -82,7 +91,10 @@ window.lwcKeepPanelFocusVisible = panel => {
     const item = active.getBoundingClientRect();
     const top = bounds.top + panel.clientTop + 6;
     const bottom = top + panel.clientHeight - 12;
-    const delta = item.top < top ? item.top - top : Math.max(0, item.bottom - bottom);
+    // At high zoom a tile can be taller than the entire panel. Repeated
+    // layout passes must not alternate between its two edges.
+    const delta = item.height > bottom - top ? (item.top + item.bottom - top - bottom) / 2
+        : item.top < top ? item.top - top : Math.max(0, item.bottom - bottom);
     if (Math.abs(delta) > 1) panel.scrollBy({ top: delta, behavior: 'instant' });
 };
 // Fixed sheets use layout coordinates. The keyboard can shorten or pan only the visual viewport.

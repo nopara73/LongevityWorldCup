@@ -5180,7 +5180,7 @@ function closeOpenComponents(options) {
         if (!closeAll) return;
     }
 
-    if (closeAthleteShareMenu({ restoreFocus: true })) {
+    if (closeAthleteShareMenu({ restoreFocus: true, revealFocus: !closeAll })) {
         if (!closeAll) return;
     }
 
@@ -5627,6 +5627,7 @@ function closeAthleteShareMenu(options) {
         button.setAttribute('aria-expanded', 'false');
         if (wasOpen && options && options.restoreFocus && !button.disabled) {
             button.focus({ preventScroll: true });
+            if (options.revealFocus) button.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
         }
     }
 
@@ -5684,6 +5685,7 @@ function positionAthleteShareMenu(menu) {
 function keepAthleteShareMenuInView(menu) {
     if (!menu || menu.hidden) return;
     positionAthleteShareMenu(menu);
+    window.lwcKeepPanelFocusVisible?.(menu);
 }
 
 function getAthleteSharePayload(button) {
@@ -5760,6 +5762,7 @@ function configureAthleteShareMenu(button, sharePayload) {
                     if (document.activeElement === copyButton) {
                         manualLink.focus({ preventScroll: true });
                         manualLink.select();
+                        window.lwcKeepPanelFocusVisible?.(menu);
                     }
                 }
             } finally {
@@ -5785,6 +5788,7 @@ function openAthleteShareMenu(button, sharePayload) {
     getRuntimeElementById('athleteShareStatus').textContent = '';
     state.menuVersion++;
     configureAthleteShareMenu(button, sharePayload);
+    menu.onwheel = window.lwcKeepPanelWheel;
     menu.hidden = false;
     menu.scrollTop = 0;
     void loadAthleteSharePreview(state, sharePayload.url);

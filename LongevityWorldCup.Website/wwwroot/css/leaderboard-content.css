@@ -5429,6 +5429,16 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     }
 }
 
+/* On short screens an enlarged, wrapped name can use most of the card.
+   Keep the identity on the same single line as the wide header. */
+@media (max-height:480px){
+    #detailsModal .modal-content .modal-sticky-header{
+        padding-block:min(.6rem, 8px);
+        row-gap:4px;
+    }
+    #detailsModal .modal-sticky-header .sticky-athlete-name{ white-space:nowrap; }
+}
+
 /* Portrait: a little smaller, so the name, actions and ranks share the first view. */
 #detailsModal #athlete-profile .portrait-wrapper{
     width:min(56%, 236px);
