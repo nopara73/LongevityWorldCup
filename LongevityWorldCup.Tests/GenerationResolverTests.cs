@@ -7,6 +7,10 @@ namespace LongevityWorldCup.Tests;
 public sealed class GenerationResolverTests
 {
     [Theory]
+    [InlineData(1500, null)]
+    [InlineData(1501, "16th Century")]
+    [InlineData(1600, "16th Century")]
+    [InlineData(1601, null)]
     [InlineData(1927, null)]
     [InlineData(1928, "Silent Generation")]
     [InlineData(1945, "Silent Generation")]

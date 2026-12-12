@@ -713,6 +713,106 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
     }
 
     [Theory]
+    [InlineData("/leaderboard?sort=age&then=phenoImprovement", 1440, false)]
+    [InlineData("/leaderboard?sort=hba1c&then=glucose", 1280, true)]
+    [InlineData("/leaderboard?sort=tests", 1024, false)]
+    [InlineData("/?sort=pheno&then=age&thenDir=desc", 1440, true)]
+    public async Task DesktopOrderedRows_KeepNameAndBadgesOnOneLine(string url, int width, bool dark)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 900 }, ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        string[] labels = ["≥2 submissions", "Best domain – liver", "Best domain – metabolic", "Best domain – immune", "Best domain – vitamin D", "Pheno pace of aging"];
+        await context.RouteAsync("**/api/data/athletes", async route =>
+        {
+            // Every badge count from none to an overflowing row, spread through the order.
+            var response = await route.FetchAsync();
+            var athletes = JsonNode.Parse(await response.TextAsync())!.AsArray();
+            var index = 0;
+            foreach (var athlete in athletes.OfType<JsonObject>())
+                athlete["Badges"] = new JsonArray(labels.Take(index++ % (labels.Length + 1))
+                    .Select(label => (JsonNode)new JsonObject { ["BadgeLabel"] = label, ["Place"] = 1 }).ToArray());
+            await route.FulfillAsync(new() { Status = response.Status, ContentType = "application/json", Body = athletes.ToJsonString() });
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAsync(page, url);
+        await Loaded(page);
+        await page.WaitForFunctionAsync("() => document.querySelector('#athleteLeaderboard tbody .badge-section:not(:empty)')");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        var problems = await page.EvaluateAsync<string[]>("""
+            () => {
+                const board = document.querySelector('#athleteLeaderboard');
+                const problems = [];
+                if (!board.classList.contains('leaderboard--ordered')) problems.push('The board is not ordered.');
+                if (getComputedStyle(board.querySelector('thead .sponsor-th')).display !== 'none') problems.push('The empty sponsor column still takes room from the selected values.');
+                if (document.documentElement.scrollWidth > innerWidth) problems.push('Horizontal page overflow.');
+                for (const header of board.querySelectorAll('thead th')) {
+                    const cell = header.getBoundingClientRect(), walker = document.createTreeWalker(header, NodeFilter.SHOW_TEXT);
+                    while (walker.nextNode()) {
+                        const range = document.createRange(); range.selectNodeContents(walker.currentNode);
+                        if ([...range.getClientRects()].some(text => text.width && (text.left < cell.left - 1 || text.right > cell.right + 1))) problems.push(`Clipped heading: ${walker.currentNode.textContent.trim()}`);
+                    }
+                }
+                const rows = [...board.querySelectorAll('tbody tr[data-athlete-name]')].slice(0, 20).map(row => ({
+                    row, cell: row.querySelector('.athlete-td').getBoundingClientRect(),
+                    portrait: row.querySelector('.portrait-wrapper').getBoundingClientRect(),
+                    identity: row.querySelector('.athlete-identity').getBoundingClientRect(), badges: row.querySelector('.badge-section')
+                }));
+                const middle = box => (box.top + box.bottom) / 2;
+                const shortest = Math.min(...rows.map(item => item.identity.height));
+                const heights = new Set(rows.filter(item => item.identity.height <= shortest + 1).map(item => Math.round(item.row.getBoundingClientRect().height)));
+                if (heights.size !== 1) problems.push(`One-line athletes have row heights ${[...heights].join(', ')}.`);
+                const edges = new Set();
+                for (const { row, cell, portrait, identity, badges } of rows.filter(item => item.badges.children.length)) {
+                    const box = badges.getBoundingClientRect();
+                    if (box.left < identity.right - 1 || Math.abs(middle(box) - middle(portrait)) > 1) problems.push(`${row.dataset.athleteName}: badges left the name's line.`);
+                    if (box.right > cell.right + 1) problems.push(`${row.dataset.athleteName}: badges leave the athlete cell.`);
+                    edges.add(Math.round(box.left));
+                }
+                if (edges.size !== 1) problems.push(`Badge rows start at ${[...edges].join(', ')}.`);
+                return problems;
+            }
+            """);
+        Assert.True(problems.Length == 0, string.Join("\n", problems));
+    }
+
+    [Fact]
+    public async Task FlagAndBiomarkerOrder_WrapsBadgesBeforeSplittingAName()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1280, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAsync(page, "/leaderboard?sort=flag&then=hba1c");
+        await Loaded(page);
+        var row = page.Locator("tr[data-athlete-name='HealthOptimisers']");
+        // The test host has no live awards. Render this athlete's podcast link and submission badge.
+        await row.EvaluateAsync("""
+            async row => {
+                const athlete = (await window.getSharedAthletes()).find(a => a.Name === row.dataset.athleteName);
+                window.setBadges({ ...athlete, Badges: [{ Label: 'Podcast' }, { Label: '≥2 submissions' }] }, row.querySelector('.athlete-td'));
+            }
+            """);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        var lines = await row.Locator(".athlete-name-content").EvaluateAsync<int>("""
+            name => {
+                const word = document.createRange();
+                word.selectNodeContents(name);
+                return new Set([...word.getClientRects()].filter(rect => rect.width).map(rect => rect.top)).size;
+            }
+            """);
+        Assert.Equal(1, lines);
+        var badge = await row.Locator(".badge-section .badge-class").BoundingBoxAsync();
+        var identity = await row.Locator(".athlete-identity").BoundingBoxAsync();
+        Assert.NotNull(badge);
+        Assert.NotNull(identity);
+        Assert.True(badge.Y >= identity.Y + identity.Height - 1, "The submission badge should wrap below the name and its links.");
+    }
+
+    [Theory]
     [InlineData(1280, false)]
     [InlineData(390, true)]
     public async Task PointerAndTouch_CanChooseThenByAndPromoteItToPrimary(int width, bool touch)

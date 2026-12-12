@@ -41,6 +41,7 @@ public sealed class SitemapService(LeaderboardFactsService leaderboardFacts, Pub
         "/league/mens",
         "/league/womens",
         "/league/open",
+        "/league/16th-century",
         "/league/silent-generation",
         "/league/baby-boomers",
         "/league/gen-x",

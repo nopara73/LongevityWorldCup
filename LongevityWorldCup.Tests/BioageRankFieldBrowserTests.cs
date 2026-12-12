@@ -53,15 +53,24 @@ public sealed class BioageRankFieldBrowserTests(
     }
 
     [Theory]
-    [InlineData("pheno", false)]
-    [InlineData("pheno", true)]
-    [InlineData("bortz", false)]
-    [InlineData("bortz", true)]
-    public async Task RankPreview_UsesBestReductionAcrossDatedPanels(string clock, bool reverse)
+    [InlineData("pheno", false, false)]
+    [InlineData("pheno", true, false)]
+    [InlineData("bortz", false, false)]
+    [InlineData("bortz", true, false)]
+    [InlineData("pheno", false, true)]
+    [InlineData("bortz", true, true)]
+    public async Task RankPreview_UsesBestReductionAcrossDatedPanels(string clock, bool reverse, bool historicalBirthYear)
     {
         var older = RedemptionArcTests.Panel("2026-01-01", 0);
-        var latest = RedemptionArcTests.Panel("2026-11-01", 0);
+        // The later draw can improve the reduction even with slightly worse biomarkers.
+        var latest = RedemptionArcTests.Panel("2026-11-01", 0.001);
         var athlete = RedemptionArcTests.Athlete("backfill", older);
+        if (historicalBirthYear)
+        {
+            athlete["DateOfBirth"]!["Year"] = 1592;
+            older["CrpMgL"] = 1e-138;
+            latest["CrpMgL"] = 1e-138;
+        }
         var before = PhenoStatsCalculator.Compute(athlete, RedemptionArcTests.AsOf);
         athlete["Biomarkers"]!.AsArray().Add(latest);
         if (reverse)
@@ -95,5 +104,8 @@ public sealed class BioageRankFieldBrowserTests(
         await Assertions.Expect(preview.Locator(".bioage-rank-number")).ToHaveTextAsync("#2");
         await Assertions.Expect(preview.Locator(".bioage-rank-meta")).ToContainTextAsync("2 of 2");
         await Assertions.Expect(preview.Locator(".bioage-rank-row-name")).ToHaveTextAsync(new[] { "backfill", "You" });
+        var score = await preview.Locator(".bioage-rank-row-score").First.InnerTextAsync();
+        var displayed = double.Parse(score.TrimEnd('y'), System.Globalization.CultureInfo.InvariantCulture);
+        Assert.InRange(displayed, bestReduction - 0.05, bestReduction + 0.05);
     }
 }

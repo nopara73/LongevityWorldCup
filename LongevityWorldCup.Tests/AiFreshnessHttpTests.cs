@@ -50,9 +50,11 @@ public sealed class AiFreshnessHttpTests
 
         using var card = JsonDocument.Parse(await client.GetStringAsync("/.well-known/agent-card.json"));
         var llms = await client.GetStringAsync("/llms-full.txt");
-        Assert.Equal(17, card.RootElement.GetProperty("rankingViews").GetArrayLength());
-        foreach (var view in card.RootElement.GetProperty("rankingViews").EnumerateArray())
-            Assert.Contains(view.GetProperty("url").GetString()!, llms);
+        var rankingUrls = card.RootElement.GetProperty("rankingViews").EnumerateArray()
+            .Select(view => view.GetProperty("url").GetString()!).ToArray();
+        Assert.Equal(LeaderboardViewCatalog.Views.Select(view => SitemapService.SiteBaseUrl + view.MarkdownPath), rankingUrls);
+        foreach (var url in rankingUrls)
+            Assert.Contains(url, llms);
         Assert.Equal(await client.GetStringAsync("/llms.txt"), await client.GetStringAsync("/ai/index.md"));
         Assert.Contains("Highlights", llms);
         Assert.Equal("https://longevityworldcup.com/api/events", card.RootElement.GetProperty("resources").GetProperty("events").GetString());

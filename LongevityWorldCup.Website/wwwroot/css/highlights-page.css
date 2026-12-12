@@ -409,7 +409,10 @@ main.event-board-page {
     padding-block: 0;
 }
 
-.event-board-page .events-board tbody:last-of-type {
+/* The board closes below its last month. Months and the loading band are
+   appended as the feed grows: rules that count tbodies (:last-of-type,
+   :nth-last-of-type) would restyle the whole timeline on every append. */
+.event-board-page .events-board table {
     padding-bottom: var(--lwc-space-3, 12px);
 }
 
@@ -444,7 +447,7 @@ main.event-board-page {
     scroll-margin-block-start: calc(var(--event-month-height, 40px) + 6px);
 }
 
-.event-board-page .events-board tbody:first-of-type tr.events-month-row:first-child > th {
+.event-board-page .events-board thead + tbody tr.events-month-row:first-child > th {
     border-top: 0;
 }
 
@@ -717,7 +720,7 @@ main.event-board-page {
 }
 
 .event-board-page .events-board tbody tr.events-empty-row > td,
-.event-board-page .events-board tbody tr:has(.events-recovery) > td {
+.event-board-page .events-board tbody tr.events-recovery-row > td {
     display: block;
     padding: var(--lwc-space-7, 48px) var(--feed-pad-x);
     color: var(--events-muted);
@@ -725,7 +728,7 @@ main.event-board-page {
     text-align: center;
 }
 
-.event-board-page .events-board tbody tr:has(.events-recovery),
+.event-board-page .events-board tbody tr.events-recovery-row,
 .event-board-page .events-board tbody tr.events-empty-row {
     display: block;
     background: transparent !important;
@@ -797,7 +800,7 @@ main.event-board-page {
     --event-day-rule: var(--event-rail);
 }
 
-.event-board-page .events-board tbody tr.main-row:not(.custom-event-row):has(+ tr.main-row.day-repeat) {
+.event-board-page .events-board tbody tr.main-row.day-continues:not(.custom-event-row) {
     padding-bottom: 0;
 }
 
@@ -1158,24 +1161,11 @@ main.event-board-page {
 /* More of the timeline: skeletons wait at the end and settle into rows. */
 .event-board-page .events-board tbody.events-more {
     display: block;
-    padding-bottom: var(--lwc-space-3, 12px);
     border-top: 1px solid var(--events-border);
 }
 
 .event-board-page .events-board tbody.events-more > tr.events-skeleton-row {
     opacity: .55;
-    transition: opacity var(--feed-move, 260ms) var(--feed-ease, ease);
-}
-
-.event-board-page .events-board tbody.events-more.is-loading > tr.events-skeleton-row {
-    opacity: 1;
-}
-
-.event-board-page .events-board tbody.events-more > tr.events-skeleton-row:nth-child(2) { transition-delay: 40ms; }
-.event-board-page .events-board tbody.events-more > tr.events-skeleton-row:nth-child(3) { transition-delay: 80ms; }
-
-.event-board-page .events-board tbody:nth-last-of-type(2):has(+ tbody.events-more) {
-    padding-bottom: 0;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -1186,8 +1176,7 @@ main.event-board-page {
 
 @media (prefers-reduced-motion: reduce) {
     .event-board-page .events-board tbody tr.events-month-row > th,
-    .event-board-page .events-board tbody tr.events-month-row > th::after,
-    .event-board-page .events-board tbody.events-more > tr.events-skeleton-row {
+    .event-board-page .events-board tbody tr.events-month-row > th::after {
         transition: none;
     }
 
