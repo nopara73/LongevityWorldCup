@@ -147,6 +147,9 @@ function setDocumentationNavOpen(documentationNav, open) {
             list.scrollTop = current.offsetTop - (list.clientHeight - current.offsetHeight) / 2;
         }
         if (open) {
+            // WebKit can leave focus on the article after a pointer click.
+            // The next navigation key should operate the newly opened list.
+            documentationNavToggle.focus({ preventScroll: true });
             placeInk(false);
         }
     });
@@ -202,15 +205,26 @@ function setDocumentationNavOpen(documentationNav, open) {
     // list. Native Home/End on the toggle would scroll the article behind it.
     documentationNav?.addEventListener("keydown", event => {
         if (!linksContainer || !documentationNav.classList.contains("is-open") ||
-            !window.matchMedia("(max-width: 900px)").matches || event.defaultPrevented ||
-            event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
-            !["Home", "End", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+            !window.matchMedia("(max-width: 900px)").matches || event.defaultPrevented || event.isComposing ||
+            event.altKey || event.ctrlKey || event.metaKey) return;
+        const space = event.key === " " && linksContainer.contains(event.target);
+        if (!space && (event.shiftKey || !["Home", "End", "ArrowUp", "ArrowDown", "PageUp", "PageDown"].includes(event.key))) return;
         const links = Array.from(linksContainer.querySelectorAll("a[href]")).filter(link => link.getClientRects().length);
         if (!links.length) return;
         const index = links.indexOf(document.activeElement);
         let next;
         if (event.key === "Home") next = links[0];
         else if (event.key === "End") next = links.at(-1);
+        else if (space || event.key === "PageUp" || event.key === "PageDown") {
+            // Measure the actual list so paging still lands on a link when
+            // headings wrap or the viewport shrinks.
+            const up = event.key === "PageUp" || event.shiftKey;
+            const origin = links[index]?.offsetTop ?? linksContainer.scrollTop;
+            const distance = Math.max(1, linksContainer.clientHeight - (links[index] ?? links[0]).offsetHeight);
+            next = up
+                ? links.slice().reverse().find(link => link.offsetTop <= origin - distance) ?? links[0]
+                : links.find(link => link.offsetTop >= origin + distance) ?? links.at(-1);
+        }
         else if (event.key === "ArrowDown") next = links[Math.min(index + 1, links.length - 1)];
         else next = index === 0 ? documentationNavToggle : (index < 0 ? links.at(-1) : links[index - 1]);
         event.preventDefault();

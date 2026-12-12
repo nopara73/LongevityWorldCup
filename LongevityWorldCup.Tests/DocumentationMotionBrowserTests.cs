@@ -167,8 +167,14 @@ public sealed class DocumentationMotionBrowserTests(PlaywrightBrowserFixture bro
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/privacy");
         var toggle = page.Locator(".documentation-nav-toggle");
-        await toggle.ClickAsync();
+        // As on WebKit, deliver a click without focusing the button first.
+        await toggle.EvaluateAsync("button => button.click()");
+        await Assertions.Expect(toggle).ToBeFocusedAsync();
         var articleY = await page.EvaluateAsync<double>("() => scrollY");
+        await page.Keyboard.PressAsync("PageDown");
+        await Assertions.Expect(page.Locator(".documentation-nav-links a").Last).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("PageUp");
+        await Assertions.Expect(page.Locator(".documentation-nav-links a").First).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("End");
         await Assertions.Expect(page.Locator(".documentation-nav-links a").Last).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Home");
