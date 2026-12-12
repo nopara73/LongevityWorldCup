@@ -382,8 +382,10 @@ public sealed class ApplyJourneyBrowserTests(
                 const footStyle = getComputedStyle(foot);
                 const footContent = foot.getBoundingClientRect().width - parseFloat(footStyle.paddingLeft) - parseFloat(footStyle.paddingRight);
                 const home = document.querySelector('.application-review-actions .option-button').getBoundingClientRect();
+                const footInset = foot.getBoundingClientRect().left + parseFloat(footStyle.paddingLeft);
                 return [rect.width, visual.top - rect.top, visual.width, title.top - visual.bottom,
-                    titleStyle.textAlign === 'center' ? 1 : 0, Math.abs(home.width - footContent), parseFloat(getComputedStyle(panel).borderTopLeftRadius)];
+                    titleStyle.textAlign === 'left' ? 1 : 0, Math.abs(home.width - footContent), parseFloat(getComputedStyle(panel).borderTopLeftRadius),
+                    Math.abs(home.left - footInset), home.width];
             }
             """);
 
@@ -391,7 +393,10 @@ public sealed class ApplyJourneyBrowserTests(
         Assert.True(Math.Abs(layout[1]) <= 2 && Math.Abs(layout[2] - layout[0]) <= 2, $"{width}px: the artwork band should be the card's top edge.");
         Assert.True(layout[3] >= 0, $"{width}px: the title should follow the artwork.");
         Assert.Equal(1, layout[4]);
-        Assert.True(layout[5] <= 1, $"{width}px: Home should span the footer band.");
+        if (width >= 769)
+            Assert.True(layout[7] <= 1 && layout[8] <= 200, $"{width}px: Home should be a compact control at the footer's inset ({layout[8]}px).");
+        else
+            Assert.True(layout[5] <= 1, $"{width}px: Home should span the footer band.");
         Assert.Equal(12, layout[6]);
         await ExpectNoHorizontalOverflowAsync(page);
     }

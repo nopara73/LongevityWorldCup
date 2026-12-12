@@ -1317,6 +1317,9 @@ public sealed class AestheticSystemBrowserTests(
                 case "play/edit-profile.html":
                     await AssertEditProfileContainerBoundariesAsync(page, source.ToArray());
                     break;
+                case "onboarding/application-review.html":
+                    await AssertReviewContainerBoundariesAsync(page, source.ToArray());
+                    break;
                 case "misc-pages/media.html":
                     await AssertMediaKitDocsContainerBoundariesAsync(page, source.ToArray());
                     break;
@@ -1655,6 +1658,55 @@ public sealed class AestheticSystemBrowserTests(
                     });
                 }
                 """, savedSelection);
+        }
+    }
+
+    private static async Task AssertReviewContainerBoundariesAsync(
+        IPage page,
+        ResponsiveContainerCondition[] conditions)
+    {
+        await page.SetViewportSizeAsync(1920, 900);
+        await NavigateAndSettleAsync(page, "/review");
+        try
+        {
+            foreach (var fontSize in new[] { 16, 32 })
+            {
+                await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", fontSize);
+                foreach (var condition in conditions)
+                {
+                    Assert.Equal("application-review", condition.Name);
+                    Assert.Equal("max", condition.Bound);
+                    Assert.Equal("rem", condition.Unit);
+                    Assert.Equal(34, condition.Value);
+                    var threshold = condition.Value * fontSize;
+                    foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                    {
+                        var width = threshold + delta;
+                        var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>("""
+                            async width => {
+                                const panel = document.querySelector('.application-review-panel');
+                                Object.assign(panel.style, { boxSizing: 'content-box', width: `${width}px`, maxWidth: 'none' });
+                                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                                // Narrow cards move the title from beside the seal to under it.
+                                const title = panel.querySelector('.application-review-title').getBoundingClientRect();
+                                const seal = panel.querySelector('.application-review-seal').getBoundingClientRect();
+                                return {
+                                    ContainerWidth: parseFloat(getComputedStyle(panel).width),
+                                    IsCompact: title.top >= seal.bottom - 1,
+                                    HorizontalOverflow: Math.max(0, panel.scrollWidth - panel.clientWidth)
+                                };
+                            }
+                            """, width);
+                        Assert.Equal(width, diagnostics.ContainerWidth, 1);
+                        Assert.Equal(width <= threshold, diagnostics.IsCompact);
+                        Assert.True(diagnostics.HorizontalOverflow <= 1, $"Review card overflowed at {width}px.");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            await page.EvaluateAsync("() => document.documentElement.style.fontSize = ''");
         }
     }
 

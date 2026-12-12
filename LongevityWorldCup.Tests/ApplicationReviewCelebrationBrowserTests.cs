@@ -15,12 +15,12 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
         """{"invoiceId":"INV-81","applicantName":"Review Athlete","accountEmail":"review@example.test","submissionType":"application","submissionId":"sub-81"}""";
 
     [Theory]
-    [InlineData(1440, 900, "light")]
-    [InlineData(1280, 720, "dark")]
-    [InlineData(768, 1024, "light")]
-    [InlineData(390, 844, "dark")]
-    [InlineData(320, 640, "light")]
-    public async Task Review_CelebratesWithAStampedPhotoSharedHaloAndATrail(int width, int height, string scheme)
+    [InlineData(1440, 900, "light", true)]
+    [InlineData(1280, 720, "dark", true)]
+    [InlineData(768, 1024, "light", true)]
+    [InlineData(390, 844, "dark", false)]
+    [InlineData(320, 640, "light", false)]
+    public async Task Review_ClosesLikeAStageCardWithTheSealOnTheBannerEdge(int width, int height, string scheme, bool titleBesideSeal)
     {
         await using var context = await NewReviewContextAsync(width, height, scheme);
         await context.AddInitScriptAsync("try { localStorage.setItem('contactEmail', 'review@example.test'); sessionStorage.setItem('reviewSubmission', JSON.stringify({kind:'application',id:'accepted-81'})); } catch (_) {}");
@@ -40,56 +40,68 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
             """);
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/review");
+        await page.WaitForFunctionAsync("() => { const image = document.querySelector('.application-review-visual .illustration'); return image?.complete && image.naturalWidth > 0; }");
 
         var halo = await page.EvaluateAsync<string[]>("() => window.__reviewHalo").WaitAsync(TimeSpan.FromSeconds(10));
         var review = await page.EvaluateAsync<ReviewAnatomy>(
             """
             () => {
                 const rect = selector => document.querySelector(selector).getBoundingClientRect();
-                const band = rect('.application-review-visual');
-                const photo = rect('.application-review-visual .illustration');
+                const near = (a, b) => Math.abs(a - b) <= 1.5;
+                const panel = rect('.application-review-panel');
+                const banner = rect('.application-review-visual .illustration');
                 const seal = rect('.application-review-seal');
+                const title = rect('.application-review-title');
+                const head = document.querySelector('.application-review-head');
+                const headRect = head.getBoundingClientRect();
+                const headStyle = getComputedStyle(head);
+                const inset = headRect.left + parseFloat(headStyle.paddingLeft);
+                const end = headRect.right - parseFloat(headStyle.paddingRight);
                 const steps = [...document.querySelectorAll('.application-review-trail li')].filter(li => !li.hidden);
+                const stepRects = steps.map(li => li.querySelector('.application-review-step').getBoundingClientRect());
                 const chip = document.getElementById('contactEmailPlaceholder');
                 const chipStyle = getComputedStyle(chip);
+                const primary = document.querySelector('.application-review-copy.primary');
                 const foot = document.querySelector('.application-review-foot');
-                const footStyle = getComputedStyle(foot);
                 const muted = document.createElement('span');
                 muted.style.backgroundColor = 'var(--lwc-surface-muted)';
                 document.body.append(muted);
                 const mutedColor = getComputedStyle(muted).backgroundColor;
                 muted.remove();
-                const stepRects = steps.map(li => li.querySelector('.application-review-step').getBoundingClientRect());
                 return {
-                    SealOverlapsPhotoCorner: seal.left < photo.right && seal.right > photo.right && seal.top < photo.bottom && seal.bottom > photo.bottom,
-                    SealInsideBand: seal.bottom <= band.bottom + 1,
+                    BannerIsTheCardTop: near(banner.top, panel.top + 1) && near(banner.left, panel.left + 1) && near(banner.right, panel.right - 1),
+                    SealOnBannerEdge: near((seal.top + seal.bottom) / 2, banner.bottom) && near(seal.left, inset),
+                    TitleBesideSeal: title.left >= seal.right + 8 && title.top < seal.bottom,
+                    TitleUnderSeal: title.top >= seal.bottom && near(title.left, inset),
                     Steps: steps.map(li => li.dataset.step + ':' + li.className),
                     StepsOnOneRow: stepRects.every(r => Math.abs(r.top - stepRects[0].top) <= 1),
-                    TrailCentred: Math.abs((stepRects[0].left + stepRects.at(-1).right) / 2 - (band.left + band.right) / 2) <= 2,
+                    TrailSpansTheHead: near(stepRects[0].left, inset) && near(stepRects.at(-1).right, end),
                     TrailHidden: document.querySelector('.application-review-trail').getAttribute('aria-hidden') === 'true',
                     TitleAlign: getComputedStyle(document.querySelector('.application-review-title')).textAlign,
-                    ChipRadius: parseFloat(chipStyle.borderTopLeftRadius),
-                    ChipIcon: getComputedStyle(chip, '::before').content,
+                    PrimaryAlign: getComputedStyle(primary).textAlign,
+                    AddressInSentence: chipStyle.display === 'inline' && chipStyle.borderTopStyle === 'none' && getComputedStyle(chip, '::before').content === 'none',
                     ChipText: chip.textContent.trim(),
-                    FootBackground: footStyle.backgroundColor,
+                    FootBackground: getComputedStyle(foot).backgroundColor,
                     MutedColor: mutedColor,
                     FootHoldsContactAndHome: !!foot.querySelector('.application-review-copy.contact') && (!!foot.querySelector('.application-review-actions .back-button') || document.querySelector('.application-review-actions').classList.contains('flow-action-stack--docked')),
-                    PrimaryBackground: getComputedStyle(document.querySelector('.application-review-copy.primary')).backgroundColor,
-                    PrimaryBorder: getComputedStyle(document.querySelector('.application-review-copy.primary')).borderInlineStartWidth
+                    PrimaryBackground: getComputedStyle(primary).backgroundColor,
+                    PrimaryBorder: getComputedStyle(primary).borderInlineStartWidth
                 };
             }
             """);
 
         var scenario = $"{width}x{height} {scheme}";
-        Assert.True(review.SealOverlapsPhotoCorner, $"{scenario}: the seal should stamp the photo's bottom-right corner.");
-        Assert.True(review.SealInsideBand, $"{scenario}: the seal should stay inside the artwork band.");
+        Assert.True(review.BannerIsTheCardTop, $"{scenario}: the joke should run edge to edge as the card's banner.");
+        Assert.True(review.SealOnBannerEdge, $"{scenario}: the seal should sit on the banner's lower edge at the card inset.");
+        Assert.True(titleBesideSeal ? review.TitleBesideSeal : review.TitleUnderSeal,
+            $"{scenario}: the title should sit {(titleBesideSeal ? "beside" : "under")} the seal.");
         Assert.Equal(["1", "1", "true"], halo);
         Assert.Equal(["sent:is-done", "review:is-current", "email:", "finish:"], review.Steps);
-        Assert.True(review.StepsOnOneRow && review.TrailCentred, $"{scenario}: the trail should be one centred row.");
+        Assert.True(review.StepsOnOneRow && review.TrailSpansTheHead, $"{scenario}: the trail should be one row spanning the head.");
         Assert.True(review.TrailHidden);
-        Assert.Equal("center", review.TitleAlign);
-        Assert.True(review.ChipRadius >= 100, $"{scenario}: the address should be a pill ({review.ChipRadius}px).");
-        Assert.NotEqual("none", review.ChipIcon);
+        Assert.Equal("left", review.TitleAlign);
+        Assert.Equal("left", review.PrimaryAlign);
+        Assert.True(review.AddressInSentence, $"{scenario}: the address should read as part of the sentence.");
         Assert.Equal("review@example.test", review.ChipText);
         Assert.Equal(review.MutedColor, review.FootBackground);
         Assert.True(review.FootHoldsContactAndHome);
@@ -181,7 +193,7 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
     }
 
     [Fact]
-    public async Task Review_WithoutAnAddressShowsTheFallbackAsADashedChip()
+    public async Task Review_WithoutAnAddressEndsTheSentenceInPlainWords()
     {
         await using var context = await NewReviewContextAsync(390, 844, "dark");
         var page = await context.NewPageAsync();
@@ -190,7 +202,12 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
         var chip = page.Locator("#contactEmailPlaceholder");
         await Assertions.Expect(chip).ToHaveTextAsync("the email address you provided with your application");
         await Assertions.Expect(chip).ToHaveClassAsync("application-review-highlight is-fallback");
-        Assert.Equal("dashed", await chip.EvaluateAsync<string>("element => getComputedStyle(element).borderTopStyle"));
+        Assert.True(await chip.EvaluateAsync<bool>("""
+            element => {
+                const own = getComputedStyle(element), sentence = getComputedStyle(element.parentElement);
+                return own.fontWeight === sentence.fontWeight && own.color === sentence.color && own.borderTopStyle === 'none';
+            }
+            """));
         await ExpectNoHorizontalOverflowAsync(page);
     }
 
@@ -409,15 +426,17 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
 
     public sealed class ReviewAnatomy
     {
-        public bool SealOverlapsPhotoCorner { get; set; }
-        public bool SealInsideBand { get; set; }
+        public bool BannerIsTheCardTop { get; set; }
+        public bool SealOnBannerEdge { get; set; }
+        public bool TitleBesideSeal { get; set; }
+        public bool TitleUnderSeal { get; set; }
         public string[] Steps { get; set; } = [];
         public bool StepsOnOneRow { get; set; }
-        public bool TrailCentred { get; set; }
+        public bool TrailSpansTheHead { get; set; }
         public bool TrailHidden { get; set; }
         public string TitleAlign { get; set; } = "";
-        public double ChipRadius { get; set; }
-        public string ChipIcon { get; set; } = "";
+        public string PrimaryAlign { get; set; } = "";
+        public bool AddressInSentence { get; set; }
         public string ChipText { get; set; } = "";
         public string FootBackground { get; set; } = "";
         public string MutedColor { get; set; } = "";

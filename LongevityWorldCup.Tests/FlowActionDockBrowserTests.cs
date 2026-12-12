@@ -381,13 +381,14 @@ public sealed class FlowActionDockBrowserTests(
     }
 
     [Theory]
-    [InlineData(390, 844, 190)]
-    [InlineData(1280, 720, 220)]
-    [InlineData(1366, 768, 235)]
+    [InlineData(390, 844, 190, 860d / 721d)]
+    [InlineData(1280, 720, 130, 1722d / 360d)]
+    [InlineData(1366, 768, 130, 1722d / 360d)]
     public async Task ReviewPage_KeepsHomeActionWithReviewPanel(
         int viewportWidth,
         int viewportHeight,
-        double minimumArtworkHeight)
+        double minimumArtworkHeight,
+        double artworkAspect)
     {
         var app = App;
         var browser = Browser;
@@ -439,7 +440,7 @@ public sealed class FlowActionDockBrowserTests(
             $"{scenario}: review joke artwork is not visibly rendered: {visualRect.Width}x{visualRect.Height}px.");
         Assert.True(visualRect.Height + 0.5 >= minimumArtworkHeight,
             $"{scenario}: review joke artwork was over-compressed: {visualRect.Height}px < {minimumArtworkHeight}px.");
-        Assert.InRange(Math.Abs(visualRect.Width / visualRect.Height - 860d / 721d), 0, 0.02);
+        Assert.InRange(Math.Abs(visualRect.Width / visualRect.Height - artworkAspect), 0, 0.02);
         Assert.True(visualRect.Left >= 0 && visualRect.Right <= viewportWidth,
             $"{scenario}: review joke artwork escapes the viewport horizontally: {visualRect.Left}-{visualRect.Right}px in {viewportWidth}px.");
         Assert.True(visualRect.Top >= 0 && visualRect.Bottom <= viewportHeight,
