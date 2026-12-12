@@ -846,81 +846,38 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
 
     private void AddSeasonFinalResultsAwards(List<AwardRow> awards)
     {
-        try
+        _db.Run(sqlite =>
         {
-            _db.Run(sqlite =>
+            using var cmd = sqlite.CreateCommand();
+            // Startup can refresh badges before the finalizer first creates its table.
+            cmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='SeasonFinalResults';";
+            if (cmd.ExecuteScalar() is null) return;
+
+            // Places are shared across the Ultimate League, even when the
+            // clock used for an individual finish differs between tracks.
+            cmd.CommandText = """
+                SELECT SeasonId, AthleteSlug, Place, SeasonClosesAtUtc FROM SeasonFinalResults
+                WHERE Place BETWEEN 1 AND 20 ORDER BY SeasonId, Place;
+                """;
+            using var reader = cmd.ExecuteReader();
+            var ruleHashes = new Dictionary<int, string>();
+            while (reader.Read())
             {
-                var seasons = new Dictionary<int, (string ClockId, string MaxFinalizedAtUtc)>();
-
-                using (var cmd = sqlite.CreateCommand())
+                var seasonId = reader.GetInt32(0);
+                var label = BuildSeasonLabel(seasonId);
+                if (!ruleHashes.TryGetValue(seasonId, out var hash))
+                    ruleHashes[seasonId] = hash = BuildSeasonFinalRuleHash(label, seasonId, topN: 20);
+                awards.Add(new AwardRow
                 {
-                    cmd.CommandText = "SELECT SeasonId, ClockId, MAX(FinalizedAtUtc) FROM SeasonFinalResults GROUP BY SeasonId, ClockId;";
-                    using var r = cmd.ExecuteReader();
-                    while (r.Read())
-                    {
-                        var seasonId = r.GetInt32(0);
-                        var clockId = r.GetString(1);
-                        var maxFinalizedAtUtc = r.IsDBNull(2) ? "" : r.GetString(2);
-
-                        if (!seasons.TryGetValue(seasonId, out var cur))
-                        {
-                            seasons[seasonId] = (clockId, maxFinalizedAtUtc);
-                            continue;
-                        }
-
-                        var cmp = string.CompareOrdinal(maxFinalizedAtUtc, cur.MaxFinalizedAtUtc);
-                        if (cmp > 0 || (cmp == 0 && string.CompareOrdinal(clockId, cur.ClockId) < 0))
-                            seasons[seasonId] = (clockId, maxFinalizedAtUtc);
-                    }
-                }
-
-                var ruleHashBySeason = new Dictionary<int, string>();
-                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-                foreach (var kv in seasons)
-                {
-                    var seasonId = kv.Key;
-                    var clockId = kv.Value.ClockId;
-
-                    var label = BuildSeasonLabel(seasonId);
-
-                    if (!ruleHashBySeason.TryGetValue(seasonId, out var ruleHash))
-                    {
-                        ruleHash = BuildSeasonFinalRuleHash(label, seasonId, topN: 20);
-                        ruleHashBySeason[seasonId] = ruleHash;
-                    }
-
-                    using var cmd = sqlite.CreateCommand();
-                    cmd.CommandText = "SELECT AthleteSlug, Place, SeasonClosesAtUtc FROM SeasonFinalResults WHERE SeasonId = $seasonId AND ClockId = $clockId AND Place <= 20;";
-                    cmd.Parameters.AddWithValue("$seasonId", seasonId);
-                    cmd.Parameters.AddWithValue("$clockId", clockId);
-                    using var r = cmd.ExecuteReader();
-                    while (r.Read())
-                    {
-                        var athleteSlug = r.GetString(0);
-                        var place = r.GetInt32(1);
-                        var closesAtUtc = r.IsDBNull(2) ? (DateTime?)null : ParseUtc(r.GetString(2));
-
-                        var k = $"{seasonId}|{place}|{athleteSlug}";
-                        if (!seen.Add(k)) continue;
-
-                        awards.Add(new AwardRow
-                        {
-                            BadgeLabel = label,
-                            LeagueCategory = "Global",
-                            LeagueValue = null,
-                            Place = place,
-                            AthleteSlug = athleteSlug,
-                            DefinitionHash = ruleHash,
-                            OccurredAtUtc = closesAtUtc
-                        });
-                    }
-                }
-            });
-        }
-        catch
-        {
-        }
+                    BadgeLabel = label,
+                    LeagueCategory = "Global",
+                    Place = reader.GetInt32(2),
+                    AthleteSlug = reader.GetString(1),
+                    DefinitionHash = hash,
+                    OccurredAtUtc = ParseUtc(reader.GetString(3))
+                });
+            }
+        });
     }
 
     private sealed class AwardRow

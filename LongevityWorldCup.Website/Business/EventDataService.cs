@@ -1563,12 +1563,10 @@ public sealed partial class EventDataService : IDisposable
     public void UpsertSeasonFinalResults(
         int seasonId,
         DateTime closesAtUtc,
-        string clockId,
         IReadOnlyList<SeasonFinalResultRow> rows,
         double defaultRelevance = 2d)
     {
         if (rows is null) throw new ArgumentNullException(nameof(rows));
-        if (string.IsNullOrWhiteSpace(clockId)) throw new ArgumentNullException(nameof(clockId));
 
         var occurredAt = EnsureUtc(closesAtUtc).ToString("o");
         int created = 0;
@@ -1600,7 +1598,7 @@ public sealed partial class EventDataService : IDisposable
                 if (r.Place < 1) continue;
 
                 var ageDiffText = r.AgeDiff.ToString("0.00", CultureInfo.InvariantCulture);
-                var text = $"slug[{r.AthleteSlug}] season[{seasonId}] place[{r.Place}] clock[{clockId}] ageDiff[{ageDiffText}]";
+                var text = $"slug[{r.AthleteSlug}] season[{seasonId}] place[{r.Place}] clock[{r.ClockId}] ageDiff[{ageDiffText}]";
 
                 pId.Value = Guid.NewGuid().ToString("N");
                 pText.Value = text;
