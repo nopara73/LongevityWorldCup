@@ -9662,13 +9662,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     }
 
     function resolveQuoteGeneration(birthYear: number): string {
+        if (birthYear >= 1501 && birthYear <= 1600) return "16th Century";
         if (birthYear >= 1928 && birthYear <= 1945) return "Silent Generation";
         if (birthYear >= 1946 && birthYear <= 1964) return "Baby Boomers";
         if (birthYear >= 1965 && birthYear <= 1980) return "Gen X";
         if (birthYear >= 1981 && birthYear <= 1996) return "Millennials";
         if (birthYear >= 1997 && birthYear <= 2012) return "Gen Z";
         if (birthYear >= 2013) return "Gen Alpha";
-        return "Unknown";
+        return "";
     }
 
     function toFiniteNumber(value: unknown): number | null {

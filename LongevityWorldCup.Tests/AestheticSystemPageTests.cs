@@ -171,11 +171,11 @@ public sealed class AestheticSystemPageTests(TestWebApplicationFactory sharedFac
 
         var html = await client.GetStringAsync(path);
 
-        Assert.Contains("/css/error-system.css?v=20261201-2", html);
+        Assert.Contains("/css/error-system.css?v=20261212-1", html);
         Assert.Contains("<figure class=\"visual\">", html);
         Assert.Contains("src=\"/error/herold.png\"", html);
-        Assert.Contains("alt=\"Herold waiting through a temporary outage\" width=\"1024\" height=\"1536\"", html);
-        Assert.Contains(">Try again</button>", html);
+        Assert.Contains("alt=\"Herold waiting through a temporary outage\" width=\"480\" height=\"480\"", html);
+        Assert.Contains("<a href=\"\" data-retry>Try again</a>", html);
     }
 
     [Fact]

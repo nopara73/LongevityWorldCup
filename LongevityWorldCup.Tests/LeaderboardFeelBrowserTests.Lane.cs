@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using LongevityWorldCup.Website.Business;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Playwright;
@@ -62,8 +63,10 @@ public sealed partial class LeaderboardFeelBrowserTests
             }
         }
 
+        var rank = await row.GetAttributeAsync("data-rank");
+        var profileTitle = new Regex($@"^{Regex.Escape(displayName)}(?: \(#{rank}\))?$");
         await name.TapAsync();
-        await Assertions.Expect(page.GetByRole(AriaRole.Dialog, new() { Name = displayName, Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Dialog, new() { NameRegex = profileTitle })).ToBeVisibleAsync();
     }
 
     [Fact]

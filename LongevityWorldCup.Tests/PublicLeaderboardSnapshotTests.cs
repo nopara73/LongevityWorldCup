@@ -117,6 +117,33 @@ public sealed class PublicLeaderboardSnapshotTests
         Assert.Equal($"<p id=\"athleteBio\"{attributes}>{System.Net.WebUtility.HtmlEncode(why ?? "")}</p>", html);
     }
 
+    [Theory]
+    [InlineData(1499, null)]
+    [InlineData(1518, "/league/16th-century")]
+    [InlineData(1592, "/league/16th-century")]
+    [InlineData(1980, "/league/gen-x")]
+    public void Profile_ShowsGenerationStandingOnlyForAResolvedCohort(int birthYear, string? leaguePath)
+    {
+        var snapshot = new PublicLeaderboardSnapshot(new JsonArray(Athlete("example", birthYear)), Today);
+        const string template = """
+            <tr role="row" id="athleteGenerationContainer" hidden><template data-profile-inactive>
+                <th>Generation:</th><td><span id="athleteGeneration"></span></td>
+            </template></tr>
+            """;
+        var html = PublicProfileHtmlRenderer.Render(template, snapshot, snapshot.Athletes[0], Today);
+
+        if (leaguePath is null)
+        {
+            Assert.Contains("id=\"athleteGenerationContainer\" hidden><template data-profile-inactive>", html);
+            Assert.DoesNotContain("class=\"league-link\"", html);
+        }
+        else
+        {
+            Assert.DoesNotContain(" hidden", html);
+            Assert.Contains($"href=\"{leaguePath}\"", html);
+        }
+    }
+
     private static JsonObject Athlete(string slug, int year, double crowdReduction = -10, int count = 100) => new()
     {
         ["AthleteSlug"] = slug,

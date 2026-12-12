@@ -39,6 +39,7 @@ public static class InstagramPost
 
     public static CustomEventSocialPlan BuildPlan(string eventId, string rawText, Func<string, string>? resolveName, bool visibleOnWebsite)
     {
+        rawText = CustomEventArtwork.ApplyCreditMention(rawText, SocialPlatform.Instagram);
         var plan = CustomEventSocialComposer.BuildPlan(eventId, rawText, MaxCaptionLength, resolveName,
             includeEventUrl: visibleOnWebsite, truncate: Truncate);
         // A single hyperlink can itself exceed the whole caption budget. Keep

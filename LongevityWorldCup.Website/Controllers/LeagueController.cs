@@ -13,6 +13,7 @@ namespace LongevityWorldCup.Website.Controllers
                 ["womens"] = "/?filters=women%27s",
                 ["mens"] = "/?filters=men%27s",
                 ["open"] = "/?filters=open",
+                ["16th-century"] = "/?filters=16th%2520century",
                 ["silent-generation"] = "/?filters=silent%2520generation",
                 ["baby-boomers"] = "/?filters=baby%2520boomers",
                 ["gen-x"] = "/?filters=gen%2520x",
