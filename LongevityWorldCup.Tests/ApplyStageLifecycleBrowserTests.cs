@@ -226,10 +226,12 @@ public sealed class ApplyStageLifecycleBrowserTests(
         var webRoot = App.Services.GetRequiredService<IWebHostEnvironment>().WebRootPath;
         await page.Locator("#profilePicInput").SetInputFilesAsync(Path.Combine(webRoot, "assets", "content-images", "play-athlete-placeholder.jpg"));
         await page.WaitForFunctionAsync("() => document.getElementById('cropperImage').cropper?.ready");
-        await page.Locator(".cropper-face").ScrollIntoViewIfNeededAsync();
-        await page.EvaluateAsync("() => { document.getElementById('cropperImage').cropper.setCropBoxData({width:210,height:210,left:10,top:10}); }");
+        var stage = page.Locator(".convergence-crop-stage cropper-canvas");
+        await stage.ScrollIntoViewIfNeededAsync();
+        // Zoomed in, the photo has room to move beneath the window.
+        await page.EvaluateAsync("() => { const cropper = document.getElementById('cropperImage').cropper; cropper.zoomTo(cropper.minScale * 2); }");
         var before = await page.EvaluateAsync<double>("() => document.getElementById('cropperImage').cropper.getData().x");
-        var box = (await page.Locator(".cropper-face").BoundingBoxAsync())!;
+        var box = (await stage.BoundingBoxAsync())!;
         var x = box.X + box.Width / 3;
         var y = box.Y + box.Height / 2;
         var cdp = await context.NewCDPSessionAsync(page);
@@ -241,8 +243,8 @@ public sealed class ApplyStageLifecycleBrowserTests(
         }
         await cdp.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = "touchEnd", ["touchPoints"] = Array.Empty<object>() });
         Assert.Equal(4, await page.EvaluateAsync<int>("() => currentStage"));
-        Assert.True(await page.EvaluateAsync<double>("() => document.getElementById('cropperImage').cropper.getData().x") > before + 5,
-            "The cropper must still receive and move with the native touch drag.");
+        Assert.True(await page.EvaluateAsync<double>("() => document.getElementById('cropperImage').cropper.getData().x") < before - 5,
+            "The photo must still receive and move with the native touch drag.");
         await cdp.DetachAsync();
     }
 
@@ -343,7 +345,7 @@ public sealed class ApplyStageLifecycleBrowserTests(
             await release.Task;
             await route.ContinueAsync();
         });
-        await context.RouteAsync("**/assets/content-images/apply-arena.*", async route =>
+        await context.RouteAsync("**/assets/content-images/apply-arena*", async route =>
         {
             requested.TrySetResult();
             await route.ContinueAsync();
@@ -430,13 +432,13 @@ public sealed class ApplyStageLifecycleBrowserTests(
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await context.RouteAsync("**/assets/content-images/apply-encouragement.*", async route =>
+        await context.RouteAsync("**/assets/content-images/apply-encouragement*", async route =>
         {
             requested.TrySetResult();
             await release.Task;
             await route.ContinueAsync();
         });
-        await context.RouteAsync("**/assets/content-images/apply-interview.*", route => route.AbortAsync());
+        await context.RouteAsync("**/assets/content-images/apply-interview*", route => route.AbortAsync());
         var page = await context.NewPageAsync();
         await page.GotoAsync("/apply?fake=1");
         await ReadyAsync(page);
@@ -457,6 +459,89 @@ public sealed class ApplyStageLifecycleBrowserTests(
         await page.Locator("#nextButton").ClickAsync();
         await page.WaitForFunctionAsync("() => document.getElementById('illustrationPicture').dataset.bannerState === 'ready'");
         Assert.Contains("apply-reveal", await page.Locator("#illustrationImage").EvaluateAsync<string>("image => image.currentSrc"));
+    }
+
+    [Theory]
+    [InlineData(390, 844, 3, 16, false, "-1280.webp")]
+    [InlineData(1440, 900, 1, 16, false, "-640.webp")]
+    [InlineData(360, 844, 2, 32, false, "-640.webp")]
+    [InlineData(390, 844, 3, 16, true, ".jpg")]
+    public async Task StageBanners_AreSizedForTheScreenAndAlreadyThereOnNext(
+        int width, int height, float scale, int fontSize, bool jpegOnly, string size)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height }, DeviceScaleFactor = scale, ReducedMotion = ReducedMotion.Reduce
+        });
+        // Playwright routing switches the HTTP cache off; a visitor's browser keeps it.
+        await context.UnrouteAllAsync(new() { Behavior = UnrouteBehavior.Wait });
+        var page = await context.NewPageAsync();
+        var cdp = await context.NewCDPSessionAsync(page);
+        await cdp.SendAsync("Page.setFontSizes", new() { ["fontSizes"] = new { standard = fontSize } });
+        if (jpegOnly)
+            await cdp.SendAsync("Emulation.setDisabledImageTypes", new() { ["imageTypes"] = new[] { "webp" } });
+        await cdp.SendAsync("Network.enable");
+        await cdp.SendAsync("Network.setBlockedURLs", new Dictionary<string, object>
+        {
+            ["urls"] = new[] { "*://cdnjs.cloudflare.com/*", "*://cdn.jsdelivr.net/*", "*://www.googletagmanager.com/*", "*://ipapi.co/*", "*://github.com/user-attachments/*" }
+        });
+        await page.GotoAsync("/apply?fake=1");
+        await ReadyAsync(page);
+        await page.WaitForFunctionAsync("() => document.getElementById('illustrationPicture').dataset.bannerState === 'ready'");
+        Assert.EndsWith("apply-arena" + size, await page.Locator("#illustrationImage").EvaluateAsync<string>("image => image.currentSrc"));
+        // From here every new download takes over a second, like a phone network.
+        await cdp.SendAsync("Network.emulateNetworkConditions", new Dictionary<string, object>
+        {
+            ["offline"] = false, ["latency"] = 1200, ["downloadThroughput"] = 250_000, ["uploadThroughput"] = 250_000
+        });
+        var banners = new[] { "apply-encouragement", "apply-interview", "apply-reveal", "apply-bloodwork", "apply-daydream", "apply-first-step" };
+        for (var stage = 2; stage <= 7; stage++)
+        {
+            var file = banners[stage - 2] + size;
+            // The next stage's banner downloads while the visitor reads the current one.
+            await page.WaitForFunctionAsync("file => performance.getEntriesByType('resource').some(entry => entry.name.endsWith(file) && entry.responseEnd > 0)", file);
+            var arrival = await page.EvaluateAsync<double[]>("""
+                async stage => {
+                    const picture = document.getElementById('illustrationPicture');
+                    const started = performance.now();
+                    document.getElementById('nextButton').click();
+                    while (picture.dataset.bannerState === 'loading') await new Promise(requestAnimationFrame);
+                    return [performance.now() - started, currentStage === stage && picture.dataset.bannerState === 'ready' ? 1 : 0];
+                }
+                """, stage);
+            Assert.True(arrival[1] == 1 && arrival[0] < 600, $"Stage {stage}'s banner must already be there on Next; it took {arrival[0]:F0}ms.");
+            Assert.EndsWith(file, await page.Locator("#illustrationImage").EvaluateAsync<string>("image => image.currentSrc"));
+        }
+    }
+
+    [Fact]
+    public async Task RotatingOnStageFour_OnlyLoadsLargerBannersForThisStageAndTheNext()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 320, Height = 844 }, DeviceScaleFactor = 2, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        var largeBanners = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        page.Request += (_, request) =>
+        {
+            if (request.Url.EndsWith("-1280.webp", StringComparison.Ordinal))
+                largeBanners.Enqueue(new Uri(request.Url).Segments[^1]);
+        };
+        await page.GotoAsync("/apply?fake=1");
+        await ReadyAsync(page);
+        foreach (var next in new[] { "encouragement", "interview", "reveal" })
+        {
+            await WaitForBannerAsync($"apply-{next}-640.webp");
+            await page.Locator("#nextButton").ClickAsync();
+        }
+        await WaitForBannerAsync("apply-bloodwork-640.webp");
+        await page.SetViewportSizeAsync(768, 844);
+        await WaitForBannerAsync("apply-bloodwork-1280.webp");
+        Assert.Equal(new[] { "apply-bloodwork-1280.webp", "apply-reveal-1280.webp" }, largeBanners.Distinct().Order());
+
+        Task WaitForBannerAsync(string file) => page.WaitForFunctionAsync(
+            "file => performance.getEntriesByType('resource').some(entry => entry.name.endsWith('/' + file))", file);
     }
 
     [Fact]

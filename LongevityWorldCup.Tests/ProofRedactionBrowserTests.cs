@@ -209,8 +209,6 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         await UploadAsync(page, files);
         var original = await SourcesAsync(page);
         Assert.Equal(2, original.Length);
-        await page.Locator(".proof-page-remove").Last.ClickAsync();
-        await UploadAsync(page, files);
         await page.Locator(".proof-page-preview").First.ClickAsync();
         await ReadyAsync(page);
         await Assertions.Expect(page.Locator(".proof-edit-stage")).ToBeFocusedAsync();
@@ -260,13 +258,11 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         await SaveEvidenceAsync(page, $"{(onboarding ? "apply" : "proofs")}-{(pdf ? "pdf" : "image")}-saved");
         await page.Locator(".proof-review-close").ClickAsync();
 
-        // Removal history and original/optimized fingerprints resolve to the
-        // current flattened copy, never to the editor's private working original.
-        await page.Locator(".proof-undo").ClickAsync();
+        // Re-selecting either an attached or a removed page must use its flattened copy.
+        await UploadAsync(page, files);
         Assert.Equal(applied, await SourcesAsync(page));
         await page.Locator(".proof-page-remove").Last.ClickAsync();
         await UploadAsync(page, files.Select(file => new FilePayload { Name = "renamed-" + file.Name, MimeType = file.MimeType, Buffer = file.Buffer }).ToArray());
-        await page.Locator(".proof-undo").ClickAsync();
         Assert.Equal(applied, await SourcesAsync(page));
         if (!pdf)
         {
@@ -476,6 +472,43 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task RemovingLastPageDuringSave_KeepsRetryReachableAndReuploadRedacted(bool onboarding)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await PrepareAsync(context, onboarding);
+        var file = (await ReportsAsync(page, false))[0];
+        await UploadAsync(page, [file]);
+        var original = (await SourcesAsync(page)).Single();
+        await page.Locator(".proof-page-preview").ClickAsync();
+        await ReadyAsync(page);
+        await page.EvaluateAsync("""
+            () => {
+                const encode = HTMLCanvasElement.prototype.toBlob;
+                const gate = new Promise(resolve => window.failSave = resolve);
+                HTMLCanvasElement.prototype.toBlob = async function(callback) { await gate; callback(null); };
+                window.restoreEncoder = () => { HTMLCanvasElement.prototype.toBlob = encode; };
+            }
+            """);
+        await DrawAsync(page, 50, 170, 600, 170);
+        await page.Locator(".proof-review-close").ClickAsync();
+        await page.Locator(".proof-page-remove").ClickAsync();
+        await Assertions.Expect(page.Locator(".proof-review-feedback")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator(".proof-upload-notice")).ToHaveTextAsync("Saving hidden areas…");
+        await page.EvaluateAsync("window.failSave()");
+        var retry = page.Locator(".proof-save-retry");
+        await Assertions.Expect(retry).ToBeFocusedAsync();
+        await page.EvaluateAsync("window.restoreEncoder()");
+        await retry.PressAsync("Enter");
+        await SavedAsync(page);
+        await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#proofImageContainer")).ToBeHiddenAsync();
+        await UploadAsync(page, [file]);
+        AssertFlattened(original, (await SourcesAsync(page)).Single());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task EditingDuringEncoding_RejectsStalePixelsAndKeepsProgressionBlocked(bool onboarding)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
@@ -546,6 +579,14 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         {
             Assert.True(await page.EvaluateAsync<bool>("matchMedia('(hover: none), (pointer: coarse)').matches"));
             await Assertions.Expect(page.Locator(".proof-page-preview .proof-page-zoom-hint").First).ToHaveCSSAsync("opacity", "1");
+            var mark = await page.Locator(".proof-page-preview").First.EvaluateAsync<double[]>("""
+                preview => {
+                    const mat = preview.getBoundingClientRect();
+                    const hint = preview.querySelector('.proof-page-zoom-hint').getBoundingClientRect();
+                    return [hint.width, hint.left - (mat.left + mat.width / 2), hint.top - (mat.top + mat.height / 2)];
+                }
+                """);
+            Assert.True(mark[0] <= 36 && mark[1] > 0 && mark[2] > 0, "On touch, the edit mark should rest on the mat's lower corner, not over the page.");
             await page.Locator(".proof-page-preview").First.ScrollIntoViewIfNeededAsync();
             await SaveEvidenceAsync(page, $"touch-thumbnail-{width}-{(dark ? "dark" : "light")}");
         }
@@ -613,6 +654,18 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         Assert.Equal(chosenArea, await page.Locator(".proof-edit-sheet rect[data-area]").EvaluateAsync<string>("e => ['x','y','width','height'].map(key => e.getAttribute(key)).join(',')"));
         await Assertions.Expect(Areas(page)).ToHaveCountAsync(1);
         await stage.FocusAsync();
+        // Hiding Move page can unwrap the controls and leave a resize-driven fit pending.
+        await page.WaitForFunctionAsync("""
+            () => {
+                const stage = document.querySelector('.proof-edit-stage').getBoundingClientRect();
+                const sheet = document.querySelector('.proof-edit-sheet').getBoundingClientRect();
+                const left = sheet.left - stage.left, right = stage.right - sheet.right;
+                const top = sheet.top - stage.top, bottom = stage.bottom - sheet.bottom;
+                return Math.min(left, right, top, bottom) >= 15
+                    && Math.abs(left - right) < 1 && Math.abs(top - bottom) < 1
+                    && Math.min(left, top) <= 17;
+            }
+            """);
         var imageZoom = await page.Locator(".proof-edit-sheet").GetAttributeAsync("style");
         await page.EvaluateAsync("""
             () => document.addEventListener('keydown', event => {

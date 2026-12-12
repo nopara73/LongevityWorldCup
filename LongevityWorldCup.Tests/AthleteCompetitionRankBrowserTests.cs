@@ -421,7 +421,9 @@ public sealed class AthleteCompetitionRankBrowserTests(
             foreach (var athlete in athletes.OfType<JsonObject>())
             {
                 var isTarget = athlete["Name"]?.GetValue<string>() == name;
-                athlete["CrowdAge"] = 100;
+                // Give every rival a near-zero age reduction and the target a worse starting score.
+                var birthYear = athlete["DateOfBirth"]!["Year"]!.GetValue<int>();
+                athlete["CrowdAge"] = DateTime.UtcNow.Year - birthYear + (isTarget ? 10 : 0);
                 athlete["CrowdCount"] = isTarget ? initialGuessCount : 100;
                 athlete["PhenoAgeImprovementFromWorst"] = isTarget ? 0 : -1;
                 athlete["BortzAgeImprovementFromWorst"] = isTarget ? 0 : -1;

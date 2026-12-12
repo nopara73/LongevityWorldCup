@@ -45,6 +45,35 @@ const nativeHeaderHandoffSupported = CSS.supports('animation-timeline', 'scroll(
 const headerMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let stickyVisibilityThreshold = Infinity;
 let fittedStickyHeight = 0;
+// A popup inside a modal belongs to its own viewport, above the page header.
+window.lwcPageHeaderInset = owner => {
+    if (owner.closest('dialog[open], [aria-modal="true"], #detailsModal')) return 0;
+    const header = stickySiteHeader?.classList.contains('visible') && !stickySiteHeader.inert ? fittedStickyHeight : 0;
+    const progress = document.getElementById('site-sticky-progress');
+    return progress?.classList.contains('visible') ? Math.max(header, progress.getBoundingClientRect().bottom) : header;
+};
+// The action dock already includes the device inset. A modal sits above the page dock.
+window.lwcPopupBottom = owner => {
+    const root = document.documentElement;
+    const safe = parseFloat(getComputedStyle(root).getPropertyValue('--lwc-safe-bottom')) || 0;
+    const dock = owner.closest('dialog[open], [aria-modal="true"], #detailsModal') ? 0
+        : parseFloat(root.style.getPropertyValue('--flow-action-dock-height')) || 0;
+    const view = window.visualViewport;
+    return Math.min(window.innerHeight - Math.max(safe, dock), view ? view.offsetTop + view.height : window.innerHeight);
+};
+// Fixed sheets use layout coordinates. The keyboard can shorten or pan only the visual viewport.
+window.lwcFitSheetViewport = sheet => {
+    const view = window.visualViewport;
+    const bottom = view ? Math.max(0, window.innerHeight - (view.offsetTop + view.height)) : 0;
+    sheet.style.setProperty('--lwc-sheet-bottom', bottom > 0.5 ? `${bottom}px` : '');
+    sheet.style.setProperty('--lwc-sheet-height', view && view.height < window.innerHeight - 0.5 ? `${view.height}px` : '');
+};
+// Keep the opener exposed when a short viewport still has room alongside it.
+window.lwcPopupLeftBeside = (anchor, width, gap, margin) => {
+    if (anchor.right + gap + width <= document.documentElement.clientWidth - margin) return anchor.right + gap;
+    if (anchor.left - gap - width >= margin) return anchor.left - gap - width;
+    return null;
+};
 let fittedRootFontSize = '';
 let headerFontFrame = 0;
 let condenseFit = null;
@@ -105,7 +134,9 @@ document.fonts?.ready.then(queueHeaderFit);
 handleScroll(window.scrollY);
 
 function setHeaderProperty(style, name, value) {
-    if (style.getPropertyValue(name) !== value) style.setProperty(name, value);
+    if (style.getPropertyValue(name) === value) return false;
+    style.setProperty(name, value);
+    return true;
 }
 
 // History restores the reader's position without a gesture. It can deliver
@@ -290,7 +321,10 @@ function syncStickyHeaderVisibility(scrollPos, fitted = false) {
             else control.removeAttribute('tabindex');
         }
     }
-    setHeaderProperty(document.documentElement.style, '--site-visible-sticky-height', (visible ? fittedStickyHeight : 0) + 'px');
+    if (setHeaderProperty(document.documentElement.style, '--site-visible-sticky-height', (visible ? fittedStickyHeight : 0) + 'px')) {
+        // Focus scrolling and the animated handoff can finish in different frames.
+        window.dispatchEvent(new Event('lwc:sticky-header-change'));
+    }
 }
 
 const customAlertDialog = document.getElementById('custom-alert');

@@ -352,11 +352,11 @@ function clampGmaAge(age) {
 }
 
 function positionGmaRevealBubble(realBubble, age) {
+    // The slider bounds the marker's position, but an athlete can be older than its maximum.
     const clampedAge = clampGmaAge(age);
-    const displayedAge = Math.round(clampedAge);
-    realBubble.textContent = displayedAge;
+    realBubble.textContent = Math.round(age);
     positionGmaBubble(realBubble, clampedAge);
-    gmaRange.value = displayedAge;
+    gmaRange.value = Math.round(clampedAge);
     setGmaRangeProgress(clampedAge);
 }
 
@@ -479,17 +479,22 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
     if (!isCurrentGmaPresentation(presentation)) return Promise.resolve(false);
 
     const roundedStart = Math.round(clampGmaAge(startAge));
-    const roundedActual = Math.round(clampGmaAge(actualAge));
     positionGmaRevealBubble(realBubble, roundedStart);
     realBubble.dataset.revealPhase = 'staged';
 
-    if (prefersReducedGmaMotion()) {
-        positionGmaRevealBubble(realBubble, roundedActual);
+    function settleReveal() {
+        positionGmaRevealBubble(realBubble, actualAge);
+        realBubble.classList.remove('is-travelling', 'is-returning');
         realBubble.classList.add('is-settled');
         realBubble.dataset.revealPhase = 'settled';
+    }
+
+    if (prefersReducedGmaMotion()) {
+        settleReveal();
         return Promise.resolve(true);
     }
 
+    const roundedActual = Math.round(clampGmaAge(actualAge));
     const distance = Math.abs(roundedActual - roundedStart);
     const isExact = distance === 0;
     let detourAge = roundedActual;
@@ -554,12 +559,7 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
             if (cancelCurrentGmaReveal === cancelReveal) cancelCurrentGmaReveal = null;
 
             const canSettle = shouldSettle && isCurrentGmaPresentation(presentation);
-            if (canSettle) {
-                positionGmaRevealBubble(realBubble, roundedActual);
-                realBubble.classList.remove('is-travelling', 'is-returning');
-                realBubble.classList.add('is-settled');
-                realBubble.dataset.revealPhase = 'settled';
-            }
+            if (canSettle) settleReveal();
             resolve(canSettle);
         }
 

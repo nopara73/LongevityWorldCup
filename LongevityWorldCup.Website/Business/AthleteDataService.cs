@@ -2212,6 +2212,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         string? targetDivision = leagueSlug?.ToLowerInvariant() switch { "mens" => "Men's", "womens" => "Women's", "open" => "Open", _ => null };
         string? targetGeneration = leagueSlug?.ToLowerInvariant() switch
         {
+            "16th-century" => "16th Century",
             "silent-generation" => "Silent Generation",
             "baby-boomers" => "Baby Boomers",
             "gen-x" => "Gen X",

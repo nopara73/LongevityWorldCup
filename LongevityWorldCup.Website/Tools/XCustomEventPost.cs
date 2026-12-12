@@ -11,6 +11,7 @@ internal static class XCustomEventPost
     public static CustomEventSocialPlan BuildPlan(
         string eventId, string rawText, Func<string, string>? mentionResolver = null, bool includeEventUrl = true)
     {
+        rawText = CustomEventArtwork.ApplyCreditMention(rawText, SocialPlatform.X);
         var postUrl = CustomEventSocialComposer.GetPostUrl(eventId, rawText, includeEventUrl);
         var shortened = Uri.TryCreate(postUrl, UriKind.Absolute, out var uri) &&
             uri.Scheme is "http" or "https" && uri.Host.Contains('.');

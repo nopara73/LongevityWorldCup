@@ -396,10 +396,13 @@
     max-height: var(--radar-available-height, 100dvh);
 }
 @media (max-width: 768px) {
-    /* Phones let the web use the card's side padding; the labels sit in it. */
+    /* Phones let the web use the card's side padding; the labels sit in it.
+       Wider cards stop at the desktop web's size instead of growing the dial
+       until its labels drift away from it and the figure leaves the screen. */
     #detailsModal .age-radar-wrapper {
-        width: calc(100% + 2 * min(1rem, 16px));
-        margin-inline: calc(-1 * min(1rem, 16px));
+        --radar-max-width: 448px;
+        width: min(calc(100% + 2 * min(1rem, 16px)), var(--radar-max-width));
+        margin-inline: max(calc(-1 * min(1rem, 16px)), calc((100% - var(--radar-max-width)) / 2));
         aspect-ratio: 6 / 5;
     }
 }

@@ -315,7 +315,7 @@ public sealed class FlagNationsTableBrowserTests(PlaywrightBrowserFixture browse
     [InlineData(1440, 900, false)]
     [InlineData(390, 844, true)]
     [InlineData(320, 640, false)]
-    public async Task EmptySearch_UsesTheAthleteTablesEmptyCard(int width, int height, bool dark)
+    public async Task EmptySearch_UsesTheAthleteTablesOpenStage(int width, int height, bool dark)
     {
         var (context, page) = await OpenAsync(width, height, dark, "/leaderboard?group=flags&search=zzzzqq");
         await using var _ = context;
@@ -331,10 +331,11 @@ public sealed class FlagNationsTableBrowserTests(PlaywrightBrowserFixture browse
                 const board = document.getElementById('flagLeaderboard').getBoundingClientRect();
                 const box = card.getBoundingClientRect();
                 return [getComputedStyle(card).borderTopStyle, getComputedStyle(card, '::before').content, getComputedStyle(card).fontWeight,
-                        String(Math.abs((box.left - board.left) - (board.right - box.right)))];
+                        String(Math.abs((box.left - board.left) - (board.right - box.right))), getComputedStyle(card).backgroundColor];
             }
             """);
-        Assert.Equal("dashed", result[0]);
+        Assert.Equal("none", result[0]);
+        Assert.Equal("rgba(0, 0, 0, 0)", result[4]);
         Assert.Equal("none", result[1]);
         Assert.Equal("700", result[2]);
         Assert.True(Number(result[3]) <= 2, "The empty card is centred in the board.");

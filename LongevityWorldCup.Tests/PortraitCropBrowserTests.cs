@@ -18,13 +18,30 @@ public sealed class PortraitCropBrowserTests(PlaywrightBrowserFixture browserFix
         var stage = page.Locator("[data-lwc-crop-stage] cropper-canvas");
         await stage.FocusAsync();
         await Assertions.Expect(stage).ToBeFocusedAsync();
+        // The square photo starts whole in the window, so zoom in before moving across it.
         var before = await DataAsync(page, image);
+        await page.Keyboard.PressAsync("+");
+        var zoomed = await DataAsync(page, image);
+        Assert.True(zoomed[2] < before[2]);
+        var zoomOut = page.GetByRole(AriaRole.Button, new() { Name = "Zoom out" });
+        var slider = page.GetByRole(AriaRole.Slider, new() { Name = "Zoom" });
+        var zoomIn = page.GetByRole(AriaRole.Button, new() { Name = "Zoom in" });
+        foreach (var control in new[] { zoomOut, slider, zoomIn })
+        {
+            await page.Keyboard.PressAsync("Tab");
+            await Assertions.Expect(control).ToBeFocusedAsync();
+            var target = (await control.BoundingBoxAsync())!;
+            Assert.True(target.Width >= 44 && target.Height >= 44);
+        }
+        await page.Keyboard.PressAsync("Enter");
+        Assert.True((await DataAsync(page, image))[2] < zoomed[2]);
+        await zoomOut.PressAsync("Enter");
+        zoomed = await DataAsync(page, image);
+        await stage.FocusAsync();
         await page.Keyboard.PressAsync("ArrowRight");
         var moved = await DataAsync(page, image);
-        Assert.True(moved[0] > before[0]);
-        Assert.Equal(before[2], moved[2], 4);
-        await page.Keyboard.PressAsync("+");
-        Assert.True((await DataAsync(page, image))[2] < moved[2]);
+        Assert.True(moved[0] > zoomed[0]);
+        Assert.Equal(zoomed[2], moved[2], 4);
         await page.Keyboard.PressAsync("Delete");
         await Assertions.Expect(page.Locator("cropper-selection")).ToHaveCountAsync(1);
         var adjusted = await DataAsync(page, image);
@@ -36,6 +53,74 @@ public sealed class PortraitCropBrowserTests(PlaywrightBrowserFixture browserFix
         await Assertions.Expect(page.Locator(apply ? "#uploadButton" : "#changeProfilePicButton")).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator("[data-lwc-crop-stage], .lwc-crop-ambient")).ToHaveCountAsync(0);
         if (!apply) await Assertions.Expect(page.Locator("#submitButton")).ToBeDisabledAsync();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FixedWindow_PhotoMovesBeneathItAndAlwaysCoversIt(bool apply)
+    {
+        await using var context = await ContextAsync();
+        var page = await PrepareAsync(context, apply);
+        var image = apply ? "cropperImage" : "changeProfileCropperImage";
+        var window = page.Locator("[data-lwc-crop-stage] cropper-selection");
+        var zoom = page.Locator("[data-lwc-crop-stage] .lwc-crop-zoom input");
+        foreach (var (width, height) in new[] { (1200, 500), (500, 1200) })
+        {
+            await ChoosePhotoAsync(page, apply, width, height);
+            var side = Math.Min(width, height);
+            var start = await DataAsync(page, image);
+            // The whole shorter side fills the window. A tall photo starts with the
+            // window centred on its upper third line, where the head usually is.
+            Assert.Equal(side, start[2], 1);
+            Assert.Equal((width - side) / 2.0, start[0], 1);
+            Assert.Equal(height > width ? height / 3.0 - side / 2.0 : 0, start[1], 1);
+            Assert.Equal("0", await zoom.InputValueAsync());
+            await window.EvaluateAsync("e => e.closest('[data-lwc-crop-stage]').scrollIntoView({ block: 'center' })");
+            var frame = (await window.BoundingBoxAsync())!;
+            var centreX = frame.X + frame.Width / 2;
+            var centreY = frame.Y + frame.Height / 2;
+            for (var round = 0; round < 3; round++)
+            {
+                await zoom.FillAsync("500");
+                var zoomed = await DataAsync(page, image);
+                Assert.True(zoomed[2] < side * .75, $"Round {round}: the slider did not zoom in ({zoomed[2]}).");
+                // A drag that starts inside the window moves the photo, never the window,
+                // and stops where the photo's edge meets the window.
+                for (var i = 0; i < 8; i++) await DragAsync(page, centreX, centreY, 160, 160);
+                var corner = await DataAsync(page, image);
+                AssertCovered(corner, width, height);
+                Assert.Equal(0, corner[0], 1);
+                Assert.Equal(0, corner[1], 1);
+                for (var i = 0; i < 8; i++) await DragAsync(page, centreX, centreY, -160, -160);
+                corner = await DataAsync(page, image);
+                AssertCovered(corner, width, height);
+                Assert.Equal(width, corner[0] + corner[2], 1);
+                Assert.Equal(height, corner[1] + corner[3], 1);
+                // Zooming out at the corner keeps the photo over the whole window.
+                await zoom.FillAsync("0");
+                var whole = await DataAsync(page, image);
+                AssertCovered(whole, width, height);
+                Assert.Equal(side, whole[2], 1);
+                var now = (await window.BoundingBoxAsync())!;
+                Assert.True(Math.Abs(now.X - frame.X) < .5 && Math.Abs(now.Y - frame.Y) < .5 && Math.Abs(now.Width - frame.Width) < .5,
+                    $"Round {round}: the window moved or resized.");
+            }
+
+            // A two-finger spread zooms in and still covers the window.
+            var cdp = await context.NewCDPSessionAsync(page);
+            await cdp.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = "touchStart", ["touchPoints"] = new[] {
+                new { x = centreX - 30, y = centreY, id = 1 }, new { x = centreX + 30, y = centreY, id = 2 } } });
+            for (var step = 1; step <= 8; step++)
+                await cdp.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = "touchMove", ["touchPoints"] = new[] {
+                    new { x = centreX - 30 - step * 10, y = centreY, id = 1 }, new { x = centreX + 30 + step * 10, y = centreY, id = 2 } } });
+            await cdp.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = "touchEnd", ["touchPoints"] = Array.Empty<object>() });
+            await cdp.DetachAsync();
+            var pinched = await DataAsync(page, image);
+            AssertCovered(pinched, width, height);
+            Assert.True(pinched[2] < side - 1, $"A pinch did not zoom in ({pinched[2]}).");
+            Assert.NotEqual("0", await zoom.InputValueAsync());
+        }
     }
 
     [Theory]
@@ -64,6 +149,7 @@ public sealed class PortraitCropBrowserTests(PlaywrightBrowserFixture browserFix
     [Theory]
     [InlineData(390, 844, true, false)]
     [InlineData(390, 844, true, true)]
+    [InlineData(320, 568, true, false)]
     [InlineData(252, 417, false, false)]
     [InlineData(195, 422, false, true)]
     public async Task CropDialog_ShortContentFitsWithLargeTextAndZoomSizedViewports(int width, int height, bool largeText, bool dark)
@@ -90,14 +176,18 @@ public sealed class PortraitCropBrowserTests(PlaywrightBrowserFixture browserFix
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ApplicationLandscape_KeepsCropCommandsAboveDockAndPreservesSelectionOnHeightChanges(bool rotateDuringEntrance)
+    [InlineData(390, false)]
+    [InlineData(390, true)]
+    [InlineData(481, false)]
+    [InlineData(600, false)]
+    public async Task ApplicationLandscape_KeepsCropCommandsAboveDockAndPreservesSelectionOnHeightChanges(int height, bool rotateDuringEntrance)
     {
         await using var context = await ContextAsync();
         var page = await PrepareAsync(context, true, rotateDuringEntrance);
-        await page.SetViewportSizeAsync(844, 390);
-        await page.WaitForFunctionAsync("() => document.getElementById('cropperImage').cropper.getContainerData().height < 200");
+        await page.SetViewportSizeAsync(844, height);
+        if (height == 390)
+            await page.WaitForFunctionAsync("() => document.getElementById('cropperImage').cropper.getContainerData().height < 200");
+        await Assertions.Expect(page.GetByRole(AriaRole.Slider, new() { Name = "Zoom" })).ToBeVisibleAsync();
         var before = await DataAsync(page, "cropperImage");
         await page.EvaluateAsync("""
             hold => {
@@ -111,9 +201,32 @@ public sealed class PortraitCropBrowserTests(PlaywrightBrowserFixture browserFix
                 return ['cropButton','cancelProfileCropButton'].every(id=>{const r=document.getElementById(id).getBoundingClientRect();return r.top>=0 && r.bottom<=dock.top && r.height>=44;}); }
             """));
         await page.SetViewportSizeAsync(844, 900);
-        await page.WaitForFunctionAsync("() => document.getElementById('cropperImage').cropper.getContainerData().height === 320");
+        // A square 400px photo area returns, with the zoom slider beneath it.
+        await page.WaitForFunctionAsync("() => document.getElementById('cropperImage').cropper.getContainerData().height === 448");
         var after = await DataAsync(page, "cropperImage");
         for (var i=0;i<before.Length;i++) Assert.Equal(before[i],after[i],4);
+    }
+
+    [Fact]
+    public async Task FractionalWindowOffset_ExportsTheLastColumnOfThePhoto()
+    {
+        await using var context = await ContextAsync();
+        var page = await PrepareAsync(context, false);
+        await page.SetViewportSizeAsync(768, 601);
+        await ChoosePhotoAsync(page, false, 2400, 1000);
+        var edge = await page.EvaluateAsync<double[]>("""
+            async () => {
+                const cropper = document.getElementById('changeProfileCropperImage').cropper;
+                cropper.setData({x: 2160, y: 760, width: 240});
+                const crop = cropper.getData();
+                const canvas = await cropper.toCanvas({width: 256, height: 256});
+                const pixel = canvas.getContext('2d').getImageData(255, 255, 1, 1).data;
+                return [crop.x + crop.width, crop.y + crop.height, pixel[3]];
+            }
+            """);
+        Assert.Equal(2400, edge[0], 4);
+        Assert.Equal(1000, edge[1], 4);
+        Assert.Equal(255, edge[2]);
     }
 
     private async Task<IBrowserContext> ContextAsync()
@@ -154,6 +267,41 @@ public sealed class PortraitCropBrowserTests(PlaywrightBrowserFixture browserFix
         await page.WaitForFunctionAsync("id => document.getElementById(id).cropper?.ready", apply ? "cropperImage" : "changeProfileCropperImage");
         return page;
     }
+
+    private static async Task ChoosePhotoAsync(IPage page, bool apply, int width, int height)
+    {
+        var id = apply ? "cropperImage" : "changeProfileCropperImage";
+        var png = await page.EvaluateAsync<string>("""
+            ([width, height]) => {
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                const context = canvas.getContext('2d');
+                const gradient = context.createLinearGradient(0, 0, width, height);
+                gradient.addColorStop(0, '#2f6f8f');
+                gradient.addColorStop(1, '#e8c07a');
+                context.fillStyle = gradient;
+                context.fillRect(0, 0, width, height);
+                return canvas.toDataURL('image/png').split(',')[1];
+            }
+            """, new[] { width, height });
+        await page.Locator(apply ? "#profilePicInput" : "#profilePicInputModal").SetInputFilesAsync(new FilePayload
+        { Name = "photo.png", MimeType = "image/png", Buffer = Convert.FromBase64String(png) });
+        await page.WaitForFunctionAsync("([id, width]) => { const cropper = document.getElementById(id).cropper; return cropper?.ready && cropper.naturalWidth === width; }",
+            new object[] { id, width });
+    }
+
+    private static async Task DragAsync(IPage page, double x, double y, double dx, double dy)
+    {
+        await page.Mouse.MoveAsync((float)x, (float)y);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync((float)(x + dx), (float)(y + dy), new() { Steps = 6 });
+        await page.Mouse.UpAsync();
+    }
+
+    private static void AssertCovered(double[] data, int width, int height) =>
+        Assert.True(data[0] >= -.01 && data[1] >= -.01 && data[0] + data[2] <= width + .01 && data[1] + data[3] <= height + .01,
+            $"The window shows beyond the photo: [{string.Join(", ", data)}] on {width}x{height}.");
 
     private static Task<double[]> DataAsync(IPage page, string id) => page.EvaluateAsync<double[]>(
         "id => { const d=document.getElementById(id).cropper.getData(); return [d.x,d.y,d.width,d.height]; }", id);
