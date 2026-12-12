@@ -1113,9 +1113,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                     timeZoneId: requiredSelect("lmxSignupTimeZone").value,
                     athleteLink: getIdentityAthletePayload("signup")
                 };
-                const result = await postJson(`${API}/signup`, payload);
+                await postJson(`${API}/signup`, payload);
                 window.LwcSiteStats?.trackGoogleKeyEvent?.("challenge_signup_succeeded");
-                setStatus("lmxSignupStatus", result.message, false);
+                setStatus("lmxSignupStatus", "", false);
                 signupForm.reset();
                 clearAthleteSelector("lmxSignupAthlete");
                 setIdentityMode("signup", "participant");
