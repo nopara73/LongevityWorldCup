@@ -22,7 +22,8 @@ internal sealed record InstagramPlacement(int Place, string Leaderboard)
 
 internal sealed record InstagramVisual(
     string Headline, string Details, string? Platform, string? Address, string? VideoId,
-    IReadOnlyList<string> AthleteSlugs, CustomEventArtwork? Artwork = null, InstagramPlacement? Placement = null)
+    IReadOnlyList<string> AthleteSlugs, CustomEventArtwork? Artwork = null, InstagramPlacement? Placement = null,
+    InstagramAthleteCard? IndividualResult = null)
 {
     internal static InstagramVisual ForCustom(string rawText, Func<string, string>? resolveName = null)
     {

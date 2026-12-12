@@ -47,6 +47,8 @@ public sealed class InstagramAnnouncementImageService(
                     throw new InvalidOperationException("Prepared Instagram artwork must be 1080 by 1350 pixels.");
                 return await EncodePngAsync(portrait, ct);
             }
+            if (visual.IndividualResult is { } result)
+                return await RenderCardAsync(result, ct);
             if (visual.Placement is { } placement)
             {
                 var card = AthleteCard(visual.AthleteSlugs[0], placement, visual.Headline)
