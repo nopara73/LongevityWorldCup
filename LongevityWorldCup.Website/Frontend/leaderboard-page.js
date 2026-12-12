@@ -3769,17 +3769,35 @@ function canInviteTeam(state) {
         !state.generations.length && !state.exclusiveLeagues.length && state.leagueTracks.length !== 1;
 }
 
+function flagInvitationTitle(team) {
+    const name = escapeHtml(team.flag);
+    return team.top.length === 2 ? `See where ${name} would rank` : `Join ${name}’s team`;
+}
+
 function teamInvitation(team, showClock) {
     if (!team || team.rank || !window.LwcFlags.canEnter(team.flag)) return '';
-    const name = escapeHtml(team.flag);
     const clock = team.view === 'bortz' ? 'Bortz Age' : 'Pheno Age';
-    const title = team.top.length === 2 ? `See where ${name} would rank` : `Join ${name}’s team`;
+    const title = flagInvitationTitle(team);
     const detail = showClock ? `${clock} · ${team.top.length}/3 to qualify` : '';
     return `<a class="flag-seat" href="${escapeHtml(flagEntryUrl(team.flag, team.view))}">
         <span class="flag-athlete-rank" aria-hidden="true">${team.top.length + 1}</span>
         <span class="flag-seat-portrait" aria-hidden="true"><i class="fa-solid fa-plus"></i></span>
         <span class="flag-seat-copy"><strong>${showClock ? title : 'You?'}</strong><small>${detail || title}</small></span>
         <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>`;
+}
+
+function flagPageInvitation(teams) {
+    const [first, second] = teams;
+    if (!second || first.top.length !== second.top.length) return teamInvitation(first, true);
+    if (!window.LwcFlags.canEnter(first.flag)) return '';
+    const name = escapeHtml(first.flag);
+    const options = teams.map(team => {
+        const label = team.view === 'bortz' ? 'Bortz Age' : 'Pheno Age';
+        return `<a href="${escapeHtml(flagEntryUrl(first.flag, team.view))}">${label} <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>`;
+    });
+    return `<div class="flag-clock-choice" role="group" aria-label="${name} · ${first.top.length}/3 to qualify">
+        <strong>${flagInvitationTitle(first)}</strong>
+        <div>${options.join('')}</div></div>`;
 }
 
 function updateFlagPageInvitation(state, query, getFieldEntries) {
@@ -3794,7 +3812,7 @@ function updateFlagPageInvitation(state, query, getFieldEntries) {
         const eligible = clocks.flatMap(clock => buildFlagTeams(entries, clock))
             .filter(team => !team.rank)
             .sort((a, b) => b.top.length - a.top.length);
-        invitation = teamInvitation(eligible[0], true);
+        invitation = flagPageInvitation(eligible);
     }
     if (slot._invitation !== invitation) {
         slot._invitation = invitation;
