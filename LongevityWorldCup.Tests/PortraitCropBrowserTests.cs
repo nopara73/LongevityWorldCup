@@ -76,6 +76,8 @@ public sealed class PortraitCropBrowserTests(PlaywrightBrowserFixture browserFix
             Assert.Equal((width - side) / 2.0, start[0], 1);
             Assert.Equal(height > width ? height / 3.0 - side / 2.0 : 0, start[1], 1);
             Assert.Equal("0", await zoom.InputValueAsync());
+            // The application preview slides into place after the cropper reports ready.
+            if (apply) await WaitForFiniteAnimationsAsync(page, ".convergence-crop-preview");
             await window.EvaluateAsync("e => e.closest('[data-lwc-crop-stage]').scrollIntoView({ block: 'center' })");
             var frame = (await window.BoundingBoxAsync())!;
             var centreX = frame.X + frame.Width / 2;

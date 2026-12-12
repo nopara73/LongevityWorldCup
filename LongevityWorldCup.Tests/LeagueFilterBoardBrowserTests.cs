@@ -234,6 +234,8 @@ public sealed class LeagueFilterBoardBrowserTests(PlaywrightBrowserFixture brows
         if (path == "/")
             await page.Locator(".sidebar-toggle").EvaluateAsync("e => scrollTo({ top: Math.max(0, scrollY + e.getBoundingClientRect().top - 820), behavior: 'instant' })");
         await page.Locator(".sidebar-toggle").ClickAsync();
+        // A click retry on a moving tile can scroll the toolbar into its docked state.
+        await WaitForFiniteAnimationsAsync(page, "#division-filter-section li:first-child");
         await page.WaitForFunctionAsync("""
             () => {
                 const panel = document.querySelector('.sidebar-panel').getBoundingClientRect();
