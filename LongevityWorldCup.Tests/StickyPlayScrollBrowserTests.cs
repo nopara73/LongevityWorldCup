@@ -248,6 +248,7 @@ public sealed partial class StickyPlayScrollBrowserTests(
 
     [Theory]
     [InlineData("/", 1440)]
+    [InlineData("/ruleset", 1440)]
     [InlineData("/history", 820)]
     [InlineData("/leaderboard", 390)]
     public async Task Banner_CondensesIntoTheSameBarItHandsOverTo(string route, int width)
@@ -289,6 +290,12 @@ public sealed partial class StickyPlayScrollBrowserTests(
             }
             """);
         Assert.All(offsets, offset => Assert.InRange(offset, -2, 2));
+
+        // A wheel gesture can skip the final fraction of the animation. Check the
+        // outgoing button at its smallest scale, even after the bar takes over.
+        var condensedHeight = await page.Locator("header[role=banner] .join-game")
+            .EvaluateAsync<double>("el => el.getBoundingClientRect().height");
+        Assert.True(condensedHeight >= 44, $"Banner PLAY shrank to {condensedHeight}px at handoff.");
 
         // Back at the top the banner is whole again.
         await page.EvaluateAsync("() => scrollTo({ top: 0, behavior: 'instant' })");
