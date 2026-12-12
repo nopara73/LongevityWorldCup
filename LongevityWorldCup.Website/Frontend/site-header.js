@@ -284,8 +284,10 @@ function measureHeaderMotion(banner, bar, play) {
     for (const { element, prefix, x, y, scaleX, scaleY } of moves) {
         setHeaderProperty(element.style, prefix + 'x', x.toFixed(3) + 'px');
         setHeaderProperty(element.style, prefix + 'y', y.toFixed(3) + 'px');
-        setHeaderProperty(element.style, prefix + 'sx', scaleX.toFixed(5));
-        setHeaderProperty(element.style, prefix + 'sy', scaleY.toFixed(5));
+        // Rounding a shrink ratio such as 44 / 46 can put PLAY below 44px
+        // in the last frames before the compact bar takes over.
+        setHeaderProperty(element.style, prefix + 'sx', String(scaleX));
+        setHeaderProperty(element.style, prefix + 'sy', String(scaleY));
     }
     if (play) setHeaderProperty(joinGameBtn.style, '--condense-play-ratio', String(targetPlay.width / play.width));
     if (lift) {

@@ -58,7 +58,26 @@ interface FlagOption {
     count: number;
 }
 
+type FlagRankingRule<A> = [
+    metric: (athlete: A) => number,
+    eligible: (athlete: A) => boolean,
+    compare: (a: A, b: A) => number
+];
+
+interface FlagTeam<E extends { athlete: FlagAthlete }> {
+    key: string;
+    flag: string;
+    entries: E[];
+    eligibleEntries: E[];
+    view: string;
+    top: E["athlete"][];
+    values: number[];
+    score: number;
+    rank: number | null;
+}
+
 interface LwcFlagsApi {
+    buildTeams<E extends { athlete: FlagAthlete }>(entries: E[], view: string, rules: Record<string, FlagRankingRule<E["athlete"]>>): FlagTeam<E>[];
     bindAutocomplete(input: HTMLInputElement, options: FlagAutocompleteOptions): { refresh(): void };
     buildFlagOptions(flags: unknown, athletes: unknown): FlagOption[];
     countFlagUsage(
@@ -66,6 +85,7 @@ interface LwcFlagsApi {
         flagAccessor?: (athlete: FlagAthlete) => unknown
     ): FlagOption[];
     getCanonicalFlagName(flag: unknown): string;
+    canEnter(flag: string): boolean;
     getFlagFilterKey(flag: unknown): string;
     getFlagHref(flag: unknown): string;
     getFlagIconCode(flag: unknown): string;
