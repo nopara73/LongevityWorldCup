@@ -183,7 +183,7 @@ public sealed class LandingPageFamilyBrowserTests(
         await Assertions.Expect(page.Locator("#message")).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-error"));
         var error = await GlyphAsync(page);
 
-        await page.RouteAsync("**/api/home/unsubscribe", route => route.FulfillAsync(new() { Status = 200, Body = "" }));
+        await page.RouteAsync("**/api/home/unsubscribe", route => route.FulfillAsync(new() { Status = 200, Body = "Unsubscription successful." }));
         await page.Locator("#email").FillAsync("athlete@example.com");
         await page.Locator("#unsubscribe-button").ClickAsync();
         await Assertions.Expect(page.Locator("#message")).ToHaveTextAsync("Removed athlete@example.com from the yearly newsletter.");

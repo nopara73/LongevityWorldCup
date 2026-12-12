@@ -52,7 +52,17 @@ public sealed class NewsletterUnsubscribeBrowserTests(
             {
                 started.TrySetResult();
                 await release.Task;
-                await route.FulfillAsync(new() { Status = status, ContentType = "text/plain", Body = status == 400 ? "Too many newsletter attempts. Please try again later." : "Response" });
+                await route.FulfillAsync(new()
+                {
+                    Status = status,
+                    ContentType = "text/plain",
+                    Body = status switch
+                    {
+                        200 => "Unsubscription successful.",
+                        400 => "Too many newsletter attempts. Please try again later.",
+                        _ => "Unavailable"
+                    }
+                });
             }
             else await route.FulfillAsync(new() { Status = 200, Body = "Unsubscription successful." });
         });
@@ -61,10 +71,12 @@ public sealed class NewsletterUnsubscribeBrowserTests(
             var page = await OpenAsync(context);
             var input = page.Locator("#email");
             var button = page.Locator("#unsubscribe-button");
+            var actionInk = await button.EvaluateAsync<string>("el => getComputedStyle(el).color");
             await input.FillAsync("first@example.test");
             await button.ClickAsync();
             await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
             await Assertions.Expect(button).ToBeFocusedAsync();
+            await Assertions.Expect(button).ToHaveCSSAsync("color", actionInk);
             await input.FillAsync("second@example.test");
             await input.PressAsync("Enter");
             await Assertions.Expect(button).ToHaveAttributeAsync("aria-busy", "true");
@@ -73,6 +85,8 @@ public sealed class NewsletterUnsubscribeBrowserTests(
             await Assertions.Expect(input).ToHaveValueAsync("second@example.test");
             await Assertions.Expect(input).ToBeFocusedAsync();
             await Assertions.Expect(page.Locator("#message")).ToContainTextAsync("first@example.test");
+            if (status == 200)
+                await Assertions.Expect(page.Locator("#message")).ToHaveTextAsync("Removed first@example.test from the yearly newsletter.");
             await Assertions.Expect(button).ToHaveTextAsync("Unsubscribe");
             Assert.Single(requests);
 
@@ -93,6 +107,8 @@ public sealed class NewsletterUnsubscribeBrowserTests(
     [Theory]
     [InlineData("network")]
     [InlineData("gateway")]
+    [InlineData("html-success")]
+    [InlineData("unconfirmed")]
     [InlineData("validation-json")]
     [InlineData("limit")]
     public async Task Failure_KeepsTheAddressAndFocusForKeyboardRetry(string failure)
@@ -105,6 +121,8 @@ public sealed class NewsletterUnsubscribeBrowserTests(
             requests.Enqueue(ReadRequest(route));
             if (requests.Count > 1) await route.FulfillAsync(new() { Status = 200, Body = "Unsubscription successful." });
             else if (failure == "network") await route.AbortAsync();
+            else if (failure == "html-success") await route.FulfillAsync(new() { Status = 200, ContentType = "text/html", Body = "<h1>Unavailable</h1>" });
+            else if (failure == "unconfirmed") await route.FulfillAsync(new() { Status = 200, ContentType = "text/plain", Body = "Subscription successful." });
             else await route.FulfillAsync(new()
             {
                 Status = failure == "gateway" ? 503 : 400,
@@ -204,9 +222,48 @@ public sealed class NewsletterUnsubscribeBrowserTests(
         Assert.EndsWith("/unsubscribe", page.Url);
     }
 
+    [Fact]
+    public async Task Typing_KeepsTheUnchangedActionIntact()
+    {
+        await using var context = await UnsubscribeContextAsync();
+        var page = await OpenAsync(context);
+        var button = page.Locator("#unsubscribe-button");
+        await using var label = await button.EvaluateHandleAsync("button => button.firstChild");
+        await page.Locator("#email").PressSequentiallyAsync("athlete@example.test");
+        Assert.True(await label.EvaluateAsync<bool>("text => text.isConnected"));
+    }
+
+    [Theory]
+    [InlineData(560, 700)]
+    [InlineData(320, 640)]
+    public async Task EnlargedText_StacksTheControlsAndShowsTheConfirmation(int width, int height)
+    {
+        await using var context = await UnsubscribeContextAsync(width, height);
+        await context.RouteAsync("**/api/home/unsubscribe", route => route.FulfillAsync(new() { Status = 200, Body = "Unsubscription successful." }));
+        var page = await OpenAsync(context);
+        await page.AddStyleTagAsync(new() { Content = "html { font-size: 200% !important; }" });
+        await page.EvaluateAsync("async () => { await document.fonts.ready; }");
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => {
+                const field = document.querySelector('#email').getBoundingClientRect();
+                const button = document.querySelector('#unsubscribe-button').getBoundingClientRect();
+                return field.bottom <= button.top && Math.abs(field.width - button.width) < 1;
+            }
+            """));
+
+        await page.Locator("#email").FillAsync("athlete@example.test");
+        var button = page.Locator("#unsubscribe-button");
+        await button.EvaluateAsync("el => el.scrollIntoView({ block: 'center', behavior: 'instant' })");
+        await button.ClickAsync();
+        var message = page.Locator("#message");
+        await Assertions.Expect(message).ToHaveTextAsync("Removed athlete@example.test from the yearly newsletter.");
+        await Assertions.Expect(message).ToBeInViewportAsync(new() { Ratio = 1 });
+    }
+
     [Theory]
     [InlineData(1440, 900, false)]
     [InlineData(1440, 900, true)]
+    [InlineData(844, 390, false)]
     [InlineData(390, 844, false)]
     [InlineData(390, 844, true)]
     public async Task Sequence_RefusalSitsUnderTheFieldAndDoneLeadsWithTheConfirmation(int width, int height, bool dark)
@@ -223,6 +280,7 @@ public sealed class NewsletterUnsubscribeBrowserTests(
         var refused = await SequenceLayoutAsync(page);
         Assert.True(refused.MessageTop >= refused.FieldBottom - 1, $"Refusal at {at} sat above the field.");
         if (width < 560) Assert.True(refused.MessageBottom <= refused.ButtonTop + 1, $"Refusal at {at} sat under the send button, away from the field.");
+        else Assert.True(refused.Joined, $"The field and button at {at} did not share a straight edge.");
         Assert.True(refused.LeadVisible && refused.ButtonFilled, $"Refusal at {at} changed the instruction or the send button.");
 
         // Done: the instruction has been carried out, the confirmation leads the band and the send button stands down.
@@ -233,6 +291,7 @@ public sealed class NewsletterUnsubscribeBrowserTests(
         Assert.False(done.LeadVisible, $"The carried-out instruction still showed at {at}.");
         Assert.True(done.MessageBottom <= done.LabelTop + 1, $"The confirmation at {at} did not lead the band.");
         Assert.False(done.ButtonFilled, $"The send button at {at} stayed armed after the removal.");
+        if (width >= 560) Assert.True(done.Joined, $"The outline broke the shared edge at {at}.");
 
         // A new address returns the page to its entry state.
         await page.Locator("#email").FillAsync("another@example.test");
@@ -254,7 +313,13 @@ public sealed class NewsletterUnsubscribeBrowserTests(
                 const accent = getComputedStyle(probe).color;
                 probe.remove();
                 const button = document.querySelector('#unsubscribe-button');
+                const fieldStyle = getComputedStyle(document.querySelector('#email'));
+                const buttonStyle = getComputedStyle(button);
                 return {
+                    Joined: Math.abs(box('#email').right - box('#unsubscribe-button').left) < 1
+                        && fieldStyle.borderRightWidth === '0px'
+                        && fieldStyle.borderTopRightRadius === '0px' && fieldStyle.borderBottomRightRadius === '0px'
+                        && buttonStyle.borderTopLeftRadius === '0px' && buttonStyle.borderBottomLeftRadius === '0px',
                     FieldBottom: box('#email').bottom,
                     LabelTop: box('#unsubscribe-form label').top,
                     ButtonTop: box('#unsubscribe-button').top,
@@ -269,6 +334,7 @@ public sealed class NewsletterUnsubscribeBrowserTests(
 
     private sealed class SequenceLayout
     {
+        public bool Joined { get; set; }
         public double FieldBottom { get; set; }
         public double LabelTop { get; set; }
         public double ButtonTop { get; set; }

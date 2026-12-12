@@ -317,7 +317,8 @@ public sealed class StandaloneRecoveryBrowserTests(
         await using var context = await NewContextAsync(Browser, App, new());
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await context.RouteAsync("**/api/home/unsubscribe", async route => {
-            await release.Task; await route.FulfillAsync(new() {Status = status, Body = "Fixture response"});
+            await release.Task;
+            await route.FulfillAsync(new() { Status = status, Body = status == 200 ? "Unsubscription successful." : "Unavailable" });
         });
         var page = await context.NewPageAsync();
         try

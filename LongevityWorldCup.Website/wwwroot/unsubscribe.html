@@ -33,6 +33,7 @@
         .unsubscribe-panel.landing-sheet {
             --landing-pad: clamp(1.25rem, 5vw, 2.75rem);
             --unsub-seat: 84px;
+            container-type: inline-size;
             width: min(100%, 38rem);
             margin: calc(var(--unsub-seat) / 2) 0 0;
             overflow: visible;
@@ -81,6 +82,7 @@
             margin-bottom: var(--lwc-space-3);
             padding-right: 0;
             font-size: 2.25rem;
+            line-height: 1.22;
         }
 
         .unsubscribe-panel .unsubscribe-copy {
@@ -92,33 +94,22 @@
             line-height: 1.55;
         }
 
-        /* One sequence in one band: the address slip (label, field, send) and its
-           note. The note's place follows the state: under the field when the
-           address is refused, at the head of the band once the removal is done. */
         .unsubscribe-form {
             display: grid;
             grid-template-columns: minmax(0, 1fr);
-            grid-template-areas: "label" "field" "send";
-            gap: var(--lwc-space-3);
+            row-gap: var(--lwc-space-3);
             margin: 0;
             padding: clamp(1.5rem, 4vw, 2.25rem) var(--landing-pad) clamp(1.5rem, 4vw, 2.5rem);
             text-align: left;
         }
 
-        .unsubscribe-form:has(.unsubscribe-message:not(:empty)) {
-            grid-template-areas: "label" "field" "send" "note";
-        }
-
-        .unsubscribe-panel[data-unsubscribe-state="error"] .unsubscribe-form:has(.unsubscribe-message:not(:empty)) {
-            grid-template-areas: "label" "field" "note" "send";
-        }
-
-        .unsubscribe-panel[data-unsubscribe-state="done"] .unsubscribe-form:has(.unsubscribe-message:not(:empty)) {
-            grid-template-areas: "note" "label" "field" "send";
+        /* In a stack, put the explanation between the field and the action. */
+        .unsubscribe-panel[data-unsubscribe-state="error"] .unsubscribe-button {
+            order: 1;
         }
 
         .unsubscribe-form label {
-            grid-area: label;
+            grid-column: 1 / -1;
             color: var(--lwc-ink);
             font-size: var(--lwc-type-xs);
             font-weight: 700;
@@ -128,7 +119,6 @@
         }
 
         .unsubscribe-form input {
-            grid-area: field;
             width: 100%;
             box-sizing: border-box;
             min-height: 56px;
@@ -154,7 +144,6 @@
         }
 
         .unsubscribe-button {
-            grid-area: send;
             display: inline-flex;
             align-items: center;
             justify-content: center;
@@ -188,7 +177,8 @@
 
         .unsubscribe-button[aria-disabled="true"] {
             cursor: progress;
-            opacity: 0.75;
+            color: var(--lwc-on-accent);
+            background: var(--lwc-accent);
             box-shadow: none;
         }
 
@@ -200,6 +190,7 @@
         }
 
         .unsubscribe-panel[data-unsubscribe-state="done"] .unsubscribe-message:not(:empty) {
+            order: -1;
             margin-bottom: var(--lwc-space-2);
         }
 
@@ -219,7 +210,7 @@
 
         /* The status is the shared feedback banner (aesthetic-system.css); it spans the form. */
         .unsubscribe-message {
-            grid-area: note;
+            grid-column: 1 / -1;
             min-width: 0;
             margin: 0;
         }
@@ -245,35 +236,51 @@
                 font-size: 3rem;
             }
 
-            /* The field and its send button join into one slip. */
-            .unsubscribe-form {
-                grid-template-columns: minmax(0, 1fr) auto;
-                grid-template-areas: "label label" "field send";
-                align-items: stretch;
-                column-gap: 0;
-            }
+            /* Keep the stack when enlarged text leaves too little room for an address. */
+            @container (min-width: 31rem) {
+                .unsubscribe-form {
+                    grid-template-columns: minmax(0, 1fr) auto;
+                }
 
-            .unsubscribe-form:has(.unsubscribe-message:not(:empty)),
-            .unsubscribe-panel[data-unsubscribe-state="error"] .unsubscribe-form:has(.unsubscribe-message:not(:empty)) {
-                grid-template-areas: "label label" "field send" "note note";
-            }
+                #unsubscribe-form input {
+                    border-right: 0;
+                    border-radius: var(--lwc-radius-md) 0 0 var(--lwc-radius-md);
+                }
 
-            .unsubscribe-panel[data-unsubscribe-state="done"] .unsubscribe-form:has(.unsubscribe-message:not(:empty)) {
-                grid-template-areas: "note note" "label label" "field send";
-            }
+                .unsubscribe-button {
+                    width: auto;
+                    min-width: 10rem;
+                    border-radius: 0 var(--lwc-radius-md) var(--lwc-radius-md) 0;
+                }
 
+                .unsubscribe-panel[data-unsubscribe-state="error"] .unsubscribe-button {
+                    order: 0;
+                }
+            }
+        }
+
+        @container (max-width: 14rem) {
+            .unsubscribe-form,
+            .unsubscribe-form input,
+            .unsubscribe-button {
+                padding-inline: 0.5rem;
+            }
+        }
+
+        /* Leave room for the example to wrap without moving the button on first input. */
+        @container (max-width: 11.25rem) {
             .unsubscribe-form input {
-                border-right: 0;
-                border-radius: var(--lwc-radius-md) 0 0 var(--lwc-radius-md);
+                min-height: calc(2lh + 1.7rem + 2px);
             }
 
-            .unsubscribe-button,
-            .unsubscribe-button:hover,
-            .unsubscribe-button:focus-visible {
-                width: auto;
-                min-width: 10rem;
-                border-radius: 0 var(--lwc-radius-md) var(--lwc-radius-md) 0;
-                box-shadow: none;
+            .unsubscribe-form input:placeholder-shown {
+                padding-bottom: calc(0.85rem + 1lh);
+            }
+
+            .unsubscribe-form input::placeholder {
+                white-space: normal;
+                text-wrap: balance;
+                overflow-wrap: anywhere;
             }
         }
 
@@ -336,7 +343,7 @@
             }
 
             .unsubscribe-form {
-                gap: var(--lwc-space-2) var(--lwc-space-3);
+                row-gap: var(--lwc-space-2);
                 padding-block: 0.65rem;
             }
         }
@@ -407,9 +414,15 @@
 
             // The panel's state drives the press, the send-off and the shake (standalone-feel.css).
             function setState(state) {
-                panel.removeAttribute("data-unsubscribe-state");
-                if (!state) return;
-                void panel.offsetWidth;
+                if (!state) {
+                    panel.removeAttribute("data-unsubscribe-state");
+                    return;
+                }
+                // Only a repeated refusal needs the same animation restarted.
+                if (panel.dataset.unsubscribeState === state) {
+                    panel.removeAttribute("data-unsubscribe-state");
+                    void panel.offsetWidth;
+                }
                 panel.setAttribute("data-unsubscribe-state", state);
             }
             let retryEmail = "";
@@ -437,7 +450,8 @@
             }
 
             emailInput.addEventListener("input", () => {
-                if (!submitting) setState("");
+                if (!message.hasChildNodes()) return;
+                setState("");
                 retryEmail = "";
                 emailInput.removeAttribute("aria-invalid");
                 setMessage("", false);
@@ -465,19 +479,21 @@
                 setState("busy");
                 renderAction();
                 const controller = new AbortController();
-                // Keep the timeout active through error-body reads as well.
+                // Keep the timeout active until the response body has arrived.
                 const timeout = setTimeout(() => controller.abort(), 10000);
 
                 try {
                     const response = await fetch("/api/home/unsubscribe", {
                         method: "POST",
+                        redirect: "error",
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({ email: email }),
                         signal: controller.signal
                     });
 
-                    if (!response.ok) {
-                        const serverMessage = (await response.text()).trim();
+                    // A proxy can return an HTML page with status 200. Wait for the endpoint's acknowledgement.
+                    const serverMessage = (await response.text()).trim();
+                    if (response.status !== 200 || serverMessage !== "Unsubscription successful.") {
                         const explanation = response.status === 400 && response.headers.get("content-type")?.includes("text/plain") && serverMessage
                             ? serverMessage : "Couldn’t confirm the removal. Try again.";
                         showFailure(email, explanation);
@@ -497,6 +513,10 @@
                     clearTimeout(timeout);
                     submitting = false;
                     renderAction();
+                    // The confirmation can move above the viewport at larger text sizes.
+                    if (panel.dataset.unsubscribeState === "done") {
+                        message.scrollIntoView({ block: "nearest", behavior: "instant" });
+                    }
                 }
             });
             button.disabled = false;
