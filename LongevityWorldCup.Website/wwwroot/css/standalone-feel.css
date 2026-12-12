@@ -266,8 +266,7 @@
         transition:
             opacity var(--lwc-motion-move, 260ms) var(--lwc-ease-standard, ease),
             filter 520ms var(--lwc-ease-standard, ease),
-            scale 520ms var(--lwc-ease-standard, ease),
-            transform 360ms var(--lwc-ease-standard, ease);
+            scale 520ms var(--lwc-ease-standard, ease);
     }
 
     .media-file-thumb[data-state="ready"] img {
@@ -275,20 +274,8 @@
         scale: 1;
     }
 
-    .media-file-thumb[data-fill="photo"]::before {
-        transition: transform 600ms var(--lwc-ease-standard, ease);
-    }
-
-    /* Hover preview: the picture leans forward in its well. */
+    /* Keep the entire picture in view while pointing at a download. */
     @media (hover: hover) {
-        .media-file-tile:hover .media-file-thumb[data-state="ready"] img {
-            transform: scale(1.06);
-        }
-
-        .media-file-tile:hover .media-file-thumb[data-fill="photo"]::before {
-            transform: scale(1.12);
-        }
-
         .media-file-tile:not(.media-file-doc) .media-file-button {
             transition:
                 background-color var(--lwc-motion-fast, 140ms) var(--lwc-ease-standard, ease),
