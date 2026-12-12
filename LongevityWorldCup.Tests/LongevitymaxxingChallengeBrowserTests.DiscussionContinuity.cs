@@ -108,7 +108,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             requests++;
             requested.TrySetResult();
             await release.Task;
-            await FulfillJsonAsync(route, state.ToJsonString());
+            await FulfillReplyMutationAsync(route, state.ToJsonString());
         });
         try {
             var ari = DiscussionThread(page, "p2", 22);
@@ -140,8 +140,11 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         } finally { release.TrySetResult(); }
     }
 
-    [Fact]
-    public async Task DiscussionEditFailure_CanResumeAndSaveWithoutLosingTheCheckIn()
+    [Theory]
+    [InlineData("offline")]
+    [InlineData("unchanged")]
+    [InlineData("different-reply")]
+    public async Task DiscussionEditFailure_CanResumeAndSaveWithoutLosingTheCheckIn(string failure)
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var page = await OpenDiscussionWorkspaceAsync(context);
@@ -150,8 +153,10 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         var requests = 0;
         await page.RouteAsync("**/api/longevitymaxxing/discussion/replies/edit", async route => {
             requests++;
-            if (requests == 1) await route.FulfillAsync(new() { Status = 503 });
-            else await FulfillJsonAsync(route, JsonSerializer.Serialize(Reply("r6", "p1", "Browser Tester", "My corrected reply.", "2026-06-30T10:00:00Z", "2026-06-30T11:00:00Z")));
+            if (requests == 1 && failure == "offline") { await route.FulfillAsync(new() { Status = 503 }); return; }
+            var id = requests == 1 && failure == "different-reply" ? "r7" : "r6";
+            var body = requests == 1 && failure == "unchanged" ? "An actual child reply." : "My corrected reply.";
+            await FulfillJsonAsync(route, JsonSerializer.Serialize(Reply(id, "p1", "Browser Tester", body, "2026-06-30T10:00:00Z", "2026-06-30T11:00:00Z")));
         });
         var owned = page.Locator("#lmxNotes [data-discussion-reply-id='r6']");
         await owned.Locator("[data-discussion-reply-edit]").ClickAsync();
@@ -237,7 +242,12 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         string? postedReplyId = null;
         await page.RouteAsync("**/api/longevitymaxxing/discussion/replies", async route => {
             var payload = JsonNode.Parse(route.Request.PostData!)!;
-            postedReplyId = (string)payload["replyId"]!;
+            if (postedReplyId is null)
+            {
+                postedReplyId = (string)payload["replyId"]!;
+                await FulfillReplyMutationAsync(route, state.ToJsonString(), "different-reply");
+                return;
+            }
             foreach (var collection in new[] { state["notes"]!.AsArray(), state["public"]!["notes"]!.AsArray() }) {
                 var thread = collection.Single(n => (string?)n!["participantId"] == participantId && (int?)n["challengeDay"] == day)!;
                 thread["replies"]!.AsArray().Add(JsonSerializer.SerializeToNode(Reply(
@@ -245,12 +255,15 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
                 thread["replyCount"] = thread["replies"]!.AsArray().Count;
                 thread["lastActivityAtUtc"] = "2026-07-01T10:00:00Z";
             }
-            await FulfillJsonAsync(route, state.ToJsonString());
+            await FulfillReplyMutationAsync(route, state.ToJsonString());
         });
         if (fromOlderPage) await DiscussionThread(page, participantId, day).ScrollIntoViewIfNeededAsync();
         var thread = DiscussionThread(page, participantId, day);
         await thread.Locator("[data-discussion-reply]").ClickAsync();
         await thread.Locator("textarea").FillAsync("  My published reply.  ");
+        await thread.Locator("[data-reply-submit]").ClickAsync();
+        await Assertions.Expect(thread.Locator("[data-reply-submit]")).ToHaveTextAsync("Retry");
+        await Assertions.Expect(thread.Locator("textarea")).ToHaveValueAsync("  My published reply.  ");
         await thread.Locator("[data-reply-submit]").ClickAsync();
         await Assertions.Expect(thread.Locator("[data-discussion-reply-body]").Last).ToHaveTextAsync("My published reply.");
         Assert.NotNull(postedReplyId);
@@ -295,7 +308,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await page.RouteAsync("**/api/longevitymaxxing/discussion/replies", async route => {
             requested.TrySetResult();
             await release.Task;
-            await FulfillJsonAsync(route, response.ToJsonString());
+            await FulfillReplyMutationAsync(route, response.ToJsonString());
         });
         try {
             var order = await page.Locator("#lmxNotes > article").EvaluateAllAsync<string[]>("articles => articles.map(a => a.dataset.feedKey)");
@@ -335,7 +348,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await page.RouteAsync("**/api/longevitymaxxing/discussion/replies", async route => {
             requested.TrySetResult();
             await release.Task;
-            await FulfillJsonAsync(route, response);
+            await FulfillReplyMutationAsync(route, response);
         });
         await page.RouteAsync("**/api/longevitymaxxing/discussion/replies/edit", route => FulfillJsonAsync(route,
             JsonSerializer.Serialize(Reply("r6", "p1", "Browser Tester", "Keep this correction.", "2026-06-30T10:00:00Z", "2026-07-01T10:00:00Z"))));

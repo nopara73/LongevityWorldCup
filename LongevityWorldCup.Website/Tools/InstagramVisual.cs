@@ -5,9 +5,11 @@ namespace LongevityWorldCup.Website.Tools;
 
 internal sealed record InstagramPlacement(int Place, string Leaderboard)
 {
+    internal const string Overall = "Overall standings";
+
     internal static InstagramPlacement? FromEvent(EventType type, string raw) => type switch
     {
-        EventType.NewRank when EventHelpers.TryExtractTop10Rank(raw, out var place) => new(place, "Overall standings"),
+        EventType.NewRank when EventHelpers.TryExtractTop10Rank(raw, out var place) => new(place, Overall),
         EventType.AgeImprovementTop10Change when EventHelpers.TryExtractAgeImprovementTop10Change(raw,
             out var clock, out var place, out _, out _, out _) => new(place, clock == "bortz" ? "Bortz Improvement" : "Pheno Improvement"),
         EventType.PhenoAgeTop10Change when EventHelpers.TryExtractPhenoAgeTop10Change(raw, out var place, out _, out _) =>

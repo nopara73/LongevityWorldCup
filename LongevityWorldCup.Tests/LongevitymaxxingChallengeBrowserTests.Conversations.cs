@@ -57,7 +57,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
                         "p1", "Browser Tester", payload["body"]!.GetValue<string>(), "2026-07-01T10:00:00Z")));
                     post["replyCount"] = 6;
                 }
-                await FulfillJsonAsync(route, state.ToJsonString());
+                await FulfillReplyMutationAsync(route, state.ToJsonString());
             }
         });
         try

@@ -1287,6 +1287,9 @@ public sealed class AestheticSystemBrowserTests(
                 case "css/homepage.css":
                     await AssertNewsletterContainerBoundariesAsync(page, source.ToArray());
                     break;
+                case "unsubscribe.html":
+                    await NewsletterUnsubscribeBrowserTests.AssertContainerBoundariesAsync(page, source.ToArray());
+                    break;
                 case "css/prize-pool.css":
                     await AssertPrizePoolContainerBoundariesAsync(page, source.ToArray());
                     break;
@@ -2116,6 +2119,7 @@ public sealed class AestheticSystemBrowserTests(
         IPage page,
         ResponsiveContainerCondition[] conditions)
     {
+        Assert.Equal([6d, 9d, 22d], conditions.Select(c => c.Value).Order());
         await NavigateAndSettleAsync(page, "/ruleset");
         var normalFontSize = await page.EvaluateAsync<double>(
             "() => parseFloat(getComputedStyle(document.documentElement).fontSize)");
@@ -2127,7 +2131,6 @@ public sealed class AestheticSystemBrowserTests(
                 Assert.Null(condition.Name);
                 Assert.Equal("max", condition.Bound);
                 Assert.Equal("rem", condition.Unit);
-                Assert.Equal(24, condition.Value);
                 var threshold = condition.Value * fontSize;
                 foreach (var delta in new[] { -1, 0, 1, 0, -1 })
                 {
@@ -2142,15 +2145,18 @@ public sealed class AestheticSystemBrowserTests(
                             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                             const platforms = footer.querySelector('.footer-follow-links:not(.footer-follow-links--primary)');
                             const subscriptions = footer.querySelector('.footer-subscriptions');
+                            const cells = footer.querySelectorAll('.footer-follow-links--primary a');
                             return {
                                 ContainerWidth: parseFloat(getComputedStyle(footer).width),
+                                FeaturedRows: new Set([...cells].map(cell => cell.offsetTop)).size,
                                 IsCompact: subscriptions.getBoundingClientRect().top >= platforms.getBoundingClientRect().bottom - 1,
                                 HorizontalOverflow: Math.max(0, footer.scrollWidth - footer.clientWidth)
                             };
                         }
                         """, width);
                     Assert.Equal(width, diagnostics.ContainerWidth, 1);
-                    Assert.Equal(width <= threshold, diagnostics.IsCompact);
+                    Assert.Equal(width <= 22 * fontSize, diagnostics.IsCompact);
+                    Assert.Equal(width <= 6 * fontSize ? 3 : width <= 9 * fontSize ? 2 : 1, diagnostics.FeaturedRows);
                     Assert.True(diagnostics.HorizontalOverflow <= 1, $"Footer overflowed at {width}px with {fontSize}px text.");
                 }
             }
@@ -3254,6 +3260,7 @@ public sealed class AestheticSystemBrowserTests(
 
     internal sealed class ContainerQueryDiagnostics
     {
+        public int FeaturedRows { get; set; }
         public double ContainerWidth { get; set; }
         public bool IsCompact { get; set; }
         public double BodyIndent { get; set; }

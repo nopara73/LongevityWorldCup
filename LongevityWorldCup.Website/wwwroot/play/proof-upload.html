@@ -940,26 +940,6 @@
             return undefined;
         }
 
-        function normalizeCheckoutLink(value) {
-            if (typeof value !== 'string') return null;
-            const trimmed = value.trim();
-            if (!trimmed) return null;
-            try {
-                const checkoutUrl = new URL(trimmed, window.location.origin);
-                return checkoutUrl.protocol === 'http:' || checkoutUrl.protocol === 'https:'
-                    ? checkoutUrl.href
-                    : null;
-            } catch (_) {
-                return null;
-            }
-        }
-
-        function getCheckoutLink(submitResult) {
-            return submitResult && submitResult.paymentRequired
-                ? normalizeCheckoutLink(submitResult.checkoutLink)
-                : null;
-        }
-
         function isPaymentRequired(submitResult) {
             return !!(submitResult && submitResult.paymentRequired);
         }
@@ -984,7 +964,7 @@
         async function finishResultSubmission(submitResult, submissionContext) {
             window.LwcInitialView.hold();
             await window.clearProofRedactionDraft?.('result:' + (submissionContext.applicantName || athlete.Name));
-            const checkoutLink = getCheckoutLink(submitResult);
+            const checkoutLink = window.getApplicationCheckoutLink(submitResult);
             const invoiceId = getInvoiceId(submitResult);
             const paymentRequired = isPaymentRequired(submitResult);
             const paymentUnavailable = isPaymentUnavailable(submitResult);
@@ -1248,7 +1228,7 @@
                         if (submissionWait) void submissionWait('error');
                         else hideLoading();
                         const displayError = error && error.message ? error.message : String(error);
-                        const alertMessage = `Your connection was interrupted. Your results may have been received. Submission ID: ${submissionId}. Please contact LWC before trying again.`;
+                        const alertMessage = window.applicationSubmissionWarning(error, submissionKind, submissionId);
                         void window.trySendApplicationSubmissionReport(applicantData, submissionId, 'failed', submissionKind, {
                             type: error && error.name || 'Error',
                             message: displayError

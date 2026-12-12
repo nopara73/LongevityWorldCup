@@ -8,6 +8,18 @@ namespace LongevityWorldCup.Tests;
 public sealed class InstagramVisualTests
 {
     [Theory]
+    [InlineData(508, 8, 1, "500")]
+    [InlineData(55, 32.065, 2, "22.94")]
+    [InlineData(40, 45.28, 2, "-5.28")]
+    [InlineData(40, 40.001, 1, "0")]
+    public void StandingsScore_PreservesDirectionAndPrecisionWithoutNegativeZero(
+        double age, double biologicalAge, int decimals, string expected)
+    {
+        var athlete = new InstagramCardAthlete(1, "Alice", "", null, new(DateTime.UnixEpoch, biologicalAge, age), "Pheno", decimals);
+        Assert.Equal(expected, athlete.Score(decimals));
+    }
+
+    [Theory]
     [InlineData("Mastodon", "https://mastodon.social/@longevityworldcup", "mastodon")]
     [InlineData("Bluesky", "https://bsky.app/profile/longevityworldcup.bsky.social", "bluesky")]
     [InlineData("Instagram", "https://www.instagram.com/longevityworldcup/", "instagram")]

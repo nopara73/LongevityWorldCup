@@ -3749,42 +3749,110 @@ function updateLeaderboardStructuredData(entries) {
 }
 
 function buildFlagTeams(entries, view) {
-    const groups = new Map();
-    entries.forEach(entry => {
-        const key = getFlagRouteSlug(entry.athlete.flag);
-        if (!key) return;
-        if (!groups.has(key)) groups.set(key, { key, flag: getCanonicalFlagName(entry.athlete.flag), entries: [] });
-        groups.get(key).entries.push(entry);
-    });
-    const definitions = {
+    return window.LwcFlags.buildTeams(entries, view, {
         bortz: [a => a.bortzAgeReduction, a => Number.isFinite(a.bortzAgeReduction), window.compareAthleteRank],
         pheno: [a => a.ageReduction, a => a.hasPhenoRankData && Number.isFinite(a.ageReduction), window.compareAthleteRankPhenoOnly],
         crowd: [a => a.crowdAgeReduction, a => a.crowdCount >= 100 && Number.isFinite(a.crowdAgeReduction), window.compareAthleteRankCrowdAge],
         improvement: [a => a.phenoAgeImprovement, a => Number.isFinite(a.phenoAgeImprovement), window.compareAthleteRankPhenoImprovement],
         'bortz-improvement': [a => a.bortzAgeImprovement, a => Number.isFinite(a.bortzAgeImprovement), window.compareAthleteRankBortzImprovement]
-    };
-    const teams = [...groups.values()].map(group => {
-        const candidates = (view === 'ultimate' ? ['bortz', 'pheno'] : [view]).map(clock => {
-            const [metric, eligible, compare] = definitions[clock];
-            const eligibleEntries = group.entries.filter(entry => eligible(entry.athlete));
-            const top = eligibleEntries.map(entry => entry.athlete).sort(compare).slice(0, 3);
-            return { ...group, eligibleEntries, view: clock, top, values: top.map(metric), score: top.reduce((sum, athlete) => sum + metric(athlete), 0) };
-        });
-        return candidates.sort((a, b) => b.top.length - a.top.length || (a.view === 'bortz' ? -1 : 1))[0];
-    }).filter(team => team.top.length > 0).sort((a, b) =>
-        b.top.length - a.top.length ||
-        (view === 'ultimate' ? Number(b.view === 'bortz') - Number(a.view === 'bortz') : 0) ||
-        a.score - b.score || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-    let rank = null;
-    teams.forEach((team, index) => {
-        if (team.top.length < 3) { team.rank = null; return; }
-        if (!index || teams[index - 1].view !== team.view || teams[index - 1].score !== team.score) rank = index + 1;
-        team.rank = rank;
     });
-    return teams;
 }
 
-function renderFlagTeams(teams, view, cohort, searchOnly, revisedSearch) {
+function flagEntryUrl(flag, clock) {
+    return '/' + clock + '-age?team=' + encodeURIComponent(flag);
+}
+
+// Only the worldwide competition can be compared with the new entrant's result.
+// A division, generation or track filter can make an already qualified team look incomplete.
+function canInviteTeam(state) {
+    return ['ultimate', 'pheno', 'bortz'].includes(state.view) && !state.divisions.length &&
+        !state.generations.length && !state.exclusiveLeagues.length && state.leagueTracks.length !== 1;
+}
+
+function flagInvitationTitle(team) {
+    const name = escapeHtml(team.flag);
+    return team.top.length === 2 ? `See where ${name} would rank` : `Join ${name}’s team`;
+}
+
+function teamInvitation(team, showClock) {
+    if (!team || team.rank || !window.LwcFlags.canEnter(team.flag)) return '';
+    const clock = team.view === 'bortz' ? 'Bortz Age' : 'Pheno Age';
+    const title = flagInvitationTitle(team);
+    const detail = showClock ? `${clock} · ${team.top.length}/3 to qualify` : '';
+    return `<a class="flag-seat" href="${escapeHtml(flagEntryUrl(team.flag, team.view))}">
+        <span class="flag-athlete-rank" aria-hidden="true">${team.top.length + 1}</span>
+        <span class="flag-seat-portrait" aria-hidden="true"><i class="fa-solid fa-plus"></i></span>
+        <span class="flag-seat-copy"><strong>${showClock ? title : 'You?'}</strong><small>${detail || title}</small></span>
+        <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>`;
+}
+
+function flagPageInvitation(teams) {
+    const [first, second] = teams;
+    if (!second || first.top.length !== second.top.length) return teamInvitation(first, true);
+    if (!window.LwcFlags.canEnter(first.flag)) return '';
+    const name = escapeHtml(first.flag);
+    const options = teams.map(team => {
+        const label = team.view === 'bortz' ? 'Bortz Age' : 'Pheno Age';
+        return `<a href="${escapeHtml(flagEntryUrl(first.flag, team.view))}">${label} <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>`;
+    });
+    return `<div class="flag-clock-choice" role="group" aria-label="${name} · ${first.top.length}/3 to qualify">
+        <strong>${flagInvitationTitle(first)}</strong>
+        <div>${options.join('')}</div></div>`;
+}
+
+function updateFlagPageInvitation(state, query, getFieldEntries) {
+    const slot = getRuntimeElementById('flagPageInvitation');
+    if (!slot) return;
+    let invitation = '';
+    if (!query && !state.byFlag && state.flags.length === 1 && canInviteTeam(state)) {
+        const entries = getFieldEntries(state);
+        // Profiles link to the flag's Ultimate page. Prefer the team nearest
+        // qualification, even when its other clock has a complete trio.
+        const clocks = state.view === 'ultimate' ? ['pheno', 'bortz'] : [state.view];
+        const eligible = clocks.flatMap(clock => buildFlagTeams(entries, clock))
+            .filter(team => !team.rank)
+            .sort((a, b) => b.top.length - a.top.length);
+        invitation = flagPageInvitation(eligible);
+    }
+    if (slot._invitation !== invitation) {
+        slot._invitation = invitation;
+        slot.innerHTML = invitation;
+        slot.hidden = !invitation;
+    }
+}
+
+let selectableFlags;
+async function offerFirstFlag(container, state, query, cohort) {
+    if (!canInviteTeam(state) || query.length < 3) return;
+    const key = getFlagFilterKey(query);
+    if (cohort.some(team => getFlagFilterKey(team.flag) === key)) return;
+    selectableFlags ??= fetch('/api/data/flags').then(async response => {
+        if (!response.ok) throw new Error('Flag directory unavailable');
+        const flags = await response.json();
+        return new Map(flags.map(name => [getFlagFilterKey(name), getCanonicalFlagName(name)]));
+    }).catch(() => { selectableFlags = null; });
+    const flag = (await selectableFlags)?.get(key);
+    if (!flag || !window.LwcFlags.canEnter(flag) || !container.isConnected) return;
+    const current = getSelectedLeaderboardState();
+    if (!current.byFlag || !canInviteTeam(current) || current.view !== state.view ||
+        getRuntimeElementById('athleteSearch').value.trim() !== query || container.querySelector('.flag-first')) return;
+    const clock = state.view === 'bortz' ? 'bortz' : 'pheno';
+    const name = escapeHtml(flag);
+    const first = document.createElement('div');
+    first.className = 'flag-first';
+    first.setAttribute('role', 'status');
+    first.innerHTML = `${window.LwcFlags.renderFlagIcon(flag)}
+        <strong>Start ${name}’s ${clock === 'pheno' ? 'Pheno' : 'Bortz'} Age team</strong>
+        <a href="${escapeHtml(flagEntryUrl(flag, clock))}">Represent ${name} <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>`;
+    // An athlete's name or bio can match an unrepresented country. Keep those results too.
+    container.querySelector('.flag-empty')?.remove();
+    container.prepend(first);
+    scheduleLeaderboardTableHeightSync();
+}
+
+function renderFlagTeams(teams, state, cohort, searchOnly, revisedSearch) {
+    const view = state.view;
+    const invitations = canInviteTeam(state);
     // Search and the homepage limit preserve both the rank and its scale.
     const scales = new Map();
     for (const team of cohort) {
@@ -3795,7 +3863,7 @@ function renderFlagTeams(teams, view, cohort, searchOnly, revisedSearch) {
     const container = getRuntimeElementById('flagLeaderboard');
     const focused = document.activeElement;
     const focusedTeam = focused?.closest?.('.flag-team');
-    const focusedHref = focused?.closest?.('.flag-athlete-link')?.getAttribute('href');
+    const focusedHref = focused?.closest?.('.flag-athlete-link, .flag-seat')?.getAttribute('href');
     const existingTeams = new Map([...container.querySelectorAll('.flag-team')].map(element => [element.id, element]));
     const existingHeadings = new Map([...container.querySelectorAll('.flag-section-heading')].map(element => [element.textContent, element]));
     const open = new Set([...container.querySelectorAll('details[open]')].map(element => element.id));
@@ -3819,6 +3887,9 @@ function renderFlagTeams(teams, view, cohort, searchOnly, revisedSearch) {
                 for (const attribute of nextPart.attributes) currentPart.setAttribute(attribute.name, attribute.value);
                 currentPart.replaceChildren(...nextPart.childNodes);
             }
+            existing.querySelector('.flag-seat')?.remove();
+            const seat = incoming.querySelector('.flag-seat');
+            if (seat) existing.append(seat);
             existing._flagMarkup = nextMarkup;
         }
         existing.className = incoming.className;
@@ -3852,7 +3923,7 @@ function renderFlagTeams(teams, view, cohort, searchOnly, revisedSearch) {
             <span class="flag-team-name"><span class="flag-team-icon" aria-hidden="true">${icon ? `<span class="fi fi-${icon}"></span>` : '<i class="fas fa-flag"></i>'}</span><span>${escapeHtml(team.flag)}</span></span>
             <span class="flag-team-portraits" aria-hidden="true">${team.top.map(a => `<img src="${escapeHtml(getAthletePortraitUrl(a))}" data-athlete-name="${escapeHtml(a.displayName)}" alt="" loading="lazy">`).join('')}</span>
             <span class="flag-team-score">${team.rank ? signed(team.score, 2) : `${team.top.length}/3`} <small>${team.rank ? 'years total' : 'to qualify'}</small></span><span class="flag-team-chevron" aria-hidden="true">⌄</span></summary>
-            <ol class="flag-team-athletes" aria-label="Top ${labels[team.view]} athletes for ${escapeHtml(team.flag)}">${team.top.map((a, index) => `<li data-delta="${team.values[index]}"><a class="flag-athlete-link" href="${escapeHtml(getAthleteProfileHref(a))}"><span class="flag-athlete-rank" title="Rank within this team">${index + 1}</span><img src="${escapeHtml(getAthletePortraitUrl(a))}" alt="" loading="lazy"><span class="flag-athlete-name">${escapeHtml(a.displayName)}<small>${hasBortzRankData(a) ? 'Pro' : 'Amateur'}</small></span><span class="flag-athlete-metric">${signed(team.values[index], 1)} <small>years</small></span></a></li>`).join('')}</ol></details>`;
+            <ol class="flag-team-athletes" aria-label="Top ${labels[team.view]} athletes for ${escapeHtml(team.flag)}">${team.top.map((a, index) => `<li data-delta="${team.values[index]}"><a class="flag-athlete-link" href="${escapeHtml(getAthleteProfileHref(a))}"><span class="flag-athlete-rank" title="Rank within this team">${index + 1}</span><img src="${escapeHtml(getAthletePortraitUrl(a))}" alt="" loading="lazy"><span class="flag-athlete-name">${escapeHtml(a.displayName)}<small>${hasBortzRankData(a) ? 'Pro' : 'Amateur'}</small></span><span class="flag-athlete-metric">${signed(team.values[index], 1)} <small>years</small></span></a></li>`).join('')}</ol>${invitations ? teamInvitation(team, view === 'ultimate') : ''}</details>`;
         const row = reconcileTeam(template.content.firstElementChild);
         row.addEventListener('toggle', scheduleLeaderboardTableHeightSync);
         row.querySelectorAll('.flag-team-portraits img').forEach((img, i) => wirePortraitFallback(img, team.top[i]));
@@ -3877,7 +3948,7 @@ function renderFlagTeams(teams, view, cohort, searchOnly, revisedSearch) {
     if (focusedTeam && document.activeElement !== focused) {
         const retained = existingTeams.get(focusedTeam.id);
         const matchingLink = retained?.isConnected && focusedHref
-            ? [...retained.querySelectorAll('.flag-athlete-link')].find(link => link.getAttribute('href') === focusedHref)
+            ? [...retained.querySelectorAll('.flag-athlete-link, .flag-seat')].find(link => link.getAttribute('href') === focusedHref)
             : null;
         const focusTarget = focused.isConnected ? focused : matchingLink || (retained?.isConnected ? retained.querySelector('summary') : getRuntimeElementById('athleteSearch'));
         focusTarget?.focus({ preventScroll: true });
@@ -4160,6 +4231,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     });
     const getMatchingEntries = state => searchEntries(getFieldEntries(state), state);
 
+    updateFlagPageInvitation(selectedState, query, getFieldEntries);
     if (selectedState.byFlag) {
         leaderboardOrderingSnapshot = null;
         const matchingTeamsByState = new Map();
@@ -4185,7 +4257,8 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         };
         const getMatchingFlagEntries = state => getMatchingFlagTeams(state).matching.flatMap(team => team.eligibleEntries);
         const { cohort, matching: matchingTeams } = getMatchingFlagTeams(selectedState);
-        renderFlagTeams(matchingTeams.slice(0, maxAthletesGlobal), currentLeaderboardView, cohort, searchOnly, revisedSearch);
+        renderFlagTeams(matchingTeams.slice(0, maxAthletesGlobal), selectedState, cohort, searchOnly, revisedSearch);
+        offerFirstFlag(getRuntimeElementById('flagLeaderboard'), selectedState, searchInput.value.trim(), cohort);
         markFlagSearchReasons(uniqueSearchTerms, matchingTeams, athleteBadgeTextByName);
         updateViewAllAthletesButton(matchingTeams.length, true, updateUrl, boardGliding);
         updateFilterCounts(selectedState, getMatchingFlagEntries, getMatchingFlagEntries(selectedState));

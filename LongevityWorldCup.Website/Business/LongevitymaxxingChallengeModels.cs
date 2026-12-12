@@ -157,6 +157,9 @@ public sealed record LongevitymaxxingParticipantState(
 {
     public LongevitymaxxingAdvicePrompt? PendingAdvicePrompt { get; init; }
     public LongevitymaxxingParticipantNote? UpdatedDiscussionThread { get; init; }
+    // A successful write can be outside the returned page of discussions.
+    public string? SavedReplyId { get; init; }
+    public string? DeletedReplyId { get; init; }
     public IReadOnlyList<LongevitymaxxingDiscussionSystemPost> SystemDiscussionPosts { get; init; } = [];
     public LongevitymaxxingDiscussionFeedSnapshot? DiscussionSnapshot { get; init; }
     public LongevitymaxxingDiscussionReadContext? ReadContext { get; init; }
@@ -186,7 +189,10 @@ public sealed record LongevitymaxxingGardenHabitState(int YesCount, int NoCount,
     }
 }
 
-public sealed record LongevitymaxxingSignupResult(string Message);
+public sealed record LongevitymaxxingSignupResult(string Message)
+{
+    public bool Success => true;
+}
 
 public sealed record LongevitymaxxingAccessResult(string AccessToken, LongevitymaxxingParticipantState State);
 

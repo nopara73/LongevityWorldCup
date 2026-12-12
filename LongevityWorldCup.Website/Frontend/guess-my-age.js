@@ -352,11 +352,11 @@ function clampGmaAge(age) {
 }
 
 function positionGmaRevealBubble(realBubble, age) {
+    // The slider bounds the marker's position, but an athlete can be older than its maximum.
     const clampedAge = clampGmaAge(age);
-    const displayedAge = Math.round(clampedAge);
-    realBubble.textContent = displayedAge;
+    realBubble.textContent = Math.round(age);
     positionGmaBubble(realBubble, clampedAge);
-    gmaRange.value = displayedAge;
+    gmaRange.value = Math.round(clampedAge);
     setGmaRangeProgress(clampedAge);
 }
 
@@ -479,17 +479,22 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
     if (!isCurrentGmaPresentation(presentation)) return Promise.resolve(false);
 
     const roundedStart = Math.round(clampGmaAge(startAge));
-    const roundedActual = Math.round(clampGmaAge(actualAge));
     positionGmaRevealBubble(realBubble, roundedStart);
     realBubble.dataset.revealPhase = 'staged';
 
-    if (prefersReducedGmaMotion()) {
-        positionGmaRevealBubble(realBubble, roundedActual);
+    function settleReveal() {
+        positionGmaRevealBubble(realBubble, actualAge);
+        realBubble.classList.remove('is-travelling', 'is-returning');
         realBubble.classList.add('is-settled');
         realBubble.dataset.revealPhase = 'settled';
+    }
+
+    if (prefersReducedGmaMotion()) {
+        settleReveal();
         return Promise.resolve(true);
     }
 
+    const roundedActual = Math.round(clampGmaAge(actualAge));
     const distance = Math.abs(roundedActual - roundedStart);
     const isExact = distance === 0;
     let detourAge = roundedActual;
@@ -554,12 +559,7 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
             if (cancelCurrentGmaReveal === cancelReveal) cancelCurrentGmaReveal = null;
 
             const canSettle = shouldSettle && isCurrentGmaPresentation(presentation);
-            if (canSettle) {
-                positionGmaRevealBubble(realBubble, roundedActual);
-                realBubble.classList.remove('is-travelling', 'is-returning');
-                realBubble.classList.add('is-settled');
-                realBubble.dataset.revealPhase = 'settled';
-            }
+            if (canSettle) settleReveal();
             resolve(canSettle);
         }
 
@@ -1658,7 +1658,10 @@ gmaSubmitBtn.addEventListener('click', async function () {
             profileImageId: presentation.profileImageId,
             ageGuess: String(userGuess)
         });
-        const response = await fetch(`/api/Guess/athlete-age?${query}`, { method: 'POST' });
+        const attempt = await window.beginFormSubmission('age-guess', query.toString());
+        const response = await fetch(`/api/Guess/athlete-age?${query}`, {
+            method: 'POST', redirect: 'error', headers: { 'Idempotency-Key': attempt.id }
+        });
 
         if (response.status === 409) {
             // The server must not disclose actual age for a portrait that is
@@ -1678,15 +1681,17 @@ gmaSubmitBtn.addEventListener('click', async function () {
             return;
         }
 
-        if (!response.ok) {
+        if (response.status !== 200) {
             throw new Error(`Guess submission failed with status ${response.status}`);
         }
 
         const result = await response.json();
-        const realAge = +result.actualAge;
-        if (!Number.isFinite(realAge)) {
-            throw new Error('Guess response did not include a valid actual age');
+        const realAge = result?.actualAge;
+        if (!Number.isInteger(realAge) || realAge <= 0 || typeof result.guessAccepted !== 'boolean' || result.success === false ||
+            ('profileImageId' in result && result.profileImageId !== submittedProfileImageId.toLowerCase())) {
+            throw new Error('Invalid guess result for this portrait');
         }
+        attempt.confirmed();
 
         // GuessAccepted describes inclusion in the public Crowd Age aggregate, not whether
         // the player completed the game. Always reveal a successful response: asking the

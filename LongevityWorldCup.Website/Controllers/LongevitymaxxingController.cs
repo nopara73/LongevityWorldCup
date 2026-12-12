@@ -68,11 +68,12 @@ public sealed class LongevitymaxxingController(LongevitymaxxingChallengeService 
     }
 
     [HttpPost("signup")]
-    public async Task<IActionResult> Signup([FromBody] LongevitymaxxingSignupRequest request, CancellationToken ct)
+    public async Task<IActionResult> Signup([FromBody] LongevitymaxxingSignupRequest request, CancellationToken ct,
+        [FromHeader(Name = "Idempotency-Key")] Guid? submissionId = null)
     {
         try
         {
-            var result = await _challenge.SignupAsync(request, context: HttpContext, ct: ct).ConfigureAwait(false);
+            var result = await _challenge.SignupAsync(request, context: HttpContext, ct: ct, submissionId: submissionId).ConfigureAwait(false);
             return Ok(result);
         }
         catch (Exception ex) when (IsClientError(ex))
@@ -109,11 +110,12 @@ public sealed class LongevitymaxxingController(LongevitymaxxingChallengeService 
     }
 
     [HttpPost("resend")]
-    public async Task<IActionResult> Resend([FromBody] LongevitymaxxingEmailRequest request, CancellationToken ct)
+    public async Task<IActionResult> Resend([FromBody] LongevitymaxxingEmailRequest request, CancellationToken ct,
+        [FromHeader(Name = "Idempotency-Key")] Guid? submissionId = null)
     {
         try
         {
-            return Ok(await _challenge.ResendAccessLinkAsync(request.Email, ct: ct).ConfigureAwait(false));
+            return Ok(await _challenge.ResendAccessLinkAsync(request.Email, ct: ct, submissionId: submissionId).ConfigureAwait(false));
         }
         catch (Exception ex) when (IsClientError(ex))
         {
@@ -384,7 +386,7 @@ public sealed class LongevitymaxxingController(LongevitymaxxingChallengeService 
         try
         {
             _challenge.StopChallengeEmails(request.Token);
-            return Ok(new { message = "Challenge reminder emails stopped." });
+            return Ok(new { success = true, message = "Challenge reminder emails stopped." });
         }
         catch (UnauthorizedAccessException ex)
         {

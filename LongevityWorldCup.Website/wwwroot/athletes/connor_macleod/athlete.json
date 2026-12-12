@@ -1,0 +1,52 @@
+{
+  "Name": "Connor MacLeod",
+  "DisplayName": null,
+  "MediaContact": "https://www.instagram.com/christopherlambertofficiel/",
+  "DateOfBirth": {
+    "Year": 1518,
+    "Month": 12,
+    "Day": 31
+  },
+  "Biomarkers": [
+    {
+      "Date": "2026-12-11",
+      "AlbGL": 54,
+      "AlpUL": 32,
+      "CreatUmolL": 44,
+      "UreaMmolL": 8.1,
+      "CystatinCMgL": 0.38,
+      "GluMmolL": 4.38,
+      "Hba1cMmolMol": 25,
+      "CholesterolMmolL": 5.09,
+      "ApoA1GL": 1.93,
+      "AltUL": 28,
+      "GgtUL": 0.23,
+      "CrpMgL": 2.01485e-173,
+      "ShbgNmolL": 0.0051228,
+      "VitaminDNmolL": 119,
+      "Wbc1000cellsuL": 4.6,
+      "NeutrophilPc": 39.8,
+      "LymPc": 53.1,
+      "MonocytePc": 4.9,
+      "Rbc10e12L": 5.77,
+      "McvFL": 81.2,
+      "MchPg": 27,
+      "RdwPc": 11.4
+    }
+  ],
+  "Division": "Men's",
+  "Flag": "Scotland",
+  "Why": "There can be only one",
+  "PersonalLink": "https://highlander.fandom.com/wiki/Connor_MacLeod#Early_Life",
+  "SocialProfiles": {
+    "Instagram": {
+      "Url": "https://www.instagram.com/christopherlambertofficiel/",
+      "EvidenceUrls": [
+        "https://www.telestar.fr/people/exclu.-christophe-lambert-se-confie-sur-son-enfance-compliquee-542873",
+        "https://bookingagentinfo.com/celebrity/christopher-lambert/",
+        "https://www.speakrj.com/audit/report/christopherlambertofficiel/instagram/summary"
+      ],
+      "VerifiedOn": "2026-12-12"
+    }
+  }
+}

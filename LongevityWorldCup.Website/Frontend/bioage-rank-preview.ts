@@ -7,6 +7,9 @@ interface BioageRankPreviewOptions {
 }
 
 interface BioageRankPreviewApi {
+    applicationUrl: () => string;
+    bindFlagPreview: (input: HTMLInputElement, target: HTMLElement, options: FlagOption[],
+        athletes: unknown[], handoff: string | null, clock: string | null) => void;
     render: (targetId: string, options: BioageRankPreviewOptions | null | undefined) => Promise<void>;
     clear: (targetId: string) => void;
 }
@@ -33,6 +36,7 @@ declare global {
 
     interface AthleteSource {
         AthleteSlug?: string;
+        Flag?: string;
         Name?: string;
         DisplayName?: string;
         ProfilePicThumb?: string;
@@ -73,6 +77,7 @@ declare global {
 
     interface RankRow {
         slug?: string;
+        flag?: string;
         name: string;
         displayName: string;
         profilePicThumb?: string;
@@ -116,6 +121,7 @@ declare global {
         const athlete: AthleteSource = { DateOfBirth: dateOfBirth, Biomarkers: biomarkers };
         const optionalProperties = [
             'AthleteSlug',
+            'Flag',
             'Name',
             'DisplayName',
             'ProfilePicThumb',
@@ -236,6 +242,7 @@ declare global {
 
         return {
             slug: athlete.AthleteSlug || '',
+            flag: athlete.Flag || '',
             name: athlete.Name || displayName,
             displayName: displayName,
             profilePicThumb: athlete.ProfilePicThumb || athlete.ProfilePicLeaderboardThumb || athlete.ProfilePic || '',
@@ -458,13 +465,112 @@ declare global {
             const showInitials = function (): void {
                 const avatar = image.parentElement;
                 if (!avatar || !avatar.contains(image)) return;
-                const name = avatar.closest('.bioage-rank-row')?.querySelector('.bioage-rank-row-name')?.textContent || '';
+                const name = avatar.dataset['athleteName'] || avatar.closest('.bioage-rank-row')?.querySelector('.bioage-rank-row-name')?.textContent || '';
                 avatar.classList.add('bioage-rank-row-avatar-fallback');
                 avatar.textContent = initialsFromName(name);
             };
             image.addEventListener('error', showInitials, { once: true });
             if (image.complete && image.naturalWidth === 0) showInitials();
         });
+    }
+
+    function invitedFlag(): string {
+        const params = new URLSearchParams(location.search);
+        const flag = params.get('team')?.trim();
+        if (!flag || params.get('update') === '1' || !window.LwcFlags?.canEnter(flag)) return '';
+        return window.LwcFlags.getCanonicalFlagName(flag);
+    }
+
+    function applicationUrl(): string {
+        const flag = invitedFlag();
+        return flag ? '/apply?team=' + encodeURIComponent(flag) : '/apply';
+    }
+
+    function showInvitation(): void {
+        const flag = invitedFlag();
+        const title = document.getElementById('mainPageTitleH2');
+        if (!flag || !title || !window.LwcFlags) return;
+        const team = document.createElement('div');
+        team.className = 'flag-invitation';
+        team.innerHTML = window.LwcFlags.renderFlagIcon(flag);
+        team.append('Represent ' + flag);
+        title.after(team);
+    }
+    // These modules load in parallel. A fast preview import may precede flags.js.
+    void Promise.resolve(window.modulesReady).then(() => {
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', showInvitation, { once: true });
+        else showInvitation();
+    }, () => {});
+
+    function projectFlag(rows: RankRow[], entrant: RankRow, clock: BioageRankClock, flag: string) {
+        const flags = window.LwcFlags;
+        if (!flags || !flag || !Number.isFinite(getReduction(entrant, clock)) ||
+            !rows.some(row => Number.isFinite(getReduction(row, clock)))) return null;
+        const key = flags.getFlagRouteSlug(flag);
+        const rules: Record<string, FlagRankingRule<RankRow>> = {
+            [clock]: [row => getReduction(row, clock)!, row => Number.isFinite(getReduction(row, clock)), compareByClock(clock)]
+        };
+        const entries = rows.map(athlete => ({ athlete }));
+        const before = flags.buildTeams(entries, clock, rules).find(team => team.key === key);
+        const you = { ...entrant, flag, isYou: true };
+        entries.push({ athlete: you });
+        const after = flags.buildTeams(entries, clock, rules).find(team => team.key === key);
+        if (!after || (before?.rank && (!after.rank || after.rank >= before.rank))) return null;
+        return { clock, before, after };
+    }
+
+    function flagImpact(projection: ReturnType<typeof projectFlag>, bothClocks = false): string {
+        if (!projection) return '';
+        const { clock, before, after } = projection;
+        const label = bothClocks ? 'Bortz &amp; Pheno' : clock === 'bortz' ? 'Bortz Age by Flag' : 'Pheno Age by Flag';
+        const name = escapeHtml(after.flag);
+        const count = after.top.length;
+        const headline = before?.rank
+            ? name + ' would climb from #' + before.rank + ' to #' + after.rank
+            : after.rank ? 'With you, ' + name + ' would rank #' + after.rank
+            : before ? 'You’d join ' + escapeHtml(before.top[0]!.displayName) + ' for ' + name
+            : 'You’d start ' + name + '’s team';
+        const faces = after.top.map(row => row.isYou
+            ? '<span class="flag-impact-you">You</span>' : buildAvatar(row)).join('')
+            + '<span class="flag-impact-empty"></span>'.repeat(3 - count);
+        return '<div class="flag-impact-row" data-clock="' + clock + '" data-rank="' + (after.rank ?? '') + '">' +
+            '<span class="flag-impact-faces" aria-hidden="true">' + faces + '</span>' +
+            '<span><strong>' + headline + '</strong><small>' + label +
+            (after.rank ? '' : ' · <span>' + count + '/3 to qualify</span>') + '</small></span></div>';
+    }
+
+    function bindFlagPreview(input: HTMLInputElement, target: HTMLElement, options: FlagOption[],
+        athletes: unknown[], handoff: string | null, clock: string | null): void {
+        const flags = window.LwcFlags;
+        if (!flags || !handoff || (clock !== 'pheno' && clock !== 'bortz')) return;
+        // Rebuild from the exact lab panel being submitted. The stored differences
+        // are rounded for display and can reverse two closely spaced teams.
+        let entrant: RankRow | null;
+        try { entrant = mapAthlete(JSON.parse(handoff)); }
+        catch { return; }
+        if (!entrant || !Number.isFinite(getReduction(entrant, clock))) return;
+        const rows = athletes.map(mapAthlete).filter((row): row is RankRow => row !== null);
+        if (!rows.length) return;
+        const names = new Map(options.map(option => [option.key, option.name]));
+        let lastFlag: string | undefined;
+        const update = () => {
+            const flag = flags.canEnter(input.value) ? names.get(flags.getFlagFilterKey(input.value)) : undefined;
+            if (lastFlag === flag) return;
+            lastFlag = flag;
+            const primary = flag ? projectFlag(rows, entrant, clock, flag) : null;
+            const secondary = flag && clock === 'bortz' ? projectFlag(rows, entrant, 'pheno', flag) : null;
+            // Combine the clocks only if the same teammates and the same change in rank would be shown twice.
+            const shared = primary && secondary && primary.before?.rank === secondary.before?.rank &&
+                primary.after.rank === secondary.after.rank && primary.after.top.length === secondary.after.top.length &&
+                primary.after.top.every(row => row.isYou || secondary.after.top.includes(row));
+            target.innerHTML = shared ? flagImpact(primary, true) : flagImpact(primary) + flagImpact(secondary);
+            target.hidden = !target.childElementCount;
+            installAvatarFallbacks(target);
+        };
+        input.addEventListener('input', update);
+        input.addEventListener('change', update);
+        window.addEventListener('pageshow', update);
+        update();
     }
 
     function buildHtml(
@@ -631,7 +737,9 @@ declare global {
                 var rank = youIndex + 1;
                 var rankedFieldSize = rows.length;
                 var topPercent = Math.max(1, Math.ceil(rank / rankedFieldSize * 100));
-                target.innerHTML = buildHtml(clock, rank, rankedFieldSize, topPercent, rows, youIndex);
+                const team = flagImpact(projectFlag(summaries, you, clock, invitedFlag()));
+                target.innerHTML = (team ? '<div class="flag-impact">' + team + '</div>' : '')
+                    + buildHtml(clock, rank, rankedFieldSize, topPercent, rows, youIndex);
                 installAvatarFallbacks(target);
                 target.setAttribute('aria-busy', 'false');
                 playRankReveal(target, renderToken);
@@ -660,6 +768,8 @@ declare global {
     }
 
     window.LwcBioAgeRankPreview = {
+        applicationUrl,
+        bindFlagPreview,
         render: render,
         clear: clear
     };

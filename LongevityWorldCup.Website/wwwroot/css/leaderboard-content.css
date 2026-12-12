@@ -4713,6 +4713,94 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 .flag-leaderboard .flag-athlete-metric{ color:var(--lwc-accent); font-size:1rem; font-weight:700; white-space:nowrap; }
 .flag-leaderboard .flag-athlete-metric small{ display:inline; margin:0 0 0 .3rem; color:inherit; font-size:var(--lwc-type-sm); font-weight:500; }
 
+/* The invitation follows the roster, outside the list of scored athletes. */
+.flag-seat {
+    display:grid; align-items:center; gap:var(--flag-gap, .75rem); box-sizing:border-box;
+    grid-template-columns:var(--flag-icon, 2rem) var(--flag-face, 40px) minmax(0, 1fr) auto;
+    min-height:56px; padding-block:var(--lwc-space-2); color:var(--lwc-accent); text-decoration:none;
+    border-radius:var(--lwc-radius-md); line-height:1.3;
+}
+.flag-team:has(> .flag-seat) .flag-team-athletes { padding-bottom:0; }
+.flag-team[open]:has(> .flag-seat) .flag-team-portraits::before,
+.flag-team[open]:has(> .flag-seat) .flag-team-portraits::after { visibility:hidden; }
+.flag-team > .flag-seat {
+    position:relative; margin-inline-start:calc(var(--flag-pad) + var(--flag-rank) + var(--flag-gap));
+    margin-inline-end:var(--flag-pad); margin-bottom:var(--lwc-space-3);
+    padding-inline-end:calc(var(--flag-toggle) + var(--flag-gap));
+}
+.flag-team > .flag-seat::before {
+    content:""; position:absolute; inset-inline-start:calc(var(--flag-icon) / 2 - 1px);
+    top:-28px; bottom:50%; border-inline-start:2px dashed var(--lwc-border-strong);
+}
+.flag-leaderboard .flag-seat .flag-athlete-rank {
+    background:var(--lwc-surface); color:var(--lwc-accent); box-shadow:inset 0 0 0 2px currentColor;
+}
+.flag-seat-portrait {
+    display:grid; place-items:center; box-sizing:border-box; width:var(--flag-face, 40px); aspect-ratio:1;
+    border-radius:50%; border:2px dashed currentColor; background:var(--lwc-surface); font-size:.95rem;
+}
+.flag-seat-copy { display:grid; gap:.15rem; overflow-wrap:anywhere; }
+.flag-seat-copy strong { font-weight:700; }
+.flag-seat-copy small, .flag-leaderboard .flag-seat-copy small {
+    color:inherit; font:500 var(--lwc-type-sm)/1.3 Roboto, sans-serif;
+}
+.flag-seat:focus-visible, .flag-first a:focus-visible { outline:3px solid var(--lwc-accent); outline-offset:2px; }
+#flagPageInvitation:not([hidden]) {
+    display:flex; align-items:center; justify-content:center;
+    margin-top:var(--lwc-space-2);
+}
+#flagPageInvitation .flag-seat {
+    grid-template-columns:40px minmax(0, 1fr) auto; padding-inline:var(--lwc-space-3);
+    background:var(--lwc-surface-accent); border:1px solid var(--lwc-border);
+    width:100%; max-width:32rem; gap:var(--lwc-space-3);
+}
+#flagPageInvitation .flag-athlete-rank { display:none; }
+#flagPageInvitation .flag-seat-copy small { color:var(--lwc-muted); }
+.flag-clock-choice {
+    width:100%; max-width:32rem; border:1px solid var(--lwc-border); border-radius:var(--lwc-radius-md);
+    color:var(--lwc-ink); background:var(--lwc-surface-accent); overflow-wrap:anywhere;
+    text-align:center; padding-top:var(--lwc-space-3);
+}
+.flag-clock-choice > div { display:flex; margin-top:var(--lwc-space-2); border-top:1px solid var(--lwc-border); }
+.flag-clock-choice a {
+    display:flex; flex:1; align-items:center; justify-content:center; gap:.5rem; min-height:44px;
+    font-size:var(--lwc-type-sm); font-weight:700; color:var(--lwc-accent); text-decoration:none;
+}
+.flag-clock-choice a + a { border-inline-start:1px solid var(--lwc-border); }
+.flag-clock-choice a:is(:hover,:focus-visible) { background:var(--lwc-surface); }
+.flag-first {
+    display:grid; justify-items:center; gap:var(--lwc-space-4); padding:clamp(1.5rem, 6vw, 3.5rem) var(--lwc-space-4);
+    text-align:center; color:var(--lwc-ink); overflow-wrap:anywhere;
+}
+.flag-first:not(:only-child) {
+    display:flex; justify-content:center; align-items:center; flex-wrap:wrap;
+    padding:var(--lwc-space-4); border-bottom:1px solid var(--lwc-border);
+}
+.flag-first:not(:only-child) > .fi { width:2.5rem; height:1.875rem; }
+.flag-first > .fi { width:4rem; height:3rem; border-radius:5px; box-shadow:0 0 0 1px var(--lwc-border), var(--lwc-shadow-sm); }
+.flag-first strong { font-size:1.2rem; text-wrap:balance; line-height:1.3; }
+.flag-first a {
+    display:flex; align-items:center; gap:.6rem; justify-content:center;
+    background:var(--lwc-accent); color:white; border-radius:var(--lwc-radius-md); padding:.65rem 1rem;
+    font-weight:700; text-decoration:none; min-height:44px; box-sizing:border-box;
+}
+@media (hover:hover) {
+    .flag-seat:hover { background:var(--lwc-surface-accent); color:var(--lwc-accent-hover); }
+    .flag-first a:hover { background:var(--lwc-accent-hover); }
+}
+@container flag-results (max-width:28rem) {
+    .flag-team > .flag-seat { padding-inline-end:var(--lwc-space-2); font-size:var(--lwc-type-sm); }
+    .flag-leaderboard .flag-seat-copy small { font-size:var(--lwc-type-xs); }
+}
+@container flag-results (max-width:22rem) {
+    .flag-team > .flag-seat { grid-template-columns:var(--flag-icon) var(--flag-face) minmax(0, 1fr); }
+    .flag-seat > .fa-arrow-right { display:none; }
+}
+@container flag-results (max-width:14rem) {
+    .flag-team > .flag-seat { margin-inline-start:12px; grid-template-columns:var(--flag-face) minmax(0, 1fr); }
+    .flag-team > .flag-seat::before { display:none; }
+}
+
 /* Pointer hover marks the row's leading edge, as in the athlete table; touch taps leave no stuck tint. */
 @media (hover: hover){
     .flag-leaderboard .flag-team summary:hover{ background:var(--lwc-surface-accent); box-shadow:inset 3px 0 0 var(--lwc-accent); }

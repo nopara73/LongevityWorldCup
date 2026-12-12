@@ -25,6 +25,7 @@ public sealed class InstagramIntegrationTests
     [InlineData(EventType.NewRank, "slug[alice] rank[2]", 8, SocialEventSkipReason.StalePrimaryEvent)]
     [InlineData(EventType.NewRank, "slug[alice] rank[4]", 0, SocialEventSkipReason.RoutineInstagramUpdate)]
     [InlineData(EventType.NewRank, "rank[1]", 0, SocialEventSkipReason.RoutineInstagramUpdate)]
+    [InlineData(EventType.TestResultAccepted, "slug[alice] date[2026-10-07]", 0, SocialEventSkipReason.RoutineInstagramUpdate)]
     [InlineData(EventType.AthleteCountMilestone, "athletes[300]", 0, null)]
     [InlineData(EventType.AthleteCountMilestone, "athletes[256]", 0, null)]
     [InlineData(EventType.AthleteCountMilestone, "athletes[404]", 8, null)]

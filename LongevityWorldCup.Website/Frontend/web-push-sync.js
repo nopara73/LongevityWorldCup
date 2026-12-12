@@ -57,10 +57,12 @@
         return deadline((async () => {
             const response = await fetch('/api/web-push/' + path, {
                 method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store',
+                redirect: 'error',
                 headers: body ? { 'Content-Type': 'application/json', 'X-LWC-Push': '1' } : {},
                 body: body ? JSON.stringify(body) : undefined, signal: controller.signal
             });
-            if (!response.ok) {
+            // Both preference writes return NoContent. A 200 page must leave the sync pending.
+            if (response.status !== (body ? 204 : 200)) {
                 const error = new Error('Notification preferences could not sync. Try again.');
                 error.status = response.status;
                 throw error;

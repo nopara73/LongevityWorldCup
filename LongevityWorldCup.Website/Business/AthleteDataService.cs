@@ -137,6 +137,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
         _db.Run(sqlite =>
         {
+            FormSubmission.Initialize(sqlite);
             using (var cmd = sqlite.CreateCommand())
             {
                 cmd.CommandText = @"
@@ -1141,6 +1142,12 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         => TryAddAgeGuess(athleteSlug, profileImageId, ageGuess, out _);
 
     public bool TryAddAgeGuess(string athleteSlug, string profileImageId, int ageGuess, out double? previousCrowdAge)
+        => SubmitAgeGuess(athleteSlug, profileImageId, ageGuess, null, static () => true, out previousCrowdAge) == GuessOutcome.Recorded;
+
+    internal enum GuessOutcome { ProfileChanged, RateLimited, Recorded, Replayed }
+
+    internal GuessOutcome SubmitAgeGuess(string athleteSlug, string profileImageId, int ageGuess,
+        Guid? submissionId, Func<bool> tryAccept, out double? previousCrowdAge)
     {
         using var operation = _reloadOperations.Enter();
         previousCrowdAge = null;
@@ -1154,22 +1161,30 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             if (!TryGetProfileImageIdentity(athleteSlug, out var canonicalAthleteSlug, out var currentProfileImageId) ||
                 !string.Equals(currentProfileImageId, profileImageId, StringComparison.Ordinal))
             {
-                return false;
+                return GuessOutcome.ProfileChanged;
             }
 
             cnt = 0;
             median = 0;
+            var submission = FormSubmission.Create("age-guess", submissionId, new { canonicalAthleteSlug, profileImageId, ageGuess });
 
-            var persisted = _db.Run(sqlite =>
+            var outcome = _db.Run(sqlite =>
             {
                 using var transaction = sqlite.BeginTransaction(deferred: false);
+                // A replay must keep the original comparison, even after other people vote.
+                if (submission?.Read(sqlite, transaction) is string previous)
+                {
+                    priorMedian = JsonSerializer.Deserialize<double?>(previous);
+                    return GuessOutcome.Replayed;
+                }
+                if (!tryAccept()) return GuessOutcome.RateLimited;
                 using var selectJsonCmd = sqlite.CreateCommand();
                 selectJsonCmd.Transaction = transaction;
                 selectJsonCmd.CommandText =
                     "SELECT AgeGuesses FROM Athletes WHERE Key = @key";
                 selectJsonCmd.Parameters.AddWithValue("@key", canonicalAthleteSlug);
                 if (selectJsonCmd.ExecuteScalar() is not string existingJson)
-                    return false;
+                    return GuessOutcome.ProfileChanged;
 
                 var ageArray = JsonSerializer.Deserialize<List<JsonObject>>(existingJson) ?? [];
                 var ages = GetSortedGuesses(ageArray, currentProfileImageId);
@@ -1192,20 +1207,19 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 updateCmd.Parameters.AddWithValue("@ages", updatedJson);
                 updateCmd.Parameters.AddWithValue("@key", canonicalAthleteSlug);
                 if (updateCmd.ExecuteNonQuery() != 1)
-                    return false;
+                    return GuessOutcome.ProfileChanged;
 
+                submission?.Complete(sqlite, transaction, JsonSerializer.Serialize(priorMedian));
                 transaction.Commit();
                 var index = ages.BinarySearch(ageGuess);
                 ages.Insert(index < 0 ? ~index : index, ageGuess);
                 median = GetMedian(ages);
                 cnt = ages.Count;
-                return true;
+                return GuessOutcome.Recorded;
             });
 
-            if (!persisted)
-                return false;
-
             previousCrowdAge = priorMedian;
+            if (outcome != GuessOutcome.Recorded) return outcome;
             lock (_athletesJsonLock)
             {
                 var athleteJson = _athletes
@@ -1231,7 +1245,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
         PushAthleteDirectoryToEvents();
         AthletesChanged?.Invoke();
-        return true;
+        return GuessOutcome.Recorded;
     }
 
     /// <summary>

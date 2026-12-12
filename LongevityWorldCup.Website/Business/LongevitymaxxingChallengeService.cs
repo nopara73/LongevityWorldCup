@@ -148,11 +148,50 @@ public sealed partial class LongevitymaxxingChallengeService
             .ToList();
     }
 
-    public async Task<LongevitymaxxingSignupResult> SignupAsync(
+    private readonly ConcurrentDictionary<string, TaskCompletionSource> _sendingLinks = new();
+
+    private async Task<LongevitymaxxingSignupResult> SendLinkOnceAsync(
+        FormSubmission? submission, Func<CancellationToken, Task<LongevitymaxxingSignupResult>> send, CancellationToken ct)
+    {
+        if (submission is null) return await send(ct).ConfigureAwait(false);
+
+        // A retry can arrive while SMTP is still running. Wait only for this attempt,
+        // without holding the database lock or tying delivery to the browser connection.
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        while (true)
+        {
+            var active = _sendingLinks.GetOrAdd(submission.Key, done);
+            if (active == done) break;
+            await active.Task.WaitAsync(ct).ConfigureAwait(false);
+        }
+        try
+        {
+            if (_db.Run(sqlite => submission.Read(sqlite)) is string message)
+                return new LongevitymaxxingSignupResult(message);
+            ct.ThrowIfCancellationRequested();
+            using var timeout = new CancellationTokenSource(PublicRequestTimeoutPolicies.PublicWorkTimeout);
+            var result = await send(timeout.Token).ConfigureAwait(false);
+            _db.Run(sqlite => submission.Complete(sqlite, null, result.Message));
+            return result;
+        }
+        finally
+        {
+            _sendingLinks.TryRemove(submission.Key, out _);
+            done.SetResult();
+        }
+    }
+
+    public Task<LongevitymaxxingSignupResult> SignupAsync(
         LongevitymaxxingSignupRequest request,
         DateTimeOffset? nowUtc = null,
         HttpContext? context = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Guid? submissionId = null)
+        => SendLinkOnceAsync(FormSubmission.Create("challenge-signup", submissionId, request),
+            token => SignupCoreAsync(request, nowUtc, context, token), ct);
+
+    private async Task<LongevitymaxxingSignupResult> SignupCoreAsync(
+        LongevitymaxxingSignupRequest request, DateTimeOffset? nowUtc, HttpContext? context, CancellationToken ct)
     {
         var startedAt = Stopwatch.GetTimestamp();
         try
@@ -411,9 +450,16 @@ public sealed partial class LongevitymaxxingChallengeService
         return new LongevitymaxxingGardenHabitState(yesCount, noCount, vitality);
     }
 
-    public async Task<LongevitymaxxingSignupResult> ResendAccessLinkAsync(string email, DateTimeOffset? nowUtc = null, CancellationToken ct = default)
+    public Task<LongevitymaxxingSignupResult> ResendAccessLinkAsync(string email, DateTimeOffset? nowUtc = null,
+        CancellationToken ct = default, Guid? submissionId = null)
     {
         var normalizedEmail = NormalizeEmail(email);
+        return SendLinkOnceAsync(FormSubmission.Create("challenge-resend", submissionId, normalizedEmail),
+            token => ResendAccessLinkCoreAsync(normalizedEmail, token), ct);
+    }
+
+    private async Task<LongevitymaxxingSignupResult> ResendAccessLinkCoreAsync(string normalizedEmail, CancellationToken ct)
+    {
         var participant = _db.Run(sqlite => FindParticipantByEmail(sqlite, normalizedEmail))
             ?? throw new InvalidOperationException("No challenge signup was found for that email.");
 
@@ -819,7 +865,7 @@ public sealed partial class LongevitymaxxingChallengeService
             foreach (var photo in photos) photo.Committed = true;
         });
 
-        return GetAdviceMutationState(request.AccessToken, postParticipantId, request.ChallengeDay, now);
+        return GetAdviceMutationState(request.AccessToken, postParticipantId, request.ChallengeDay, now) with { SavedReplyId = replyId };
     }
 
     public LongevitymaxxingDiscussionReply EditDiscussionReply(
@@ -960,7 +1006,7 @@ public sealed partial class LongevitymaxxingChallengeService
             foreach (var photo in photos) TryDeleteFile(GetCheckInPhotoPath(photo.FileName));
         });
 
-        return GetAdviceMutationState(request.AccessToken, replyPostParticipantId, replyPostDay, now);
+        return GetAdviceMutationState(request.AccessToken, replyPostParticipantId, replyPostDay, now) with { DeletedReplyId = replyId };
     }
 
     public LongevitymaxxingDiscussionThread GetDiscussionThread(string? postParticipantId, int challengeDay, string? systemPostId = null)
@@ -2658,6 +2704,7 @@ public sealed partial class LongevitymaxxingChallengeService
     {
         _db.Run(sqlite =>
         {
+            FormSubmission.Initialize(sqlite);
             using var cmd = sqlite.CreateCommand();
             cmd.CommandText =
                 """

@@ -47,7 +47,12 @@ Automatic ranking posts cover first through third overall in the Ultimate League
 Podium updates expire after seven days and athletes have a two-day posting cooldown.
 Donations, athlete-count milestones, and admin-selected Custom Events remain eligible while queued.
 
-Overall podium posts use the Prism foil athlete card and label the rank as overall.
+Overall podium posts show the Ultimate League top three and highlight the featured athlete.
+To preview the current standings or an individual ranked result, POST
+`{"platform":"instagram","instagramPodiumRank":2}` or
+`{"platform":"instagram","instagramResultSlug":"athlete-slug"}` to
+`/api/custom-event-preview/image`. Both return a 1080 × 1350 PNG without queuing a post.
+Individual results do not trigger automatic announcements.
 Every post includes a JPEG, a caption, and alt text. Images are public, immutable content-addressed files
 in `wwwroot/generated/instagram/`, which deployment preserves. Unsupported image
 dimensions are padded to a supported square. Captions have a conservative 2,200

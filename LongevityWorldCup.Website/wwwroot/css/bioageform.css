@@ -1199,6 +1199,40 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
     font-size: 0.95rem;
 }
 
+.flag-invitation {
+    display:flex; align-items:center; justify-content:center; gap:.5rem;
+    color:var(--lwc-accent); font-weight:700; margin:.5rem 0; overflow-wrap:anywhere;
+}
+.flag-invitation .fi { width:1.75rem; height:1.3125rem; border-radius:3px; box-shadow:0 0 0 1px var(--lwc-border); flex:none; }
+.flag-impact { container-type:inline-size; min-width:0; text-align:left; }
+.flag-impact[hidden], #personalDetails:has(#flag[aria-expanded="true"]) > #flagImpact { display:none; }
+.flag-impact-row {
+    --face-size:clamp(30px, 10cqi, 34px);
+    display:flex; align-items:center; flex-wrap:wrap; gap:.4rem clamp(.6rem, 3.25cqi, .8rem);
+    padding-block:.75rem .2rem; line-height:1.3; overflow-wrap:anywhere;
+    color:var(--lwc-accent); font-size:clamp(.885rem, 4.75cqi, .95rem);
+}
+.flag-impact-row > :last-child { flex:1 1 8.5rem; min-width:0; max-width:max-content; }
+.flag-impact-row strong { display:block; font-weight:700; text-wrap:balance; }
+.flag-impact-row small > span { white-space:nowrap; }
+.flag-impact-row small { display:block; margin-top:.2rem; font-size:.8rem; color:var(--lwc-muted); }
+.flag-impact-faces { display:flex; align-items:center; flex:none; }
+.flag-impact-row .flag-impact-faces > * {
+    /* Keep the portrait track independent of the image's responsive sizes attribute. */
+    display:grid; grid-template:100% / 100%; place-items:center;
+    width:var(--face-size); height:var(--face-size); border:1px solid var(--lwc-border);
+    border-radius:50%; background:var(--lwc-surface); color:var(--lwc-accent); box-sizing:border-box;
+    box-shadow:0 0 0 2px var(--lwc-surface); font:700 clamp(11px, 3.6cqi, 12px)/1 Roboto, sans-serif; overflow:hidden;
+}
+.flag-impact-faces > * + * { margin-inline-start:-6px; }
+.flag-impact-faces img { width:100%; height:100%; object-fit:cover; }
+.flag-impact-row .flag-impact-you { background:var(--lwc-surface-accent); border:2px solid var(--lwc-accent); z-index:1; }
+.flag-impact-faces .flag-impact-empty { border:1.5px dashed var(--lwc-border-strong); }
+.bioage-rank-preview > .flag-impact {
+    padding:0 var(--bioage-pad-x, 1rem) .75rem; border-bottom:1px solid var(--lwc-border);
+    background:var(--lwc-surface-accent);
+}
+
 .bioage-rank-preview[hidden] {
     display: none;
 }

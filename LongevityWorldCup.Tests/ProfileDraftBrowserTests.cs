@@ -144,7 +144,7 @@ public sealed class ProfileDraftBrowserTests(
         await context.RouteAsync("**/api/application/submission-status", async route =>
         {
             recoveries++;
-            await route.FulfillAsync(new() { ContentType = "application/json", Body = "{\"success\":true}" });
+            await route.FulfillAsync(new() { ContentType = "application/json", Body = """{"success":true,"paymentRequired":false}""" });
         });
         await page.EvaluateAsync("""
             () => { const draft = JSON.parse(sessionStorage.getItem('selectedAthlete'));
@@ -201,12 +201,12 @@ public sealed class ProfileDraftBrowserTests(
                     };
                 }
                 """, blockReplacement);
-            await route.FulfillAsync(new() { ContentType = "application/json", Body = "{}" });
+            await route.FulfillAsync(new() { ContentType = "application/json", Body = """{"success":true,"paymentRequired":false}""" });
         });
         await context.RouteAsync("**/api/application/submission-status", async route =>
         {
             recoveries++;
-            await route.FulfillAsync(new() { ContentType = "application/json", Body = "{\"success\":true}" });
+            await route.FulfillAsync(new() { ContentType = "application/json", Body = """{"success":true,"paymentRequired":false}""" });
         });
         await page.Locator("#whyDisplayInput").FillAsync("This change was accepted.");
         await page.Locator("#submitButton").ClickAsync();
@@ -293,6 +293,26 @@ public sealed class ProfileDraftBrowserTests(
     }
 
     [Fact]
+    public async Task UnconfirmedSubmission_KeepsTheProfileDraftAndAllowsRetry()
+    {
+        await using var context = await CreateContextAsync(390);
+        await context.RouteAsync("**/api/application/application", route =>
+            route.FulfillAsync(new() { ContentType = "application/json", Body = "{}" }));
+        await context.RouteAsync("**/api/application/submission-status", route =>
+            route.FulfillAsync(new() { ContentType = "application/json", Body = """{"success":true}""" }));
+        var page = await OpenEditorAsync(context);
+        const string edit = "Keep this draft until confirmed.";
+        await page.Locator("#whyDisplayInput").FillAsync(edit);
+        await page.Locator("#submitButton").ClickAsync();
+        await Assertions.Expect(page.Locator("#custom-alert")).ToContainTextAsync("may have been received");
+        await Assertions.Expect(page.Locator("#custom-alert")).Not.ToContainTextAsync("connection was interrupted");
+        Assert.Contains(edit, await page.EvaluateAsync<string>("sessionStorage.getItem('tempAthlete')"));
+        await page.Locator("#custom-alert-close").ClickAsync();
+        await Assertions.Expect(page.Locator("#whyDisplayInput")).ToHaveValueAsync(edit);
+        await Assertions.Expect(page.Locator("#submitButton")).ToBeEnabledAsync();
+    }
+
+    [Fact]
     public async Task AcceptedSubmission_ClearsTheDraftWithoutChangingThePublishedProfile()
     {
         await using var context = await CreateContextAsync(390);
@@ -304,7 +324,7 @@ public sealed class ProfileDraftBrowserTests(
         });
         await context.RouteAsync("**/api/application/application", route => route.FulfillAsync(new()
         {
-            Status = 200, ContentType = "application/json", Body = "{}"
+            Status = 200, ContentType = "application/json", Body = """{"success":true,"paymentRequired":false}"""
         }));
         try
         {

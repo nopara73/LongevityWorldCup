@@ -202,8 +202,7 @@ video {
     background: var(--lwc-surface);
 }
 
-.lmx-status-pill,
-.lmx-mini-label {
+.lmx-status-pill {
     background: var(--lwc-accent);
     color: var(--lwc-on-accent);
     font-weight: 700;

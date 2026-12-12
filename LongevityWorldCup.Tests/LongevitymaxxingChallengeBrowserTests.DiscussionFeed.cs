@@ -310,7 +310,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
                 thread["replyCount"] = 1;
                 thread["lastActivityAtUtc"] = "2026-07-03T12:01:01Z";
             }
-            await FulfillJsonAsync(route, state.ToJsonString());
+            await FulfillReplyMutationAsync(route, state.ToJsonString());
         });
         await page.RouteAsync("**/api/longevitymaxxing/discussion/replies/edit", async route => {
             var payload = JsonNode.Parse(route.Request.PostData!)!;
@@ -437,7 +437,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         }
         await page.Locator("#lmxFeedOlder").ClickAsync();
         await Assertions.Expect(articles).ToHaveCountAsync(102);
-        await page.RouteAsync("**/api/longevitymaxxing/discussion/replies/delete", route => FulfillJsonAsync(route, state.ToJsonString()));
+        await page.RouteAsync("**/api/longevitymaxxing/discussion/replies/delete", route => FulfillReplyMutationAsync(route, state.ToJsonString()));
         page.Dialog += async (_, dialog) => await dialog.AcceptAsync();
         var older = page.Locator("#lmxNotes > article[data-discussion-post-participant-id='feed-100']");
         await older.Locator("[data-discussion-reply-delete]").ClickAsync();
@@ -466,7 +466,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
                 notes[0]!["replies"] = new JsonArray();
                 notes[0]!["replyCount"] = 0;
             }
-            await FulfillJsonAsync(route, state.ToJsonString());
+            await FulfillReplyMutationAsync(route, state.ToJsonString());
         });
         page.Dialog += async (_, dialog) => await dialog.AcceptAsync();
         var thread = page.Locator("#lmxNotes > article[data-discussion-post-participant-id='p2']");

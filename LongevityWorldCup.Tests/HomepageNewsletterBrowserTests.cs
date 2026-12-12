@@ -171,6 +171,9 @@ public sealed class HomepageNewsletterBrowserTests(
     [Theory]
     [InlineData("network")]
     [InlineData("gateway")]
+    [InlineData("html-success")]
+    [InlineData("wrong-confirmation")]
+    [InlineData("accepted")]
     [InlineData("limit")]
     [InlineData("validation-json")]
     public async Task Failure_RetainsTheAddressAndOffersKeyboardRetry(string failure)
@@ -186,6 +189,12 @@ public sealed class HomepageNewsletterBrowserTests(
             else if (failure == "network") await route.AbortAsync("failed");
             else if (failure == "gateway")
                 await route.FulfillAsync(new() { Status = 503, ContentType = "text/html", Body = "<h1>Gateway unavailable</h1>" });
+            else if (failure == "html-success")
+                await route.FulfillAsync(new() { Status = 200, ContentType = "text/html", Body = "<h1>Gateway unavailable</h1>" });
+            else if (failure == "wrong-confirmation")
+                await route.FulfillAsync(new() { Status = 200, ContentType = "text/plain", Body = "Unsubscription successful." });
+            else if (failure == "accepted")
+                await route.FulfillAsync(new() { Status = 202, ContentType = "text/plain", Body = "Subscription successful." });
             else if (failure == "limit")
                 await route.FulfillAsync(new() { Status = 400, ContentType = "text/plain", Body = limitMessage });
             else
