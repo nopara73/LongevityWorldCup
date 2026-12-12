@@ -1,0 +1,41 @@
+{
+  "Name": "Ren Bor",
+  "DisplayName": null,
+  "MediaContact": "https://instagram.com/ren.bor.official",
+  "DateOfBirth": {
+    "Year": 1974,
+    "Month": 2,
+    "Day": 26
+  },
+  "Biomarkers": [
+    {
+      "Date": "2026-11-30",
+      "AlbGL": 48,
+      "CreatUmolL": 73.3,
+      "GluMmolL": 5.5,
+      "CrpMgL": 1.42,
+      "LymPc": 51,
+      "McvFL": 85,
+      "RdwPc": 11.9,
+      "AlpUL": 289,
+      "Wbc1000cellsuL": 7.4,
+      "NeutrophilPc": 35,
+      "MonocytePc": 9.2,
+      "Rbc10e12L": 5.24,
+      "MchPg": 29.9,
+      "UreaMmolL": 4.4,
+      "CystatinCMgL": 0.82,
+      "Hba1cMmolMol": 30.054750000000006,
+      "CholesterolMmolL": 6.48,
+      "ApoA1GL": 1.73,
+      "AltUL": 24,
+      "GgtUL": 18,
+      "ShbgNmolL": 136.6,
+      "VitaminDNmolL": 39
+    }
+  ],
+  "Division": "Women's",
+  "Flag": "Bulgaria",
+  "Why": "Inspired by my strong scan & VO2 max, I joined to benchmark my natural biomarkers after years of active living and outdoor sports—zero supplements used so far. Next year, I aim to improve with clean supplements and prove that age is just a number.",
+  "PersonalLink": "https://www.youtube.com/@ren_bor"
+}
