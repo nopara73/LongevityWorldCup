@@ -13,9 +13,10 @@ internal static class HighlightArticleHtml
         <head>
             <title>Highlights</title>
             <!--HEAD-->
+            <link rel="stylesheet" href="{{ASSET_LANDING_PAGE_CSS}}">
             <link rel="stylesheet" href="{{ASSET_HIGHLIGHT_ARTICLE_CSS}}">
         </head>
-        <body>
+        <body class="highlight-article-page">
         <!--HEADER-->
         <main class="highlight-article">
             <!--HIGHLIGHT-ARTICLE-->
@@ -38,16 +39,20 @@ internal static class HighlightArticleHtml
             artwork = $"""<a class="highlight-artwork" href="{Url(link)}"><img src="{Url(src)}" alt="{alt}"></a>""";
         }
 
+        // A headline-only announcement is all cover; anything more follows in the prose column below it.
+        var story = content.Length + artwork.Length == 0 ? "" : $"""<div class="landing-body landing-prose">{content}{artwork}</div>""";
+
         return $"""
-            <article aria-labelledby="highlight-title">
-                <div class="highlight-byline">
-                    <a href="/events"><i class="fa fa-arrow-left" aria-hidden="true"></i> Highlights</a>
-                    <time datetime="{article.OccurredAtUtc:O}">{date}</time>
-                    <button type="button" class="lwc-share-trigger" data-lwc-share aria-label="Share" title="Share" aria-haspopup="dialog" aria-expanded="false"><i class="fa fa-share-nodes lwc-share-trigger__share" aria-hidden="true"></i><i class="fa fa-check lwc-share-trigger__done" aria-hidden="true"></i></button>
+            <article class="landing-sheet landing-sheet-bleed" aria-labelledby="highlight-title">
+                <div class="landing-cover">
+                    <div class="highlight-byline">
+                        <a href="/events"><i class="fa fa-arrow-left" aria-hidden="true"></i> Highlights</a>
+                        <time datetime="{article.OccurredAtUtc:O}">{date}</time>
+                        <button type="button" class="lwc-share-trigger" data-lwc-share aria-label="Share" title="Share" aria-haspopup="dialog" aria-expanded="false"><i class="fa fa-share-nodes lwc-share-trigger__share" aria-hidden="true"></i><i class="fa fa-check lwc-share-trigger__done" aria-hidden="true"></i></button>
+                    </div>
+                    <h1 id="highlight-title">{title}</h1>
                 </div>
-                <h1 id="highlight-title">{title}</h1>
-                {content}
-                {artwork}
+                {story}
             </article>
             """;
     }
