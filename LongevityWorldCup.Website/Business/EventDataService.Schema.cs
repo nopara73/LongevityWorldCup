@@ -43,6 +43,7 @@ public sealed partial class EventDataService
             command.ExecuteNonQuery();
         }
         AddColumn("VisibleOnWebsite", "INTEGER NOT NULL DEFAULT 1");
+        AddColumn("Restorations", "TEXT");
         foreach (var column in new[] { "XSkipReason", "ThreadsSkipReason", "FacebookSkipReason" })
             AddColumn(column, "TEXT");
 
@@ -62,6 +63,9 @@ public sealed partial class EventDataService
             END;
             CREATE TRIGGER IF NOT EXISTS TR_PublicEvents_Update
             AFTER UPDATE OF Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite ON Events BEGIN
+                UPDATE PublicEventFeedRevision SET Revision = Revision + 1 WHERE Id = 1;
+            END;
+            CREATE TRIGGER IF NOT EXISTS TR_PublicEvents_Restorations AFTER UPDATE OF Restorations ON Events BEGIN
                 UPDATE PublicEventFeedRevision SET Revision = Revision + 1 WHERE Id = 1;
             END;
             """;

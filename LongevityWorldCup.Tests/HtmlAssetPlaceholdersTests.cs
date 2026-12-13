@@ -24,6 +24,16 @@ public sealed class HtmlAssetPlaceholdersTests
     }
 
     [Fact]
+    public void Replace_VersionsLocalMarkdownImagesWithoutRewritingLinksOrExistingVersions()
+    {
+        const string image = "/assets/content-images/rule.png";
+        const string other = $"<a href=\"{image}\"><img src=\"{image}?v=old\"><img src=\"https://example.org{image}\"></a>";
+        var result = HtmlAssetPlaceholders.Replace($"<img src=\"{image}\" alt=\"Rule\">{other}", path => path + "?v=current");
+
+        Assert.Equal($"<img src=\"{image}?v=current\" alt=\"Rule\">{other}", result);
+    }
+
+    [Fact]
     public void Replace_ResolvesVersionsAgainForTheNextPage()
     {
         const string template = "{{ASSET_MISC_JS}}";

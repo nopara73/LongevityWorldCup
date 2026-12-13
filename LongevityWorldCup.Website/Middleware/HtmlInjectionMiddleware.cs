@@ -126,6 +126,18 @@ namespace LongevityWorldCup.Website.Middleware
                         bodyContent.Contains("<!--GUESS-MY-AGE-->", StringComparison.Ordinal) || leaderboardContent.Contains("<!--GUESS-MY-AGE-->", StringComparison.Ordinal));
                     var homepageMerch = await ReadPartialAsync("homepage-merch.html", bodyContent.Contains("<!--HOMEPAGE-MERCH-->", StringComparison.Ordinal));
                     var eventBoardContent = await ReadPartialAsync("event-board-content.html", homepageMerch.Length > 0 || bodyContent.Contains("<!--EVENT-BOARD-CONTENT-->", StringComparison.Ordinal));
+                    if (eventBoardContent.Length > 0)
+                    {
+                        // Archived identities do not need live polling. Keep the feed's two refresh
+                        // requests and expose only the fields used to render historical mentions.
+                        var directory = athleteSnapshots.GetArchivedProfiles().Select(profile => new
+                        {
+                            AthleteSlug = profile!["AthleteSlug"], Name = profile["Name"], DisplayName = profile["DisplayName"],
+                            ProfilePicThumb = profile["ProfilePicThumb"], Flag = profile["Flag"], Division = profile["Division"]
+                        });
+                        eventBoardContent = eventBoardContent.Replace("{{ARCHIVED_IDENTITIES}}",
+                            System.Net.WebUtility.HtmlEncode(JsonSerializer.Serialize(directory)), StringComparison.Ordinal);
+                    }
                     if (homepageMerch.Length > 0)
                     {
                         // Parse both sections before running their classic scripts, in their original order.
@@ -565,6 +577,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         html = context.Request.Query["guessmyage"].FirstOrDefault() == "1"
                             ? PublicProfileHtmlRenderer.RenderLoading(html, athlete.Row.RouteSlug)
                             : PublicProfileHtmlRenderer.Render(html, snapshot, athlete, asOf);
+                    else if (athleteSnapshots.GetArchivedProfile(AthleteSlug.Normalize(slug)) is { } profile)
+                        html = PublicProfileHtmlRenderer.RenderArchive(html, snapshot, profile, asOf);
                 }
                 return html;
             }
@@ -1269,7 +1283,9 @@ $@"<div id=""{AthleteDialogRuntimeId}""
 
             var canonicalPath = $"/athlete/{payload.RouteSlug}";
             var canonicalUrl = $"{SiteBaseUrl}{canonicalPath}";
-            var title = $"{payload.Name} | #{payload.Rank} {payload.LeagueName}";
+            var title = payload.Disqualified
+                ? $"{payload.Name} | Disqualified"
+                : $"{payload.Name} | #{payload.Rank} {payload.LeagueName}";
             var ogImageUrl = _athleteOgImages.BuildVersionedImageUrl(SiteBaseUrl, payload);
 
             seo = new SeoMeta(
@@ -1278,8 +1294,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 "index, follow",
                 canonicalUrl,
                 title,
-                payload.Name,
-                "",
+                payload.Disqualified ? title : payload.Name,
+                payload.Disqualified ? payload.Description : "",
                 ogImageUrl
             );
 

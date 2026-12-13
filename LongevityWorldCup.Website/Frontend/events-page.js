@@ -154,6 +154,10 @@ const eventsPageAssets = document.currentScript.dataset;
     function isSafeHttpUrl(value){
         return /^https?:\/\/.+/i.test(String(value||"").trim());
     }
+    function artworkUrl(value){
+        // Keep first-party assets and rule links on the preview origin before release.
+        return String(value).replace(/^https:\/\/longevityworldcup\.com\/(?=assets\/content-images\/|ruleset#)/, "/");
+    }
     function getRequestedEventId(){
         try{
             const url=new URL(window.location.href);
@@ -654,6 +658,23 @@ const eventsPageAssets = document.currentScript.dataset;
         return picked;
     }
 
+    // A single decision belongs on the shared board. In a beneficiary's history show
+    // what that athlete got back, using the award snapshot from the day of the ruling.
+    function restoredProfileRows(rows, target){
+        const results = [];
+        for (const event of rows) {
+            if (event.type !== EVENT_TYPE.CustomEvent || !Array.isArray(event.restorations)) continue;
+            const result = event.restorations.find(item => slugifyLocal(item.AthleteSlug) === target);
+            if (!result) continue;
+            const base = { primarySlug:target, slugs:[target], occurredAt:event.occurredAt, rulingId:event.id };
+            if (result.Rank) results.push({ ...base, id:event.id + "-rank", type:EVENT_TYPE.NewRank, rank:result.Rank });
+            if (result.PhenoRank) results.push({ ...base, id:event.id + "-pheno", type:EVENT_TYPE.PhenoAgeTop10Change, place:result.PhenoRank });
+            if (result.Badges?.length) results.push({ ...base, id:event.id + "-badges", type:EVENT_TYPE.BadgeAward,
+                restoredBadges:result.Badges, badgeBurstKey:event.id + "|restored", hasRank:!!(result.Rank || result.PhenoRank) });
+        }
+        return results;
+    }
+
     function toRows(rawEvents){
         return (rawEvents||[]).map(e=>{
             const map=lowerKeyMap(e||{});
@@ -663,6 +684,7 @@ const eventsPageAssets = document.currentScript.dataset;
             const occurredAt=e[map["occurredat"]]??e[map["occurredAt"]]??e["OccurredAt"]??null;
             const relevance=Number(e[map["relevance"]]??e["Relevance"]??0);
             const artwork=e[map["artwork"]]??null;
+            const restorations=e[map["restorations"]]??null;
 
             const slugTokens=extractSlugs(text).map(s=>slugifyLocal(normalizeLinkId(s)));
             const primarySlug=slugTokens[0]||null;
@@ -711,7 +733,7 @@ const eventsPageAssets = document.currentScript.dataset;
             const eventImprovement = extractFloatToken(text, "improvement");
             const eventAgeReduction = extractFloatToken(text, "ageReduction");
 
-            return { id, type, text, occurredAt, relevance, artwork, slugs: slugTokens, primarySlug, prevSlug, prevSlugs, isSolo, badgeBurstKey, rank, sats, milestoneCount, badgeLabel, leagueCategory, leagueValue, place, resultDate, seasonId, clockId, ageDiff, challengeKey, challengeDisplayName, checkedInDays, totalPoints, challengeDays, challengeCompleted, bioAgeFrom, bioAgeTo, previousPlace, eventCrowdAge, eventCrowdCount, eventImprovement, eventAgeReduction };
+            return { id, type, text, occurredAt, relevance, artwork, restorations, slugs: slugTokens, primarySlug, prevSlug, prevSlugs, isSolo, badgeBurstKey, rank, sats, milestoneCount, badgeLabel, leagueCategory, leagueValue, place, resultDate, seasonId, clockId, ageDiff, challengeKey, challengeDisplayName, checkedInDays, totalPoints, challengeDays, challengeCompleted, bioAgeFrom, bioAgeTo, previousPlace, eventCrowdAge, eventCrowdCount, eventImprovement, eventAgeReduction };
         });
     }
 
@@ -2063,7 +2085,21 @@ const eventsPageAssets = document.currentScript.dataset;
             let measureHtml = "";
             let overflowBadgeHtml = '';
 
-            if (r.type === EVENT_TYPE.BadgeAward && r.primarySlug) {
+            if (r.rulingId) {
+                const subject = renderTextWithSlugLinks(`slug[${r.primarySlug}]`, linkNames, athletesIndex, afterNameWithCurrentRankFor());
+                const ruling = `<a href="/events?event=${encodeURIComponent(r.rulingId)}" target="_top">the ruling</a>`;
+                if (r.restoredBadges) {
+                    const count = r.restoredBadges.length;
+                    const badges = r.restoredBadges.map(b => renderBadgeBubbleForLabel(b.BadgeLabel, a, b.LeagueCategory, b.LeagueValue, b.Place)).join(" ");
+                    const label = count > 1 ? `<strong class="count-accent">${count}</strong> badges` : "a badge";
+                    msgHtml = `${subject} regained ${label}${r.hasRank ? "" : " after " + ruling}: ${badges}`;
+                } else {
+                    const place = r.rank || r.place;
+                    const league = r.rank ? "" : " in " + renderLeagueLink("Pheno Age", "pheno");
+                    const rank = `<span class="rank-badge"><strong class="event-rank-accent">${esc(ordinal(place))}</strong>${podiumIcon(place)}</span>`;
+                    msgHtml = `${subject} returned to ${rank} place${league} after ${ruling}`;
+                }
+            } else if (r.type === EVENT_TYPE.BadgeAward && r.primarySlug) {
                 const nameWithRank = renderTextWithSlugLinks(
                     `slug[${r.primarySlug}]`,
                     linkNames,
@@ -2461,13 +2497,14 @@ const eventsPageAssets = document.currentScript.dataset;
 
                 const contentHtml = renderCustomMarkupWithBreaks(contentTrim);
                 const artworkHtml = isSafeHttpUrl(r.artwork?.ImageUrl) && isSafeHttpUrl(r.artwork?.LinkUrl)
-                    ? `<template><a class="custom-event-artwork" href="${esc(r.artwork.LinkUrl)}" target="_top" rel="noopener"><img src="${esc(r.artwork.ImageUrl)}" alt="${esc(r.artwork.AltText || '')}" decoding="async"></a></template>` : "";
+                    ? `<template><a class="custom-event-artwork" href="${esc(artworkUrl(r.artwork.LinkUrl))}" target="_top" rel="noopener"><img src="${esc(artworkUrl(r.artwork.ImageUrl))}" alt="${esc(r.artwork.AltText || '')}" decoding="async"></a></template>` : "";
+                const detailsHtml = r.restorations ? contentHtml + artworkHtml : artworkHtml + contentHtml;
 
                 const detailsTr = document.createElement("tr");
                 detailsTr.className = "details-row custom-event-details";
                 if (r.id) detailsTr.dataset.eventId = String(r.id);
                 detailsTr.innerHTML =
-                    `<td colspan="3" class="details-cell"><div id="${esc(detailsId)}" class="custom-event-content" inert aria-hidden="true"><div class="custom-event-body">${artworkHtml}${contentHtml}</div></div></td>`;
+                    `<td colspan="3" class="details-cell"><div id="${esc(detailsId)}" class="custom-event-content" inert aria-hidden="true"><div class="custom-event-body">${detailsHtml}</div></div></td>`;
                 tr._feedDetails = detailsTr;
 
                 const btn = tr.querySelector(".custom-event-expander");
@@ -2959,7 +2996,9 @@ const eventsPageAssets = document.currentScript.dataset;
 
         return Promise.all([eventsReq,athletesReq]).then(([events,athletes])=>scoped(()=>{
             if (!current()) return;
-            const athletesIndex=buildAthleteIndex(athletes);
+            const root=document.getElementById('events-root');
+            const archive = JSON.parse(root?.dataset.archivedIdentities || '[]');
+            const athletesIndex=buildAthleteIndex(archive.concat(athletes));
             feedAthletesIndex=athletesIndex;
             eventBoardMarkupOptions = {
                 mentionResolver: slug => resolveMentionName(slug, athletesIndex),
@@ -2972,7 +3011,6 @@ const eventsPageAssets = document.currentScript.dataset;
             let rows=toRows(Array.isArray(events)?events:[]);
 
             const targetArg=normalizeIncomingAthleteId(athleteId);
-            const root=document.getElementById('events-root');
             const rootContainerId = root && root.parentElement ? root.parentElement.id : "";
             const canInferAthleteFromLocation = rootContainerId !== "events-root-index";
 
@@ -3008,9 +3046,10 @@ const eventsPageAssets = document.currentScript.dataset;
             const fullTimeline = mode === "viewAll" && !!root?.closest('.event-board-page');
 
             if(target){
+                const restored = restoredProfileRows(rows, target);
                 rows=rows.filter(r=>{
                     if(r.type===EVENT_TYPE.AthleteCountMilestone) return false;
-                    return r.slugs.includes(target);
+                    return feedRowSlugs(r).includes(target);
                 });
 
                 rows.forEach(r=>{
@@ -3078,6 +3117,7 @@ const eventsPageAssets = document.currentScript.dataset;
                         }
                     }
                 });
+                rows.push(...restored);
             }else{
                 rows=rows.filter(r=>
                     r.type!==EVENT_TYPE.SeasonFinalResult &&
