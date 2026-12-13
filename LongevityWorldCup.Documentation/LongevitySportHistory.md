@@ -95,6 +95,22 @@ Rejuvenation Olympics [announced it was closing](https://www.rapamycin.news/t/wh
 
 The [Super Age Games](https://games.superage.com/) announced an in-person longevity fitness competition for November 7, 2026 in New York City. Its format emphasizes functional healthspan markers, with eight trials spanning grip strength, aerobic capacity, agility, balance, functional strength, endurance under load, cognitive capacity under physical stress, and relational capacity.
 
+### 2026 December - The MacLeod ruling
+
+On December 10, [Duncan MacLeod](/athlete/duncan-macleod) took first place in the Longevity World Cup with an age reduction of 404.2 years. Asked why he was entering, he wrote **“There can be only one”**
+
+Two days later, [Connor MacLeod](/athlete/connor-macleod) overtook him with a 500-year reduction. He had given the same answer.
+
+![The Ultimate League before the ruling. Connor MacLeod first, Duncan MacLeod second and Benjamin Garden third.](../LongevityWorldCup.Website/wwwroot/assets/content-images/macleod-standings.png)
+
+**Official ruling**
+
+Upon reviewing the [security footage](https://www.youtube.com/watch?v=DegHehO_nfc), we find that Connor MacLeod initiated the violence. We accept that Duncan MacLeod did not wish to fight. He had a clear opportunity to walk away. He chose to stay and killed the only competitor ranked ahead of him.
+
+Both athletes are disqualified. Their results are void. [Benjamin Garden](/athlete/benjamin-garden) returns to first place.
+
+The Longevity World Cup adopted [the MacLeod Amendment](/ruleset#the-macleod-amendment) following this decision.
+
 ### 2027 (announced) - Younger Contest
 
 [Younger Contest 2027](https://luma.com/829lvr59), hosted by NeuroAge Therapeutics, frames longevity competition as a six-month attempt to become biologically younger across brain, body, and face. Its composite Younger Score combines biological age markers, brain age, face age, functional measures like VO2 max and grip strength, and optional ultra testing such as MRI, DEXA, and expanded biomarkers.

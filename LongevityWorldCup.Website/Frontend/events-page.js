@@ -2959,7 +2959,9 @@ const eventsPageAssets = document.currentScript.dataset;
 
         return Promise.all([eventsReq,athletesReq]).then(([events,athletes])=>scoped(()=>{
             if (!current()) return;
-            const athletesIndex=buildAthleteIndex(athletes);
+            const root=document.getElementById('events-root');
+            const archive = JSON.parse(root?.dataset.archivedIdentities || '[]');
+            const athletesIndex=buildAthleteIndex(archive.concat(athletes));
             feedAthletesIndex=athletesIndex;
             eventBoardMarkupOptions = {
                 mentionResolver: slug => resolveMentionName(slug, athletesIndex),
@@ -2972,7 +2974,6 @@ const eventsPageAssets = document.currentScript.dataset;
             let rows=toRows(Array.isArray(events)?events:[]);
 
             const targetArg=normalizeIncomingAthleteId(athleteId);
-            const root=document.getElementById('events-root');
             const rootContainerId = root && root.parentElement ? root.parentElement.id : "";
             const canInferAthleteFromLocation = rootContainerId !== "events-root-index";
 
@@ -3010,7 +3011,7 @@ const eventsPageAssets = document.currentScript.dataset;
             if(target){
                 rows=rows.filter(r=>{
                     if(r.type===EVENT_TYPE.AthleteCountMilestone) return false;
-                    return r.slugs.includes(target);
+                    return feedRowSlugs(r).includes(target);
                 });
 
                 rows.forEach(r=>{

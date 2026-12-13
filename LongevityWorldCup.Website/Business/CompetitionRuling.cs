@@ -1,0 +1,44 @@
+using System.Text.Json.Nodes;
+
+namespace LongevityWorldCup.Website.Business;
+
+/// <summary>One decision removes all affected results together. The source profiles stay intact.</summary>
+public sealed record CompetitionRuling(
+    Guid Id, string Permalink, string Evidence, string Title, string Finding, params CompetitionRuling.Athlete[] Disqualified)
+{
+    public sealed record Athlete(string Slug, bool Deceased = false);
+
+    internal static readonly CompetitionRuling MacLeod = new(
+        new Guid("c48e8a25-8ee9-4b98-9a01-e548d0c47cba"),
+        "/history#2026-december---the-macleod-ruling",
+        "https://www.youtube.com/watch?v=DegHehO_nfc",
+        "Connor and Duncan MacLeod disqualified",
+        "we find that [mention](connor_macleod) initiated the violence. We accept that [mention](duncan_macleod) did not wish to fight. " +
+        "He had a clear opportunity to walk away. He chose to stay and killed the only competitor ranked ahead of him.\n\n" +
+        "Both athletes forfeit their results.",
+        new Athlete("connor_macleod", Deceased: true), new Athlete("duncan_macleod"));
+
+    internal bool Archive(JsonObject profile)
+    {
+        var slug = profile["AthleteSlug"]!.GetValue<string>();
+        var outcome = Disqualified.FirstOrDefault(person => person.Slug.Equals(slug, StringComparison.OrdinalIgnoreCase));
+        if (outcome is null) return false;
+        profile["Disqualification"] = new JsonObject
+        {
+            ["Ruling"] = Permalink,
+            ["Evidence"] = Evidence,
+            ["Deceased"] = outcome.Deceased,
+            ["AsOf"] = profile["Biomarkers"]?.AsArray().Select(panel => panel?["Date"]?.GetValue<string>()).Max(StringComparer.Ordinal)
+        };
+        return true;
+    }
+
+    internal void RecordOnWebsite(EventDataService events)
+    {
+        // Form submissions expire after two days. A ruling has a permanent event ID.
+        events.CreateCustomEvent(Title,
+            $"Upon reviewing the [security footage]({Evidence}), {Finding} [Official ruling]({SitemapService.SiteBaseUrl}{Permalink})",
+            deliveryTargets: new CustomEventDeliveryTargets(SendToWebpage: true, SendToSlack: false, SendToX: false,
+                SendToThreads: false, SendToFacebook: false), permanentEventId: Id);
+    }
+}

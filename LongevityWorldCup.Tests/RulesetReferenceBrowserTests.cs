@@ -43,7 +43,7 @@ public sealed class RulesetReferenceBrowserTests(
                 const rules = [...document.querySelectorAll('.ruleset-rule > h2')];
                 const links = [...document.querySelectorAll('.documentation-nav-rule')];
                 const numbered = element => /^counter\(/.test(getComputedStyle(element, '::before').content);
-                return rules.length === 4 && links.length === 4 &&
+                return rules.length === 5 && links.length === rules.length &&
                     rules.every(heading => numbered(heading) && parseFloat(getComputedStyle(heading, '::before').width) >= 30) &&
                     links.every(numbered);
             }

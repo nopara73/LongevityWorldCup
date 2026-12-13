@@ -98,8 +98,24 @@ CREATE TABLE IF NOT EXISTS {AwardsTable} (
             var uncorrected = _corrections.RevertPendingCorrections(snapshot, silentCorrections);
             var uncorrectedAwards = BuildAwards(BuildAthleteStats(now.Date, uncorrected));
             correctedSlots = ChangedAwardSlots(uncorrectedAwards, awards);
-            var suppressed = badgeEvents.RemoveAll(e => correctedSlots.Contains(AwardSlotKey(e.BadgeLabel, e.LeagueCategory, e.LeagueValue, e.Place)));
-            _log.LogInformation("Rebaselining {CorrectionCount} approved athlete correction(s) silently; suppressed {BadgeEventCount} correction-related badge event(s).", silentCorrections.Count, suppressed);
+        }
+        // Compare against the same field with the outgoing holders still present. This includes
+        // cascades through second and third place without swallowing unrelated new awards.
+        var quietSlots = new HashSet<string>(correctedSlots, StringComparer.Ordinal);
+        var previousHolders = previous.Select(row => row.AthleteSlug).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var outgoing = _athletes.GetArchivedProfiles().OfType<JsonObject>()
+            .Where(profile => previousHolders.Contains(profile["AthleteSlug"]!.GetValue<string>())).ToArray();
+        if (outgoing.Length > 0)
+        {
+            var beforeRuling = (JsonArray)snapshot.DeepClone();
+            foreach (var profile in outgoing) beforeRuling.Add(profile.DeepClone());
+            var priorAwards = BuildAwards(BuildAthleteStats(now.Date, beforeRuling));
+            quietSlots.UnionWith(ChangedAwardSlots(priorAwards, awards));
+        }
+        if (quietSlots.Count > 0)
+        {
+            var suppressed = badgeEvents.RemoveAll(e => quietSlots.Contains(AwardSlotKey(e.BadgeLabel, e.LeagueCategory, e.LeagueValue, e.Place)));
+            _log.LogInformation("Rebaselining {CorrectionCount} approved correction(s) and {DisqualificationCount} disqualification(s) silently. Suppressed {BadgeEventCount} related badge event(s).", silentCorrections.Count, outgoing.Length, suppressed);
         }
         var suppressBadgeEvents = badgeEvents.Count > MaxBadgeEventsPerRecompute;
         if (suppressBadgeEvents)

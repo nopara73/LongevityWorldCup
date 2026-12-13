@@ -16,6 +16,8 @@ function getRuntimeElementById(id) {
 }
 
 let athleteResults = [];
+// Available to profile lookups only. Never pass archived profiles to a ranking or filter.
+let archivedProfiles = [];
 let leaderboardOrderingSnapshot = null;
 // Search filters the already-ranked field. Reuse its ranks, metric precision,
 // and sidebar alternatives until the cohort or its results change.
@@ -1273,8 +1275,14 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
         window.LwcTouch?.refresh();
     }
 
-    const currentLoadPromise = window.getSharedAthletes()
-        .then(async athletes => {
+    // A direct archive URL needs its result. On other pages the archive is optional and
+    // a failed request must not disable browsing the active field.
+    const viewingArchive = getRuntimeElementById('athleteRuling')?.hidden === false;
+    let archiveRequest = [];
+    if (viewingArchive) archiveRequest = window.getSharedArchivedAthletes();
+    else if (isAthleteDialogOnlyRuntime) archiveRequest = window.getSharedArchivedAthletes().catch(() => []);
+    const currentLoadPromise = Promise.all([window.getSharedAthletes(), archiveRequest])
+        .then(async ([athletes, archive]) => {
             // A prefetched response can resolve inside DOMContentLoaded. Give the
             // already-visible links an input turn before enhancing the board.
             if (hasServerRenderedLeaderboardRows(runtimeRoot.querySelector('.leaderboard table tbody'))) {
@@ -1296,14 +1304,15 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 nowForCrowdAgeUtc.getUTCMonth(),
                 nowForCrowdAgeUtc.getUTCDate()
             );
-            athleteResults = athletes.map(athlete => {
+            const profileResult = athlete => {
                 // Calculate the chronological age from the athlete's DateOfBirth
                 const dob = new Date(
                     athlete.DateOfBirth.Year,
                     athlete.DateOfBirth.Month - 1, // Months are zero-indexed in JavaScript Date
                     athlete.DateOfBirth.Day
                 );
-                const chronologicalAgeNow = window.calculateAgeAtDate(dob, new Date());
+                const asOf = athlete.Disqualification?.AsOf;
+                const chronologicalAgeNow = window.calculateAgeAtDate(dob, asOf ? new Date(asOf) : new Date());
                 const chronologicalAgeForCrowdAge = window.calculateAgeAtDate(dob, crowdAgeAsOfUtcDate);
 
                 const crowdAge = athlete.CrowdAge;
@@ -1526,7 +1535,9 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 };
                 result.orderValues = window.LwcLeaderboardOrder.values(athlete, result);
                 return result;
-            });
+            };
+            athleteResults = athletes.map(profileResult);
+            archivedProfiles = archive.map(profile => ({ ...profileResult(profile), archivedProfile: profile }));
 
             const getDisplayAgeReductionRoundedToTenths = (athlete) => {
                 const displayAgeReduction = getDisplayAgeReductionValue(athlete);
@@ -2625,6 +2636,7 @@ function resetModalForLoading(athleteSlug, allowPaging = false) {
 
     const athleteNameElement = getRuntimeElementById('athleteName');
     if (athleteNameElement) athleteNameElement.textContent = 'Loading...';
+    getRuntimeElementById('athleteRuling').hidden = true;
     const athleteRankings = getRuntimeElementById('athleteRankings');
     if (athleteRankings) {
         athleteRankings.replaceChildren();
@@ -5259,14 +5271,15 @@ function findAthleteDataBySlug(athleteSlug) {
     const normalizedSlug = normalizeAthleteSlugForLookup(athleteSlug);
     if (!normalizedSlug) return null;
 
-    return athleteResults.find(athlete => {
+    const matches = athlete => {
         const canonicalSlug = normalizeAthleteSlugForLookup(athlete.athleteSlug);
         const nameSlug = normalizeAthleteSlugForLookup(athlete.name);
         const displayNameSlug = athlete.displayName ? normalizeAthleteSlugForLookup(athlete.displayName) : '';
         return canonicalSlug === normalizedSlug ||
             nameSlug === normalizedSlug ||
             displayNameSlug === normalizedSlug;
-    }) || null;
+    };
+    return athleteResults.find(matches) || archivedProfiles.find(matches) || null;
 }
 
 function ensureAthleteResultsReady() {
@@ -6058,7 +6071,7 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
     const athletesRequest = window.getSharedAthletes();
     const hydrate = athletes => {
             if (requestId !== currentAthleteModalRequestId) return;
-            const fullAthleteData = athletes.find(a => {
+            const fullAthleteData = athleteData.archivedProfile || athletes.find(a => {
                 const canonicalSlug = normalizeAthleteSlugForLookup(a.AthleteSlug);
                 const nameSlug = normalizeAthleteSlugForLookup(a.Name);
                 return canonicalSlug === athleteSlug || nameSlug === normalizedAthleteName;
@@ -6089,7 +6102,9 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
                 normalizeAthleteSlugForLookup(fullAthleteData.Name),
                 normalizeAthleteSlugForLookup(fullAthleteData.DisplayName)
             ].includes(initialAthleteSlugToSkipForGuessMyAge);
-            if (initialAthleteSlugToSkipForGuessMyAge &&
+            if (fullAthleteData.Disqualification) {
+                initialAthleteSlugToSkipForGuessMyAge = '';
+            } else if (initialAthleteSlugToSkipForGuessMyAge &&
                 initialRouteMatchesGuessIdentity) {
                 markAthleteSkippedForGuessMyAge(guessStateIdentity);
                 // This intent belongs only to the portrait resolved for the
@@ -6100,7 +6115,7 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
                 // and modal state read from the content-addressed history.
                 window.LwcGuessState?.get(guessStateIdentity);
             }
-            const rankSummary = computeBestLeagueRank(athleteData);
+            const rankSummary = computeBestLeagueRank(fullAthleteData.Disqualification ? null : athleteData);
 
             // When the reader is already partway through the chart, keep the
             // numbers below it in place as its controls and legend appear.
@@ -6117,7 +6132,7 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
                 element.removeAttribute('data-profile-pending');
             });
 
-            updatePageTitleForAthlete((fullAthleteData.DisplayName && fullAthleteData.DisplayName.trim()) ? fullAthleteData.DisplayName.trim() : fullAthleteData.Name, rankSummary.ultimateRank);
+            updatePageTitleForAthlete(athleteData.displayName, rankSummary.ultimateRank, fullAthleteData.Disqualification);
 
             // Resolve the result with its profile; canvas work can follow the first paint.
             const bioAge = (athleteData.lowestBortzAge != null && Number.isFinite(athleteData.lowestBortzAge))
@@ -6180,7 +6195,9 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
 
             const seen = window.LwcGuessState?.hasSeenPrompt();
 
-            if (suppressGuessMyAge) {
+            if (fullAthleteData.Disqualification) {
+                gmaCard.classList.add('gma-done');
+            } else if (suppressGuessMyAge) {
                 markAthleteSkippedForGuessMyAge(guessStateIdentity);
                 modalContent.classList.remove('guess-mode');
                 gmaCard.classList.add('gma-done');
@@ -6360,7 +6377,7 @@ function getCompletedChronologicalAge(fullAthleteData, athleteData) {
     if (dob && typeof window.calculateCompletedYearsAtDate === 'function') {
         return window.calculateCompletedYearsAtDate(
             new Date(Date.UTC(dob.Year, dob.Month - 1, dob.Day)),
-            new Date()
+            fullAthleteData.Disqualification?.AsOf ? new Date(fullAthleteData.Disqualification.AsOf) : new Date()
         );
     }
 
@@ -6381,7 +6398,8 @@ function populateModal(fullAthleteData, athleteData, rankSummary) {
     restoreInactiveProfileContent(runtimeRoot.querySelector('.athlete-info-table'));
     const ultimateRank = rankSummary ? rankSummary.ultimateRank : athleteData.rank;
     const modalDisplayName = (fullAthleteData.DisplayName && fullAthleteData.DisplayName.trim()) ? fullAthleteData.DisplayName.trim() : fullAthleteData.Name;
-    const isPro = athleteData.bortzAgeReduction != null && Number.isFinite(athleteData.bortzAgeReduction);
+    const ruling = fullAthleteData.Disqualification;
+    const isPro = !ruling && athleteData.bortzAgeReduction != null && Number.isFinite(athleteData.bortzAgeReduction);
     runtimeRoot.querySelectorAll('#detailsModal .pro-badge, #stickyProBadge').forEach(badge => setProfileProBadge(badge, isPro));
     const shareSlugSource = String(fullAthleteData.AthleteSlug || athleteData.athleteSlug || athleteData.slug || modalDisplayName).replace(/_/g, '-');
     const shareAthleteSlug = window.slugifyName(shareSlugSource, true);
@@ -6393,6 +6411,20 @@ function populateModal(fullAthleteData, athleteData, rankSummary) {
     const stickyAthleteName = getRuntimeElementById('stickyAthleteName');
     if (stickyAthleteName) {
         stickyAthleteName.textContent = modalDisplayName;
+    }
+    const decision = getRuntimeElementById('athleteRuling');
+    decision.hidden = !ruling;
+    getRuntimeElementById('athleteRankContainer').hidden = !!ruling;
+    getRuntimeElementById('chronologicalAgeContainer').querySelector('strong').textContent =
+        ruling?.AsOf ? 'Age at last test' : 'Chronological age';
+    if (ruling) {
+        decision.querySelector('.ruling-stamp').href = ruling.Ruling;
+        decision.querySelector('.ruling-evidence').href = ruling.Evidence;
+        if (ruling.Deceased) {
+            for (const heading of [athleteNameElement, stickyAthleteName]) {
+                heading?.insertAdjacentHTML('beforeend', ' <span class="profile-deceased" role="img" aria-label="Deceased">†</span>');
+            }
+        }
     }
 
     const profilePic = getRuntimeElementById('modalProfilePic');
@@ -6433,13 +6465,13 @@ function populateModal(fullAthleteData, athleteData, rankSummary) {
     athleteBio.toggleAttribute('data-leading-quote', /^["'“‘„«‹「『]/u.test(whyStart));
 
     updateBestStanding(rankSummary?.bestCandidate);
-    getRuntimeElementById('athleteDivision').innerHTML = renderLeagueStanding(athleteData.division, athleteData.ranks);
-    getRuntimeElementById('athleteGeneration').innerHTML = renderLeagueStanding(athleteData.generation, athleteData.ranks);
+    getRuntimeElementById('athleteDivision').innerHTML = ruling ? escapeHtml(athleteData.division) : renderLeagueStanding(athleteData.division, athleteData.ranks);
+    getRuntimeElementById('athleteGeneration').innerHTML = ruling ? escapeHtml(athleteData.generation) : renderLeagueStanding(athleteData.generation, athleteData.ranks);
     getRuntimeElementById('athleteGenerationContainer').hidden = !athleteData.generation;
-    getRuntimeElementById('athleteFlag').innerHTML = renderAthleteFlagDetail(fullAthleteData.Flag || athleteData.canonicalFlag, athleteData);
+    getRuntimeElementById('athleteFlag').innerHTML = ruling ? escapeHtml(athleteData.canonicalFlag) : renderAthleteFlagDetail(fullAthleteData.Flag || athleteData.canonicalFlag, athleteData);
     // The server-rendered profile is already on screen: hydrate its tiles in place.
     if (!runtimeRoot.querySelector('#detailsModal .modal-content')?.hasAttribute('data-server-rendered-profile')) animateProfileStandings();
-    renderPortraitFlagMark(fullAthleteData.Flag || athleteData.canonicalFlag);
+    renderPortraitFlagMark(ruling ? '' : fullAthleteData.Flag || athleteData.canonicalFlag);
     const completedAge = getCompletedChronologicalAge(fullAthleteData, athleteData);
     getRuntimeElementById('chronologicalAge').textContent = Number.isFinite(completedAge) ? completedAge.toString() : '';
     getRuntimeElementById('chronologicalAgeContainer').hidden = !Number.isFinite(completedAge);
@@ -6521,7 +6553,7 @@ function populateModal(fullAthleteData, athleteData, rankSummary) {
     modalBadgeSection.replaceChildren();
     // Clone athleteData but disable personalLink for modal badges
     const athleteForBadges = { ...athleteData, personalLink: null };
-    window.setBadges(athleteForBadges, modalBadgeSection);
+    if (!ruling) window.setBadges(athleteForBadges, modalBadgeSection);
 
     // wrap each badge in a column with its name
     const badges = Array.from(modalBadgeSection.children);
@@ -8484,8 +8516,9 @@ sidebar?.addEventListener('touchend', event => {
 sidebar?.addEventListener('touchcancel', () => { sidebarDragStart = null; }, { passive: true });
 
 // Updates the document title for the selected athlete.
-function updatePageTitleForAthlete(athleteName, athleteRank) {
-    document.title = `${athleteName} (#${athleteRank}) - Longevity World Cup`;
+function updatePageTitleForAthlete(athleteName, athleteRank, ruling) {
+    const status = ruling ? 'Disqualified' : '#' + athleteRank;
+    document.title = `${athleteName}${ruling?.Deceased ? ' †' : ''} (${status}) - Longevity World Cup`;
 }
 
 // Restore the latest leaderboard title rather than the title captured before filters changed.

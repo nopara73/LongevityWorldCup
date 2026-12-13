@@ -205,8 +205,11 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
                 XSkipReason = CASE WHEN XProcessed = 0 THEN @reason ELSE XSkipReason END,
                 ThreadsSkipReason = CASE WHEN ThreadsProcessed = 0 THEN @reason ELSE ThreadsSkipReason END,
                 FacebookSkipReason = CASE WHEN FacebookProcessed = 0 THEN @reason ELSE FacebookSkipReason END,
-                SlackProcessed = 1, XProcessed = 1, ThreadsProcessed = 1, FacebookProcessed = 1
-            WHERE Id = @id;
+                SlackProcessed = CASE WHEN SlackProcessed = 0 THEN 1 ELSE SlackProcessed END,
+                XProcessed = CASE WHEN XProcessed = 0 THEN 1 ELSE XProcessed END,
+                ThreadsProcessed = CASE WHEN ThreadsProcessed = 0 THEN 1 ELSE ThreadsProcessed END,
+                FacebookProcessed = CASE WHEN FacebookProcessed = 0 THEN 1 ELSE FacebookProcessed END
+            WHERE Id = @id AND (SlackProcessed = 0 OR XProcessed = 0 OR ThreadsProcessed = 0 OR FacebookProcessed = 0);
             WITH targets(Platform) AS (VALUES ('bluesky'), ('webpush'), ('mastodon'), ('instagram'), ('nostr'), ('reddit'), ('telegram'))
             INSERT INTO SocialDeliveries (EventId, Platform, Status, LastErrorCode, UpdatedAtUtc)
             SELECT @id, Platform, 'skipped', @reason, @now FROM targets WHERE true

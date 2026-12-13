@@ -220,6 +220,7 @@ namespace LongevityWorldCup.Website
                 sp.GetRequiredService<TimeProvider>()));
             builder.Services.AddSingleton<CrowdAgeGuessRateLimiter>();
             builder.Services.AddSingleton<AthleteDataCorrections>();
+            builder.Services.AddSingleton(CompetitionRuling.MacLeod);
             builder.Services.AddSingleton<AthleteDataService>();
             builder.Services.AddSingleton<ProofPreviewService>();
             builder.Services.AddSingleton<IAthleteSnapshotProvider>(sp => sp.GetRequiredService<AthleteDataService>());
@@ -380,9 +381,11 @@ namespace LongevityWorldCup.Website
             var app = builder.Build();
 
             var athleteDataService = app.Services.GetRequiredService<AthleteDataService>();
-            var hiddenMissingAthleteEvents = app.Services
-                .GetRequiredService<EventDataService>()
-                .CleanupEventsForMissingAthletes(athleteDataService.GetActiveAthleteSlugs());
+            var events = app.Services.GetRequiredService<EventDataService>();
+            var archivedSlugs = athleteDataService.GetArchivedProfiles()
+                .Select(profile => profile!["AthleteSlug"]!.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var hiddenMissingAthleteEvents = events.CleanupEventsForMissingAthletes(
+                athleteDataService.GetActiveAthleteSlugs(), archivedSlugs);
             if (hiddenMissingAthleteEvents > 0)
             {
                 app.Logger.LogInformation(
@@ -394,6 +397,10 @@ namespace LongevityWorldCup.Website
             {
                 app.Services.GetRequiredService<BadgeDataService>();
             }
+
+            foreach (var ruling in app.Services.GetServices<CompetitionRuling>())
+                if (ruling.Disqualified.All(athlete => archivedSlugs.Contains(athlete.Slug)))
+                    ruling.RecordOnWebsite(events);
 
             var lf = app.Services.GetRequiredService<ILoggerFactory>();
             EnvironmentHelpers.Log = lf.CreateLogger(nameof(EnvironmentHelpers));

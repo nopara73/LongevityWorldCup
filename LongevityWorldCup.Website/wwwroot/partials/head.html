@@ -155,6 +155,9 @@
             window.getSharedAthletes = window.getSharedAthletes || function (refresh = false) {
                 return getSharedJson('/api/data/athletes', '__sharedAthletesRequest', refresh);
             };
+            window.getSharedArchivedAthletes = function (refresh = false) {
+                return getSharedJson('/api/data/archived-athletes', '__archivedAthletesRequest', refresh);
+            };
             window.getSharedEvents = window.getSharedEvents || function (refresh = false) {
                 return getSharedJson('/api/events', '__sharedEventsRequest', refresh);
             };

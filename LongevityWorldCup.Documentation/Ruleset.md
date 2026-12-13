@@ -31,6 +31,14 @@ The Longevity World Cup has multiple tracks: **Amateur** and **Professional**. T
 
 ![Prize money timeline from Bitcoin donations through allocation, costs, prize pool funding, optional wallet setup, and mid-January payouts](https://github.com/user-attachments/assets/9a41f400-92a1-496d-8553-b727186580b2)
 
+## The MacLeod Amendment
+
+Competitors may reduce their own biological age. They may not reduce another competitor’s life expectancy.
+
+An athlete who deliberately harms another competitor, attempts to do so or sabotages their results may be disqualified and forfeit all results, badges and prizes.
+
+[Read the ruling](/history#2026-december---the-macleod-ruling) · [Review the security footage](https://www.youtube.com/watch?v=DegHehO_nfc)
+
 ## FAQ
 
 ### General questions

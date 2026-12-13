@@ -29,7 +29,8 @@ public sealed class IndexNowContentSnapshot(
         var (capture, documents) = facts.CaptureCatalog(now.UtcDateTime, cancellationToken);
         var snapshot = capture.Athletes;
         var leaderboard = capture.Leaderboard;
-        foreach (var athlete in snapshot.OfType<JsonObject>())
+        var archives = facts.GetArchivedProfilesByPath();
+        foreach (var athlete in snapshot.OfType<JsonObject>().Concat(archives.Values))
         {
             cancellationToken.ThrowIfCancellationRequested();
             athlete["IndexNowProofHash"] = pages.HashProofs(athlete["Proofs"]?.AsArray() ?? []);
@@ -37,10 +38,19 @@ public sealed class IndexNowContentSnapshot(
         var paths = SitemapService.StaticRoutes.Select(route => route.Path)
             .Concat(SitemapService.PublicLeaguePaths)
             .Concat(FlagRouteCatalog.BuildRoutes(leaderboard.Rows.Select(row => row.Flag)).Select(flag => flag.Path))
-            .Concat(leaderboard.Rows.Select(row => row.AthletePath));
+            .Concat(leaderboard.Rows.Select(row => row.AthletePath))
+            .Concat(archives.Keys);
         var pageHashes = pages.Build(paths, cancellationToken);
         var result = Build(snapshot, leaderboard, events.GetEvents(visibleOnWebsite: true, toUtc: now.UtcDateTime),
             pageHashes, JsonSerializer.SerializeToNode(challenge.GetPublicState(now)), now.UtcDateTime, trackEveryPublicChange, capture.Stats).ToDictionary();
+        foreach (var (path, profile) in archives)
+        {
+            if (!pageHashes.TryGetValue(path, out var page)) continue;
+            var url = SiteBaseUrl + new PathString(path).ToUriComponent();
+            if (IsCanonicalUrl(url))
+                result[url] = Fingerprint(new { Page = page, Ruling = profile["Disqualification"],
+                    Profile = ProfileFields.ToDictionary(field => field, field => profile[field]) });
+        }
         // Machine documents include all advertised views and use exact content validators.
         // Their dependencies are broader than the Ultimate-only HTML leaderboard.
         foreach (var (path, document) in documents)

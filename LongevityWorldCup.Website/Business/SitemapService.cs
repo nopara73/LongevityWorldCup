@@ -69,6 +69,8 @@ public sealed class SitemapService(LeaderboardFactsService leaderboardFacts, Pub
             entries.Add(new SitemapUrlEntry(flag.Path, GetLastModifiedUtcForPath(flag.Path), "daily", 0.7m));
         foreach (var row in snapshot.Rows)
             entries.Add(new SitemapUrlEntry(row.AthletePath, GetLastModifiedUtcForPath(row.AthletePath), "weekly", 0.6m));
+        foreach (var path in leaderboardFacts.GetArchivedProfilesByPath().Keys)
+            entries.Add(new SitemapUrlEntry(path, GetLastModifiedUtcForPath(path), "yearly", 0.4m));
         return BuildXml(entries);
     }
 

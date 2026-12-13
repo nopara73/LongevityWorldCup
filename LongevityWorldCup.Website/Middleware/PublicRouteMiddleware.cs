@@ -35,7 +35,7 @@ public sealed class PublicRouteMiddleware(RequestDelegate next)
             {
                 case "athlete":
                     var athleteSlug = AthleteSlug.Normalize(slug);
-                    if (athletes.HasActiveAthlete(athleteSlug))
+                    if (athletes.HasPublicProfile(athleteSlug))
                         canonicalPath = "/athlete/" + athleteSlug.Replace('_', '-');
                     break;
                 case "flag":

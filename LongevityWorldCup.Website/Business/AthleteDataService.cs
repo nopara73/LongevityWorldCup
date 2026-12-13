@@ -17,6 +17,10 @@ public interface IAthleteSnapshotProvider
     JsonArray GetAthletesSnapshot();
 
     JsonObject? GetAthleteSnapshot(string slug) => AthleteDataService.FindAthleteBySlug(GetAthletesSnapshot(), slug);
+
+    JsonArray GetArchivedProfiles() => [];
+
+    JsonObject? GetArchivedProfile(string slug) => AthleteDataService.FindAthleteBySlug(GetArchivedProfiles(), slug);
 }
 
 public sealed record CrowdAgeLeaderboardEntry(
@@ -63,6 +67,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     private const string LegacyWithoutProfileImageId = "legacy-without-profile-image";
 
     private JsonArray _athletes = []; // Initialize to avoid nullability issue
+    private JsonArray _archivedProfiles = [];
+    private readonly CompetitionRuling[] _rulings;
 
     public JsonArray Athletes => GetAthletesSnapshot();
 
@@ -120,12 +126,14 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         EventDataService eventDataService,
         DatabaseManager db,
         ILogger<AthleteDataService>? logger = null,
-        AthleteDataCorrections? corrections = null)
+        AthleteDataCorrections? corrections = null,
+        IEnumerable<CompetitionRuling>? rulings = null)
     {
         _env = env;
         _eventDataService = eventDataService;
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _corrections = corrections ?? new AthleteDataCorrections();
+        _rulings = rulings?.ToArray() ?? [];
         _logger = logger;
 
         var dataDir = EnvironmentHelpers.GetDataDir();
@@ -288,7 +296,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             // Capture source changes before enumeration. Only consume them once the
             // initial roster and its database-backed competition state are ready.
             StartAthleteWatcher();
-            _athletes = LoadInitialAthletesAsync(failedThumbnails).GetAwaiter().GetResult();
+            (_athletes, _archivedProfiles) = LoadInitialAthletesAsync(failedThumbnails).GetAwaiter().GetResult();
             _db.DatabaseChanged += OnDatabaseChanged;
             InitializeCompetitionState();
         }
@@ -466,7 +474,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         });
     }
 
-    private async Task<JsonArray> LoadInitialAthletesAsync(List<FailedThumbnail> failedThumbnails)
+    private async Task<(JsonArray Active, JsonArray Archived)> LoadInitialAthletesAsync(List<FailedThumbnail> failedThumbnails)
     {
         try
         {
@@ -485,13 +493,14 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         }
     }
 
-    private async Task<JsonArray> LoadAthletesAsync(
+    private async Task<(JsonArray Active, JsonArray Archived)> LoadAthletesAsync(
         List<FailedThumbnail> failedThumbnails, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         // Build up a JsonArray by reading every athlete.json under wwwroot/athletes
         var athletesRoot = new JsonArray();
+        var archived = new JsonArray();
         var portraitTime = new Stopwatch();
         // Each image is published before the next athlete reuses this scan's buffer.
         using var portraitBuffer = new MemoryStream();
@@ -577,7 +586,10 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             athlete["Proofs"] = proofs;
 
             CanonicalizeIsoDatesInPlace(athlete);
-            athletesRoot.Add(athlete);
+            // Resolve eligibility once, before rankings, awards, guesses, season results and events.
+            athlete.Remove("Disqualification");
+            if (_rulings.Any(ruling => ruling.Archive(athlete))) archived.Add(athlete);
+            else athletesRoot.Add(athlete);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -586,7 +598,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         portraitTime.Stop();
         _logger?.LogInformation("Checked portraits for {AthleteCount} athletes in {PortraitElapsedMs} ms.",
             athletesRoot.Count, portraitTime.ElapsedMilliseconds);
-        return athletesRoot;
+        return (athletesRoot, archived);
     }
 
     private static string BuildVersionedAthleteAssetUrl(string folderName, string fileName, string version)
@@ -1026,8 +1038,8 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             lock (_athletesJsonLock)
             {
                 var publishedAtUtc = DateTime.UtcNow;
-                var newlyJoined = EnsureDbRowsForNewAthletes(reloadedAthletes, publishedAtUtc);
-                _athletes = reloadedAthletes;
+                var newlyJoined = EnsureDbRowsForNewAthletes(reloadedAthletes.Active, publishedAtUtc);
+                (_athletes, _archivedProfiles) = reloadedAthletes;
 
                 _eventDataService.SyncAcceptedResultEvents(GetAthletesSnapshot(), publishedAtUtc);
 
@@ -2446,10 +2458,22 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             return (JsonObject?)FindAthleteBySlugLocked(slug)?.DeepClone();
     }
 
-    internal bool HasActiveAthlete(string slug)
+    public JsonObject? GetArchivedProfile(string slug)
     {
         lock (_athletesJsonLock)
-            return FindAthleteBySlugLocked(slug) is not null;
+            return (JsonObject?)FindAthleteBySlug(_archivedProfiles, slug)?.DeepClone();
+    }
+
+    public JsonArray GetArchivedProfiles()
+    {
+        lock (_athletesJsonLock)
+            return (JsonArray)_archivedProfiles.DeepClone();
+    }
+
+    internal bool HasPublicProfile(string slug)
+    {
+        lock (_athletesJsonLock)
+            return FindAthleteBySlugLocked(slug) is not null || FindAthleteBySlug(_archivedProfiles, slug) is not null;
     }
 
     internal string?[] GetActiveAthleteFlags()
@@ -2471,7 +2495,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     internal Func<string, string> GetEventFeedAthleteNames()
     {
         lock (_athletesJsonLock)
-            return EventFeedText.AthleteNames(_athletes);
+            return EventFeedText.AthleteNames(_athletes.Concat(_archivedProfiles));
     }
 
     // The caller holds _athletesJsonLock while reading the returned object.

@@ -469,6 +469,35 @@ public sealed class AthleteCompetitionRankBrowserTests(
         Assert.Equal(1, submissions);
     }
 
+    [Theory]
+    [InlineData("connor-macleod", true, 390)]
+    [InlineData("duncan-macleod", false, 1280)]
+    public async Task DisqualifiedProfileLinksToEvidenceAndRulingWithoutEnteringTheField(string slug, bool deceased, int width)
+    {
+        await using var context = await NewContextAsync(width, skipGuess: false);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync($"/athlete/{slug}?guessmyage=1");
+        await Assertions.Expect(page.Locator("#shareAthleteProfile")).ToBeEnabledAsync();
+        var profile = page.Locator("#detailsModal");
+        await Assertions.Expect(profile.Locator("#athleteName .profile-deceased")).ToHaveCountAsync(deceased ? 1 : 0);
+        await Assertions.Expect(profile.Locator("#athleteName")).Not.ToContainTextAsync("#");
+        await Assertions.Expect(profile.Locator("#athleteRankContainer")).ToBeHiddenAsync();
+        await Assertions.Expect(profile.Locator("#modalBadgeStrip")).ToBeEmptyAsync();
+        await Assertions.Expect(profile.Locator(".guess-mode")).ToHaveCountAsync(0);
+        Assert.DoesNotContain("(rank:", await profile.InnerTextAsync());
+        var stamp = profile.Locator(".ruling-stamp");
+        var href = await stamp.GetAttributeAsync("href");
+        var evidence = await profile.Locator(".ruling-evidence").GetAttributeAsync("href");
+        Assert.StartsWith("/history#", href);
+        Assert.StartsWith("https://www.youtube.com/watch?", evidence);
+        await stamp.PressAsync("Enter");
+        await page.WaitForURLAsync("**" + href);
+        var ruling = page.Locator("h3:target").Locator("..");
+        await Assertions.Expect(ruling.Locator($"a[href='{evidence}']")).ToBeVisibleAsync();
+        await ruling.Locator("a[href^='/ruleset#']").ClickAsync();
+        await Assertions.Expect(page.Locator(".ruleset-rule:has(h2:target) a[href='" + href + "']")).ToBeVisibleAsync();
+    }
+
     private async Task<IBrowserContext> NewContextAsync(int width, bool skipGuess = true)
     {
         var context = await Browser.NewContextAsync(new()

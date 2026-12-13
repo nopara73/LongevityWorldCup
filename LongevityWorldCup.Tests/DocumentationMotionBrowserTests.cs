@@ -66,7 +66,7 @@ public sealed class DocumentationMotionBrowserTests(PlaywrightBrowserFixture bro
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/ruleset");
         await page.EvaluateAsync("document.dispatchEvent(new Event('DOMContentLoaded'))");
-        Assert.Equal(4, await page.Locator(".ruleset-rule-toggle").CountAsync());
+        Assert.Equal(5, await page.Locator(".ruleset-rule-toggle").CountAsync());
         var rule = page.Locator(".ruleset-rule").First;
         var toggle = rule.Locator(".ruleset-rule-toggle");
         var heading = rule.Locator("h2");

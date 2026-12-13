@@ -3373,6 +3373,61 @@
      margin:1.6rem 0 0;
      line-height:1.15;
  }
+ #detailsModal .profile-deceased{
+     font:600 .84em/1 Georgia, serif;
+     vertical-align:.12em;
+     color:var(--athlete-modal-text);
+ }
+ #detailsModal #athleteRuling:not([hidden]){
+     display:flex;
+     flex-direction:column;
+     align-items:center;
+     justify-content:center;
+     gap:.45rem;
+     margin:1.2rem auto 0;
+     max-width:100%;
+ }
+ #detailsModal .ruling-stamp{
+     display:inline-flex;
+     align-items:center;
+     justify-content:center;
+     min-height:44px;
+     max-width:100%;
+     padding:.42em .7em;
+     box-sizing:border-box;
+     color:#ff7772;
+     border:3px solid currentColor;
+     border-radius:5px;
+     outline-offset:5px;
+     box-shadow:inset 0 0 0 2px #131c24, inset 0 0 0 3px currentColor;
+     background:rgb(239 68 68 / 6%);
+     transform:rotate(-4deg);
+     font:900 1.17rem/1.2 Roboto, sans-serif;
+     letter-spacing:.095em;
+     overflow-wrap:anywhere;
+     text-transform:uppercase;
+     text-decoration:none;
+ }
+ #detailsModal .ruling-stamp:is(:hover,:focus-visible){
+     color:#ffaaa6;
+     background:rgb(239 68 68 / 15%);
+ }
+ #detailsModal .ruling-evidence{
+     display:inline-flex;
+     align-items:center;
+     gap:.55rem;
+     min-height:44px;
+     color:var(--athlete-modal-text);
+     font-weight:600;
+     font-size:.94rem;
+     text-decoration:underline;
+     text-decoration-color:rgb(255 255 255 / 40%);
+     text-underline-offset:.22em;
+ }
+ #detailsModal .ruling-evidence i{ font-size:.74em; }
+ #detailsModal .ruling-evidence:is(:hover,:focus-visible){ text-decoration-color:currentColor; }
+ #detailsModal #athleteRuling a:focus-visible{ outline:2px solid white; outline-offset:4px; }
+ #detailsModal #athlete-profile > #athleteRuling:not([hidden]) + .athlete-links{ margin-top:.55rem; }
  #detailsModal #athlete-profile > #athleteRankings{
      display:flex;
      flex-wrap:wrap;
@@ -5094,6 +5149,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     font-size:.78rem;
     font-variant-numeric:tabular-nums;
 }
+#detailsModal #athlete-stats .athlete-age-board .detail-muted:has(> .detail-value:empty),
 #detailsModal #athlete-stats .athlete-age-board .age-board-share[hidden]{ display:none; }
 #detailsModal #athlete-stats .athlete-age-board .age-board-share .unit{ font-size:inherit; }
 #detailsModal #athlete-stats .athlete-age-board #crowdCount{ color:var(--athlete-modal-text); font-variant-numeric:tabular-nums; }

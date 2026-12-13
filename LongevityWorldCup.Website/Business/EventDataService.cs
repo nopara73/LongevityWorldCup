@@ -1623,7 +1623,8 @@ public sealed partial class EventDataService : IDisposable
         double relevance = 15d,
         bool visibleOnWebsite = true,
         CustomEventDeliveryTargets? deliveryTargets = null,
-        Guid? submissionId = null)
+        Guid? submissionId = null,
+        Guid? permanentEventId = null)
     {
         if (string.IsNullOrWhiteSpace(titleRaw)) throw new ArgumentNullException(nameof(titleRaw));
         contentRaw ??= "";
@@ -1631,7 +1632,7 @@ public sealed partial class EventDataService : IDisposable
         var combinedRaw = titleRaw + "\n\n" + contentRaw;
         var submission = FormSubmission.Create("custom-event", submissionId, new { titleRaw, contentRaw, deliveryTargets });
         var occurredAt = EnsureUtc(occurredAtUtc ?? DateTime.UtcNow).ToString("o");
-        var eventId = Guid.NewGuid().ToString("N");
+        var eventId = (permanentEventId ?? Guid.NewGuid()).ToString("N");
         var storageFlags = deliveryTargets?.ToStorageFlags()
             ?? CustomEventStorageFlags.ForDefaultCustomEvent(
                 visibleOnWebsite,
@@ -1655,7 +1656,8 @@ public sealed partial class EventDataService : IDisposable
             insertCmd.CommandText =
                 """
                 INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite, SlackProcessed, XProcessed, ThreadsProcessed, FacebookProcessed)
-                VALUES (@id, @type, @text, @occ, @rel, @visibleOnWebsite, @slackProcessed, @xProcessed, @threadsProcessed, @facebookProcessed);
+                VALUES (@id, @type, @text, @occ, @rel, @visibleOnWebsite, @slackProcessed, @xProcessed, @threadsProcessed, @facebookProcessed)
+                ON CONFLICT(Id) DO NOTHING;
                 """;
             insertCmd.Parameters.AddWithValue("@id", eventId);
             insertCmd.Parameters.AddWithValue("@type", (int)EventType.CustomEvent);
@@ -1668,7 +1670,7 @@ public sealed partial class EventDataService : IDisposable
             insertCmd.Parameters.AddWithValue("@threadsProcessed", storageFlags.ThreadsProcessed);
             insertCmd.Parameters.AddWithValue("@facebookProcessed", storageFlags.FacebookProcessed);
 
-            insertCmd.ExecuteNonQuery();
+            if (insertCmd.ExecuteNonQuery() == 0) return;
             created = 1;
 
             SocialDeliveryStore.SelectCustomEventTarget(sqlite, tx, eventId,
@@ -1820,7 +1822,8 @@ public sealed partial class EventDataService : IDisposable
         return events;
     }
 
-    public int CleanupEventsForMissingAthletes(IReadOnlySet<string> activeAthleteSlugs)
+    public int CleanupEventsForMissingAthletes(IReadOnlySet<string> activeAthleteSlugs,
+        IReadOnlySet<string>? archivedSlugs = null)
     {
         ArgumentNullException.ThrowIfNull(activeAthleteSlugs);
 
@@ -1841,6 +1844,7 @@ public sealed partial class EventDataService : IDisposable
         {
             var staleIds = new List<string>();
             var restorableIds = new List<string>();
+            var archivedIds = new List<string>();
 
             using (var select = sqlite.CreateCommand())
             {
@@ -1862,7 +1866,14 @@ public sealed partial class EventDataService : IDisposable
                     if (referencedSlugs.Count == 0)
                         continue;
 
-                    var hasMissingReference = referencedSlugs.Any(slug => !normalizedActiveSlugs.Contains(slug));
+                    // Keep the original result and its links readable. Only retire unsent announcements
+                    // about the disqualified athlete, not a competitor who previously overtook them.
+                    if (archivedSlugs is not null && EventHelpers.TryExtractSlug(text, out var subject) &&
+                        archivedSlugs.Contains(NormalizeAthleteSlugForEventCleanup(subject)))
+                        archivedIds.Add(id);
+
+                    var hasMissingReference = referencedSlugs.Any(slug =>
+                        !normalizedActiveSlugs.Contains(slug) && archivedSlugs?.Contains(slug) != true);
                     if (isVisible && hasMissingReference)
                     {
                         staleIds.Add(id);
@@ -1878,10 +1889,13 @@ public sealed partial class EventDataService : IDisposable
                 }
             }
 
-            if (staleIds.Count == 0 && restorableIds.Count == 0)
+            if (staleIds.Count == 0 && restorableIds.Count == 0 && archivedIds.Count == 0)
                 return (0, 0);
 
             using var tx = sqlite.BeginTransaction();
+            foreach (var id in archivedIds)
+                SocialDeliveryStore.SuppressUnsentEvent(sqlite, tx, id, "Disqualified", DateTimeOffset.UtcNow);
+
             using var hide = sqlite.CreateCommand();
             hide.Transaction = tx;
             hide.CommandText =
