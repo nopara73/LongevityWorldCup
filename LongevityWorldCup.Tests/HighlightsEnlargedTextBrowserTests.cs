@@ -11,6 +11,64 @@ public sealed class HighlightsEnlargedTextBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    internal static async Task AssertLinkBoundariesAsync(IPage page, ResponsiveContainerCondition[] conditions)
+    {
+        var condition = Assert.Single(conditions);
+        Assert.Null(condition.Name);
+        Assert.Equal("max", condition.Bound);
+        Assert.Equal("rem", condition.Unit);
+        Assert.Equal(15, condition.Value);
+        const string events = """
+            [
+              {"Id":"first","Type":6,"ArticlePath":"/highlights/ruling","Text":"Official ruling\n\nStandings updated.","OccurredAt":"2026-10-16T12:00:00Z"},
+              {"Id":"later","Type":3,"Text":"sats[8455]","OccurredAt":"2026-10-16T10:00:00Z"}
+            ]
+            """;
+        Task Feed(IRoute route) => route.FulfillAsync(new() { ContentType = "application/json", Body = events });
+        var viewport = page.ViewportSize!;
+        await page.RouteAsync("**/api/events", Feed);
+        try
+        {
+            await page.SetViewportSizeAsync(590, 900);
+            await NavigateAndSettleAsync(page, "/events");
+            await page.Locator("tr.day-repeat .event-permalink").First.WaitForAsync();
+            foreach (var font in new[] { 16, 32 })
+            foreach (var delta in new[] { -1, 0, 1 })
+            {
+                var width = condition.Value * font + delta;
+                var metrics = await page.Locator(".events-board").First.EvaluateAsync<double[]>("""
+                    (board, {font, width}) => {
+                        document.documentElement.style.fontSize = font + 'px';
+                        board.style.cssText += ';box-sizing:content-box;width:' + width + 'px;max-width:none';
+                        const box = selector => board.querySelector(selector).getBoundingClientRect();
+                        const expand = box('.day-start .custom-event-expander');
+                        const first = box('.day-start .event-permalink');
+                        const later = box('.day-repeat .event-permalink');
+                        const portrait = box('.day-repeat .athlete-td');
+                        const words = box('.day-repeat .event-message-cell');
+                        return [parseFloat(getComputedStyle(board).width), first.bottom - expand.top,
+                            later.top - portrait.bottom, later.right - words.left, later.left - words.right];
+                    }
+                    """, new { font, width });
+                Assert.Equal(width, metrics[0], 1);
+                if (delta <= 0)
+                {
+                    Assert.True(metrics[1] <= 1, "The copy control should sit above the disclosure.");
+                    Assert.True(metrics[2] >= 0 && metrics[3] <= 0, "The later link should sit below the portrait, clear of the message.");
+                }
+                else
+                {
+                    Assert.True(metrics[1] > 1 && metrics[4] >= -1, "The copy controls should return to the right of each message.");
+                }
+            }
+        }
+        finally
+        {
+            await page.UnrouteAsync("**/api/events", Feed);
+            await page.SetViewportSizeAsync(viewport.Width, viewport.Height);
+        }
+    }
+
     [Theory]
     [InlineData("/events", 390, 844, 200)]
     [InlineData("/events", 320, 640, 200)]
