@@ -156,6 +156,36 @@ public sealed class RulesetReferenceBrowserTests(
             await page.Locator(".ruleset-next a").EvaluateAllAsync<string[]>("links => links.map(link => link.getAttribute('href'))"));
     }
 
+    [Theory]
+    [InlineData(390)]
+    [InlineData(1280)]
+    public async Task RuleTitlesLinkToTheirOwnHeadingAndReopenTheSameFragment(int width)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 },
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/ruleset");
+        var rules = page.Locator(".ruleset-rule");
+        foreach (var rule in await rules.AllAsync())
+        {
+            var id = await rule.Locator("h2").GetAttributeAsync("id");
+            Assert.Equal("#" + id, await rule.Locator("h2 a").GetAttributeAsync("href"));
+        }
+        var last = rules.Last;
+        var link = last.Locator("h2 a");
+        await link.ClickAsync();
+        await page.WaitForURLAsync("**/ruleset#the-macleod-amendment");
+        var toggle = last.Locator(".ruleset-rule-toggle");
+        await toggle.ClickAsync();
+        await Assertions.Expect(toggle).ToHaveAttributeAsync("aria-expanded", "false");
+        await link.PressAsync("Enter");
+        await Assertions.Expect(toggle).ToHaveAttributeAsync("aria-expanded", "true");
+        await Assertions.Expect(last.Locator(".ruleset-rule-body")).ToBeVisibleAsync();
+    }
+
     [Fact]
     public async Task Faq_WithoutScriptsKeepsAllAnswersAndNavigationReadable()
     {

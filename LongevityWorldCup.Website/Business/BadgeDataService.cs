@@ -102,20 +102,34 @@ CREATE TABLE IF NOT EXISTS {AwardsTable} (
         // Compare against the same field with the outgoing holders still present. This includes
         // cascades through second and third place without swallowing unrelated new awards.
         var quietSlots = new HashSet<string>(correctedSlots, StringComparer.Ordinal);
-        var previousHolders = previous.Select(row => row.AthleteSlug).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var outgoing = _athletes.GetArchivedProfiles().OfType<JsonObject>()
-            .Where(profile => previousHolders.Contains(profile["AthleteSlug"]!.GetValue<string>())).ToArray();
-        if (outgoing.Length > 0)
+        var restorations = new Dictionary<Guid, CompetitionRuling.Restoration[]>();
+        var archived = _athletes.GetArchivedProfiles().OfType<JsonObject>()
+            .ToDictionary(profile => profile["AthleteSlug"]!.GetValue<string>(), StringComparer.OrdinalIgnoreCase);
+        foreach (var ruling in _athletes.Rulings)
         {
+            if (!ruling.Disqualified.All(person => archived.ContainsKey(person.Slug))) continue;
+            if (previous.Count > 0 && !ruling.Disqualified.Any(person =>
+                previous.Any(row => row.AthleteSlug.Equals(person.Slug, StringComparison.OrdinalIgnoreCase)))) continue;
+
             var beforeRuling = (JsonArray)snapshot.DeepClone();
-            foreach (var profile in outgoing) beforeRuling.Add(profile.DeepClone());
+            foreach (var person in ruling.Disqualified) beforeRuling.Add(archived[person.Slug].DeepClone());
             var priorAwards = BuildAwards(BuildAthleteStats(now.Date, beforeRuling));
-            quietSlots.UnionWith(ChangedAwardSlots(priorAwards, awards));
+            var affected = ChangedAwardSlots(priorAwards, awards);
+            quietSlots.UnionWith(affected);
+            // Record only awards actually passed on. A fresh database has no earlier award
+            // snapshot, so reconstruct it from the same field with the entrants reinstated.
+            var changes = previous.Count == 0
+                ? BuildBadgeAwardEventsForCurrentSnapshotChange(priorAwards, awards, now, currentProSlugs)
+                : badgeEvents;
+            affected.ExceptWith(correctedSlots);
+            var restored = changes.Where(e => !e.BecameSoloOwner &&
+                affected.Contains(AwardSlotKey(e.BadgeLabel, e.LeagueCategory, e.LeagueValue, e.Place)));
+            restorations[ruling.Id] = BuildRestorations(restored, beforeRuling, snapshot, now.Date);
         }
         if (quietSlots.Count > 0)
         {
             var suppressed = badgeEvents.RemoveAll(e => quietSlots.Contains(AwardSlotKey(e.BadgeLabel, e.LeagueCategory, e.LeagueValue, e.Place)));
-            _log.LogInformation("Rebaselining {CorrectionCount} approved correction(s) and {DisqualificationCount} disqualification(s) silently. Suppressed {BadgeEventCount} related badge event(s).", silentCorrections.Count, outgoing.Length, suppressed);
+            _log.LogInformation("Rebaselining {CorrectionCount} approved correction(s) and {RulingCount} ruling(s). Suppressed {BadgeEventCount} standalone badge event(s).", silentCorrections.Count, restorations.Count, suppressed);
         }
         var suppressBadgeEvents = badgeEvents.Count > MaxBadgeEventsPerRecompute;
         if (suppressBadgeEvents)
@@ -135,13 +149,37 @@ CREATE TABLE IF NOT EXISTS {AwardsTable} (
             SuppressCorrectionAnnouncements(sqlite, tx, changedRules, correctedSlots);
 
             StoreAwardsIfChanged(sqlite, tx, awards);
+            foreach (var (id, entries) in restorations)
+                EventDataService.StoreRestorations(sqlite, tx, id, entries);
 
             AthleteDataCorrections.CompleteBadgeBaselines(sqlite, tx, silentCorrections);
             tx.Commit();
         });
 
+        if (restorations.Count > 0) _events.RefreshPublicEvents();
         if (!suppressBadgeEvents)
             CreateBadgeAwardEvents(badgeEvents);
+    }
+
+    private static CompetitionRuling.Restoration[] BuildRestorations(
+        IEnumerable<BadgeEventItem> changes, JsonArray before, JsonArray after, DateTime asOf)
+    {
+        // The overall podium also carries the global Age reduction medals. Pheno Age
+        // has separate placement Highlights, so its leader may not have a medal to recover.
+        var badges = changes.ToLookup(item => item.AthleteSlug, StringComparer.OrdinalIgnoreCase);
+        var athletes = badges.Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var previousLeader = AthleteDataService.BuildBiologicalAgeLeaderboard("pheno", before, asOf).FirstOrDefault()?.Slug;
+        var leader = AthleteDataService.BuildBiologicalAgeLeaderboard("pheno", after, asOf).FirstOrDefault()?.Slug;
+        var restoredPheno = previousLeader != leader ? leader : null;
+        if (restoredPheno is not null) athletes.Add(restoredPheno);
+
+        return athletes.Order(StringComparer.Ordinal).Select(slug =>
+        {
+            var gained = badges[slug].Select(item => new CompetitionRuling.RestoredBadge(
+                item.BadgeLabel, item.LeagueCategory, item.LeagueValue, item.Place)).ToArray();
+            var rank = gained.FirstOrDefault(item => item is { BadgeLabel: "Age reduction", LeagueCategory: "Global" })?.Place;
+            return new CompetitionRuling.Restoration(slug, rank, slug == restoredPheno ? 1 : null, gained);
+        }).ToArray();
     }
 
     private static void StoreAwardsIfChanged(SqliteConnection sqlite, SqliteTransaction tx, IReadOnlyList<AwardRow> awards)

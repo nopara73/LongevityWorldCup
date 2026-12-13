@@ -3412,20 +3412,30 @@
      color:#ffaaa6;
      background:rgb(239 68 68 / 15%);
  }
- #detailsModal .ruling-evidence{
+ #detailsModal .ruling-links{
+     display:flex;
+     flex-wrap:wrap;
+     justify-content:center;
+     column-gap:1.25rem;
+     max-width:100%;
+ }
+ #detailsModal .ruling-links a{
      display:inline-flex;
      align-items:center;
-     gap:.55rem;
+     gap:.45rem;
      min-height:44px;
      color:var(--athlete-modal-text);
      font-weight:600;
      font-size:.94rem;
+     text-decoration:none;
+ }
+ #detailsModal .ruling-links span{
      text-decoration:underline;
      text-decoration-color:rgb(255 255 255 / 40%);
      text-underline-offset:.22em;
  }
  #detailsModal .ruling-evidence i{ font-size:.74em; }
- #detailsModal .ruling-evidence:is(:hover,:focus-visible){ text-decoration-color:currentColor; }
+ #detailsModal .ruling-links a:is(:hover,:focus-visible) span{ text-decoration-color:currentColor; }
  #detailsModal #athleteRuling a:focus-visible{ outline:2px solid white; outline-offset:4px; }
  #detailsModal #athlete-profile > #athleteRuling:not([hidden]) + .athlete-links{ margin-top:.55rem; }
  #detailsModal #athlete-profile > #athleteRankings{

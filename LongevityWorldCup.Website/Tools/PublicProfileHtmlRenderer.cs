@@ -77,7 +77,7 @@ public static partial class PublicProfileHtmlRenderer
                 html = SetContent(html, "stickyAthleteName", name);
             }
             html = html.Replace("id=\"athleteRuling\" hidden", "id=\"athleteRuling\"", StringComparison.Ordinal)
-                .Replace("class=\"ruling-stamp\"", $"class=\"ruling-stamp\" href=\"{Encode(ruling["Ruling"]!.GetValue<string>())}\"", StringComparison.Ordinal)
+                .Replace(" data-ruling-link", $" data-ruling-link href=\"{Encode(ruling["Ruling"]!.GetValue<string>())}\"", StringComparison.Ordinal)
                 .Replace("class=\"ruling-evidence\"", $"class=\"ruling-evidence\" href=\"{Encode(ruling["Evidence"]!.GetValue<string>())}\"", StringComparison.Ordinal)
                 .Replace("id=\"athleteRankContainer\"", "id=\"athleteRankContainer\" hidden", StringComparison.Ordinal)
                 .Replace("<strong>Chronological age</strong>", "<strong>Age at last test</strong>", StringComparison.Ordinal);

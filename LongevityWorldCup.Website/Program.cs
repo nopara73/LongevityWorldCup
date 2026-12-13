@@ -393,14 +393,14 @@ namespace LongevityWorldCup.Website
                     hiddenMissingAthleteEvents);
             }
 
+            foreach (var ruling in app.Services.GetServices<CompetitionRuling>())
+                if (ruling.Disqualified.All(athlete => archivedSlugs.Contains(athlete.Slug)))
+                    ruling.RecordOnWebsite(events);
+
             if (enableStartupBadgeRefresh)
             {
                 app.Services.GetRequiredService<BadgeDataService>();
             }
-
-            foreach (var ruling in app.Services.GetServices<CompetitionRuling>())
-                if (ruling.Disqualified.All(athlete => archivedSlugs.Contains(athlete.Slug)))
-                    ruling.RecordOnWebsite(events);
 
             var lf = app.Services.GetRequiredService<ILoggerFactory>();
             EnvironmentHelpers.Log = lf.CreateLogger(nameof(EnvironmentHelpers));

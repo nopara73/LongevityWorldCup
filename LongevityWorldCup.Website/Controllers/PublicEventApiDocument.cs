@@ -48,6 +48,11 @@ public sealed class PublicEventApiDocument
     [JsonPropertyName("Artwork")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PublicEventArtworkDocument? Artwork { get; init; }
+
+    /// <summary>Placements and badges restored by this ruling, recorded at decision time for athlete Highlights.</summary>
+    [JsonPropertyName("Restorations")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CompetitionRuling.Restoration[]? Restorations { get; init; }
 }
 
 /// <summary>Attached public artwork and its destination. All three fields are present when Artwork is included.</summary>

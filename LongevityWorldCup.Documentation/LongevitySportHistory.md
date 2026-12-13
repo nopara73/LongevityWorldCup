@@ -105,11 +105,15 @@ Two days later, [Connor MacLeod](/athlete/connor-macleod) overtook him with a 50
 
 **Official ruling**
 
-Upon reviewing the [security footage](https://www.youtube.com/watch?v=DegHehO_nfc), we find that Connor MacLeod initiated the violence. We accept that Duncan MacLeod did not wish to fight. He had a clear opportunity to walk away. He chose to stay and killed the only competitor ranked ahead of him.
+We regret to report that Connor MacLeod (#1) was killed in a sword fight with Duncan MacLeod (#2).
+
+Upon reviewing the [security footage](https://www.youtube.com/watch?v=DegHehO_nfc), we find that Connor struck first. We accept that Duncan did not wish to fight. He had a clear opportunity to walk away. He chose to stay and killed the only competitor ranked ahead of him.
 
 Both athletes are disqualified. Their results are void. [Benjamin Garden](/athlete/benjamin-garden) returns to first place.
 
 The Longevity World Cup adopted [the MacLeod Amendment](/ruleset#the-macleod-amendment) following this decision.
+
+![Rule 05, the MacLeod Amendment. Competitors may reduce their own biological age. They may not reduce another competitor’s life expectancy.](../LongevityWorldCup.Website/wwwroot/assets/content-images/macleod-amendment.png)
 
 ### 2027 (announced) - Younger Contest
 

@@ -340,8 +340,11 @@
                     </span>
                     <h2 id="athleteName"></h2>
                     <div id="athleteRuling" hidden>
-                        <a class="ruling-stamp" aria-label="Disqualified. Read the official ruling">Disqualified</a>
-                        <a class="ruling-evidence" target="_blank" rel="noopener noreferrer"><i class="fa fa-play" aria-hidden="true"></i> Security footage</a>
+                        <a class="ruling-stamp" data-ruling-link aria-label="Disqualified. Read the official ruling">Disqualified</a>
+                        <div class="ruling-links">
+                            <a data-ruling-link><i class="fas fa-balance-scale" aria-hidden="true"></i><span>Official ruling</span></a>
+                            <a class="ruling-evidence" target="_blank" rel="noopener noreferrer"><i class="fa fa-play" aria-hidden="true"></i><span>Security footage</span></a>
+                        </div>
                     </div>
                     <div class="athlete-links">
                         <div class="athlete-share-wrapper">

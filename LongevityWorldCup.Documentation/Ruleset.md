@@ -37,7 +37,7 @@ Competitors may reduce their own biological age. They may not reduce another com
 
 An athlete who deliberately harms another competitor, attempts to do so or sabotages their results may be disqualified and forfeit all results, badges and prizes.
 
-[Read the ruling](/history#2026-december---the-macleod-ruling) · [Review the security footage](https://www.youtube.com/watch?v=DegHehO_nfc)
+Review [the security footage](https://www.youtube.com/watch?v=DegHehO_nfc) of the incident that set this precedent, or [read the ruling](/history#2026-december---the-macleod-ruling).
 
 ## FAQ
 

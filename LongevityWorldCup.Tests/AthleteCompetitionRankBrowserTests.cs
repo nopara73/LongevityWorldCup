@@ -489,8 +489,11 @@ public sealed class AthleteCompetitionRankBrowserTests(
         var href = await stamp.GetAttributeAsync("href");
         var evidence = await profile.Locator(".ruling-evidence").GetAttributeAsync("href");
         Assert.StartsWith("/history#", href);
+        var rulingLink = profile.GetByRole(AriaRole.Link, new() { Name = "Official ruling", Exact = true });
+        await Assertions.Expect(rulingLink).ToBeVisibleAsync();
+        Assert.Equal(href, await rulingLink.GetAttributeAsync("href"));
         Assert.StartsWith("https://www.youtube.com/watch?", evidence);
-        await stamp.PressAsync("Enter");
+        await (deceased ? stamp : rulingLink).PressAsync("Enter");
         await page.WaitForURLAsync("**" + href);
         var ruling = page.Locator("h3:target").Locator("..");
         await Assertions.Expect(ruling.Locator($"a[href='{evidence}']")).ToBeVisibleAsync();

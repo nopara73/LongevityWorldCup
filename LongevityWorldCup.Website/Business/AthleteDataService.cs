@@ -69,6 +69,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     private JsonArray _athletes = []; // Initialize to avoid nullability issue
     private JsonArray _archivedProfiles = [];
     private readonly CompetitionRuling[] _rulings;
+    internal IReadOnlyList<CompetitionRuling> Rulings => _rulings;
 
     public JsonArray Athletes => GetAthletesSnapshot();
 
@@ -1279,7 +1280,9 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
     private void ReloadCrowdStatsCore()
     {
-        var currentImageIds = GetCurrentProfileImageIds(StringComparer.Ordinal);
+        // Include the archived portraits for the counterfactual award calculation. Their
+        // existing guesses are read-only and never enter the competitive field.
+        var currentImageIds = GetCurrentProfileImageIds(StringComparer.Ordinal, includeArchived: true);
         var histories = _db.Run(sqlite =>
         {
             using var command = sqlite.CreateCommand();
@@ -1298,7 +1301,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
         lock (_athletesJsonLock)
         {
-            foreach (var athleteJson in _athletes.OfType<JsonObject>())
+            foreach (var athleteJson in _athletes.Concat(_archivedProfiles).OfType<JsonObject>())
             {
                 var slug = athleteJson["AthleteSlug"]!.GetValue<string>();
                 var (median, count) = stats.GetValueOrDefault(slug);
@@ -1637,13 +1640,17 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         return entry is not null;
     }
 
-    internal IReadOnlyList<BiologicalAgeLeaderboardEntry> GetBiologicalAgeLeaderboard(string clock)
+    internal IReadOnlyList<BiologicalAgeLeaderboardEntry> GetBiologicalAgeLeaderboard(string clock) =>
+        BuildBiologicalAgeLeaderboard(clock, GetAthletesSnapshot(), DateTime.UtcNow.Date);
+
+    internal static IReadOnlyList<BiologicalAgeLeaderboardEntry> BuildBiologicalAgeLeaderboard(
+        string clock, JsonArray athletes, DateTime asOf)
     {
         if (!string.Equals(clock, "pheno", StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(clock, "bortz", StringComparison.OrdinalIgnoreCase))
             return [];
         var useBortz = string.Equals(clock, "bortz", StringComparison.OrdinalIgnoreCase);
-        var stats = PhenoStatsCalculator.BuildAll(GetAthletesSnapshot(), DateTime.UtcNow.Date);
+        var stats = PhenoStatsCalculator.BuildAll(athletes, asOf);
         var ranked = stats.Values
             .Where(result => result.DobUtc.HasValue)
             .Select(result => new
@@ -2583,11 +2590,11 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         return newlyJoined;
     }
 
-    private Dictionary<string, string> GetCurrentProfileImageIds(StringComparer comparer)
+    private Dictionary<string, string> GetCurrentProfileImageIds(StringComparer comparer, bool includeArchived = false)
     {
         lock (_athletesJsonLock)
         {
-            return _athletes
+            return (includeArchived ? _athletes.Concat(_archivedProfiles) : _athletes)
                 .OfType<JsonObject>()
                 .Select(athlete => (
                     Slug: athlete["AthleteSlug"]?.GetValue<string>() ?? "",

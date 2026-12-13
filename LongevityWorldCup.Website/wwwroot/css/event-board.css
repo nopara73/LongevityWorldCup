@@ -626,6 +626,9 @@
     height:auto;
     border-radius:12px;
 }
+.custom-event-body > .custom-event-artwork:last-child:not(:first-child){
+    margin:16px 0 0;
+}
 
 .custom-event-expander,
 .custom-event-expander:focus,

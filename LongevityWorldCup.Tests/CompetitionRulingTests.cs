@@ -30,6 +30,7 @@ public sealed class CompetitionRulingTests
         {
             string[] remaining;
             HashSet<string> original;
+            string? recordedRestorations = null;
             using (var before = Open(beforeRuling: true))
             {
                 var rows = Standings(before);
@@ -74,6 +75,20 @@ public sealed class CompetitionRulingTests
                 Assert.Equal(ruling.Id.ToString("N"), decision.Id);
                 Assert.Contains(ruling.Evidence, decision.Text);
                 Assert.Contains(ruling.Permalink, decision.Text);
+                var published = decision.ToJson();
+                Assert.EndsWith(CompetitionRuling.Amendment, published["Artwork"]!["LinkUrl"]!.GetValue<string>());
+                var changes = published["Restorations"]!.AsArray();
+                recordedRestorations ??= changes.ToJsonString();
+                Assert.Equal(recordedRestorations, changes.ToJsonString());
+                Assert.DoesNotContain(changes, row => disqualified.Contains(row!["AthleteSlug"]!.GetValue<string>()));
+                var winner = Assert.Single(changes, row => row!["Rank"]?.GetValue<int>() == 1)!;
+                Assert.Equal(remaining[0], winner["AthleteSlug"]!.GetValue<string>());
+                var winnerGold = winner["Badges"]!.AsArray().Where(b =>
+                    b!["BadgeLabel"]!.GetValue<string>() == "Age reduction" && b["Place"]!.GetValue<int>() == 1)
+                    .Select(b => b!["LeagueCategory"]!.GetValue<string>()).Order().ToArray();
+                Assert.Equal(new[] { "Division", "Global" }, winnerGold);
+                var pheno = Assert.Single(changes, row => row!["PhenoRank"]?.GetValue<int>() == 1);
+                Assert.Equal(athletes.GetBiologicalAgeLeaderboard("pheno")[0].Slug, pheno!["AthleteSlug"]!.GetValue<string>());
                 Assert.Equal(1, Count(after, $"Events WHERE Id='{decision.Id}' AND SlackProcessed=1 AND XProcessed=1 AND FacebookProcessed=1 AND ThreadsProcessed=1"));
                 Assert.Equal(7, Count(after, $"SocialDeliveries WHERE EventId='{decision.Id}' AND Status='skipped'"));
             }

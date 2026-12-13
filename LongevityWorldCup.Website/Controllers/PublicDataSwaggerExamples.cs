@@ -42,6 +42,10 @@ public sealed class PublicDataSwaggerExamples : IOperationFilter
                     `LinkUrl` is the announcement's original destination and can point outside Longevity World Cup.
                     Use `AltText` as the image description. Artwork is separate from the stored `Text` payload.
 
+                    A ruling can include `Restorations`. Each entry identifies an `AthleteSlug` and the overall
+                    `Rank`, `PhenoRank` or `Badges` restored on that date. Athlete profiles show these changes
+                    under the original ruling without counting them as new competitive results.
+
                     | Type | Name | Meaning and Text payload |
                     | --- | --- | --- |
                     | 0 | General | General announcement; free text. |

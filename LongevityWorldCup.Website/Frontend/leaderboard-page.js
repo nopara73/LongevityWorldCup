@@ -6418,7 +6418,7 @@ function populateModal(fullAthleteData, athleteData, rankSummary) {
     getRuntimeElementById('chronologicalAgeContainer').querySelector('strong').textContent =
         ruling?.AsOf ? 'Age at last test' : 'Chronological age';
     if (ruling) {
-        decision.querySelector('.ruling-stamp').href = ruling.Ruling;
+        for (const link of decision.querySelectorAll('[data-ruling-link]')) link.href = ruling.Ruling;
         decision.querySelector('.ruling-evidence').href = ruling.Evidence;
         if (ruling.Deceased) {
             for (const heading of [athleteNameElement, stickyAthleteName]) {

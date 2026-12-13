@@ -9,6 +9,8 @@ namespace LongevityWorldCup.Website.Business;
 
 public record EventItem(string Id, EventType Type, string Text, DateTime OccurredAtUtc, double Relevance, bool VisibleOnWebsite)
 {
+    internal string? RestorationsJson { get; init; }
+
     public JsonObject ToJson()
     {
         var json = new JsonObject
@@ -20,7 +22,16 @@ public record EventItem(string Id, EventType Type, string Text, DateTime Occurre
             ["Relevance"] = Relevance,
             ["VisibleOnWebsite"] = VisibleOnWebsite
         };
-        if (Type == EventType.CustomEvent && CustomEventArtwork.ForLinkedPage(Text) is { } artwork)
+        if (RestorationsJson is not null)
+            json["Restorations"] = JsonNode.Parse(RestorationsJson);
+        if (Type == EventType.CustomEvent && Id == CompetitionRuling.MacLeod.Id.ToString("N"))
+            json["Artwork"] = new JsonObject
+            {
+                ["ImageUrl"] = SitemapService.SiteBaseUrl + "/assets/content-images/macleod-amendment.png",
+                ["AltText"] = "Rule 05, the MacLeod Amendment. Competitors may reduce their own biological age. They may not reduce another competitor’s life expectancy.",
+                ["LinkUrl"] = SitemapService.SiteBaseUrl + CompetitionRuling.Amendment
+            };
+        else if (Type == EventType.CustomEvent && CustomEventArtwork.ForLinkedPage(Text) is { } artwork)
             json["Artwork"] = new JsonObject
             {
                 ["ImageUrl"] = artwork.PublicUrl,
@@ -1732,15 +1743,15 @@ public sealed partial class EventDataService : IDisposable
         });
     }
 
+    private const string SelectEventRows =
+        "SELECT Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite, Restorations FROM Events";
+
     internal IReadOnlyList<EventItem> GetFeedCandidates() => _db.Run(sqlite =>
     {
         using var command = sqlite.CreateCommand();
         // The feed orders parsed timestamps and ordinal IDs, then takes the
         // first readable entries. Profile-only Events never enter that selection.
-        command.CommandText = """
-            SELECT Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite FROM Events
-            WHERE VisibleOnWebsite = 1 AND Type NOT IN (@accepted, @seasonResult);
-            """;
+        command.CommandText = SelectEventRows + " WHERE VisibleOnWebsite = 1 AND Type NOT IN (@accepted, @seasonResult);";
         command.Parameters.AddWithValue("@accepted", (int)EventType.TestResultAccepted);
         command.Parameters.AddWithValue("@seasonResult", (int)EventType.SeasonFinalResult);
         return ReadEventRows(command);
@@ -1783,7 +1794,7 @@ public sealed partial class EventDataService : IDisposable
         }
 
         var sql =
-            "SELECT Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite FROM Events" +
+            SelectEventRows +
             (filters.Count > 0 ? " WHERE " + string.Join(" AND ", filters) : "") +
             $" ORDER BY OccurredAt {(newestFirst ? "DESC" : "ASC")}, CASE " +
             $"WHEN Type = {(int)EventType.Joined} THEN 0 " +
@@ -2045,6 +2056,20 @@ public sealed partial class EventDataService : IDisposable
         return updated;
     }
 
+    // Store the per-profile history on the single website ruling, in the same transaction
+    // as the awards. Never turn an administrative change into a competitive social event.
+    internal static void StoreRestorations(SqliteConnection sqlite, SqliteTransaction tx,
+        Guid rulingId, CompetitionRuling.Restoration[] restorations)
+    {
+        using var command = sqlite.CreateCommand();
+        command.Transaction = tx;
+        command.CommandText = "UPDATE Events SET Restorations=@results WHERE Id=@id AND Type=@type AND Restorations IS NULL";
+        command.Parameters.AddWithValue("@id", rulingId.ToString("N"));
+        command.Parameters.AddWithValue("@type", (int)EventType.CustomEvent);
+        command.Parameters.AddWithValue("@results", JsonSerializer.Serialize(restorations));
+        command.ExecuteNonQuery();
+    }
+
     public void ReloadIntoCache() => RefreshPublicEvents(force: true);
 
     internal void RefreshPublicEvents(bool force = false)
@@ -2074,7 +2099,10 @@ public sealed partial class EventDataService : IDisposable
         var visibleOnWebsite = r.GetInt32(5) != 0;
 
         var type = Enum.IsDefined(typeof(EventType), typeInt) ? (EventType)typeInt : EventType.General;
-        return new EventItem(id, type, text, occurred, relevance, visibleOnWebsite);
+        return new EventItem(id, type, text, occurred, relevance, visibleOnWebsite)
+        {
+            RestorationsJson = r.IsDBNull(6) ? null : r.GetString(6)
+        };
     }
 
     internal static bool IsAthleteCentricEventType(EventType type) =>
