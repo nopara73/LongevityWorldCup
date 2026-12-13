@@ -402,6 +402,8 @@ namespace LongevityWorldCup.Website
                 app.Services.GetRequiredService<BadgeDataService>();
             }
 
+            events.StartEventDispatch();
+
             var lf = app.Services.GetRequiredService<ILoggerFactory>();
             EnvironmentHelpers.Log = lf.CreateLogger(nameof(EnvironmentHelpers));
             var assetVersionProvider = app.Services.GetRequiredService<AssetVersionProvider>();

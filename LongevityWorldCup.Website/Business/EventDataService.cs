@@ -142,7 +142,8 @@ public sealed partial class EventDataService : IDisposable
     private readonly ThreadsEventService _threadsEvents;
     private readonly FacebookEventService _facebookEvents;
     private readonly ILogger<EventDataService> _log;
-    private readonly bool _enableEventDispatch;
+    private readonly bool _dispatchConfigured;
+    private volatile bool _enableEventDispatch;
     private readonly bool _telegramConfigured;
     private readonly AthleteDataCorrections _corrections;
     private readonly AssetVersionProvider? _assetVersions;
@@ -172,7 +173,7 @@ public sealed partial class EventDataService : IDisposable
         _facebookEvents = facebookEvents;
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _log = log;
-        _enableEventDispatch = configuration.GetValue("EnableEventDispatch", !env.IsDevelopment());
+        _dispatchConfigured = configuration.GetValue("EnableEventDispatch", !env.IsDevelopment());
         _telegramConfigured = config?.Telegram is not null;
         _corrections = corrections ?? new AthleteDataCorrections();
 
@@ -191,14 +192,19 @@ public sealed partial class EventDataService : IDisposable
         if (_telegramConfigured)
             SocialDeliveryStore.InitializeChannel(_db, SocialDeliveryStore.Telegram, baselineSelectedTargets: true);
 
-        if (_enableEventDispatch)
-        {
-            ProcessPendingSlackEvents();
-            ProcessPendingImmediateCustomEvents();
-        }
         ReloadIntoCache();
 
         _db.DatabaseChanged += OnDatabaseChanged;
+    }
+
+    // Startup reconciliation can change the database. Do not claim or buffer a
+    // pending result until missing athletes and disqualifications are resolved.
+    internal void StartEventDispatch()
+    {
+        if (!_dispatchConfigured) return;
+        _enableEventDispatch = true;
+        ProcessPendingSlackEvents();
+        ProcessPendingImmediateCustomEvents();
     }
 
     private void OnDatabaseChanged()
