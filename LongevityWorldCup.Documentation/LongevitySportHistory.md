@@ -107,7 +107,7 @@ Two days later, [Connor MacLeod](/athlete/connor-macleod) overtook him with a 50
 
 We regret to report that Connor MacLeod (#1) was killed in a sword fight with Duncan MacLeod (#2).
 
-Upon reviewing the [security footage](https://www.youtube.com/watch?v=DegHehO_nfc), we find that Connor struck first. We accept that Duncan did not wish to fight. He had a clear opportunity to walk away. He chose to stay and killed the only competitor ranked ahead of him.
+Upon reviewing the [security footage](https://www.youtube.com/watch?v=DegHehO_nfc), we find that Connor struck first. Duncan’s initial reluctance to fight is clear. So is the moment he could have walked away. He chose to stay and killed the only competitor ranked ahead of him.
 
 Both athletes are disqualified. Their results are void. [Benjamin Garden](/athlete/benjamin-garden) returns to first place.
 

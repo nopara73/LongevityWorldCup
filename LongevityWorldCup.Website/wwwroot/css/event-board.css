@@ -565,7 +565,8 @@
 }
 
 .events-board tbody tr.custom-event-details .details-cell{
-    padding:0 20px;
+    /* This cell spans the table, including the timeline. Start at the headline. */
+    padding:0 var(--feed-pad-x,20px) 0 var(--event-message-start,20px);
     background:var(--details-bg);
     border-top:0;
 }
@@ -713,7 +714,7 @@
             opacity var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease),
             visibility 0s var(--lwc-duration-normal, 220ms);
 }
-.custom-event-body{min-height:0;overflow:hidden}
+.custom-event-body{min-height:0;overflow:hidden;overflow-wrap:anywhere}
 
 .events-board tbody tr.custom-event-row.is-open + tr.custom-event-details .custom-event-content{
     padding:10px 0;

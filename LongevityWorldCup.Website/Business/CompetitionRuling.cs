@@ -28,8 +28,8 @@ public sealed record CompetitionRuling(
         "https://www.youtube.com/watch?v=DegHehO_nfc",
         "Connor and Duncan MacLeod disqualified",
         "We regret to report that [mention](connor_macleod) (#1) was killed in a sword fight with [mention](duncan_macleod) (#2).",
-        "we find that Connor struck first. We accept that Duncan did not wish to fight. " +
-        "He had a clear opportunity to walk away. He chose to stay and killed the only competitor ranked ahead of him.\n\n" +
+        "we find that Connor struck first. Duncan’s initial reluctance to fight is clear. " +
+        "So is the moment he could have walked away. He chose to stay and killed the only competitor ranked ahead of him.\n\n" +
         "Both athletes forfeit their results. Benjamin Garden returns to first place.",
         new Athlete("connor_macleod", Deceased: true), new Athlete("duncan_macleod"));
 
