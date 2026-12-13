@@ -94,23 +94,17 @@ public sealed class AthleteProfileDocumentBrowserTests(
                     if (style.boxShadow !== 'none') failures.push(`${selector}: extra shadow`);
                 }
 
-                const attached = (upper, lower) => {
-                    const a = document.querySelector(upper), b = document.querySelector(lower);
-                    if (!visible(a) || !visible(b)) return;
-                    const gap = b.getBoundingClientRect().top - a.getBoundingClientRect().bottom;
-                    if (Math.abs(gap) > 1) failures.push(`${lower} should continue ${upper} (gap ${Math.round(gap)})`);
-                    if (parseFloat(getComputedStyle(a).borderBottomLeftRadius) !== 0 || parseFloat(getComputedStyle(b).borderTopLeftRadius) !== 0)
-                        failures.push(`${upper} and ${lower} should share one card`);
-                };
-                attached('#athleteRankings', '#modalBadgeStrip');
-
                 const ranks = [...document.querySelectorAll('#athleteRankings a')];
                 if (ranks.length > 1 && ranks.some(link => Math.abs(link.getBoundingClientRect().top - ranks[0].getBoundingClientRect().top) > 1))
                     failures.push('rank cells should share the card band');
 
-                const gaps = [['#ageVisualization', '#athlete-stats'], ['#athlete-stats', '#athlete-biomarkers'],
-                    ['#athlete-biomarkers', '#athlete-proofs'], ['#athlete-proofs', '#detailsModal .events-embed']]
-                    .map(([a, b]) => [document.querySelector(a), document.querySelector(b)])
+                // The open quote keeps its own lead-in; every framed neighbour shares one gap.
+                const q = selector => document.querySelector(selector);
+                const firstVisible = (...selectors) => selectors.map(q).find(visible);
+                const gaps = [[q('#athleteRankings'), q('#ageVisualization')], [q('#ageVisualization'), q('#athlete-stats')],
+                    [q('#athlete-stats'), q('#modalBadgeStrip')],
+                    [firstVisible('#athleteBio', '#modalBadgeStrip', '#athlete-stats'), q('#athlete-biomarkers')],
+                    [q('#athlete-biomarkers'), q('#athlete-proofs')], [q('#athlete-proofs'), q('#detailsModal .events-embed')]]
                     .filter(([a, b]) => visible(a) && visible(b))
                     .map(([a, b]) => Math.round(b.getBoundingClientRect().top - a.getBoundingClientRect().bottom));
                 if (gaps.some(gap => Math.abs(gap - gaps[0]) > 1)) failures.push(`uneven section gaps ${gaps.join(', ')}`);
@@ -122,6 +116,43 @@ public sealed class AthleteProfileDocumentBrowserTests(
             """);
         Assert.True(problems.Length == 0, $"{width}px: {string.Join("; ", problems)}");
         await FlowActionDockBrowserTests.ExpectNoHorizontalOverflowAsync(page);
+    }
+
+    [Theory]
+    [InlineData(1280, 720, true)]
+    [InlineData(1440, 900, false)]
+    [InlineData(390, 844, true)]
+    [InlineData(375, 667, false)]
+    public async Task OpeningAProfile_LeadsWithTheAthletesResult(int width, int height, bool dark)
+    {
+        await using var context = await NewContextAsync(width, height, dark);
+        var page = await OpenProfileAsync(context);
+
+        var problems = await page.EvaluateAsync<string[]>(
+            """
+            () => {
+                const failures = [];
+                const content = document.querySelector('#detailsModal .modal-content');
+                if (content.scrollTop > 1) failures.push(`opened scrolled to ${Math.round(content.scrollTop)}`);
+                const value = document.getElementById('ageRadarCenterValue');
+                if (!/\d/.test(value.textContent)) failures.push(`result reads "${value.textContent}"`);
+                const fold = Math.min(content.getBoundingClientRect().bottom, innerHeight);
+                const box = value.getBoundingClientRect();
+                if (!value.getClientRects().length) failures.push('result is not shown');
+                else if (box.bottom > fold + 1) failures.push(`result starts ${Math.round(box.bottom - fold)}px below the first screen`);
+
+                // Who, their standing, their result; its date and radar explain it, then the details.
+                const order = ['#athleteName', '#athleteRankings', '#ageClockSwitch', '#ageRadarCenter', '#ageResultPicker',
+                    '#ageRadarWrapper', '#athlete-stats', '#modalBadgeStrip', '#athleteBio', '#athlete-biomarkers']
+                    .map(selector => [selector, document.querySelector(selector)])
+                    .filter(([, element]) => element && element.getClientRects().length && element.getBoundingClientRect().height > 0);
+                for (let i = 1; i < order.length; i++)
+                    if (order[i][1].getBoundingClientRect().top < order[i - 1][1].getBoundingClientRect().bottom - 1)
+                        failures.push(`${order[i][0]} should follow ${order[i - 1][0]}`);
+                return failures;
+            }
+            """);
+        Assert.True(problems.Length == 0, $"{width}x{height}: {string.Join("; ", problems)}");
     }
 
     [Theory]

@@ -269,8 +269,10 @@
     border-color: var(--athlete-modal-cream-border, rgba(246,244,237,.52));
     box-shadow: none;
 }
+/* The result heads its card under the clock tabs; its date and the radar follow. */
 #detailsModal .age-radar-summary {
     gap: 0 var(--lwc-space-3, .75rem);
+    margin-block: var(--lwc-space-2, .5rem) var(--lwc-space-4, 1rem);
     padding: var(--lwc-space-3, .75rem) var(--lwc-space-2, .5rem);
 }
 #detailsModal .age-radar-summary .age-diff {

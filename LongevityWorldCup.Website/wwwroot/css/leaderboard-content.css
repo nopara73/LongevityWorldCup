@@ -3368,7 +3368,7 @@
  #detailsModal .modal-content > .events-embed{ margin-bottom:var(--athlete-doc-gap); }
  #detailsModal .modal-content > #athlete-biomarkers{ margin-bottom:0; }
 
- /* Hero: portrait, name, then the rank card. */
+ /* Hero: portrait, name, then the rank card. The result card follows it. */
  #detailsModal #athleteName{
      margin:1.6rem 0 0;
      line-height:1.15;
@@ -3397,17 +3397,7 @@
  #detailsModal #athleteRankings a:hover,
  #detailsModal #athleteRankings a:focus-visible{ background:var(--athlete-modal-card-hover); }
  #detailsModal #athleteRankings a:focus-visible{ outline-offset:-3px; }
- /* The badges hang under the ranks as the body of the same card. */
- #detailsModal #athlete-profile:has(> #modalBadgeStrip:not(:empty)) > #athleteRankings:not([hidden]){
-     border-bottom-left-radius:0;
-     border-bottom-right-radius:0;
- }
- #detailsModal #athlete-profile > #athleteRankings:not([hidden]) ~ #modalBadgeStrip{
-     margin-top:0;
-     border-top:0;
-     border-top-left-radius:0;
-     border-top-right-radius:0;
- }
+ /* The badge cabinet follows the age data as its own card. */
  #detailsModal #athlete-profile > #modalBadgeStrip:empty{ display:none; }
  /* Badge names remain readable when visitors enlarge text. The generic strip's
     two-line clamp otherwise hides part of the athlete's earned title. */
@@ -3418,7 +3408,7 @@
  }
 
  /* The why stays an open pull quote: the one unframed voice between the
-    rank card and the data cards, held to the same rhythm. */
+    badge cabinet and the results history, held to the same rhythm. */
  #detailsModal #athleteBio{
      margin:calc(var(--athlete-doc-gap) + .25rem) auto 0;
  }
@@ -5494,9 +5484,10 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     #detailsModal .modal-sticky-header .sticky-athlete-name{ white-space:nowrap; }
 }
 
-/* Portrait: a little smaller, so the name, actions and ranks share the first view. */
+/* Portrait: a little smaller, so the name, actions, ranks and the athlete's result share
+   the first view. Short windows take that room from the portrait. */
 #detailsModal #athlete-profile .portrait-wrapper{
-    width:min(56%, 236px);
+    width:min(56%, 236px, max(140px, 100dvh - 540px));
     max-width:236px;
 }
 /* The flag sits on the rim opposite the PRO badge and leads to the flag's team. */
