@@ -11,7 +11,7 @@ public record EventItem(string Id, EventType Type, string Text, DateTime Occurre
 {
     internal string? RestorationsJson { get; init; }
 
-    public JsonObject ToJson()
+    public JsonObject ToJson(AssetVersionProvider? assetVersions = null)
     {
         var json = new JsonObject
         {
@@ -25,12 +25,15 @@ public record EventItem(string Id, EventType Type, string Text, DateTime Occurre
         if (RestorationsJson is not null)
             json["Restorations"] = JsonNode.Parse(RestorationsJson);
         if (Type == EventType.CustomEvent && Id == CompetitionRuling.MacLeod.Id.ToString("N"))
+        {
+            const string image = "/assets/content-images/macleod-amendment.png";
             json["Artwork"] = new JsonObject
             {
-                ["ImageUrl"] = SitemapService.SiteBaseUrl + "/assets/content-images/macleod-amendment.png",
+                ["ImageUrl"] = SitemapService.SiteBaseUrl + (assetVersions?.AppendVersion(image) ?? image),
                 ["AltText"] = "Rule 05, the MacLeod Amendment. Competitors may reduce their own biological age. They may not reduce another competitor’s life expectancy.",
                 ["LinkUrl"] = SitemapService.SiteBaseUrl + CompetitionRuling.Amendment
             };
+        }
         else if (Type == EventType.CustomEvent && CustomEventArtwork.ForLinkedPage(Text) is { } artwork)
             json["Artwork"] = new JsonObject
             {
@@ -142,6 +145,7 @@ public sealed partial class EventDataService : IDisposable
     private readonly bool _enableEventDispatch;
     private readonly bool _telegramConfigured;
     private readonly AthleteDataCorrections _corrections;
+    private readonly AssetVersionProvider? _assetVersions;
     private int _processingImmediateCustomEvents;
     private long? _cachedPublicRevision;
 
@@ -159,8 +163,9 @@ public sealed partial class EventDataService : IDisposable
     internal PublicFeedSnapshot PublicFeed => Volatile.Read(ref _publicFeed);
     public JsonArray Events => PublicFeed.Events;
 
-    public EventDataService(IWebHostEnvironment env, SlackEventService slackEvents, XEventService xEvents, ThreadsEventService threadsEvents, FacebookEventService facebookEvents, DatabaseManager db, ILogger<EventDataService> log, IConfiguration configuration, AthleteDataCorrections? corrections = null, Config? config = null)
+    public EventDataService(IWebHostEnvironment env, SlackEventService slackEvents, XEventService xEvents, ThreadsEventService threadsEvents, FacebookEventService facebookEvents, DatabaseManager db, ILogger<EventDataService> log, IConfiguration configuration, AthleteDataCorrections? corrections = null, Config? config = null, AssetVersionProvider? assetVersions = null)
     {
+        _assetVersions = assetVersions;
         _slackEvents = slackEvents;
         _xEvents = xEvents;
         _threadsEvents = threadsEvents;
@@ -2083,7 +2088,7 @@ public sealed partial class EventDataService : IDisposable
             if (!force && _cachedPublicRevision == revision) return;
             var arr = new JsonArray();
             foreach (var e in GetEvents(visibleOnWebsite: true))
-                arr.Add(e.ToJson());
+                arr.Add(e.ToJson(_assetVersions));
             Volatile.Write(ref _publicFeed, new PublicFeedSnapshot(arr));
             _cachedPublicRevision = revision;
         });

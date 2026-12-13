@@ -165,9 +165,10 @@ public static partial class HtmlAssetPlaceholders
     public static string Replace(string html, Func<string, string> appendVersion)
     {
         var versions = new Dictionary<string, string>(StringComparer.Ordinal);
-        return AssetPlaceholder().Replace(html, match =>
+        return AssetReference().Replace(html, match =>
         {
-            if (!Paths.TryGetValue(match.Value, out var path))
+            var path = match.Value;
+            if (path[0] != '/' && !Paths.TryGetValue(match.Value, out path))
                 return match.Value;
 
             if (!versions.TryGetValue(path, out var versionedPath))
@@ -180,6 +181,7 @@ public static partial class HtmlAssetPlaceholders
         });
     }
 
-    [GeneratedRegex(@"\{\{ASSET_[A-Z0-9_]+\}\}", RegexOptions.CultureInvariant)]
-    private static partial Regex AssetPlaceholder();
+    // Markdown pages emit local image paths directly so the source still renders on GitHub.
+    [GeneratedRegex(@"\{\{ASSET_[A-Z0-9_]+\}\}|(?<=<img src="")/assets/content-images/[\w/-]+\.(?:png|jpe?g|webp|avif|svg)(?="")", RegexOptions.CultureInvariant)]
+    private static partial Regex AssetReference();
 }
