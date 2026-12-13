@@ -454,7 +454,8 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
         color: var(--dark-text-color);
     }
 
-    .bioageform input,
+    /* Text fields only: a checkbox given this box becomes a 26x44 bar. */
+    .bioageform input:not(:where([type="checkbox"], [type="radio"])),
     .bioageform select {
         width: 100%;
         min-width: 0;
