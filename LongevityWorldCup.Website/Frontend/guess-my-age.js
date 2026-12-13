@@ -160,7 +160,7 @@ const resetObserver = new MutationObserver(mutations => {
         gmaCard.style.removeProperty('--gma-exit-height');
         gmaCard.classList.remove('is-submitting', 'is-revealing');
 
-        gmaBubble.classList.remove('gma-bubble-inactive', 'gma-bubble-overlap');
+        gmaBubble.classList.remove('gma-bubble-inactive', 'gma-bubble-overlap', 'gma-bubble-settled', 'gma-bubble-beside');
 
         const oldRealBubble = document.getElementById('gmaRealBubble');
         if (oldRealBubble) oldRealBubble.remove();
@@ -284,6 +284,8 @@ function syncRange(event) {
         // The reveal can leave explicit positions behind. A fresh round follows the native thumb again.
         gmaRange.style.removeProperty('--percent');
         gmaBubble.style.removeProperty('left');
+        gmaBubble.style.removeProperty('top');
+        delete gmaBubble.dataset.tone;
         gmaBubble.classList.remove('gma-roll-up', 'gma-roll-down');
         gmaDialHand?.classList.remove('is-clicking');
         return;
@@ -373,6 +375,7 @@ function syncGmaGeometry() {
     const revealedAge = Number.parseFloat(realBubble.dataset.age || realBubble.textContent);
     if (Number.isFinite(revealedAge)) positionGmaBubble(realBubble, revealedAge);
     positionGmaGap();
+    placeGmaSettledGuess();
 }
 
 // After the reveal, a dimension line under the track spans the guess and the real age,
@@ -403,6 +406,39 @@ function showGmaGap(guess, actual, tone) {
     gap.dataset.tone = tone;
     gmaSliderWrap.insertBefore(gap, gmaBubble);
     positionGmaGap();
+    gmaBubble.dataset.tone = tone;
+    gmaBubble.classList.add('gma-bubble-settled');
+    placeGmaSettledGuess();
+}
+
+// The settled guess stays readable next to the answer. A guess close enough to sit under the
+// answer moves beside it, on the side it fell, and drops its pointer; the line below keeps the
+// true distance. Bubbles may overhang the slider into the card's padding, never past the card.
+function placeGmaSettledGuess() {
+    const realBubble = document.getElementById('gmaRealBubble');
+    if (!realBubble || !gmaBubble.classList.contains('gma-bubble-settled')) return;
+    const guessLeft = gmaGeometryForAge(Number.parseFloat(gmaBubble.dataset.age)).bubbleLeft;
+    const answerLeft = gmaGeometryForAge(Number.parseFloat(realBubble.dataset.age)).bubbleLeft;
+    if (guessLeft == null || answerLeft == null) return;
+    gmaBubble.style.top = `${realBubble.offsetTop + realBubble.offsetHeight - gmaBubble.offsetHeight}px`;
+    const half = gmaBubble.offsetWidth / 2;
+    const separation = half + realBubble.offsetWidth / 2 + 4;
+    const beside = Math.abs(guessLeft - answerLeft) < separation;
+    gmaBubble.classList.toggle('gma-bubble-beside', beside);
+    if (!beside) {
+        gmaBubble.style.left = `${guessLeft}px`;
+        return;
+    }
+    // Near an end of a crowded ruler the guess takes the answer's other side, and only tucks
+    // under the answer's edge when neither side has room.
+    const inCard = gmaSliderWrap.offsetParent === gmaCard;
+    const start = (inCard ? -gmaSliderWrap.offsetLeft : 0) + 4 + half;
+    const end = (inCard ? gmaCard.clientWidth - gmaSliderWrap.offsetLeft : gmaSliderWrap.clientWidth) - 4 - half;
+    const side = guessLeft < answerLeft ? -1 : 1;
+    const fits = left => left >= start && left <= end;
+    const left = [answerLeft + side * separation, answerLeft - side * separation].find(fits)
+        ?? Math.min(Math.max(answerLeft + side * separation, start), Math.max(start, end));
+    gmaBubble.style.left = `${left}px`;
 }
 
 window.addEventListener('resize', () => window.requestAnimationFrame(syncGmaGeometry), { passive: true });
@@ -1584,7 +1620,7 @@ function restoreGuessControls(message, focusTarget) {
     gmaRange.style.pointerEvents = '';
     setGmaRangeResultState(false);
     gmaSubmitBtn.disabled = false;
-    gmaBubble.classList.remove('gma-bubble-inactive', 'gma-bubble-overlap');
+    gmaBubble.classList.remove('gma-bubble-inactive', 'gma-bubble-overlap', 'gma-bubble-settled', 'gma-bubble-beside');
     document.getElementById('gmaRealBubble')?.remove();
     document.getElementById('gmaGap')?.remove();
     delete gmaCard.dataset.gmaReaction;

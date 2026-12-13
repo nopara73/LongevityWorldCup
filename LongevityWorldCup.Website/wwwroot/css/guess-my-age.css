@@ -1946,6 +1946,37 @@
     border-left-color: var(--athlete-modal-cream-border, rgba(246,244,237,.52));
     border-bottom-color: var(--athlete-modal-cream-border, rgba(246,244,237,.52));
 }
+/* After the reveal the guess stays on the ruler as an outline in the miss line's tone,
+   bottom-aligned with the answer. Beside the answer it has no pin; the line keeps the distance. */
+#detailsModal #gmaBubble.gma-bubble-settled {
+    --gma-guess-tone: var(--athlete-modal-cream, rgba(246,244,237,.92));
+    opacity: 1;
+    transform: translateX(-50%);
+    font-size: calc(var(--gma-bubble-font, 2.6rem) * 0.7);
+    padding: 0.27em 0.54em;
+    background: transparent;
+    color: var(--gma-guess-tone);
+    border-color: var(--gma-guess-tone);
+    box-shadow: none;
+}
+#detailsModal #gmaBubble.gma-bubble-settled[data-tone="crowd"] {
+    --gma-guess-tone: var(--lwc-accent-bright, #19c3d1);
+}
+#detailsModal #gmaBubble.gma-bubble-settled[data-tone="first"] {
+    --gma-guess-tone: #f4d260;
+}
+#detailsModal #gmaBubble.gma-bubble-settled::after {
+    bottom: -10px;
+    width: 2px;
+    height: 8px;
+    border: 0;
+    border-radius: 1px;
+    background: var(--gma-guess-tone);
+    transform: translateX(-50%);
+}
+#detailsModal #gmaBubble.gma-bubble-beside::after {
+    display: none;
+}
 /* Skip, Skip all and Submit are one row of equal-height pills spanning the slider. */
 #detailsModal .gma-actions {
     display: flex;

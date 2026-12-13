@@ -315,7 +315,11 @@ public sealed class GuessMyAgeStageAccessibilityBrowserTests(
         await GuessMyAgeBrowserTests.PauseClockAsync(page);
         await page.Locator(".gma-btn--primary").ClickAsync();
         await page.WaitForFunctionAsync("() => document.querySelector('#gmaRealBubble.is-settled')");
-        await Assertions.Expect(page.Locator("#gmaBubble")).ToHaveCSSAsync("opacity", overlap ? "0" : "0.4");
+        await Assertions.Expect(page.Locator("#gmaBubble")).ToHaveCSSAsync("opacity", "1");
+        // A guess that would sit under the answer moves beside it and drops its pin.
+        Assert.True(await page.Locator("#gmaBubble").EvaluateAsync<bool>(
+            "(guess, overlap) => { const g = guess.getBoundingClientRect(); const a = document.getElementById('gmaRealBubble').getBoundingClientRect(); return (g.left >= a.right || g.right <= a.left) && (getComputedStyle(guess, '::after').display === 'none') === overlap; }",
+            overlap));
         await Assertions.Expect(page.Locator("#gmaRealBubble")).ToHaveTextAsync("44");
         Assert.Contains($"Your guess: {guess}.", await page.Locator("#gmaStatus").TextContentAsync());
         await page.EvaluateAsync("() => window.openAthleteModalBySlug('aaron')");
