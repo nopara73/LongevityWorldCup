@@ -211,6 +211,42 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
         --order-value-row:2; --order-value-gap:.35rem;
     }
 }
+/* On phones a selected value takes only the width it needs, so names keep
+   theirs. Two selected fields share the end of the athlete's line: the
+   order-by value above the then-by value, each under its own heading. */
+@container ordered-board (max-width:32em) and (not (max-width:18.75em)) {
+    #athleteLeaderboard.leaderboard--ordered > table > :is(thead,tbody) > tr { --order-tracks:2.75rem minmax(6.5rem,1fr) fit-content(6.5rem); --order-column-gap:.5rem; }
+    /* Headings may reach further left than the values; both end at the row's edge. */
+    #athleteLeaderboard.leaderboard--ordered > table > thead > tr { --order-tracks:2.75rem minmax(min-content,1fr) fit-content(10rem); }
+    #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th[data-order-key="name"] .leaderboard-column-order { min-width:max-content; }
+    #athleteLeaderboard.leaderboard--ordered:where([data-order-columns="2"],[data-order-columns="1"]:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"]))) > table > :is(thead,tbody) > tr {
+        --order-name-column:2; --order-score-column:3; --order-first-column:3;
+        --order-value-row:1; --order-value-gap:0;
+    }
+    #athleteLeaderboard.leaderboard--ordered:where([data-order-columns="2"],[data-order-columns="1"]:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"]))) > table > thead > tr > :is(th[data-order-key="rank"],th[data-order-key="name"]),
+    #athleteLeaderboard.leaderboard--ordered:where([data-order-columns="2"],[data-order-columns="1"]:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"]))) > table > tbody > tr[data-athlete-name] > :is(.rank-td,.athlete-td) { grid-row:1 / span 2; }
+    #athleteLeaderboard.leaderboard--ordered:where([data-order-columns="2"],[data-order-columns="1"]:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"]))) > table > thead > tr > :is(th[data-order-key="rank"],th[data-order-key="name"]) { align-self:stretch; }
+    #athleteLeaderboard.leaderboard--ordered:where([data-order-columns="2"],[data-order-columns="1"]:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"]))) > table > thead > tr > th.leaderboard-order-column ~ th.leaderboard-order-column,
+    #athleteLeaderboard.leaderboard--ordered:where([data-order-columns="2"],[data-order-columns="1"]:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"]))) > table > tbody > tr[data-athlete-name] > .leaderboard-order-value ~ .leaderboard-order-value,
+    #athleteLeaderboard.leaderboard--ordered:has(th[data-order-key="metric"][data-order-level="1"]) > table > thead > tr > th.leaderboard-order-column,
+    #athleteLeaderboard.leaderboard--ordered:has(th[data-order-key="metric"][data-order-level="1"]) > table > tbody > tr[data-athlete-name] > .leaderboard-order-value,
+    #athleteLeaderboard.leaderboard--ordered:has(th[data-order-key="metric"][data-order-level="2"]) > table > thead > tr > th[data-order-key="metric"],
+    #athleteLeaderboard.leaderboard--ordered:has(th[data-order-key="metric"][data-order-level="2"]) > table > tbody > tr[data-athlete-name] > .age-reduction-td { grid-column:3; grid-row:2; }
+    /* Stacked headings share the column's width, so their level marks line up.
+       The arrow leads the name, and moves above it only when they cannot share
+       a line; the unit sits under the name. */
+    #athleteLeaderboard.leaderboard--ordered:where([data-order-columns="2"],[data-order-columns="1"]:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"]))) > table > thead > tr > th.leaderboard-order-column .leaderboard-column-order,
+    #athleteLeaderboard.leaderboard--ordered:where([data-order-columns="2"],[data-order-columns="1"]:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"]))) > table > thead > tr > th[data-order-key="metric"] .leaderboard-column-order { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; align-content:center; }
+    #athleteLeaderboard.leaderboard--ordered:where([data-order-columns="2"],[data-order-columns="1"]:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"]))) > table > thead > tr > th.leaderboard-order-column .leaderboard-column-order { width:100%; }
+    #athleteLeaderboard.leaderboard--ordered:where([data-order-columns="2"],[data-order-columns="1"]:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"]))) > table > thead > tr > th[data-order-key="metric"] .leaderboard-metric-heading { width:100%; justify-content:flex-end; }
+    #athleteLeaderboard.leaderboard--ordered:where([data-order-columns="2"],[data-order-columns="1"]:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"]))) > table > thead > tr > th:is(.leaderboard-order-column,[data-order-key="metric"]) .order-indicator { order:-1; margin-top:0; }
+    #athleteLeaderboard.leaderboard--ordered:where([data-order-columns="2"],[data-order-columns="1"]:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"]))) > table > thead > tr > th:is(.leaderboard-order-column,[data-order-key="metric"]) .order-heading-label { min-width:0; text-align:right; overflow-wrap:anywhere; }
+    #athleteLeaderboard.leaderboard--ordered:where([data-order-columns="2"],[data-order-columns="1"]:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"]))) > table > thead > tr > th.leaderboard-order-column small { flex-basis:100%; text-align:right; }
+    /* The then-by value only breaks ties, so it reads quieter than the order-by value. */
+    #athleteLeaderboard.leaderboard--ordered:where([data-order-columns="2"],[data-order-columns="1"]:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"]))) > table > tbody > tr[data-athlete-name] > .leaderboard-order-value ~ .leaderboard-order-value,
+    #athleteLeaderboard.leaderboard--ordered:has(th[data-order-key="metric"][data-order-level="1"]) > table > tbody > tr[data-athlete-name] > .leaderboard-order-value { font-size:.8rem; color:var(--lwc-muted); }
+    #athleteLeaderboard.leaderboard--ordered:has(th[data-order-key="metric"][data-order-level="2"]) > table > tbody > tr[data-athlete-name] > .age-reduction-td .age-reduction { font-size:.8rem; }
+}
 /* Stack before the longest selected heading outgrows its sort button. */
 @container ordered-board (max-width:18.75em) {
     #athleteLeaderboard.leaderboard--ordered > table > :is(thead,tbody) > tr {
@@ -232,6 +268,19 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
     #athleteLeaderboard.leaderboard--ordered > table > thead > tr > th[data-order-key="name"] { padding-left:0; }
     #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > .athlete-td { flex-direction:column; flex-wrap:nowrap; align-items:flex-start; }
     #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > .rank-td { align-self:start; min-height:var(--portrait-size); }
+}
+/* Below 769px the rank rail hangs over the board's end. Ordered values and
+   their headings clear it, as the official score does: beside the athlete
+   through the row's end padding, and under the athlete through their own. */
+@media (max-width:768px) {
+    @container ordered-board (not (max-width:18.75em)) {
+        #athleteLeaderboard.has-rank-rail.leaderboard--ordered > table > thead > tr,
+        #athleteLeaderboard.has-rank-rail.leaderboard--ordered > table > tbody > tr[data-athlete-name] { padding-right:calc(var(--rail-clearance, 48px) + 8px); }
+    }
+    @container ordered-board (max-width:18.75em) {
+        #athleteLeaderboard.has-rank-rail.leaderboard--ordered > table > thead > tr > :is(th.leaderboard-order-column,th[data-order-key="metric"]),
+        #athleteLeaderboard.has-rank-rail.leaderboard--ordered > table > tbody > tr[data-athlete-name] > :is(.leaderboard-order-value,.age-reduction-td) { padding-right:var(--rail-clearance, 48px); }
+    }
 }
 @media (max-width:360px) {
     .leaderboard-order-panel { padding:min(.75rem,12px); }

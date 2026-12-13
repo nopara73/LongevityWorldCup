@@ -63,6 +63,9 @@ main[data-leaderboard-page="full"] #athleteLeaderboard > table > thead th[data-o
     main[data-leaderboard-page="full"] #athleteLeaderboard > table > thead th[data-order-key]::after{ display:none; }
     main[data-leaderboard-page="full"] #athleteLeaderboard > table > thead th[data-order-level="1"] > button{ box-shadow:inset 0 -3px var(--lwc-accent); }
     main[data-leaderboard-page="full"] #athleteLeaderboard > table > thead th[data-order-level="2"] > button{ box-shadow:inset 0 -3px color-mix(in srgb, var(--lwc-accent) 35%, transparent); }
+    /* The score heading carries its help link beside the button; the mark spans both. */
+    main[data-leaderboard-page="full"] #athleteLeaderboard > table > thead th[data-order-level="1"] > .leaderboard-metric-heading{ box-shadow:inset 0 -3px var(--lwc-accent); }
+    main[data-leaderboard-page="full"] #athleteLeaderboard > table > thead th[data-order-level="2"] > .leaderboard-metric-heading{ box-shadow:inset 0 -3px color-mix(in srgb, var(--lwc-accent) 35%, transparent); }
 }
 
 /* 3) Ranking tabs: one ink bar replaces the per-tab underline. */
