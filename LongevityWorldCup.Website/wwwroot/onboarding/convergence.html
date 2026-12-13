@@ -1081,21 +1081,6 @@
                         </div>
                         <span id="profilePictureError" class="error-message" aria-live="polite" hidden></span>
                     </div>
-                    <div id="croppingPart" style="display:none">
-                        <div class="convergence-crop-preview">
-                            <div class="convergence-crop-stage">
-                                <img id="cropperImage" src="" alt="Selected profile image preview for cropping">
-                            </div>
-                        </div>
-                        <div class="convergence-upload-action flow-action-stack">
-                            <button type="button" id="cropButton" class="option-button flow-action">
-                                <span class="flow-action__label">Crop and save</span>
-                            </button>
-                            <button type="button" id="cancelProfileCropButton" class="option-button grey flow-action flow-action--secondary">
-                                <span class="flow-action__label">Cancel</span>
-                            </button>
-                        </div>
-                    </div>
                 </fieldset>
                 <fieldset id="proofUploadSection">
                     <div class="convergence-upload-action flow-action-stack">
@@ -1164,6 +1149,24 @@
             </form>
         </div>
     </main>
+    <!-- The crop opens over the page, as the same card Edit profile uses. -->
+    <div id="croppingPart" style="display:none">
+        <div class="convergence-crop-panel" role="dialog" aria-modal="true" aria-label="Crop profile picture" tabindex="-1">
+            <div class="convergence-crop-preview">
+                <div class="convergence-crop-stage">
+                    <img id="cropperImage" src="" alt="Selected profile image preview for cropping">
+                </div>
+            </div>
+            <div class="convergence-upload-action flow-action-stack">
+                <button type="button" id="cropButton" class="option-button flow-action">
+                    <span class="flow-action__label">Crop and save</span>
+                </button>
+                <button type="button" id="cancelProfileCropButton" class="option-button grey flow-action flow-action--secondary">
+                    <span class="flow-action__label">Cancel</span>
+                </button>
+            </div>
+        </div>
+    </div>
     <!--FOOTER-->
     <!-- JavaScript -->
     <script>
@@ -2283,7 +2286,7 @@
                 let target = targetId ? document.getElementById(targetId) : document.querySelector('h1');
                 if (stage === 4 && document.getElementById('croppingPart').style.display !== 'none') {
                     const cropButton = document.getElementById('cropButton');
-                    target = cropButton.disabled ? document.querySelector('h1') : cropButton;
+                    target = cropButton.disabled ? document.querySelector('#croppingPart [role="dialog"]') : cropButton;
                 }
                 target?.focus({ preventScroll: true });
             }
@@ -2659,6 +2662,53 @@
             let pendingProfileSource = null;
             let profileReadVersion = 0;
             const cropImage = document.getElementById('cropperImage');
+            const croppingPart = document.getElementById('croppingPart');
+            const cropPanel = croppingPart.querySelector('[role="dialog"]');
+            const cropBackgroundInert = new Map();
+            // The crop stays open while another stage shows, and returns with it.
+            let profileCropOpen = false;
+
+            function setCropBackgroundInert(inert) {
+                if (inert) {
+                    for (const element of document.body.children) {
+                        // The site alert can report a failed crop over the dialog.
+                        if (element === croppingPart || element.id === 'custom-alert' || element.id === 'loading-dialog'
+                            || element.tagName === 'SCRIPT' || element.tagName === 'STYLE') continue;
+                        cropBackgroundInert.set(element, element.inert);
+                        element.inert = true;
+                    }
+                    return;
+                }
+                cropBackgroundInert.forEach((wasInert, element) => { element.inert = wasInert; });
+                cropBackgroundInert.clear();
+            }
+
+            function syncProfileCropDialog() {
+                const visible = profileCropOpen && currentStage === 4;
+                if ((croppingPart.style.display !== 'none') === visible) return;
+                croppingPart.style.display = visible ? '' : 'none';
+                document.body.classList.toggle('convergence-cropping', visible);
+                setCropBackgroundInert(visible);
+            }
+
+            function openProfileCrop() {
+                profileCropOpen = true;
+                syncProfileCropDialog();
+                if (croppingPart.style.display !== 'none' && !cropPanel.contains(document.activeElement)) {
+                    cropPanel.focus({ preventScroll: true });
+                }
+            }
+
+            function closeProfileCrop() {
+                profileCropOpen = false;
+                syncProfileCropDialog();
+            }
+
+            croppingPart.addEventListener('keydown', event => {
+                if (event.key !== 'Escape' || encodingCropper) return;
+                event.preventDefault();
+                document.getElementById('cancelProfileCropButton').click();
+            });
 
             function clearCropper() {
                 cropImage.onerror = null;
@@ -2670,9 +2720,13 @@
             }
 
             function syncProfileCropLayout() {
-                document.getElementById('cropButton').disabled = !!encodingCropper || !cropper?.ready;
+                syncProfileCropDialog();
+                const cropButton = document.getElementById('cropButton');
+                cropButton.disabled = !!encodingCropper || !cropper?.ready;
                 document.getElementById('cancelProfileCropButton').disabled = !!encodingCropper;
                 if (!cropper?.ready) return;
+                // The dialog holds focus while the photo prepares; Crop takes it once ready.
+                if (!cropButton.disabled && document.activeElement === cropPanel) cropButton.focus({ preventScroll: true });
                 if (currentStage !== 4 || cropper === encodingCropper) {
                     cropper.disable();
                     return;
@@ -2693,8 +2747,7 @@
                 applicationProfilePending = false;
                 pendingProfileSource = null;
                 clearCropper();
-                document.getElementById('uploadPart').style.display = '';
-                document.getElementById('croppingPart').style.display = 'none';
+                closeProfileCrop();
                 if (currentStage === 4) document.getElementById('nextButton').disabled = !profilePic;
                 updateUploadButtons();
                 customAlert(message)
@@ -2712,8 +2765,7 @@
                     // Reading bytes successfully does not mean the browser can decode them.
                     cropImage.onerror = () => failProfileUpload(version);
                     LwcUploadPhoto.setCropImage(cropImage, source);
-                    document.getElementById('uploadPart').style.display = 'none';
-                    document.getElementById('croppingPart').style.display = '';
+                    openProfileCrop();
                     cropper = new LwcPortraitCropper(cropImage, {
                         error: () => failProfileUpload(version),
                         ready() {
@@ -2817,13 +2869,15 @@
 
                         clearCropper();
 
-                        document.getElementById('uploadPart').style.display = '';
-                        document.getElementById('croppingPart').style.display = 'none';
+                        closeProfileCrop();
 
                         const nextButton = document.getElementById('nextButton');
                         if (currentStage === 4) nextButton.disabled = false;
                         updateUploadButtons();
-                        if (currentStage === 4) LwcPortraitCropper.land(cropWindow, croppedImageDataURL, document.getElementById('profileImage'));
+                        if (currentStage === 4) {
+                            uploadButton?.focus({ preventScroll: true });
+                            LwcPortraitCropper.land(cropWindow, croppedImageDataURL, document.getElementById('profileImage'));
+                        }
                     } catch (_) {
                         if (version !== profileReadVersion || cropper !== activeCropper) return;
                         customAlert('Profile picture crop failed. Please try another image.')
@@ -2841,8 +2895,7 @@
                     ++profileReadVersion;
                     clearCropper();
 
-                    document.getElementById('uploadPart').style.display = '';
-                    document.getElementById('croppingPart').style.display = 'none';
+                    closeProfileCrop();
 
                     const nextButton = document.getElementById('nextButton');
                     nextButton.disabled = !profilePic;

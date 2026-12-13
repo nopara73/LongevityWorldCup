@@ -252,11 +252,45 @@
     animation: lwc-crop-land 460ms var(--lwc-ease-standard, ease) both;
 }
 
-/* ===== Application step: the crop card ===== */
+/* ===== Application step: the crop dialog, the same card as Edit profile's ===== */
 #croppingPart {
+    position: fixed;
+    inset: 0;
+    /* Under the site alert (10050), which can report a failed crop over it. */
+    z-index: 10000;
+    display: grid;
+    place-items: center;
+    padding: min(0.75rem, 12px);
+    box-sizing: border-box;
+    background: rgba(15, 23, 42, 0.58);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+    overscroll-behavior: contain;
+}
+
+body.convergence-cropping {
+    overflow: hidden;
+}
+
+.convergence-crop-panel {
     display: flex;
     flex-direction: column;
-    max-height: calc(100dvh - var(--flow-action-dock-height, 0px) - 4rem);
+    width: min(100%, 480px);
+    max-height: calc(100dvh - 2 * min(0.75rem, 12px));
+    overflow: auto;
+    border: 1px solid var(--lwc-border);
+    border-radius: var(--lwc-radius-lg, 12px);
+    background: var(--lwc-surface);
+    box-sizing: border-box;
+    color: var(--lwc-ink, #17212b);
+    box-shadow: var(--lwc-shadow-md);
+    outline: none;
+}
+
+#croppingPart .convergence-crop-preview {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
 }
 
 .convergence-crop-preview:has([data-lwc-crop-stage]) {
@@ -277,6 +311,39 @@
 
 #croppingPart .convergence-upload-action {
     flex: none;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: min(0.65rem, 10px);
+    margin: 0;
+    padding: min(1rem, 16px) min(1.35rem, 22px) min(1.2rem, 19px);
+    border-top: 1px solid var(--lwc-border);
+    background: var(--lwc-surface);
+}
+
+#croppingPart .convergence-upload-action > .flow-action {
+    display: flex;
+    justify-content: center;
+    min-height: 52px;
+}
+
+#croppingPart .convergence-upload-action .flow-action__label {
+    text-align: center;
+}
+
+@media (max-width: 600px) {
+    #croppingPart .convergence-upload-action {
+        padding: min(0.85rem, 14px) min(1rem, 16px) min(1rem, 16px);
+    }
+
+    #croppingPart .convergence-upload-action > .flow-action {
+        padding: min(0.75rem, 12px) min(1rem, 16px);
+    }
+}
+
+@media (max-height: 480px) {
+    #croppingPart .convergence-upload-action {
+        padding-block: min(0.6rem, 10px);
+    }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -312,23 +379,6 @@
 @media (max-width: 600px) {
     #changeProfileCropperModal .profile-crop-stage {
         height: min(46dvh, 360px);
-    }
-}
-
-/* Let the controls take the space their labels need before sizing the photo. */
-@media (max-height: 44em) {
-    #croppingPart .convergence-upload-action {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
-        gap: min(0.6rem, 10px);
-        margin-top: min(1rem, 16px);
-    }
-
-    #croppingPart .convergence-upload-action > .flow-action {
-        display: flex;
-        justify-content: flex-start;
-        min-height: 44px;
-        padding: 8px 12px;
     }
 }
 
