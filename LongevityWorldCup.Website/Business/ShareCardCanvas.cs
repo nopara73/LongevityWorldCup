@@ -68,7 +68,7 @@ internal static class ShareCardCanvas
         private string[] FallbackPaths { get; }
 
         internal bool Exist => AllPaths.All(File.Exists);
-        private IEnumerable<string> AllPaths => new[] { BoldPath, RegularPath, DisplayPath }.Concat(FallbackPaths);
+        internal IEnumerable<string> AllPaths => new[] { BoldPath, RegularPath, DisplayPath }.Concat(FallbackPaths);
 
         internal string Ticks => string.Join(",",
             AllPaths.Select(path =>

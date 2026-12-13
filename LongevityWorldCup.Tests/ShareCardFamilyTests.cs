@@ -40,6 +40,33 @@ public sealed class ShareCardFamilyTests(TestWebApplicationFactory sharedFactory
     }
 
     [Fact]
+    public async Task HighlightPreview_VersionsTheVisibleHeadlineAndDistinctPublicPortraits()
+    {
+        var images = sharedFactory.Services.GetRequiredService<HighlightOgImageService>();
+        var ruling = CompetitionRuling.MacLeod;
+        var article = new HighlightArticle(ruling.Id.ToString("N"), "the-macleod-ruling", ruling.Title,
+            ruling.Incident, ruling.Incident, new DateTime(2026, 12, 13, 5, 24, 48, DateTimeKind.Utc));
+        string? Url(HighlightArticle post) => images.BuildVersionedImageUrl("https://longevityworldcup.com", post);
+
+        var url = Url(article);
+        var path = await images.EnsureRenderedImageAsync(article);
+        using var card = await LoadAsync(path, "highlight-ruling");
+        Assert.EndsWith("/og/highlight/the-macleod-ruling.png?v=" + Path.GetFileNameWithoutExtension(path), url);
+        Assert.NotEqual(url, Url(article with { Title = "Corrected ruling" }));
+        Assert.NotEqual(url, Url(article with { Text = "[mention](connor_macleod)" }));
+        Assert.NotEqual(url, Url(article with { Text = "[mention](duncan_macleod)" }));
+        Assert.Equal(url, Url(article with { Text = "[mention](connor_macleod) " + article.Text }));
+        var stamp = BoundsWhere(card, 620, 450, 1190, 610, p => p.R > 210 && p.G < 145 && p.B < 145);
+        Assert.True(stamp.Width > 300, "The ruling should stamp the two archived portraits.");
+
+        var news = article with { Id = "other", Title = "A new season begins", Text = "No athlete mentioned" };
+        using var headline = await LoadAsync(await images.EnsureRenderedImageAsync(news), "highlight-news");
+        Assert.True(BrightBounds(headline, 64, 125, 1140, 590).Width > 360);
+        Assert.Equal(Url(news), Url(news with { Text = "[mention](unknown_athlete)" }));
+        Assert.NotEqual(Url(news), Url(news with { Text = "[mention](benjamin_garden)" }));
+    }
+
+    [Fact]
     public async Task AthleteLeagueAndPageCards_OpenWithTheSameMasthead()
     {
         var bounds = new List<Rectangle>();
