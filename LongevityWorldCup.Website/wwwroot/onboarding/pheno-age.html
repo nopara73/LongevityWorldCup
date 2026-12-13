@@ -1304,22 +1304,6 @@
         }
 
         //–– keep track of which fields the user actually edits (or clears)
-        function readStoredBiomarkerData() {
-            const raw = getSessionItem('biomarkerData');
-            if (!raw) return null;
-
-            try {
-                const parsed = JSON.parse(raw);
-                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Array.isArray(parsed.Biomarkers)) {
-                    return parsed;
-                }
-            } catch (_) {
-            }
-
-            clearStoredBiomarkerHandoff();
-            return null;
-        }
-
         const touchedBiomarkers = new Set();
         ['wbc', 'lymphocyte', 'mcv', 'rcdw', 'albumin', 'ap', 'creatinine', 'glucose', 'crp']
             .forEach(id => {
@@ -1525,7 +1509,7 @@
         }
 
         //–– seed from stored data
-        const stored = readStoredBiomarkerData();
+        const stored = bioageFlow.readStoredBiomarkerData('pheno', isUpdate ? athlete?.Name : null);
         if (stored?.Biomarkers?.[0]) {
             const latest = stored.Biomarkers[0];
             if (latest.Date && bloodDrawDateInput) {
@@ -2221,7 +2205,6 @@
                 fillFakeData();
             }
             // refill only saved biomarkers
-            const stored = readStoredBiomarkerData();
             const entry = stored?.Biomarkers?.[0];
             if (entry) {
                 if (bloodDrawDateInput) {

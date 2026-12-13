@@ -162,6 +162,7 @@ interface LwcBioageFlowApi {
     completeInitialView: () => void;
     readBiomarkerValue: (entry: unknown, fieldNames: string | readonly string[]) => number | null;
     readSelectedAthlete: (getItem?: BioageStorageGetter) => unknown;
+    readStoredBiomarkerData: (clock: BioageClock, athleteName: string | null) => object | null;
     redirectMissingSelectedAthlete: (removeItem?: BioageStorageRemover) => void;
     removeBrowserStorageItem: (storageName: BioageBrowserStorageName, key: string) => void;
     removeLocalItem: BioageStorageRemover;
@@ -1753,6 +1754,27 @@ interface Window {
         window.location.replace('/select-athlete');
     }
 
+    function readStoredBiomarkerData(clock: BioageClock, athleteName: string | null): object | null {
+        const raw = getSessionItem('biomarkerData');
+        if (!raw) return null;
+
+        // All calculators share one handoff. Leave another draft's result intact.
+        // Older handoffs may have only the clock or neither identifier.
+        const storedClock = getSessionItem('bioageClock');
+        const draftKey = getSessionItem('biomarkerDraftKey');
+        if (storedClock && storedClock !== clock) return null;
+        if (draftKey && draftKey !== getBioageDraftKey(clock, athleteName)) return null;
+
+        try {
+            const parsed: unknown = JSON.parse(raw);
+            if (isObject(parsed) && Array.isArray(Reflect.get(parsed, 'Biomarkers'))) return parsed;
+        } catch (_) {
+        }
+
+        clearStoredBiomarkerHandoff();
+        return null;
+    }
+
     function clearStoredBiomarkerHandoff(removeItem?: BioageStorageRemover): void {
         const remove = typeof removeItem === 'function' ? removeItem : removeSessionItem;
         remove('biomarkerData');
@@ -2844,6 +2866,7 @@ interface Window {
         completeInitialView,
         readBiomarkerValue,
         readSelectedAthlete,
+        readStoredBiomarkerData,
         redirectMissingSelectedAthlete,
         removeBrowserStorageItem,
         removeLocalItem,

@@ -244,6 +244,44 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         Assert.Equal(45, await page.EvaluateAsync<double>("() => JSON.parse(sessionStorage.getItem('biomarkerData')).Biomarkers[0].AlbGL"));
     }
 
+    [Theory]
+    [InlineData("pheno", "bortz", 390)]
+    [InlineData("bortz", "pheno", 1440)]
+    public async Task ProofReturn_SwitchingClocksDoesNotCountThePreviousPanelAsNewEntries(string clock, string otherClock, int width)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 },
+            IsMobile = width < 600, HasTouch = width < 600, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await SelectAthleteAsync(page);
+        await OpenCalculatorAsync(page, clock);
+        await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-09-01");
+        await FillMarkerAsync(page, "wbc", "5.2");
+        await page.Locator("#calculateBioageButton").ClickAsync();
+        await Assertions.Expect(page.Locator($"#{clock}AgeResult.show")).ToBeVisibleAsync();
+        await ContinueToProofsAsync(page);
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Back", Exact = true }).ClickAsync();
+        await page.Locator($"[data-dashboard-destination='/{otherClock}-age']").ClickAsync();
+        await WaitForEntryAsync(page);
+        await Assertions.Expect(page.Locator("#wbc")).ToHaveValueAsync("");
+        await Assertions.Expect(page.Locator(".blood-draw-relative-label")).ToHaveTextAsync("Today");
+        await Assertions.Expect(page.Locator("#calculateBioageButton")).ToBeDisabledAsync();
+
+        // A new application for the original clock has its own dates, too.
+        await page.GotoAsync($"/{clock}-age");
+        await WaitForEntryAsync(page);
+        await Assertions.Expect(page.Locator(".blood-draw-relative-label")).ToHaveTextAsync("Today");
+        Assert.Equal(clock, await page.EvaluateAsync<string>("() => sessionStorage.getItem('bioageClock')"));
+
+        await OpenCalculatorAsync(page, clock);
+        await Assertions.Expect(page.Locator("#wbc")).ToHaveValueAsync("5.2");
+        await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("");
+        await Assertions.Expect(page.Locator("#blood-draw-date")).ToHaveValueAsync("2026-09-01");
+    }
+
     [Fact]
     public async Task UpdateDrafts_StaySeparateByAthleteClockAndNewApplication()
     {
