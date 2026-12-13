@@ -50,6 +50,10 @@ public sealed class HighlightArticleTests
         Assert.Contains("property=\"article:published_time\"", html);
         Assert.Contains("https://longevityworldcup.com/og/highlight/" + slug + ".png?v=", html);
         Assert.Contains("<h1 id=\"highlight-title\">" + ruling.Title + "</h1>", html);
+        Assert.Contains("data-lwc-view-group", html);
+        var obituary = html.IndexOf("data-lwc-view src=\"/assets/content-images/macleod-obituary.jpg?v=", StringComparison.Ordinal);
+        var decision = html.IndexOf("data-lwc-view src=\"/assets/content-images/macleod-ruling.jpg?v=", StringComparison.Ordinal);
+        Assert.True(obituary >= 0 && decision > obituary);
         Assert.Contains("href=\"/athlete/connor-macleod\"", html);
         Assert.Contains("href=\"/athlete/duncan-macleod\"", html);
         Assert.Contains($"href=\"{ruling.Evidence}\">security footage</a>", html);
@@ -93,7 +97,9 @@ public sealed class HighlightArticleTests
         var edited = catalog.Build(default);
         Assert.NotEqual(initial[url], edited[url]);
         Assert.Equal(initial[url + "-2"], edited[url + "-2"]);
-        Assert.Contains("Updated headline", await client.GetStringAsync(path));
+        var editedHtml = await client.GetStringAsync(path);
+        Assert.Contains("Updated headline", editedHtml);
+        Assert.DoesNotContain("highlight-posters", editedHtml);
         var image = "/og/highlight/cafe-results.png";
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(image)).StatusCode);
         ChangeFirst("VisibleOnWebsite = 0");

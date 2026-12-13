@@ -59,6 +59,29 @@ main.highlight-article {
 
 .highlight-article article a:hover { text-decoration: underline; }
 .highlight-article article h1 a { font-weight: inherit; }
+
+main.highlight-article:has(.highlight-posters) {
+    width: min(100%, 1040px);
+}
+
+.highlight-article article:has(.highlight-posters) {
+    padding-inline: clamp(12px, 6vw - 24px, 56px);
+}
+
+.highlight-posters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 315px), 1fr));
+    gap: clamp(12px, 1.6vw, 20px);
+    margin: clamp(20px, 3vw, 32px) 0;
+}
+
+.highlight-posters img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: var(--lwc-radius-md, 8px);
+}
+
 .highlight-article .highlight-artwork { display: block; margin-top: 1.75rem; }
 .highlight-article .highlight-artwork img {
     display: block;

@@ -30,6 +30,13 @@ internal static class HighlightArticleHtml
         var title = article.Heading.Count == 0 ? WebUtility.HtmlEncode(article.Title) : Format(article.Heading);
         var date = article.OccurredAtUtc.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
         var content = article.Body.Count == 0 ? "" : $"<p>{Format(article.Body)}</p>";
+        var posters = "";
+        if (article.Posters.Count > 0)
+        {
+            var images = article.Posters.Select(poster =>
+                $"""<img data-lwc-view src="{Url(poster.Url)}" width="1080" height="1350" alt="{WebUtility.HtmlEncode(poster.AltText)}">""");
+            posters = $"""<div class="highlight-posters" data-lwc-view-group>{string.Concat(images)}</div>""";
+        }
         var artwork = "";
         if (article.Artwork?["ImageUrl"]?.GetValue<string>() is { } src &&
             article.Artwork["LinkUrl"]?.GetValue<string>() is { } link)
@@ -46,6 +53,7 @@ internal static class HighlightArticleHtml
                     <button type="button" class="lwc-share-trigger" data-lwc-share aria-label="Share" title="Share" aria-haspopup="dialog" aria-expanded="false"><i class="fa fa-share-nodes lwc-share-trigger__share" aria-hidden="true"></i><i class="fa fa-check lwc-share-trigger__done" aria-hidden="true"></i></button>
                 </div>
                 <h1 id="highlight-title">{title}</h1>
+                {posters}
                 {content}
                 {artwork}
             </article>

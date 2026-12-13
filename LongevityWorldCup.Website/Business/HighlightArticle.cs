@@ -3,12 +3,15 @@ using LongevityWorldCup.Website.Tools;
 
 namespace LongevityWorldCup.Website.Business;
 
+internal sealed record HighlightPoster(string AssetPath, string Url, string AltText);
+
 public sealed record HighlightArticle(
     string Id, string Slug, string Title, string Description, string Text, DateTime OccurredAtUtc)
 {
     public string Path => PathFor(Slug);
     internal static string PathFor(string slug) => "/highlights/" + slug;
     internal JsonObject? Artwork { get; init; }
+    internal IReadOnlyList<HighlightPoster> Posters { get; init; } = [];
     internal IReadOnlyList<CustomEventSegment> Heading { get; init; } = [];
     internal IReadOnlyList<CustomEventSegment> Body { get; init; } = [];
 }
@@ -57,10 +60,20 @@ public sealed class HighlightCatalog(EventDataService events, IAthleteSnapshotPr
                 summary = summary[..(boundary > 90 ? boundary : char.IsLowSurrogate(summary[180]) ? 179 : 180)] + "…";
             }
         }
+        HighlightPoster Poster(string path, string alt) => new(path, versions?.AppendVersion(path) ?? path, alt);
+
         return new HighlightArticle(item.Id, slug, headline, summary, item.Text, item.OccurredAtUtc)
         {
             Heading = heading,
             Body = body,
+            Posters = item.Id == CompetitionRuling.MacLeod.Id.ToString("N")
+                ? [
+                    Poster("/assets/content-images/macleod-obituary.jpg",
+                        "Tragedy at the Longevity World Cup. Connor MacLeod, 1518–2026. He was leading by 95.8 years when he died."),
+                    Poster("/assets/content-images/macleod-ruling.jpg",
+                        "The MacLeod ruling. Exhibit 27NJS shows the fight between Connor and Duncan. Rule 05, the MacLeod Amendment.")
+                ]
+                : [],
             Artwork = item.ToJson(versions)["Artwork"] as JsonObject
         };
     }
