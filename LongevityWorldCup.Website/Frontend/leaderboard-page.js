@@ -6675,6 +6675,33 @@ function getBiomarkerTestDate(value) {
     return new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
 }
 
+// Keep raw chart units separate from the clock inputs. Bortz derives two
+// absolute counts from the panel's WBC and the reported percentages.
+const resultBiomarkers = {
+    'WBC (10^3 cells/µL)': { field: 'Wbc1000cellsuL', pheno: 'wbc' },
+    'Lymphocytes (%)': { field: 'LymPc', bortz: 'lymphocyte_percentage', pheno: 'lymphocyte' },
+    'Neutrophils (%)': { field: 'NeutrophilPc', bortz: 'neutrophil_percentage', byCount: true },
+    'Monocytes (%)': { field: 'MonocytePc', bortz: 'monocyte_percentage', byCount: true },
+    'RBC (10¹²/L)': { field: 'Rbc10e12L', bortz: 'rbc' },
+    'MCV (fL)': { field: 'McvFL', bortz: 'mcv', pheno: 'mcv' },
+    'MCH (pg)': { field: 'MchPg', bortz: 'mch' },
+    'RDW (%)': { field: 'RdwPc', bortz: 'rdw', pheno: 'rcdw' },
+    'Albumin (g/L)': { field: 'AlbGL', bortz: 'albumin', pheno: 'albumin' },
+    'ALT (U/L)': { field: 'AltUL', bortz: 'alt' },
+    'ALP (U/L)': { field: 'AlpUL', bortz: 'alp', pheno: 'ap' },
+    'GGT (U/L)': { field: 'GgtUL', bortz: 'ggt' },
+    'Urea (mmol/L)': { field: 'UreaMmolL', bortz: 'urea' },
+    'Creatinine (µmol/L)': { field: 'CreatUmolL', bortz: 'creatinine', pheno: 'creatinine' },
+    'Cystatin C (mg/L)': { field: 'CystatinCMgL', bortz: 'cystatin_c' },
+    'Glucose (mmol/L)': { field: 'GluMmolL', bortz: 'glucose', pheno: 'glucose' },
+    'HbA1c (mmol/mol)': { field: 'Hba1cMmolMol', bortz: 'hba1c' },
+    'Cholesterol (mmol/L)': { field: 'CholesterolMmolL', bortz: 'cholesterol' },
+    'ApoA1 (g/L)': { field: 'ApoA1GL', bortz: 'apoa1' },
+    'CRP (mg/L)': { field: 'CrpMgL', bortz: 'crp', pheno: 'crp' },
+    'SHBG (nmol/L)': { field: 'ShbgNmolL', bortz: 'shbg' },
+    'Vitamin D (nmol/L)': { field: 'VitaminDNmolL', bortz: 'vitamin_d' }
+};
+
 function buildBiomarkerHistory(fullAthleteData) {
     const dob = new Date(
         fullAthleteData.DateOfBirth.Year,
@@ -6693,7 +6720,8 @@ function buildBiomarkerHistory(fullAthleteData) {
     const phenoAges = [];
     const bortzAges = [];
     const chronologicalAges = [];
-    const biomarkersRaw = initializeBiomarkersRaw();
+    const biomarkersRaw = Object.fromEntries(Object.entries(resultBiomarkers).map(([key, { field }]) =>
+        [key, chartData.map(entry => entry[field] ?? null)]));
     const clockResults = { pheno: [], bortz: [] };
     const crpUpperBounds = new Set();
 
@@ -6702,27 +6730,6 @@ function buildBiomarkerHistory(fullAthleteData) {
         const chronoAgeAtEntry = window.calculateAgeAtDate(dob, entryDate);
         chronologicalAges.push(chronoAgeAtEntry);
 
-        // Push in same order as bortz-age.html (WBC, Lymphocytes, Neutrophils, …)
-        biomarkersRaw['WBC (10^3 cells/µL)'].push(entry.Wbc1000cellsuL != null ? entry.Wbc1000cellsuL : null);
-        biomarkersRaw['Lymphocytes (%)'].push(entry.LymPc != null ? entry.LymPc : null);
-        biomarkersRaw['Neutrophils (%)'].push(entry.NeutrophilPc != null ? entry.NeutrophilPc : null);
-        biomarkersRaw['Monocytes (%)'].push(entry.MonocytePc != null ? entry.MonocytePc : null);
-        biomarkersRaw['RBC (10¹²/L)'].push(entry.Rbc10e12L != null ? entry.Rbc10e12L : null);
-        biomarkersRaw['MCV (fL)'].push(entry.McvFL != null ? entry.McvFL : null);
-        biomarkersRaw['MCH (pg)'].push(entry.MchPg != null ? entry.MchPg : null);
-        biomarkersRaw['RDW (%)'].push(entry.RdwPc != null ? entry.RdwPc : null);
-        biomarkersRaw['Albumin (g/L)'].push(entry.AlbGL != null ? entry.AlbGL : null);
-        biomarkersRaw['ALT (U/L)'].push(entry.AltUL != null ? entry.AltUL : null);
-        biomarkersRaw['ALP (U/L)'].push(entry.AlpUL != null ? entry.AlpUL : null);
-        biomarkersRaw['GGT (U/L)'].push(entry.GgtUL != null ? entry.GgtUL : null);
-        biomarkersRaw['Urea (mmol/L)'].push(entry.UreaMmolL != null ? entry.UreaMmolL : null);
-        biomarkersRaw['Creatinine (µmol/L)'].push(entry.CreatUmolL != null ? entry.CreatUmolL : null);
-        biomarkersRaw['Cystatin C (mg/L)'].push(entry.CystatinCMgL != null ? entry.CystatinCMgL : null);
-        biomarkersRaw['Glucose (mmol/L)'].push(entry.GluMmolL != null ? entry.GluMmolL : null);
-        biomarkersRaw['HbA1c (mmol/mol)'].push(entry.Hba1cMmolMol != null ? entry.Hba1cMmolMol : null);
-        biomarkersRaw['Cholesterol (mmol/L)'].push(entry.CholesterolMmolL != null ? entry.CholesterolMmolL : null);
-        biomarkersRaw['ApoA1 (g/L)'].push(entry.ApoA1GL != null ? entry.ApoA1GL : null);
-        biomarkersRaw['CRP (mg/L)'].push(entry.CrpMgL != null ? entry.CrpMgL : null);
         const report = fullAthleteData.CrpReports?.[entry.Date];
         if (typeof report === 'string') {
             const limit = /^(?:<\s*|less than )([\d.,]+)\s+mg\/(d?l)$/i.exec(report);
@@ -6731,8 +6738,6 @@ function buildBiomarkerHistory(fullAthleteData) {
                 if (mgL > 0 && Math.abs(mgL - entry.CrpMgL) <= mgL * 1e-14) crpUpperBounds.add(entry.Date);
             }
         }
-        biomarkersRaw['SHBG (nmol/L)'].push(entry.ShbgNmolL != null ? entry.ShbgNmolL : null);
-        biomarkersRaw['Vitamin D (nmol/L)'].push(entry.VitaminDNmolL != null ? entry.VitaminDNmolL : null);
 
         let phenoAge = null;
         if (isCompleteBiomarkerSet(entry)) {
@@ -7043,6 +7048,51 @@ function createClockHistory(history, measure, indices) {
     return strip;
 }
 
+function resultScoringRules(measure) {
+    const marker = resultBiomarkers[measure.key];
+    if (!marker) return [];
+    const bortz = window.BortzAge?.features?.find(feature => feature.id === marker.bortz);
+    const pheno = window.PhenoAge?.biomarkers?.find(feature => feature.id === marker.pheno);
+    const rules = [];
+    // A negative coefficient lowers the clock age as the reading increases.
+    // The clocks cap raw lab values before applying any logarithm.
+    if (bortz) rules.push({ clock: 'bortz', higher: bortz.baaCoeff < 0, cap: bortz.cap, byCount: marker.byCount });
+    if (pheno) {
+        const higher = pheno.coeff < 0;
+        if (bortz && rules[0].higher === higher && bortz.cap === pheno.cap && !marker.byCount)
+            rules[0].clock = 'both';
+        else
+            rules.push({ clock: 'pheno', higher, cap: pheno.cap });
+    }
+    return rules;
+}
+
+function createResultScoreGuide(measure, rules) {
+    const guide = document.createElement('div');
+    guide.className = 'result-score-guide';
+    for (const { clock, higher, cap, byCount } of rules) {
+        const row = document.createElement('div');
+        row.className = 'result-score-rule';
+        const direction = document.createElement('span');
+        direction.className = 'result-score-direction';
+        const arrow = historySvgNode(direction, 'svg', { viewBox: '0 0 16 16', 'aria-hidden': true });
+        historySvgNode(arrow, 'path', { d: higher ? 'M8 14V2m-5 5 5-5 5 5' : 'M8 2v12m-5-5 5 5 5-5' });
+        const value = (higher ? 'Higher' : 'Lower') + (byCount ? ' counts' : '');
+        direction.append(`${value} for ${clock === 'both' ? 'better scores on both clocks' : `a better ${clock} score`}`);
+        row.appendChild(direction);
+        if (Number.isFinite(cap)) {
+            const limit = document.createElement('span');
+            limit.className = byCount ? 'result-count-cap' : 'result-score-cap';
+            const label = rules.length > 1 ? `${clock} cap` : 'Cap';
+            const unit = measure.unit.startsWith('10') ? '× ' + measure.unit.replace('^3', '³') : measure.unit;
+            limit.textContent = byCount ? `Count cap ${cap} × 10⁹/L` : `${label} ${cap} ${unit}`;
+            row.appendChild(limit);
+        }
+        guide.appendChild(row);
+    }
+    return guide;
+}
+
 function toggleResultDetail(history, measure, row, detail, button) {
     const previous = history.expanded;
     // Closing a detail above the pressed row takes its height out of the table.
@@ -7099,12 +7149,20 @@ function toggleResultDetail(history, measure, row, detail, button) {
     key.append(legend, count);
     head.appendChild(key);
     body.appendChild(head);
+    const rules = resultScoringRules(measure);
+    if (rules.length) {
+        const guide = createResultScoreGuide(measure, rules);
+        guide.id = detail.id + '-scoring';
+        body.appendChild(guide);
+    }
+    // There is no single percentage that represents a count cap across athletes.
+    const caps = rules.filter(rule => !rule.byCount && Number.isFinite(rule.cap)).map(rule => rule.cap);
     const plot = document.createElement('div');
     plot.className = 'result-plot';
     body.append(plot, createResultHistoryTable(history, measure));
     cell.appendChild(body);
     detail.replaceChildren(cell);
-    const state = { history, measure, row, detail, button, head, controls, plot, points, chart: null };
+    const state = { history, measure, row, detail, button, head, controls, plot, points, caps, chart: null };
     history.expanded = state;
     drawResultPlot(state);
     if (pressedTop != null) requestAnimationFrame(() => {
@@ -7129,12 +7187,13 @@ function createResultHistoryTable(history, measure) {
     const caption = table.createCaption();
     caption.textContent = `${history.athleteName}'s ${measure.name} history in ${measure.unit}. Missing results are shown as a dash.`;
     const heading = table.createTHead().insertRow();
-    ['Test date', `${measure.name} (${measure.unit})`].forEach(text => {
+    ['Test date', measure.name].forEach(text => {
         const cell = document.createElement('th');
         cell.scope = 'col';
         cell.textContent = text;
         heading.appendChild(cell);
     });
+    heading.lastElementChild.append(' ', resultUnit(`(${measure.unit})`));
     const body = table.createTBody();
     const latest = measure.values.findLastIndex(isBiomarkerHistoryValue);
     history.labels.forEach((date, index) => {
@@ -7224,9 +7283,10 @@ function createBiomarkerSparkline(labels, values) {
 }
 
 function drawResultPlot(state) {
-    const { history, measure, plot, points } = state;
+    const { history, measure, plot, points, caps } = state;
     const canvas = document.createElement('canvas');
     canvas.setAttribute('role', 'img');
+    if (!measure.clock) canvas.setAttribute('aria-describedby', state.detail.id + '-scoring');
     canvas.setAttribute('aria-label', measure.clock
         ? `${measure.name} across LWC: chronological age at the test versus biological age, in years. Highlighted points are ${history.athleteName}'s results. The dashed line is equal biological and chronological age. Exact dated results are in the table below.`
         : `${measure.name} across LWC: chronological age at the test in years versus ${measure.name} in ${measure.unit}. Highlighted points are ${history.athleteName}'s results. Exact dated results are in the table below.`);
@@ -7268,7 +7328,7 @@ function drawResultPlot(state) {
         const low = Math.max(0, Math.floor(Math.min(...ages) / 10) * 10);
         const high = low + Math.max(1, Math.ceil((Math.max(...ages) - low) / ageStep)) * ageStep;
         const ageTicks = Array.from({ length: Math.round((high - low) / ageStep) + 1 }, (_, index) => low + index * ageStep);
-        const yBounds = resultPlotBounds(points, measure, compact() ? 4 : 5, [low, high]);
+        const yBounds = resultPlotBounds(points, measure, compact() ? 4 : 5, [low, high], caps);
         const fieldStyle = { pointBackgroundColor: color('--athlete-modal-subtle'), pointBorderWidth: 0, pointRadius: 2.5,
             pointHoverRadius: 5, pointHoverBorderWidth: 2, pointHoverBorderColor: ink, pointHitRadius: 8, clip: 6, order: 1 };
         // A far outlier would flatten everyone else onto one line: it stands on
@@ -7319,9 +7379,12 @@ function drawResultPlot(state) {
         // painted on the canvas needs measured lines.
         const docked = typeof window.LwcCharts?.readout === 'function';
         const titleLines = text => docked ? [String(text)] : wrapPlotText(text, Math.max(1, plot.clientWidth - 32));
+        const plugins = [];
+        if (raised.length > 1) plugins.push(resultEdgeMarkers);
+        if (caps.length) plugins.push(resultScoreCaps);
         state.chart = new window.Chart(canvas, {
             type: 'scatter', data: { datasets },
-            plugins: raised.length > 1 ? [resultEdgeMarkers] : [],
+            plugins,
             options: {
                 // Axis figures read like every other number in the dialog.
                 locale: 'en-US',
@@ -7330,6 +7393,7 @@ function drawResultPlot(state) {
                 interaction: { mode: window.Chart.Interaction?.modes?.lwcSubject ? 'lwcSubject' : 'nearest', axis: 'xy', intersect: false },
                 layout: { padding: { top: 10, right: 10 } },
                 plugins: {
+                    resultScoreCaps: { caps, color: accent },
                     legend: { display: false },
                     tooltip: { enabled: true, position: 'nearest', displayColors: false,
                         backgroundColor: tooltip, titleColor: ink, bodyColor: ink, borderColor: accent, borderWidth: 1,
@@ -7364,6 +7428,25 @@ function drawResultPlot(state) {
         }
     });
 }
+
+// Paint behind the field on every resize, without adding selectable readings.
+const resultScoreCaps = {
+    id: 'resultScoreCaps',
+    beforeDatasetsDraw({ ctx, chartArea, scales }, args, { caps, color }) {
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        for (const cap of caps) {
+            const y = scales.y.getPixelForValue(cap);
+            ctx.moveTo(chartArea.left, y);
+            ctx.lineTo(chartArea.right, y);
+        }
+        ctx.stroke();
+        ctx.restore();
+    }
+};
 
 // Keep neighbouring triangles distinct as the age axis shrinks. Their short
 // leaders point to the original ages. The data and both scales stay untouched.
@@ -7432,7 +7515,7 @@ function addResultReadingControls({ chart, controls, measure }, datasetOrder) {
 // Even value ticks over the readings: a clock shares its axis with the same-age
 // line; a biomarker never drops below zero and lets a far outlier stand on its
 // top edge rather than flatten the field.
-function resultPlotBounds(points, measure, ticks, ages) {
+function resultPlotBounds(points, measure, ticks, ages, caps) {
     const values = points.map(point => point.y).sort((a, b) => a - b);
     let low = values[0];
     let high = values.at(-1);
@@ -7444,6 +7527,15 @@ function resultPlotBounds(points, measure, ticks, ages) {
         const usual = Math.max(ownHigh, values[Math.floor((values.length - 1) * .99)]);
         if (high > usual * 1.5) high = usual;
     }
+    // Include limits after outlier selection, even if the whole field scores
+    // on one side of a cap. Keep the dashed line clear of the plot edges.
+    if (caps.length) {
+        low = Math.min(low, ...caps);
+        high = Math.max(high, ...caps);
+        const clearance = Math.max(high - low, Math.abs(high) * .1) * .06;
+        low = Math.max(0, Math.min(low, Math.min(...caps) - clearance));
+        high = Math.max(high, Math.max(...caps) + clearance);
+    }
     const span = Math.max(high - low, Math.abs(high) * .1, 1e-6);
     const raw = span / ticks;
     const power = Math.pow(10, Math.floor(Math.log10(raw)));
@@ -7453,35 +7545,6 @@ function resultPlotBounds(points, measure, ticks, ages) {
     if (low >= 0) min = Math.max(0, min);
     if (max - min < step) max = min + step;
     return { min: Number(min.toFixed(10)), max: Number(max.toFixed(10)), step };
-}
-
-
-// Biomarker key order matches bortz-age.html card order (WBC, Lymphocytes, Neutrophils, …)
-function initializeBiomarkersRaw() {
-    return {
-        'WBC (10^3 cells/µL)': [],
-        'Lymphocytes (%)': [],
-        'Neutrophils (%)': [],
-        'Monocytes (%)': [],
-        'RBC (10¹²/L)': [],
-        'MCV (fL)': [],
-        'MCH (pg)': [],
-        'RDW (%)': [],
-        'Albumin (g/L)': [],
-        'ALT (U/L)': [],
-        'ALP (U/L)': [],
-        'GGT (U/L)': [],
-        'Urea (mmol/L)': [],
-        'Creatinine (µmol/L)': [],
-        'Cystatin C (mg/L)': [],
-        'Glucose (mmol/L)': [],
-        'HbA1c (mmol/mol)': [],
-        'Cholesterol (mmol/L)': [],
-        'ApoA1 (g/L)': [],
-        'CRP (mg/L)': [],
-        'SHBG (nmol/L)': [],
-        'Vitamin D (nmol/L)': []
-    };
 }
 
 function prepareBiomarkerValues(entry, ageAtEntry) {
