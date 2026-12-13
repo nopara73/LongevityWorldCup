@@ -7891,6 +7891,9 @@ function installLeaderboardTableHeightObserver() {
         if (icon) leaderboardTableResizeObserver.observe(icon);
     }
 
+    // Font swaps can shrink the table before ResizeObserver queues the next frame.
+    // Update the sidebar and minimum height before the homepage restores scroll anchoring.
+    document.fonts.addEventListener('loadingdone', scheduleLeaderboardTableHeightSync);
     scheduleLeaderboardTableHeightSync();
 }
 
