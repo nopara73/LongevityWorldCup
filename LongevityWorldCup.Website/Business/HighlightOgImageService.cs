@@ -54,7 +54,7 @@ public sealed class HighlightOgImageService(
 
         var date = article.OccurredAtUtc.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
         var ruling = article.Id == CompetitionRuling.MacLeod.Id.ToString("N");
-        var inputs = string.Join('\n', "highlight-v1", article.Title, date, ruling.ToString(),
+        var inputs = string.Join('\n', "highlight-v2", article.Title, date, ruling.ToString(),
             string.Join('|', portraits.Select(Path.GetFileName)),
             string.Join('|', _fonts.AllPaths.Append(_logo).Select(_hashes.GetHash)));
         var version = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(inputs)))[..24];
@@ -105,8 +105,8 @@ public sealed class HighlightOgImageService(
 
         if (preview.Ruling && columns > 0) DrawStamp(image, left);
         var available = left - Margin - (columns > 0 ? 8 : Margin);
-        var maxLines = preview.Title.Length switch { <= 48 => 3, <= 75 => 4, _ => 6 };
-        var (lines, font) = FitHeadline(_fonts, preview.Title, 84, 70, available, maxLines, 40);
+        var maxLines = preview.Title.Length switch { <= 48 => 3, <= 75 => 4, <= 140 => 6, _ => 7 };
+        var (lines, font) = FitHeadline(_fonts, preview.Title, 84, 70, available, maxLines, 38);
         var spacing = Math.Min(font.Size * 1.09f, (BodyBottom - BodyTop - 54) / lines.Count);
         var top = (BodyTop + BodyBottom - spacing * lines.Count) / 2;
         image.Mutate(ctx => DrawLines(ctx, _fonts, lines, font, Ink, Margin, top, spacing));

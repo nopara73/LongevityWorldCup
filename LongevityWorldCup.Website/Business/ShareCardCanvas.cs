@@ -220,7 +220,7 @@ internal static class ShareCardCanvas
                 ctx.DrawImage(mark, new Point(LogoX, LogoY), 0.96f);
             });
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             log.LogWarning(ex, "Failed to draw share card logo.");
         }
