@@ -1787,17 +1787,12 @@ const eventsPageAssets = document.currentScript.dataset;
             else if (event.shiftKey && event.target === controls[0]) { event.preventDefault(); anchor?.focus(); }
             else if (!event.shiftKey && event.target === controls.at(-1)) hide(true);
         });
-        window.addEventListener('scroll', () => {
-            // Scroll notifications can arrive after the gesture that targeted
-            // the link. A notification without new movement must not cancel a
-            // press or dismiss the preview that was positioned after that scroll.
-            if (scrollX === window.scrollX && scrollY === window.scrollY) return;
+        function resetAfterViewportChange(){
             rememberScroll();
             const pending = pendingPreview;
             hide(true);
-            // A link scrolled into view can receive focus/hover before the scroll
-            // event. Preserve that intent only while the link is still targeted;
-            // scrolling an already open preview still dismisses it.
+            // A scroll or the profile's final Highlights frame resize can arrive
+            // after focus or hover. Keep only a still-targeted pending preview.
             const link = pending?.link;
             const targeted = pending?.keyboard
                 ? link === document.activeElement && link.matches(':focus-visible')
@@ -1806,8 +1801,12 @@ const eventsPageAssets = document.currentScript.dataset;
                 const bounds = link.getBoundingClientRect();
                 if (bounds.bottom > 0 && bounds.top < window.innerHeight) scheduleShow(link, pending.keyboard ? 450 : 280, pending.keyboard);
             }
+        }
+        window.addEventListener('scroll', () => {
+            // Ignore delayed notifications for a scroll already accounted for.
+            if (scrollX !== window.scrollX || scrollY !== window.scrollY) resetAfterViewportChange();
         }, { passive: true });
-        window.addEventListener('resize', () => hide(true), { passive: true });
+        window.addEventListener('resize', resetAfterViewportChange, { passive: true });
         const refitOpenPreview = () => { if (anchor && !card.hidden) place(anchor); };
         window.addEventListener('lwc:sticky-header-change', refitOpenPreview);
         window.visualViewport?.addEventListener('resize', refitOpenPreview);
