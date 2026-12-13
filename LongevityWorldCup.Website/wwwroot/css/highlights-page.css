@@ -933,6 +933,31 @@ main.event-board-page {
             right: 0;
             bottom: auto;
         }
+
+        /* Later rows have no date line. Keep the text column wide and give
+           the link its own touch target below the portrait on the rail. */
+        .event-board-page .events-board .day-repeat td.event-message .event-message-cell:has(.event-permalink) {
+            --event-copy: 0px;
+            --copy-below-portrait: calc(var(--event-avatar-target) + 4px);
+            min-height: calc(var(--copy-below-portrait) + 44px);
+        }
+
+        .event-board-page .events-board .day-repeat .event-message-cell > .event-permalink {
+            left: var(--event-avatar-inset);
+            right: auto;
+            top: calc(var(--timeline-row-top) + var(--copy-below-portrait));
+        }
+
+        .event-board-page .events-board .day-repeat .custom-event-title > .event-permalink {
+            right: calc(100% + var(--event-avatar-gap));
+            top: var(--copy-below-portrait);
+            bottom: auto;
+        }
+
+        .event-board-page .events-board .day-repeat .event-permalink i {
+            background: var(--card-bg);
+            padding-block: 5px;
+        }
     }
 
     /* The day leads its group as a label over its first event; the
