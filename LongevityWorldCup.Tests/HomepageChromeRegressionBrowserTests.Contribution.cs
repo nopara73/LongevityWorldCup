@@ -49,10 +49,10 @@ public sealed class HomepageContributionBrowserTests(
             donationAddress);
         await SettleLayoutAsync(page);
         var newsletter = await page.Locator("#newsletter").BoundingBoxAsync();
-        var contribute = await page.Locator("#contribute").BoundingBoxAsync();
+        var ticket = await page.Locator("#contribute .btc-ticket").BoundingBoxAsync();
         Assert.NotNull(newsletter);
-        Assert.NotNull(contribute);
-        Assert.InRange(Math.Abs(newsletter!.Y - contribute!.Y), 0, 1);
+        Assert.NotNull(ticket);
+        Assert.InRange(Math.Abs(newsletter!.Y - ticket!.Y), 0, 1);
         // Model any late async homepage content that grows above the fragment target.
         await page.EvaluateAsync(
             """
@@ -88,7 +88,7 @@ public sealed class HomepageContributionBrowserTests(
             """);
 
         Assert.Equal("#contribute", preview.Hash);
-        // Contribute shares the page's last row with the newsletter, so the document can end
+        // Contribute closes the page with the newsletter in its foot, so the document can end
         // before the section reaches the top; it must still open in the upper half of the preview.
         Assert.InRange(preview.SectionTop, 0, preview.ViewportHeight / 2);
         Assert.InRange(preview.QrTop, 0, preview.ViewportHeight);

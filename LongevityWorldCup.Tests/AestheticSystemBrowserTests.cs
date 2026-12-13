@@ -1790,9 +1790,9 @@ public sealed class AestheticSystemBrowserTests(
                 foreach (var condition in conditions)
                 {
                     Assert.Equal("rem", condition.Unit);
-                    Assert.Contains(condition.Name, new[] { "prize-panel", "newsletter-section" });
+                    Assert.Contains(condition.Name, new[] { "finale", "newsletter-section" });
                     if (condition.Name == "newsletter-section") Assert.Equal(26, condition.Value);
-                    else Assert.Contains(condition.Value, new double[] { 11, 32 });
+                    else Assert.Contains(condition.Value, new double[] { 11, 40 });
                     var threshold = condition.Value * fontSize;
                     foreach (var delta in new[] { -1, 0, 1, 0, -1 })
                     {
@@ -1800,7 +1800,7 @@ public sealed class AestheticSystemBrowserTests(
                         var diagnostics = await page.EvaluateAsync<double[]>("""
                             async ({ Width, Name, Boundary }) => {
                                 const newsletter = Name === 'newsletter-section';
-                                const container = document.querySelector(newsletter ? '#newsletter' : '.contribute-content');
+                                const container = document.querySelector(newsletter ? '#newsletter' : '.homepage-panel-pair');
                                 Object.assign(container.style, { boxSizing: 'content-box', width: `${Width}px`,
                                     inlineSize: `${Width}px`, maxWidth: 'none', maxInlineSize: 'none' });
                                 await document.fonts.ready;
@@ -1810,11 +1810,11 @@ public sealed class AestheticSystemBrowserTests(
                                     const form = container.querySelector('#newsletter-form');
                                     applied = getComputedStyle(form, '::before').content === '\"\"';
                                     companion = form.scrollWidth <= form.clientWidth + 1;
-                                } else if (Boundary === 32) {
-                                    const panel = container.querySelector('.contribute-panel');
-                                    const ticket = getComputedStyle(container.querySelector('.btc-ticket'));
-                                    applied = getComputedStyle(panel).gridTemplateColumns.split(' ').length === 2;
-                                    companion = applied === (parseFloat(ticket.borderLeftWidth) > 0);
+                                } else if (Boundary === 40) {
+                                    const footing = container.querySelector('#newsletter');
+                                    const ticket = container.querySelector('.btc-ticket').getBoundingClientRect();
+                                    applied = getComputedStyle(footing).gridColumnStart === '2';
+                                    companion = applied === (Math.abs(footing.getBoundingClientRect().top - ticket.top) < 1);
                                 } else {
                                     const meter = getComputedStyle(container.querySelector('.btc-status'));
                                     applied = parseFloat(meter.paddingLeft) === 6;

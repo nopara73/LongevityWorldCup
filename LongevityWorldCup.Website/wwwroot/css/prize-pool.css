@@ -1,8 +1,11 @@
 /* The homepage finale: the prize pool as one meter, and the donation
-   address as one ticket (QR, a tear, and the address stub), beside the
+   address as one ticket (QR, a tear, and the address stub), with the
    yearly newsletter. Loaded after homepage.css. Colours: the pool's existing
    orange/amber fill plus shared tokens.
-   Both columns share the card's 20px inset.
+   Contribute and the newsletter compose one card. The pool leads across its
+   full width, and the ticket and the newsletter share its muted foot as the
+   two ways to take part; a narrow card stacks them in the same order.
+   Every part shares the card's 20px inset.
    homepage.js drives the motion: the fill and figure count what is new since
    this browser last saw the meter, copy stamps the ticket, and a subscription
    sends the plane. */
@@ -14,15 +17,13 @@ html body main.homepage-main #contribute {
     --pool-qr: 128px;
 }
 
-html body main.homepage-main #contribute .contribute-content {
-    container: prize-panel / inline-size;
-}
-
 /* ---------- Panel ---------- */
 
 /* Borrow only the page gutter needed for a six-decimal balance at enlarged
    text sizes. Keep the two halves of the finale aligned and inside the safe area. */
 html body main.homepage-main > .homepage-panel-pair:last-child {
+    container: finale / inline-size;
+    grid-template-columns: auto minmax(0, 1fr);
     --pool-margin: calc((100% - 10.5rem) / 2);
     margin-inline-start: clamp(calc(max(2px, env(safe-area-inset-left, 0px)) - var(--lwc-gutter-start)), var(--pool-margin), 0px);
     margin-inline-end: clamp(calc(max(2px, env(safe-area-inset-right, 0px)) - var(--lwc-gutter-end)), var(--pool-margin), 0px);
@@ -43,26 +44,16 @@ html body main.homepage-main #contribute .contribute-panel {
     align-items: stretch;
     gap: 0;
     max-width: none;
-    margin-top: var(--pool-pad);
+    margin-top: 0;
     padding: 0;
     overflow: hidden;
-    border-top: 1px solid var(--lwc-border);
-}
-
-@container prize-panel (min-width: 32rem) {
-    html body main.homepage-main #contribute .contribute-panel {
-        grid-template-columns: minmax(0, 1fr) auto;
-        grid-template-areas: "status ticket";
-        padding: 0;
-    }
 }
 
 /* ---------- Meter ----------
    The figure stands on its track like the Rejuvenation Olympics chase: a notch
    marks where the pool has reached, pointing lights the distance still to
-   run, and the trophy at the goal end answers by lifting. In the wide layout
-   the title holds the top edge and the figure, track and goal hold the bottom,
-   level with the ticket's stub, so the column never floats. */
+   run, and the trophy at the goal end answers by lifting. On the wide card
+   the figure and the track share one line across the card. */
 
 @property --pool-gap {
     syntax: "<color>";
@@ -118,14 +109,8 @@ html body main.homepage-main #contribute .btc-status-unit {
     letter-spacing: 0.06em;
 }
 
-@container prize-panel (min-width: 32rem) {
-    html body main.homepage-main #contribute .btc-status-value {
-        font-size: clamp(2.75rem, 4vw, 3.25rem);
-    }
-}
-
 /* Leave the amount room at enlarged text sizes, including native scrollbars. */
-@container prize-panel (max-width: 11rem) {
+@container finale (max-width: 11rem) {
     html body main.homepage-main #contribute .btc-status {
         padding-inline: 6px;
     }
@@ -259,14 +244,6 @@ html body main.homepage-main #contribute .btc-ticket {
     padding: var(--pool-pad);
     border-top: 1px solid var(--lwc-border);
     background: var(--lwc-surface-muted);
-}
-
-@container prize-panel (min-width: 32rem) {
-    html body main.homepage-main #contribute .btc-ticket {
-        width: calc(var(--pool-qr) + 6.5rem);
-        border-top: 0;
-        border-inline-start: 1px solid var(--lwc-border);
-    }
 }
 
 html body main.homepage-main #contribute .btc-ticket-card {
@@ -418,6 +395,104 @@ html body main.homepage-main #contribute #copiedText::before {
 html body main.homepage-main #contribute .btc-ticket .btc-address.is-copied .copy-btn i {
     color: var(--lwc-success);
     animation: pool-stamp 280ms var(--lwc-ease, ease) both;
+}
+
+/* ---------- One card ----------
+   Stacked, Contribute closes on the ticket and the newsletter follows as the
+   card's muted foot. The query container is the band itself, so only its
+   sections are placed by it; its two columns stay defined at every width. */
+
+html body main.homepage-main .homepage-panel-pair > :is(#contribute, #newsletter) {
+    grid-column: 1 / -1;
+}
+
+html body main.homepage-main .homepage-panel-pair > #contribute {
+    border-radius: var(--lwc-radius-lg) var(--lwc-radius-lg) 0 0;
+}
+
+html body main.homepage-main .homepage-panel-pair > #newsletter {
+    border-top: 0;
+    border-inline-start: 1px solid var(--lwc-border);
+    border-radius: 0 0 var(--lwc-radius-lg) var(--lwc-radius-lg);
+    background: var(--lwc-surface-muted);
+}
+
+/* Wide enough for the ticket and the newsletter side by side: Contribute
+   spans the whole card on the band's rows, and the newsletter takes the foot
+   beside the ticket, inside the card's own edge. */
+@container finale (min-width: 40rem) {
+    html body main.homepage-main .homepage-panel-pair > #contribute {
+        grid-row: 1 / span 4;
+        display: grid;
+        grid-template: subgrid / subgrid;
+        border-radius: var(--lwc-radius-lg);
+    }
+
+    html body main.homepage-main #contribute .contribute-content {
+        display: contents;
+    }
+
+    html body main.homepage-main #contribute :is(h2, .contribute-content > p) {
+        grid-column: 1 / -1;
+    }
+
+    html body main.homepage-main #contribute .contribute-panel {
+        grid-column: 1 / -1;
+        grid-row: 3 / span 2;
+        grid-template: subgrid / subgrid;
+    }
+
+    html body main.homepage-main #contribute .btc-status {
+        grid-column: 1 / -1;
+        grid-row: 1;
+        grid-template-columns: auto minmax(0, 1fr);
+        grid-template-rows: auto auto auto;
+        column-gap: var(--lwc-space-6, 2rem);
+    }
+
+    html body main.homepage-main #contribute .btc-status-title {
+        grid-column: 1 / -1;
+    }
+
+    /* Hold the figure's column for amounts up to four decimals, so the track
+       beside it keeps its place when the amount replaces the dash. */
+    html body main.homepage-main #contribute .btc-status-value {
+        grid-column: 1;
+        grid-row: 2;
+        align-self: center;
+        min-inline-size: 4.2em;
+        font-size: clamp(2.75rem, 4vw, 3.25rem);
+    }
+
+    html body main.homepage-main #contribute .btc-status-meter {
+        grid-column: 2;
+        grid-row: 2;
+        margin-top: 0;
+    }
+
+    html body main.homepage-main #contribute .btc-status-goal {
+        grid-column: 2;
+        grid-row: 3;
+    }
+
+    html body main.homepage-main #contribute .btc-ticket {
+        grid-column: 1;
+        grid-row: 2;
+        width: calc(var(--pool-qr) + 6.5rem);
+    }
+
+    html body main.homepage-main .homepage-panel-pair > #newsletter {
+        grid-column: 2;
+        grid-row: 4;
+        position: relative;
+        z-index: 1;
+        margin: 0 1px 1px 0;
+        border: 0;
+        border-top: 1px solid var(--lwc-border);
+        border-inline-start: 1px solid var(--lwc-border);
+        border-radius: 0 0 calc(var(--lwc-radius-lg) - 1px) 0;
+        box-shadow: none;
+    }
 }
 
 /* ---------- Newsletter: the field row is one control ---------- */

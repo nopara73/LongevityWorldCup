@@ -51,11 +51,15 @@ public sealed class HomeStoryBrowserTests(
     }
 
     [Theory]
-    [InlineData(1440, 900, ColorScheme.Light)]
-    [InlineData(1440, 900, ColorScheme.Dark)]
-    [InlineData(768, 1024, ColorScheme.Light)]
-    [InlineData(390, 844, ColorScheme.Dark)]
-    public async Task Finale_JoinsContributeAndNewsletterOnABandThatMeetsTheFooter(int width, int height, ColorScheme scheme)
+    [InlineData(1440, 900, ColorScheme.Light, true)]
+    [InlineData(1440, 900, ColorScheme.Dark, true)]
+    [InlineData(1024, 768, ColorScheme.Light, true)]
+    [InlineData(1024, 768, ColorScheme.Dark, true)]
+    [InlineData(768, 1024, ColorScheme.Light, true)]
+    [InlineData(390, 844, ColorScheme.Light, false)]
+    [InlineData(390, 844, ColorScheme.Dark, false)]
+    public async Task Finale_LeadsWithThePoolAndSharesOneFootBetweenTheTicketAndTheNewsletter(
+        int width, int height, ColorScheme scheme, bool sideBySide)
     {
         var (context, page) = await OpenHomepageAsync(width, height, scheme);
         await using var _ = context;
@@ -64,24 +68,35 @@ public sealed class HomeStoryBrowserTests(
             """
             () => {
                 const pair = document.querySelector('.homepage-panel-pair');
-                const contribute = document.querySelector('#contribute').getBoundingClientRect();
-                const newsletter = document.querySelector('#newsletter').getBoundingClientRect();
-                const footer = document.querySelector('.footer').getBoundingClientRect();
+                const box = selector => document.querySelector(selector).getBoundingClientRect();
+                const card = box('#contribute');
+                const pool = box('#contribute .btc-status');
+                const ticket = box('#contribute .btc-ticket');
+                const qr = box('#contribute .qr-code-img');
+                const newsletter = box('#newsletter');
+                const form = box('#newsletter-form');
+                const footer = box('.footer');
                 const probe = document.createElement('div');
                 probe.style.background = 'var(--lwc-surface-accent)';
                 document.body.append(probe);
                 const accent = getComputedStyle(probe).backgroundColor;
                 probe.remove();
                 const style = getComputedStyle(pair);
-                const sideBySide = Math.abs(contribute.top - newsletter.top) < 1;
+                const background = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
                 return {
                     FooterGap: footer.top - pair.getBoundingClientRect().bottom,
                     BandIsAccent: style.backgroundColor === accent,
                     BandBleeds: style.boxShadow.startsWith(accent) && style.clipPath.startsWith('inset'),
-                    Join: sideBySide ? newsletter.left - contribute.right : newsletter.top - contribute.bottom,
-                    PanelsShareEdges: sideBySide
-                        ? Math.abs(contribute.bottom - newsletter.bottom)
-                        : Math.abs(contribute.left - newsletter.left) + Math.abs(contribute.right - newsletter.right),
+                    PoolInset: Math.max(Math.abs(pool.left - card.left), Math.abs(card.right - pool.right)),
+                    TicketBelowPool: ticket.top - pool.bottom,
+                    FootTops: newsletter.top - ticket.top,
+                    FootBottoms: card.bottom - Math.max(ticket.bottom, newsletter.bottom),
+                    FootSeam: newsletter.left - ticket.right,
+                    NewsletterInset: card.right - newsletter.right,
+                    FormReach: form.bottom - qr.bottom,
+                    StackedSeam: newsletter.top - card.bottom,
+                    StackedEdges: Math.abs(card.left - newsletter.left) + Math.abs(card.right - newsletter.right),
+                    FootIsOneSurface: background('#contribute .btc-ticket') === background('#newsletter'),
                     NewsletterTopAligned: getComputedStyle(document.querySelector('#newsletter .newsletter-panel')).alignContent === 'start'
                 };
             }
@@ -90,9 +105,24 @@ public sealed class HomeStoryBrowserTests(
         Assert.InRange(finale.FooterGap, -1, 1);
         Assert.True(finale.BandIsAccent, "The finale must sit on the accent band.");
         Assert.True(finale.BandBleeds, "The finale band must run the full window width.");
-        Assert.InRange(finale.Join, -1, 1);
-        Assert.InRange(finale.PanelsShareEdges, 0, 1);
-        Assert.True(finale.NewsletterTopAligned, "The newsletter must read from the top like Contribute.");
+        Assert.True(finale.PoolInset <= 1, $"The prize pool must lead across the whole card, not one column ({finale.PoolInset}px short).");
+        Assert.True(finale.TicketBelowPool >= -1, "The ticket must sit under the pool it fills.");
+        Assert.True(finale.FootIsOneSurface, "The ticket and the newsletter must share the card's muted foot.");
+        Assert.True(finale.NewsletterTopAligned, "The newsletter must read from the top.");
+        if (sideBySide)
+        {
+            Assert.InRange(finale.FootTops, -1, 1);
+            Assert.InRange(finale.FootBottoms, 0, 1.5);
+            Assert.InRange(finale.FootSeam, -1, 1);
+            Assert.InRange(finale.NewsletterInset, 0, 1.5);
+            Assert.True(finale.FormReach >= -1, $"The newsletter must fill its half of the foot beside the QR code ({finale.FormReach}px short).");
+        }
+        else
+        {
+            Assert.InRange(finale.StackedSeam, -1, 1);
+            Assert.InRange(finale.StackedEdges, 0, 1);
+        }
+
         await FlowActionDockBrowserTests.ExpectNoHorizontalOverflowAsync(page);
     }
 
@@ -215,8 +245,16 @@ public sealed class HomeStoryBrowserTests(
         public double FooterGap { get; set; }
         public bool BandIsAccent { get; set; }
         public bool BandBleeds { get; set; }
-        public double Join { get; set; }
-        public double PanelsShareEdges { get; set; }
+        public double PoolInset { get; set; }
+        public double TicketBelowPool { get; set; }
+        public double FootTops { get; set; }
+        public double FootBottoms { get; set; }
+        public double FootSeam { get; set; }
+        public double NewsletterInset { get; set; }
+        public double FormReach { get; set; }
+        public double StackedSeam { get; set; }
+        public double StackedEdges { get; set; }
+        public bool FootIsOneSurface { get; set; }
         public bool NewsletterTopAligned { get; set; }
     }
 }
