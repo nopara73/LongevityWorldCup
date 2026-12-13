@@ -359,6 +359,107 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
         await Assertions.Expect(reason).ToBeFocusedAsync();
     }
 
+    [Theory]
+    [InlineData(390, true)]
+    [InlineData(1440, false)]
+    public async Task Evidence_ShowsTheRealFlagAndBadge_BesideTheName(int width, bool phone)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }, HasTouch = phone, IsMobile = phone,
+            ColorScheme = phone ? ColorScheme.Dark : ColorScheme.Light, ReducedMotion = ReducedMotion.Reduce
+        });
+        await RouteAthleteFixtureAsync(context, athletes =>
+        {
+            var keith = athletes.First(a => a!["Name"]!.GetValue<string>() == "Keith Blondin")!;
+            keith["Flag"] = "Hungary";
+            keith["Badges"] = System.Text.Json.Nodes.JsonNode.Parse("""
+                [{"BadgeLabel":"Best domain – liver","Place":1}]
+                """);
+        });
+        var page = await OpenAsync(context, "");
+        var row = page.Locator(Rows + "[data-athlete-name='Keith Blondin']");
+        const string height = "row => row.getBoundingClientRect().height";
+        var plain = await row.EvaluateAsync<double>(height);
+        var search = page.Locator("#athleteSearch");
+
+        await search.FillAsync("hungary");
+        var flag = row.Locator(".search-reason--flag");
+        await Assertions.Expect(flag.Locator(".fi.fi-hu")).ToBeVisibleAsync();
+        Assert.Equal(0, await flag.Locator("i").CountAsync());
+        // The evidence follows the name instead of opening a line of its own.
+        Assert.InRange(await row.EvaluateAsync<double>(height), plain - 1, plain + 1);
+        var panel = page.Locator(".search-reason-popover");
+        for (var i = 0; i < 3; i++)
+        {
+            // A second press on the same evidence puts it away again.
+            if (phone) await flag.TapAsync(); else await flag.ClickAsync();
+            await Assertions.Expect(panel).ToContainTextAsync("Hungary");
+            if (phone) await flag.TapAsync(); else await flag.ClickAsync();
+            await Assertions.Expect(panel).ToBeHiddenAsync();
+            await Assertions.Expect(flag).ToHaveAttributeAsync("aria-expanded", "false");
+        }
+
+        await search.FillAsync("liver");
+        await Assertions.Expect(row.Locator(".badge-section .badge-family-domain.is-search-hit")).ToHaveCountAsync(1);
+        if (phone)
+        {
+            var badge = row.Locator(".search-reason--badge");
+            await badge.ScrollIntoViewIfNeededAsync();
+            await Assertions.Expect(badge.Locator(".badge-class.badge-family-domain")).ToBeVisibleAsync();
+            Assert.Equal(0, await badge.Locator("a, i.fa-medal, .is-search-hit").CountAsync());
+            Assert.InRange(await row.EvaluateAsync<double>(height), plain - 1, plain + 1);
+            // A small mark keeps a full touch target.
+            Assert.True(await badge.EvaluateAsync<bool>("""
+                chip => {
+                    const box = chip.getBoundingClientRect(), y = box.top + box.height / 2;
+                    return [box.left - 2, box.right + 12].every(x => chip.contains(document.elementFromPoint(x, y)))
+                        && chip.contains(document.elementFromPoint(box.left + box.width / 2, box.top - 8));
+                }
+                """));
+        }
+        await search.FillAsync("");
+        await Assertions.Expect(page.Locator(".search-reason, .is-search-hit, .is-search-value")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task Evidence_QuotesWholeSentences_AndHighlightsLeaveNamesTheirWidth()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce });
+        await RouteAthleteFixtureAsync(context, athletes =>
+        {
+            var keith = athletes.First(a => a!["Name"]!.GetValue<string>() == "Keith Blondin")!;
+            keith["Why"] = "I grew up on a farm where everyone worked until they dropped. Marathon training keeps me honest every single week. I lift weights twice a week to stay strong for my grandchildren and their kids.";
+        });
+        var page = await OpenAsync(context, "");
+        var name = page.Locator(Rows + "[data-athlete-name='Keith Blondin'] .athlete-name-content");
+        const string width = "name => name.getBoundingClientRect().width";
+        var plain = await name.EvaluateAsync<double>(width);
+        var search = page.Locator("#athleteSearch");
+        await search.FillAsync("lond");
+        await Assertions.Expect(name.Locator(".highlight")).ToHaveTextAsync("lond");
+        Assert.InRange(await name.EvaluateAsync<double>(width), plain - .5, plain + .5);
+
+        await search.FillAsync("lift");
+        await page.Locator(Rows + "[data-athlete-name='Keith Blondin'] .search-reason--why").ClickAsync();
+        await Assertions.Expect(page.Locator(".search-reason-popover"))
+            .ToHaveTextAsync("…I lift weights twice a week to stay strong for my grandchildren and their kids.");
+    }
+
+    [Fact]
+    public async Task FlagTeams_ShowTheMatchingMembersFace_AndNameThemOnce()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/leaderboard?group=flags&search=blondin");
+        await LoadedAsync(page);
+        var reason = page.Locator("#flagLeaderboard .search-reason");
+        await Assertions.Expect(reason.Locator("img.search-reason-face")).ToBeVisibleAsync();
+        await page.WaitForFunctionAsync("() => { const face = document.querySelector('#flagLeaderboard .search-reason img'); return face?.complete && face.naturalWidth > 0 && face.alt === ''; }");
+        await reason.ClickAsync();
+        await Assertions.Expect(page.Locator(".search-reason-popover")).ToHaveTextAsync("Keith Blondin");
+    }
+
     private static async Task<IPage> OpenAsync(IBrowserContext context, string query)
     {
         var page = await context.NewPageAsync();

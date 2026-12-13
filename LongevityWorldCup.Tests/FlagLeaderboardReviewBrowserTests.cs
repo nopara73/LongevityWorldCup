@@ -120,7 +120,7 @@ public sealed class FlagLeaderboardReviewBrowserTests(PlaywrightBrowserFixture b
         await search.FillAsync("Germany Carys Vale");
         await Assertions.Expect(teams.Locator(".flag-name-label .highlight")).ToHaveTextAsync("Germany");
         await teams.GetByRole(AriaRole.Button, new() { Name = "Athlete match" }).ClickAsync();
-        await Assertions.Expect(page.Locator(".search-reason-popover")).ToHaveTextAsync("Carys Vale: Carys Vale");
+        await Assertions.Expect(page.Locator(".search-reason-popover")).ToHaveTextAsync("Carys Vale");
         await page.Keyboard.PressAsync("Escape");
 
         await search.FillAsync("Hungary");

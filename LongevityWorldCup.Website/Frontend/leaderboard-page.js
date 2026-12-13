@@ -8055,7 +8055,7 @@ function getMetricSearchParts(entry, view) {
 
 function getSearchSnippet(text, term) {
     const source = String(text || '').replace(/\s+/g, ' ').trim();
-    if (source.length <= 96) return source;
+    if (source.length <= 140) return source;
     // NFKD can expand ligatures or remove combining marks. Locate the match in
     // original code points before slicing, rather than cutting at folded offsets.
     const positions = [];
@@ -8067,9 +8067,23 @@ function getSearchSnippet(text, term) {
     const index = Math.max(0, normalizeSearchText(source).indexOf(term));
     const matchStart = positions[index]?.[0] || 0;
     const matchEnd = positions[index + term.length - 1]?.[1] || source.length;
-    const start = matchStart - [...source.slice(0, matchStart)].slice(-28).join('').length;
-    const end = matchEnd + [...source.slice(matchEnd)].slice(0, 36).join('').length;
-    return `${start > 0 ? '…' : ''}${source.slice(start, end).trim()}${end < source.length ? '…' : ''}`;
+    let start = matchStart - [...source.slice(0, matchStart)].slice(-56).join('').length;
+    let end = matchEnd + [...source.slice(matchEnd)].slice(0, 80).join('').length;
+    // Begin with the match's sentence when it starts nearby, otherwise with a
+    // whole word; end the same way. Spaces are single code units, so cutting
+    // beside one cannot split a character. A run with no nearby space keeps
+    // its character cut rather than losing the context around the match.
+    const before = source.slice(start, matchStart);
+    const after = source.slice(matchEnd, end);
+    const sentence = before.search(/[.!?…]\s(?!.*[.!?…]\s)/);
+    const space = before.indexOf(' ');
+    const close = after.search(/[.!?…](\s|$)/);
+    const lastSpace = after.lastIndexOf(' ');
+    if (start > 0 && sentence !== -1) start += sentence + 2;
+    else if (start > 0 && space !== -1 && space < 24) start += space + 1;
+    if (end < source.length && close !== -1) end = matchEnd + close + 1;
+    else if (end < source.length && lastSpace !== -1 && after.length - lastSpace < 24) end = matchEnd + lastSpace;
+    return `${start > 0 ? '…' : ''}${source.slice(start, end).trim()}${end < source.length && !/[.!?…]$/.test(source.slice(start, end)) ? '…' : ''}`;
 }
 
 let searchReasonPopover;
@@ -8110,22 +8124,50 @@ function placeSearchReason() {
     panel.tabIndex = panel.scrollHeight > panel.clientHeight ? 0 : -1;
 }
 
-function appendSearchReason(host, source, text, terms, className = '') {
+// A flag or a badge is its own evidence: the chip shows it, not a stand-in glyph.
+function getSearchReasonMark(source, athlete, badge) {
+    if (source.kind === 'flag') {
+        const code = getFlagIconCode(athlete.flag) || getFlagIconCode(athlete.canonicalFlag);
+        if (!code) return null;
+        const flag = document.createElement('span');
+        flag.className = `fi fi-${code}`;
+        return flag;
+    }
+    if (source.kind !== 'badge' || !badge) return null;
+    const replica = document.createElement('span');
+    replica.className = [...badge.classList].filter(name => name !== 'is-search-hit' && name !== 'badge-clickable').join(' ');
+    const style = badge.getAttribute('style');
+    if (style) replica.setAttribute('style', style);
+    replica.append(...[...badge.childNodes].map(node => node.cloneNode(true)));
+    return replica;
+}
+
+function appendSearchReason(host, source, text, terms, mark = null) {
     const existing = host.querySelector(`:scope > .search-reason--${source.kind}`);
     const chip = existing || document.createElement('button');
     searchReasonPayloads.set(chip, { text, terms });
-    if (existing) return chip;
+    const markKey = mark?.outerHTML || '';
+    if (existing) {
+        if (chip._searchReasonMark !== markKey) setSearchReasonMark(chip, source, mark, markKey);
+        return chip;
+    }
     chip.type = 'button';
-    chip.className = `search-reason search-reason--${source.kind} ${className}`.trim();
-    chip.innerHTML = `<i class="fas ${source.icon}" aria-hidden="true"></i>`;
+    chip.className = `search-reason search-reason--${source.kind}`;
+    setSearchReasonMark(chip, source, mark, markKey);
     chip.setAttribute('aria-label', source.label);
     chip.setAttribute('aria-expanded', 'false');
     chip.setAttribute('aria-controls', 'leaderboardSearchReason');
+    // Light dismiss closes the disclosure on press, before this chip's click
+    // arrives. Remember it was open so a second tap closes instead of reopening.
+    chip.addEventListener('pointerdown', () => {
+        chip._openAtPress = searchReasonOwner === chip && !!searchReasonPopover?.matches(':popover-open');
+    });
     chip.addEventListener('click', event => {
         const { text, terms } = searchReasonPayloads.get(chip);
         event.preventDefault();
         event.stopPropagation();
-        const wasOpen = searchReasonOwner === chip && searchReasonPopover?.matches(':popover-open');
+        const wasOpen = (event.detail > 0 && chip._openAtPress) || (searchReasonOwner === chip && searchReasonPopover?.matches(':popover-open'));
+        chip._openAtPress = false;
         closeSearchReason();
         if (wasOpen) return;
         if (!searchReasonPopover) {
@@ -8162,6 +8204,16 @@ function appendSearchReason(host, source, text, terms, className = '') {
     });
     host.appendChild(chip);
     return chip;
+}
+
+function setSearchReasonMark(chip, source, mark, markKey) {
+    chip._searchReasonMark = markKey;
+    chip.classList.toggle('search-reason--pictured', !!mark);
+    if (mark) {
+        mark.setAttribute('aria-hidden', 'true');
+        chip.replaceChildren(mark);
+    }
+    else chip.innerHTML = `<i class="fas ${source.icon}" aria-hidden="true"></i>`;
 }
 
 function clearSearchReasons(scope) {
@@ -8206,8 +8258,11 @@ function markSearchReasons(terms, entries, view) {
         const badges = Array.from(row.querySelectorAll('.badge-section .badge-class, .athlete-name-links .badge-class'));
         const badgeReasons = new Set();
         const badgeTerms = [];
+        let firstBadgeHit = null;
         pending = pending.filter(term => {
             const hits = badges.filter(badge => normalizeSearchText(`${badge.getAttribute('title') || badge.getAttribute('data-badge-tip') || ''} ${badge.getAttribute('aria-label') || ''} ${badge.textContent || ''}`).includes(term));
+            // The overflow count stands for badges this row does not show.
+            firstBadgeHit ||= hits.find(badge => !badge.classList.contains('badge-overflow-count'));
             hits.forEach(badge => {
                 mark(badge, 'is-search-hit');
                 const text = [badge.getAttribute('title') || badge.getAttribute('data-badge-tip'), badge.getAttribute('aria-label'), badge.textContent]
@@ -8217,7 +8272,8 @@ function markSearchReasons(terms, entries, view) {
             if (hits.length) badgeTerms.push(term);
             return hits.length === 0;
         });
-        if (badgeTerms.length) reportReason(identity, { kind: 'badge', icon: 'fa-medal', label: 'Badge match' }, [...badgeReasons].join('\n'), badgeTerms);
+        const badgeSource = { kind: 'badge', icon: 'fa-medal', label: 'Badge match' };
+        if (badgeTerms.length) reportReason(identity, badgeSource, [...badgeReasons].join('\n'), badgeTerms, getSearchReasonMark(badgeSource, athlete, firstBadgeHit));
 
         SEARCH_REASON_SOURCES.forEach(source => {
             const text = source.read(athlete);
@@ -8225,7 +8281,7 @@ function markSearchReasons(terms, entries, view) {
             const hits = pending.filter(term => normalized.includes(term));
             if (!hits.length) return;
             pending = pending.filter(term => !hits.includes(term));
-            reportReason(identity, source, [...new Set(hits.map(term => getSearchSnippet(text, term)))].join('\n'), hits);
+            reportReason(identity, source, [...new Set(hits.map(term => getSearchSnippet(text, term)))].join('\n'), hits, getSearchReasonMark(source, athlete));
         });
         const metricParts = getMetricSearchParts(entry, view);
         const metricHits = pending.filter(term => metricParts.some(part => normalizeSearchText(part.value).includes(term)));
@@ -8274,11 +8330,23 @@ function markFlagSearchReasons(terms, teams, badgeTextByName) {
             for (const term of athleteTerms) {
                 const source = sources.find(text => normalizeSearchText(text).includes(term));
                 if (source) {
-                    evidence.add(`${athlete.displayName}: ${getSearchSnippet(source, term)}`);
+                    // A name is its own evidence; anything else is quoted after it.
+                    const snippet = getSearchSnippet(source, term);
+                    evidence.add(snippet === athlete.displayName ? snippet : `${athlete.displayName}: ${snippet}`);
                 }
             }
             if (evidence.size) {
-                appendSearchReason(name, { kind: 'member', icon: 'fa-magnifying-glass', label: 'Athlete match' }, [...evidence].join('\n'), athleteTerms);
+                // The team matched through one member: their face says who.
+                const face = document.createElement('img');
+                face.className = 'search-reason-face';
+                face.src = getAthletePortraitUrl(athlete);
+                face.alt = '';
+                const chip = appendSearchReason(name, { kind: 'member', icon: 'fa-magnifying-glass', label: 'Athlete match' }, [...evidence].join('\n'), athleteTerms, face);
+                const shown = chip.querySelector(':scope > .search-reason-face');
+                if (shown && !shown._portraitFallback) {
+                    shown._portraitFallback = true;
+                    wirePortraitFallback(shown, athlete);
+                }
                 return;
             }
         }
