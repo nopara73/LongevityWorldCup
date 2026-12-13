@@ -35,7 +35,9 @@ public sealed class IndexNowContentSnapshot(
             cancellationToken.ThrowIfCancellationRequested();
             athlete["IndexNowProofHash"] = pages.HashProofs(athlete["Proofs"]?.AsArray() ?? []);
         }
+        var articles = events.PublicFeed.Highlights.Where(pair => pair.Value.OccurredAtUtc <= now.UtcDateTime).ToArray();
         var paths = SitemapService.StaticRoutes.Select(route => route.Path)
+            .Concat(articles.Select(pair => HighlightArticle.PathFor(pair.Key)))
             .Concat(SitemapService.PublicLeaguePaths)
             .Concat(FlagRouteCatalog.BuildRoutes(leaderboard.Rows.Select(row => row.Flag)).Select(flag => flag.Path))
             .Concat(leaderboard.Rows.Select(row => row.AthletePath))
@@ -50,6 +52,19 @@ public sealed class IndexNowContentSnapshot(
             if (IsCanonicalUrl(url))
                 result[url] = Fingerprint(new { Page = page, Ruling = profile["Disqualification"],
                     Profile = ProfileFields.ToDictionary(field => field, field => profile[field]) });
+        }
+        // Match the rendered article, including linked names, against this scan's roster.
+        if (articles.Length > 0)
+        {
+            var profiles = snapshot.OfType<JsonObject>().Concat(archives.Values)
+                .ToDictionary(p => p["AthleteSlug"]!.GetValue<string>(), StringComparer.Ordinal);
+            foreach (var (slug, item) in articles)
+            {
+                var article = HighlightCatalog.Create(slug, item, key => profiles.GetValueOrDefault(key));
+                var url = SiteBaseUrl + article.Path;
+                if (result.TryGetValue(url, out var page))
+                    result[url] = Fingerprint(new { Page = page, Html = HighlightArticleHtml.Render(article) });
+            }
         }
         // Machine documents include all advertised views and use exact content validators.
         // Their dependencies are broader than the Ultimate-only HTML leaderboard.
@@ -170,7 +185,7 @@ public sealed class IndexNowContentSnapshot(
         if (SitemapService.StaticRoutes.Any(route => route.Path == path) || SitemapService.PublicLeaguePaths.Contains(path))
             return true;
         var segments = path.Split('/');
-        return segments.Length == 3 && segments[1] is "athlete" or "flag" && segments[2].Length > 0 &&
+        return segments.Length == 3 && segments[1] is "athlete" or "flag" or "highlights" && segments[2].Length > 0 &&
             segments[2].Split('-').All(segment => segment.Length > 0 && segment.All(c => char.IsLetterOrDigit(c) && !char.IsUpper(c))) &&
             SiteBaseUrl + new PathString(path).ToUriComponent() == url;
     }

@@ -147,6 +147,7 @@ public sealed partial class EventDataService : IDisposable
     private readonly bool _telegramConfigured;
     private readonly AthleteDataCorrections _corrections;
     private readonly AssetVersionProvider? _assetVersions;
+    private readonly TimeProvider _clock;
     private int _processingImmediateCustomEvents;
     private long? _cachedPublicRevision;
 
@@ -154,18 +155,32 @@ public sealed partial class EventDataService : IDisposable
     private readonly Dictionary<string, int> _customEventRetryCount = new();
     private readonly object _retryCountLock = new();
 
-    internal sealed class PublicFeedSnapshot(JsonArray events)
+    internal sealed class PublicFeedSnapshot(JsonArray events, Dictionary<string, EventItem> highlights, DateTime? nextPublicationUtc = null)
     {
         public JsonArray Events { get; } = events;
+        public DateTime? NextPublicationUtc { get; } = nextPublicationUtc;
+        public IReadOnlyDictionary<string, EventItem> Highlights { get; } = highlights;
+        public IReadOnlyDictionary<string, string> SlugsById { get; } = highlights.ToDictionary(pair => pair.Value.Id, pair => pair.Key, StringComparer.Ordinal);
         public string ETag { get; } = $"W/\"{Guid.NewGuid():N}\"";
     }
 
-    private PublicFeedSnapshot _publicFeed = new([]);
-    internal PublicFeedSnapshot PublicFeed => Volatile.Read(ref _publicFeed);
+    private PublicFeedSnapshot _publicFeed = new([], []);
+    internal PublicFeedSnapshot PublicFeed
+    {
+        get
+        {
+            var current = Volatile.Read(ref _publicFeed);
+            if (current.NextPublicationUtc is not { } due || due > _clock.GetUtcNow().UtcDateTime) return current;
+            // Time can publish an announcement without a database write.
+            RefreshPublicEvents();
+            return Volatile.Read(ref _publicFeed);
+        }
+    }
     public JsonArray Events => PublicFeed.Events;
 
-    public EventDataService(IWebHostEnvironment env, SlackEventService slackEvents, XEventService xEvents, ThreadsEventService threadsEvents, FacebookEventService facebookEvents, DatabaseManager db, ILogger<EventDataService> log, IConfiguration configuration, AthleteDataCorrections? corrections = null, Config? config = null, AssetVersionProvider? assetVersions = null)
+    public EventDataService(IWebHostEnvironment env, SlackEventService slackEvents, XEventService xEvents, ThreadsEventService threadsEvents, FacebookEventService facebookEvents, DatabaseManager db, ILogger<EventDataService> log, IConfiguration configuration, AthleteDataCorrections? corrections = null, Config? config = null, AssetVersionProvider? assetVersions = null, TimeProvider? clock = null)
     {
+        _clock = clock ?? TimeProvider.System;
         _assetVersions = assetVersions;
         _slackEvents = slackEvents;
         _xEvents = xEvents;
@@ -2091,11 +2106,28 @@ public sealed partial class EventDataService : IDisposable
             using var command = sqlite.CreateCommand();
             command.CommandText = "SELECT Revision FROM PublicEventFeedRevision WHERE Id = 1;";
             var revision = (long)command.ExecuteScalar()!;
-            if (!force && _cachedPublicRevision == revision) return;
+            var now = _clock.GetUtcNow().UtcDateTime;
+            if (!force && _cachedPublicRevision == revision &&
+                (_publicFeed.NextPublicationUtc is not { } due || due > now)) return;
+            var items = GetEvents(visibleOnWebsite: true);
+            var nextPublication = items.Where(e => e.Type == EventType.CustomEvent && e.OccurredAtUtc > now)
+                .Min(e => (DateTime?)e.OccurredAtUtc);
+            if (nextPublication.HasValue)
+                items = items.Where(e => e.Type != EventType.CustomEvent || e.OccurredAtUtc <= now).ToArray();
+            var slugs = HighlightPermalinks.GetOrAssign(sqlite, items);
+            var highlights = new Dictionary<string, EventItem>(StringComparer.OrdinalIgnoreCase);
             var arr = new JsonArray();
-            foreach (var e in GetEvents(visibleOnWebsite: true))
-                arr.Add(e.ToJson(_assetVersions));
-            Volatile.Write(ref _publicFeed, new PublicFeedSnapshot(arr));
+            foreach (var e in items)
+            {
+                var json = e.ToJson(_assetVersions);
+                if (e.Type == EventType.CustomEvent && slugs.TryGetValue(e.Id, out var slug))
+                {
+                    json["ArticlePath"] = HighlightArticle.PathFor(slug);
+                    highlights.Add(slug, e);
+                }
+                arr.Add(json);
+            }
+            Volatile.Write(ref _publicFeed, new PublicFeedSnapshot(arr, highlights, nextPublication));
             _cachedPublicRevision = revision;
         });
     }

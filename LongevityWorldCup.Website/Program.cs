@@ -236,6 +236,8 @@ namespace LongevityWorldCup.Website
             builder.Services.AddHttpClient(nameof(YouTubePreviewService))
                 .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
             builder.Services.AddSingleton<PageOgImageService>();
+            builder.Services.AddSingleton<HighlightCatalog>();
+            builder.Services.AddSingleton<HighlightOgImageService>();
             builder.Services.AddSingleton<AthleteOgImageService>();
             builder.Services.AddSingleton<LeagueOgImageService>();
             builder.Services.AddSingleton<LeaderboardFactsService>();

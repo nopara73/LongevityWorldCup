@@ -168,7 +168,8 @@ public sealed class PublicEventsApiTests
         {
             var expected = count - 1 - index;
             var record = records[index];
-            Assert.Equal(fields.Order(), record.EnumerateObject().Select(p => p.Name).Order());
+            var expectedFields = types[expected % types.Length] == EventType.CustomEvent ? fields.Append("ArticlePath") : fields;
+            Assert.Equal(expectedFields.Order(), record.EnumerateObject().Select(p => p.Name).Order());
             Assert.Equal($"public-event:{expected}", record.GetProperty("Id").GetString());
             Assert.Equal((int)types[expected % types.Length], record.GetProperty("Type").GetInt32());
             Assert.Equal($"Payload {expected}\nwith [bold](markup), \"quotes\" and é.", record.GetProperty("Text").GetString());
@@ -181,6 +182,6 @@ public sealed class PublicEventsApiTests
         using var swagger = JsonDocument.Parse(await client.GetStringAsync("/swagger/v1/swagger.json"));
         var documentedFields = swagger.RootElement.GetProperty("components").GetProperty("schemas")
             .GetProperty("PublicEventApiDocument").GetProperty("properties").EnumerateObject().Select(p => p.Name);
-        Assert.Equal(fields.Append("Artwork").Append("Restorations").Order(), documentedFields.Order());
+        Assert.Equal(fields.Append("Artwork").Append("Restorations").Append("ArticlePath").Order(), documentedFields.Order());
     }
 }

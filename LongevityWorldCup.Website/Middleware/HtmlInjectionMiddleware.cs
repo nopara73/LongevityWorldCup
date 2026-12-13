@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 
 namespace LongevityWorldCup.Website.Middleware
 {
-    public class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, SitemapService sitemap, PageStructuredData pageStructuredData, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots)
+    public class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, SitemapService sitemap, PageStructuredData pageStructuredData, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots, HighlightOgImageService highlightImages)
     {
         private readonly RequestDelegate _next = next;
         private readonly AthleteOgImageService _athleteOgImages = athleteOgImages;
@@ -97,15 +97,17 @@ namespace LongevityWorldCup.Website.Middleware
                 context.Response.StatusCode = StatusCodes.Status404NotFound;
                 context.Response.Headers.CacheControl = "no-store";
             }
+            var article = context.Items[typeof(HighlightArticle)] as HighlightArticle;
             var templatePath = ResolveHtmlTemplatePath(path);
-            if (templatePath is not null)
+            if (article is not null || templatePath is not null)
             {
-                var filePath = Path.Combine(_webRootPath, templatePath);
+                var filePath = templatePath is null ? null : Path.Combine(_webRootPath, templatePath);
 
-                if (File.Exists(filePath))
+                if (article is not null || File.Exists(filePath))
                 {
-                    // Read the main HTML file
-                    var bodyContent = await File.ReadAllTextAsync(filePath, context.RequestAborted);
+                    var bodyContent = article is null
+                        ? await File.ReadAllTextAsync(filePath!, context.RequestAborted)
+                        : HighlightArticleHtml.Template;
                     var usesSharedHead = bodyContent.Contains("<!--HEAD-->", StringComparison.Ordinal);
                     var optsIntoSharedAestheticSystem = bodyContent.Contains("<!--AESTHETIC-SYSTEM-->", StringComparison.Ordinal);
                     var containsLeaderboardContent = bodyContent.Contains("<!--LEADERBOARD-CONTENT-->", StringComparison.Ordinal);
@@ -180,6 +182,10 @@ namespace LongevityWorldCup.Website.Middleware
 
                     if (usesSharedHead)
                     {
+                        if (article is not null)
+                            head = head.Replace("<meta property=\"og:type\" content=\"website\" />",
+                                $"<meta property=\"og:type\" content=\"article\" />\n<meta property=\"article:published_time\" content=\"{article.OccurredAtUtc:O}\" />",
+                                StringComparison.Ordinal);
                         var previewTitle = BuildPreviewTitle(seo.OgTitle);
                         var usesPaymentOffers = context.Request.Path.StartsWithSegments("/play")
                             || context.Request.Path.StartsWithSegments("/onboarding");
@@ -276,6 +282,9 @@ namespace LongevityWorldCup.Website.Middleware
                     {
                         bodyContent = RemoveJoinGameButtons(bodyContent);
                     }
+
+                    if (article is not null)
+                        bodyContent = bodyContent.Replace("<!--HIGHLIGHT-ARTICLE-->", HighlightArticleHtml.Render(article), StringComparison.Ordinal);
 
                     // Write the modified content to the response
                     context.Response.ContentType = "text/html";
@@ -983,6 +992,12 @@ $@"<div id=""{AthleteDialogRuntimeId}""
 
         private SeoMeta GetSeoMeta(HttpContext context)
         {
+            if (context.Items[typeof(HighlightArticle)] is HighlightArticle article)
+                return new SeoMeta(article.Path, article.Description, "index, follow", SiteBaseUrl + article.Path,
+                    BuildPreviewTitle(article.Title), article.Title, article.Description,
+                    highlightImages.BuildVersionedImageUrl(SiteBaseUrl, article)
+                        ?? BuildPageOgImageUrl("events", BuildDefaultOgImageUrl()));
+
             var requestPath = GetRequestCanonicalPath(context);
             // Receipt links published before /contribute existed already carry this tag.
             // Keep their contribution preview without changing ordinary homepage shares.
@@ -1746,6 +1761,33 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 webpage,
                 breadcrumbList
             };
+
+            if (context.Items[typeof(HighlightArticle)] is HighlightArticle article)
+            {
+                breadcrumbItems[1] = new Dictionary<string, object>
+                {
+                    ["@type"] = "ListItem", ["position"] = 2, ["name"] = "Highlights", ["item"] = SiteBaseUrl + "/events"
+                };
+                breadcrumbItems.Add(new Dictionary<string, object>
+                {
+                    ["@type"] = "ListItem", ["position"] = 3, ["name"] = article.Title, ["item"] = seo.CanonicalUrl
+                });
+                var articleId = $"{seo.CanonicalUrl}#article";
+                webpage["mainEntity"] = new Dictionary<string, object> { ["@id"] = articleId };
+                graph.Add(new Dictionary<string, object>
+                {
+                    ["@type"] = "Article",
+                    ["@id"] = articleId,
+                    ["url"] = seo.CanonicalUrl,
+                    ["headline"] = article.Title,
+                    ["description"] = article.Description,
+                    ["datePublished"] = article.OccurredAtUtc.ToString("O", CultureInfo.InvariantCulture),
+                    ["image"] = seo.OgImageUrl,
+                    ["author"] = new Dictionary<string, object> { ["@id"] = organization["@id"] },
+                    ["publisher"] = new Dictionary<string, object> { ["@id"] = organization["@id"] },
+                    ["mainEntityOfPage"] = new Dictionary<string, object> { ["@id"] = webpage["@id"] }
+                });
+            }
 
             if (CalculatorPages.TryGetValue(seo.CanonicalPath, out var calculator))
             {

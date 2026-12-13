@@ -147,6 +147,7 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_AGE_VISUALIZATION_CSS}}"] = "/css/age-visualization.css",
         ["{{ASSET_EVENT_BOARD_CSS}}"] = "/css/event-board.css",
         ["{{ASSET_HIGHLIGHTS_PAGE_CSS}}"] = "/css/highlights-page.css",
+        ["{{ASSET_HIGHLIGHT_ARTICLE_CSS}}"] = "/css/highlight-article.css",
         ["{{ASSET_HIGHLIGHTS_CALENDAR_JS}}"] = "/js/highlights-calendar.js",
         ["{{ASSET_HIGHLIGHTS_FIGURES_JS}}"] = "/js/highlights-figures.js",
         ["{{ASSET_EVENTS_PAGE_JS}}"] = "/js/events-page.js",

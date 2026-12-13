@@ -51,6 +51,9 @@ public sealed partial class EventDataService
             CREATE INDEX IF NOT EXISTS IX_Events_OccurredAt ON Events(OccurredAt);
             CREATE INDEX IF NOT EXISTS IX_Events_Type_OccurredAt ON Events(Type, OccurredAt);
             CREATE INDEX IF NOT EXISTS IX_Events_Relevance ON Events(Relevance);
+            CREATE TABLE IF NOT EXISTS HighlightPermalinks (
+                EventId TEXT PRIMARY KEY NOT NULL, Slug TEXT NOT NULL UNIQUE
+            );
             CREATE TABLE IF NOT EXISTS PublicEventFeedRevision (
                 Id INTEGER PRIMARY KEY CHECK (Id = 1), Revision INTEGER NOT NULL
             );

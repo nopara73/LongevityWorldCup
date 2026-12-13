@@ -168,6 +168,33 @@ const eventsPageAssets = document.currentScript.dataset;
         }
     }
     function renderCustomMarkup(text){return window.CustomEventMarkup.renderWebpageMarkup(text, eventBoardMarkupOptions);}
+    function permalink(path) {
+        return `<a class="event-permalink" href="${esc(path)}" target="_top" aria-label="Copy link to this highlight" title="Copy link"><i class="fa-solid fa-link" aria-hidden="true"></i></a>`;
+    }
+    async function copyPermalink(event) {
+        if (event.button || event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || !navigator.clipboard?.writeText) return;
+        const link = event.currentTarget;
+        event.preventDefault();
+        try {
+            await navigator.clipboard.writeText(link.href);
+        } catch {
+            // A browser that denies clipboard access can still open the link.
+            window.open(link.href, '_top');
+            return;
+        }
+        const icon = link.querySelector('i');
+        link.title = 'Copied';
+        link.setAttribute('aria-label', 'Link copied');
+        link.classList.add('is-copied');
+        icon.classList.replace('fa-link', 'fa-check');
+        clearTimeout(link._feedbackTimer);
+        link._feedbackTimer = setTimeout(() => {
+            link.title = 'Copy link';
+            link.setAttribute('aria-label', 'Copy link to this highlight');
+            link.classList.remove('is-copied');
+            icon.classList.replace('fa-check', 'fa-link');
+        }, 1800);
+    }
     function renderCustomMarkupWithBreaks(text){return window.CustomEventMarkup.renderWebpageMarkupWithBreaks(text, eventBoardMarkupOptions);}
     function startOfLocalDay(d){return new Date(d.getFullYear(),d.getMonth(),d.getDate());}
     // The rocket travels with the last word, so it never wraps onto a line of its own.
@@ -684,6 +711,8 @@ const eventsPageAssets = document.currentScript.dataset;
             const occurredAt=e[map["occurredat"]]??e[map["occurredAt"]]??e["OccurredAt"]??null;
             const relevance=Number(e[map["relevance"]]??e["Relevance"]??0);
             const artwork=e[map["artwork"]]??null;
+            const path=e[map["articlepath"]];
+            const articlePath=type === EVENT_TYPE.CustomEvent && /^\/highlights\/[a-z0-9-]+$/.test(path) ? path : null;
             const restorations=e[map["restorations"]]??null;
 
             const slugTokens=extractSlugs(text).map(s=>slugifyLocal(normalizeLinkId(s)));
@@ -733,7 +762,7 @@ const eventsPageAssets = document.currentScript.dataset;
             const eventImprovement = extractFloatToken(text, "improvement");
             const eventAgeReduction = extractFloatToken(text, "ageReduction");
 
-            return { id, type, text, occurredAt, relevance, artwork, restorations, slugs: slugTokens, primarySlug, prevSlug, prevSlugs, isSolo, badgeBurstKey, rank, sats, milestoneCount, badgeLabel, leagueCategory, leagueValue, place, resultDate, seasonId, clockId, ageDiff, challengeKey, challengeDisplayName, checkedInDays, totalPoints, challengeDays, challengeCompleted, bioAgeFrom, bioAgeTo, previousPlace, eventCrowdAge, eventCrowdCount, eventImprovement, eventAgeReduction };
+            return { id, type, text, occurredAt, relevance, artwork, articlePath, restorations, slugs: slugTokens, primarySlug, prevSlug, prevSlugs, isSolo, badgeBurstKey, rank, sats, milestoneCount, badgeLabel, leagueCategory, leagueValue, place, resultDate, seasonId, clockId, ageDiff, challengeKey, challengeDisplayName, checkedInDays, totalPoints, challengeDays, challengeCompleted, bioAgeFrom, bioAgeTo, previousPlace, eventCrowdAge, eventCrowdCount, eventImprovement, eventAgeReduction };
         });
     }
 
@@ -2405,11 +2434,14 @@ const eventsPageAssets = document.currentScript.dataset;
                 const titleSingle = normalizeNewlines(parts.title).replace(/\n+/g, " ").trim();
                 const hasDetails = String(parts.content || "").trim().length > 0 || isSafeHttpUrl(r.artwork?.ImageUrl);
 
-                msgHtml = `<span class="custom-event-title">${renderCustomMarkup(titleSingle)}${
+                const headline = r.articlePath
+                    ? `<a class="custom-event-headline" href="${esc(r.articlePath)}" target="_top">${esc(window.CustomEventMarkup.toPlainText(titleSingle, eventBoardMarkupOptions) || 'Longevity World Cup announcement')}</a>`
+                    : renderCustomMarkup(titleSingle);
+                msgHtml = `<span class="custom-event-title">${headline}${
                     hasDetails
                         ? `<button class="custom-event-expander" type="button" aria-expanded="false" aria-controls="${esc(detailsId)}" aria-label="Show details" title="Show details"></button>`
                         : ``
-                }</span>`;
+                }${chapters && r.articlePath ? permalink(r.articlePath) : ''}</span>`;
             } else {
                 const tokenHtml = renderTextWithSlugLinks(
                     r.text,
@@ -2449,10 +2481,12 @@ const eventsPageAssets = document.currentScript.dataset;
             tr.dataset.badgeEarned = String(r.type === EVENT_TYPE.BadgeAward && r.badgeDirection !== 'lost' && r.badgeDirection !== 'solo' && !r.isSolo);
             if (r.primarySlug) tr.dataset.primarySlug = String(r.primarySlug);
             if (r.homepageHighlightSelection) tr.dataset.highlightSelection = String(r.homepageHighlightSelection);
+            if (chapters && r.id && !isCustomEvent) msgHtml += permalink('/events?event=' + encodeURIComponent(r.id));
             tr.innerHTML =
                 `<td class="col-avatar"><div class="athlete-td">${avatarHtml}</div></td>
          <td class="event-message"><div class="event-message-cell">${msgHtml}</div></td>
          <td class="col-date">${dateLabel}</td>`;
+            tr.querySelector('.event-permalink')?.addEventListener('click', copyPermalink);
             if (profile) {
                 const cell = tr.querySelector('.event-message-cell');
                 // The dialog already names its athlete, so there the sentence starts at

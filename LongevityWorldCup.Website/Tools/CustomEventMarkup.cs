@@ -9,7 +9,10 @@ public enum CustomEventTextStyle
     Strong
 }
 
-public sealed record CustomEventSegment(string Text, CustomEventTextStyle Style);
+public sealed record CustomEventSegment(string Text, CustomEventTextStyle Style)
+{
+    internal string? Href { get; init; }
+}
 
 public static class CustomEventMarkup
 {
@@ -164,7 +167,14 @@ public static class CustomEventMarkup
         }
     }
 
-    private static void ParseInto(List<CustomEventSegment> output, string text, int start, int length, CustomEventTextStyle inheritedStyle, bool keepHyperlinkLabels, Func<string, string>? mentionResolver)
+    internal static IReadOnlyList<CustomEventSegment> ParseLinkedSegments(string text, Func<string, string?> resolve)
+    {
+        var parts = new List<CustomEventSegment>();
+        ParseInto(parts, text, 0, text.Length, CustomEventTextStyle.Regular, true, resolve, preserveLinks: true);
+        return parts;
+    }
+
+    private static void ParseInto(List<CustomEventSegment> output, string text, int start, int length, CustomEventTextStyle inheritedStyle, bool keepHyperlinkLabels, Func<string, string?>? mentionResolver, bool preserveLinks = false)
     {
         var end = start + length;
         var i = start;
@@ -209,19 +219,29 @@ public static class CustomEventMarkup
             var key = label.Trim().ToLowerInvariant();
             if (key == "bold")
             {
-                ParseInto(output, inner, 0, inner.Length, CustomEventTextStyle.Bold, keepHyperlinkLabels, mentionResolver);
+                ParseInto(output, inner, 0, inner.Length, CustomEventTextStyle.Bold, keepHyperlinkLabels, mentionResolver, preserveLinks);
             }
             else if (key == "strong")
             {
-                ParseInto(output, inner, 0, inner.Length, CustomEventTextStyle.Strong, keepHyperlinkLabels, mentionResolver);
+                ParseInto(output, inner, 0, inner.Length, CustomEventTextStyle.Strong, keepHyperlinkLabels, mentionResolver, preserveLinks);
             }
             else if (key == "mention")
             {
-                Append(output, ResolveMentionText(inner, mentionResolver), inheritedStyle);
+                var mention = inner.Trim();
+                var name = mention.Length > 0 ? mentionResolver?.Invoke(mention) : null;
+                if (preserveLinks && !string.IsNullOrWhiteSpace(name))
+                    output.Add(new CustomEventSegment(name, inheritedStyle)
+                    {
+                        Href = "/athlete/" + Uri.EscapeDataString(mention.Replace('_', '-').ToLowerInvariant())
+                    });
+                else
+                    Append(output, string.IsNullOrWhiteSpace(name) ? HumanizeSlug(mention) : name, inheritedStyle);
             }
             else if (IsSafeHttpUrl(inner))
             {
-                if (keepHyperlinkLabels)
+                if (preserveLinks)
+                    output.Add(new CustomEventSegment(label, inheritedStyle) { Href = inner.Trim() });
+                else if (keepHyperlinkLabels)
                     Append(output, label, inheritedStyle);
             }
             else
@@ -245,19 +265,6 @@ public static class CustomEventMarkup
             return;
 
         output.Add(new CustomEventSegment(text, style));
-    }
-
-    private static string ResolveMentionText(string? slug, Func<string, string>? mentionResolver)
-    {
-        var normalizedSlug = (slug ?? string.Empty).Trim();
-        if (string.IsNullOrWhiteSpace(normalizedSlug))
-            return string.Empty;
-
-        var resolved = mentionResolver?.Invoke(normalizedSlug);
-        if (!string.IsNullOrWhiteSpace(resolved))
-            return resolved;
-
-        return HumanizeSlug(normalizedSlug);
     }
 
     private static string HumanizeSlug(string slug)

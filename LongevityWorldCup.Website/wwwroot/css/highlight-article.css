@@ -1,0 +1,78 @@
+main.highlight-article {
+    width: min(100%, 790px);
+    margin: clamp(18px, 5vw, 56px) auto;
+    color: var(--lwc-ink);
+    overflow-wrap: anywhere;
+}
+
+.highlight-article article {
+    padding: clamp(20px, 5vw, 56px);
+    padding-top: clamp(16px, 3.2vw, 36px);
+    background: var(--lwc-surface);
+    border: 1px solid var(--lwc-border);
+    border-radius: var(--lwc-radius-lg, 12px);
+    box-shadow: var(--lwc-shadow-sm);
+}
+
+.highlight-article .highlight-byline {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    color: var(--lwc-muted);
+    font-size: 0.9375rem;
+    padding-bottom: clamp(14px, 2vw, 20px);
+    border-bottom: 1px solid var(--lwc-border);
+}
+
+.highlight-article .highlight-byline a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55em;
+    min-height: 40px;
+    margin-right: auto;
+    text-decoration: none;
+}
+
+.highlight-article article h1 {
+    margin: clamp(24px, 4vw, 36px) 0 0;
+    font-size: clamp(1.75rem, 4.75vw, 2.75rem);
+    font-weight: 800;
+    line-height: 1.13;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+}
+
+.highlight-article article p {
+    margin: 1.05em 0 0;
+    font-size: clamp(1.0625rem, 2.2vw, 1.1875rem);
+    line-height: 1.65;
+    text-wrap: pretty;
+}
+
+.highlight-article article a {
+    color: var(--lwc-accent);
+    font-weight: 700;
+    text-underline-offset: 0.16em;
+    text-decoration-thickness: 0.07em;
+}
+
+.highlight-article article a:hover { text-decoration: underline; }
+.highlight-article article h1 a { font-weight: inherit; }
+.highlight-article .highlight-artwork { display: block; margin-top: 1.75rem; }
+.highlight-article .highlight-artwork img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: var(--lwc-radius-md, 8px);
+    border: 1px solid var(--lwc-border);
+}
+
+@media (max-width: 540px) {
+    main.highlight-article { margin: 1rem auto 2rem; }
+    .highlight-article .highlight-byline { font-size: 0.875rem; column-gap: 0.5rem; }
+}
+
+@media (max-width: 370px) {
+    .highlight-article .highlight-byline time { order: 1; flex-basis: 100%; }
+}
