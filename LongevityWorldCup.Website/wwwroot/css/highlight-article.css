@@ -84,6 +84,33 @@ main.highlight-article {
     margin-top: 0;
 }
 
+/* The ruling's poster pair widens the sheet and leads the story under the cover. */
+main.highlight-article:has(.highlight-posters) {
+    width: min(100%, 1040px);
+}
+
+.highlight-article article:has(.highlight-posters) {
+    --landing-pad: clamp(12px, 6vw - 24px, 56px);
+}
+
+.highlight-posters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 315px), 1fr));
+    gap: clamp(12px, 1.6vw, 20px);
+    margin: clamp(20px, 3vw, 32px) 0;
+}
+
+.highlight-posters:first-child {
+    margin-top: 0;
+}
+
+.highlight-posters img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: var(--lwc-radius-md, 8px);
+}
+
 .highlight-article .highlight-artwork img {
     display: block;
     width: 100%;

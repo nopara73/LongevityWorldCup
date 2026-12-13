@@ -31,6 +31,13 @@ internal static class HighlightArticleHtml
         var title = article.Heading.Count == 0 ? WebUtility.HtmlEncode(article.Title) : Format(article.Heading);
         var date = article.OccurredAtUtc.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
         var content = article.Body.Count == 0 ? "" : $"<p>{Format(article.Body)}</p>";
+        var posters = "";
+        if (article.Posters.Count > 0)
+        {
+            var images = article.Posters.Select(poster =>
+                $"""<img data-lwc-view src="{Url(poster.Url)}" width="1080" height="1350" alt="{WebUtility.HtmlEncode(poster.AltText)}">""");
+            posters = $"""<div class="highlight-posters" data-lwc-view-group>{string.Concat(images)}</div>""";
+        }
         var artwork = "";
         if (article.Artwork?["ImageUrl"]?.GetValue<string>() is { } src &&
             article.Artwork["LinkUrl"]?.GetValue<string>() is { } link)
@@ -40,7 +47,7 @@ internal static class HighlightArticleHtml
         }
 
         // A headline-only announcement is all cover; anything more follows in the prose column below it.
-        var story = content.Length + artwork.Length == 0 ? "" : $"""<div class="landing-body landing-prose">{content}{artwork}</div>""";
+        var story = posters.Length + content.Length + artwork.Length == 0 ? "" : $"""<div class="landing-body landing-prose">{posters}{content}{artwork}</div>""";
 
         return $"""
             <article class="landing-sheet landing-sheet-bleed" aria-labelledby="highlight-title">
