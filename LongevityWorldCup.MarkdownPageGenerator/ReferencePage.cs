@@ -140,6 +140,7 @@ internal static partial class ReferencePage
             color: inherit;
             font-weight: inherit;
             text-decoration: none;
+            text-wrap: balance;
         }
 
         .ruleset-rule-title::before {
@@ -308,7 +309,8 @@ internal static partial class ReferencePage
             --rule-head-top: 0rem;
         }
 
-        .has-rule-folds .ruleset-rule > h2 {
+        /* Reserve the toggle's space on first paint so adding it cannot rewrap a title. */
+        .ruleset-document .ruleset-rule > h2 {
             padding-right: 3.4rem;
         }
 
@@ -459,7 +461,7 @@ internal static partial class ReferencePage
                 right: -0.55rem;
             }
 
-            .has-rule-folds .ruleset-rule > h2 {
+            .ruleset-document .ruleset-rule > h2 {
                 padding-right: 2.6rem;
             }
         }
