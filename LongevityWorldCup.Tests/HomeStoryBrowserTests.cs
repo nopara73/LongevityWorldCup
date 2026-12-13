@@ -63,6 +63,15 @@ public sealed class HomeStoryBrowserTests(
     {
         var (context, page) = await OpenHomepageAsync(width, height, scheme);
         await using var _ = context;
+        // The finale's stylesheet is a deferred enhancement; measure the card it composes.
+        await page.WaitForFunctionAsync(
+            """
+            () => {
+                const links = [...document.querySelectorAll('link[rel="stylesheet"][href*="prize-pool"]')];
+                return links.length > 0 && links.every(link => link.sheet && link.media === 'all');
+            }
+            """);
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
 
         var finale = await page.EvaluateAsync<FinaleMeasurement>(
             """
