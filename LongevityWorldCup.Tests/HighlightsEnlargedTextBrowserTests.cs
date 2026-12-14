@@ -320,10 +320,13 @@ public sealed class HighlightsEnlargedTextBrowserTests(
 
     private static async Task ResizeAndWaitForHighlightsAsync(IPage page, int width, int height)
     {
-        // Native resize/ResizeObserver delivery can follow SetViewportSizeAsync.
-        // Observe the resulting fit, including its asynchronous row update.
+        // The homepage skips redundant fits between two stacked layouts. Exercise
+        // the fit explicitly there, but require the native refit across breakpoints.
+        var staysStacked = page.ViewportSize!.Width <= 991 && width <= 991;
         await page.EvaluateAsync("() => { window.completedHighlightFit = null; }");
         await page.SetViewportSizeAsync(width, height);
+        if (staysStacked)
+            await page.EvaluateAsync("() => fitHomepageHighlights()");
         await page.WaitForFunctionAsync("viewport => window.completedHighlightFit === viewport", $"{width}x{height}");
     }
 
