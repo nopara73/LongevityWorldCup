@@ -118,7 +118,7 @@ public sealed class HomepageLoadingBrowserTests(
     }
 
     [Fact]
-    public async Task Homepage_PaintsItsTitleWhileIconsAndPodiumStylesArePending()
+    public async Task Homepage_ReleasesPreviewWhileIconsAndDarkStylesArePending()
     {
         await using var context = await NewContextAsync(390);
         var page = await context.NewPageAsync();
@@ -130,7 +130,6 @@ public sealed class HomepageLoadingBrowserTests(
             await release.Task;
             await route.ContinueAsync();
         }
-        await page.RouteAsync("**/css/leaderboard-podium.css*", Hold);
         await page.RouteAsync("**/css/portrait-system.css*", Hold);
         await page.RouteAsync("**/css/dark-system.css*", Hold);
         await page.RouteAsync("**/css/icons.css*", Hold);
@@ -140,6 +139,7 @@ public sealed class HomepageLoadingBrowserTests(
         {
             await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.Commit });
             await page.WaitForFunctionAsync("() => window.firstScreenPaints.has('header-title')");
+            await Assertions.Expect(page.Locator("#home-preview")).ToHaveCountAsync(0);
         }
         finally
         {

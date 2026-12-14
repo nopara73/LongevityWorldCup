@@ -22,7 +22,7 @@ internal static partial class HomepagePodiumAssets
         "/css/motion.css", "/css/empty-state.css", "/css/form-controls.css", "/css/share-sheet.css",
         "/css/charts.css", "/css/scroll-choreography.css", "/css/image-viewer.css",
         "/css/disclosure.css", "/css/celebration.css", "/css/leaderboard-ordering.css",
-        "/css/leaderboard-filters.css"
+        "/css/leaderboard-filters.css", "/css/dark-system.css"
     };
 
     public static string PrepareHead(string head, string? portrait, string preview)
@@ -44,7 +44,7 @@ internal static partial class HomepagePodiumAssets
               <link rel="preload" as="style" href="{{ASSET_DEPTH_SYSTEM_CSS}}">
               <link rel="preload" as="style" href="{{ASSET_LEADERBOARD_PODIUM_CSS}}">
               <link rel="preload" as="style" href="{{ASSET_HOMEPAGE_FIRST_SCREEN_CSS}}">
-              <link rel="preload" as="style" href="{{ASSET_DARK_SYSTEM_CSS}}" media="(prefers-color-scheme: dark)">
+              <link rel="preload" as="style" href="{{ASSET_DARK_SYSTEM_CSS}}">
               {{{preview}}}
               <script>
               (() => {
@@ -77,7 +77,7 @@ internal static partial class HomepagePodiumAssets
         // Keep the cascade order. The inline layout covers the interval before
         // these sheets arrive, including the header and podium links in the body.
         if (path is "/css/site-header.css" or "/css/aesthetic-system.css" or "/css/type-system.css"
-            or "/css/layout-system.css" or "/css/depth-system.css" or "/css/dark-system.css"
+            or "/css/layout-system.css" or "/css/depth-system.css"
             or "/css/homepage-first-screen.css" or "/css/leaderboard-podium.css")
             return match.Value[..^1] + $" media=\"{EnhancementMedia}\" data-first-screen>";
 
