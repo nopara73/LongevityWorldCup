@@ -25,10 +25,10 @@ internal static partial class HomepagePodiumAssets
         "/css/leaderboard-filters.css"
     };
 
-    public static string PrepareHead(string head, string? portrait)
+    public static string PrepareHead(string head, string? portrait, string preview)
     {
         // The populated homepage can paint its title with the metric-adjusted fallback
-        // while Roboto loads on demand. Discover its render-blocking styles before the page modules.
+        // while Roboto loads on demand. Prioritize the full styles while the inline layout paints.
         var preloads = portrait is null
             ? """
               <link rel="preload" href="{{ASSET_ROBOTO_REGULAR}}" as="font" type="font/woff2" crossorigin>
@@ -43,10 +43,24 @@ internal static partial class HomepagePodiumAssets
               <link rel="preload" as="style" href="{{ASSET_LAYOUT_SYSTEM_CSS}}">
               <link rel="preload" as="style" href="{{ASSET_DEPTH_SYSTEM_CSS}}">
               <link rel="preload" as="style" href="{{ASSET_LEADERBOARD_PODIUM_CSS}}">
+              <link rel="preload" as="style" href="{{ASSET_HOMEPAGE_FIRST_SCREEN_CSS}}">
+              <link rel="preload" as="style" href="{{ASSET_DARK_SYSTEM_CSS}}" media="(prefers-color-scheme: dark)">
+              {{{preview}}}
               <script>
-              document.addEventListener('load', ({ target }) => {
-                  if (target instanceof HTMLLinkElement && target.media === '{{{EnhancementMedia}}}') target.media = 'all';
-              }, true);
+              (() => {
+                  const preview = document.getElementById('home-preview');
+                  function ready({ target, type }) {
+                      if (!(target instanceof HTMLLinkElement) || target.media !== '{{{EnhancementMedia}}}') return;
+                      if (type === 'load') target.media = 'all';
+                      if (!target.hasAttribute('data-first-screen')) return;
+                      target.removeAttribute('data-first-screen');
+                      // The podium sheet is the last first-screen link in document order.
+                      if (document.querySelector('link[rel=stylesheet][href^="/css/leaderboard-podium.css?"]')
+                          && !document.querySelector('link[data-first-screen]')) preview.remove();
+                  }
+                  document.addEventListener('load', ready, true);
+                  document.addEventListener('error', ready, true);
+              })();
               </script>
               """;
         return head.Replace("<!--FIRST-SCREEN-PRELOADS-->", preloads, StringComparison.Ordinal)
@@ -60,10 +74,12 @@ internal static partial class HomepagePodiumAssets
         if (path is "/css/leaderboard-content.css" or "/css/homepage.css")
             return match.Value[..^1] + " fetchpriority=\"low\">";
 
-        // This entire sheet is inside the same media query. Light pages can paint
-        // immediately and a live theme change still enables the dark surfaces.
-        if (path == "/css/dark-system.css")
-            return match.Value[..^1] + " media=\"(prefers-color-scheme: dark) and (forced-colors: none)\">";
+        // Keep the cascade order. The inline layout covers the interval before
+        // these sheets arrive, including the header and podium links in the body.
+        if (path is "/css/site-header.css" or "/css/aesthetic-system.css" or "/css/type-system.css"
+            or "/css/layout-system.css" or "/css/depth-system.css" or "/css/dark-system.css"
+            or "/css/homepage-first-screen.css" or "/css/leaderboard-podium.css")
+            return match.Value[..^1] + $" media=\"{EnhancementMedia}\" data-first-screen>";
 
         // With scripting disabled the media query matches immediately. Otherwise each
         // enhancement joins the cascade in its original position once downloaded.
