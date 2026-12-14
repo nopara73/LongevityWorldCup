@@ -328,6 +328,87 @@ public sealed class RedditIntegrationTests
     }
 
     [Fact]
+    public async Task Ifttt_LeaderReceiptCanLoseTheLineBreakBeforeTheRunnerUp()
+    {
+        using var fixture = Fixture.Create(seedLeaderboardAssets: true);
+        var clock = new Clock(DateTimeOffset.UtcNow);
+        var config = IftttConfig();
+        var service = Service(fixture, clock, config);
+        await service.ClaimNextIftttAsync();
+        var roster = fixture.Athletes.GetAthletesForX();
+        var leader = roster.Single(a => a.CurrentRank == 1);
+        var runnerUp = roster.Single(a => a.CurrentRank == 2);
+        fixture.InsertEvent(EventType.NewRank, $"slug[{leader.Slug}] rank[1]", clock.Current.UtcDateTime);
+        await service.PrepareDailyAsync();
+        var post = Assert.IsType<RedditDeliveryPayload>(await service.ClaimNextIftttAsync());
+
+        // IFTTT returned two spaces between paragraphs but "(Pro track).Benjamin" within one.
+        var received = post.Text.Replace("\n\n", "  ").Replace("\n", "");
+        Assert.Contains($"track).{runnerUp.Name}", received);
+        var receipt = new RedditIftttReceiptsController.ReceiptRequest("LongevityWorldCup", "nopara73",
+            "https://www.reddit.com/r/LongevityWorldCup/comments/abc123/new_leader/?utm_source=ifttt",
+            post.Title, received, clock.Current.AddSeconds(1).ToUnixTimeSeconds());
+        clock.Current = clock.Current.AddMinutes(26);
+        var store = new RedditDeliveryStore(fixture.Database);
+        var controller = IftttController(store, clock, config);
+        Assert.False(Matched(controller.Receive(receipt with { Text = received.Replace("second place", "secondplace") })));
+        Assert.False(Matched(controller.Receive(receipt with { Text = received.Replace("  ", "") })));
+        Assert.False(Matched(controller.Receive(receipt with { Title = "Another leader" })));
+        Assert.Equal("pending", store.Find(post.DeliveryId)!.Status);
+        Assert.True(Matched(controller.Receive(receipt)));
+        Assert.Equal("t3_abc123", store.Find(post.DeliveryId)!.PostId);
+        Assert.Equal("sent", DeliveryState(fixture, post.EventId).Status);
+        Assert.Null(await service.ClaimNextIftttAsync());
+    }
+
+    [Theory]
+    [InlineData("One\nTwo", "OneTwo")]
+    [InlineData("OneTwo", "One\nTwo")]
+    public async Task Ifttt_OverlappingCopiesThatCanProduceTheSameReceiptMustWait(string firstText, string secondText)
+    {
+        using var fixture = Fixture.Create();
+        var clock = new Clock(DateTimeOffset.UtcNow);
+        var service = Service(fixture, clock);
+        await service.ClaimNextIftttAsync();
+        fixture.Events.CreateCustomEvent("Announcement", firstText, deliveryTargets: RedditOnly);
+        var first = Assert.IsType<RedditDeliveryPayload>(await service.ClaimNextIftttAsync());
+        var store = new RedditDeliveryStore(fixture.Database);
+        Assert.True(Confirm(store, first, "t3_first", clock.Current));
+
+        var id = fixture.Events.CreateCustomEvent("Announcement", secondText, deliveryTargets: RedditOnly);
+        var second = PrepareCustom(fixture, id, clock);
+        Assert.Equal(RedditBeginResult.IdenticalPostInReceiptWindow, store.Begin(second.DeliveryId, clock.Current));
+        Assert.Null(DeliveryState(fixture, id).FirstAttempt);
+        clock.Current = clock.Current.AddHours(2).AddMinutes(1);
+        Assert.Equal(second, await service.ClaimNextIftttAsync());
+    }
+
+    [Fact]
+    public void Ifttt_RejectsAmbiguousReceiptsAcrossExactAndJoinedMatches()
+    {
+        using var fixture = Fixture.Create();
+        var clock = new Clock(DateTimeOffset.UtcNow);
+        var store = new RedditDeliveryStore(fixture.Database);
+        store.Activate();
+        var controller = IftttController(store, clock, IftttConfig());
+        var id = fixture.Events.CreateCustomEvent("News", "One &\nTwo", deliveryTargets: RedditOnly);
+        var original = new RedditPostRequest("News", "One &\r\nTwo\r\n\r\nThree");
+        var first = SeedIftttAttempt(fixture, id, original, clock.Current);
+        var receipt = new RedditIftttReceiptsController.ReceiptRequest("LongevityWorldCup", "nopara73",
+            "https://www.reddit.com/r/LongevityWorldCup/comments/first/", "News", "One &amp;Two<br><br>Three",
+            clock.Current.ToUnixTimeSeconds());
+        Assert.True(Matched(controller.Receive(receipt)));
+        Assert.Equal(first.Json, store.Find(first.Key)!.Json);
+
+        // Older versions allowed both submissions in the same receipt window.
+        var otherId = fixture.Events.CreateCustomEvent("News", "One &Two", deliveryTargets: RedditOnly);
+        var other = SeedIftttAttempt(fixture, otherId, original with { Text = "One &Two\n\nThree" }, clock.Current);
+        Assert.False(Matched(controller.Receive(receipt with { PostUrl = "https://www.reddit.com/r/LongevityWorldCup/comments/other/" })));
+        Assert.Equal("t3_first", store.Find(first.Key)!.PostId);
+        Assert.Equal("pending", store.Find(other.Key)!.Status);
+    }
+
+    [Fact]
     public async Task IftttDispatch_SkipsPreviouslyPreparedBannedLinkAndSendsTheNextAllowedLink()
     {
         using var fixture = Fixture.Create();
@@ -480,22 +561,9 @@ public sealed class RedditIntegrationTests
         await service.ClaimNextIftttAsync();
         var oldId = fixture.InsertEvent(EventType.DonationReceived, "sats[8455]", clock.Current.UtcDateTime);
         var post = new RedditPostRequest("Existing post", "Already submitted before the policy change");
-        var prepared = new SocialDeliveryStore(fixture.Database).Prepare(SocialDeliveryStore.Reddit, oldId,
-            JsonSerializer.Serialize(post), null, clock.Current);
         var store = new RedditDeliveryStore(fixture.Database);
         Assert.True(store.ReserveDailyDelivery(oldId, clock.Current));
-        fixture.Database.Run(sqlite =>
-        {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = """
-                UPDATE SocialDeliveries SET FirstAttemptAtUtc = @now WHERE RecordKey = @key AND Platform = 'reddit';
-                INSERT INTO RedditIftttAttempts (RecordKey, Fingerprint) VALUES (@key, @fingerprint);
-                """;
-            cmd.Parameters.AddWithValue("@now", clock.Current.UtcDateTime.ToString("o"));
-            cmd.Parameters.AddWithValue("@key", prepared.Key);
-            cmd.Parameters.AddWithValue("@fingerprint", RedditIftttPost.Fingerprint(post.Title, post.Text));
-            cmd.ExecuteNonQuery();
-        });
+        var prepared = SeedIftttAttempt(fixture, oldId, post, clock.Current);
         store.SkipUnstarted(oldId, RedditEventPolicy.RoutineUpdate, clock.Current);
         await service.PrepareDailyAsync();
         Assert.Null(await service.ClaimNextIftttAsync(default));
@@ -562,6 +630,25 @@ public sealed class RedditIntegrationTests
         Assert.True(reader.Read());
         return (reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2));
     });
+
+    private static (string Key, string Json) SeedIftttAttempt(Fixture fixture, string id, RedditPostRequest post, DateTimeOffset now)
+    {
+        var prepared = new SocialDeliveryStore(fixture.Database).Prepare(SocialDeliveryStore.Reddit, id,
+            JsonSerializer.Serialize(post), null, now);
+        fixture.Database.Run(sqlite =>
+        {
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = """
+                UPDATE SocialDeliveries SET FirstAttemptAtUtc = @now WHERE RecordKey = @key AND Platform = 'reddit';
+                INSERT INTO RedditIftttAttempts (RecordKey, Fingerprint) VALUES (@key, @fingerprint);
+                """;
+            cmd.Parameters.AddWithValue("@now", now.UtcDateTime.ToString("o"));
+            cmd.Parameters.AddWithValue("@key", prepared.Key);
+            cmd.Parameters.AddWithValue("@fingerprint", RedditIftttPost.Fingerprint(post.Title, post.Text));
+            cmd.ExecuteNonQuery();
+        });
+        return prepared;
+    }
 
     private static RedditDeliveryPayload PrepareCustom(Fixture fixture, string id, Clock clock)
     {
