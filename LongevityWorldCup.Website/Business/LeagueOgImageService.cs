@@ -175,7 +175,7 @@ public sealed class LeagueOgImageService
     }
 
     public bool TryGetLeaderboardPayload(string path, IQueryCollection query, out LeagueOgPayload payload)
-        => TryGetLeaderboardPayload(new PublicLeaderboardSnapshot(_athletes.GetAthletesSnapshot(), DateTime.UtcNow.Date), path, query, out payload);
+        => TryGetLeaderboardPayload(new PublicLeaderboardSnapshot(_athletes.GetAthletesSnapshot(), DateTime.UtcNow.Date, _athletes.GetArchivedProfiles()), path, query, out payload);
 
     internal bool TryGetLeaderboardPayload(PublicLeaderboardSnapshot snapshot, string path, IQueryCollection query, out LeagueOgPayload payload)
     {

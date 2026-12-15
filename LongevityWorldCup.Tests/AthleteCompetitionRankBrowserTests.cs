@@ -470,6 +470,90 @@ public sealed class AthleteCompetitionRankBrowserTests(
     }
 
     [Theory]
+    [InlineData("/", 1440)]
+    [InlineData("/leaderboard", 390)]
+    public async Task SearchFindsDisqualifiedProfilesWithoutRestoringTheirResults(string path, int width)
+    {
+        await using var context = await NewContextAsync(width, skipGuess: false);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(path);
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var search = page.Locator("#athleteSearch");
+        var matches = page.Locator(".archive-profile:visible");
+        var summary = page.Locator("#leaderboardResultCount");
+        var initial = await summary.InnerTextAsync();
+        await Assertions.Expect(matches).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator("label[data-generation='16th Century'] .filter-count")).ToHaveTextAsync("2");
+        await Assertions.Expect(page.Locator("label[data-flag='Scotland'] input")).ToBeEnabledAsync();
+        await search.FillAsync("maclx");
+        await Assertions.Expect(page.Locator(".leaderboard .no-results")).ToBeVisibleAsync();
+        await search.FillAsync("macl");
+        await Assertions.Expect(summary).ToHaveTextAsync("2 disqualified");
+        await Assertions.Expect(page.Locator("#leaderboardColumns")).ToBeHiddenAsync();
+        await Assertions.Expect(matches).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator(".leaderboard .no-results, .leaderboard [id^='rank-']:visible")).ToHaveCountAsync(0);
+        if (path == "/")
+            await Assertions.Expect(page.Locator("#viewAllAthletesBtn")).ToHaveAttributeAsync("href", "/leaderboard?search=macl");
+        else
+            Assert.DoesNotContain("macleod", await page.Locator("#pageStructuredData").TextContentAsync(), StringComparison.OrdinalIgnoreCase);
+
+        Assert.False(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth > innerWidth"));
+        var connor = page.Locator(".archive-profile[href='/athlete/connor-macleod']");
+        await connor.ClickAsync();
+        await Assertions.Expect(page.Locator("#athleteRuling")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#athleteGeneration a")).ToHaveAttributeAsync("href", "/league/16th-century");
+        await Assertions.Expect(page.Locator("#athleteFlag a")).ToHaveAttributeAsync("href", "/flag/scotland");
+        await Assertions.Expect(page.Locator("#detailsModal .standing-rank")).ToHaveCountAsync(0);
+        await page.Locator("#detailsModal .athlete-step[data-step='next']:visible").First.ClickAsync();
+        await Assertions.Expect(page.Locator("#athleteName")).ToHaveTextAsync("Duncan MacLeod");
+        await page.Locator("#detailsModal .athlete-step[data-step='previous']:visible").First.ClickAsync();
+        await Assertions.Expect(page.Locator("#athleteName")).ToContainTextAsync("Connor MacLeod");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(connor).ToBeFocusedAsync();
+        await search.FillAsync("Duncan Highlander");
+        await Assertions.Expect(matches).ToHaveCountAsync(1);
+        await Assertions.Expect(matches).ToContainTextAsync("Duncan MacLeod");
+        await search.FillAsync("");
+        await Assertions.Expect(summary).ToHaveTextAsync(initial);
+        await Assertions.Expect(page.Locator("#leaderboardColumns")).ToBeVisibleAsync();
+        await Assertions.Expect(matches).ToHaveCountAsync(0);
+    }
+
+    [Theory]
+    [InlineData("/league/16th-century", 390)]
+    [InlineData("/flag/scotland", 1280)]
+    public async Task ArchivedCohortLinksWorkBeforeAndAfterHydration(string path, int width)
+    {
+        await using var context = await NewContextAsync(width);
+        var page = await context.NewPageAsync();
+        var release = new TaskCompletionSource();
+        await page.RouteAsync("**/api/data/athletes", async route =>
+        {
+            await release.Task;
+            await route.ContinueAsync();
+        });
+        await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        async Task CheckBoard()
+        {
+            await Assertions.Expect(page.Locator(".archive-profile:visible")).ToHaveCountAsync(2);
+            await Assertions.Expect(page.Locator(".leaderboard .no-results, .leaderboard-archives .rank")).ToHaveCountAsync(0);
+            var ranked = await page.Locator(".leaderboard tbody tr[data-athlete-name]:visible").CountAsync();
+            Assert.Equal(ranked > 0, await page.Locator("#leaderboardColumns").IsVisibleAsync());
+            var count = ranked > 0 ? $"{ranked} ranked · 2 disqualified" : "2 disqualified";
+            await Assertions.Expect(page.Locator("#leaderboardResultCount")).ToHaveTextAsync(count);
+            Assert.False(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth > innerWidth"));
+        }
+        try { await CheckBoard(); }
+        finally { release.SetResult(); }
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await CheckBoard();
+        await Assertions.Expect(page.Locator(".archive-ruling:visible").First).ToHaveAttributeAsync("href", "/history#2026-december---the-macleod-ruling");
+        await page.Locator("#athleteSearch").FillAsync("MacLoads 1518");
+        await Assertions.Expect(page.Locator(".archive-profile:visible")).ToHaveCountAsync(1);
+        await Assertions.Expect(page.Locator(".archive-profile:visible")).ToContainTextAsync("Connor MacLeod");
+    }
+
+    [Theory]
     [InlineData("connor-macleod", true, 390)]
     [InlineData("duncan-macleod", false, 1280)]
     public async Task DisqualifiedProfileLinksToEvidenceAndRulingWithoutEnteringTheField(string slug, bool deceased, int width)

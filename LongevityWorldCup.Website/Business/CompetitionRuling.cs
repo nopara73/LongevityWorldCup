@@ -21,6 +21,7 @@ public sealed record CompetitionRuling(
         [property: JsonPropertyName("Badges")] RestoredBadge[] Badges);
 
     internal const string Amendment = "/ruleset#the-macleod-amendment";
+    private string SearchAliases { get; init; } = "";
 
     internal static readonly CompetitionRuling MacLeod = new(
         new Guid("c48e8a25-8ee9-4b98-9a01-e548d0c47cba"),
@@ -31,7 +32,10 @@ public sealed record CompetitionRuling(
         "we find that Connor struck first. Duncan’s initial reluctance to fight is clear. " +
         "So is the moment he could have walked away. He chose to stay and killed the only competitor ranked ahead of him.\n\n" +
         "Both athletes forfeit their results. Benjamin Garden returns to first place.",
-        new Athlete("connor_macleod", Deceased: true), new Athlete("duncan_macleod"));
+        new Athlete("connor_macleod", Deceased: true), new Athlete("duncan_macleod"))
+    {
+        SearchAliases = "Highlanders MacLeods McLeods MacLoads"
+    };
 
     internal bool Archive(JsonObject profile)
     {
@@ -41,6 +45,7 @@ public sealed record CompetitionRuling(
         profile["Disqualification"] = new JsonObject
         {
             ["Ruling"] = Permalink,
+            ["SearchAliases"] = SearchAliases,
             ["Evidence"] = Evidence,
             ["Deceased"] = outcome.Deceased,
             ["AsOf"] = profile["Biomarkers"]?.AsArray().Select(panel => panel?["Date"]?.GetValue<string>()).Max(StringComparer.Ordinal)
