@@ -12,6 +12,7 @@ public sealed class SwaggerEventsBrowserTests(
 {
     [Theory]
     [InlineData(390)]
+    [InlineData(667)]
     [InlineData(1440)]
     public async Task EventsAreDiscoverableAndExecutable(int width)
     {
@@ -41,6 +42,10 @@ public sealed class SwaggerEventsBrowserTests(
         Assert.Contains("TestResultAccepted", await operation.InnerTextAsync());
         Assert.Contains("first observed public announcement", await operation.InnerTextAsync());
         await AssertFitsViewportAsync(page);
+        var responseModel = operation.Locator(".responses-table .model-container").First;
+        await responseModel.Locator("table.model").First.WaitForAsync();
+        Assert.True(await responseModel.EvaluateAsync<bool>("el => el.scrollWidth <= el.clientWidth + 1"),
+            "The Event response schema should fit without side scrolling.");
 
         var artifactDirectory = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.artifacts/events-api"));
         Directory.CreateDirectory(artifactDirectory);
@@ -51,6 +56,15 @@ public sealed class SwaggerEventsBrowserTests(
         await operation.Locator(".live-responses-table").WaitForAsync();
         Assert.Equal("200", (await operation.Locator(".live-responses-table tbody .response-col_status").InnerTextAsync()).Trim());
         Assert.Contains("/api/events", await operation.Locator(".request-url").InnerTextAsync());
+        var download = operation.GetByRole(AriaRole.Button, new() { Name = "Download", Exact = true });
+        await Assertions.Expect(download).ToBeVisibleAsync();
+        Assert.True(await download.EvaluateAsync<bool>("""
+            button => {
+                const response = button.closest('.highlight-code');
+                const bottom = response.querySelector('pre').getBoundingClientRect().bottom;
+                return [...response.querySelectorAll('button')].every(b => b.getBoundingClientRect().top >= bottom);
+            }
+            """), "The response controls should not cover the returned JSON.");
         await AssertFitsViewportAsync(page);
     }
 

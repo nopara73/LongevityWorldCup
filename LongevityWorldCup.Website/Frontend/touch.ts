@@ -51,6 +51,7 @@ interface Window {
 
 (() => {
     const root = document.documentElement;
+    const apiDocs = document.querySelector(".api-docs-document");
     const touchOnly = window.matchMedia("(hover: none) and (pointer: coarse) and (any-hover: none)");
     const coarse = window.matchMedia("(pointer: coarse)");
     const anyCoarse = window.matchMedia("(any-pointer: coarse)");
@@ -348,7 +349,7 @@ interface Window {
         // Use the same rectangle for collision checks and hit-area sizing.
         const measured: Array<{ element: HTMLElement; rect: DOMRect }> = [];
         for (const element of scope.querySelectorAll(`${tappable}, ${smallControls}`)) {
-            if (!(element instanceof HTMLElement) || element.closest("[hidden], [inert]")) continue;
+            if (!(element instanceof HTMLElement) || apiDocs?.contains(element) || element.closest("[hidden], [inert]")) continue;
             // Measuring links inside a skipped row forces the browser to lay
             // out that athlete and its controls immediately after every sort.
             if (orderedRows?.contains(element) && element.checkVisibility?.({ contentVisibilityAuto: true }) === false) continue;
@@ -866,7 +867,9 @@ interface Window {
         cleanRemoved();
         if (!supportsTouch()) return;
         for (const record of records) for (const node of record.addedNodes) {
-            if (!(node instanceof Element)) continue;
+            // Swagger sizes its own controls. A filter or schema update
+            // shouldn't schedule a new pass over every button on the page.
+            if (!(node instanceof Element) || apiDocs?.contains(node)) continue;
             if (node.matches("link[rel=stylesheet], style") || node.querySelector("link[rel=stylesheet], style")) {
                 stripHover();
                 for (const link of [node, ...node.querySelectorAll("link[rel=stylesheet]")]) {
