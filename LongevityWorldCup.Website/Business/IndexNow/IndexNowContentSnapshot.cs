@@ -29,18 +29,44 @@ public sealed class IndexNowContentSnapshot(
         var (capture, documents) = facts.CaptureCatalog(now.UtcDateTime, cancellationToken);
         var snapshot = capture.Athletes;
         var leaderboard = capture.Leaderboard;
-        foreach (var athlete in snapshot.OfType<JsonObject>())
+        var archives = facts.GetArchivedProfilesByPath();
+        foreach (var athlete in snapshot.OfType<JsonObject>().Concat(archives.Values))
         {
             cancellationToken.ThrowIfCancellationRequested();
             athlete["IndexNowProofHash"] = pages.HashProofs(athlete["Proofs"]?.AsArray() ?? []);
         }
+        var articles = events.PublicFeed.Highlights.Where(pair => pair.Value.OccurredAtUtc <= now.UtcDateTime).ToArray();
         var paths = SitemapService.StaticRoutes.Select(route => route.Path)
+            .Concat(articles.Select(pair => HighlightArticle.PathFor(pair.Key)))
             .Concat(SitemapService.PublicLeaguePaths)
-            .Concat(FlagRouteCatalog.BuildRoutes(leaderboard.Rows.Select(row => row.Flag)).Select(flag => flag.Path))
-            .Concat(leaderboard.Rows.Select(row => row.AthletePath));
+            .Concat(FlagRouteCatalog.BuildRoutes(leaderboard.Rows.Select(row => row.Flag)
+                .Concat(archives.Values.Select(profile => profile["Flag"]?.GetValue<string>()))).Select(flag => flag.Path))
+            .Concat(leaderboard.Rows.Select(row => row.AthletePath))
+            .Concat(archives.Keys);
         var pageHashes = pages.Build(paths, cancellationToken);
         var result = Build(snapshot, leaderboard, events.GetEvents(visibleOnWebsite: true, toUtc: now.UtcDateTime),
             pageHashes, JsonSerializer.SerializeToNode(challenge.GetPublicState(now)), now.UtcDateTime, trackEveryPublicChange, capture.Stats).ToDictionary();
+        foreach (var (path, profile) in archives)
+        {
+            if (!pageHashes.TryGetValue(path, out var page)) continue;
+            var url = SiteBaseUrl + new PathString(path).ToUriComponent();
+            if (IsCanonicalUrl(url))
+                result[url] = Fingerprint(new { Page = page, Ruling = profile["Disqualification"],
+                    Profile = ProfileFields.ToDictionary(field => field, field => profile[field]) });
+        }
+        // Match the rendered article, including linked names, against this scan's roster.
+        if (articles.Length > 0)
+        {
+            var profiles = snapshot.OfType<JsonObject>().Concat(archives.Values)
+                .ToDictionary(p => p["AthleteSlug"]!.GetValue<string>(), StringComparer.Ordinal);
+            foreach (var (slug, item) in articles)
+            {
+                var article = HighlightCatalog.Create(slug, item, key => profiles.GetValueOrDefault(key));
+                var url = SiteBaseUrl + article.Path;
+                if (result.TryGetValue(url, out var page))
+                    result[url] = Fingerprint(new { Page = page, Html = HighlightArticleHtml.Render(article) });
+            }
+        }
         // Machine documents include all advertised views and use exact content validators.
         // Their dependencies are broader than the Ultimate-only HTML leaderboard.
         foreach (var (path, document) in documents)
@@ -160,7 +186,7 @@ public sealed class IndexNowContentSnapshot(
         if (SitemapService.StaticRoutes.Any(route => route.Path == path) || SitemapService.PublicLeaguePaths.Contains(path))
             return true;
         var segments = path.Split('/');
-        return segments.Length == 3 && segments[1] is "athlete" or "flag" && segments[2].Length > 0 &&
+        return segments.Length == 3 && segments[1] is "athlete" or "flag" or "highlights" && segments[2].Length > 0 &&
             segments[2].Split('-').All(segment => segment.Length > 0 && segment.All(c => char.IsLetterOrDigit(c) && !char.IsUpper(c))) &&
             SiteBaseUrl + new PathString(path).ToUriComponent() == url;
     }

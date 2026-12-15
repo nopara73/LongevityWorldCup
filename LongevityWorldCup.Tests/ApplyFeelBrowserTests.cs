@@ -38,6 +38,7 @@ public sealed class ApplyFeelBrowserTests(PlaywrightBrowserFixture browserFixtur
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
+            HasTouch = true,
             ReducedMotion = reduced ? ReducedMotion.Reduce : ReducedMotion.NoPreference
         });
         var page = await OpenAsync(context);
@@ -69,12 +70,22 @@ public sealed class ApplyFeelBrowserTests(PlaywrightBrowserFixture browserFixtur
                 applicationProfilePending = true;
                 const reading = window.dropFixture();
                 applicationProfilePending = false;
-                document.querySelector('#uploadPart').style.display = 'none';
-                const cropping = window.dropFixture();
-                return blocked && outside && reading && cropping && window.proofDropChanges === 1
+                return blocked && outside && reading && window.proofDropChanges === 1
                     && window.photoDropChanges === 0 && !document.querySelector('.apply-drop-armed, .apply-drop-over');
             }
             """));
+        var portrait = await context.APIRequest.GetAsync("/assets/content-images/play-athlete-placeholder.jpg");
+        await page.Locator("#profileCameraInput").SetInputFilesAsync(new FilePayload
+        {
+            Name = "selfie.jpg", MimeType = "image/jpeg", Buffer = await portrait.BodyAsync()
+        });
+        await Assertions.Expect(page.Locator("#cropButton")).ToBeFocusedAsync();
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => window.dropFixture() && window.photoDropChanges === 0
+                && !document.querySelector('.apply-drop-armed, .apply-drop-over')
+            """));
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator("#takeProfileSelfieButton")).ToBeFocusedAsync();
     }
 
     [Fact]

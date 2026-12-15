@@ -45,6 +45,10 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         return flagAliases.get(normalizeFlagKey(cleaned)) ?? cleaned;
     }
 
+    function canEnter(flag: string): boolean {
+        return /^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ0-9\s'(),.\-]{2,99}$/.test(flag.trim());
+    }
+
     function getFlagFilterKey(flag: unknown): string {
         return normalizeFlagKey(getCanonicalFlagName(flag));
     }
@@ -117,6 +121,49 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         });
 
         return Array.from(flagCounts.values()).sort(compareFlagOptions);
+    }
+
+    // The live board and a prospective entrant must use the same eligible trio,
+    // unrounded total, clock precedence and competition ranks (1, 1, 3).
+    function buildTeams<E extends { athlete: FlagAthlete }>(
+        entries: E[], view: string, rules: Record<string, FlagRankingRule<E["athlete"]>>
+    ): FlagTeam<E>[] {
+        const groups = new Map<string, E[]>();
+        for (const entry of entries) {
+            const key = getFlagRouteSlug(entry.athlete.flag);
+            if (!key) continue;
+            const group = groups.get(key);
+            if (group) group.push(entry);
+            else groups.set(key, [entry]);
+        }
+        const clocks = view === "ultimate" ? ["bortz", "pheno"] : [view];
+        const teams: FlagTeam<E>[] = [];
+        for (const [key, members] of groups) {
+            let best: FlagTeam<E> | undefined;
+            for (const clock of clocks) {
+                const [metric, eligible, compare] = rules[clock]!;
+                const eligibleEntries = members.filter(entry => eligible(entry.athlete));
+                // Bortz wins a same-size tie in Ultimate. A fourth member never scores.
+                if (eligibleEntries.length === 0 || (best && Math.min(3, eligibleEntries.length) <= best.top.length)) continue;
+                const top = eligibleEntries.map(entry => entry.athlete).sort(compare).slice(0, 3);
+                const values = top.map(metric);
+                best = {
+                    key, flag: getCanonicalFlagName(members[0]!.athlete.flag), entries: members,
+                    eligibleEntries, view: clock, top, values,
+                    score: values.reduce((sum, value) => sum + value, 0), rank: null
+                };
+            }
+            if (best) teams.push(best);
+        }
+        teams.sort((a, b) => b.top.length - a.top.length ||
+            Number(b.view === "bortz") - Number(a.view === "bortz") ||
+            a.score - b.score || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+        for (const [index, team] of teams.entries()) {
+            if (team.top.length < 3) break;
+            const previous = teams[index - 1];
+            team.rank = previous?.view === team.view && previous.score === team.score ? previous.rank : index + 1;
+        }
+        return teams;
     }
 
     function compareFlagOptions(a: FlagOption, b: FlagOption): number {
@@ -341,8 +388,10 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             if (!options.inline || !list || clearanceFrame) return;
             clearanceFrame = window.requestAnimationFrame(() => {
                 clearanceFrame = 0;
-                if (list && document.activeElement === input) {
-                    window.LwcFlowActionDock?.ensureClear?.(list);
+            if (list && document.activeElement === input) {
+                // Both the text being edited and the first result must clear
+                // the sticky header, including on a short landscape screen.
+                window.LwcFlowActionDock?.ensureClear?.(list.parentElement ?? list, { margin: 8 });
                 }
             });
         }
@@ -364,8 +413,11 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 // earlier inputs with an upward-opening popup.
                 list.style.maxHeight = "";
                 const preferredHeight = list.getBoundingClientRect().height;
-                list.style.maxHeight = Math.min(preferredHeight,
-                    Math.max(48, (viewport?.height ?? window.innerHeight) * 0.42)) + "px";
+            const top = Math.max(viewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(input) ?? 0);
+            const bottom = window.lwcPopupBottom?.(input) ?? window.innerHeight;
+            const room = bottom - top - (list.getBoundingClientRect().top - inputBox.top) - 2 * gap;
+            list.style.maxHeight = Math.min(preferredHeight,
+                Math.max(48, Math.min(room, (viewport?.height ?? window.innerHeight) * 0.42))) + "px";
                 if (currentFocus >= 0) setActive(currentFocus);
                 return;
             }
@@ -529,7 +581,12 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         }
 
         input.addEventListener("focus", open);
-        input.addEventListener("input", open);
+        input.addEventListener("input", event => {
+            if (!(event instanceof InputEvent && event.isComposing)) open();
+        });
+        input.addEventListener("compositionend", () => {
+            if (document.activeElement === input) open();
+        });
         input.addEventListener("blur", dismiss);
         input.addEventListener("keydown", event => {
             if (event.isComposing) return;
@@ -564,8 +621,10 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
 
     window.LwcFlags = {
         bindAutocomplete,
+        buildTeams,
         buildFlagOptions,
         countFlagUsage,
+        canEnter,
         getCanonicalFlagName,
         getFlagFilterKey,
         getFlagHref,

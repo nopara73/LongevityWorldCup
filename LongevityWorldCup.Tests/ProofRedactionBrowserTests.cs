@@ -917,7 +917,7 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         var page = await ProofReviewBrowserTests.PrepareAsync(context, onboarding);
         // These are intercepted requests; no application or synthetic report reaches the server.
         await context.RouteAsync("**/api/application/**", route => route.FulfillAsync(new()
-        { Status = 200, ContentType = "application/json", Body = "{\"paymentRequired\":false}" }));
+        { Status = 200, ContentType = "application/json", Body = """{"success":true,"paymentRequired":false}""" }));
         while (await page.Locator(".proof-page-remove").CountAsync() > 0) await page.Locator(".proof-page-remove").First.ClickAsync();
         await page.EvaluateAsync("""
             () => {

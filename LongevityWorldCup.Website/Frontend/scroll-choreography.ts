@@ -34,7 +34,7 @@
         ['.home-page .homepage-panel-pair', 'stagger'],
         ['.home-page #lwc-countdown-box', 'enter'],
         ['.home-page .lwc-merch-grid', 'stagger'],
-        ['#hall-of-fame .age-reduction, #hall-of-fame .archive-mobile-card-age-reduction', 'count-in'],
+        // Standings and archived results should be readable at their final values.
         // The prize pool counts itself (homepage.js); its goal is a fixed target.
         // The short homepage preview can make an entrance. The full standings must
         // be readable on the first frame of a scroll or rank jump.
@@ -52,7 +52,6 @@
     const pending = new Set<HTMLElement>();
     const seen = new WeakSet<HTMLElement>();
     const settling = new Map<HTMLElement, number>();
-    let pace = 1;
     let observer: IntersectionObserver | null = null;
 
     function belowFold(element: Element): boolean {
@@ -70,22 +69,21 @@
         observer?.observe(element);
     }
 
-    function release(element: HTMLElement, index: number): void {
+    function release(element: HTMLElement, index: number, instant: boolean): void {
         if (element.getAttribute('data-lwc-enter-state') !== 'wait') return;
+        // A fling or Page Down can put a whole section in the reading area in
+        // one frame. Each visible item, including nested cards, is observed.
+        if (instant) {
+            clearEntrance(element);
+            return;
+        }
         observer?.unobserve(element);
         pending.delete(element);
-        // A jump that lands many items at once compresses the cascade so the screen fills fast.
-        const step = Math.min(index * pace, STAGGER_CAP);
+        const step = Math.min(index, STAGGER_CAP);
         if (step) element.dataset.lwcEnterStep = String(step);
         element.setAttribute('data-lwc-enter-state', 'go');
         // Clear once settled so the element's own transitions take over again.
-        settling.set(element, window.setTimeout(() => clearEntrance(element), 900 + Math.min(index, STAGGER_CAP) * 80));
-        // A section lands first; whatever of its contents is already in view follows it in.
-        const bottom = window.innerHeight;
-        let next = index + 1;
-        element.querySelectorAll<HTMLElement>('[data-lwc-enter-state="wait"]').forEach(child => {
-            if (child.getBoundingClientRect().top < bottom) release(child, next++);
-        });
+        settling.set(element, window.setTimeout(() => clearEntrance(element), 500));
     }
 
     function clearEntrance(element: HTMLElement): void {
@@ -169,7 +167,7 @@
 
     function updateHandoffs(): void {
         handoffQueued = false;
-        const writes: [HTMLElement, number][] = [];
+        const writes: [HTMLElement, HTMLElement, number, number][] = [];
         handoffs.forEach(section => {
             const head = handoffHead(section);
             if (!head || !section.isConnected) { handoffs.delete(section); return; }
@@ -180,9 +178,11 @@
             // Measure the untransformed sticky position, not our previous frame's lift.
             const room = sectionRect.bottom - top - height;
             const distance = Math.max(48, height * 1.25);
-            writes.push([head, sectionRect.top > top ? 0 : Math.min(1, Math.max(0, 1 - room / distance))]);
+            writes.push([section, head, height, sectionRect.top > top ? 0 : Math.min(1, Math.max(0, 1 - room / distance))]);
         });
-        writes.forEach(([head, progress]) => {
+        writes.forEach(([section, head, height, progress]) => {
+            const offset = height + 'px';
+            if (section.style.getPropertyValue('--lwc-handoff-height') !== offset) section.style.setProperty('--lwc-handoff-height', offset);
             const value = progress.toFixed(3);
             if (head.style.getPropertyValue('--lwc-handoff') !== value) head.style.setProperty('--lwc-handoff', value);
         });
@@ -236,9 +236,13 @@
                         const rb = b.boundingClientRect;
                         return Math.abs(ra.top - rb.top) > 8 ? ra.top - rb.top : ra.left - rb.left;
                     });
-                pace = arriving.length > 5 ? 0.5 : 1;
-                arriving.forEach((entry, index) => release(entry.target as HTMLElement, index));
-            }, { rootMargin: '0px 0px 22px 0px', threshold: 0 });
+                const readingArea = window.innerHeight - 88;
+                let index = 0;
+                for (const entry of arriving) {
+                    const instant = entry.boundingClientRect.top < readingArea;
+                    release(entry.target as HTMLElement, instant ? 0 : index++, instant);
+                }
+            }, { rootMargin: '0px 0px 112px 0px', threshold: 0 });
 
             countObserver = new IntersectionObserver(entries => {
                 entries.forEach(entry => {

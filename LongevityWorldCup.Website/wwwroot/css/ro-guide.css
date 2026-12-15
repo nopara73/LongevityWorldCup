@@ -972,7 +972,7 @@
     /* Bands below the fold arrive as they scroll in. */
     .ro-timeline.ro-reveal > :not(script, .ro-milestones),
     .ro-actions.ro-reveal > * {
-        transition: opacity 420ms var(--ro-ease-out), transform 420ms var(--ro-ease-out);
+        transition: opacity 180ms var(--ro-ease-out), transform 260ms var(--ro-ease-out);
     }
 
     .ro-timeline.ro-reveal:not(.is-in) > :not(script, .ro-milestones),
@@ -981,8 +981,8 @@
         transform: translateY(16px);
     }
 
-    .ro-timeline.ro-reveal > .ro-timeline-note { transition-delay: 700ms; }
-    .ro-actions.ro-reveal > :nth-child(2) { transition-delay: 90ms; }
+    .ro-timeline.ro-reveal > .ro-timeline-note { transition-delay: 96ms; }
+    .ro-actions.ro-reveal > :nth-child(2) { transition-delay: 24ms; }
 
     /* Milestones: each node pops, its leg of rail runs out to the next, then the text follows. */
     .ro-milestones li:nth-child(2) { --ro-i: 1; }
@@ -1002,8 +1002,8 @@
     }
 
     .ro-timeline.ro-reveal .ro-milestones li > * {
-        transition: opacity 360ms var(--ro-ease-out), transform 360ms var(--ro-ease-out);
-        transition-delay: calc(200ms + var(--ro-i, 0) * 180ms);
+        transition: opacity 180ms var(--ro-ease-out), transform 260ms var(--ro-ease-out);
+        transition-delay: calc(24ms + var(--ro-i, 0) * 24ms);
     }
 
     .ro-timeline.ro-reveal:not(.is-in) .ro-milestones li {

@@ -259,6 +259,52 @@ public sealed class SiteStatisticsDashboardBrowserTests(
     }
 
     [Fact]
+    public async Task Dashboard_LinkTracksTheCurrentSampleAndOutcomeInsteadOfThePreviousFunnelStep()
+    {
+        using var client = new HttpClient { BaseAddress = App.BaseAddress };
+        await PostEventAsync(client, "calculator_started", "pheno", "start-session", "/pheno-age", "calculator", "started");
+        await PostEventAsync(client, "calculator_result_generated", "pheno", "result-session", "/pheno-age", "calculator", "succeeded");
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/internal/site-statistics.html?tab=Onboarding+Diagnostics");
+
+        await page.Locator("#primaryFunnel").GetByText("Calculator started").ClickAsync();
+        var sample = page.Locator("#eventSamples .sample-row").Filter(new() { HasText = "calculator_started" });
+        await sample.ClickAsync();
+        Assert.Contains("session=" + await sample.GetAttributeAsync("data-session"), page.Url);
+
+        await page.Locator("#outcomeStrip").GetByText("Calculator results").ClickAsync();
+        Assert.DoesNotContain("session=", page.Url);
+        Assert.Contains("event=calculator_result_generated", page.Url);
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator("#drilldownTitle")).ToHaveTextAsync("Calculator results");
+        await Assertions.Expect(page.Locator("#eventSamples .sample-row")).ToContainTextAsync("calculator_result_generated");
+    }
+
+    [Fact]
+    public async Task Dashboard_SwitchingDiagnosticsLeavesThePreviousSessionBehind()
+    {
+        using var client = new HttpClient { BaseAddress = App.BaseAddress };
+        await PostEventAsync(client, "calculator_started", "pheno", "calculator-session", "/pheno-age", "calculator", "started");
+        await PostEventAsync(client, "challenge_signup_succeeded", "challenge", "other-session", "/longevitymaxxing", "signup", "succeeded");
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/internal/site-statistics.html?tab=Onboarding+Diagnostics&range=7d");
+
+        var samples = page.Locator("#eventSamples");
+        await samples.GetByText("calculator_started").ClickAsync();
+        await Assertions.Expect(samples.Locator(".sample-row.active")).ToHaveCountAsync(1);
+        await page.Locator("#statsTabs").GetByRole(AriaRole.Button, new() { Name = "Challenge Diagnostics" }).ClickAsync();
+
+        await Assertions.Expect(samples).ToContainTextAsync("challenge_signup_succeeded");
+        await Assertions.Expect(page.Locator("#sessionTimeline")).ToContainTextAsync("challenge_signup_succeeded");
+        Assert.DoesNotContain("session=", page.Url);
+        Assert.Contains("range=7d", page.Url);
+    }
+
+    [Fact]
     public async Task Dashboard_RendersRedactedOnboardingAndChallengeDrilldowns()
     {
         var app = App;

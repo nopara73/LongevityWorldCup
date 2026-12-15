@@ -801,6 +801,11 @@ interface Window {
         document.documentElement.style.overflow = savedOverflow;
         dialog.removeAttribute('data-state');
         dialog.removeAttribute('data-zoomed');
+        // Back can restore the original scroll position during the return
+        // flight. Recheck the selected image once the page is unlocked.
+        if (home?.isConnected && landing && !onScreen(home)) {
+            home.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+        }
         (home?.closest<HTMLButtonElement>('button') ?? home)?.focus({ preventScroll: true });
         busy = false;
         historyClosePending = false;

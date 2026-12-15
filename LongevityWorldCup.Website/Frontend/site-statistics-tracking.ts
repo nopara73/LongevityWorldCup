@@ -44,7 +44,6 @@
         step: string;
         successEvent(response: Response): string | null;
         failureEvent: string;
-        googleKeyEvent?: string;
     }
 
     type RequiredCalculatorControl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -1037,9 +1036,6 @@
                         errorCode: response.ok ? null : `http_${response.status}`,
                         durationMs: Math.round(now() - started)
                     });
-                    if (response.ok && observed.googleKeyEvent) {
-                        trackGoogleKeyEvent(observed.googleKeyEvent);
-                    }
                 });
                 return response;
             }, error => {
@@ -1074,8 +1070,7 @@
                 component: "application",
                 step: "submit",
                 successEvent: (response: Response) => response.ok ? null : "api_request_failed",
-                failureEvent: "api_request_failed",
-                googleKeyEvent: "application_submit_succeeded"
+                failureEvent: "api_request_failed"
             };
         }
         if (url.includes("/api/application/payment-status")) {
@@ -1099,8 +1094,7 @@
                 component: "signup",
                 step: "submit",
                 successEvent: (response: Response) => response.ok ? null : "api_request_failed",
-                failureEvent: "api_request_failed",
-                googleKeyEvent: "challenge_signup_succeeded"
+                failureEvent: "api_request_failed"
             };
         }
         if (url.includes("/api/longevitymaxxing/participant")) {
@@ -1124,6 +1118,8 @@
 
     const siteStatisticsApi: LwcSiteStatisticsApi = {
         track,
+        // Forms confirm their own receipts. The server already records these conversions locally.
+        trackGoogleKeyEvent,
         amountBucket,
         fileSizeBucket,
         fileTypeBucket,

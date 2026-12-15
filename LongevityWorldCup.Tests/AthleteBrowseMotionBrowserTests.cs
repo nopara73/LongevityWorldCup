@@ -133,6 +133,31 @@ public sealed class AthleteBrowseMotionBrowserTests(
     }
 
     [Fact]
+    public async Task ClosingAfterRotation_KeepsTheOriginalNameInView()
+    {
+        await using var context = await NewContextAsync(390, 844, dark: false, reducedMotion: false);
+        var page = await context.NewPageAsync();
+        await NavigateToLeaderboardAsync(page, "/leaderboard");
+        var link = page.Locator(Rows + ":visible").Nth(19).Locator("a.athlete-name");
+        await link.EvaluateAsync("e => e.scrollIntoView({ block: 'center', behavior: 'instant' })");
+        await link.ClickAsync();
+        await WaitForProfileAsync(page);
+
+        await page.SetViewportSizeAsync(844, 390);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
+        await Assertions.Expect(link).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#leaderboard-peek")).ToBeHiddenAsync();
+        Assert.True(await link.EvaluateAsync<bool>("""
+            e => {
+                const r = e.getBoundingClientRect();
+                return r.top >= 0 && r.bottom <= innerHeight
+                    && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+            }
+            """));
+    }
+
+    [Fact]
     public async Task ReducedMotion_ReturnsFromAFarStepToThatRowWithoutAnimating()
     {
         await using var context = await NewContextAsync(390, 844, dark: false, reducedMotion: true);

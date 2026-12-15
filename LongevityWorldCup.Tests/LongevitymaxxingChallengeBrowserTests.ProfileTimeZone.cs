@@ -68,7 +68,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         if (edit) await ChooseProfileTimeZoneAsync(page, "London", "Europe/London");
         var updated = state.DeepClone().AsObject();
         updated["participant"]!["timeZoneId"] = "Asia/Tokyo";
-        await page.RouteAsync("**/api/longevitymaxxing/discussion/replies", route => FulfillJsonAsync(route, updated.ToJsonString()));
+        await page.RouteAsync("**/api/longevitymaxxing/discussion/replies", route => FulfillReplyMutationAsync(route, updated.ToJsonString()));
         await page.Locator("#lmxHomeTab").ClickAsync();
         var thread = DiscussionThread(page, "p2", 22);
         await thread.Locator("[data-discussion-reply]").ClickAsync();
@@ -217,6 +217,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     [InlineData("http", false)]
     [InlineData("network", true)]
     [InlineData("gateway", false)]
+    [InlineData("unchanged", false)]
     public async Task ProfileTimeZone_FailureRetainsTheSelectionAndRetryUsesTheCurrentEdit(string failure, bool replace)
     {
         await using var context = await NewContextAsync(Browser, App, new());
@@ -227,6 +228,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             var zone = JsonNode.Parse(route.Request.PostData!)!["timeZoneId"]!.GetValue<string>();
             submissions.Add(zone);
             if (submissions.Count > 1) await FulfillJsonAsync(route, ProfileWorkspaceState(timeZone: zone).ToJsonString());
+            else if (failure == "unchanged") await FulfillJsonAsync(route, ProfileWorkspaceState().ToJsonString());
             else if (failure == "network") await route.AbortAsync();
             else await route.FulfillAsync(new()
             {

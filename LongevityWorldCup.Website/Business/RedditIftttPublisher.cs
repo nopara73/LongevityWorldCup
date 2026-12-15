@@ -8,8 +8,6 @@ public sealed class RedditIftttPublisher(Config config, RedditAnnouncementServic
 {
     internal async Task DispatchAsync(CancellationToken ct)
     {
-        if (!config.RedditUseIfttt || !config.RedditDispatchEnabled) return;
-
         var post = await announcements.ClaimNextIftttAsync(ct);
         if (post is null) return;
 

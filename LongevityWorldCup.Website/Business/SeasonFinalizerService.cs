@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using LongevityWorldCup.Website.Tools;
 
 namespace LongevityWorldCup.Website.Business;
 
@@ -24,9 +25,10 @@ public sealed class SeasonFinalizerService
     private readonly EventDataService _events;
     private readonly DatabaseManager _db;
 
-    private const int SeasonIdConst = 2025;
-    private static readonly DateTime SeasonClosesAtUtcConst = new(2026, 1, 16, 7, 41, 50, DateTimeKind.Utc);
-    private const string ClockIdConst = "PhenoAge";
+    private const int SeasonIdConst = 2026;
+    // Keep the same UTC cutoff after January 15 as the previous season.
+    private static readonly DateTime SeasonClosesAtUtcConst = new(SeasonIdConst + 1, 1, 16, 7, 41, 50, DateTimeKind.Utc);
+    private const string ClockIdConst = "BortzAge";
 
     public SeasonFinalizerService(AthleteDataService athletes, EventDataService events, DatabaseManager db)
     {
@@ -44,36 +46,35 @@ public sealed class SeasonFinalizerService
         if (nowUtc < SeasonClosesAtUtcConst)
             return new SeasonFinalizationResult(false, false, SeasonIdConst, SeasonClosesAtUtcConst, ClockIdConst, 0);
 
-        var hasEventFinalResults = _events.HasAnySeasonFinalResults(seasonId: SeasonIdConst);
-        var hasDbFinalResults = HasAnySeasonFinalResultsInDb(seasonId: SeasonIdConst, clockId: ClockIdConst);
-        var titleRaw = BuildSeasonConcludedTitle();
-        var hasCustomEvent = _events.HasCustomEventWithTitle(titleRaw);
+        var hasResults = _events.HasAnySeasonFinalResults(SeasonIdConst);
+        var hasConclusion = _events.HasCustomEventWithTitle(BuildSeasonConcludedTitle());
+        if (hasResults && hasConclusion)
+            return new(true, true, SeasonIdConst, SeasonClosesAtUtcConst, ClockIdConst, 0);
 
-        var alreadyFinalized = hasEventFinalResults;
-        int computedCount = 0;
-
-        if (!hasEventFinalResults || !hasDbFinalResults || !hasCustomEvent)
+        // Freeze the whole Ultimate League before publishing any part of it.
+        // A restart between these writes must never rank a later roster.
+        var rows = ReadFinalResults();
+        var computed = 0;
+        if (rows.Count == 0)
         {
-            var order = _athletes.GetRankingsOrder(SeasonClosesAtUtcConst);
-            if (order.Count == 0)
-                return new SeasonFinalizationResult(true, alreadyFinalized, SeasonIdConst, SeasonClosesAtUtcConst, ClockIdConst, 0);
+            if (hasResults || hasConclusion)
+                throw new InvalidOperationException("Published season results are missing their saved standings.");
 
-            var rows = BuildRows(order);
-            computedCount = rows.Count;
+            var lateResults = _events.GetEvents(EventType.TestResultAccepted, fromUtc: SeasonClosesAtUtcConst);
+            rows = BuildRows(_athletes.GetAthletesJoinedData(), lateResults);
+            if (rows.Count == 0)
+                return new(true, false, SeasonIdConst, SeasonClosesAtUtcConst, ClockIdConst, 0);
 
-            if (rows.Count > 0)
-            {
-                // Season closing actions:
-                if (!hasEventFinalResults)
-                    _events.UpsertSeasonFinalResults(seasonId: SeasonIdConst, closesAtUtc: SeasonClosesAtUtcConst, clockId: ClockIdConst, rows: rows);
-                if (!hasDbFinalResults)
-                    PersistSeasonFinalResults(SeasonClosesAtUtcConst, rows);
-                if (!hasCustomEvent)
-                    CreateSeasonConcludedCustomEvent(nowUtc, order, rows);
-            }
+            PersistSeasonFinalResults(nowUtc, rows);
+            computed = rows.Count;
         }
 
-        return new SeasonFinalizationResult(true, alreadyFinalized, SeasonIdConst, SeasonClosesAtUtcConst, ClockIdConst, computedCount);
+        if (!hasResults)
+            _events.UpsertSeasonFinalResults(SeasonIdConst, SeasonClosesAtUtcConst, rows);
+        if (!hasConclusion)
+            CreateSeasonConcludedCustomEvent(nowUtc, rows);
+
+        return new(true, false, SeasonIdConst, SeasonClosesAtUtcConst, ClockIdConst, computed);
     }
 
     private void EnsureSeasonFinalResultsTable()
@@ -104,17 +105,21 @@ CREATE TABLE IF NOT EXISTS SeasonFinalResults(
         });
     }
 
-    private bool HasAnySeasonFinalResultsInDb(int seasonId, string clockId)
-    {
-        return _db.Run(sqlite =>
+    private List<SeasonFinalResultRow> ReadFinalResults() =>
+        _db.Run(sqlite =>
         {
             using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = "SELECT 1 FROM SeasonFinalResults WHERE SeasonId = $seasonId AND ClockId = $clockId LIMIT 1;";
-            cmd.Parameters.AddWithValue("$seasonId", seasonId);
-            cmd.Parameters.AddWithValue("$clockId", clockId);
-            return cmd.ExecuteScalar() is not null;
+            cmd.CommandText = """
+                SELECT AthleteSlug, Place, ClockId, AgeDiff FROM SeasonFinalResults
+                WHERE SeasonId = $seasonId ORDER BY Place;
+                """;
+            cmd.Parameters.AddWithValue("$seasonId", SeasonIdConst);
+            using var reader = cmd.ExecuteReader();
+            var rows = new List<SeasonFinalResultRow>();
+            while (reader.Read())
+                rows.Add(new(reader.GetString(0), SeasonIdConst, reader.GetInt32(1), reader.GetString(2), reader.GetDouble(3)));
+            return rows;
         });
-    }
 
     private void PersistSeasonFinalResults(DateTime nowUtc, List<SeasonFinalResultRow> rows)
     {
@@ -127,7 +132,7 @@ CREATE TABLE IF NOT EXISTS SeasonFinalResults(
 
             using var cmd = sqlite.CreateCommand();
             cmd.Transaction = tx;
-            cmd.CommandText = "INSERT OR IGNORE INTO SeasonFinalResults (SeasonId, ClockId, AthleteSlug, Place, AgeDiff, SeasonClosesAtUtc, FinalizedAtUtc) VALUES ($seasonId, $clockId, $athleteSlug, $place, $ageDiff, $seasonClosesAtUtc, $finalizedAtUtc);";
+            cmd.CommandText = "INSERT INTO SeasonFinalResults (SeasonId, ClockId, AthleteSlug, Place, AgeDiff, SeasonClosesAtUtc, FinalizedAtUtc) VALUES ($seasonId, $clockId, $athleteSlug, $place, $ageDiff, $seasonClosesAtUtc, $finalizedAtUtc);";
 
             var pSeasonId = cmd.Parameters.AddWithValue("$seasonId", 0);
             var pClockId = cmd.Parameters.AddWithValue("$clockId", "");
@@ -154,31 +159,9 @@ CREATE TABLE IF NOT EXISTS SeasonFinalResults(
         });
     }
 
-    private void CreateSeasonConcludedCustomEvent(DateTime nowUtc, JsonArray order, List<SeasonFinalResultRow> rows)
+    private void CreateSeasonConcludedCustomEvent(DateTime nowUtc, List<SeasonFinalResultRow> rows)
     {
-        var slugToName = new Dictionary<string, string>(StringComparer.Ordinal);
-        for (int i = 0; i < order.Count; i++)
-        {
-            if (order[i] is not JsonObject o) continue;
-
-            var slug = o["AthleteSlug"]?.GetValue<string>();
-            if (string.IsNullOrWhiteSpace(slug)) continue;
-            if (slugToName.ContainsKey(slug)) continue;
-
-            var name =
-                o["DisplayName"]?.GetValue<string>() ??
-                o["Name"]?.GetValue<string>();
-
-            if (!string.IsNullOrWhiteSpace(name))
-                slugToName[slug] = name;
-        }
-
         var seasonTwoDigits = (SeasonIdConst % 100).ToString("00", CultureInfo.InvariantCulture);
-
-        var top = rows
-            .OrderBy(x => x.Place)
-            .Take(3)
-            .ToList();
 
         var titleRaw = BuildSeasonConcludedTitle();
 
@@ -188,21 +171,20 @@ CREATE TABLE IF NOT EXISTS SeasonFinalResults(
         sb.AppendLine("[strong](Top 3 Final Rankings:)");
         sb.AppendLine();
 
-        for (int i = 0; i < top.Count; i++)
+        foreach (var r in rows.Take(3))
         {
-            var r = top[i];
-
-            var name = r.AthleteSlug;
-            if (slugToName.TryGetValue(r.AthleteSlug, out var n) && !string.IsNullOrWhiteSpace(n))
-                name = n;
+            var profile = _athletes.GetAthleteSnapshot(r.AthleteSlug);
+            var name = profile?["DisplayName"]?.GetValue<string>() ?? profile?["Name"]?.GetValue<string>();
+            if (string.IsNullOrWhiteSpace(name)) name = r.AthleteSlug;
 
             var years = r.AgeDiff;
             if (double.IsNaN(years) || double.IsInfinity(years)) years = 0;
+            var change = years > 0 ? "older" : "reduced";
             years = Math.Abs(years);
 
             var yearsReduced = Math.Round(years, 1, MidpointRounding.AwayFromZero).ToString("0.0", CultureInfo.InvariantCulture);
 
-            sb.AppendLine($"{r.Place}. [bold]({name}) — {yearsReduced} years reduced");
+            sb.AppendLine($"{r.Place}. [bold]({name}) — {yearsReduced} years {change}");
         }
 
         sb.AppendLine();
@@ -212,37 +194,45 @@ CREATE TABLE IF NOT EXISTS SeasonFinalResults(
 
         var contentRaw = sb.ToString().TrimEnd();
 
-        _events.CreateCustomEvent(titleRaw: titleRaw, contentRaw: contentRaw, occurredAtUtc: nowUtc, relevance: 15d);
+        _events.CreateCustomEvent(titleRaw: titleRaw, contentRaw: contentRaw, occurredAtUtc: nowUtc, relevance: 15d,
+            deliveryTargets: new CustomEventDeliveryTargets(SendToWebpage: true, SendToSlack: false,
+                SendToX: false, SendToThreads: false, SendToFacebook: false));
     }
 
     private static string BuildSeasonConcludedTitle() => $"{SeasonIdConst} Season Concluded";
 
-    private static List<SeasonFinalResultRow> BuildRows(JsonArray order)
+    internal static List<SeasonFinalResultRow> BuildRows(
+        IEnumerable<(JsonObject Athlete, DateTime JoinedAt)> roster, IReadOnlyList<EventItem> lateResults)
     {
-        var rows = new List<SeasonFinalResultRow>(order.Count);
+        var late = new HashSet<(string Slug, DateTime Date)>();
+        foreach (var item in lateResults)
+            if (EventHelpers.TryExtractSlug(item.Text, out var slug) && EventHelpers.TryExtractResultDate(item.Text, out var date))
+                late.Add((slug, date));
 
-        for (int i = 0; i < order.Count; i++)
+        var candidates = new List<CompetitionRankCandidate>();
+        foreach (var (athlete, joinedAt) in roster)
         {
-            if (order[i] is not JsonObject o) continue;
-
-            var slug = o["AthleteSlug"]?.GetValue<string>();
+            if (joinedAt >= SeasonClosesAtUtcConst || athlete["Biomarkers"] is not JsonArray panels) continue;
+            var slug = athlete["AthleteSlug"]?.GetValue<string>();
             if (string.IsNullOrWhiteSpace(slug)) continue;
 
-            var place = i + 1;
+            // GetAthletesJoinedData supplies a private snapshot. December draws
+            // accepted in January count, but results added after close do not.
+            for (var i = panels.Count - 1; i >= 0; i--)
+                if (panels[i] is not JsonObject panel || PhenoStatsCalculator.ReadTestDateUtc(panel) is not { } date ||
+                    date >= SeasonClosesAtUtcConst || late.Contains((slug, date)))
+                    panels.RemoveAt(i);
 
-            double ageDiff = 0;
-            if (o["AgeDifference"] is JsonValue jv && jv.TryGetValue<double>(out var d) && !double.IsNaN(d) && !double.IsInfinity(d))
-                ageDiff = d;
-
-            rows.Add(new SeasonFinalResultRow(
-                AthleteSlug: slug,
-                SeasonId: SeasonIdConst,
-                Place: place,
-                ClockId: ClockIdConst,
-                AgeDiff: ageDiff));
+            var stats = PhenoStatsCalculator.Compute(athlete, SeasonClosesAtUtcConst, bortzSeasonYear: SeasonIdConst);
+            var ranked = stats.BortzRankResult ?? stats.PhenoRankResult;
+            if (stats.DobUtc is not { } dob || ranked is null || !double.IsFinite(ranked.AgeReduction)) continue;
+            candidates.Add(new(slug, stats.Name, stats.BortzRankResult is not null, ranked.AgeReduction, dob));
         }
 
-        return rows;
+        return CompetitionRanking.SortByCompetitionRules(candidates)
+            .Select((candidate, i) => new SeasonFinalResultRow(candidate.Slug, SeasonIdConst, i + 1,
+                candidate.HasBortz ? ClockIdConst : "PhenoAge", Math.Round(candidate.EffectiveReduction, 2)))
+            .ToList();
     }
 
     private static DateTime EnsureUtc(DateTime dt) =>

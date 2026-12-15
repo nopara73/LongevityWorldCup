@@ -136,7 +136,7 @@ public sealed class DocumentationReadingSystemBrowserTests(
         });
         var page = await context.NewPageAsync();
         var tiles = new List<string>();
-        foreach (var (path, selector, count) in new[] { ("/about", ".documentation-document h2.documentation-chapter", 5), ("/ruleset", ".ruleset-rule > h2", 4), ("/privacy", ".documentation-document h2.documentation-chapter", 6) })
+        foreach (var (path, selector, count) in new[] { ("/about", ".documentation-document h2.documentation-chapter", 5), ("/ruleset", ".ruleset-rule > h2", 5), ("/privacy", ".documentation-document h2.documentation-chapter", 6) })
         {
             await NavigateAndSettleAsync(page, path);
             var styles = await page.Locator(selector).EvaluateAllAsync<string[]>(

@@ -389,6 +389,17 @@ function initializeLeaderboardFeel(): void {
         if (!railFrame) railFrame = requestAnimationFrame(syncRail);
     }
 
+    // A newly visible name above the destination can wrap after the jump.
+    // Correct only that landing, and never pull a user back after they scroll.
+    let landing: { row: HTMLTableRowElement; y: number; offset: number } | null = null;
+    function alignLanding(): void {
+        const target = landing;
+        landing = null;
+        if (!target || Math.abs(window.scrollY - target.y) > 1 || !target.row.isConnected) return;
+        const delta = target.row.getBoundingClientRect().top - target.offset;
+        if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
+    }
+
     function jumpTo(index: number, smooth: boolean): void {
         if (railDirty) buildRail();
         const row = railRows[Math.max(0, Math.min(railRows.length - 1, index))];
@@ -396,7 +407,10 @@ function initializeLeaderboardFeel(): void {
         if (scrubbing) scrubIndex = Math.max(0, Math.min(railRows.length - 1, index));
         const offset = stickyTop() + head.getBoundingClientRect().height + (index === 0 ? 0 : 4);
         const y = row.getBoundingClientRect().top + window.scrollY - offset;
-        window.scrollTo({ top: y, behavior: smooth && moving() ? "smooth" : "instant" });
+        const animate = smooth && moving();
+        landing = board!.classList.contains("leaderboard--ordered") ? { row, y, offset } : null;
+        if (landing && animate) window.addEventListener("scrollend", alignLanding, { once: true });
+        window.scrollTo({ top: y, behavior: animate ? "smooth" : "instant" });
         queueRail();
     }
 
@@ -441,7 +455,8 @@ function initializeLeaderboardFeel(): void {
     rail.addEventListener("lostpointercapture", endScrub);
 
     window.addEventListener("scroll", queueRail, { passive: true });
-    const invalidateRows = () => { railDirty = true; queueRail(); queueHead(); requestAnimationFrame(placeInk); };
+    const refreshRail = () => { railDirty = true; queueRail(); queueHead(); requestAnimationFrame(placeInk); };
+    const invalidateRows = () => { landing = null; refreshRail(); };
     // The controller signals in-place rank, filter and metric changes. Also
     // catch row replacements during loading or recovery, without remeasuring
     // the rail for portrait frames or badge updates inside individual rows.
@@ -452,7 +467,10 @@ function initializeLeaderboardFeel(): void {
     reduced.addEventListener("change", finishBalloonMotion);
     window.addEventListener("pagehide", hideRail);
     if (typeof ResizeObserver === "function") {
-        new ResizeObserver(invalidateRows).observe(table);
+        new ResizeObserver(() => {
+            if (landing && Math.abs(window.scrollY - landing.y) <= 1) alignLanding();
+            refreshRail();
+        }).observe(table);
         const geometry = new ResizeObserver(queueRail);
         geometry.observe(head);
         geometry.observe(track);

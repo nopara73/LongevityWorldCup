@@ -41,13 +41,13 @@ internal static partial class ReferencePage
                 kind = faqSeen ? "ruleset-next" : "ruleset-rule";
                 if (!faqSeen)
                 {
-                    section = SectionHeading().Replace(section,
-                        "${start}<span class=\"ruleset-rule-title\">${title}</span></h2>", 1);
-                    // The rule's text sits in one body, so the rule can fold under its heading.
                     var heading = SectionHeading().Match(section);
                     var id = HeadingId().Match(heading.Value).Groups["id"].Value;
                     var headingEnd = heading.Index + heading.Length;
-                    section = section[..headingEnd]
+                    // The title and its number are one native link. Only the separate chevron folds the body.
+                    section = heading.Groups["start"].Value
+                        + $"<a class=\"ruleset-rule-title\" href=\"#{id}\">{heading.Groups["title"].Value}"
+                        + "<svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\"><path d=\"M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19\"/></svg></a></h2>"
                         + $"\n<div class=\"ruleset-rule-body\" id=\"{id}-body\">\n{section[headingEnd..].Trim()}\n</div>";
                 }
             }
@@ -123,6 +123,7 @@ internal static partial class ReferencePage
 
         /* Rules use the shared chapter tile, numbered by their own counter. */
         .documentation-document .ruleset-rule > h2 {
+            position: relative;
             counter-increment: ruleset-rule;
         }
 
@@ -132,10 +133,38 @@ internal static partial class ReferencePage
 
         /* Collect flex lines using the longest word, not the entire title.
            If even that word exceeds a full line, break-word can still reflow it. */
-        .ruleset-rule-title {
+        .documentation-document a.ruleset-rule-title {
             flex: 1 1 min-content;
             min-width: 0;
             max-width: 100%;
+            color: inherit;
+            font-weight: inherit;
+            text-decoration: none;
+            text-wrap: balance;
+        }
+
+        .ruleset-rule-title::before {
+            content: "";
+            position: absolute;
+            inset: 0 auto 0 0;
+            width: 2.6rem;
+        }
+
+        .ruleset-rule-title svg {
+            width: .68em;
+            height: .68em;
+            margin-left: .35em;
+            color: var(--lwc-accent);
+        }
+
+        .documentation-document a.ruleset-rule-title:is(:hover, :focus-visible) {
+            color: var(--lwc-accent-hover);
+            text-decoration: underline;
+        }
+
+        .ruleset-rule-title:focus-visible {
+            outline: 3px solid var(--lwc-accent-bright);
+            outline-offset: 4px;
         }
 
         .documentation-nav a.documentation-nav-rule {
@@ -280,7 +309,8 @@ internal static partial class ReferencePage
             --rule-head-top: 0rem;
         }
 
-        .has-rule-folds .ruleset-rule > h2 {
+        /* Reserve the toggle's space on first paint so adding it cannot rewrap a title. */
+        .ruleset-document .ruleset-rule > h2 {
             padding-right: 3.4rem;
         }
 
@@ -431,7 +461,7 @@ internal static partial class ReferencePage
                 right: -0.55rem;
             }
 
-            .has-rule-folds .ruleset-rule > h2 {
+            .ruleset-document .ruleset-rule > h2 {
                 padding-right: 2.6rem;
             }
         }
@@ -497,6 +527,10 @@ internal static partial class ReferencePage
                 const toggle = makeToggle("ruleset-rule-toggle", body, heading);
                 toggle.setAttribute("aria-expanded", "true");
                 toggle.addEventListener("click", () => setRuleOpen(rule, rule.classList.contains("is-folded")));
+                // Following a link to the current hash does not fire hashchange.
+                heading.querySelector(".ruleset-rule-title")?.addEventListener("click", event => {
+                    if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) setRuleOpen(rule, true, false);
+                });
                 body.addEventListener("beforematch", () => setRuleOpen(rule, true, false));
             });
             document.querySelector(".ruleset-document")?.classList.add("has-rule-folds");

@@ -72,7 +72,7 @@ public sealed class SiteNavigationBrowserTests(
             """);
         Assert.Empty(issues);
         Assert.Equal(16, await page.Locator("#site-menu .footer-link").CountAsync());
-        if (textPercent == 100 && height >= 640 && width >= 320)
+        if (textPercent == 100 && (height >= 640 && width >= 320 || height >= 320 && width >= 640))
             Assert.True(await page.Locator(".site-menu-body").EvaluateAsync<bool>("b => b.scrollHeight <= b.clientHeight + 1"), "Ordinary short navigation should not need an internal scrollbar.");
 
         var last = page.Locator("#site-menu .footer-link").Last;
@@ -84,6 +84,16 @@ public sealed class SiteNavigationBrowserTests(
         Assert.True(await close.EvaluateAsync<bool>("e => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }"));
         await page.Keyboard.PressAsync("Shift+Tab");
         await Assertions.Expect(last).ToBeFocusedAsync();
+        Assert.True(await last.EvaluateAsync<bool>("""
+            link => {
+                const style = getComputedStyle(link), box = link.getBoundingClientRect();
+                const body = link.closest('.site-menu-body').getBoundingClientRect();
+                const ring = parseFloat(style.outlineWidth);
+                const outside = Math.max(0, ring + parseFloat(style.outlineOffset));
+                return link.matches(':focus-visible') && ring >= 2
+                    && box.top - outside >= body.top - 1 && box.bottom + outside <= body.bottom + 1;
+            }
+            """), "The last link's focus ring must fit inside the menu.");
     }
 
     [Theory]
@@ -312,13 +322,49 @@ public sealed class SiteNavigationBrowserTests(
     }
 
     [Theory]
+    [InlineData(390, false)]
+    [InlineData(1440, true)]
+    public async Task ForcedColors_DistinguishFocusAndKeepMenuSymbolsVisible(int width, bool dark)
+    {
+        await using var context = await ContextAsync(width, 844, dark);
+        var page = await context.NewPageAsync();
+        await page.EmulateMediaAsync(new() { ForcedColors = ForcedColors.Active });
+        await OpenAsync(page);
+        await page.Keyboard.PressAsync("Tab");
+        await page.Locator("#site-menu .footer-follow-links a").First.FocusAsync();
+        var issues = await page.EvaluateAsync<string[]>("""
+            () => {
+                const issues = [];
+                for (const link of document.querySelectorAll('.footer-link, .site-menu-toggle, .footer-crest')) {
+                    const style = getComputedStyle(link);
+                    const outlined = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2;
+                    if (outlined !== link.matches(':focus-visible'))
+                        issues.push('Misleading outline on ' + link.getAttribute('aria-label'));
+                }
+                const bars = document.querySelector('header .site-menu-toggle-bars span');
+                const close = document.querySelector('.site-menu-close span');
+                const canvas = getComputedStyle(document.body).backgroundColor;
+                for (const [element, pseudo] of [[bars, null], [close, '::before'], [close, '::after']]) {
+                    const style = getComputedStyle(element, pseudo);
+                    const border = style.borderTopStyle !== 'none' && parseFloat(style.borderTopWidth) >= 2;
+                    if ((border ? style.borderTopColor : style.backgroundColor) === canvas)
+                        issues.push('Invisible menu stroke');
+                }
+                return issues;
+            }
+            """);
+        Assert.Empty(issues);
+    }
+
+    [Theory]
     [InlineData(160, 100)]
     [InlineData(320, 200)]
     [InlineData(390, 100)]
     [InlineData(1440, 100)]
-    public async Task PlatformLabels_FitTheirScrollportWithoutAddingShortMenuScrollbars(int width, int textPercent)
+    [InlineData(640, 200, 320)]
+    public async Task PlatformLabels_FitTheirScrollportWithoutAddingShortMenuScrollbars(int width, int textPercent, int height = 844)
     {
-        await using var context = await ContextAsync(width, 844);
+        await using var context = await ContextAsync(width, height);
         var page = await context.NewPageAsync();
         await OpenAsync(page, textPercent);
         await page.Keyboard.PressAsync("Tab");

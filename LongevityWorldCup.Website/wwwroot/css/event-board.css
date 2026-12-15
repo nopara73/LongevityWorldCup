@@ -24,7 +24,6 @@
     --badge-gap:.25rem;
     --badge-inline-gap:.2rem;
     --milestone-people:#6366f1;
-    --custom-event-accent:#00C2A8;
 }
 
 @keyframes fadeInBoard{
@@ -265,32 +264,9 @@
     transition:transform var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease),box-shadow var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease),background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease)
 }
 
-.events-board table tbody tr.custom-event-row.is-open:hover + tr.custom-event-details,
-.events-board table tbody tr.custom-event-details:hover{
-    transform:translateY(-1px);
-    box-shadow:0 4px 10px rgba(0,0,0,.08);
-    transition:transform var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease),box-shadow var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease),background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease)
-}
-.events-board table tbody tr.custom-event-row:has(+ tr.custom-event-details:hover){
-    transform:translateY(-1px);
-    box-shadow:0 4px 10px rgba(0,0,0,.08);
-    background-color:var(--events-hover-bg);
-    transition:transform var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease),box-shadow var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease),background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease)
-}
-.events-board table tbody tr.custom-event-row.is-open:hover,
-.events-board table tbody tr.custom-event-row.is-open.group-hover,
-.events-board table tbody tr.custom-event-row.is-open:hover + tr.custom-event-details,
-.events-board table tbody tr.custom-event-row.is-open + tr.custom-event-details:hover,
-.events-board table tbody tr.custom-event-row.is-open:has(+ tr.custom-event-details:hover){
-    transform:none;
-    transition-property:box-shadow,background-color;
-}
 @media (max-width:900px){
     .events-board table tbody tr:hover,
-    .events-board table tbody tr.group-hover,
-    .events-board table tbody tr.custom-event-row:hover,
-    .events-board table tbody tr.custom-event-row:has(+ tr.custom-event-details:hover),
-    .events-board table tbody tr.custom-event-details:hover{
+    .events-board table tbody tr.group-hover{
         transform:none;
     }
 }
@@ -317,13 +293,7 @@
     background:#eef3f7
 }
 
-.avatar.custom-event-avatar,
-.avatar-fallback.custom-event-avatar{
-    border:2px solid rgba(255,120,0,1) !important;
-    filter:
-            drop-shadow(0 0 2px rgba(255,110,0,.75))
-            drop-shadow(0 0 6px rgba(255,60,0,.60)) !important;
-}
+.events-board .custom-event-avatar{border:0}
 
 .avatar{object-fit:cover;display:block;image-rendering:auto}
 .avatar-fallback{display:inline-flex;align-items:center;justify-content:center;color:#5a6b7b;font-weight:800;font-size:.7rem;text-transform:uppercase;line-height:24px}
@@ -565,8 +535,9 @@
 }
 
 .events-board tbody tr.custom-event-details .details-cell{
-    padding:0 20px;
-    background:var(--details-bg);
+    /* This cell spans the table, including the timeline. Start at the headline. */
+    padding:0 var(--feed-pad-x,20px) 0 var(--event-message-start,20px);
+    background:transparent;
     border-top:0;
 }
 
@@ -578,41 +549,33 @@
     display:block;
     min-width:0;
     max-width:100%;
-    white-space:normal;
     overflow-wrap:anywhere;
-    word-break:break-word;
-    line-height:1.35;
+    font-weight:500;
+    line-height:1.5;
 }
 
-.custom-event-title a{
+.events-board td.event-message .custom-event-title a{
     overflow-wrap:anywhere;
-    word-break:break-word;
 }
 
-.events-board table tbody tr.custom-event-row td.event-message .event-message-cell{
-    overflow:visible !important;
-    white-space:normal;
-    flex-wrap:wrap;
-    row-gap:.15rem;
-    scrollbar-width:none;
+.event-message a.custom-event-headline{
+    color:inherit;
+    font-weight:inherit;
+    text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);
+    text-underline-offset:.18em;
+}
+.event-message a.custom-event-headline:is(:hover,:focus-visible){
+    color:var(--events-header-action);
+    text-decoration-color:currentColor;
 }
 
-.events-board table tbody tr.custom-event-row:not(.custom-event-no-details) td.event-message .event-message-cell{
+/* Reserve space for the controls without splitting inline links in older titles. */
+.events-board tbody tr.custom-event-row td.event-message .event-message-cell{
     position:relative;
-    padding-right:50px;
+    min-height:44px;
+    padding-right:calc(var(--event-disclosure,0px) + var(--event-copy,0px));
 }
-
-.events-board table tbody tr.custom-event-row td.event-message .event-message-cell::-webkit-scrollbar{
-    display:none;
-}
-
-.events-board table tbody tr.custom-event-row td.event-message .event-message-cell *{
-    white-space:normal;
-}
-
-.events-board table tbody tr.custom-event-row td.event-message .event-message-cell .custom-event-expander{
-    white-space:nowrap;
-}
+.custom-event-row:not(.custom-event-no-details){--event-disclosure:44px}
 
 .custom-event-artwork{
     display:block;
@@ -626,68 +589,58 @@
     height:auto;
     border-radius:12px;
 }
-
-.custom-event-expander,
-.custom-event-expander:focus,
-.custom-event-expander:active{
-    background:transparent !important;
-    border:0 !important;
-    box-shadow:none !important;
-    outline:none !important;
+.custom-event-body > .custom-event-artwork:last-child:not(:first-child){
+    margin:16px 0 0;
 }
 
-.custom-event-expander{
-    -webkit-appearance:none;
-    appearance:none;
-    -webkit-tap-highlight-color:transparent;
-
-    position:relative;
-    display:inline-flex;
-    align-items:center;
-    justify-content:center;
-
-    width:44px;
-    height:44px;
-    margin:0;
-    padding:0;
-
-    color:var(--events-text);
-    border-radius:50%;
-    box-sizing:border-box;
-    cursor:pointer;
-    vertical-align:middle;
-}
-.events-board table tbody tr.custom-event-row:not(.custom-event-no-details) .custom-event-expander{
+.event-message .custom-event-expander,
+.event-message a.event-permalink{
     position:absolute;
-    right:0;
     top:0;
     bottom:0;
-    margin-block:auto;
-    transform:none !important;
+    right:0;
+    display:grid;
+    place-items:center;
+    width:44px;
+    height:44px;
+    box-sizing:border-box;
+    margin:auto 0;
+    padding:0;
+    border:0;
+    border-radius:var(--radius-md,8px);
+    color:var(--events-muted);
+    background:transparent;
+    box-shadow:none;
+    text-decoration:none;
+    cursor:pointer;
+    font-size:14px;
+    line-height:1;
 }
-.custom-event-expander:hover{
-    background:rgba(0,188,212,.08) !important;
+.event-message .custom-event-expander{
+    right:var(--event-copy,0px);
+    transform:none;
 }
-.custom-event-expander:focus-visible{
-    background:rgba(0,188,212,.08) !important;
-    box-shadow:0 0 0 3px rgba(0,188,212,.28) !important;
+.event-message :is(.custom-event-expander,.event-permalink):is(:hover,:focus-visible,.is-copied,[aria-expanded=true]){
+    color:var(--events-header-action);
+    text-decoration:none;
+}
+.event-message :is(.custom-event-expander,.event-permalink):focus-visible{
+    outline:2px solid currentColor;
+    outline-offset:-4px;
 }
 
 .custom-event-expander::before{
     content:"\f078";
     font-family:var(--fa-style-family-classic, "Font Awesome 6 Free");
     font-weight:900;
-    position:absolute;
-    left:50%;
-    top:50%;
-    transform:translate(-50%,-50%) rotate(0deg);
+    transform:rotate(0deg);
     transform-origin:50% 50%;
     transition:transform var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
     font-size:12px;
     line-height:1;
 }
-.custom-event-row.is-open .custom-event-expander::before{
-    transform:translate(-50%,-50%) rotate(180deg);
+:is(.custom-event-row,.event-crowd-row).is-open .custom-event-expander::before{
+    transform:rotate(180deg);
 }
 
 .events-board tbody tr.custom-event-row{cursor:pointer}
@@ -695,6 +648,143 @@
 
 @media (prefers-reduced-motion:reduce){
     .custom-event-expander::before{transition:none}
+}
+
+/* A crowd: many athletes did the same thing on one day. What they did stands
+   on the rail, their faces lead the sentence, and the row opens to all of them. */
+.events-board tbody tr.event-crowd-row{cursor:pointer}
+.events-board tbody tr.event-crowd-row td.event-message .event-message-cell{
+    position:relative;
+    min-height:44px;
+    padding-right:44px;
+}
+.events-board tr.event-crowd-row .event-message .custom-event-expander{right:0}
+
+:is(.event-board-page, [id="events-root-index"]) .events-board tr.main-row.event-crowd-row .event-avatar-frame > .event-kind{
+    position:static;
+    width:var(--event-avatar-size,40px);
+    height:var(--event-avatar-size,40px);
+    box-shadow:0 0 0 4px var(--card-bg);
+    font-size:calc(var(--event-avatar-size,40px) * .4);
+    transform:none;
+}
+
+.events-board .event-crowd{
+    display:inline-flex;
+    min-height:44px;
+    max-width:calc(100% - 4px);
+    align-items:center;
+    vertical-align:middle;
+    margin-inline-end:4px;
+}
+.events-board .event-crowd > :not(.event-crowd-more){
+    display:block;
+    /* On narrow lines let the portraits overlap further before squeezing the count. */
+    min-width:0;
+    border-radius:50%;
+    line-height:0;
+}
+/* Names in the sentence sit flush; faces in the pile overlap. */
+.events-board .event-message .event-crowd > * + :not(.event-crowd-more),
+.events-board .event-crowd-more > span{margin-inline-start:-8px}
+.events-board .event-crowd-face,
+.events-board .event-crowd-face.avatar-fallback{
+    display:block;
+    width:32px;
+    height:32px;
+    max-width:none;
+    box-sizing:border-box;
+    border-radius:50%;
+    object-fit:cover;
+    box-shadow:0 0 0 2px var(--card-bg);
+}
+.events-board span.event-crowd-face{
+    display:grid;
+    place-items:center;
+    font-size:.7rem;
+    line-height:1;
+}
+.events-board .event-crowd > a:is(:hover,:focus-visible) .event-crowd-face{
+    position:relative;
+    box-shadow:0 0 0 2px var(--secondary-color,#087685);
+}
+/* What they did moves to the next line whole rather than breaking after the faces. */
+.events-board .event-crowd-what{display:inline-block}
+.events-board .event-crowd-more{display:contents}
+.events-board .event-crowd-more > span{
+    position:relative;
+    display:grid;
+    flex:none;
+    place-items:center;
+    min-width:32px;
+    min-height:1.3em;
+    height:32px;
+    box-sizing:border-box;
+    padding:0 min(.45rem,7px);
+    border-radius:999px;
+    background:var(--lwc-surface-muted,#f1f5f6);
+    box-shadow:0 0 0 2px var(--card-bg);
+    color:var(--events-muted);
+    font-size:.78rem;
+    font-weight:800;
+    font-variant-numeric:tabular-nums;
+    line-height:1;
+}
+.events-board .event-crowd-more-narrow{display:none!important}
+
+.events-board .event-crowd-roster{
+    display:grid;
+    grid-template-columns:repeat(auto-fill,minmax(min(100%,14rem),1fr));
+    gap:0 var(--lwc-space-4,16px);
+    margin:0;
+    padding:2px 0 0;
+    list-style:none;
+}
+.events-board .event-crowd-member{
+    display:flex;
+    align-items:center;
+    gap:6px;
+    min-width:0;
+    min-height:44px;
+}
+.events-board .event-crowd-member.is-linked{
+    background:color-mix(in srgb,var(--events-header-action) 10%,transparent);
+    border-radius:var(--radius-md,8px);
+}
+.events-board .event-crowd-member .name-and-rank{
+    display:flex;
+    flex:1;
+    flex-wrap:wrap;
+    align-items:center;
+    overflow-wrap:anywhere;
+}
+.events-board .event-crowd-member .name-and-rank > *{
+    display:flex;
+    align-items:center;
+    min-height:44px;
+    min-width:44px;
+    box-sizing:border-box;
+    padding-inline:4px;
+}
+.events-board .event-crowd-member .name-and-rank > :first-child{
+    flex:1 1 7rem;
+    gap:8px;
+}
+.events-board .event-crowd-member [data-athlete-name]{flex:none}
+.events-board .event-crowd-member .name-and-rank > :first-child > :last-child{min-width:0}
+.events-board .event-crowd-member .placement-link{justify-content:center}
+.events-board .event-crowd-member a:focus-visible{outline-offset:-2px}
+.events-board .event-crowd-member .event-flag{flex:none;margin-inline-start:auto}
+.events-board .event-crowd-member .event-flag > .fi{width:20px;height:15px;border-radius:3px}
+
+@media (max-width:600px){
+    .events-board .event-crowd-face,
+    .events-board .event-crowd-face.avatar-fallback,
+    .events-board .event-crowd-more > span{width:28px;height:28px}
+    .events-board .event-crowd-more > span{width:auto;min-width:28px}
+    .events-board .event-crowd > :nth-child(n + 5):not(.event-crowd-more, .visually-hidden){display:none}
+    .events-board .event-crowd-more-wide{display:none!important}
+    .events-board .event-crowd-more-narrow{display:grid!important}
 }
 
 .custom-event-content{
@@ -710,10 +800,11 @@
             opacity var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease),
             visibility 0s var(--lwc-duration-normal, 220ms);
 }
-.custom-event-body{min-height:0;overflow:hidden}
+.custom-event-body{min-height:0;overflow:hidden;overflow-wrap:anywhere;max-width:720px}
+.custom-event-body > :first-child{margin-top:0}
 
-.events-board tbody tr.custom-event-row.is-open + tr.custom-event-details .custom-event-content{
-    padding:10px 0;
+.events-board tbody tr:is(.custom-event-row,.event-crowd-row).is-open + tr.custom-event-details .custom-event-content{
+    padding:0 0 var(--lwc-space-3,12px);
     grid-template-rows:1fr;
     opacity:1;
     visibility:visible;
@@ -889,7 +980,6 @@
     transform: none;
 }
 
-.custom-event-expander,
 .events-retry-button {
     border-radius: var(--radius-md, 8px);
     box-shadow: none;
@@ -974,14 +1064,14 @@
     color: var(--card-bg, #fff);
 }
 
-.event-message .name-and-rank > a {
+:is(.event-message, .event-crowd-member) .name-and-rank > a {
     color: var(--primary-color);
     font-weight: 700;
     text-decoration: none;
 }
 
-.event-message .name-and-rank > a:hover,
-.event-message .name-and-rank > a:focus-visible {
+:is(.event-message, .event-crowd-member) .name-and-rank > a:hover,
+:is(.event-message, .event-crowd-member) .name-and-rank > a:focus-visible {
     color: var(--secondary-color, #087685);
     text-decoration: underline;
     text-decoration-thickness: 2px;
@@ -992,7 +1082,7 @@
     font-weight: 700;
 }
 
-.event-message .name-and-rank .placement-link,
+:is(.event-message, .event-crowd-member) .name-and-rank .placement-link,
 .events-board td.event-message .event-message-cell .name-and-rank .placement-link {
     color: var(--events-muted);
     font-size: .875em;
@@ -1000,8 +1090,8 @@
     font-variant-numeric: tabular-nums;
 }
 
-.event-message .name-and-rank a.placement-link:hover,
-.event-message .name-and-rank a.placement-link:focus-visible,
+:is(.event-message, .event-crowd-member) .name-and-rank a.placement-link:hover,
+:is(.event-message, .event-crowd-member) .name-and-rank a.placement-link:focus-visible,
 .events-board td.event-message .event-message-cell .name-and-rank a.placement-link:hover,
 .events-board td.event-message .event-message-cell .name-and-rank a.placement-link:focus-visible {
     color: var(--secondary-color, #087685);
@@ -1356,7 +1446,7 @@
 
 /* Portraits sit on the rail with a ring of the card around them. */
 :is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board .avatar,
-:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board .avatar-fallback,
+:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board .avatar-fallback:where(:not(.event-crowd-face)),
 :is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board .avatar-link:is(:hover, :focus) .avatar,
 :is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board .avatar-link:is(:hover, :focus) .avatar-fallback,
 :is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board .donation-gift-avatar,
@@ -1383,7 +1473,7 @@
     position: relative;
 }
 
-:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board tr.main-row.is-fresh .event-avatar-frame::before {
+:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board tr.main-row.is-fresh:not(.custom-event-row) .event-avatar-frame::before {
     content: "";
     position: absolute;
     inset: -4px;
@@ -1394,7 +1484,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    :is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board tr.main-row.is-fresh .event-avatar-frame::before {
+    :is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board tr.main-row.is-fresh:not(.custom-event-row) .event-avatar-frame::before {
         animation: events-fresh 2.4s ease-out 2;
     }
 }

@@ -291,7 +291,6 @@ function pickIconForServerBadge(b: ServerBadge): string {
         if (place === 1) return 'fa-trophy';
         if (place === 2) return 'fa-medal';
         if (place === 3) return 'fa-award';
-        if (place && place >= 4 && place <= 20) return 'fa-ranking-star';
         return 'fa-ranking-star';
     }
 
@@ -644,7 +643,7 @@ function makeUnformattedTooltipFromServerBadge(
         if (place === 2) return `${tag} · 2nd place: finished 2nd in the ${seasonText}`;
         if (place === 3) return `${tag} · 3rd place: finished 3rd in the ${seasonText}`;
         if (place && place >= 4 && place <= 10) return `${tag} · top 10: finished among the top 10 in the ${seasonText}`;
-        if (place && place >= 11 && place <= 20) return `${tag} · top 20: finished among the top 20 in the ${seasonText}`;
+        if (year === 2025 && place && place >= 11 && place <= 20) return `${tag} · top 20: finished among the top 20 in the ${seasonText}`;
         return `${tag} · seasonal finish`;
     }
 
@@ -752,10 +751,16 @@ function rarityAttr(b: ServerBadge): string {
 }
 
 // Build one server badge bubble HTML
-function describeServerBadge(b: ServerBadge, athlete: BadgeAthlete): RenderedBadgeItem {
+function describeServerBadge(b: ServerBadge, athlete: BadgeAthlete): RenderedBadgeItem | null {
+    const label = getLabel(b);
+    const year = getSeasonBadgeYear(label);
+    if (year !== null) {
+        const place = getPlace(b);
+        if (place === null || !Number.isInteger(place) || place < 1 || place > (year === 2025 ? 20 : 10)) return null;
+    }
     const tooltip = makeTooltipFromServerBadge(b, athlete);
     const url = pickClickUrl(b, athlete);
-    const podcast = getLabel(b) === 'Podcast';
+    const podcast = label === 'Podcast';
     const ariaLabel = url ? tooltip + (podcast ? '. Open podcast' : '. Open league') : tooltip;
     return {
         order: computeOrder(b),
@@ -802,6 +807,7 @@ function describeAthleteBadges(athlete: BadgeAthlete, separateNameLinks: boolean
 
     serverBadges.forEach(b => {
         const item = describeServerBadge(b, athlete);
+        if (!item) return;
         const isNameLink = separateNameLinks && item.nameLink;
         (isNameLink ? nameLinks : items).push(item);
     });
@@ -828,16 +834,16 @@ function overflowLabel(athlete: BadgeAthlete, count: number): string {
     return `Open ${name} profile to view ${count} more badges`;
 }
 
-function badgeSearchText(athlete: BadgeAthlete, guess: unknown): string {
+function badgeSearchParts(athlete: BadgeAthlete, guess: unknown): string[] {
     const { items, nameLinks } = describeAthleteBadges(athlete, true, guess);
     const overflow = items.length > 4 ? items.slice(3) : [];
     const visible = overflow.length ? items.slice(0, 3) : items;
-    const text = [...nameLinks, ...visible].map(item => item.searchText + ' ' + (item.ariaLabel || ''));
+    const text = [...nameLinks, ...visible].flatMap(item => [item.searchText, item.ariaLabel || '']);
     if (overflow.length) {
         text.push(...overflow.map(item => item.searchText), '+' + overflow.length);
         if (getAthleteProfileUrl(athlete)) text.push(overflowLabel(athlete, overflow.length));
     }
-    return text.join(' ');
+    return text;
 }
 
 window.setBadges = function (athlete, athleteCell) {
@@ -972,6 +978,13 @@ function makeBadgeMedal(source: Element, extraClass: string): HTMLElement {
     return medal;
 }
 
+function makeOverflowMedal(entry: StashedBadge, extraClass: string): HTMLElement | null {
+    const template = document.createElement('template');
+    template.innerHTML = entry.html.trim();
+    const source = template.content.firstElementChild;
+    return source ? makeBadgeMedal(source, extraClass) : null;
+}
+
 function makeBadgeTipRow(line: string): HTMLElement {
     const row = document.createElement('span');
     row.className = 'badge-tip-row';
@@ -1014,12 +1027,10 @@ function fillBadgeTip(tip: HTMLElement, text: string, owner: HTMLElement, mode: 
     if (stash) {
         // An overflow tile expands into the badges it stands for.
         stash.forEach(entry => {
-            const template = document.createElement('template');
-            template.innerHTML = entry.html.trim();
-            const source = template.content.firstElementChild;
             const row = makeBadgeTipRow(entry.text);
             row.classList.add('has-medal');
-            if (source) row.prepend(makeBadgeMedal(source, 'badge-tip-mini'));
+            const medal = makeOverflowMedal(entry, 'badge-tip-mini');
+            if (medal) row.prepend(medal);
             content.appendChild(row);
         });
     } else {
@@ -1627,7 +1638,7 @@ function clearBadgeMotion(): void {
 
 if (!window.LwcBadges) {
     window.LwcBadges = {
-        searchText: badgeSearchText,
+        searchParts: badgeSearchParts,
         celebrate: celebrateBadges,
         rarity: getBadgeRarity,
         openProfileBadgeCard(owner, badges) {
@@ -1635,6 +1646,8 @@ if (!window.LwcBadges) {
             showBadgeTip(owner, 'card');
         },
         makeMedal: makeBadgeMedal,
+        makeOverflowMedal,
+        overflowItems: owner => overflowStash.get(owner),
         stashOverflow(owner, html) {
             const template = document.createElement('template');
             template.innerHTML = html;

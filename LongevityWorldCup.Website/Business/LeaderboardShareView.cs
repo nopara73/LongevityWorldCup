@@ -14,7 +14,7 @@ internal sealed record LeaderboardShareView(PublicLeaderboardSelection Selection
             && !(path.StartsWith("/league/", StringComparison.Ordinal) &&
                  (PublicLeaderboardSnapshot.Views.Contains(path[8..]) || PublicLeaderboardSnapshot.LeagueFilters.ContainsKey(path[8..])))
             && !(path.StartsWith("/flag/", StringComparison.Ordinal) &&
-                 FlagRouteCatalog.TryResolve(path[6..], snapshot.Athletes.Select(a => a.Row.Flag), out _))) return false;
+                 FlagRouteCatalog.TryResolve(path[6..], snapshot.DistinctFlagNames(), out _))) return false;
 
         var selection = snapshot.Select(path, query);
         var filters = selection.Filters;
@@ -23,7 +23,7 @@ internal sealed record LeaderboardShareView(PublicLeaderboardSelection Selection
         var rawFilters = (query["filters"].FirstOrDefault() ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
             .Select(PublicLeaderboardSnapshot.DecodeFilter).ToArray();
         var unknownFilter = rawFilters.Any(filter => !knownFilters.Contains(filter)
-            && !FlagRouteCatalog.TryResolve(filter, snapshot.Athletes.Select(a => a.Row.Flag), out _));
+            && !FlagRouteCatalog.TryResolve(filter, snapshot.DistinctFlagNames(), out _));
         // Search uses the browser's badge index; custom sorts aren't an official podium.
         // Never put arbitrary search text, unknown filters, or redacted identities in a card.
         var neutral = unknownFilter || !string.IsNullOrWhiteSpace(query["search"])
@@ -34,7 +34,7 @@ internal sealed record LeaderboardShareView(PublicLeaderboardSelection Selection
 
         // All combinations of the small named division/generation/track sets are finite.
         // Multi-flag searches can be arbitrarily large: keep their image generic.
-        var flagCount = filters.Count(filter => FlagRouteCatalog.TryResolve(filter, snapshot.Athletes.Select(a => a.Row.Flag), out _));
+        var flagCount = filters.Count(filter => FlagRouteCatalog.TryResolve(filter, snapshot.DistinctFlagNames(), out _));
         if (flagCount > 1) return false;
 
         var parameters = new Dictionary<string, string?>();

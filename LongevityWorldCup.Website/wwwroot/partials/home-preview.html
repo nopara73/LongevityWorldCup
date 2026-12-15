@@ -1,0 +1,42 @@
+<style id="home-preview" media="(scripting:enabled)">
+@layer preview {
+  body{margin:0;font:16px Roboto,Arial,sans-serif;text-align:center}
+  a{color:inherit;text-decoration:none}
+  .visually-hidden,.site-sticky-header,.podium-link-row,.podium-item-lower,.podium-rank{display:none}
+  header,.header-link,.join-game,.podium{display:flex;align-items:center;justify-content:center}
+  header{background:#101820;color:white;justify-content:space-between;padding:24px max(3.33%,50% - 576px);min-height:109px}
+  .header-link{gap:32px;font:bold clamp(24px,3.33vw,32px) Roboto,Arial,sans-serif}
+  .main-logo-image{width:60px;height:auto;filter:invert(1)}
+  .join-game{background:#1f6f35;color:white;border-radius:12px;width:182px;min-height:48px;gap:5px;margin:auto}
+  .game-description,.podium{max-width:1152px;margin:auto;background:white;color:#17212b}
+  .game-description{margin-top:36px;background:#e7f7f8;color:#087685;text-transform:uppercase;font:bold 13px/44px Roboto,Arial,sans-serif}
+  .podium-item{width:33.33%;min-height:415px;padding:48px 8px 0;overflow-wrap:anywhere}
+  .podium-item.blurred{filter:blur(5px);pointer-events:none}
+  .podium-portrait{width:104px;height:104px;object-fit:cover;border-radius:50%;margin-bottom:24px}
+  .podium-item.first{order:-1;padding-top:24px;font-weight:bold}
+  .podium-item.second{order:-2}
+  .podium-item.first .podium-portrait{width:148px;height:148px;outline:4px solid #f3c623}
+  .athlete-name{display:inline-flex;font-size:18px;line-height:1.7;font-weight:bold}
+  .age-reduction{display:block;color:#087685;font-size:26px}
+  @media(prefers-color-scheme:dark){.game-description,.podium{background:#17212b;color:white}.age-reduction{color:#65dce4}}
+  @media(max-width:932px){header{min-height:88px;padding-block:16px}.main-logo-image{width:52px}.game-description{margin-top:23px}}
+  @media(max-width:768px){
+    .podium{flex-wrap:wrap}
+    .podium-item{width:50%;min-height:270px;padding-top:16px}
+    .podium-item.second{order:0}
+    .podium-item.first{width:100%;min-height:199px;display:grid;grid-template-columns:104px minmax(0,164px);gap:0 16px;justify-content:center;align-content:start;text-align:left}
+    .podium-item.first .athlete-profile-link{grid-row:span 2}
+    .podium-item:not(.first) .podium-portrait{width:80px;height:80px}
+    .podium-item.first .podium-portrait{width:104px;height:104px}
+  }
+  @media(max-width:640px){
+    header{flex-direction:column;min-height:133px;gap:8px;padding:16px}
+    .header-link{font-size:clamp(16px,6vw,26px);gap:5vw;min-height:44px}
+    .main-logo-image{width:min(11vw,44px)}
+    .site-header-actions{width:100%}
+    .join-game{width:100%}
+    .game-description{margin-top:16px}
+    main{padding-inline:min(4vw,16px)}
+  }
+}
+</style>

@@ -9,8 +9,8 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     public async Task AccessFeedback_ReducedMotionKeepsCompletionAndSentArtworkStatic()
     {
         await using var context = await SignInContextAsync();
-        await context.RouteAsync("**/api/longevitymaxxing/signup", route => FulfillJsonAsync(route, "{\"message\":\"Check your email.\"}"));
-        await context.RouteAsync("**/api/longevitymaxxing/resend", route => FulfillJsonAsync(route, "{\"message\":\"Link sent.\"}"));
+        await context.RouteAsync("**/api/longevitymaxxing/signup", route => FulfillJsonAsync(route, "{\"success\":true,\"message\":\"Check your email.\"}"));
+        await context.RouteAsync("**/api/longevitymaxxing/resend", route => FulfillJsonAsync(route, "{\"success\":true,\"message\":\"Link sent.\"}"));
         var page = await context.NewPageAsync();
         await page.GotoAsync("/longevitymaxxing");
         await Assertions.Expect(page.Locator("[data-select-id='lmxSignupTimeZone']")).ToHaveAttributeAsync("data-wired", "true");

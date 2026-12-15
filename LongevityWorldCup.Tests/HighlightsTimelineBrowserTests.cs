@@ -25,7 +25,7 @@ public sealed partial class HighlightsTimelineBrowserTests(
           {"Id":"oct-a","Type":1,"Text":"slug[timeline-a]","OccurredAt":"2026-10-16T12:00:00Z","Relevance":10},
           {"Id":"oct-b","Type":1,"Text":"slug[timeline-b]","OccurredAt":"2026-10-16T11:00:00Z","Relevance":10},
           {"Id":"oct-c","Type":3,"Text":"sats[8455]","OccurredAt":"2026-10-09T12:00:00Z","Relevance":10},
-          {"Id":"sep-a","Type":6,"Text":"Season update\n\nThe full announcement is here.","OccurredAt":"2026-09-20T12:00:00Z","Relevance":10},
+          {"Id":"sep-a","Type":6,"ArticlePath":"/highlights/season-update","Text":"Season update\n\nThe full announcement is here.","OccurredAt":"2026-09-20T12:00:00Z","Relevance":10},
           {"Id":"sep-b","Type":1,"Text":"slug[timeline-c]","OccurredAt":"2026-09-12T12:00:00Z","Relevance":10},
           {"Id":"aug-a","Type":4,"Text":"athletes[250]","OccurredAt":"2026-08-03T12:00:00Z","Relevance":10}
         ]
@@ -99,10 +99,10 @@ public sealed partial class HighlightsTimelineBrowserTests(
             """);
         Assert.True(problems.Length == 0, $"{width}px {scheme}: {string.Join("; ", problems)}");
 
-        // An opened announcement is a panel that starts with the message and keeps the rail.
+        // The expanded announcement keeps its place on the timeline.
         var row = page.Locator("tr.main-row[data-event-id='sep-a']");
         await row.Locator(".custom-event-expander").ClickAsync();
-        await page.WaitForFunctionAsync("() => document.querySelector('tr.custom-event-row.is-open + tr .custom-event-body').getBoundingClientRect().height > 40");
+        await page.Locator("tr.custom-event-row.is-open + tr .custom-event-body").WaitForAsync();
         var panel = await page.EvaluateAsync<string[]>(
             """
             () => {
@@ -111,12 +111,11 @@ public sealed partial class HighlightsTimelineBrowserTests(
                 const details = row.nextElementSibling;
                 const body = details.querySelector('.custom-event-body');
                 const style = getComputedStyle(body);
-                if (Math.abs(body.getBoundingClientRect().left - row.querySelector('.event-message-cell').getBoundingClientRect().left) > 1)
-                    issues.push('the panel does not start with the message');
-                if (!style.boxShadow.includes('inset')) issues.push('the panel has no accent edge');
-                if (parseFloat(style.borderBottomLeftRadius) < 4) issues.push('the panel is square');
-                if (parseFloat(style.paddingLeft) < 12) issues.push('the panel text touches its edge');
-                if (!getComputedStyle(details).backgroundImage.includes('gradient')) issues.push('the rail breaks at the panel');
+                if (Math.abs(body.getBoundingClientRect().left + parseFloat(style.paddingLeft) - row.querySelector('.custom-event-headline').getBoundingClientRect().left) > 1)
+                    issues.push('the story text does not start with the headline');
+                if (style.backgroundColor !== 'rgba(0, 0, 0, 0)' || style.boxShadow !== 'none')
+                    issues.push('the story is boxed off from its headline');
+                if (!getComputedStyle(details).backgroundImage.includes('gradient')) issues.push('the rail breaks at the story');
                 return issues;
             }
             """);
@@ -214,7 +213,8 @@ public sealed partial class HighlightsTimelineBrowserTests(
         Assert.Equal(0, await failed.Locator(".event-pulse:visible, .event-pulse-slot[data-waiting], .event-pulse-rail[data-waiting]").CountAsync());
     }
 
-    private async Task<IBrowserContext> OpenAsync(int width, int height, string scheme, string? eventsBody)
+    private async Task<IBrowserContext> OpenAsync(int width, int height, string scheme, string? eventsBody,
+        string athletes = Athletes, string path = "/events")
     {
         var context = await NewContextAsync(Browser, App, new()
         {
@@ -224,7 +224,7 @@ public sealed partial class HighlightsTimelineBrowserTests(
             IsMobile = width < 600,
             HasTouch = width < 600
         });
-        await context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new() { ContentType = "application/json", Body = Athletes }));
+        await context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new() { ContentType = "application/json", Body = athletes }));
         await context.RouteAsync("**/api/events", route => eventsBody switch
         {
             null => Task.CompletedTask,
@@ -232,7 +232,7 @@ public sealed partial class HighlightsTimelineBrowserTests(
             _ => route.FulfillAsync(new() { ContentType = "application/json", Body = eventsBody })
         });
         var page = await context.NewPageAsync();
-        await NavigateAndSettleAsync(page, "/events");
+        await NavigateAndSettleAsync(page, path);
         return context;
     }
 }

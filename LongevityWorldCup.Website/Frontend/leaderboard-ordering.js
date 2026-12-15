@@ -243,6 +243,9 @@
             previous = header;
         }
         document.querySelectorAll('th[data-order-key]').forEach(header => decorateHeader(header, display, metricLabel));
+        // Keep the row layout independent of transient press and focus changes in the heading.
+        const metricLevel = metricHeader?.dataset.orderLevel || '0';
+        if (leaderboard && leaderboard.dataset.orderMetric !== metricLevel) leaderboard.dataset.orderMetric = metricLevel;
     }
     function renderValues(entries, state = current, rowsByName) {
         const selected = columns(state);

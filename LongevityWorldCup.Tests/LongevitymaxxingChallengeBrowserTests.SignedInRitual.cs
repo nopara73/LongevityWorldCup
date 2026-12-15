@@ -168,26 +168,36 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     }
 
     [Theory]
-    [InlineData("participant")]
-    [InlineData("missing")]
-    [InlineData("answers")]
-    [InlineData("date")]
-    [InlineData("photos")]
-    public async Task CheckInResponse_MustConfirmTheParticipantDayAndSubmittedWorkBeforeClearingTheDraft(string mismatch)
+    [InlineData("participant", false)]
+    [InlineData("missing", false)]
+    [InlineData("answers", false)]
+    [InlineData("date", false)]
+    [InlineData("photos", false)]
+    [InlineData("photos", true)]
+    public async Task CheckInResponse_MustConfirmTheParticipantDayAndSubmittedWorkBeforeClearingTheDraft(string mismatch, bool committed)
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var state = CheckInWorkspaceState();
         var page = await OpenCheckInWorkspaceAsync(context, state);
-        var requests = 0;
+        var uploads = new List<string>();
+        var receiptIds = new List<string>();
+        await page.RouteAsync("**/api/longevitymaxxing/check-in/receipt", async route =>
+        {
+            var body = JsonNode.Parse(route.Request.PostData!)!;
+            receiptIds.Add(body["submissionId"]!.GetValue<string>());
+            await FulfillJsonAsync(route, committed ? "true" : "false");
+        });
         await page.RouteAsync("**/api/longevitymaxxing/check-in", async route =>
         {
-            requests++;
+            uploads.Add(route.Request.PostData!);
             var result = state.DeepClone().AsObject();
             var saved = SavedCheckIn("Keep this draft.", 0);
             saved["images"] = JsonSerializer.SerializeToNode(new[] { CheckInImage("/generated/longevitymaxxing/check-in-photos/walk.webp") });
             result["eligibleDays"]![0]!["existing"] = saved;
-            if (requests == 1)
+            if (uploads.Count == 1)
             {
+                // The returned snapshot can be stale even though the photo was stored.
+                if (committed) state["eligibleDays"]![0]!["existing"] = saved.DeepClone();
                 if (mismatch == "participant") result["participant"]!["id"] = "p-other";
                 if (mismatch == "missing") result["eligibleDays"]![0]!["existing"] = null;
                 if (mismatch == "answers") saved["sleep"] = 2;
@@ -204,14 +214,22 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(save).ToBeEnabledAsync();
         await save.ClickAsync();
         await Assertions.Expect(save).ToHaveTextAsync("Retry");
-        await Assertions.Expect(form.Locator("[data-checkin-status]")).ToContainTextAsync("Not saved.");
+        await Assertions.Expect(form.Locator("[data-checkin-status]")).ToHaveTextAsync("Save unconfirmed. Your draft is here. Retry to check.");
         await Assertions.Expect(form.Locator("textarea")).ToHaveValueAsync("Keep this draft.");
         await Assertions.Expect(form.Locator("input[value='0']:checked")).ToHaveCountAsync(4);
         await Assertions.Expect(form.Locator("[data-photo-previews] img")).ToHaveCountAsync(1);
         await Assertions.Expect(page.Locator(".lmx-checkin-switcher button[data-day='17']")).ToHaveAttributeAsync("aria-pressed", "true");
+        Assert.Empty(receiptIds);
         await save.ClickAsync();
         await Assertions.Expect(page.Locator(".lmx-checkin-switcher button[data-day='17'] em")).ToHaveTextAsync("Saved");
-        Assert.Equal(2, requests);
+        Assert.Equal(committed ? 1 : 2, uploads.Count);
+        var receiptId = Assert.Single(receiptIds);
+        Assert.True(Guid.TryParse(receiptId, out _));
+        Assert.All(uploads, body =>
+        {
+            Assert.Contains(receiptId, body);
+            Assert.Contains("walk.webp", body);
+        });
     }
 
     [Theory]

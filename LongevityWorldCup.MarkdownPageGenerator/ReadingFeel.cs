@@ -280,12 +280,17 @@ internal static class ReadingFeel
         @media (max-width: 900px) {
             .documentation-nav.is-open .documentation-nav-links {
                 transform-origin: top center;
-                animation: documentation-sheet-in 240ms var(--lwc-ease-enter, ease-out) both;
+                animation: documentation-sheet-in 160ms var(--lwc-ease-enter, ease-out) both;
             }
 
             .documentation-nav.is-open .documentation-nav-links > a {
-                animation: documentation-sheet-item 260ms var(--lwc-ease-enter, ease-out) both;
-                animation-delay: calc(min(var(--i, 0), 10) * 16ms + 40ms);
+                animation: documentation-sheet-item 150ms var(--lwc-ease-enter, ease-out) both;
+                animation-delay: calc(min(var(--i, 0), 5) * 12ms);
+            }
+
+            .documentation-nav.is-open .documentation-nav-links.is-navigating,
+            .documentation-nav.is-open .documentation-nav-links.is-navigating > a {
+                animation: none;
             }
 
             .documentation-nav.documentation-nav.is-closing:not(.is-open) .documentation-nav-links {
@@ -294,7 +299,7 @@ internal static class ReadingFeel
             }
 
             .documentation-nav-current-text {
-                animation: documentation-label-in 240ms var(--lwc-ease-enter, ease-out) both;
+                animation: documentation-label-in 140ms var(--lwc-ease-enter, ease-out) both;
             }
 
             .documentation-nav-current[data-number]::before {
@@ -327,7 +332,7 @@ internal static class ReadingFeel
         }
 
         @keyframes documentation-label-in {
-            from { opacity: 0; transform: translateY(0.55em); }
+            from { transform: translateY(0.15em); }
         }
 
         @media print {

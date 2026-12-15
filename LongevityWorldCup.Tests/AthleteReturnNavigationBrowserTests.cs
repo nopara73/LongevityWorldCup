@@ -117,10 +117,11 @@ public sealed class AthleteReturnNavigationBrowserTests(
         var link = page.Locator($"{container} a[href='/athlete/{Michael}']").First;
         await link.EvaluateAsync("el => el.scrollIntoView({ block: 'center', behavior: 'instant' })");
         await link.FocusAsync();
+        var offset = await page.EvaluateAsync<double>("scrollY");
+        if (path == "/about") Assert.True(offset > 0);
         await link.ClickAsync();
         await WaitForProfileAsync(page, Michael);
-        var offset = await page.EvaluateAsync<double>("() => -parseFloat(document.body.style.top)");
-        if (path == "/about") Assert.True(offset > 0);
+        Assert.Equal(offset, await page.EvaluateAsync<double>("document.body.scrollTop"), 1);
         await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await WaitForProfileAsync(page, Michael);
         if (path == "/events") feed = new(TaskCreationOptions.RunContinuationsAsynchronously);

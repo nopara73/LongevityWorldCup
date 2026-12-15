@@ -1164,6 +1164,7 @@
         </div>
     </div>
 
+    <script src="{{ASSET_SUBMISSION_RETRY_JS}}"></script>
     <script src="{{ASSET_CUSTOM_EVENT_MARKUP_JS}}"></script>
     <script>
         const LIMITS = { x: 280, threads: 500, mastodon: 500, nostr: 16000, reddit: 40000, bluesky: 300, instagram: 2200, telegram: 4096 };
@@ -1192,6 +1193,7 @@
         const secretHashOutput = document.getElementById("secretHashOutput");
         const secretHashState = document.getElementById("secretHashState");
         const postEventBtn = document.getElementById("postEventBtn");
+        let postingEvent = false;
         const copyCleanupCommandBtn = document.getElementById("copyCleanupCommandBtn");
         const cleanupCommandOutput = document.getElementById("cleanupCommandOutput");
         const directPostStatus = document.getElementById("directPostStatus");
@@ -1909,13 +1911,11 @@
                 return;
             }
 
-            const target = activeMentionContext.target;
-            const value = target.value || "";
-            const nextValue = `${value.slice(0, activeMentionContext.start)}${item.slug}${value.slice(activeMentionContext.end)}`;
-            target.value = nextValue;
-            const caret = activeMentionContext.start + item.slug.length;
+            const { target, start, end } = activeMentionContext;
+            // The toolbar supplies the closing parenthesis. A typed mention may not have one yet.
+            const afterMention = target.value[end] === ")" ? end + 1 : end;
+            target.setRangeText(item.slug + ")", start, afterMention, "end");
             target.focus();
-            target.setSelectionRange(caret, caret);
             closeMentionSuggestions();
             update();
         }
@@ -2358,12 +2358,11 @@
             copyCleanupCommandBtn.hidden = true;
         }
 
-        function setCleanupCommand(eventId) {
-            if (!/^[a-f0-9]{32}$/i.test(eventId || "")) {
-                clearCleanupCommand();
-                return;
-            }
+        function isEventId(eventId) {
+            return typeof eventId === "string" && /^[a-f0-9]{32}$/i.test(eventId);
+        }
 
+        function setCleanupCommand(eventId) {
             cleanupCommandOutput.value = buildCleanupCommand(eventId);
             cleanupCommandOutput.hidden = false;
             copyCleanupCommandBtn.disabled = false;
@@ -2699,7 +2698,7 @@
             webpagePreviewSurface.hidden = !sendWebpage.checked;
             commandValidationHint.hidden = !titleValidationRevealed || hasTitle;
             copyCommandBtn.disabled = !hasTitle;
-            postEventBtn.disabled = !hasTitle || !hasDestination;
+            postEventBtn.disabled = postingEvent || !hasTitle || !hasDestination;
             postValidationHint.hidden = (!titleValidationRevealed || hasTitle)
                 && (!destinationValidationRevealed || hasDestination);
 
@@ -2755,6 +2754,7 @@
         }
 
         async function postEvent() {
+            if (postingEvent) return;
             const payload = buildEventPayload();
             if (!payload.title || !hasSelectedDestination(payload)) {
                 titleValidationRevealed = true;
@@ -2764,6 +2764,7 @@
                 return;
             }
 
+            postingEvent = true;
             postEventBtn.disabled = true;
             setDirectPostStatus("Queueing...", "");
             redditLinkNotice.hidden = true;
@@ -2771,14 +2772,18 @@
             clearCleanupCommand();
 
             try {
+                const secret = designerSecretInput.value;
+                const attempt = await window.beginFormSubmission("custom-event", payload);
                 const response = await fetch("/api/custom-events", {
                     method: "POST",
+                    redirect: "error",
                     headers: {
                         "Content-Type": "application/json",
-                        "Accept": "application/json"
+                        "Accept": "application/json",
+                        "Idempotency-Key": attempt.id
                     },
                     body: JSON.stringify({
-                        secret: designerSecretInput.value,
+                        secret,
                         ...payload
                     })
                 });
@@ -2802,16 +2807,21 @@
                     return;
                 }
 
-                const targetList = Array.isArray(body.queuedTargets)
-                    ? body.queuedTargets
-                    : (Array.isArray(body.selectedTargets) ? body.selectedTargets : []);
-                const targets = targetList.join(", ");
+                const targets = body?.queuedTargets ?? body?.selectedTargets;
+                if (response.status !== 200 || body?.success !== true || !isEventId(body.eventId) ||
+                    !Array.isArray(targets) || targets.length === 0 ||
+                    !targets.every(target => typeof target === "string" && target.trim())) {
+                    setDirectPostStatus("Couldn’t confirm the event was queued. Check the queue before retrying.", "error");
+                    return;
+                }
+                attempt.confirmed();
                 setCleanupCommand(body.eventId);
-                setDirectPostStatus(`Queued event ${body.eventId}${targets ? ` for ${targets}` : ""}.`, "success");
+                setDirectPostStatus(`Queued event ${body.eventId} for ${targets.join(", ")}.`, "success");
             } catch {
                 clearCleanupCommand();
-                setDirectPostStatus("Queue failed. Check your connection and try again.", "error");
+                setDirectPostStatus("Couldn’t confirm the event was queued. Check the queue before retrying.", "error");
             } finally {
+                postingEvent = false;
                 update();
             }
         }
@@ -2839,7 +2849,12 @@
         [titleInput, contentInput].forEach(el => {
             el.addEventListener("focus", () => setActiveEditor(el));
             el.addEventListener("click", () => setActiveEditor(el));
-            el.addEventListener("keyup", () => setActiveEditor(el));
+            el.addEventListener("keyup", event => {
+                // Input already handles edits. Only caret navigation should reopen a dismissed list.
+                if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
+                    setActiveEditor(el);
+                }
+            });
             el.addEventListener("select", () => setActiveEditor(el));
             el.addEventListener("keydown", event => {
                 if (mentionSuggestions.hidden || !activeMentionContext || activeMentionContext.target !== el) {
@@ -2878,21 +2893,18 @@
                 }
             });
             el.addEventListener("blur", () => {
-                setTimeout(() => {
-                    if (document.activeElement && mentionSuggestions.contains(document.activeElement)) {
-                        return;
-                    }
-                    closeMentionSuggestions();
-                }, 0);
+                // The toolbar may already have returned focus to an editor.
+                setTimeout(() => closeMentionSuggestionsIfOutside(document.activeElement), 0);
             });
         });
 
-        document.addEventListener("click", event => {
-            if (event.target === titleInput || event.target === contentInput || mentionSuggestions.contains(event.target)) {
-                return;
+        function closeMentionSuggestionsIfOutside(target) {
+            if (target !== titleInput && target !== contentInput && !mentionSuggestions.contains(target)) {
+                closeMentionSuggestions();
             }
-            closeMentionSuggestions();
-        });
+        }
+
+        document.addEventListener("click", event => closeMentionSuggestionsIfOutside(event.target));
 
         document.addEventListener("click", event => {
             const button = event.target instanceof Element ? event.target.closest("[data-copy-key], [data-copy-source]") : null;

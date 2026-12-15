@@ -171,6 +171,55 @@ public sealed partial class GuessMyAgePayoffBrowserTests(
         Assert.Null(await page.Locator("#guessAgeContainer").GetAttributeAsync("data-gma-reaction"));
     }
 
+    [Theory]
+    [InlineData(44, 42, 1440, 900, "right", true)]
+    [InlineData(38, 42, 390, 844, "left", true)]
+    [InlineData(54, 60, 320, 700, "right", true)]
+    [InlineData(90, 42, 390, 844, "right", false)]
+    public async Task SettledGuess_StaysReadableBesideTheAnswer(int guess, int crowd, int width, int height, string side, bool beside)
+    {
+        await using var context = await NewStageContextAsync(Browser, App.BaseAddress,
+            JsonSerializer.Serialize(new { previousCrowdAge = crowd, crowdAge = crowd, crowdCount = 12, actualAge = 41, guessAccepted = true }),
+            width, height);
+        var page = await OpenStageAsync(context, $"settled-guess-{guess}-{width}", guess);
+        await SubmitAndSettleAsync(page);
+        await page.Clock.RunForAsync(100);
+
+        var result = await page.EvaluateAsync<JsonElement>(
+            """
+            () => {
+                document.getAnimations().forEach(animation => { try { animation.finish(); } catch { } });
+                const range = document.getElementById('gmaRange');
+                const guess = document.getElementById('gmaBubble');
+                const g = guess.getBoundingClientRect();
+                const answer = document.getElementById('gmaRealBubble').getBoundingClientRect();
+                const card = document.getElementById('guessAgeContainer').getBoundingClientRect();
+                const track = range.getBoundingClientRect();
+                const thumb = Number.parseFloat(getComputedStyle(range).getPropertyValue('--gma-thumb-size'));
+                const ratio = (Number(guess.dataset.age) - Number(range.min)) / (Number(range.max) - Number(range.min));
+                return {
+                    opacity: getComputedStyle(guess).opacity,
+                    text: guess.textContent.trim(),
+                    side: g.left >= answer.right ? 'right' : g.right <= answer.left ? 'left' : 'over',
+                    bottomDelta: Math.abs(g.bottom - answer.bottom),
+                    inCard: g.left >= card.left && g.right <= card.right,
+                    pin: getComputedStyle(guess, '::after').display !== 'none',
+                    centerError: Math.abs(g.left + g.width / 2 - (track.left + thumb / 2 + ratio * (track.width - thumb))),
+                    sharesLineTone: getComputedStyle(guess).color === getComputedStyle(document.getElementById('gmaGap')).backgroundColor
+                };
+            }
+            """);
+
+        Assert.Equal("1", result.GetProperty("opacity").GetString());
+        Assert.Equal(guess.ToString(), result.GetProperty("text").GetString());
+        Assert.Equal(side, result.GetProperty("side").GetString());
+        Assert.InRange(result.GetProperty("bottomDelta").GetDouble(), 0, 1);
+        Assert.True(result.GetProperty("inCard").GetBoolean(), "The settled guess leaves the card.");
+        Assert.Equal(!beside, result.GetProperty("pin").GetBoolean());
+        if (!beside) Assert.InRange(result.GetProperty("centerError").GetDouble(), 0, 2);
+        Assert.True(result.GetProperty("sharesLineTone").GetBoolean(), "The guess and the miss line read in different tones.");
+    }
+
     [Fact]
     public async Task ExactJackpot_LandsInBeatsAroundTheAnswerAndFadesOutInsteadOfCutting()
     {
@@ -287,21 +336,20 @@ public sealed partial class GuessMyAgePayoffBrowserTests(
 
         // The finale holds, and the takeover dissolves before it is removed.
         // RunFor advances JS timers, while CSS uses the real rendering timeline.
-        // Capture and pause the actual outro when it starts; on a busy runner its
-        // full 900ms fade can finish before RunFor returns to the assertion.
+        // The transition exists before the browser dispatches transitionrun.
+        // Pause it as soon as the outro starts, before either clock can race the sample.
         await page.EvaluateAsync("""
             () => {
                 const overlay = document.querySelector('.gma-exact-jackpot');
                 window.__gmaOutro = null;
-                overlay.addEventListener('transitionrun', event => {
-                    if (event.target !== overlay || event.propertyName !== 'opacity'
-                        || overlay.dataset.ending !== 'true') return;
+                const observer = new MutationObserver(() => {
+                    if (overlay.dataset.ending !== 'true') return;
+                    observer.disconnect();
                     const fade = overlay.getAnimations().find(animation => animation.transitionProperty === 'opacity');
-                    if (fade) {
-                        fade.pause();
-                        window.__gmaOutro = fade;
-                    }
+                    fade?.pause();
+                    window.__gmaOutro = fade;
                 });
+                observer.observe(overlay, { attributeFilter: ['data-ending'] });
             }
             """);
         await page.Clock.RunForAsync(9100);

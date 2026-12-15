@@ -45,6 +45,106 @@ public sealed class BioageLiveInstrumentBrowserTests(
         await Assertions.Expect(page.Locator(".bioage-live-progress span")).ToHaveTextAsync(clock == "pheno" ? "1 / 9" : "1 / 22");
     }
 
+    [Theory]
+    [InlineData("pheno", 1440, 900, "light")]
+    [InlineData("bortz", 1280, 720, "dark")]
+    [InlineData("pheno", 768, 1024, "dark")]
+    [InlineData("bortz", 900, 1080, "light")]
+    public async Task CalculatorFoot_BackLeadsAndTheBandKeepsToTheCardColumn(string clock, int width, int height, string theme)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), Locale = "en-US",
+            ViewportSize = new() { Width = width, Height = height },
+            ColorScheme = theme == "dark" ? ColorScheme.Dark : ColorScheme.Light,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        await context.RouteAsync("**/api/site-statistics/event", route => route.FulfillAsync(new() { Status = 204 }));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync($"/{clock}-age");
+        await page.Locator("#dob-year").SelectOptionAsync("1980");
+        await FillBloodDrawDateAsync(page, "2026-09-01");
+
+        // [band spans the card column, Back leads, Back sits on the card's inset, the way forward ends on it].
+        const string foot = """
+            ([stackSelector, cardSelector]) => {
+                const stack = document.querySelector(stackSelector);
+                const card = document.querySelector(cardSelector);
+                const back = stack.querySelector('.back-button');
+                const forward = [...stack.querySelectorAll(':scope > :is(#lwcToStep2Btn, #continueButton, .bioage-live-progress)')].find(e => !e.hidden && e.getClientRects().length);
+                const inset = parseFloat(getComputedStyle(card).paddingLeft) + parseFloat(getComputedStyle(card).borderLeftWidth);
+                const [s, c, b, f] = [stack, card, back, forward].map(e => e.getBoundingClientRect());
+                const near = (a, z) => Math.abs(a - z) <= 1.5;
+                return [
+                    near(s.left, c.left + (stack.classList.contains('flow-action-stack--docked') ? 0 : 1)) && near(s.right, c.right - (stack.classList.contains('flow-action-stack--docked') ? 0 : 1)) ? 1 : 0,
+                    b.right <= f.left ? 1 : 0,
+                    near(b.left - c.left, inset) ? 1 : 0,
+                    near(c.right - f.right, inset) ? 1 : 0
+                ];
+            }
+            """;
+        var form = clock == "bortz" ? "#bortzAgeForm" : "#phenoAgeForm";
+        await WaitForManagedActionStacksSettledAsync(page);
+        Assert.Equal(new[] { 1, 1, 1, 1 }, await page.EvaluateAsync<int[]>(foot, new[] { "#lwcStepOneActions", form }));
+        await page.Locator("#lwcStepOneActions .back-button").FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator("#lwcToStep2Btn")).ToBeFocusedAsync();
+
+        await page.Locator("#lwcToStep2Btn").ClickAsync();
+        var entry = page.Locator("body > #lwcStepTwoActions.bioage-live-actions.flow-action-stack--docked");
+        await Assertions.Expect(entry).ToBeVisibleAsync();
+        Assert.Equal(new[] { 1, 1, 1, 1 }, await page.EvaluateAsync<int[]>(foot, new[] { "#lwcStepTwoActions", form }));
+
+        if (clock == "bortz") await FillBortzBiomarkersAsync(page);
+        else await FillPhenoBiomarkersAsync(page);
+        await RevealBioageResultAsync(page);
+        await Assertions.Expect(page.Locator("#continueButton")).ToBeVisibleAsync();
+        var result = clock == "bortz" ? "#bortzAgeResult" : "#phenoAgeResult";
+        await Assertions.Expect(page.Locator($"{result}.show")).ToBeVisibleAsync();
+        var resultActions = clock == "bortz" ? ".bioage-result-actions" : ".phenoage-result-actions";
+        await Assertions.Expect(page.Locator($"body > {resultActions}.flow-action-stack--docked")).ToBeVisibleAsync();
+        Assert.Equal(new[] { 1, 1, 1, 1 }, await page.EvaluateAsync<int[]>(foot, new[] { resultActions, result }));
+
+        if (width == 900)
+        {
+            await page.SetViewportSizeAsync(width, 5000);
+            await Assertions.Expect(page.Locator($"main > {resultActions}")).ToBeVisibleAsync();
+            Assert.Equal(new[] { 1, 1, 1, 1 }, await page.EvaluateAsync<int[]>(foot, new[] { resultActions, result }));
+        }
+    }
+
+    [Theory]
+    [InlineData("pheno", 1440, 900, 200)]
+    [InlineData("bortz", 1366, 560, 140)]
+    [InlineData("pheno", 1366, 560, 175)]
+    [InlineData("bortz", 960, 540, 200)]
+    public async Task DockedDates_KeepContinueWholeAtLargeText(string clock, int width, int height, int textPercent)
+    {
+        await using var context = await NewContextAsync(width: width, height: height);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync($"/{clock}-age");
+        await page.EvaluateAsync("percent => document.documentElement.style.fontSize = percent + '%'", textPercent);
+        await page.EvaluateAsync("() => document.fonts.ready");
+        await WaitForManagedActionStacksSettledAsync(page);
+        var actions = page.Locator("body > #lwcStepOneActions.flow-action-stack--docked");
+        await Assertions.Expect(actions).ToBeVisibleAsync();
+        Assert.True(await actions.EvaluateAsync<bool>("""
+            stack => {
+                const button = stack.querySelector('#lwcToStep2Btn');
+                const back = stack.querySelector('.back-button').getBoundingClientRect();
+                const box = button.getBoundingClientRect();
+                const icon = button.querySelector('i').getBoundingClientRect();
+                const range = document.createRange();
+                range.selectNodeContents(button.querySelector('.flow-action__label'));
+                const lines = range.getClientRects();
+                return lines.length === 1 && lines[0].left >= box.left && lines[0].right <= icon.left - 4
+                    && icon.right <= box.right && box.bottom <= innerHeight
+                    && (back.right < box.left || back.bottom < box.top);
+            }
+            """), "Continue must stay on one line, clear of its arrow and Back.");
+    }
+
     private async Task<IBrowserContext> NewContextAsync(bool reduce = true, int width = 1440, int height = 900)
     {
         var context = await Browser.NewContextAsync(new()

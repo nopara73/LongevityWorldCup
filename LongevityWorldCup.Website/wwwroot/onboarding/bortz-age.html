@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="{{ASSET_ENTRY_JOURNEY_CSS}}">
     <link rel="stylesheet" href="{{ASSET_BIOAGE_DATES_CSS}}">
     <script src="{{ASSET_BIOAGE_DATES_JS}}" defer></script>
-    <link rel="expect" href="#lwc-site-header" blocking="render">
+    <link rel="expect" href="#bortzAgeForm" blocking="render">
     <style>
         /* Match join-game biological age intro styling; align width with .bioageform */
         .lab-reassurance {
@@ -1285,7 +1285,8 @@
 
         function storeBortzResultForNextStep(biomarkerData, chronoBortzDifference, chronoPhenoDifference) {
             let serializedPaymentOffer = null;
-            const paymentOfferRequired = !isUpdate || isUpgrade;
+            const paymentOfferRequired = !isUpdate || (isUpgrade && Number.isFinite(chronoBortzDifference));
+            if (!paymentOfferRequired) clearPendingPaymentOffer();
             const expectedOfferSources = isUpgrade
                 ? ['go-pro-upgrade']
                 : ['join-game', 'direct-bortz-age'];
@@ -1322,8 +1323,8 @@
             const stored =
                 !!serializedBiomarkerData
                 && setSessionItem('bioageClock', 'bortz')
-                && setSessionItem('chronoBortzDifference', chronoBortzDifference.toFixed(2))
-                && setSessionItem('chronoPhenoDifference', chronoPhenoDifference.toFixed(2))
+                && (!Number.isFinite(chronoBortzDifference) || setSessionItem('chronoBortzDifference', chronoBortzDifference.toFixed(2)))
+                && (!Number.isFinite(chronoPhenoDifference) || setSessionItem('chronoPhenoDifference', chronoPhenoDifference.toFixed(2)))
                 && setSessionItem('biomarkerData', serializedBiomarkerData)
                 && (!draftKey || setSessionItem('biomarkerDraftKey', draftKey))
                 && (!serializedPaymentOffer || setSessionItem(PENDING_PAYMENT_OFFER_KEY, serializedPaymentOffer))
@@ -1546,80 +1547,7 @@
             };
         }
 
-        function overwriteBortzFormFromUrlParams() {
-            var params = new URLSearchParams(window.location.search);
-            var y = params.get('Year'), m = params.get('Month'), d = params.get('Day'), bd = params.get('Date');
-            if (y) { var yEl = document.getElementById('dob-year'); if (yEl) yEl.value = y; }
-            if (m) { var mEl = document.getElementById('dob-month'); if (mEl) mEl.value = m; }
-            if (y || m || d) { if (typeof updateDays === 'function') updateDays(); }
-            if (d) { var dEl = document.getElementById('dob-day'); if (dEl) dEl.value = d; }
-            if (bd && bloodDrawDateInput) bloodDrawDateInput.value = bd;
-            var map = {
-                AlbGL: ['albumin', '1'], AlpUL: ['alp', '1'], CreatUmolL: ['creatinine', '1'], CrpMgL: ['crp', '1'],
-                GluMmolL: ['glucose', '1'], LymPc: ['lymphocyte_percentage', '1'], McvFL: ['mcv', '1'], RdwPc: ['rdw', '1'],
-                Wbc1000cellsuL: ['wbc', '1'], NeutrophilPc: ['neutrophil_percentage', '1'], MonocytePc: ['monocyte_percentage', '1'],
-                Rbc10e12L: ['rbc', '1'], MchPg: ['mch', '1'], AltUL: ['alt', '1'], GgtUL: ['ggt', '1'],
-                UreaMmolL: ['urea', '1'], CystatinCMgL: ['cystatin_c', '1'], Hba1cMmolMol: ['hba1c', '1'],
-                CholesterolMmolL: ['cholesterol', '1'], ApoA1GL: ['apoa1', '1'], ShbgNmolL: ['shbg', '1'], VitaminDNmolL: ['vitamin_d', '1']
-            };
-            Object.keys(map).forEach(function (key) {
-                var val = params.get(key);
-                if (val === null || val === '') return;
-                var num = parseBiomarkerInput(val);
-                if (!Number.isFinite(num)) return;
-                var inputId = map[key][0], unitVal = map[key][1];
-                var el = document.getElementById(inputId);
-                var uEl = document.getElementById(inputId + 'Unit');
-                if (el && uEl) { el.value = num; uEl.value = unitVal; touchedBiomarkers.add(inputId); }
-            });
-        }
-
-        //–– keep track of which fields the user actually edits (or clears)
-        function readStoredBiomarkerData() {
-            const raw = getSessionItem('biomarkerData');
-            if (!raw) return null;
-
-            try {
-                const parsed = JSON.parse(raw);
-                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Array.isArray(parsed.Biomarkers)) {
-                    return parsed;
-                }
-            } catch (_) {
-            }
-
-            clearStoredBiomarkerHandoff();
-            return null;
-        }
-
-        const touchedBiomarkers = new Set();
         const bortzFieldIds = ['lymphocyte_percentage', 'neutrophil_percentage', 'monocyte_percentage', 'rbc', 'mcv', 'mch', 'rdw', 'albumin', 'urea', 'creatinine', 'cystatin_c', 'glucose', 'hba1c', 'cholesterol', 'apoa1', 'alt', 'alp', 'ggt', 'crp', 'shbg', 'vitamin_d'];
-        [...bortzFieldIds, 'wbc'].forEach(id => {
-                const el = document.getElementById(id);
-                if (!el) return;
-                el.addEventListener('input', () => {
-                    if (el.value.trim() === '') touchedBiomarkers.delete(id);
-                    else touchedBiomarkers.add(id);
-                });
-            });
-
-        function syncFilledBiomarkersForNewApplication(fieldIds) {
-            if (isUpdate) return;
-
-            fieldIds.forEach(id => {
-                const el = document.getElementById(id);
-                if (el && el.value.trim() !== '') touchedBiomarkers.add(id);
-            });
-        }
-
-        function hasStoredFiniteBiomarkerValue(value) {
-            if (value === null || value === undefined || typeof value === 'boolean') return false;
-            if (typeof value === 'number') return Number.isFinite(value);
-            if (typeof value === 'string') {
-                const trimmed = value.trim();
-                return trimmed !== '' && Number.isFinite(Number(trimmed));
-            }
-            return false;
-        }
 
         function addSubmittedBiomarkerPlaceholder(placeholders, inputId, fieldNames, displayValueForUnit) {
             const latest = bioageFlow.getLatestBiomarkerValue(athlete, fieldNames);
@@ -1907,43 +1835,15 @@
             }
         }
 
-        //–– seed from stored data
-        const stored = readStoredBiomarkerData();
+        const hasExplicitBiomarkerPrefill = bioageFlow.hasPanelPrefill('bortz', urlParams);
+        const stored = isUpdate && hasExplicitBiomarkerPrefill
+            ? null
+            : bioageFlow.readStoredBiomarkerData('bortz', isUpdate ? athlete?.Name : null);
         if (stored?.Biomarkers?.[0]) {
             const latest = stored.Biomarkers[0];
             if (latest.Date && bloodDrawDateInput) {
                 bloodDrawDateInput.value = latest.Date;
             }
-            const propMap = {
-                lymphocyte_percentage: 'LymPc',
-                neutrophil_percentage: 'NeutrophilPc',
-                monocyte_percentage: 'MonocytePc',
-                rbc: 'Rbc10e12L',
-                mcv: 'McvFL',
-                mch: 'MchPg',
-                rdw: 'RdwPc',
-                albumin: 'AlbGL',
-                urea: 'UreaMmolL',
-                creatinine: 'CreatUmolL',
-                cystatin_c: 'CystatinCMgL',
-                glucose: 'GluMmolL',
-                hba1c: 'Hba1cMmolMol',
-                cholesterol: 'CholesterolMmolL',
-                apoa1: 'ApoA1GL',
-                alt: 'AltUL',
-                alp: 'AlpUL',
-                ggt: 'GgtUL',
-                crp: 'CrpMgL',
-                shbg: 'ShbgNmolL',
-                vitamin_d: 'VitaminDNmolL',
-                wbc: 'Wbc1000cellsuL'
-            };
-            const legacyStoredKeys = { Rbc10e12L: 'Rbc', MchPg: 'Mch', UreaMmolL: 'Urea', CystatinCMgL: 'CystatinC', Hba1cMmolMol: 'Hba1c', CholesterolMmolL: 'Cholesterol', ApoA1GL: 'ApoA1', AltUL: 'Alt', GgtUL: 'Ggt', ShbgNmolL: 'Shbg', VitaminDNmolL: 'VitaminD' };
-
-            Object.entries(propMap).forEach(([id, prop]) => {
-                const val = latest[prop] ?? (legacyStoredKeys[prop] != null ? latest[legacyStoredKeys[prop]] : undefined);
-                if (hasStoredFiniteBiomarkerValue(val)) touchedBiomarkers.add(id);
-            });
         }
 
         function getValidatedBloodDrawDate(silent) {
@@ -1983,6 +1883,7 @@
         let lastCalculatedPhenoAge = NaN;
         function hideCalculatedResult() {
             isResultCalculated = false;
+            window.LwcBioAgeRankPreview?.clear('bortzAgeRankPreview');
             document.getElementById('bortzAgeResult')?.classList.remove('show');
             document.getElementById('continueButton')?.classList.remove('show');
             updateCalculateButton();
@@ -2145,53 +2046,8 @@
         function calculateResult() {
             bioageFlow.beginCalculation();
             lastCalculatedBortzAge = NaN;
+            lastCalculatedPhenoAge = NaN;
             isResultCalculated = false;
-            syncFilledBiomarkersForNewApplication([...bortzFieldIds, 'wbc']);
-
-            // Fill missing biomarker fields on update
-            if (isUpdate && athlete?.Biomarkers?.length) {
-                const latestValue = fieldNames =>
-                    bioageFlow.getLatestBiomarkerValue(athlete, fieldNames)?.value;
-                const biomarkerDefaults = {
-                    lymphocyte_percentage: { val: latestValue('LymPc'), unit: '1' },
-                    neutrophil_percentage: { val: latestValue('NeutrophilPc'), unit: '1' },
-                    monocyte_percentage: { val: latestValue('MonocytePc'), unit: '1' },
-                    rbc: { val: latestValue(['Rbc10e12L', 'Rbc']), unit: '1' },
-                    mcv: { val: latestValue('McvFL'), unit: '1' },
-                    mch: { val: latestValue(['MchPg', 'Mch']), unit: '1' },
-                    rdw: { val: latestValue('RdwPc'), unit: '1' },
-                    albumin: { val: latestValue('AlbGL'), unit: '1' },
-                    urea: { val: latestValue(['UreaMmolL', 'Urea']), unit: '1' },
-                    creatinine: { val: latestValue('CreatUmolL'), unit: '1' },
-                    cystatin_c: { val: latestValue(['CystatinCMgL', 'CystatinC']), unit: '1' },
-                    glucose: { val: latestValue('GluMmolL'), unit: '1' },
-                    hba1c: { val: latestValue(['Hba1cMmolMol', 'Hba1c']), unit: '1' },
-                    cholesterol: { val: latestValue(['CholesterolMmolL', 'Cholesterol']), unit: '1' },
-                    apoa1: { val: latestValue(['ApoA1GL', 'ApoA1']), unit: '1' },
-                    alt: { val: latestValue(['AltUL', 'Alt']), unit: '1' },
-                    alp: { val: latestValue('AlpUL'), unit: '1' },
-                    ggt: { val: latestValue(['GgtUL', 'Ggt']), unit: '1' },
-                    crp: { val: latestValue('CrpMgL'), unit: '1' },
-                    shbg: { val: latestValue(['ShbgNmolL', 'Shbg']), unit: '1' },
-                    vitamin_d: { val: latestValue(['VitaminDNmolL', 'VitaminD']), unit: '1' },
-                    wbc: { val: latestValue('Wbc1000cellsuL'), unit: '1' }
-                };
-                Object.entries(biomarkerDefaults).forEach(([id, { val, unit }]) => {
-                    const input = document.getElementById(id);
-                    const unitEl = document.getElementById(id + 'Unit');
-                    if (input && unitEl && hasStoredFiniteBiomarkerValue(val) && !input.value) {
-                        input.value = val;
-                        unitEl.value = unit;
-                    }
-                });
-            }
-
-            if (isUpdate && touchedBiomarkers.size === 0) {
-                document.getElementById('continueButton').classList.remove('show');
-                customAlert('Change at least one biomarker value before continuing.')
-                    .then(() => focusFirstEditableBiomarker(bortzFieldIds));
-                return;
-            }
 
             const bloodDrawDate = getValidatedBloodDrawDate();
             if (!bloodDrawDate) {
@@ -2199,24 +2055,6 @@
                 updateCalculateButton();
                 return;
             }
-
-            // WBC is unconditionally required; no calculation without it
-            const wbcInputEl = document.getElementById('wbc');
-            const wbcUnitInputEl = document.getElementById('wbcUnit');
-            if (!wbcInputEl || !wbcUnitInputEl) {
-                customAlert('White Blood Cell Count (WBC) is required.');
-                return;
-            }
-            const wbcRaw = parseBiomarkerInput(wbcInputEl.value);
-            const wbcUnit = parseFloat(wbcUnitInputEl.value);
-            if (typeof wbcRaw !== 'number' || !Number.isFinite(wbcRaw) || wbcRaw <= 0 || !Number.isFinite(wbcUnit) || wbcUnit <= 0) {
-                expandFieldCard('wbc');
-                customAlert('Please enter a valid White Blood Cell Count (WBC).')
-                    .then(() => wbcInputEl.focus());
-                return;
-            }
-
-            const markerValues = [];
 
             // Get age from separate Date of Birth inputs
             const yearSelect = document.getElementById('dob-year');
@@ -2249,77 +2087,19 @@
                 return;
             }
 
-            // Add age as the first marker value
-            markerValues.push(chronologicalAgeAtTimeOfTest);
-
             correctCorrectableUnits();
-
-            // The incomplete reading and the final result share unit conversion.
-            for (const marker of window.BortzAge.features.slice(1)) {
-                const value = bioageFlow.readBiomarkerModelValue(marker.id, 'bortz');
-                if (Number.isNaN(value)) {
-                    expandFieldCard(marker.id);
-                    customAlert(`Please enter a valid value for ${marker.name}.`).then(() => {
-                        document.getElementById('continueButton').classList.remove('show');
-                        updateCalculateButton();
-                    });
-                    return;
-                }
-                markerValues.push(value);
-            }
-
-            // Calculate bortz age: BAA = 10 * sum(centered * coeff), biological age = chronological age + BAA
-            const bortzAge = window.BortzAge.calculateBortzAge(markerValues);
+            const panel = bioageFlow.readMeasuredPanel('bortz', chronologicalAgeAtTimeOfTest);
+            if (!panel) return;
+            const { bortzAge, phenoAge } = panel;
             lastCalculatedBortzAge = bortzAge;
-
-            // Compute Pheno Age (PhenoAge order: age, albumin, creatinine, glucose, crp, wbc, lymphocyte, mcv, rdw, ap)
-            let phenoAge = NaN;
-            const wbcEl = document.getElementById('wbc');
-            const wbcUnitEl = document.getElementById('wbcUnit');
-            if (wbcEl && wbcUnitEl) {
-                const wbcRaw = parseBiomarkerInput(wbcEl.value);
-                const wbcUnit = parseFloat(wbcUnitEl.value);
-                if (!isNaN(wbcRaw) && wbcUnit && wbcRaw > 0) {
-                    const wbcCanonical = wbcRaw / wbcUnit;
-                    const alb = parseBiomarkerInput(document.getElementById('albumin').value) / parseFloat(document.getElementById('albuminUnit').value);
-                    const creat = parseBiomarkerInput(document.getElementById('creatinine').value) / parseFloat(document.getElementById('creatinineUnit').value);
-                    const glu = parseBiomarkerInput(document.getElementById('glucose').value) / parseFloat(document.getElementById('glucoseUnit').value);
-                    const crpMgL = bioageFlow.readCrpEntry().mgL;
-                    let lymphPc = parseBiomarkerInput(document.getElementById('lymphocyte_percentage').value);
-                    const lymphUnitElPheno = document.getElementById('lymphocyte_percentageUnit');
-                    const lymphUnitTextPheno = lymphUnitElPheno ? lymphUnitElPheno.options[lymphUnitElPheno.selectedIndex].text : '%';
-                    if (lymphUnitTextPheno !== '%') {
-                        const wbcRawPheno = parseBiomarkerInput(wbcEl.value);
-                        const wbcUnitPheno = parseFloat(wbcUnitEl.value);
-                        if (!isNaN(wbcRawPheno) && wbcUnitPheno) {
-                            const wbcCanonicalPheno = wbcRawPheno / wbcUnitPheno;
-                            const lymphRawPheno = parseBiomarkerInput(document.getElementById('lymphocyte_percentage').value);
-                            const lymphUnitConv = parseFloat(lymphUnitElPheno.value);
-                            lymphPc = (lymphRawPheno / lymphUnitConv) / wbcCanonicalPheno * 100;
-                        }
-                    }
-                    const mcvVal = parseBiomarkerInput(document.getElementById('mcv').value);
-                    const rdwVal = parseBiomarkerInput(document.getElementById('rdw').value);
-                    const apVal = parseBiomarkerInput(document.getElementById('alp').value) / parseFloat(document.getElementById('alpUnit').value);
-                    if ([alb, creat, glu, crpMgL, lymphPc, mcvVal, rdwVal, apVal].every(v => !isNaN(v) && isFinite(v)) && crpMgL > 0) {
-                        // PhenoAge expects ln(CRP in mg/dL); crpMgL is in mg/L, so use ln(crpMgL/10)
-                        const phenoMarkerValues = [
-                            chronologicalAgeAtTimeOfTest,
-                            alb,
-                            creat,
-                            glu,
-                            Math.log(crpMgL / 10),
-                            wbcCanonical,
-                            lymphPc,
-                            mcvVal,
-                            rdwVal,
-                            apVal
-                        ];
-                        phenoAge = window.PhenoAge.calculatePhenoAge(phenoMarkerValues);
-                    }
-                }
-            }
             lastCalculatedPhenoAge = phenoAge;
+
+            if (!panel.complete) {
+                window.LwcBioAgeRankPreview?.clear('bortzAgeRankPreview');
+                bioageFlow.showPartialReview('bortz', panel);
+                isResultCalculated = true;
+                return;
+            }
 
             // Display the result
             const resultElement = document.getElementById('bortzAgeResult');
@@ -2352,6 +2132,9 @@
             const ageCategory = ageDiff < -2 ? 'age-excellent' : (ageDiff < 0 ? 'age-good' : 'age-average');
             const bortzRankPreview = {
                 clock: 'bortz',
+                measurements: panel.values,
+                reportedCrp: Boolean(bioageFlow.readCrpEntry().report),
+                updating: isUpdate ? athlete : null,
                 ageReduction: ageDiff,
                 dateOfBirth: new Date(year, month, day)
             };
@@ -2377,7 +2160,7 @@
             const yearsDelta = ageDiff < 0 ? `- ${Math.abs(ageDiff).toFixed(1)} ` : (ageDiff > 0 ? `+ ${ageDiff.toFixed(1)} ` : '');
             yearsTextElement.textContent = `${yearsDelta}years${ageDiff < 0 ? ' 🚀' : ''}`;
 
-            // Show Pheno Age when computed (WBC provided)
+            // A full Bortz panel also has all PhenoAge measurements.
             const phenoAgeRowEl = document.getElementById('phenoAgeRow');
             const phenoAgeValueEl = document.getElementById('phenoAgeValue');
             const phenoAgeDeltaEl = document.getElementById('phenoAgeDelta');
@@ -2618,13 +2401,10 @@
             if (isFake) {
                 fillFakeData();
             }
-            overwriteBortzFormFromUrlParams();
+            bioageFlow.fillPanelFromUrl('bortz', urlParams, updateDays);
 
             if (isUpdate && hasSelectedAthlete) {
                 hideMainProgress();
-
-                document.getElementById('mainPageTitleH2').textContent = athlete.Name;
-                document.getElementById('mainInstructions').textContent = 'Enter the blood draw date and at least one new biomarker value. Unchanged values will carry over from your latest result.';
 
                 // Fill out the date of birth because we'll need it for calculations, but hide it as well so the user doesn't wanna change that.
                 document.getElementById('dob-year').value = athlete.DateOfBirth.Year;
@@ -2650,13 +2430,6 @@
             applyBortzSubmittedBiomarkerPlaceholders();
             setupBortzSubmittedBiomarkerComparisons();
             bioageFlow.syncBiomarkerExamplePlaceholders();
-            const hasExplicitBiomarkerPrefill = [
-                'Year', 'Month', 'Day', 'Date', 'AlbGL', 'AlpUL', 'CreatUmolL', 'CrpMgL',
-                'GluMmolL', 'LymPc', 'McvFL', 'RdwPc', 'Wbc1000cellsuL', 'NeutrophilPc',
-                'MonocytePc', 'Rbc10e12L', 'MchPg', 'AltUL', 'GgtUL', 'UreaMmolL',
-                'CystatinCMgL', 'Hba1cMmolMol', 'CholesterolMmolL', 'ApoA1GL',
-                'ShbgNmolL', 'VitaminDNmolL'
-            ].some(key => urlParams.has(key));
             const biomarkerEntry = bioageFlow.initializeBiomarkerEntry({
                 clock: 'bortz',
                 form: document.getElementById('bortzAgeForm'),
@@ -2689,34 +2462,9 @@
         function updateModeFormInitializerUnique() {
             if (!isUpdate) return;
 
-
-            const idMapUnique = {
-                LymPc: 'lymphocyte_percentage',
-                NeutrophilPc: 'neutrophil_percentage',
-                MonocytePc: 'monocyte_percentage',
-                Rbc10e12L: 'rbc',
-                McvFL: 'mcv',
-                MchPg: 'mch',
-                RdwPc: 'rdw',
-                AlbGL: 'albumin',
-                UreaMmolL: 'urea',
-                CreatUmolL: 'creatinine',
-                CystatinCMgL: 'cystatin_c',
-                GluMmolL: 'glucose',
-                Hba1cMmolMol: 'hba1c',
-                CholesterolMmolL: 'cholesterol',
-                ApoA1GL: 'apoa1',
-                AltUL: 'alt',
-                AlpUL: 'alp',
-                GgtUL: 'ggt',
-                CrpMgL: 'crp',
-                ShbgNmolL: 'shbg',
-                VitaminDNmolL: 'vitamin_d',
-                Wbc1000cellsuL: 'wbc'
-            };
             const legacyRefillKeys = { Rbc10e12L: 'Rbc', MchPg: 'Mch', UreaMmolL: 'Urea', CystatinCMgL: 'CystatinC', Hba1cMmolMol: 'Hba1c', CholesterolMmolL: 'Cholesterol', ApoA1GL: 'ApoA1', AltUL: 'Alt', GgtUL: 'Ggt', ShbgNmolL: 'Shbg', VitaminDNmolL: 'VitaminD' };
 
-            Object.values(idMapUnique).forEach(bioId => {
+            [...bortzFieldIds, 'wbc'].forEach(bioId => {
                 document.getElementById(bioId).value = '';
             });
 
@@ -2725,52 +2473,16 @@
                 card.classList.remove('active');
             });
 
-            // cos this shitty function wiped it all
             if (isFake) {
                 fillFakeData();
-            }
-            // refill only saved biomarkers
-            const stored = readStoredBiomarkerData();
-            const entry = stored?.Biomarkers?.[0];
-            if (entry) {
-                if (bloodDrawDateInput) {
-                    bloodDrawDateInput.value = entry.Date || '';
-                }
-                // Restore % values and units for Lymphocytes, Neutrophils, Monocytes when saved as %
-                if (entry.LymPc != null) {
-                    const lymphUnitEl = document.getElementById('lymphocyte_percentageUnit');
-                    if (lymphUnitEl) lymphUnitEl.value = '1';
-                }
-                if (hasStoredFiniteBiomarkerValue(entry.NeutrophilPc)) {
-                    document.getElementById('neutrophil_percentage').value = entry.NeutrophilPc;
-                    const neuUnitEl = document.getElementById('neutrophil_percentageUnit');
-                    if (neuUnitEl) neuUnitEl.value = '1';
-                    expandFieldCard('neutrophil_percentage');
-                }
-                if (hasStoredFiniteBiomarkerValue(entry.MonocytePc)) {
-                    document.getElementById('monocyte_percentage').value = entry.MonocytePc;
-                    const monoUnitEl = document.getElementById('monocyte_percentageUnit');
-                    if (monoUnitEl) monoUnitEl.value = '1';
-                    expandFieldCard('monocyte_percentage');
-                }
-                Object.keys(entry).forEach(prop => {
-                    const id = idMapUnique[prop];
-                    if (id) {
-                        const val = entry[prop] ?? (legacyRefillKeys[prop] != null ? entry[legacyRefillKeys[prop]] : undefined);
-                        if (hasStoredFiniteBiomarkerValue(val)) {
-                            document.getElementById(id).value = val;
-                            if (prop === 'Wbc1000cellsuL') {
-                                const wbcUnitEl = document.getElementById('wbcUnit');
-                                if (wbcUnitEl) wbcUnitEl.value = '1';
-                            }
-                            expandFieldCard(id);
-                        }
-                    }
-                });
+            } else if (stored?.Biomarkers?.[0]) {
+                const entry = stored.Biomarkers[0];
+                if (bloodDrawDateInput) bloodDrawDateInput.value = entry.Date || '';
+                bioageFlow.fillPanelValues('bortz', key => entry[key] ?? entry[legacyRefillKeys[key]]);
                 bioageFlow.restoreReportedCrp(stored.CrpReports?.[entry.Date]);
             }
             // Explicit links take precedence over an older result handoff.
-            overwriteBortzFormFromUrlParams();
+            bioageFlow.fillPanelFromUrl('bortz', urlParams, updateDays);
             // Expand cards for any field filled from URL (when no sessionStorage or in addition)
             [...bortzFieldIds, 'wbc'].forEach(id => {
                 const el = document.getElementById(id);
@@ -2808,13 +2520,6 @@
 
         function proceedToNextPage() {
             if (!bioageFlow.flushLiveInstrument()) return;
-            syncFilledBiomarkersForNewApplication([...bortzFieldIds, 'wbc']);
-
-            if (isUpdate && touchedBiomarkers.size === 0) {
-                customAlert('Change at least one biomarker value before continuing.')
-                    .then(() => focusFirstEditableBiomarker(bortzFieldIds));
-                return;
-            }
 
             const yearInput = document.getElementById('dob-year').value;
             const monthInput = document.getElementById('dob-month').value;
@@ -2831,34 +2536,11 @@
             const month = monthInput ? parseInt(monthInput) - 1 : 11; // Convert to 0-based index
             const day = dayInput ? parseInt(dayInput) : 31; // Default to last day
 
-            // Store the complete panel at the precision used for the preview.
-            const read = id => bioageFlow.readBiomarkerSubmissionValue(id, 'bortz');
+            const chronoAgeAtTimeOfTest = window.calculateAgeAtDate(new Date(year, month, day), new Date(`${bloodDrawDate}T00:00:00`));
+            const panel = bioageFlow.readMeasuredPanel('bortz', chronoAgeAtTimeOfTest);
+            if (!panel) return;
             const crp = bioageFlow.readCrpEntry();
-            const entry = {
-                AlbGL: read('albumin'),
-                AlpUL: read('alp'),
-                CreatUmolL: read('creatinine'),
-                CrpMgL: crp.mgL,
-                Date: bloodDrawDate,
-                GluMmolL: read('glucose'),
-                LymPc: read('lymphocyte_percentage'),
-                McvFL: read('mcv'),
-                RdwPc: read('rdw'),
-                Wbc1000cellsuL: read('wbc'),
-                NeutrophilPc: read('neutrophil_percentage'),
-                MonocytePc: read('monocyte_percentage'),
-                Rbc10e12L: read('rbc'),
-                MchPg: read('mch'),
-                AltUL: read('alt'),
-                GgtUL: read('ggt'),
-                UreaMmolL: read('urea'),
-                CystatinCMgL: read('cystatin_c'),
-                Hba1cMmolMol: read('hba1c'),
-                CholesterolMmolL: read('cholesterol'),
-                ApoA1GL: read('apoa1'),
-                ShbgNmolL: read('shbg'),
-                VitaminDNmolL: read('vitamin_d')
-            };
+            const entry = { Date: bloodDrawDate, ...panel.values };
 
             const biomarkerData = {
                 DateOfBirth: {
@@ -2870,18 +2552,14 @@
             };
             if (crp.report) biomarkerData.CrpReports = { [entry.Date]: crp.report };
 
-            // Store the data in sessionStorage
-            const chronoAgeAtTimeOfTest = window.calculateAgeAtDate(new Date(year, month, day), new Date(`${bloodDrawDate}T00:00:00`));
-            const bortzAge = lastCalculatedBortzAge;
-            const chronoBortzDifference = bortzAge - chronoAgeAtTimeOfTest;
-            const phenoAge = lastCalculatedPhenoAge;
-            const chronoPhenoDifference = phenoAge - chronoAgeAtTimeOfTest;
+            const chronoBortzDifference = panel.bortzAge - chronoAgeAtTimeOfTest;
+            const chronoPhenoDifference = panel.phenoAge - chronoAgeAtTimeOfTest;
             if (!storeBortzResultForNextStep(biomarkerData, chronoBortzDifference, chronoPhenoDifference)) return;
             
              if (isUpdate) {
                  window.location.href = '/proofs';
              } else {
-                 window.location.href = '/apply';
+                 window.location.href = window.LwcBioAgeRankPreview?.applicationUrl() || '/apply';
              }
         }
         // Reference: compare fake-data bortz age result with longevity-tools.com calculator (age 60, same biomarker set):
@@ -2929,7 +2607,6 @@
             fake('vitamin_d', 50);
 
             [...bortzFieldIds, 'wbc'].forEach(id => {
-                touchedBiomarkers.add(id);
                 expandFieldCard(id);
             });
         }
@@ -3005,17 +2682,8 @@
             bioageFlow.expandBiomarkerCard(field);
         }
 
-        function focusFirstEditableBiomarker(fieldIds) {
-            const input = fieldIds
-                .map(id => document.getElementById(id))
-                .find(Boolean);
-            if (!input) return;
-
-            expandFieldCard(input);
-            input.focus();
-        }
-
         const form = document.getElementById('bortzAgeForm');
+        if (isUpdate) form.addEventListener('input', calculateResultIfResultAlreadyCalculated);
 
         // On submit, defer to browser validation; only when the form is fully valid do we preventDefault and run calculateResult()
         form.addEventListener('submit', function (e) {
@@ -3028,8 +2696,7 @@
                 return;
             }
 
-            // New applications require the complete panel. Updates fill untouched values
-            // from the athlete's latest result inside calculateResult().
+            // Only a first application requires the entire selected panel.
             if (!isUpdate && !this.reportValidity()) {
                 return;
             }

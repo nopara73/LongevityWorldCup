@@ -217,7 +217,10 @@ public sealed class SwaggerOpenApiTests(TestWebApplicationFactory sharedFactory)
         var eventSchema = schemas.GetProperty("PublicEventApiDocument");
         var properties = eventSchema.GetProperty("properties");
         string[] fields = ["Id", "Type", "Text", "OccurredAt", "Relevance", "VisibleOnWebsite"];
-        Assert.Equal(fields.Append("Artwork").Order(), properties.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal(fields.Append("Artwork").Append("Restorations").Append("ArticlePath").Order(), properties.EnumerateObject().Select(p => p.Name).Order());
+        var changes = properties.GetProperty("Restorations");
+        Assert.Equal("array", changes.GetProperty("type").GetString());
+        AssertSchemaReferences(changes.GetProperty("items"), "Restoration");
         Assert.Equal(fields.Order(), eventSchema.GetProperty("required").EnumerateArray().Select(p => p.GetString()!).Order());
         Assert.Equal("string", properties.GetProperty("Id").GetProperty("type").GetString());
         Assert.Equal("string", properties.GetProperty("Text").GetProperty("type").GetString());
@@ -261,7 +264,7 @@ public sealed class SwaggerOpenApiTests(TestWebApplicationFactory sharedFactory)
         foreach (var example in examples)
         {
             var expectedFields = example.GetProperty("Type").GetInt32() == (int)EventType.CustomEvent
-                ? fields.Append("Artwork") : fields;
+                ? fields.Append("Artwork").Append("ArticlePath") : fields;
             Assert.Equal(expectedFields.Order(), example.EnumerateObject().Select(p => p.Name).Order());
             Assert.True(example.GetProperty("VisibleOnWebsite").GetBoolean());
             Assert.Equal(DateTimeKind.Utc, example.GetProperty("OccurredAt").GetDateTime().Kind);

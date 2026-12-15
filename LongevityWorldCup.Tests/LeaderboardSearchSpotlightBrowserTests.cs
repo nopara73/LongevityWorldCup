@@ -52,11 +52,12 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
         await page.WaitForFunctionAsync("() => renderedSearch === 'unite mar'");
         Assert.Equal(new[] { "Flag match", "Motivation match" }, await row.Locator(".search-reason").EvaluateAllAsync<string[]>("chips => chips.map(chip => chip.getAttribute('aria-label'))"));
         Assert.True(await flag.EvaluateAsync<bool>("chip => chip === keptReason"));
-        await row.Locator(".search-reason--why").EvaluateAsync("chip => window.keptWhy = chip");
+        var why = row.Locator(".search-reason--why");
+        await why.EvaluateAsync("chip => { window.keptWhy = chip; window.whyAnimation = chip.getAnimations()[0]; }");
         await search.FillAsync("mar");
         await page.WaitForFunctionAsync("() => renderedSearch === 'mar'");
         await Assertions.Expect(flag).ToHaveCountAsync(0);
-        Assert.True(await row.Locator(".search-reason--why").EvaluateAsync<bool>("chip => chip === keptWhy"));
+        Assert.True(await why.EvaluateAsync<bool>("chip => chip === keptWhy && whyAnimation && chip.getAnimations().includes(whyAnimation)"));
         await search.FillAsync("");
         await Assertions.Expect(page.Locator(".search-reason, .is-search-hit, .is-search-value")).ToHaveCountAsync(0);
     }
@@ -349,12 +350,185 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
         var panel = page.Locator(".search-reason-popover");
         foreach (var term in terms) await Assertions.Expect(panel).ToContainTextAsync(term);
         Assert.True(await panel.EvaluateAsync<bool>("e => e.scrollHeight > e.clientHeight && e.scrollWidth <= e.clientWidth"));
+        Assert.True(await reason.EvaluateAsync<bool>("""
+            chip => {
+                const a = chip.getBoundingClientRect(), b = document.querySelector('.search-reason-popover').getBoundingClientRect();
+                return b.bottom <= a.top || b.top >= a.bottom || b.right <= a.left || b.left >= a.right;
+            }
+            """), "The quote must leave the button available for another tap.");
         await reason.PressAsync("Tab");
         await Assertions.Expect(panel).ToBeFocusedAsync();
+        // Scrolling the reason into view brings in the sticky header and shortens the panel.
+        await Assertions.Expect(page.Locator("#site-sticky-header.visible:not([inert])")).ToBeVisibleAsync();
         await panel.PressAsync("Control+End");
         await page.WaitForFunctionAsync("() => { const e=document.querySelector('.search-reason-popover'); return e.scrollTop + e.clientHeight >= e.scrollHeight - 1; }");
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(reason).ToBeFocusedAsync();
+    }
+
+    [Theory]
+    [InlineData(390, true)]
+    [InlineData(1440, false)]
+    public async Task Evidence_ShowsTheRealFlagAndBadge_BesideTheName(int width, bool phone)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }, HasTouch = phone, IsMobile = phone,
+            ColorScheme = phone ? ColorScheme.Dark : ColorScheme.Light, ReducedMotion = ReducedMotion.Reduce
+        });
+        await RouteAthleteFixtureAsync(context, athletes =>
+        {
+            var keith = athletes.First(a => a!["Name"]!.GetValue<string>() == "Keith Blondin")!;
+            keith["Flag"] = "Hungary";
+            keith["Why"] = "I train for marathons.";
+            keith["Badges"] = System.Text.Json.Nodes.JsonNode.Parse("""
+                [{"BadgeLabel":"Best domain – liver","Place":1}]
+                """);
+        });
+        var page = await OpenAsync(context, "");
+        var row = page.Locator(Rows + "[data-athlete-name='Keith Blondin']");
+        const string height = "row => row.getBoundingClientRect().height";
+        var plain = await row.EvaluateAsync<double>(height);
+        var search = page.Locator("#athleteSearch");
+
+        await search.FillAsync("hungary");
+        var flag = row.Locator(".search-reason--flag");
+        await Assertions.Expect(flag.Locator(".fi.fi-hu")).ToBeVisibleAsync();
+        Assert.Equal(0, await flag.Locator("i").CountAsync());
+        // The evidence follows the name instead of opening a line of its own.
+        Assert.InRange(await row.EvaluateAsync<double>(height), plain - 1, plain + 1);
+        var panel = page.Locator(".search-reason-popover");
+        for (var i = 0; i < 3; i++)
+        {
+            // A second press on the same evidence puts it away again.
+            if (phone) await flag.TapAsync(); else await flag.ClickAsync();
+            await Assertions.Expect(panel).ToContainTextAsync("Hungary");
+            if (phone) await flag.TapAsync(); else await flag.ClickAsync();
+            await Assertions.Expect(panel).ToBeHiddenAsync();
+            await Assertions.Expect(flag).ToHaveAttributeAsync("aria-expanded", "false");
+        }
+
+        await search.FillAsync("liver");
+        await Assertions.Expect(row.Locator(".badge-section .badge-family-domain.is-search-hit")).ToHaveCountAsync(1);
+        if (phone)
+        {
+            var badge = row.Locator(".search-reason--badge");
+            await badge.ScrollIntoViewIfNeededAsync();
+            await Assertions.Expect(badge.Locator(".badge-class.badge-family-domain")).ToBeVisibleAsync();
+            Assert.Equal(0, await badge.Locator("a, i.fa-medal, .is-search-hit").CountAsync());
+            Assert.InRange(await row.EvaluateAsync<double>(height), plain - 1, plain + 1);
+            // A small mark keeps a full touch target.
+            Assert.True(await badge.EvaluateAsync<bool>("""
+                chip => {
+                    const box = chip.getBoundingClientRect(), y = box.top + box.height / 2;
+                    return [box.left - 2, box.right + 12].every(x => chip.contains(document.elementFromPoint(x, y)))
+                        && chip.contains(document.elementFromPoint(box.left + box.width / 2, box.top - 8));
+                }
+                """));
+            await search.FillAsync("hungary marathon");
+            await Assertions.Expect(row.Locator(".search-reason--why")).ToBeVisibleAsync();
+            foreach (var landscape in new[] { false, true })
+            {
+                if (landscape) await page.SetViewportSizeAsync(844, 390);
+                Assert.True(await flag.EvaluateAsync<bool>("""
+                    async chip => {
+                        chip.scrollIntoView({ block: 'center', behavior: 'instant' });
+                        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+                        const box = chip.getBoundingClientRect();
+                        return chip.contains(document.elementFromPoint(box.right + 12, box.top + box.height / 2));
+                    }
+                    """), "The adjacent quote must not intercept the flag's touch area.");
+            }
+        }
+        await search.FillAsync("");
+        await Assertions.Expect(page.Locator(".search-reason, .is-search-hit, .is-search-value")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task HiddenBadgeMatch_ShowsOnlyTheMatchingMedalAndItsExplanation()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        await RouteAthleteFixtureAsync(context, athletes =>
+        {
+            var keith = athletes.First(a => a!["Name"]!.GetValue<string>() == "Keith Blondin")!;
+            keith["Badges"] = System.Text.Json.Nodes.JsonNode.Parse("""
+                [{"Label":"Best domain – liver"},{"Label":"Best domain – kidney"},{"Label":"Best domain – metabolic"},
+                 {"Label":"Best domain – immune"},{"Label":"Best domain – vitamin D"}]
+                """);
+        });
+        var page = await OpenAsync(context, "sun");
+        var row = page.Locator(Rows + "[data-athlete-name='Keith Blondin']");
+        var overflow = row.Locator(".badge-overflow-count");
+        var explanation = (await overflow.GetAttributeAsync("title"))!.Split('\n').Single(line => line.Contains("Sun God"));
+        var chip = row.Locator(".search-reason--badge");
+        var medal = chip.Locator(".badge-class.badge-family-domain .fa-sun");
+        await Assertions.Expect(medal).ToBeVisibleAsync();
+        await medal.EvaluateAsync("icon => window.originalSun = icon");
+        await page.Locator("#athleteSearch").FillAsync("sun god");
+        await Assertions.Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("search=sun(?:%20|\\+|%2520)god"));
+        Assert.True(await medal.EvaluateAsync<bool>("icon => icon === originalSun"));
+        await chip.TapAsync();
+        var panel = page.Locator(".search-reason-popover");
+        await Assertions.Expect(panel).ToHaveTextAsync(explanation);
+        await AssertFitsAsync(page, panel);
+        await page.SetViewportSizeAsync(1440, 900);
+        await Assertions.Expect(medal).ToBeVisibleAsync();
+    }
+
+    [Fact]
+    public async Task NarrowingFlagResults_KeepsTheSurvivingPortraitAndAnimation()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.NoPreference });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/leaderboard?group=flags&search=si");
+        await LoadedAsync(page);
+        await page.AddStyleTagAsync(new() { Content = ".search-reason { animation-duration: 30s !important; }" });
+        var chip = page.Locator(".flag-team[data-flag='Estonia'] .search-reason");
+        await chip.EvaluateAsync("e => { window.face = e.firstChild; window.started = e.getAnimations()[0]; }");
+        await page.Locator("#athleteSearch").FillAsync("sii");
+        await Assertions.Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("search=sii(?:&|$)"));
+        Assert.True(await chip.EvaluateAsync<bool>("e => e.firstChild === face && started && e.getAnimations().includes(started)"));
+    }
+
+    [Fact]
+    public async Task Evidence_QuotesWholeSentences_AndHighlightsLeaveNamesTheirWidth()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce });
+        await RouteAthleteFixtureAsync(context, athletes =>
+        {
+            var keith = athletes.First(a => a!["Name"]!.GetValue<string>() == "Keith Blondin")!;
+            keith["Why"] = "I grew up on a farm where everyone worked until they dropped. Marathon training keeps me honest every single week. I lift weights twice a week to stay strong for my grandchildren and their kids.";
+        });
+        var page = await OpenAsync(context, "");
+        var name = page.Locator(Rows + "[data-athlete-name='Keith Blondin'] .athlete-name-content");
+        const string width = "name => name.getBoundingClientRect().width";
+        var plain = await name.EvaluateAsync<double>(width);
+        var search = page.Locator("#athleteSearch");
+        await search.FillAsync("lond");
+        await Assertions.Expect(name.Locator(".highlight")).ToHaveTextAsync("lond");
+        Assert.InRange(await name.EvaluateAsync<double>(width), plain - .5, plain + .5);
+
+        await search.FillAsync("lift");
+        await page.Locator(Rows + "[data-athlete-name='Keith Blondin'] .search-reason--why").ClickAsync();
+        await Assertions.Expect(page.Locator(".search-reason-popover"))
+            .ToHaveTextAsync("…I lift weights twice a week to stay strong for my grandchildren and their kids.");
+    }
+
+    [Fact]
+    public async Task FlagTeams_ShowTheMatchingMembersFace_AndNameThemOnce()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 1440, Height = 900 }, ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/leaderboard?group=flags&search=blondin");
+        await LoadedAsync(page);
+        var reason = page.Locator("#flagLeaderboard .search-reason");
+        await Assertions.Expect(reason.Locator("img.search-reason-face")).ToBeVisibleAsync();
+        await page.WaitForFunctionAsync("() => { const face = document.querySelector('#flagLeaderboard .search-reason img'); return face?.complete && face.naturalWidth > 0 && face.alt === ''; }");
+        await reason.ClickAsync();
+        await Assertions.Expect(page.Locator(".search-reason-popover")).ToHaveTextAsync("Keith Blondin");
     }
 
     private static async Task<IPage> OpenAsync(IBrowserContext context, string query)

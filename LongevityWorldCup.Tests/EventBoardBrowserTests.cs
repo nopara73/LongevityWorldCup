@@ -105,6 +105,21 @@ public sealed class EventBoardBrowserTests(
         await details.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
         await page.WaitForFunctionAsync("() => document.querySelector('.custom-event-artwork img')?.naturalWidth > 0");
 
+        // Expanded announcements span all three columns. Keep both copy and artwork
+        // aligned with the headline when the homepage changes the portrait inset.
+        foreach (var width in new[] { 390, 635 })
+        {
+            await page.SetViewportSizeAsync(width, 720);
+            var title = await row.Locator(".custom-event-title").BoundingBoxAsync();
+            var body = await details.Locator(".custom-event-body").BoundingBoxAsync();
+            var image = await details.Locator(".custom-event-artwork img").BoundingBoxAsync();
+            Assert.NotNull(title);
+            Assert.NotNull(body);
+            Assert.NotNull(image);
+            Assert.InRange(Math.Abs(body.X - title.X), 0, 1);
+            Assert.InRange(Math.Abs(image.X - title.X), 0, 1);
+        }
+
         await row.Locator(".col-date").ClickAsync();
         Assert.False(await row.EvaluateAsync<bool>("element => element.classList.contains('is-open')"));
 
