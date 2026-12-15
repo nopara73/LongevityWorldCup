@@ -69,9 +69,15 @@ namespace LongevityWorldCup.Website.Controllers
         [HttpGet("athletes")]
         [ProducesResponseType(typeof(IReadOnlyList<PublicAthleteApiDocument>), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status304NotModified)]
-        public IActionResult GetAthletes()
+        public IActionResult GetAthletes() => AthleteSnapshot(_svc.GetAthletesSnapshot());
+
+        // Kept separate so callers that consume the competition field never rank archived results.
+        [HttpGet("archived-athletes")]
+        [ApiExplorerSettings(IgnoreApi = true)]
+        public IActionResult GetArchivedAthletes() => AthleteSnapshot(_svc.GetArchivedProfiles());
+
+        private IActionResult AthleteSnapshot(System.Text.Json.Nodes.JsonArray snapshot)
         {
-            var snapshot = _svc.GetAthletesSnapshot();
             var eTag = PublicGetCacheHeaders.BuildWeakJsonETag(snapshot);
 
             PublicGetCacheHeaders.Apply(Response, PublicGetCacheHeaders.AthleteSnapshotCacheControl, PublicGetCacheHeaders.AthleteSnapshotMaxAgeSeconds, eTag);

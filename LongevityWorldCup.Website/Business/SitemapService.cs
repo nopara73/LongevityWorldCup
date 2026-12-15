@@ -4,7 +4,7 @@ using System.Xml;
 
 namespace LongevityWorldCup.Website.Business;
 
-public sealed class SitemapService(LeaderboardFactsService leaderboardFacts, PublicContentFreshness freshness)
+public sealed class SitemapService(LeaderboardFactsService leaderboardFacts, PublicContentFreshness freshness, EventDataService? events = null)
 {
     public const string SiteBaseUrl = "https://longevityworldcup.com";
     private const string SitemapNamespace = "http://www.sitemaps.org/schemas/sitemap/0.9";
@@ -69,6 +69,14 @@ public sealed class SitemapService(LeaderboardFactsService leaderboardFacts, Pub
             entries.Add(new SitemapUrlEntry(flag.Path, GetLastModifiedUtcForPath(flag.Path), "daily", 0.7m));
         foreach (var row in snapshot.Rows)
             entries.Add(new SitemapUrlEntry(row.AthletePath, GetLastModifiedUtcForPath(row.AthletePath), "weekly", 0.6m));
+        foreach (var path in leaderboardFacts.GetArchivedProfilesByPath().Keys)
+            entries.Add(new SitemapUrlEntry(path, GetLastModifiedUtcForPath(path), "yearly", 0.4m));
+        if (events is not null)
+            foreach (var slug in events.PublicFeed.Highlights.Keys)
+            {
+                var path = HighlightArticle.PathFor(slug);
+                entries.Add(new SitemapUrlEntry(path, GetLastModifiedUtcForPath(path), "monthly", 0.6m));
+            }
         return BuildXml(entries);
     }
 

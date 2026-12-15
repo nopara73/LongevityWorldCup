@@ -74,7 +74,7 @@ internal static class EventFeedText
         }
     }
 
-    internal static Func<string, string> AthleteNames(JsonArray athletes)
+    internal static Func<string, string> AthleteNames(IEnumerable<JsonNode?> athletes)
     {
         var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var athlete in athletes.OfType<JsonObject>())

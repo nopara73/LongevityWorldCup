@@ -45,10 +45,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="MailKit" Version="5.0.0" />
+    <PackageReference Include="MailKit" Version="5.1.0" />
     <PackageReference Include="NBitcoin.Secp256k1" Version="4.0.5" />
-    <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="11.0.0" />
-    <PackageReference Include="Quartz" Version="4.9.2" />
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="11.0.1" />
+    <PackageReference Include="Quartz" Version="4.10.0" />
     <PackageReference Include="SixLabors.ImageSharp" Version="3.2.0" />
     <PackageReference Include="SixLabors.ImageSharp.Drawing" Version="2.1.7" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
@@ -84,6 +84,7 @@
       <IndexNowDependency Include="Middleware/HtmlInjectionMiddleware.cs;Middleware/RouteCanonicalization.cs;Business/PageStructuredData.cs;Frontend/homepage.js;Frontend/site-header.js;Frontend/site-footer.js" Group="html" />
       <IndexNowDependency Include="Business/Leaderboard*.cs;Business/PublicLeaderboard*.cs;Business/CompetitionRanking.cs;Controllers/AiController.cs;Tools/PhenoStatsCalculator.cs;Tools/*HtmlRenderer.cs;Frontend/badges.ts;Frontend/flags.ts;Frontend/age-visualization.ts;Frontend/leaderboard-page.js;Frontend/leaderboard-ordering.js;Frontend/guess-my-age.js;Frontend/leaderboard-embed-listener.js" Group="ranking" />
       <IndexNowDependency Include="Tools/EventHelpers.cs;Tools/CustomEventMarkup.cs;Frontend/custom-event-markup.ts;Frontend/events-page.js" Group="events" />
+      <IndexNowDependency Include="Business/HighlightArticle.cs;Business/HighlightOgImageService.cs;Tools/CustomEventMarkup.cs;Tools/HighlightArticleHtml.cs;wwwroot/css/highlight-article.css" Group="article" />
       <IndexNowDependency Include="Business/LongevitymaxxingChallengeService*.cs;Frontend/longevitymaxxing.ts" Group="challenge" />
       <IndexNowDependency Include="Tools/PhenoAgeHelper.cs;Frontend/pheno-age.ts" Group="pheno" />
       <IndexNowDependency Include="Tools/BortzAgeHelper.cs;Frontend/bortz-age.ts" Group="bortz" />

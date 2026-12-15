@@ -154,6 +154,10 @@ const eventsPageAssets = document.currentScript.dataset;
     function isSafeHttpUrl(value){
         return /^https?:\/\/.+/i.test(String(value||"").trim());
     }
+    function artworkUrl(value){
+        // Keep first-party assets and rule links on the preview origin before release.
+        return String(value).replace(/^https:\/\/longevityworldcup\.com\/(?=assets\/content-images\/|ruleset#)/, "/");
+    }
     function getRequestedEventId(){
         try{
             const url=new URL(window.location.href);
@@ -164,6 +168,33 @@ const eventsPageAssets = document.currentScript.dataset;
         }
     }
     function renderCustomMarkup(text){return window.CustomEventMarkup.renderWebpageMarkup(text, eventBoardMarkupOptions);}
+    function permalink(path) {
+        return `<a class="event-permalink" href="${esc(path)}" target="_top" aria-label="Copy link to this highlight" title="Copy link"><i class="fa-solid fa-link" aria-hidden="true"></i></a>`;
+    }
+    async function copyPermalink(event) {
+        if (event.button || event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || !navigator.clipboard?.writeText) return;
+        const link = event.currentTarget;
+        event.preventDefault();
+        try {
+            await navigator.clipboard.writeText(link.href);
+        } catch {
+            // A browser that denies clipboard access can still open the link.
+            window.open(link.href, '_top');
+            return;
+        }
+        const icon = link.querySelector('i');
+        link.title = 'Copied';
+        link.setAttribute('aria-label', 'Link copied');
+        link.classList.add('is-copied');
+        icon.classList.replace('fa-link', 'fa-check');
+        clearTimeout(link._feedbackTimer);
+        link._feedbackTimer = setTimeout(() => {
+            link.title = 'Copy link';
+            link.setAttribute('aria-label', 'Copy link to this highlight');
+            link.classList.remove('is-copied');
+            icon.classList.replace('fa-check', 'fa-link');
+        }, 1800);
+    }
     function renderCustomMarkupWithBreaks(text){return window.CustomEventMarkup.renderWebpageMarkupWithBreaks(text, eventBoardMarkupOptions);}
     function startOfLocalDay(d){return new Date(d.getFullYear(),d.getMonth(),d.getDate());}
     // The rocket travels with the last word, so it never wraps onto a line of its own.
@@ -430,9 +461,14 @@ const eventsPageAssets = document.currentScript.dataset;
         return Number.isFinite(n)?n:null;
     }
 
+    const tokenPatterns = new Map();
     function extractToken(text, key){
-        const escapedKey = String(key||"").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const rx = new RegExp(`${escapedKey}\\[(.*?)\\]`);
+        let rx = tokenPatterns.get(key);
+        if (!rx) {
+            const escapedKey = String(key||"").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            rx = new RegExp(`${escapedKey}\\[(.*?)\\]`);
+            tokenPatterns.set(key, rx);
+        }
         const m = rx.exec(String(text));
         return m ? m[1] : null;
     }
@@ -654,6 +690,23 @@ const eventsPageAssets = document.currentScript.dataset;
         return picked;
     }
 
+    // A single decision belongs on the shared board. In a beneficiary's history show
+    // what that athlete got back, using the award snapshot from the day of the ruling.
+    function restoredProfileRows(rows, target){
+        const results = [];
+        for (const event of rows) {
+            if (event.type !== EVENT_TYPE.CustomEvent || !Array.isArray(event.restorations)) continue;
+            const result = event.restorations.find(item => slugifyLocal(item.AthleteSlug) === target);
+            if (!result) continue;
+            const base = { primarySlug:target, slugs:[target], occurredAt:event.occurredAt, rulingId:event.id };
+            if (result.Rank) results.push({ ...base, id:event.id + "-rank", type:EVENT_TYPE.NewRank, rank:result.Rank });
+            if (result.PhenoRank) results.push({ ...base, id:event.id + "-pheno", type:EVENT_TYPE.PhenoAgeTop10Change, place:result.PhenoRank });
+            if (result.Badges?.length) results.push({ ...base, id:event.id + "-badges", type:EVENT_TYPE.BadgeAward,
+                restoredBadges:result.Badges, badgeBurstKey:event.id + "|restored", hasRank:!!(result.Rank || result.PhenoRank) });
+        }
+        return results;
+    }
+
     function toRows(rawEvents){
         return (rawEvents||[]).map(e=>{
             const map=lowerKeyMap(e||{});
@@ -663,6 +716,9 @@ const eventsPageAssets = document.currentScript.dataset;
             const occurredAt=e[map["occurredat"]]??e[map["occurredAt"]]??e["OccurredAt"]??null;
             const relevance=Number(e[map["relevance"]]??e["Relevance"]??0);
             const artwork=e[map["artwork"]]??null;
+            const path=e[map["articlepath"]];
+            const articlePath=type === EVENT_TYPE.CustomEvent && /^\/highlights\/[a-z0-9-]+$/.test(path) ? path : null;
+            const restorations=e[map["restorations"]]??null;
 
             const slugTokens=extractSlugs(text).map(s=>slugifyLocal(normalizeLinkId(s)));
             const primarySlug=slugTokens[0]||null;
@@ -711,7 +767,7 @@ const eventsPageAssets = document.currentScript.dataset;
             const eventImprovement = extractFloatToken(text, "improvement");
             const eventAgeReduction = extractFloatToken(text, "ageReduction");
 
-            return { id, type, text, occurredAt, relevance, artwork, slugs: slugTokens, primarySlug, prevSlug, prevSlugs, isSolo, badgeBurstKey, rank, sats, milestoneCount, badgeLabel, leagueCategory, leagueValue, place, resultDate, seasonId, clockId, ageDiff, challengeKey, challengeDisplayName, checkedInDays, totalPoints, challengeDays, challengeCompleted, bioAgeFrom, bioAgeTo, previousPlace, eventCrowdAge, eventCrowdCount, eventImprovement, eventAgeReduction };
+            return { id, type, text, occurredAt, relevance, artwork, articlePath, restorations, slugs: slugTokens, primarySlug, prevSlug, prevSlugs, isSolo, badgeBurstKey, rank, sats, milestoneCount, badgeLabel, leagueCategory, leagueValue, place, resultDate, seasonId, clockId, ageDiff, challengeKey, challengeDisplayName, checkedInDays, totalPoints, challengeDays, challengeCompleted, bioAgeFrom, bioAgeTo, previousPlace, eventCrowdAge, eventCrowdCount, eventImprovement, eventAgeReduction };
         });
     }
 
@@ -830,23 +886,27 @@ const eventsPageAssets = document.currentScript.dataset;
     }
 
     function groupBadgeBursts(rows, windowMs=60000){
+        // Preserve arrival order within each award stream. Looking for the
+        // next badge by walking the rest of the entire feed was quadratic.
+        const lastByKey = new Map();
+        const nextAward = new Map();
+        rows.forEach((row, index) => {
+            if (row?.type !== EVENT_TYPE.BadgeAward || !row.primarySlug || !row.occurredAt
+                || String(row.badgeLabel || "").trim().toLowerCase() === "podcast") return;
+            const key = row.badgeBurstKey || row.primarySlug;
+            if (lastByKey.has(key)) nextAward.set(lastByKey.get(key), index);
+            lastByKey.set(key, index);
+        });
+
         const out=[];
         const removed=new Set();
         for(let i=0;i<rows.length;i++){
             if(removed.has(i)) continue;
             const r=rows[i];
-            if(!(r && r.type===EVENT_TYPE.BadgeAward && r.primarySlug && r.occurredAt)){
+            if(!nextAward.has(i)){
                 out.push(r);
                 continue;
             }
-
-            const badgeKey = String(r.badgeLabel||"").trim().toLowerCase();
-            if(badgeKey === "podcast"){
-                out.push(r);
-                continue;
-            }
-
-            const groupKey = r.badgeBurstKey || r.primarySlug;
 
             const t0=+new Date(r.occurredAt);
             if(!Number.isFinite(t0)){ out.push(r); continue; }
@@ -858,17 +918,9 @@ const eventsPageAssets = document.currentScript.dataset;
                 items.push({ label:r.badgeLabel||"badge", prevSlug:r.prevSlug||null, leagueCategory:r.leagueCategory||null, leagueValue:r.leagueValue||null, place:r.place??null });
             }
 
-            for(let j=i+1;j<rows.length;j++){
+            for (let j = nextAward.get(i); j !== undefined; j = nextAward.get(j)) {
                 if(removed.has(j)) continue;
                 const x=rows[j];
-                if(!(x && x.type===EVENT_TYPE.BadgeAward && x.primarySlug && x.occurredAt)) continue;
-
-                const xGroupKey = x.badgeBurstKey || x.primarySlug;
-                if(xGroupKey !== groupKey) continue;
-
-                const xBadgeKey = String(x.badgeLabel||"").trim().toLowerCase();
-                if(xBadgeKey === "podcast") continue;
-
                 const tj=+new Date(x.occurredAt);
                 if(!Number.isFinite(tj)) continue;
                 if(tj>=t0 && tj<end){
@@ -1572,7 +1624,9 @@ const eventsPageAssets = document.currentScript.dataset;
         let card = null, anchor = null, showTimer = 0, hideTimer = 0, pressTimer = 0, leaveTimer = 0;
         let pendingPreview = null;
         let pressing = false, pressStart = null, suppressClickFor = null;
-        let scrollX = window.scrollX, scrollY = window.scrollY;
+        // Each preview records its own scroll position when it is requested.
+        // Reading it during parsing would force layout of the unfinished page.
+        let scrollX, scrollY;
 
         function rememberScroll(){
             scrollX = window.scrollX;
@@ -1804,7 +1858,8 @@ const eventsPageAssets = document.currentScript.dataset;
         }
         window.addEventListener('scroll', () => {
             // Ignore delayed notifications for a scroll already accounted for.
-            if (scrollX !== window.scrollX || scrollY !== window.scrollY) resetAfterViewportChange();
+            if ((anchor || pendingPreview || pressing) && (scrollX !== window.scrollX || scrollY !== window.scrollY))
+                resetAfterViewportChange();
         }, { passive: true });
         window.addEventListener('resize', resetAfterViewportChange, { passive: true });
         const refitOpenPreview = () => { if (anchor && !card.hidden) place(anchor); };
@@ -2027,7 +2082,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 && url
                 && !isSelfRow
                 && (linkNames || openLinksInNewTab);
-            const avatarLoadingAttrs = idx < 10
+            const avatarLoadingAttrs = idx < options.eagerRows
                 ? `loading="eager" fetchpriority="high"`
                 : `loading="lazy" fetchpriority="low"`;
 
@@ -2063,7 +2118,21 @@ const eventsPageAssets = document.currentScript.dataset;
             let measureHtml = "";
             let overflowBadgeHtml = '';
 
-            if (r.type === EVENT_TYPE.BadgeAward && r.primarySlug) {
+            if (r.rulingId) {
+                const subject = renderTextWithSlugLinks(`slug[${r.primarySlug}]`, linkNames, athletesIndex, afterNameWithCurrentRankFor());
+                const ruling = `<a href="/events?event=${encodeURIComponent(r.rulingId)}" target="_top">the ruling</a>`;
+                if (r.restoredBadges) {
+                    const count = r.restoredBadges.length;
+                    const badges = r.restoredBadges.map(b => renderBadgeBubbleForLabel(b.BadgeLabel, a, b.LeagueCategory, b.LeagueValue, b.Place)).join(" ");
+                    const label = count > 1 ? `<strong class="count-accent">${count}</strong> badges` : "a badge";
+                    msgHtml = `${subject} regained ${label}${r.hasRank ? "" : " after " + ruling}: ${badges}`;
+                } else {
+                    const place = r.rank || r.place;
+                    const league = r.rank ? "" : " in " + renderLeagueLink("Pheno Age", "pheno");
+                    const rank = `<span class="rank-badge"><strong class="event-rank-accent">${esc(ordinal(place))}</strong>${podiumIcon(place)}</span>`;
+                    msgHtml = `${subject} returned to ${rank} place${league} after ${ruling}`;
+                }
+            } else if (r.type === EVENT_TYPE.BadgeAward && r.primarySlug) {
                 const nameWithRank = renderTextWithSlugLinks(
                     `slug[${r.primarySlug}]`,
                     linkNames,
@@ -2369,11 +2438,14 @@ const eventsPageAssets = document.currentScript.dataset;
                 const titleSingle = normalizeNewlines(parts.title).replace(/\n+/g, " ").trim();
                 const hasDetails = String(parts.content || "").trim().length > 0 || isSafeHttpUrl(r.artwork?.ImageUrl);
 
-                msgHtml = `<span class="custom-event-title">${renderCustomMarkup(titleSingle)}${
+                const headline = r.articlePath
+                    ? `<a class="custom-event-headline" href="${esc(r.articlePath)}" target="_top">${esc(window.CustomEventMarkup.toPlainText(titleSingle, eventBoardMarkupOptions) || 'Longevity World Cup announcement')}</a>`
+                    : renderCustomMarkup(titleSingle);
+                msgHtml = `<span class="custom-event-title">${headline}${
                     hasDetails
                         ? `<button class="custom-event-expander" type="button" aria-expanded="false" aria-controls="${esc(detailsId)}" aria-label="Show details" title="Show details"></button>`
                         : ``
-                }</span>`;
+                }${chapters && r.articlePath ? permalink(r.articlePath) : ''}</span>`;
             } else {
                 const tokenHtml = renderTextWithSlugLinks(
                     r.text,
@@ -2413,10 +2485,12 @@ const eventsPageAssets = document.currentScript.dataset;
             tr.dataset.badgeEarned = String(r.type === EVENT_TYPE.BadgeAward && r.badgeDirection !== 'lost' && r.badgeDirection !== 'solo' && !r.isSolo);
             if (r.primarySlug) tr.dataset.primarySlug = String(r.primarySlug);
             if (r.homepageHighlightSelection) tr.dataset.highlightSelection = String(r.homepageHighlightSelection);
+            if (chapters && r.id && !isCustomEvent) msgHtml += permalink('/events?event=' + encodeURIComponent(r.id));
             tr.innerHTML =
                 `<td class="col-avatar"><div class="athlete-td">${avatarHtml}</div></td>
          <td class="event-message"><div class="event-message-cell">${msgHtml}</div></td>
          <td class="col-date">${dateLabel}</td>`;
+            tr.querySelector('.event-permalink')?.addEventListener('click', copyPermalink);
             if (profile) {
                 const cell = tr.querySelector('.event-message-cell');
                 // The dialog already names its athlete, so there the sentence starts at
@@ -2461,13 +2535,14 @@ const eventsPageAssets = document.currentScript.dataset;
 
                 const contentHtml = renderCustomMarkupWithBreaks(contentTrim);
                 const artworkHtml = isSafeHttpUrl(r.artwork?.ImageUrl) && isSafeHttpUrl(r.artwork?.LinkUrl)
-                    ? `<template><a class="custom-event-artwork" href="${esc(r.artwork.LinkUrl)}" target="_top" rel="noopener"><img src="${esc(r.artwork.ImageUrl)}" alt="${esc(r.artwork.AltText || '')}" decoding="async"></a></template>` : "";
+                    ? `<template><a class="custom-event-artwork" href="${esc(artworkUrl(r.artwork.LinkUrl))}" target="_top" rel="noopener"><img src="${esc(artworkUrl(r.artwork.ImageUrl))}" alt="${esc(r.artwork.AltText || '')}" decoding="async"></a></template>` : "";
+                const detailsHtml = r.restorations ? contentHtml + artworkHtml : artworkHtml + contentHtml;
 
                 const detailsTr = document.createElement("tr");
                 detailsTr.className = "details-row custom-event-details";
                 if (r.id) detailsTr.dataset.eventId = String(r.id);
                 detailsTr.innerHTML =
-                    `<td colspan="3" class="details-cell"><div id="${esc(detailsId)}" class="custom-event-content" inert aria-hidden="true"><div class="custom-event-body">${artworkHtml}${contentHtml}</div></div></td>`;
+                    `<td colspan="3" class="details-cell"><div id="${esc(detailsId)}" class="custom-event-content" inert aria-hidden="true"><div class="custom-event-body">${detailsHtml}</div></div></td>`;
                 tr._feedDetails = detailsTr;
 
                 const btn = tr.querySelector(".custom-event-expander");
@@ -2587,6 +2662,16 @@ const eventsPageAssets = document.currentScript.dataset;
         expandedEvents.forEach(id => renderedTimelineRows.get(id)?._setCustomEventExpanded?.(true));
 
         markFeedGroups(tbody);
+        if (options.fitRows) {
+            // Measure all candidates together, then discard the surplus before
+            // revealing the feed or recording which events the visitor has seen.
+            const keep = options.fitRows(table, units.map(([row]) => row), timelineFocus?.eventId);
+            if (keep < units.length) {
+                for (const unit of units.slice(keep)) for (const node of unit) node.remove();
+                rows.length = keep;
+                markFeedGroups(tbody);
+            }
+        }
         if (chapters) window.highlightsFigures?.watch(table.querySelectorAll('tr.main-row'));
         if (chapters) mountFeedMore(table);
         table.closest('.events-board').style.removeProperty('min-height');
@@ -2957,9 +3042,21 @@ const eventsPageAssets = document.currentScript.dataset;
         const eventsReq=window.getSharedEvents(!useSharedEvents);
         const athletesReq=window.getSharedAthletes(live);
 
-        return Promise.all([eventsReq,athletesReq]).then(([events,athletes])=>scoped(()=>{
+        let ready = Promise.all([eventsReq, athletesReq]);
+        if (loadKey === 'events-root-index' && !live && !loadRoot.querySelector('tr.main-row')) {
+            // Prefetched data can resolve inside DOMContentLoaded. Give input a
+            // turn before building the feed, keeping later refits in one paint.
+            ready = ready.then(async snapshot => {
+                if (window.scheduler?.yield) await window.scheduler.yield();
+                else await new Promise(resolve => setTimeout(resolve, 0));
+                return snapshot;
+            });
+        }
+        return ready.then(([events,athletes])=>scoped(()=>{
             if (!current()) return;
-            const athletesIndex=buildAthleteIndex(athletes);
+            const root=document.getElementById('events-root');
+            const archive = JSON.parse(root?.dataset.archivedIdentities || '[]');
+            const athletesIndex=buildAthleteIndex(archive.concat(athletes));
             feedAthletesIndex=athletesIndex;
             eventBoardMarkupOptions = {
                 mentionResolver: slug => resolveMentionName(slug, athletesIndex),
@@ -2972,7 +3069,6 @@ const eventsPageAssets = document.currentScript.dataset;
             let rows=toRows(Array.isArray(events)?events:[]);
 
             const targetArg=normalizeIncomingAthleteId(athleteId);
-            const root=document.getElementById('events-root');
             const rootContainerId = root && root.parentElement ? root.parentElement.id : "";
             const canInferAthleteFromLocation = rootContainerId !== "events-root-index";
 
@@ -3008,9 +3104,10 @@ const eventsPageAssets = document.currentScript.dataset;
             const fullTimeline = mode === "viewAll" && !!root?.closest('.event-board-page');
 
             if(target){
+                const restored = restoredProfileRows(rows, target);
                 rows=rows.filter(r=>{
                     if(r.type===EVENT_TYPE.AthleteCountMilestone) return false;
-                    return r.slugs.includes(target);
+                    return feedRowSlugs(r).includes(target);
                 });
 
                 rows.forEach(r=>{
@@ -3078,6 +3175,7 @@ const eventsPageAssets = document.currentScript.dataset;
                         }
                     }
                 });
+                rows.push(...restored);
             }else{
                 rows=rows.filter(r=>
                     r.type!==EVENT_TYPE.SeasonFinalResult &&
@@ -3113,8 +3211,12 @@ const eventsPageAssets = document.currentScript.dataset;
 
             rows = groupAthleteBursts(rows, 60000, fullTimeline);
 
-            if(n!==null) rows=rows.slice(0,n);
-            const currentRowIds = rows.map(r => r && r.id ? String(r.id) : '').filter(Boolean);
+            // Only a full set of distinct highlights is prefix-stable. On a
+            // sparse feed the requested count changes which repeats are chosen.
+            const initialFit = !live && mode === 'highlights' && options?.initialFit
+                && rows.length >= options.initialFit.limit && !root.querySelector('tr.main-row')
+                ? options.initialFit : null;
+            if(n!==null) rows=rows.slice(0,initialFit?.limit ?? n);
             const snapshotFor = feedAthleteSnapshot(athletesIndex);
             const snapshot = fullTimeline ? chapterSnapshot(rows, snapshotFor, !!linkNames) : null;
             if (!live || snapshot === null || snapshot !== loadRoot._chapterSnapshot) {
@@ -3122,18 +3224,20 @@ const eventsPageAssets = document.currentScript.dataset;
                     snapshotFor,
                     seenBefore: fullTimeline ? readSeenAt(mode) : 0,
                     seenMode: (!live && mode !== "athlete") ? mode : null,
-                    layoutOnly: !!options?.layoutOnly && !live
+                    layoutOnly: !!options?.layoutOnly && !live,
+                    fitRows: initialFit?.measure,
+                    eagerRows: initialFit ? n : 10
                 });
                 loadRoot._chapterSnapshot = snapshot;
             } else if (fullTimeline) {
                 updateHighlightFlags(loadRoot.querySelector('table')._joinedRows, athletesIndex);
             }
             if (mode !== "athlete") {
-                feedLoads.set(loadKey, [maxRows, showViewAll, athleteId, linkNames, options && { ...options, live: false }]);
+                feedLoads.set(loadKey, [initialFit ? rows.length : maxRows, showViewAll, athleteId, linkNames, options && { ...options, live: false }]);
                 if (live) writeSeenAt(mode, rows.reduce((max, r) => Math.max(max, +new Date(r.occurredAt || 0) || 0), 0));
             }
             if(mode === "highlights"){
-                window.__homepageLastRenderIds = currentRowIds;
+                window.__homepageLastRenderIds = rows.map(r => r && r.id ? String(r.id) : '').filter(Boolean);
             }
             clearEventsLoadingState(rows.length ? 'Events loaded.' : 'No events yet.');
         })).catch(()=>scoped(()=>{

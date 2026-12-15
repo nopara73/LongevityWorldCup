@@ -43,7 +43,7 @@ public sealed class RulesetReferenceBrowserTests(
                 const rules = [...document.querySelectorAll('.ruleset-rule > h2')];
                 const links = [...document.querySelectorAll('.documentation-nav-rule')];
                 const numbered = element => /^counter\(/.test(getComputedStyle(element, '::before').content);
-                return rules.length === 4 && links.length === 4 &&
+                return rules.length === 5 && links.length === rules.length &&
                     rules.every(heading => numbered(heading) && parseFloat(getComputedStyle(heading, '::before').width) >= 30) &&
                     links.every(numbered);
             }
@@ -154,6 +154,36 @@ public sealed class RulesetReferenceBrowserTests(
         Assert.Equal(21, await page.Locator("#from-which-biomarkers-can-i-calculate-my-bortz-age-answer .ruleset-term-list li").CountAsync());
         Assert.Equal(new[] { "/about", "/history", "/leaderboard" },
             await page.Locator(".ruleset-next a").EvaluateAllAsync<string[]>("links => links.map(link => link.getAttribute('href'))"));
+    }
+
+    [Theory]
+    [InlineData(390)]
+    [InlineData(1280)]
+    public async Task RuleTitlesLinkToTheirOwnHeadingAndReopenTheSameFragment(int width)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 },
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/ruleset");
+        var rules = page.Locator(".ruleset-rule");
+        foreach (var rule in await rules.AllAsync())
+        {
+            var id = await rule.Locator("h2").GetAttributeAsync("id");
+            Assert.Equal("#" + id, await rule.Locator("h2 a").GetAttributeAsync("href"));
+        }
+        var last = rules.Last;
+        var link = last.Locator("h2 a");
+        await link.ClickAsync();
+        await page.WaitForURLAsync("**/ruleset#the-macleod-amendment");
+        var toggle = last.Locator(".ruleset-rule-toggle");
+        await toggle.ClickAsync();
+        await Assertions.Expect(toggle).ToHaveAttributeAsync("aria-expanded", "false");
+        await link.PressAsync("Enter");
+        await Assertions.Expect(toggle).ToHaveAttributeAsync("aria-expanded", "true");
+        await Assertions.Expect(last.Locator(".ruleset-rule-body")).ToBeVisibleAsync();
     }
 
     [Fact]

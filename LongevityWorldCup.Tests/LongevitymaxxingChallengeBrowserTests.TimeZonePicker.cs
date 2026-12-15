@@ -7,6 +7,20 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
     [Theory]
+    [InlineData(false, "São Paulo", "America/Sao_Paulo")]
+    [InlineData(true, "Zürich", "Europe/Zurich")]
+    public async Task TimeZoneSearch_AccentedCitySelectsTheMatchingZone(bool profile, string city, string zone)
+    {
+        await using var context = await NewTimeZoneContextAsync();
+        var (page, id) = await PrepareTimeZonePickerAsync(context, profile);
+        await page.Locator("#" + id + "Button").ClickAsync();
+        var search = page.Locator("#" + id + "Search");
+        await search.FillAsync(city);
+        await search.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#" + id)).ToHaveValueAsync(zone);
+    }
+
+    [Theory]
     [InlineData(false, 390)]
     [InlineData(true, 1280)]
     public async Task TimeZoneSearch_ReusesUnchangedResultsAndRefreshesOffsetsAcrossDaylightSaving(bool profile, int width)

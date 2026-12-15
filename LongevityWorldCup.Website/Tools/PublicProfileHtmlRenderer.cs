@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using LongevityWorldCup.Website.Business;
 
@@ -19,6 +20,16 @@ public static partial class PublicProfileHtmlRenderer
         html = html.Replace("<div class=\"modal-content\">", $"<div class=\"modal-content is-loading\" data-server-rendered-loading=\"true\" data-athlete-slug=\"{Encode(slug)}\">", StringComparison.Ordinal);
         html = SetContent(html, "athleteName", "Loading...");
         return SetContent(html, "stickyAthleteName", "Loading...");
+    }
+
+    internal static string RenderArchive(string html, PublicLeaderboardSnapshot field, JsonObject profile, DateTime today)
+    {
+        // Use the normal profile projection, but never insert an archived result into the field.
+        if (DateTime.TryParse(profile["Disqualification"]?["AsOf"]?.GetValue<string>(),
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal, out var lastTest))
+            today = lastTest.Date;
+        var archive = new PublicLeaderboardSnapshot(new JsonArray(profile), today);
+        return Render(html, field, archive.Athletes.Single(), today);
     }
 
     public static string Render(string html, PublicLeaderboardSnapshot snapshot, PublicAthlete athlete, DateTime today)
@@ -45,7 +56,8 @@ public static partial class PublicProfileHtmlRenderer
         var profilePic = row.LeaderboardThumbnailUrl ?? "";
         html = Regex.Replace(html, "(<img id=\"modalProfilePic\"\\s+src=\")[^\"]*(\"\\s+alt=\")[^\"]*", match =>
             match.Groups[1].Value + Encode(profilePic) + match.Groups[2].Value + Encode(row.DisplayName + " Profile Picture"));
-        if (athlete.IsPro)
+        var ruling = athlete.Source["Disqualification"];
+        if (athlete.IsPro && ruling is null)
         {
             html = html.Replace("class=\"athlete-profile\" id=\"athlete-profile\"", "class=\"athlete-profile is-pro\" id=\"athlete-profile\"", StringComparison.Ordinal);
             html = html.Replace("class=\"modal-sticky-header\"", "class=\"modal-sticky-header is-pro\"", StringComparison.Ordinal);
@@ -56,8 +68,35 @@ public static partial class PublicProfileHtmlRenderer
             }
         }
 
-        // Match the existing title rule: Ultimate rank in the title unless a
-        // different ranking view is strictly better.
+        if (ruling is not null)
+        {
+            if (ruling["Deceased"]?.GetValue<bool>() == true)
+            {
+                var name = Encode(row.DisplayName) + " <span class=\"profile-deceased\" role=\"img\" aria-label=\"Deceased\">†</span>";
+                html = SetContent(html, "athleteName", name);
+                html = SetContent(html, "stickyAthleteName", name);
+            }
+            html = html.Replace("id=\"athleteRuling\" hidden", "id=\"athleteRuling\"", StringComparison.Ordinal)
+                .Replace(" data-ruling-link", $" data-ruling-link href=\"{Encode(ruling["Ruling"]!.GetValue<string>())}\"", StringComparison.Ordinal)
+                .Replace("class=\"ruling-evidence\"", $"class=\"ruling-evidence\" href=\"{Encode(ruling["Evidence"]!.GetValue<string>())}\"", StringComparison.Ordinal)
+                .Replace("id=\"athleteRankContainer\"", "id=\"athleteRankContainer\" hidden", StringComparison.Ordinal)
+                .Replace("<strong>Chronological age</strong>", "<strong>Age at last test</strong>", StringComparison.Ordinal);
+            html = SetContent(html, "athleteDivision", Encode(row.Division));
+            html = ShowRow(html, "athleteGenerationContainer");
+            html = SetContent(html, "athleteGeneration", Encode(row.Generation));
+            html = SetContent(html, "athleteFlag", Encode(row.Flag));
+        }
+        else
+        {
+            html = PopulateStandings(html, snapshot, row);
+        }
+
+        var completedAge = stats.DobUtc is DateTime dob ? today.Year - dob.Year - (today.Date < dob.AddYears(today.Year - dob.Year) ? 1 : 0) : 0;
+        return PopulateStats(html, snapshot, athlete, completedAge);
+    }
+
+    private static string PopulateStandings(string html, PublicLeaderboardSnapshot snapshot, LeaderboardSnapshotRow row)
+    {
         if (BetterStanding(snapshot, row) is not { } best)
             html = SetContent(html, "athleteName", Encode(row.DisplayName) + $"<span class=\"modal-rank-text\"> (#{row.Rank})</span>");
         else
@@ -82,7 +121,13 @@ public static partial class PublicProfileHtmlRenderer
         html = SetContent(html, "athleteFlag", FlagRouteCatalog.TryCreate(row.Flag, out var flag)
             ? Standing(ahead.Count(a => FlagRouteCatalog.TryCreate(a.Row.Flag, out var other) && other.Slug == flag.Slug) + 1,
                 $"<a class=\"league-link\" href=\"{Encode(flag.Path)}\">{Encode(flag.Name)}</a>") : "");
-        var completedAge = stats.DobUtc is DateTime dob ? today.Year - dob.Year - (today.Date < dob.AddYears(today.Year - dob.Year) ? 1 : 0) : 0;
+        return html;
+    }
+
+    private static string PopulateStats(string html, PublicLeaderboardSnapshot snapshot, PublicAthlete athlete, int completedAge)
+    {
+        var row = athlete.Row;
+        var stats = athlete.Stats;
         html = SetContent(html, "chronologicalAge", completedAge.ToString(System.Globalization.CultureInfo.InvariantCulture));
         html = SetContent(html, "lowestPhenoAge", PublicHtmlFormat.Fixed(stats.LowestPhenoAge));
         html = SetContent(html, "ageReduction", SignedProfile(stats.AgeReduction));

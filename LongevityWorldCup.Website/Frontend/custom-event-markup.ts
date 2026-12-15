@@ -237,7 +237,13 @@
             link: function (label, href) {
                 var target = opts.linkTarget || "_top";
                 var rel = opts.linkRel || "noopener";
-                return '<a href="' + escapeHtml(href.trim()) + '" target="' + escapeHtml(target) + '" rel="' + escapeHtml(rel) + '">' + escapeHtml(label) + "</a>";
+                // Events store absolute URLs for syndication. Keep links to site documents
+                // in the local preview when the document itself hasn't been published yet.
+                var url = href.trim();
+                if (window.location?.hostname === "localhost" || window.location?.hostname === "127.0.0.1") {
+                    url = url.replace(/^https:\/\/longevityworldcup\.com\/(?=(history|ruleset)#)/, "/");
+                }
+                return '<a href="' + escapeHtml(url) + '" target="' + escapeHtml(target) + '" rel="' + escapeHtml(rel) + '">' + escapeHtml(label) + "</a>";
             }
         });
     }

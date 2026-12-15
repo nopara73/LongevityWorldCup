@@ -156,21 +156,31 @@ function loadHomepageHighlights(rowCount) {
         && (board.getAttribute('aria-busy') === 'true' || board.querySelector('.events-recovery'))) return;
     homepageHighlightsRequested = true;
     homepageHighlightsRows = rowCount;
+    // Keep the first desktop fit in one render. The feed scopes document
+    // lookups to its own panel, so capture the neighbouring card here.
+    const card = board && !board.querySelector('tr.main-row') && window.innerWidth > 991
+        ? document.getElementById('lwc-countdown-box') : null;
     let pending;
     callScoped('events-root-index', function () {
         pending = loadEventsTable(rowCount, true, null, true, {
             preserveExistingRows: true,
             useSharedEvents: true,
-            layoutOnly: true
+            layoutOnly: true,
+            initialFit: card && {
+                limit: homepageHighlightsMaxRows,
+                measure(table, rows, focusedId) {
+                    homepageHighlightsRows = desiredHomepageHighlightsRows(table, rows, card, focusedId);
+                    return homepageHighlightsRows;
+                }
+            }
         });
     });
     return pending;
 }
 
-function homepageHighlightsTargetHeight() {
+function homepageHighlightsTargetHeight(card) {
     // The paired card stretches to the taller column. Measure its content,
     // so fitting never uses a height that Highlights itself has inflated.
-    const card = document.getElementById('lwc-countdown-box');
     const body = card?.querySelector('.lwc-merch-body');
     if (!card || !body) return 0;
     const children = [...body.children].filter(child => child.getClientRects().length)
@@ -185,6 +195,27 @@ function homepageHighlightsTargetHeight() {
         + (parseFloat(bodyStyle.paddingTop) || 0) + contentHeight
         + (parseFloat(bodyStyle.paddingBottom) || 0)
         + (parseFloat(getComputedStyle(card).borderBottomWidth) || 0);
+}
+
+function desiredHomepageHighlightsRows(table, rows, card, focusedId) {
+    const readingRows = rows.reduce((count, row, index) =>
+        (focusedId && row.dataset.eventId === focusedId) || row.matches('.is-open, :focus-within')
+            || row.nextElementSibling?.matches('.details-row:focus-within') ? index + 1 : count, 0);
+    if (window.innerWidth <= 991) return Math.max(homepageHighlightsBaseRows, readingRows);
+
+    const target = homepageHighlightsTargetHeight(card) - 28;
+    let height = table.getBoundingClientRect().height;
+    let count = rows.length;
+    if (height < target && count >= homepageHighlightsRows) return Math.min(count + 1, homepageHighlightsMaxRows);
+    while (count > Math.max(1, readingRows)) {
+        const last = rows[count - 1];
+        const details = last.nextElementSibling?.matches('.details-row') ? last.nextElementSibling : null;
+        const remaining = height - last.getBoundingClientRect().height - (details?.getBoundingClientRect().height || 0);
+        if (remaining < target) break;
+        height = remaining;
+        count--;
+    }
+    return count;
 }
 
 async function fitHomepageHighlightsNow() {
@@ -209,21 +240,7 @@ async function fitHomepageHighlightsNow() {
         if (highlightsBoard.querySelector('.events-recovery')) return;
         const rows = [...highlightsBody.querySelectorAll('tr.main-row')];
         if (!rows.length) return;
-        const readingRows = rows.reduce((count, row, index) =>
-            row.matches('.is-open, :focus-within') || row.nextElementSibling?.matches('.details-row:focus-within')
-                ? index + 1 : count, 0);
-        let desired = Math.max(homepageHighlightsBaseRows, readingRows);
-        if (window.innerWidth > 991) {
-            desired = rows.length;
-            const target = homepageHighlightsTargetHeight();
-            const height = highlightsTable.getBoundingClientRect().height;
-            const last = rows.at(-1);
-            const details = last.nextElementSibling?.matches('.details-row') ? last.nextElementSibling : null;
-            const lastHeight = last.getBoundingClientRect().height + (details?.getBoundingClientRect().height || 0);
-            if (height < target - 28 && rows.length >= homepageHighlightsRows) desired++;
-            else if (height - lastHeight >= target - 28) desired--;
-            desired = Math.max(1, readingRows, Math.min(homepageHighlightsMaxRows, desired));
-        }
+        const desired = desiredHomepageHighlightsRows(highlightsTable, rows, document.getElementById('lwc-countdown-box'));
         if (desired === rows.length || (desired === homepageHighlightsRows && rows.length < desired) || visited.has(desired)) return;
         visited.add(rows.length);
         await loadHomepageHighlights(desired);
@@ -509,7 +526,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // Keep a product the visitor already focused or scrolled to in the native strip.
     const focusedProduct = slides.indexOf(document.activeElement);
-    setActiveSlide(focusedProduct >= 0 ? focusedProduct : slideNearestScroll());
+    setActiveSlide(focusedProduct >= 0 ? focusedProduct : phone.matches ? slideNearestScroll() : 0);
     merchCarousel.querySelector('.lwc-merch-mobile-dots').inert = false;
     syncLayout();
     phone.addEventListener('change', syncLayout);

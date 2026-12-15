@@ -53,9 +53,9 @@ public sealed class ImageViewerBrowserTests(
     }
 
     [Theory]
-    [InlineData(1440, 0, 5, "End")]
-    [InlineData(390, 1, 2, "ArrowRight")]
-    public async Task HistoryReader_CloseReturnsToTheSelectedPrint(int width, int from, int to, string key)
+    [InlineData(1440, 0, "End")]
+    [InlineData(390, 1, "ArrowRight")]
+    public async Task HistoryReader_CloseReturnsToTheSelectedPrint(int width, int from, string key)
     {
         await using var context = await Browser.NewContextAsync(new()
         {
@@ -64,6 +64,7 @@ public sealed class ImageViewerBrowserTests(
         var page = await OpenDocumentAsync(context, "/history");
         var prints = page.Locator(".history-evidence-card > img");
         var opening = prints.Nth(from);
+        var target = key == "End" ? prints.Last : prints.Nth(from + 1);
         await opening.FocusAsync();
         await opening.EvaluateAsync("e => e.scrollIntoView({block:'center', inline:'nearest', behavior:'instant'})");
         var readingPosition = await page.EvaluateAsync<double>("scrollY");
@@ -78,12 +79,12 @@ public sealed class ImageViewerBrowserTests(
         await page.Keyboard.PressAsync("Enter");
         await Assertions.Expect(reader).ToHaveAttributeAsync("data-state", "open");
         await page.Keyboard.PressAsync(key);
-        await Assertions.Expect(reader.Locator(".lwc-viewer-picture")).ToHaveAttributeAsync("alt", (await prints.Nth(to).GetAttributeAsync("alt"))!);
+        await Assertions.Expect(reader.Locator(".lwc-viewer-picture")).ToHaveAttributeAsync("alt", (await target.GetAttributeAsync("alt"))!);
         await Assertions.Expect(reader).ToHaveAttributeAsync("data-state", "open");
         await page.EvaluateAsync("history.back()");
         await Assertions.Expect(reader).ToBeHiddenAsync();
-        await Assertions.Expect(prints.Nth(to)).ToBeFocusedAsync();
-        Assert.True(await prints.Nth(to).EvaluateAsync<bool>("""
+        await Assertions.Expect(target).ToBeFocusedAsync();
+        Assert.True(await target.EvaluateAsync<bool>("""
             e => {
                 const r = e.getBoundingClientRect(), strip = e.closest('.history-evidence').getBoundingClientRect();
                 return r.top >= 0 && r.bottom <= innerHeight && r.left >= Math.max(0, strip.left) - 1
@@ -320,7 +321,9 @@ public sealed class ImageViewerBrowserTests(
             HasTouch = true, IsMobile = true, ReducedMotion = ReducedMotion.NoPreference
         });
         var page = await OpenDocumentAsync(context);
-        await page.Locator(".history-evidence-card > img").First.TapAsync();
+        var prints = page.Locator(".history-evidence-card > img");
+        var count = await prints.CountAsync();
+        await prints.First.TapAsync();
         var viewer = page.Locator("dialog.lwc-viewer");
         await Assertions.Expect(viewer).ToHaveAttributeAsync("data-state", "open");
         var cdp = await context.NewCDPSessionAsync(page);
@@ -345,7 +348,7 @@ public sealed class ImageViewerBrowserTests(
             await Touch("touchEnd", 0, returned ? .005 : .5);
             await WaitForFiniteAnimationsAsync(page, ".lwc-viewer, .lwc-viewer *");
             await Assertions.Expect(viewer).ToHaveAttributeAsync("data-state", "open");
-            await Assertions.Expect(viewer).ToHaveAttributeAsync("aria-label", "Image 1 of 6");
+            await Assertions.Expect(viewer).ToHaveAttributeAsync("aria-label", $"Image 1 of {count}");
             await Assertions.Expect(viewer.Locator(".lwc-viewer-ghost:not([hidden])")).ToHaveCountAsync(0);
         }
     }
@@ -359,7 +362,9 @@ public sealed class ImageViewerBrowserTests(
             IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
         });
         var page = await OpenDocumentAsync(context);
-        await page.Locator("img[data-lwc-viewable]:visible").First.TapAsync();
+        var prints = page.Locator(".history-evidence-card > img");
+        var count = await prints.CountAsync();
+        await prints.First.TapAsync();
         var viewer = page.Locator("dialog.lwc-viewer");
         await Assertions.Expect(viewer).ToHaveAttributeAsync("data-state", "open");
         var cdp = await context.NewCDPSessionAsync(page);
@@ -387,7 +392,7 @@ public sealed class ImageViewerBrowserTests(
         await Touch("touchStart", (300, 400, 0));
         await Touch("touchMove", (80, 400, 0));
         await Touch("touchEnd");
-        await Assertions.Expect(viewer.Locator(".lwc-viewer-position")).ToHaveTextAsync("Image 2 of 6");
+        await Assertions.Expect(viewer.Locator(".lwc-viewer-position")).ToHaveTextAsync($"Image 2 of {count}");
         await Touch("touchStart", (190, 400, 0));
         await Touch("touchMove", (190, 600, 0));
         await Touch("touchCancel");

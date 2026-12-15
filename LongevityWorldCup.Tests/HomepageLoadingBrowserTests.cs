@@ -9,14 +9,17 @@ public sealed class HomepageLoadingBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    [Fact]
-    public async Task Homepage_DiscoversTheTitleStylesBeforeStartingTheBody()
+    [Theory]
+    [InlineData(390, ColorScheme.Dark)]
+    [InlineData(1440, ColorScheme.Light)]
+    public async Task Homepage_PaintsBeforeAnyExternalStylesArrive(int width, ColorScheme scheme)
     {
-        await using var context = await NewContextAsync(390);
+        await using var context = await NewContextAsync(width);
         var page = await context.NewPageAsync();
-        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+        await page.EmulateMediaAsync(new() { ColorScheme = scheme });
+        await ObserveFirstScreenPaintAsync(page);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await page.RouteAsync("**/css/aesthetic-system.css*", async route =>
+        await page.RouteAsync("**/*.css*", async route =>
         {
             await release.Task;
             await route.ContinueAsync();
@@ -25,20 +28,17 @@ public sealed class HomepageLoadingBrowserTests(
         try
         {
             await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.Commit });
-            await page.Locator("head #homepage-startup").WaitForAsync(new() { State = WaitForSelectorState.Attached });
-            // The parser has reached the startup script. All four preloads match their
-            // consuming stylesheets, and Chrome is still prioritizing the document head.
-            Assert.True(await page.EvaluateAsync<bool>("""
-                () => !document.body && ['aesthetic', 'type', 'layout', 'depth'].every(name => {
-                    const style = document.head.querySelector(`link[rel=stylesheet][href^="/css/${name}-system.css?"]`);
-                    const preload = document.head.querySelector(`link[rel=preload][as=style][href^="/css/${name}-system.css?"]`);
-                    return !!style && preload?.href === style.href;
-                })
-                """));
+            await page.WaitForFunctionAsync("""
+                () => ['header-title', 'champion-name'].every(id => window.firstScreenPaints.has(id))
+                """);
+            await Assertions.Expect(page.Locator("header .join-game")).ToBeInViewportAsync();
+            await Assertions.Expect(page.Locator(".first .podium-portrait")).ToHaveCSSAsync("border-radius", "50%");
+            Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
         }
         finally { release.TrySetResult(); }
 
         await ExpectHomepageLoadedAsync(page);
+        await Assertions.Expect(page.Locator("#home-preview")).ToHaveCountAsync(0);
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public sealed class HomepageLoadingBrowserTests(
     }
 
     [Fact]
-    public async Task Homepage_PaintsItsTitleWhileIconsAndPodiumStylesArePending()
+    public async Task Homepage_ReleasesPreviewWhileIconsAndDarkStylesArePending()
     {
         await using var context = await NewContextAsync(390);
         var page = await context.NewPageAsync();
@@ -130,7 +130,6 @@ public sealed class HomepageLoadingBrowserTests(
             await release.Task;
             await route.ContinueAsync();
         }
-        await page.RouteAsync("**/css/leaderboard-podium.css*", Hold);
         await page.RouteAsync("**/css/portrait-system.css*", Hold);
         await page.RouteAsync("**/css/dark-system.css*", Hold);
         await page.RouteAsync("**/css/icons.css*", Hold);
@@ -140,6 +139,7 @@ public sealed class HomepageLoadingBrowserTests(
         {
             await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.Commit });
             await page.WaitForFunctionAsync("() => window.firstScreenPaints.has('header-title')");
+            await Assertions.Expect(page.Locator("#home-preview")).ToHaveCountAsync(0);
         }
         finally
         {

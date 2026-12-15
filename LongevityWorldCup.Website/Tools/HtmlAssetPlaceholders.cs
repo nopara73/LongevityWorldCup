@@ -118,6 +118,7 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_TYPE_SYSTEM_CSS}}"] = "/css/type-system.css",
         ["{{ASSET_LAYOUT_SYSTEM_CSS}}"] = "/css/layout-system.css",
         ["{{ASSET_DEPTH_SYSTEM_CSS}}"] = "/css/depth-system.css",
+        ["{{ASSET_DARK_SYSTEM_CSS}}"] = "/css/dark-system.css",
         ["{{ASSET_HOMEPAGE_FIRST_SCREEN_CSS}}"] = "/css/homepage-first-screen.css",
         ["{{ASSET_HOMEPAGE_CSS}}"] = "/css/homepage.css",
         ["{{ASSET_HOMEPAGE_JS}}"] = "/js/homepage.js",
@@ -147,6 +148,7 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_AGE_VISUALIZATION_CSS}}"] = "/css/age-visualization.css",
         ["{{ASSET_EVENT_BOARD_CSS}}"] = "/css/event-board.css",
         ["{{ASSET_HIGHLIGHTS_PAGE_CSS}}"] = "/css/highlights-page.css",
+        ["{{ASSET_HIGHLIGHT_ARTICLE_CSS}}"] = "/css/highlight-article.css",
         ["{{ASSET_HIGHLIGHTS_CALENDAR_JS}}"] = "/js/highlights-calendar.js",
         ["{{ASSET_HIGHLIGHTS_FIGURES_JS}}"] = "/js/highlights-figures.js",
         ["{{ASSET_EVENTS_PAGE_JS}}"] = "/js/events-page.js",
@@ -165,9 +167,10 @@ public static partial class HtmlAssetPlaceholders
     public static string Replace(string html, Func<string, string> appendVersion)
     {
         var versions = new Dictionary<string, string>(StringComparer.Ordinal);
-        return AssetPlaceholder().Replace(html, match =>
+        return AssetReference().Replace(html, match =>
         {
-            if (!Paths.TryGetValue(match.Value, out var path))
+            var path = match.Value;
+            if (path[0] != '/' && !Paths.TryGetValue(match.Value, out path))
                 return match.Value;
 
             if (!versions.TryGetValue(path, out var versionedPath))
@@ -180,6 +183,7 @@ public static partial class HtmlAssetPlaceholders
         });
     }
 
-    [GeneratedRegex(@"\{\{ASSET_[A-Z0-9_]+\}\}", RegexOptions.CultureInvariant)]
-    private static partial Regex AssetPlaceholder();
+    // Markdown pages emit local image paths directly so the source still renders on GitHub.
+    [GeneratedRegex(@"\{\{ASSET_[A-Z0-9_]+\}\}|(?<=<img src="")/assets/content-images/[\w/-]+\.(?:png|jpe?g|webp|avif|svg)(?="")", RegexOptions.CultureInvariant)]
+    private static partial Regex AssetReference();
 }
