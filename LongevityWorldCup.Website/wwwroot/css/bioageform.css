@@ -3676,3 +3676,51 @@ body:has(:is(#phenoAgeForm, #bortzAgeForm)) #lwcToStep2Btn {
     .bioage-update .biomarker-card::after,
     .bioage-update .bioage-biomarker-progress::before { transition: none; }
 }
+
+/* An update can contain measurements without a score for the selected clock. */
+body :is(#phenoAgeResult, #bortzAgeResult):has(.bioage-partial-review) .bioage-result-share {
+    display: none;
+}
+
+.bioage-partial-review {
+    width: min(100%, 26rem);
+    margin: 0 auto;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+.bioage-partial-review > strong {
+    font-size: 1.25rem;
+    color: var(--lwc-ink);
+}
+
+.bioage-clock-coverage {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: baseline;
+    gap: 0.4rem;
+    margin-top: 1rem;
+    font-size: 0.95rem;
+    text-align: left;
+}
+
+.bioage-clock-coverage strong {
+    color: var(--lwc-muted, #52666e);
+    font-size: 0.9rem;
+}
+
+.bioage-clock-coverage.is-scored strong {
+    color: var(--lwc-success, #1f7a38);
+    font-size: 1.1rem;
+}
+
+.bioage-clock-coverage.is-scored {
+    --bioage-tone: var(--lwc-success, #1f7a38);
+}
+
+.bioage-clock-coverage span:last-child {
+    grid-column: 1 / -1;
+    height: 0.375rem;
+    border-radius: 1rem;
+    background: linear-gradient(to right, var(--bioage-tone) var(--coverage), var(--lwc-border, #d6e3e6) var(--coverage));
+}

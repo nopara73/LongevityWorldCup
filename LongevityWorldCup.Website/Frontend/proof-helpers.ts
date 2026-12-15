@@ -128,42 +128,14 @@ var PROOF_CHECKLIST_PROPERTY_TO_LABEL: Readonly<Record<ProofBiomarkerKey, string
 
 var PROOF_CONTEXT_CHECKLIST_LABELS = ['Collection date', 'Lab/report source'];
 
-// Bortz-only biomarkers (not required for PhenoAge).
-var BORTZ_ONLY_BIOMARKER_KEYS: readonly ProofBiomarkerKey[] = [
-    'NeutrophilPc', 'MonocytePc', 'Rbc10e12L', 'MchPg', 'UreaMmolL',
-    'CystatinCMgL', 'Hba1cMmolMol', 'CholesterolMmolL', 'ApoA1GL',
-    'AltUL', 'GgtUL', 'ShbgNmolL', 'VitaminDNmolL'
-];
-
-/**
- * Determine if an athlete is Pro (has any Bortz-only biomarker in latest entry).
- * @param {object} athlete
- * @returns {boolean}
- */
+// A later partial draw does not change an athlete's existing Pro status.
 window.isAthletePro = function (athlete: unknown): boolean {
     if (!isProofObject(athlete)) return false;
     const biomarkers = Reflect.get(athlete, 'Biomarkers');
-    if (!Array.isArray(biomarkers) || biomarkers.length === 0) return false;
-
-    var sorted = biomarkers.slice().sort(function (a: unknown, b: unknown) {
-        var aDateValue = isProofObject(a) ? Reflect.get(a, 'Date') : null;
-        var bDateValue = isProofObject(b) ? Reflect.get(b, 'Date') : null;
-        var aDate = aDateValue ? new Date(String(aDateValue)).getTime() : NaN;
-        var bDate = bDateValue ? new Date(String(bDateValue)).getTime() : NaN;
-        if (isNaN(aDate) && isNaN(bDate)) return 0;
-        if (isNaN(aDate)) return 1;
-        if (isNaN(bDate)) return -1;
-        return bDate - aDate;
-    });
-
-    var latest: unknown = sorted[0] || biomarkers[0] || {};
-    for (var i = 0; i < BORTZ_ONLY_BIOMARKER_KEYS.length; i++) {
-        var key = BORTZ_ONLY_BIOMARKER_KEYS[i];
-        if (key === undefined) continue;
-        var val = isProofObject(latest) ? Reflect.get(latest, key) : undefined;
-        if (hasFiniteBiomarkerValue(val)) return true;
-    }
-    return false;
+    return (Array.isArray(biomarkers) && biomarkers.some((entry: unknown) =>
+        isProofObject(entry) && PROOF_CHECKLIST_ORDER.every(key => hasFiniteBiomarkerValue(Reflect.get(entry, key)))))
+        || ['LowestBortzAge', 'BortzAgeDifference', 'BortzAgeDiffFromBaseline']
+            .some(key => hasFiniteBiomarkerValue(Reflect.get(athlete, key)));
 };
 
 function hasFiniteBiomarkerValue(value: unknown): boolean {

@@ -170,7 +170,7 @@ public sealed class BioageRankPreviewBrowserTests(
         var page = await context.NewPageAsync();
         var errors = new List<string>();
         page.PageError += (_, error) => errors.Add(error);
-        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, path);
+        await BioageFlowBrowserTests.OpenCalculatorForResultRevealAsync(page, path);
         await page.WaitForFunctionAsync("() => Boolean(window.LwcBioAgeRankPreview)");
         await page.EvaluateAsync(
             """
@@ -240,7 +240,7 @@ public sealed class BioageRankPreviewBrowserTests(
             window.getSharedAthletes = () => new Promise(resolve => window.__rankResolvers.push(resolve));
             """);
         var page = await context.NewPageAsync();
-        await page.GotoAsync(path);
+        await BioageFlowBrowserTests.OpenCalculatorForResultRevealAsync(page, path);
         await page.WaitForFunctionAsync("() => Boolean(window.LwcBioAgeRankPreview)");
         await page.EvaluateAsync(
             """
