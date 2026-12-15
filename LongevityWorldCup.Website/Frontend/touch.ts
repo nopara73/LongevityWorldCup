@@ -330,6 +330,7 @@ interface Window {
     function growTargets(): void {
         if (!coarse.matches) return;
         const scope = document.querySelector("dialog:modal") ?? document;
+        const orderedRows = scope.querySelector(".leaderboard--ordered > table > tbody");
         const skippedMonths = new Set<Element>();
         if (scope === document && feedHitAreas) {
             feedHitAreas.disconnect();
@@ -348,6 +349,9 @@ interface Window {
         const measured: Array<{ element: HTMLElement; rect: DOMRect }> = [];
         for (const element of scope.querySelectorAll(`${tappable}, ${smallControls}`)) {
             if (!(element instanceof HTMLElement) || element.closest("[hidden], [inert]")) continue;
+            // Measuring links inside a skipped row forces the browser to lay
+            // out that athlete and its controls immediately after every sort.
+            if (orderedRows?.contains(element) && element.checkVisibility?.({ contentVisibilityAuto: true }) === false) continue;
             const month = skippedMonths.size ? element.closest("tbody") : null;
             if (month && skippedMonths.has(month)) continue;
             const rect = element.getBoundingClientRect();

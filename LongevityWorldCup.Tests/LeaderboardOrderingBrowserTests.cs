@@ -286,6 +286,58 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeVisibleAsync();
     }
 
+    [Fact]
+    public async Task PhoneSort_DefersDistantRowsWithoutMeasuringTheirControls()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true, IsMobile = true,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAsync(page, "/leaderboard?sort=crp&then=lastTest");
+        await Loaded(page);
+        var heading = page.Locator("th[data-order-key=lastTest] button");
+        await heading.ScrollIntoViewIfNeededAsync();
+        await page.EvaluateAsync("""
+            () => {
+                const bounds = Element.prototype.getBoundingClientRect;
+                window.distantReads = 0;
+                HTMLAnchorElement.prototype.getBoundingClientRect = function () {
+                    if (this.matches('.leaderboard tbody tr[data-athlete-name] .athlete-name')
+                        && !this.checkVisibility({contentVisibilityAuto:true})
+                        && bounds.call(this.closest('tr')).top > innerHeight * 5) window.distantReads++;
+                    return bounds.call(this);
+                };
+            }
+            """);
+        await heading.TapAsync();
+        await page.EvaluateAsync("""
+            async () => {
+                await new Promise(requestAnimationFrame);
+                window.LwcTouch.refresh();
+                await new Promise(requestAnimationFrame);
+            }
+            """);
+        Assert.Equal(0, await page.EvaluateAsync<int>("distantReads"));
+
+        // A previously skipped name can wrap just above the rail's destination.
+        // The chosen athlete should still land directly below the pinned head.
+        await Rows(page).Nth(25).ScrollIntoViewIfNeededAsync();
+        var tick = page.Locator(".lb-rail-tick").Nth(2);
+        await Assertions.Expect(tick).ToBeInViewportAsync();
+        var index = await tick.EvaluateAsync<int>("button => Number(button.dataset.index)");
+        var target = Rows(page).Nth(index);
+        var name = target.Locator(".athlete-name");
+        Assert.False(await name.EvaluateAsync<bool>("el => el.checkVisibility({contentVisibilityAuto:true})"));
+        await Rows(page).Nth(index - 3).Locator(".athlete-name").EvaluateAsync("el => el.textContent = 'Marie-Claude Geneviève Van den Broeck Johannsdottir'");
+        await tick.TapAsync();
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(name).ToBeInViewportAsync();
+        var gap = await target.EvaluateAsync<double>("row => row.getBoundingClientRect().top - row.closest('table').tHead.getBoundingClientRect().bottom");
+        Assert.InRange(gap, 2, 6);
+    }
+
     [Theory]
     [InlineData(1280)]
     [InlineData(390)]
