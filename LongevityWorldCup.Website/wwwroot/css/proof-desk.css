@@ -96,11 +96,9 @@
         background: var(--lwc-surface-muted);
     }
 
-    /* Back leads on the left whatever order the dock left the buttons in;
-       a lone Back keeps that place instead of centring itself. */
+    /* Inline and docked actions share the same reading and tab order. */
     :root body .proof-upload-main > .proof-upload-final-actions:not(.flow-action-stack--docked) > .option-button {
-        flex: 1 1 min-content;
-        order: 2;
+        flex: 1 1 min(100%, 12rem);
         width: auto;
         min-width: 0;
         margin: 0;
@@ -108,7 +106,6 @@
 
     :root body .proof-upload-main > .proof-upload-final-actions:not(.flow-action-stack--docked) > .back-button.flow-action--icon-left {
         flex: 0 0 auto !important;
-        order: 1;
         width: 8.5rem !important;
         max-width: 100% !important;
         margin: 0 !important;
@@ -144,7 +141,7 @@
         flex-direction: column;
         align-items: center;
         gap: 1.1rem;
-        padding: clamp(1.5rem, 4vw, 2.5rem) clamp(1.1rem, 4vw, 2.5rem) 0.5rem;
+        padding: clamp(1rem, 4vw, 2.5rem) clamp(1.1rem, 4vw, 2.5rem) 0.5rem;
         text-align: center;
     }
 
@@ -177,7 +174,7 @@
     :root body .proof-upload-main .proof-upload-start .options-container.proof-upload-primary-action {
         width: min(100% - 2rem, 360px);
         margin: 0 auto;
-        padding: 1rem 0 clamp(1.5rem, 4vw, 2.25rem);
+        padding: 1rem 0 clamp(1rem, 4vw, 2.25rem);
         border: 0;
         background: none;
     }
@@ -345,6 +342,40 @@
     :root body .proof-upload-main > .options-container.proof-upload-final-actions:not(.flow-action-stack--docked),
     :root body .proof-upload-main > .flow-action-dock-placeholder {
         margin-top: 1rem;
+    }
+}
+
+/* Leave room for the focus ring when tabbing into inline actions. */
+.proof-upload-main > .proof-upload-final-actions > .option-button {
+    scroll-margin-block: 0.5rem;
+}
+
+/* On narrow screens give enlarged labels the space beside their icons. */
+@media (max-width: 768px) {
+    .proof-upload-main .proof-upload-final-actions > .option-button.flow-action {
+        gap: 0.5em;
+        padding-inline: min(1rem, 16px);
+    }
+
+    .proof-upload-main .proof-upload-final-actions > .option-button.flow-action > i {
+        position: static;
+        flex: none;
+        transform: none;
+    }
+
+    .proof-upload-main .proof-upload-final-actions .back-button .flow-action__label {
+        width: auto;
+    }
+}
+
+@media (max-width: 600px) and (min-height: 481px) {
+    :root body.play-flow-route .proof-upload-main {
+        margin-top: 0.75rem;
+    }
+
+    :root body .proof-upload-main .proof-upload-head {
+        padding-block: 0.75rem;
+        margin-bottom: 0.75rem;
     }
 }
 
