@@ -219,7 +219,7 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
     [InlineData("failure")]
     [InlineData("invalid")]
     [InlineData("stalled")]
-    public async Task UnavailableStandings_ReturnFinishLineToActions(string mode)
+    public async Task UnavailableStandings_HandTheTimelineStraightToTheActions(string mode)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         if (mode == "stalled")
@@ -235,7 +235,8 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
         var page = await context.NewPageAsync();
         await page.GotoAsync("/rejuvenation-olympics");
         await Assertions.Expect(page.Locator(".ro-standings")).ToHaveCountAsync(0, new() { Timeout = 15000 });
-        Assert.Contains("conic-gradient", await page.Locator(".ro-actions").EvaluateAsync<string>("e => getComputedStyle(e,'::before').backgroundImage"));
+        Assert.True(await page.Locator(".ro-actions").EvaluateAsync<bool>(
+            "e => Math.abs(e.getBoundingClientRect().top - document.querySelector('.ro-timeline').getBoundingClientRect().bottom) <= 1"));
         await Assertions.Expect(page.Locator(".ro-actions a").First).ToBeVisibleAsync();
         await ExpectNoHorizontalOverflowAsync(page);
     }
@@ -290,6 +291,19 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
             e => [...e.querySelectorAll('[data-value]')].every(s => s.textContent ===
                 (Number(s.dataset.value)>0?'+':'') + Number(s.dataset.value).toFixed(Number(s.dataset.decimals)) + ' years')
             """));
+    }
+
+    [Fact]
+    public async Task JumpToFooter_SettlesSkippedBandsWithoutWaitingForAScrollBack()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 844, Height = 390 } });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/rejuvenation-olympics");
+        await page.Locator(".ro-standings.is-ready").WaitForAsync();
+        await page.EvaluateAsync("() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })");
+        await Assertions.Expect(page.Locator(".ro-standings.is-settled")).ToHaveCountAsync(1);
+        await Assertions.Expect(page.Locator(".ro-timeline-heading")).ToHaveCSSAsync("opacity", "1");
+        await Assertions.Expect(page.Locator(".ro-button")).ToHaveCSSAsync("opacity", "1");
     }
 
     [Fact]
