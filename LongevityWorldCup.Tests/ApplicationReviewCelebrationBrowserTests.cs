@@ -253,6 +253,104 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
     }
 
     [Theory]
+    [InlineData("edit-profile", "Edit review", "application")]
+    [InlineData("proof-upload", "Result review", "application")]
+    [InlineData("proof-upload", "Result review", "result")]
+    public async Task Review_RefreshKeepsTheHandoffSeparateFromAnotherInvoice(string source, string title, string invoiceKind)
+    {
+        await using var context = await NewReviewContextAsync(390, 844, "dark");
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/health");
+        await page.EvaluateAsync("""
+            ([source, invoiceKind]) => {
+                sessionStorage.setItem('came-from', source);
+                sessionStorage.setItem('reviewSubmission', JSON.stringify({
+                    kind: source === 'proof-upload' ? 'result' : 'edit', id: 'current'
+                }));
+                sessionStorage.setItem('contactEmail', 'current@example.test');
+                localStorage.setItem('pendingPaymentInvoicePersistent', JSON.stringify({
+                    invoiceId:'other-invoice', submissionType:invoiceKind, submissionId:'other', accountEmail:'other@example.test'
+                }));
+            }
+            """, new[] { source, invoiceKind });
+        var checks = 0;
+        await page.RouteAsync("**/api/application/payment-status", route =>
+        {
+            Interlocked.Increment(ref checks);
+            return route.FulfillAsync(new() { Status = 503 });
+        });
+
+        await NavigateAndSettleAsync(page, "/review");
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("current@example.test");
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator("#appReviewText")).ToHaveTextAsync(title);
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("current@example.test");
+        await Assertions.Expect(page.Locator("[data-step='payment']")).ToBeHiddenAsync();
+        Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('hasApplication')"));
+        Assert.Equal("other-invoice", await page.EvaluateAsync<string>("JSON.parse(localStorage.pendingPaymentInvoicePersistent).invoiceId"));
+        Assert.Equal(0, Volatile.Read(ref checks));
+    }
+
+    [Theory]
+    [InlineData("application", "Application review")]
+    [InlineData("result", "Result review")]
+    public async Task Review_RefreshAfterPaymentKeepsTheContactWithoutReopeningCheckout(string kind, string title)
+    {
+        await using var context = await NewReviewContextAsync(1440, 900, "light");
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/health");
+        await page.EvaluateAsync("""
+            kind => {
+                sessionStorage.setItem('pendingPaymentInvoice', JSON.stringify({
+                    invoiceId:'invoice', submissionType:kind, submissionId:'submitted', accountEmail:'paid@example.test'
+                }));
+                sessionStorage.setItem('contactEmail', 'stale@example.test');
+            }
+            """, kind);
+        await page.RouteAsync("**/api/application/payment-status", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """{"checkedInvoice":true,"isPaid":true}"""
+        }));
+        await NavigateAndSettleAsync(page, "/review");
+        await Assertions.Expect(page.Locator("[data-step='payment']")).ToHaveClassAsync("is-done");
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator("#appReviewText")).ToHaveTextAsync(title);
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("paid@example.test");
+        await Assertions.Expect(page.Locator("[data-step='payment']")).ToBeHiddenAsync();
+        Assert.Null(await page.EvaluateAsync<string?>("sessionStorage.getItem('pendingPaymentInvoice')"));
+        Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('contactEmail')"));
+    }
+
+    [Fact]
+    public async Task Review_BackToAnOlderResultDoesNotPickUpTheNextSubmission()
+    {
+        await using var context = await NewReviewContextAsync(390, 844, "light");
+        var page = await context.NewPageAsync();
+        await page.RouteAsync("**/api/application/payment-status", route => route.FulfillAsync(new() { Status = 503 }));
+        await page.GotoAsync("/health");
+        await page.EvaluateAsync("""
+            sessionStorage.setItem('reviewSubmission', JSON.stringify({kind:'result', id:'first'}));
+            sessionStorage.setItem('contactEmail', 'first@example.test');
+            """);
+        await NavigateAndSettleAsync(page, "/review?from=proof-upload");
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("first@example.test");
+        await page.GotoAsync("/health");
+        await page.EvaluateAsync("""
+            sessionStorage.setItem('reviewSubmission', JSON.stringify({kind:'result', id:'second'}));
+            sessionStorage.setItem('contactEmail', 'second@example.test');
+            sessionStorage.setItem('pendingPaymentInvoice', JSON.stringify({
+                invoiceId:'next-invoice', submissionType:'result', submissionId:'second', accountEmail:'second@example.test'
+            }));
+            """);
+        await page.GoBackAsync();
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("the email address you provided");
+        await Assertions.Expect(page.Locator("[data-step='payment']")).ToBeHiddenAsync();
+        Assert.Equal("second@example.test", await page.EvaluateAsync<string>("sessionStorage.contactEmail"));
+        Assert.Equal("next-invoice", await page.EvaluateAsync<string>("JSON.parse(sessionStorage.pendingPaymentInvoice).invoiceId"));
+    }
+
+    [Theory]
     [InlineData("{\"checkedInvoice\":false,\"isPaid\":true}", "is-waiting")]
     [InlineData("{\"success\":false,\"checkedInvoice\":true,\"isPaid\":true}", "is-waiting")]
     [InlineData("{\"checkedInvoice\":true,\"isPaid\":\"false\"}", "is-waiting")]

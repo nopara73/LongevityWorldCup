@@ -1670,6 +1670,8 @@ public sealed class AestheticSystemBrowserTests(
     {
         await page.SetViewportSizeAsync(1920, 900);
         await NavigateAndSettleAsync(page, "/review");
+        // The seal scales from 30%. Its bounding box only marks the layout edge after arrival.
+        await WaitForFiniteAnimationsAsync(page, ".application-review-seal");
         try
         {
             foreach (var fontSize in new[] { 16, 32 })
