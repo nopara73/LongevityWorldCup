@@ -23,6 +23,8 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_BADGES_JS}}"] = "/js/badges.js",
         ["{{ASSET_BEAN_WAITING_PNG}}"] = "/assets/content-images/bean-waiting.png",
         ["{{ASSET_BEAN_WAITING_WEBP}}"] = "/assets/content-images/bean-waiting.webp",
+        ["{{ASSET_BEAN_WAITING_STRIP_JPG}}"] = "/assets/content-images/bean-waiting-strip.jpg",
+        ["{{ASSET_BEAN_WAITING_STRIP_WEBP}}"] = "/assets/content-images/bean-waiting-strip.webp",
         ["{{ASSET_BIOAGEFORM_CSS}}"] = "/css/bioageform.css",
         ["{{ASSET_BORTZ_AGE_JS}}"] = "/js/bortz-age.js",
         ["{{ASSET_RO_GUIDE_CSS}}"] = "/css/ro-guide.css",
