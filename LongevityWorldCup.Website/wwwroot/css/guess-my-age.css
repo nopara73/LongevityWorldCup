@@ -1040,7 +1040,7 @@
     overflow: hidden;
 }
 
-/* Leave the submitted value where the player put it, then dim it behind the answer. */
+/* Fade once during travel. Only a settled miss brings the guess back. */
 #gmaBubble.gma-bubble-inactive {
     top: 0;
     bottom: auto;
@@ -2025,9 +2025,6 @@
 #detailsModal .gma-card:has(.gma-gap[data-tone="plain"]) {
     --gma-empty-row: min(56px, var(--gma-dock-height, 3.5rem));
     grid-template-rows: auto auto auto max(0px, var(--gma-empty-row) - var(--gma-stack-room, 0px));
-}
-#detailsModal .gma-card:has(.gma-gap[data-tone="plain"]) .gma-actions {
-    display: none;
 }
 /* When there is a banner, the hidden actions still size its shared dock. */
 #detailsModal .gma-actions.gma-actions-hide {
