@@ -722,7 +722,8 @@
         athleteData: AgeVisualizationAthlete | null | undefined,
         athleteResults: readonly AgeVisualizationAthlete[] | null | undefined,
         history?: AgeVisualizationHistory,
-        loadChart?: () => Promise<unknown>
+        loadChart?: () => Promise<unknown>,
+        initialClock?: 'pheno' | 'bortz'
     ): void {
         var wrapper = document.getElementById('ageRadarWrapper');
         var fallback = document.getElementById('ageRadarFallback');
@@ -881,7 +882,7 @@
         }
         if (tabPheno) tabPheno.onkeydown = handleClockKey;
         if (tabBortz) tabBortz.onkeydown = handleClockKey;
-        selectClock(hasBortz);
+        selectClock(hasBortz && !(hasPheno && initialClock === 'pheno'));
 
         function renderRadar(): void {
             if (buildGeneration !== radarBuildGeneration || !wrapper || !fallback) return;

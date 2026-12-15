@@ -1883,6 +1883,7 @@
         let lastCalculatedPhenoAge = NaN;
         function hideCalculatedResult() {
             isResultCalculated = false;
+            window.LwcBioAgeRankPreview?.clear('bortzAgeRankPreview');
             document.getElementById('bortzAgeResult')?.classList.remove('show');
             document.getElementById('continueButton')?.classList.remove('show');
             updateCalculateButton();
@@ -2131,6 +2132,9 @@
             const ageCategory = ageDiff < -2 ? 'age-excellent' : (ageDiff < 0 ? 'age-good' : 'age-average');
             const bortzRankPreview = {
                 clock: 'bortz',
+                measurements: panel.values,
+                reportedCrp: Boolean(bioageFlow.readCrpEntry().report),
+                updating: isUpdate ? athlete : null,
                 ageReduction: ageDiff,
                 dateOfBirth: new Date(year, month, day)
             };
