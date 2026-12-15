@@ -239,9 +239,8 @@
     display: inline-flex !important;
 }
 
-/* during guess mode, hide everything under athlete-profile except pic, name & slider */
-/* .portrait-wrapper contains #modalProfilePic; keep it visible so the picture shows */
-.modal-content.guess-mode .athlete-profile > *:not(#modalProfilePic):not(#guessAgeContainer):not(.portrait-wrapper) {
+/* Keep the profile's ranking tiles and links out of the game grid and tab order. */
+#detailsModal .modal-content.guess-mode #athlete-profile > :not(#guessAgeContainer):not(.portrait-wrapper) {
     display: none;
 }
 
@@ -259,7 +258,7 @@
     --gma-portrait-max: min(360px, 68vw);
     --gma-portrait-min: 112px;
     --gma-overlap: clamp(1.75rem, 4.5vh, 2.75rem);
-    --gma-top-room: 3.5rem;
+    --gma-top-room: 56px;
     --gma-bottom-room: 0.75rem;
     --gma-dock-height: 3.5rem;
     --gma-bezel-gap: clamp(9px, 1.4vh, 14px);
@@ -1045,14 +1044,9 @@
 #gmaBubble.gma-bubble-inactive {
     top: 0;
     bottom: auto;
-    opacity: 0.4;
+    opacity: 0;
     transform: translateX(-50%) scale(0.92);
     z-index: 2;
-}
-
-/* Keep the answer legible when both values occupy the same part of the ruler. */
-#gmaBubble.gma-bubble-inactive.gma-bubble-overlap {
-    opacity: 0;
 }
 
 /* Smooth transitions on track, thumb & bubbles */
@@ -1746,7 +1740,7 @@
 #detailsModal .gma-card {
     --gma-ruler-room: 1.1rem;
     --gma-card-inset: clamp(1rem, 4vw, 2.25rem);
-    --gma-slider-gap: clamp(0.85rem, 2.2vh, 1.35rem);
+    --gma-slider-gap: clamp(14px, 2.2vh, 22px);
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto auto minmax(var(--gma-dock-height, 3.5rem), auto);
@@ -1766,7 +1760,7 @@
     padding:
         calc(var(--gma-overlap, 0px) + var(--gma-bezel-gap, 0px) + clamp(0.6rem, 1.6vh, 1rem))
         var(--gma-card-inset)
-        clamp(1rem, 2.6vh, 1.6rem);
+        clamp(16px, 2.6vh, 26px);
 }
 #detailsModal .gma-avatar {
     background: rgba(255,255,255,.08);
@@ -1812,10 +1806,11 @@
     to { opacity: 1; transform: none; }
 }
 #detailsModal .gma-slider-wrap {
+    --gma-travel: calc(100% - var(--gma-thumb, 64px));
     grid-area: slider;
     justify-self: stretch;
     width: auto;
-    margin: 0 var(--gma-slider-inset, 0.25rem) var(--gma-slider-gap);
+    margin: var(--gma-stack-room, 0px) var(--gma-slider-inset, 0.25rem) var(--gma-slider-gap);
     padding-top: var(--gma-bubble-room, 5rem);
     padding-bottom: var(--gma-ruler-room);
 }
@@ -1846,10 +1841,17 @@
     filter: drop-shadow(0 0 3px var(--gma-ruler-major));
 }
 
-/* Track and guess bubble share the native thumb's travel even as the dialog resizes. */
+/* The fill and both numbers use the native thumb's travel, including during resize. */
 #detailsModal #gmaRange,
+#detailsModal #gmaRealBubble,
+#detailsModal .gma-gap,
 #detailsModal #gmaBubble {
-    --percent: calc(var(--gma-thumb, 64px) / 2 + (100% - var(--gma-thumb, 64px)) * var(--gma-frac));
+    --percent: calc(var(--gma-thumb, 64px) / 2 + var(--gma-travel) * var(--gma-frac));
+}
+#detailsModal .gma-gap {
+    left: var(--percent);
+    width: calc(var(--gma-travel) * var(--gma-distance));
+    top: calc(100% - var(--gma-ruler-room));
 }
 #detailsModal .gma-payoff-region,
 #detailsModal .gma-actions {
@@ -1898,10 +1900,7 @@
     font-size: var(--gma-bubble-font, 2.6rem);
     line-height: 1;
     padding: var(--gma-bubble-pad, 0.7rem 1.4rem);
-}
-/* The bubble stays centered on the thumb at either end. With enlarged text,
-   its padding can use only the space between the thumb center and the card edge. */
-#detailsModal #gmaBubble {
+    /* At either end, limit padding so enlarged numbers stay centered inside the card. */
     box-sizing: border-box;
     max-inline-size: calc(var(--gma-thumb, 64px) + 2 * (var(--gma-card-inset) + var(--gma-slider-inset, 0.25rem)));
 }
@@ -1946,8 +1945,7 @@
     border-left-color: var(--athlete-modal-cream-border, rgba(246,244,237,.52));
     border-bottom-color: var(--athlete-modal-cream-border, rgba(246,244,237,.52));
 }
-/* After the reveal the guess stays on the ruler as an outline in the miss line's tone,
-   bottom-aligned with the answer. Beside the answer it has no pin; the line keeps the distance. */
+/* Only a guess still pointing directly at its tick gets a pin. */
 #detailsModal #gmaBubble.gma-bubble-settled {
     --gma-guess-tone: var(--athlete-modal-cream, rgba(246,244,237,.92));
     opacity: 1;
@@ -2022,7 +2020,16 @@
     color: rgba(12,16,16,.94);
     box-shadow: 0 0.65rem 1.55rem rgba(0,0,0,.32), 0 1px 0 rgba(255,255,255,.68) inset;
 }
-/* Hidden actions still size the shared dock, including when enlarged labels wrap it. */
+/* A plain miss reuses the empty button row for a stacked guess. Don't reserve
+   multiple rows of invisible buttons when text is enlarged. */
+#detailsModal .gma-card:has(.gma-gap[data-tone="plain"]) {
+    --gma-empty-row: min(56px, var(--gma-dock-height, 3.5rem));
+    grid-template-rows: auto auto auto max(0px, var(--gma-empty-row) - var(--gma-stack-room, 0px));
+}
+#detailsModal .gma-card:has(.gma-gap[data-tone="plain"]) .gma-actions {
+    display: none;
+}
+/* When there is a banner, the hidden actions still size its shared dock. */
 #detailsModal .gma-actions.gma-actions-hide {
     max-height: none;
     animation: gma-stage-actions-exit var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease) both !important;
@@ -2091,7 +2098,7 @@
 
     #detailsModal .modal-content.guess-mode #athlete-profile {
         --gma-portrait-max: min(320px, 66vw);
-        --gma-top-room: 3.25rem;
+        --gma-top-room: 52px;
         --gma-dock-height: 3.25rem;
         --gma-thumb: 56px;
         --gma-track: 2.6rem;
@@ -2142,7 +2149,7 @@
         margin: 2vh auto;
     }
     #detailsModal .modal-content.guess-mode #athlete-profile {
-        --gma-top-room: 3rem;
+        --gma-top-room: 48px;
         --gma-overlap: 1.75rem;
         --gma-dock-height: 3.25rem;
         --gma-thumb: 52px;
@@ -2156,7 +2163,7 @@
 @media (max-height: 680px) {
     #detailsModal .modal-content.guess-mode #athlete-profile {
         --gma-portrait-min: 96px;
-        --gma-top-room: 2.75rem;
+        --gma-top-room: 44px;
         --gma-bottom-room: 0.25rem;
         --gma-overlap: 1.4rem;
         --gma-dock-height: 2.9rem;
@@ -2177,7 +2184,7 @@
 }
 
 /* Landscape phones have no height to stack in, so the portrait stands to the card's left. */
-@media (min-width: 640px) and (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {
+@media (min-width: 560px) and (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {
     #detailsModal .modal-content.guess-mode {
         width: calc(100vw - .75rem);
         height: calc(100dvh - .75rem);
@@ -2192,10 +2199,6 @@
         --gma-dock-height: 2.75rem;
         --gma-thumb: 44px;
         --gma-track: 2rem;
-        --gma-bubble-font: 1.45rem;
-        --gma-bubble-pad: .35rem .75rem;
-        --gma-bubble-room: 3.1rem;
-        --gma-button-font: .9rem;
         grid-template-columns: auto minmax(0, 540px);
         grid-template-rows: minmax(min-content, 1fr);
         justify-content: center;
@@ -2230,7 +2233,6 @@
 
     #detailsModal .modal-content.guess-mode .gma-heading,
     #detailsModal .modal-content.guess-mode .chrono-age-heading {
-        font-size: clamp(1.35rem, 6vh, 1.75rem);
         margin-bottom: .2rem;
     }
 
@@ -2240,6 +2242,19 @@
         min-width: 100%;
         overflow: visible;
         white-space: normal;
+    }
+}
+
+@media (min-width: 640px) and (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {
+    #detailsModal .modal-content.guess-mode #athlete-profile {
+        --gma-bubble-font: 1.45rem;
+        --gma-bubble-pad: .35rem .75rem;
+        --gma-bubble-room: 3.1rem;
+        --gma-button-font: .9rem;
+    }
+    #detailsModal .modal-content.guess-mode .gma-heading,
+    #detailsModal .modal-content.guess-mode .chrono-age-heading {
+        font-size: clamp(1.35rem, 6vh, 1.75rem);
     }
 }
 

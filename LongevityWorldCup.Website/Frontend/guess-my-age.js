@@ -160,8 +160,6 @@ const resetObserver = new MutationObserver(mutations => {
         gmaCard.style.removeProperty('--gma-exit-height');
         gmaCard.classList.remove('is-submitting', 'is-revealing');
 
-        gmaBubble.classList.remove('gma-bubble-inactive', 'gma-bubble-overlap', 'gma-bubble-settled', 'gma-bubble-beside');
-
         const oldRealBubble = document.getElementById('gmaRealBubble');
         if (oldRealBubble) oldRealBubble.remove();
         document.getElementById('gmaGap')?.remove();
@@ -213,51 +211,6 @@ function gmaRangeFraction(age) {
     return max === min ? 0 : (clampGmaAge(age) - min) / (max - min);
 }
 
-function gmaGeometryForAge(age) {
-    const ratio = gmaRangeFraction(age);
-    // Bubbles and the miss line use the slider wrap's local CSS coordinates. Viewport
-    // rectangles already include the card's celebration scale/rotation and would apply
-    // that transform a second time when assigned to `left`.
-    const rangeWidth = gmaRange.offsetWidth;
-    const thumbSize = Number.parseFloat(
-        getComputedStyle(gmaRange).getPropertyValue('--gma-thumb-size')) || 64;
-
-    if (rangeWidth <= 0 || gmaSliderWrap.offsetWidth <= 0) {
-        return {
-            bubbleLeft: null,
-            fillPercent: ratio * 100
-        };
-    }
-
-    const thumbCenter = (thumbSize / 2)
-        + (ratio * Math.max(0, rangeWidth - thumbSize));
-    return {
-        bubbleLeft: gmaRange.offsetLeft + thumbCenter,
-        fillPercent: (thumbCenter / rangeWidth) * 100
-    };
-}
-
-function positionGmaBubble(element, age) {
-    const geometry = gmaGeometryForAge(age);
-    element.dataset.age = String(age);
-    element.style.left = geometry.bubbleLeft == null
-        ? `${geometry.fillPercent}%`
-        : `${geometry.bubbleLeft}px`;
-    if (element.id === 'gmaRealBubble' && geometry.bubbleLeft != null) {
-        const guessedLeft = Number.parseFloat(gmaBubble.style.left);
-        const separation = (gmaBubble.offsetWidth + element.offsetWidth) / 2 + 8;
-        gmaBubble.classList.toggle('gma-bubble-overlap',
-            Math.abs(guessedLeft - geometry.bubbleLeft) < separation);
-    }
-    return geometry;
-}
-
-function setGmaRangeProgress(age) {
-    const geometry = gmaGeometryForAge(age);
-    gmaRange.dataset.visualAge = String(age);
-    gmaRange.style.setProperty('--percent', `${geometry.fillPercent}%`);
-}
-
 function mountGmaDial() {
     if (gmaDial || !modalContent.classList.contains('guess-mode')) return;
     gmaDial = document.createElement('span');
@@ -282,7 +235,9 @@ function syncRange(event) {
 
     if (!event) {
         // The reveal can leave explicit positions behind. A fresh round follows the native thumb again.
-        gmaRange.style.removeProperty('--percent');
+        gmaRange.style.removeProperty('--gma-frac');
+        gmaCard.style.removeProperty('--gma-stack-room');
+        gmaBubble.classList.remove('gma-bubble-inactive', 'gma-bubble-settled', 'gma-bubble-beside');
         gmaBubble.style.removeProperty('left');
         gmaBubble.style.removeProperty('top');
         delete gmaBubble.dataset.tone;
@@ -357,41 +312,48 @@ function positionGmaRevealBubble(realBubble, age) {
     // The slider bounds the marker's position, but an athlete can be older than its maximum.
     const clampedAge = clampGmaAge(age);
     realBubble.textContent = Math.round(age);
-    positionGmaBubble(realBubble, clampedAge);
+    // Use the thumb's CSS travel for both the fill and the answer. The submitted guess
+    // keeps its original fraction on the wrapper throughout the animation.
+    const fraction = gmaRangeFraction(clampedAge);
+    realBubble.dataset.age = String(clampedAge);
+    realBubble.style.setProperty('--gma-frac', fraction);
     gmaRange.value = Math.round(clampedAge);
-    setGmaRangeProgress(clampedAge);
+    gmaRange.dataset.visualAge = String(clampedAge);
+    gmaRange.style.setProperty('--gma-frac', fraction);
 }
 
+// Only a settled miss needs layout. Measure in local coordinates so the card's
+// celebration transform is never applied twice. Read everything before moving either label.
 function syncGmaGeometry() {
-    const realBubble = document.getElementById('gmaRealBubble');
-    if (!realBubble) return;
+    const answer = document.getElementById('gmaRealBubble');
+    if (!answer || !gmaBubble.classList.contains('gma-bubble-settled')) return;
 
-    const submittedAge = Number.parseFloat(gmaBubble.dataset.age || gmaBubble.textContent);
-    if (Number.isFinite(submittedAge)) positionGmaBubble(gmaBubble, submittedAge);
+    const width = gmaRange.offsetWidth;
+    if (!width) return;
+    const thumb = Number.parseFloat(getComputedStyle(gmaRange).getPropertyValue('--gma-thumb-size')) || 64;
+    const origin = gmaRange.offsetLeft + thumb / 2;
+    const center = age => origin + gmaRangeFraction(age) * Math.max(0, width - thumb);
+    const guessX = center(Number(gmaBubble.dataset.age));
+    const answerX = center(Number(answer.dataset.age));
+    const answerWidth = answer.offsetWidth;
+    const answerHeight = answer.offsetHeight;
+    const guessHalf = gmaBubble.offsetWidth / 2;
+    const guessHeight = gmaBubble.offsetHeight;
+    const cardLeft = -gmaSliderWrap.offsetLeft;
+    const cardRight = cardLeft + gmaCard.clientWidth;
 
-    const visualAge = Number.parseFloat(gmaRange.dataset.visualAge || gmaRange.value);
-    if (Number.isFinite(visualAge)) setGmaRangeProgress(visualAge);
-
-    const revealedAge = Number.parseFloat(realBubble.dataset.age || realBubble.textContent);
-    if (Number.isFinite(revealedAge)) positionGmaBubble(realBubble, revealedAge);
-    positionGmaGap();
-    placeGmaSettledGuess();
-}
-
-// After the reveal, a dimension line under the track spans the guess and the real age,
-// drawn from the guess toward the answer, so the miss reads as a distance.
-function positionGmaGap() {
-    const gap = document.getElementById('gmaGap');
-    if (!gap) return;
-    const guessGeometry = gmaGeometryForAge(Number(gap.dataset.guess));
-    const actualGeometry = gmaGeometryForAge(Number(gap.dataset.actual));
-    if (guessGeometry.bubbleLeft == null || actualGeometry.bubbleLeft == null) return;
-    const left = Math.min(guessGeometry.bubbleLeft, actualGeometry.bubbleLeft);
-    const width = Math.abs(actualGeometry.bubbleLeft - guessGeometry.bubbleLeft);
-    gap.style.left = `${left}px`;
-    gap.style.width = `${width}px`;
-    gap.style.top = `${gmaRange.offsetTop + gmaRange.offsetHeight}px`;
-    gap.dataset.from = guessGeometry.bubbleLeft <= actualGeometry.bubbleLeft ? 'left' : 'right';
+    // Allow for the answer's small bounce. If the outline cannot fit on its
+    // own side, stack it above the answer at the guess's true ruler position.
+    const separation = guessHalf + answerWidth / 2 + Math.max(5, answerWidth * 0.08);
+    const distance = Math.abs(guessX - answerX);
+    const beside = distance < separation;
+    const sideX = answerX + Math.sign(guessX - answerX) * separation;
+    const stack = beside && (sideX - guessHalf < cardLeft + 4 || sideX + guessHalf > cardRight - 4);
+    const extraRoom = stack ? guessHeight + Math.ceil(answerHeight * 0.22) : 0;
+    gmaCard.style.setProperty('--gma-stack-room', `${extraRoom}px`);
+    gmaBubble.style.top = `${stack ? -extraRoom : answerHeight - guessHeight}px`;
+    gmaBubble.style.left = beside && !stack ? `${sideX}px` : '';
+    gmaBubble.classList.toggle('gma-bubble-beside', beside);
 }
 
 function showGmaGap(guess, actual, tone) {
@@ -401,52 +363,27 @@ function showGmaGap(guess, actual, tone) {
     gap.id = 'gmaGap';
     gap.className = 'gma-gap';
     gap.setAttribute('aria-hidden', 'true');
-    gap.dataset.guess = String(clampGmaAge(guess));
-    gap.dataset.actual = String(clampGmaAge(actual));
+    // Use the thumb's CSS travel so the line follows both true ages even when a
+    // scrollbar changes the available width or the label moves away from its tick.
+    const start = gmaRangeFraction(guess);
+    const end = gmaRangeFraction(actual);
+    gap.style.setProperty('--gma-frac', Math.min(start, end));
+    gap.style.setProperty('--gma-distance', Math.abs(end - start));
     gap.dataset.tone = tone;
+    gap.dataset.from = guess < actual ? 'left' : 'right';
     gmaSliderWrap.insertBefore(gap, gmaBubble);
-    positionGmaGap();
     gmaBubble.dataset.tone = tone;
     gmaBubble.classList.add('gma-bubble-settled');
-    placeGmaSettledGuess();
+    syncGmaGeometry();
 }
 
-// The settled guess stays readable next to the answer. A guess close enough to sit under the
-// answer moves beside it, on the side it fell, and drops its pointer; the line below keeps the
-// true distance. Bubbles may overhang the slider into the card's padding, never past the card.
-function placeGmaSettledGuess() {
-    const realBubble = document.getElementById('gmaRealBubble');
-    if (!realBubble || !gmaBubble.classList.contains('gma-bubble-settled')) return;
-    const guessLeft = gmaGeometryForAge(Number.parseFloat(gmaBubble.dataset.age)).bubbleLeft;
-    const answerLeft = gmaGeometryForAge(Number.parseFloat(realBubble.dataset.age)).bubbleLeft;
-    if (guessLeft == null || answerLeft == null) return;
-    gmaBubble.style.top = `${realBubble.offsetTop + realBubble.offsetHeight - gmaBubble.offsetHeight}px`;
-    const half = gmaBubble.offsetWidth / 2;
-    const separation = half + realBubble.offsetWidth / 2 + 4;
-    const beside = Math.abs(guessLeft - answerLeft) < separation;
-    gmaBubble.classList.toggle('gma-bubble-beside', beside);
-    if (!beside) {
-        gmaBubble.style.left = `${guessLeft}px`;
-        return;
-    }
-    // Near an end of a crowded ruler the guess takes the answer's other side, and only tucks
-    // under the answer's edge when neither side has room.
-    const inCard = gmaSliderWrap.offsetParent === gmaCard;
-    const start = (inCard ? -gmaSliderWrap.offsetLeft : 0) + 4 + half;
-    const end = (inCard ? gmaCard.clientWidth - gmaSliderWrap.offsetLeft : gmaSliderWrap.clientWidth) - 4 - half;
-    const side = guessLeft < answerLeft ? -1 : 1;
-    const fits = left => left >= start && left <= end;
-    const left = [answerLeft + side * separation, answerLeft - side * separation].find(fits)
-        ?? Math.min(Math.max(answerLeft + side * separation, start), Math.max(start, end));
-    gmaBubble.style.left = `${left}px`;
-}
-
-window.addEventListener('resize', () => window.requestAnimationFrame(syncGmaGeometry), { passive: true });
 // Text zoom and container changes can refit the ruler without resizing the window.
 if (typeof ResizeObserver === 'function') {
     const geometryObserver = new ResizeObserver(syncGmaGeometry);
     geometryObserver.observe(gmaSliderWrap);
     geometryObserver.observe(gmaRange);
+} else {
+    window.addEventListener('resize', () => window.requestAnimationFrame(syncGmaGeometry), { passive: true });
 }
 
 function startGmaResultPrelude(presentation) {
@@ -1620,7 +1557,6 @@ function restoreGuessControls(message, focusTarget) {
     gmaRange.style.pointerEvents = '';
     setGmaRangeResultState(false);
     gmaSubmitBtn.disabled = false;
-    gmaBubble.classList.remove('gma-bubble-inactive', 'gma-bubble-overlap', 'gma-bubble-settled', 'gma-bubble-beside');
     document.getElementById('gmaRealBubble')?.remove();
     document.getElementById('gmaGap')?.remove();
     delete gmaCard.dataset.gmaReaction;
@@ -1808,7 +1744,6 @@ gmaSubmitBtn.addEventListener('click', async function () {
         realBubble.setAttribute('aria-hidden', 'true');
         gmaSliderWrap.appendChild(realBubble);
 
-        positionGmaBubble(gmaBubble, userGuess);
         gmaBubble.classList.add('gma-bubble-inactive');
         const revealCompleted = await animateActualAgeReveal(
             realBubble,

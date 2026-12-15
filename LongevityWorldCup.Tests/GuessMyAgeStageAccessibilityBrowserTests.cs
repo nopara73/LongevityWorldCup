@@ -10,9 +10,9 @@ public sealed class GuessMyAgeStageAccessibilityBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    private async Task OpenRoundAsync(IPage page)
+    private async Task OpenRoundAsync(IPage page, string slug = "patrick-ruff")
     {
-        await page.GotoAsync("/athlete/patrick-ruff?guessmyage=1",
+        await page.GotoAsync($"/athlete/{slug}?guessmyage=1",
             new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.WaitForFunctionAsync(
             "() => document.querySelector('#detailsModal .modal-content.guess-mode:not(.is-loading)') && typeof updateYourGuess === 'function'");
@@ -293,6 +293,68 @@ public sealed class GuessMyAgeStageAccessibilityBrowserTests(
     }
 
     [Theory]
+    [InlineData(24, 31, 200)]
+    [InlineData(129, 128, 100)]
+    [InlineData(129, 130, 200)]
+    public async Task CrowdedRuler_KeepsBothNumbersOnTheirOwnSideOfTheMiss(int guess, int actual, int textPercent)
+    {
+        await using var context = await Browser.NewContextAsync(new BrowserNewContextOptions
+        {
+            BaseURL = App.BaseAddress.ToString(), Locale = "en-US", ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new ViewportSize { Width = 320, Height = 844 }
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        await context.RouteAsync("**/api/Guess/athlete-age**", route => route.FulfillAsync(new RouteFulfillOptions
+        {
+            ContentType = "application/json",
+            Body = JsonSerializer.Serialize(new { previousCrowdAge = actual, crowdAge = actual, crowdCount = 12, actualAge = actual, guessAccepted = true })
+        }));
+        var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
+        await OpenRoundAsync(page, "alexander");
+        await page.EvaluateAsync("percent => document.documentElement.style.fontSize = percent + '%'", textPercent);
+        await page.Locator("#gmaRange").EvaluateAsync(
+            "(range, value) => { range.value = value; range.dispatchEvent(new Event('input', { bubbles: true })); }", guess);
+        await GuessMyAgeBrowserTests.PauseClockAsync(page);
+        await page.Locator(".gma-btn--primary").ClickAsync();
+        await page.WaitForFunctionAsync("() => document.querySelector('#gmaRealBubble.is-settled')");
+        await Assertions.Expect(page.Locator("#gmaBubble")).ToHaveTextAsync(guess.ToString());
+        await Assertions.Expect(page.Locator("#gmaRealBubble")).ToHaveTextAsync(actual.ToString());
+        await Assertions.Expect(page.Locator("#athleteRankings")).ToBeHiddenAsync();
+
+        // Resize a settled result through desktop, a short screen and back to the phone.
+        var shortScreen = textPercent == 100 ? (568, 320) : (320, 700);
+        foreach (var (width, height) in new[] { (320, 844), (1440, 900), shortScreen, (320, 844) })
+        {
+            await page.SetViewportSizeAsync(width, height);
+            await page.WaitForFunctionAsync(
+                """
+                ([guess, actual]) => {
+                    const modal = document.querySelector('#detailsModal .modal-content');
+                    const range = document.getElementById('gmaRange');
+                    const track = range.getBoundingClientRect();
+                    const thumb = parseFloat(getComputedStyle(range).getPropertyValue('--gma-thumb-size'));
+                    const x = age => track.left + thumb / 2 + (track.width - thumb) * (age - range.min) / (range.max - range.min);
+                    const rect = selector => document.querySelector(selector).getBoundingClientRect();
+                    const card = rect('#guessAgeContainer');
+                    const g = rect('#gmaBubble'), a = rect('#gmaRealBubble'), gap = rect('#gmaGap');
+                    const center = r => r.left + r.width / 2;
+                    const fits = r => r.left >= card.left && r.right <= card.right
+                        && r.top >= rect('.chrono-age-heading').bottom && r.bottom <= track.top;
+                    return modal.scrollHeight <= modal.clientHeight + 1 && modal.scrollWidth <= modal.clientWidth
+                        && fits(g) && fits(a) && getComputedStyle(document.getElementById('gmaBubble')).opacity === '1'
+                        && (g.right <= a.left || g.left >= a.right || g.bottom <= a.top)
+                        && Math.sign(center(g) - center(a)) === Math.sign(guess - actual)
+                        && Math.abs(center(a) - x(actual)) < 1
+                        && gap.top >= track.bottom - 1 && gap.top < rect('.gma-slider-wrap').bottom
+                        && Math.abs(gap.left - Math.min(x(guess), x(actual))) < 1
+                        && Math.abs(gap.right - Math.max(x(guess), x(actual))) < 1;
+                }
+                """, new[] { guess, actual }, new PageWaitForFunctionOptions { PollingInterval = 50 });
+        }
+    }
+
+    [Theory]
     [InlineData(43, true)]
     [InlineData(100, false)]
     public async Task ResultBubbles_KeepTheAnswerReadableAndResetOnTheNextAthlete(int guess, bool overlap)
@@ -318,7 +380,14 @@ public sealed class GuessMyAgeStageAccessibilityBrowserTests(
         await Assertions.Expect(page.Locator("#gmaBubble")).ToHaveCSSAsync("opacity", "1");
         // A guess that would sit under the answer moves beside it and drops its pin.
         Assert.True(await page.Locator("#gmaBubble").EvaluateAsync<bool>(
-            "(guess, overlap) => { const g = guess.getBoundingClientRect(); const a = document.getElementById('gmaRealBubble').getBoundingClientRect(); return (g.left >= a.right || g.right <= a.left) && (getComputedStyle(guess, '::after').display === 'none') === overlap; }",
+            """
+            (guess, overlap) => {
+                const g = guess.getBoundingClientRect();
+                const a = document.getElementById('gmaRealBubble').getBoundingClientRect();
+                return (g.left >= a.right || g.right <= a.left)
+                    && (getComputedStyle(guess, '::after').display === 'none') === overlap;
+            }
+            """,
             overlap));
         await Assertions.Expect(page.Locator("#gmaRealBubble")).ToHaveTextAsync("44");
         Assert.Contains($"Your guess: {guess}.", await page.Locator("#gmaStatus").TextContentAsync());
