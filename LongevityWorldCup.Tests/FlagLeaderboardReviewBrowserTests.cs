@@ -96,7 +96,7 @@ public sealed class FlagLeaderboardReviewBrowserTests(PlaywrightBrowserFixture b
                 if (index < names.Length)
                 {
                     athlete["DisplayName"] = names[index];
-                    athlete["Why"] = "";
+                    athlete["Why"] = index == 3 ? "I train for marathons." : "";
                     athlete["MediaContact"] = "";
                 }
                 index++;
@@ -121,6 +121,12 @@ public sealed class FlagLeaderboardReviewBrowserTests(PlaywrightBrowserFixture b
         await Assertions.Expect(teams.Locator(".flag-name-label .highlight")).ToHaveTextAsync("Germany");
         await teams.GetByRole(AriaRole.Button, new() { Name = "Athlete match" }).ClickAsync();
         await Assertions.Expect(page.Locator(".search-reason-popover")).ToHaveTextAsync("Carys Vale");
+        await page.Keyboard.PressAsync("Escape");
+
+        await search.FillAsync("Carys marathon");
+        await Assertions.Expect(teams.Locator(".flag-name-label .highlight")).ToHaveCountAsync(0);
+        await teams.GetByRole(AriaRole.Button, new() { Name = "Athlete match" }).ClickAsync();
+        await Assertions.Expect(page.Locator(".search-reason-popover")).ToHaveTextAsync("Carys Vale: I train for marathons.");
         await page.Keyboard.PressAsync("Escape");
 
         await search.FillAsync("Hungary");

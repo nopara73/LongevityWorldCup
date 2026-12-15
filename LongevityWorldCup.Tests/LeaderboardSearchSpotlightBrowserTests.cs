@@ -52,11 +52,12 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
         await page.WaitForFunctionAsync("() => renderedSearch === 'unite mar'");
         Assert.Equal(new[] { "Flag match", "Motivation match" }, await row.Locator(".search-reason").EvaluateAllAsync<string[]>("chips => chips.map(chip => chip.getAttribute('aria-label'))"));
         Assert.True(await flag.EvaluateAsync<bool>("chip => chip === keptReason"));
-        await row.Locator(".search-reason--why").EvaluateAsync("chip => window.keptWhy = chip");
+        var why = row.Locator(".search-reason--why");
+        await why.EvaluateAsync("chip => { window.keptWhy = chip; window.whyAnimation = chip.getAnimations()[0]; }");
         await search.FillAsync("mar");
         await page.WaitForFunctionAsync("() => renderedSearch === 'mar'");
         await Assertions.Expect(flag).ToHaveCountAsync(0);
-        Assert.True(await row.Locator(".search-reason--why").EvaluateAsync<bool>("chip => chip === keptWhy"));
+        Assert.True(await why.EvaluateAsync<bool>("chip => chip === keptWhy && whyAnimation && chip.getAnimations().includes(whyAnimation)"));
         await search.FillAsync("");
         await Assertions.Expect(page.Locator(".search-reason, .is-search-hit, .is-search-value")).ToHaveCountAsync(0);
     }
@@ -349,6 +350,12 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
         var panel = page.Locator(".search-reason-popover");
         foreach (var term in terms) await Assertions.Expect(panel).ToContainTextAsync(term);
         Assert.True(await panel.EvaluateAsync<bool>("e => e.scrollHeight > e.clientHeight && e.scrollWidth <= e.clientWidth"));
+        Assert.True(await reason.EvaluateAsync<bool>("""
+            chip => {
+                const a = chip.getBoundingClientRect(), b = document.querySelector('.search-reason-popover').getBoundingClientRect();
+                return b.bottom <= a.top || b.top >= a.bottom || b.right <= a.left || b.left >= a.right;
+            }
+            """), "The quote must leave the button available for another tap.");
         await reason.PressAsync("Tab");
         await Assertions.Expect(panel).ToBeFocusedAsync();
         // Scrolling the reason into view brings in the sticky header and shortens the panel.
@@ -373,6 +380,7 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
         {
             var keith = athletes.First(a => a!["Name"]!.GetValue<string>() == "Keith Blondin")!;
             keith["Flag"] = "Hungary";
+            keith["Why"] = "I train for marathons.";
             keith["Badges"] = System.Text.Json.Nodes.JsonNode.Parse("""
                 [{"BadgeLabel":"Best domain – liver","Place":1}]
                 """);
@@ -417,9 +425,72 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
                         && chip.contains(document.elementFromPoint(box.left + box.width / 2, box.top - 8));
                 }
                 """));
+            await search.FillAsync("hungary marathon");
+            await Assertions.Expect(row.Locator(".search-reason--why")).ToBeVisibleAsync();
+            foreach (var landscape in new[] { false, true })
+            {
+                if (landscape) await page.SetViewportSizeAsync(844, 390);
+                Assert.True(await flag.EvaluateAsync<bool>("""
+                    async chip => {
+                        chip.scrollIntoView({ block: 'center', behavior: 'instant' });
+                        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+                        const box = chip.getBoundingClientRect();
+                        return chip.contains(document.elementFromPoint(box.right + 12, box.top + box.height / 2));
+                    }
+                    """), "The adjacent quote must not intercept the flag's touch area.");
+            }
         }
         await search.FillAsync("");
         await Assertions.Expect(page.Locator(".search-reason, .is-search-hit, .is-search-value")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task HiddenBadgeMatch_ShowsOnlyTheMatchingMedalAndItsExplanation()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        await RouteAthleteFixtureAsync(context, athletes =>
+        {
+            var keith = athletes.First(a => a!["Name"]!.GetValue<string>() == "Keith Blondin")!;
+            keith["Badges"] = System.Text.Json.Nodes.JsonNode.Parse("""
+                [{"Label":"Best domain – liver"},{"Label":"Best domain – kidney"},{"Label":"Best domain – metabolic"},
+                 {"Label":"Best domain – immune"},{"Label":"Best domain – vitamin D"}]
+                """);
+        });
+        var page = await OpenAsync(context, "sun");
+        var row = page.Locator(Rows + "[data-athlete-name='Keith Blondin']");
+        var overflow = row.Locator(".badge-overflow-count");
+        var explanation = (await overflow.GetAttributeAsync("title"))!.Split('\n').Single(line => line.Contains("Sun God"));
+        var chip = row.Locator(".search-reason--badge");
+        var medal = chip.Locator(".badge-class.badge-family-domain .fa-sun");
+        await Assertions.Expect(medal).ToBeVisibleAsync();
+        await medal.EvaluateAsync("icon => window.originalSun = icon");
+        await page.Locator("#athleteSearch").FillAsync("sun god");
+        await Assertions.Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("search=sun(?:%20|\\+|%2520)god"));
+        Assert.True(await medal.EvaluateAsync<bool>("icon => icon === originalSun"));
+        await chip.TapAsync();
+        var panel = page.Locator(".search-reason-popover");
+        await Assertions.Expect(panel).ToHaveTextAsync(explanation);
+        await AssertFitsAsync(page, panel);
+        await page.SetViewportSizeAsync(1440, 900);
+        await Assertions.Expect(medal).ToBeVisibleAsync();
+    }
+
+    [Fact]
+    public async Task NarrowingFlagResults_KeepsTheSurvivingPortraitAndAnimation()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.NoPreference });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/leaderboard?group=flags&search=si");
+        await LoadedAsync(page);
+        await page.AddStyleTagAsync(new() { Content = ".search-reason { animation-duration: 30s !important; }" });
+        var chip = page.Locator(".flag-team[data-flag='Estonia'] .search-reason");
+        await chip.EvaluateAsync("e => { window.face = e.firstChild; window.started = e.getAnimations()[0]; }");
+        await page.Locator("#athleteSearch").FillAsync("sii");
+        await Assertions.Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("search=sii(?:&|$)"));
+        Assert.True(await chip.EvaluateAsync<bool>("e => e.firstChild === face && started && e.getAnimations().includes(started)"));
     }
 
     [Fact]
