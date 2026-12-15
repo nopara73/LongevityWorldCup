@@ -547,6 +547,11 @@
         state.flow = el("statsFlow").value;
         state.selectedEventName = params.get("event");
         state.selectedSession = params.get("session");
+        if (state.selectedEventName) {
+            state.selectedLabel = outcomeTiles.find(([, names]) => names.length === 1 && names[0] === state.selectedEventName)?.[0]
+                ?? primaryFunnelDefinitions().find(([name]) => name === state.selectedEventName)?.[1]
+                ?? state.selectedEventName;
+        }
     }
 
     function updateUrl(): void {
@@ -727,7 +732,6 @@
         renderFriction();
         renderDetailSections();
         renderDrilldown();
-        updateUrl();
     }
 
     function renderPageMode(): void {
@@ -1899,6 +1903,7 @@
                 if (tab === challengeDiagnosticsTab) state.selectedFlow = "challenge";
                 if (tab === onboardingDiagnosticsTab && state.selectedFlow === "challenge") state.selectedFlow = "pheno";
                 state.selectedEventName = null;
+                state.selectedSession = null;
                 state.selectedLabel = `${tab} / all events`;
                 placeTabIndicator();
                 if (dashboardLoadState === "unavailable" || needsDiagnosticEventReload()) loadDashboard();
@@ -1939,13 +1944,7 @@
                 <span class="metric-label">${esc(label)}</span>
                 <strong class="metric-value">${esc(String(value))}</strong>
                 <span class="metric-footer"><span>${esc(footer)}</span>${spark(tileEvents)}</span>
-            `, select: () => {
-                selectedDecision = null;
-                state.selectedEventName = names.length === 1 ? names[0] ?? null : null;
-                state.selectedSession = null;
-                state.selectedLabel = label;
-                renderDrilldown(label === "Error rate" || label === "Friction" ? friction : tileEvents);
-            } };
+            `, select: () => selectDrilldown(names.length === 1 ? names[0] ?? null : null, label, tileEvents) };
         }));
     }
 
@@ -2011,7 +2010,6 @@
                 renderFriction();
                 renderDetailSections();
                 renderDrilldown();
-                updateUrl();
             } };
         }));
     }
@@ -2161,6 +2159,7 @@
         renderSummary(selected);
         renderSamples(selected);
         renderTimeline(session, action?.events ?? state.events);
+        updateUrl();
     }
 
     function renderSummary(events: DashboardEvent[]): void {
@@ -2281,7 +2280,7 @@
         return events;
     }
 
-    function selectDrilldown(eventName: string | null, label: string): void {
+    function selectDrilldown(eventName: string | null, label: string, events?: DashboardEvent[]): void {
         selectedDecision = null;
         state.selectedEventName = eventName;
         state.selectedSession = null;
@@ -2289,8 +2288,7 @@
         renderOutcomeStrip();
         renderFriction();
         renderFunnel(primaryFunnelDefinitions(), scopedEvents());
-        renderDrilldown();
-        updateUrl();
+        renderDrilldown(events);
     }
 
     function isIgnoredClientError(e: DashboardEvent | null | undefined): boolean {
