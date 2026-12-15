@@ -36,6 +36,18 @@
     }).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset'] });
 })();
 
+// Linked ranks and Highlights may be ready long after the page becomes
+// interactive. A native fragment scroll is fine, but never pull the reader
+// back to the original destination after they take control.
+if (/^#rank-[1-9]\d*$/.test(location.hash) || new URLSearchParams(location.search).has('event')) {
+    const initialJump = new AbortController();
+    window.lwcInitialJump = initialJump.signal;
+    for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'popstate', 'pagehide']) {
+        window.addEventListener(type, () => initialJump.abort(),
+            { capture: true, passive: true, signal: initialJump.signal });
+    }
+}
+
 const mainSiteHeader = document.querySelector('header[role="banner"]');
 const stickySiteHeader = document.getElementById('site-sticky-header');
 const scrolledJoinButton = stickySiteHeader?.querySelector('.scrolled-button');
@@ -60,6 +72,30 @@ window.lwcPopupBottom = owner => {
         : parseFloat(root.style.getPropertyValue('--flow-action-dock-height')) || 0;
     const view = window.visualViewport;
     return Math.min(window.innerHeight - Math.max(safe, dock), view ? view.offsetTop + view.height : window.innerHeight);
+};
+// A fitting popover may not count as a scroller for overscroll-behavior.
+// At either edge keep the wheel off the underlying page. Inside the
+// panel the browser still owns scrolling, momentum and pinch zoom.
+window.lwcKeepPanelWheel = event => {
+    if (!event.deltaY || event.ctrlKey || event.metaKey || !event.cancelable) return;
+    const panel = event.currentTarget;
+    const limit = panel.scrollHeight - panel.clientHeight;
+    if (event.deltaY < 0 ? panel.scrollTop <= 0 : panel.scrollTop >= limit - .5) event.preventDefault();
+};
+// A resize does not repeat the browser's native focus scroll. Keep the
+// selected control in its own panel without moving the underlying page.
+window.lwcKeepPanelFocusVisible = panel => {
+    const active = document.activeElement;
+    if (!active || !panel.contains(active) || active === panel || panel.scrollHeight <= panel.clientHeight) return;
+    const bounds = panel.getBoundingClientRect();
+    const item = active.getBoundingClientRect();
+    const top = bounds.top + panel.clientTop + 6;
+    const bottom = top + panel.clientHeight - 12;
+    // At high zoom a tile can be taller than the entire panel. Repeated
+    // layout passes must not alternate between its two edges.
+    const delta = item.height > bottom - top ? (item.top + item.bottom - top - bottom) / 2
+        : item.top < top ? item.top - top : Math.max(0, item.bottom - bottom);
+    if (Math.abs(delta) > 1) panel.scrollBy({ top: delta, behavior: 'instant' });
 };
 // Fixed sheets use layout coordinates. The keyboard can shorten or pan only the visual viewport.
 window.lwcFitSheetViewport = sheet => {
@@ -110,7 +146,7 @@ function queueHeaderFit() {
 // Profile and check-in dialogs temporarily isolate both headers. Reconcile the
 // active controls when their owner releases the banner, including after a resize.
 if (mainSiteHeader) new MutationObserver(() => {
-    if (!mainSiteHeader.inert) syncStickyHeaderVisibility(window.scrollY, true);
+    if (!mainSiteHeader.inert) restoreHeaderScroll();
 }).observe(mainSiteHeader, { attributes: true, attributeFilter: ['inert'] });
 const headerResizeObserver = new ResizeObserver(queueHeaderFit);
 for (const element of [mainSiteHeader, stickySiteHeader, mainSiteHeader?.querySelector('.header-link'),
@@ -139,8 +175,8 @@ function setHeaderProperty(style, name, value) {
     return true;
 }
 
-// History restores the reader's position without a gesture. It can deliver
-// the restored scroll before pageshow when the page is still loading.
+// History and closing a dialog restore the reader's position without a
+// gesture. Match the restored position before painting the controls.
 function restoreHeaderScroll() {
     restoringHeaderScroll = false;
     cancelAnimationFrame(condenseFrame);
@@ -284,8 +320,10 @@ function measureHeaderMotion(banner, bar, play) {
     for (const { element, prefix, x, y, scaleX, scaleY } of moves) {
         setHeaderProperty(element.style, prefix + 'x', x.toFixed(3) + 'px');
         setHeaderProperty(element.style, prefix + 'y', y.toFixed(3) + 'px');
-        setHeaderProperty(element.style, prefix + 'sx', scaleX.toFixed(5));
-        setHeaderProperty(element.style, prefix + 'sy', scaleY.toFixed(5));
+        // Rounding a shrink ratio such as 44 / 46 can put PLAY below 44px
+        // in the last frames before the compact bar takes over.
+        setHeaderProperty(element.style, prefix + 'sx', String(scaleX));
+        setHeaderProperty(element.style, prefix + 'sy', String(scaleY));
     }
     if (play) setHeaderProperty(joinGameBtn.style, '--condense-play-ratio', String(targetPlay.width / play.width));
     if (lift) {
@@ -338,9 +376,27 @@ let customAlertDeal = null;
 customAlertMotion?.addEventListener?.('change', () => customAlertDeal?.cancel());
 let customAlertActive = null;
 let customAlertPreviousFocus = null;
-let customAlertOwnsScrollLock = false;
 let loadingDialogPreviousFocus = null;
-let loadingDialogOwnsScrollLock = false;
+let feedbackOwnsScrollLock = false;
+
+// Alerts and the loading indicator can overlap or hand over to one another.
+// Leave a lock owned by an underlying profile or cropper untouched.
+function syncFeedbackScrollLock() {
+    const body = document.body;
+    if (!customAlertDialog.hidden || !loadingDialog.hidden || customAlertQueue.length) {
+        if (body.classList.contains('no-scroll')) return;
+        // Reserve the scrollbar on the page only. A root gutter would also
+        // narrow the fixed backdrop and leave an uncovered strip beside it.
+        const gutter = window.innerWidth - document.documentElement.clientWidth;
+        if (gutter > 0) body.style.setProperty('--locked-body-width', `calc(100% - ${gutter}px)`);
+        body.classList.add('no-scroll');
+        feedbackOwnsScrollLock = true;
+    } else if (feedbackOwnsScrollLock) {
+        body.classList.remove('no-scroll');
+        body.style.removeProperty('--locked-body-width');
+        feedbackOwnsScrollLock = false;
+    }
+}
 
 function closeCustomAlert() {
     window.LwcCelebrate?.skip();
@@ -358,13 +414,7 @@ function closeCustomAlert() {
     customAlertDialog.hidden = true;
     customAlertPreviousFocus = null;
 
-    if (!customAlertQueue.length) {
-        if (customAlertOwnsScrollLock) {
-            if (loadingDialog.hidden) document.body.classList.remove('no-scroll');
-            else loadingDialogOwnsScrollLock = true;
-        }
-        customAlertOwnsScrollLock = false;
-    }
+    syncFeedbackScrollLock();
 
     if (!loadingDialog.hidden) {
         loadingDialog.querySelector('.loading-dialog-panel')?.focus({ preventScroll: true });
@@ -534,8 +584,7 @@ function showNextCustomAlert() {
     renderCustomAlertMessage(message);
 
     customAlertDialog.hidden = false;
-    customAlertOwnsScrollLock ||= !document.body.classList.contains('no-scroll');
-    document.body.classList.add('no-scroll');
+    syncFeedbackScrollLock();
     if (entry.handover && customAlertMotion?.matches) {
         customAlertDeal = customAlertDialog.querySelector('.custom-alert-panel').animate?.(
             [{ transform: 'translateY(-10px) scale(.96)' }, { transform: 'none' }],
@@ -582,11 +631,8 @@ function showLoading() {
     const activeElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     loadingDialogPreviousFocus = !customAlertDialog.hidden && customAlertDialog.contains(activeElement)
         ? customAlertPreviousFocus : activeElement;
-    loadingDialogOwnsScrollLock = !document.body.classList.contains('no-scroll');
-
     loadingDialog.hidden = false;
-
-    document.body.classList.add('no-scroll');
+    syncFeedbackScrollLock();
     if (customAlertDialog.hidden) loadingDialog.querySelector('.loading-dialog-panel')?.focus({ preventScroll: true });
 }
 
@@ -595,11 +641,7 @@ function hideLoading() {
     const restoreFocus = loadingDialog.contains(document.activeElement) || document.activeElement === document.body;
     loadingDialog.hidden = true;
 
-    if (loadingDialogOwnsScrollLock) {
-        if (customAlertDialog.hidden) document.body.classList.remove('no-scroll');
-        else customAlertOwnsScrollLock = true;
-    }
-    loadingDialogOwnsScrollLock = false;
+    syncFeedbackScrollLock();
 
     if (customAlertDialog.hidden && restoreFocus && loadingDialogPreviousFocus?.isConnected
         && !loadingDialogPreviousFocus.closest('[hidden], [inert]') && !loadingDialogPreviousFocus.disabled
@@ -1074,6 +1116,9 @@ function fetchWithTimeout(url, options = {}, timeout = 10000) {
         else trapFocusWithin(panel, event);
     });
     sheetQuery.addEventListener('change', () => close(true, true));
+    new ResizeObserver(() => {
+        if (isOpen()) window.lwcKeepPanelFocusVisible(body);
+    }).observe(body);
     window.addEventListener('pagehide', () => close(false, true));
     window.addEventListener('resize', () => { if (isOpen()) { resetDrag(); positionPanel(opener); } });
     reduceMotion.addEventListener('change', () => {

@@ -15,7 +15,8 @@ public sealed class PageStructuredData(AthleteDataService athletes)
         if (canonicalPath.StartsWith("/athlete/", StringComparison.Ordinal))
         {
             var slug = canonicalPath["/athlete/".Length..];
-            var athlete = athletes.GetAthleteSnapshot(AthleteSlug.Normalize(slug));
+            var normalized = AthleteSlug.Normalize(slug);
+            var athlete = athletes.GetAthleteSnapshot(normalized) ?? athletes.GetArchivedProfile(normalized);
             if (athlete is null) return;
 
             page["@type"] = "ProfilePage";

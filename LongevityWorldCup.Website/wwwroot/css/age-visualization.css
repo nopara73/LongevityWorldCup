@@ -59,47 +59,6 @@
     white-space: nowrap;
     margin-top: 0.25rem;
 }
-.age-radar-fallback {
-    width: 10rem;
-    max-width: 100%;
-    height: auto;
-    min-height: 10rem;
-    aspect-ratio: 1;
-    box-sizing: border-box;
-    margin: 0 auto;
-    border-radius: 50%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    font-weight: 700;
-    background: linear-gradient(145deg, rgba(0,188,212,0.08) 0%, rgba(76,175,80,0.06) 100%);
-    border: 2px solid rgba(0,188,212,0.2);
-    box-shadow: 0 4px 16px rgba(0,0,0,0.06), inset 0 1px 0 rgba(255,255,255,0.8);
-}
-.age-radar-fallback .age-diff {
-    font-size: 1.2rem;
-    font-weight: 800;
-    font-variant-numeric: tabular-nums;
-    color: var(--dark-text-color, #1a1a1a);
-    white-space: nowrap;
-}
-.age-radar-fallback .age-diff-label {
-    font-size: 0.7rem;
-    font-weight: 600;
-    letter-spacing: 0.03em;
-    margin-top: 0.2rem;
-    color: var(--primary-color, #00bcd4);
-    white-space: nowrap;
-}
-.age-radar-fallback .age-bio-age {
-    font-size: 0.65rem;
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-    margin-top: 0.25rem;
-    color: rgba(0, 0, 0, 0.65);
-    white-space: nowrap;
-}
 .age-radar-summary.positive .age-diff,
 .age-radar-summary.positive .age-diff-label { color: #1b5e20; }
 .age-radar-summary.positive { background: linear-gradient(135deg, rgba(46,125,50,0.08) 0%, rgba(46,125,50,0.02) 100%); border-color: rgba(46,125,50,0.2); }
@@ -263,15 +222,10 @@
 #detailsModal .age-radar-wrapper {
     width: clamp(230px, 55vw, 340px);
 }
-#detailsModal .age-radar-summary,
-#detailsModal .age-radar-fallback {
+#detailsModal .age-radar-summary {
     background: linear-gradient(180deg, rgba(246,244,237,.1), rgba(246,244,237,.055));
     border-color: var(--athlete-modal-cream-border, rgba(246,244,237,.52));
     box-shadow: none;
-}
-#detailsModal .age-radar-summary {
-    gap: 0 var(--lwc-space-3, .75rem);
-    padding: var(--lwc-space-3, .75rem) var(--lwc-space-2, .5rem);
 }
 #detailsModal .age-radar-summary .age-diff {
     font-size: clamp(1.35rem, 8vw, 2rem);
@@ -279,26 +233,22 @@
     letter-spacing: 0;
     line-height: 1.15;
 }
-#detailsModal .age-radar-summary > span,
-#detailsModal .age-radar-fallback > span {
+#detailsModal .age-radar-summary > span {
     min-width: 0;
     max-width: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
 }
-#detailsModal .age-radar-summary .age-diff,
-#detailsModal .age-radar-fallback .age-diff {
+#detailsModal .age-radar-summary .age-diff {
     color: var(--athlete-modal-text, rgba(255,255,255,.94));
 }
-#detailsModal .age-radar-summary .age-diff-label,
-#detailsModal .age-radar-fallback .age-diff-label {
+#detailsModal .age-radar-summary .age-diff-label {
     color: var(--athlete-modal-accent, #7bdde3);
     font-size: var(--lwc-type-sm, .875rem);
     font-weight: 400;
     letter-spacing: normal;
 }
 #detailsModal .age-radar-summary .age-bio-age,
-#detailsModal .age-radar-fallback .age-bio-age,
 #detailsModal .age-radar-caption {
     color: var(--athlete-modal-muted, rgba(255,255,255,.68));
     font-size: var(--lwc-type-sm, .875rem);
@@ -326,7 +276,7 @@
     align-items: stretch;
     box-sizing: border-box;
     min-height: var(--athlete-doc-band-height, 3.5rem);
-    margin: 0 -1rem 1rem;
+    margin: 0 -1rem;
     padding: 6px 1rem;
     border-bottom: 1px solid var(--athlete-modal-border);
     border-radius: var(--lwc-radius-lg, 12px) var(--lwc-radius-lg, 12px) 0 0;
@@ -412,7 +362,7 @@
     }
 }
 
-/* A landscape phone needs room for the result controls below the chart. */
+/* Keep the radar readable in a short landscape window. */
 @media (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {
     #detailsModal .age-radar-wrapper {
         width: min(100%, 448px, 112dvh);
@@ -445,16 +395,16 @@
     #detailsModal .age-result-picker[data-multiple="true"] .age-result-current{ border-radius:var(--lwc-radius-md, 8px); }
 }
 
-/* The summary is the radar's figure: one number, its label, and the clock age under a hairline. */
+/* The same result card sits under the clock tabs with or without a radar. */
 #detailsModal .age-radar-summary{
     width:fit-content;
     min-width:min(100%, 17rem);
     max-width:100%;
     box-sizing:border-box;
-    margin-top:.75rem;
+    margin-block:.75rem;
     padding:.75rem 1.25rem;
     border-radius:var(--lwc-radius-md, 8px);
-    column-gap:.6rem;
+    gap:0 .6rem;
 }
 #detailsModal .age-radar-summary .age-diff{ font-variant-numeric:tabular-nums; }
 #detailsModal .age-radar-summary .age-bio-age{

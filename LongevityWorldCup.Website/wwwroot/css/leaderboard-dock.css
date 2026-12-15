@@ -50,6 +50,18 @@
     top: calc(var(--site-sticky-height, 52px) + 88px + var(--lb-dock-height, 0px));
 }
 
+/* Native keyboard scrolling needs the same space on phones, where
+   the page itself already reserves the compact toolbar's height. */
+main[data-leaderboard-page="full"] #athleteLeaderboard tbody :is(a, button, [tabindex]) {
+    scroll-margin-block-start: calc(var(--lb-result-clearance, 0px) + var(--lb-deck-height, 0px) + var(--lb-focus-head-height, var(--leaderboard-head-height, 52px)) + 8px);
+}
+main[data-leaderboard-page="full"] #athleteLeaderboard > .flag-leaderboard :is(a, button, summary, [tabindex]) {
+    scroll-margin-block-start: calc(var(--lb-result-clearance, 0px) + var(--lb-deck-height, 0px) + 8px);
+}
+main[data-leaderboard-page="full"] #athleteLeaderboard .flag-section-heading ~ * :is(a, button, summary, [tabindex]) {
+    scroll-margin-block-start: calc(var(--lb-result-clearance, 0px) + var(--lb-deck-height, 0px) + max(37px, 2.25rem) + 8px);
+}
+
 @media screen and (min-width: 933px), screen and (min-width: 769px) and (min-height: 481px) {
     /* The status line scrolls behind the tools. Once it has passed, the card
        and its toolbar stick together. Both positions follow native scrolling,
@@ -77,12 +89,6 @@
     :root main[data-leaderboard-page="full"] .leaderboard-controls .leaderboard-toolbar.is-docked {
         border-radius: 0;
         box-shadow: 0 1px 0 var(--lwc-border);
-    }
-    main[data-leaderboard-page="full"] #athleteLeaderboard tbody :is(a, button, [tabindex]) {
-        scroll-margin-block-start: calc(var(--lb-result-clearance, 0px) + var(--lb-deck-height, 0px) + var(--leaderboard-head-height, 52px));
-    }
-    main[data-leaderboard-page="full"] #athleteLeaderboard > .flag-leaderboard :is(a, button, summary, [tabindex]) {
-        scroll-margin-block-start: calc(var(--lb-result-clearance, 0px) + var(--lb-deck-height, 0px));
     }
     /* A deck opened above the table follows the tools when the reader scrolls.
        It keeps its original space so the rows stay put when it starts sticking. */

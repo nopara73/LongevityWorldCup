@@ -11,7 +11,7 @@ Key terms and competition rules. Consult source and tests for detailed behavior.
 - **Biological age difference**: biological minus chronological age; lower is better. **Age reduction**: its public label. **Effective age reduction**: the Ultimate League score, using bortz for Pro and pheno otherwise.
 - **Proof**: evidence for a profile or result. **Profile picture**: the public display image.
 - **Event**: persisted public/social output. **Custom Event**: admin-created output. **Badge**: a computed award. Publishing an Event and delivering its social posts are separate actions.
-- **Reddit delivery**: Event posting through the LWC Devvit app; see [Reddit announcements](LongevityWorldCup.Documentation/RedditAutoposting.md).
+- **Reddit delivery**: Event posting through IFTTT; see [Reddit announcements](LongevityWorldCup.Documentation/RedditAutoposting.md).
 - **Test date**: the laboratory measurement date. **First public announcement**: a separately recorded publication date; missing historical dates remain unknown.
 
 ## Competition

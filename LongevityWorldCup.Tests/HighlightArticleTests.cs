@@ -1,0 +1,130 @@
+using System.Net;
+using System.Text.Json;
+using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Business.IndexNow;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace LongevityWorldCup.Tests;
+
+public sealed class HighlightArticleTests
+{
+    [Fact]
+    public async Task UpcomingAnnouncementsAppearAtTheirPublicationTimeEvenWithoutAnotherWrite()
+    {
+        var clock = new SummaryClock();
+        await using var factory = new TestWebApplicationFactory(builder => builder.ConfigureServices(
+            services => services.AddSingleton<TimeProvider>(clock)));
+        using var client = factory.CreateClient();
+        var events = factory.Services.GetRequiredService<EventDataService>();
+        var id = events.CreateCustomEvent("Scheduled news", "An update", clock.GetUtcNow().UtcDateTime.AddMinutes(5));
+        const string path = "/highlights/scheduled-news";
+        var before = events.PublicFeed;
+        Assert.DoesNotContain(id, await client.GetStringAsync("/api/events"));
+        Assert.DoesNotContain(path, await client.GetStringAsync("/sitemap.xml"));
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(path)).StatusCode);
+        clock.Advance(TimeSpan.FromMinutes(5));
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(path)).StatusCode);
+        Assert.NotEqual(before.ETag, events.PublicFeed.ETag);
+        Assert.Contains(path, await client.GetStringAsync("/sitemap.xml"));
+        Assert.Contains(id, await client.GetStringAsync("/api/events"));
+    }
+
+    [Fact]
+    public async Task ExistingRulingIsReadableAndShareableWithoutScripts()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var ruling = CompetitionRuling.MacLeod;
+        ruling.RecordOnWebsite(factory.Services.GetRequiredService<EventDataService>());
+        const string slug = "connor-and-duncan-macleod-disqualified";
+        const string path = "/highlights/" + slug;
+        using var old = await client.GetAsync($"/events?event={ruling.Id:N}&utm_source=archive");
+        Assert.Equal(HttpStatusCode.MovedPermanently, old.StatusCode);
+        Assert.Equal(path + "?utm_source=archive", old.Headers.Location?.OriginalString);
+        var html = await client.GetStringAsync(path + "?utm_source=archive");
+        Assert.Contains($"<link rel=\"canonical\" href=\"https://longevityworldcup.com{path}\"", html);
+        Assert.Contains("property=\"og:type\" content=\"article\"", html);
+        Assert.Contains("property=\"article:published_time\"", html);
+        Assert.Contains("https://longevityworldcup.com/og/highlight/" + slug + ".png?v=", html);
+        Assert.Contains("<h1 id=\"highlight-title\">" + ruling.Title + "</h1>", html);
+        Assert.Contains("data-lwc-view-group", html);
+        var obituary = html.IndexOf("data-lwc-view src=\"/assets/content-images/macleod-obituary.jpg?v=", StringComparison.Ordinal);
+        var decision = html.IndexOf("data-lwc-view src=\"/assets/content-images/macleod-ruling.jpg?v=", StringComparison.Ordinal);
+        Assert.True(obituary >= 0 && decision > obituary);
+        Assert.Contains("href=\"/athlete/connor-macleod\"", html);
+        Assert.Contains("href=\"/athlete/duncan-macleod\"", html);
+        Assert.Contains($"href=\"{ruling.Evidence}\">security footage</a>", html);
+        Assert.Contains($"href=\"{ruling.Permalink}\">Official ruling</a>", html);
+        Assert.Contains($"href=\"{CompetitionRuling.Amendment}\"", html);
+        Assert.Contains("src=\"/assets/content-images/macleod-amendment.png", html);
+        Assert.Contains("data-lwc-share", html);
+        Assert.Contains("href=\"/events\"", html);
+        using var head = await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, path));
+        Assert.Equal(HttpStatusCode.OK, head.StatusCode);
+        Assert.Empty(await head.Content.ReadAsByteArrayAsync());
+        using var png = await client.GetAsync("/og/highlight/" + slug + ".png");
+        Assert.Equal("image/png", png.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task PublicationReservesSlugsWithoutRepublishingAndWithdrawalRevokesDiscoveryAndImages()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var events = factory.Services.GetRequiredService<EventDataService>();
+        var database = factory.Services.GetRequiredService<DatabaseManager>();
+        var first = events.CreateCustomEvent("[bold](Café) results!", "Visit [someone](javascript:evil) <script>alert(1)</script>");
+        var second = events.CreateCustomEvent("Cafe results", "Second");
+        var hidden = events.CreateCustomEvent("Private announcement", "Do not expose", visibleOnWebsite: false);
+        const string path = "/highlights/cafe-results";
+        var html = await client.GetStringAsync(path);
+        Assert.Contains("<b>Caf&#233;</b>", html);
+        Assert.Contains("&lt;script&gt;", html);
+        Assert.DoesNotContain("href=\"javascript:", html);
+        Assert.Contains("Second", await client.GetStringAsync(path + "-2"));
+        Assert.Contains(path + "</loc>", await client.GetStringAsync("/sitemap.xml"));
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/highlights/private-announcement")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/og/highlight/private-announcement.png")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/events?event=" + hidden)).StatusCode);
+
+        var catalog = factory.Services.GetRequiredService<IndexNowContentSnapshot>();
+        const string url = SitemapService.SiteBaseUrl + path;
+        var initial = catalog.Build(default);
+        ChangeFirst("Text = 'Updated headline'");
+        var edited = catalog.Build(default);
+        Assert.NotEqual(initial[url], edited[url]);
+        Assert.Equal(initial[url + "-2"], edited[url + "-2"]);
+        var editedHtml = await client.GetStringAsync(path);
+        Assert.Contains("Updated headline", editedHtml);
+        Assert.DoesNotContain("highlight-posters", editedHtml);
+        var image = "/og/highlight/cafe-results.png";
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(image)).StatusCode);
+        ChangeFirst("VisibleOnWebsite = 0");
+        Assert.DoesNotContain(url, catalog.Build(default).Keys);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(image)).StatusCode);
+        Assert.DoesNotContain(path + "</loc>", await client.GetStringAsync("/sitemap.xml"));
+        var third = events.CreateCustomEvent("Cafe results", "Third");
+        using var feed = JsonDocument.Parse(await client.GetStringAsync("/api/events"));
+        var published = feed.RootElement.EnumerateArray().ToDictionary(e => e.GetProperty("Id").GetString()!);
+        Assert.DoesNotContain(first, published.Keys);
+        Assert.DoesNotContain(hidden, published.Keys);
+        Assert.Equal(path + "-2", published[second].GetProperty("ArticlePath").GetString());
+        Assert.Equal(path + "-3", published[third].GetProperty("ArticlePath").GetString());
+
+        void ChangeFirst(string assignment)
+        {
+            database.Run(sqlite =>
+            {
+                using var cmd = sqlite.CreateCommand();
+                cmd.CommandText = $"UPDATE Events SET {assignment} WHERE Id = @id";
+                cmd.Parameters.AddWithValue("@id", first);
+                Assert.Equal(1, cmd.ExecuteNonQuery());
+            });
+            events.ReloadIntoCache();
+        }
+    }
+}

@@ -180,11 +180,19 @@ public sealed class LeaderboardSidebarMotionBrowserTests(
         await page.GotoAsync("/leaderboard");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
-        var before = await page.EvaluateAsync<double>("document.querySelector('.leaderboard').getBoundingClientRect().left");
-        await page.Locator(".leaderboard .athlete-name").First.ClickAsync();
+        var link = page.Locator("#athleteLeaderboard tbody a.athlete-name:visible").Nth(24);
+        await link.EvaluateAsync("a => a.scrollIntoView({ block: 'center', behavior: 'instant' })");
+        await page.Locator("#site-sticky-header.visible").WaitForAsync();
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        const string geometry = """
+            a => [a.getBoundingClientRect().left, a.getBoundingClientRect().top,
+                document.querySelector('#athleteSearch').getBoundingClientRect().top,
+                document.querySelector('#athleteLeaderboard th').getBoundingClientRect().top]
+            """;
+        var before = await link.EvaluateAsync<double[]>(geometry);
+        await link.ClickAsync();
         await page.WaitForFunctionAsync("() => document.querySelector('#detailsModal .modal-content:not(.is-loading):not(.guess-mode)')");
-        var opening = await page.EvaluateAsync<double>("document.querySelector('.leaderboard').getBoundingClientRect().left");
-        Assert.InRange(Math.Abs(opening - before), 0, 1);
+        Assert.Equal(before, await link.EvaluateAsync<double[]>(geometry));
         var closing = await page.EvaluateAsync<bool>("""
             () => {
                 closeModal({fromHistory:true});
@@ -195,8 +203,7 @@ public sealed class LeaderboardSidebarMotionBrowserTests(
             """);
         Assert.True(closing, "The card and locked background must remain in place during the fade.");
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
-        var after = await page.EvaluateAsync<double>("document.querySelector('.leaderboard').getBoundingClientRect().left");
-        Assert.InRange(Math.Abs(after - before), 0, 1);
+        Assert.Equal(before, await link.EvaluateAsync<double[]>(geometry));
         Assert.Equal("", await page.EvaluateAsync<string>("document.body.style.position"));
     }
 

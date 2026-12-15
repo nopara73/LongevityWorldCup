@@ -60,12 +60,6 @@
 @keyframes media-take-burst { 0% { opacity: .9; scale: .9; } 100% { opacity: 0; scale: 1.6; } }
 
 /* ------------------------------------------------------------ the tile */
-/* Pictures breathe a little toward the pointer. */
-.media-kit-main .media-file-tile .media-file-thumb[data-state="ready"] img { transform: none; }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-    .media-kit-main .media-file-tile:not(.media-file-doc):hover .media-file-thumb img { scale: 1.045; }
-}
-
 /* A collected file keeps a quiet stamp for the visit: an accent corner with a
    check, and an accent edge on the caption. */
 .media-kit-main .media-file-tile[data-collected] { border-color: color-mix(in srgb, var(--lwc-accent) 45%, var(--lwc-border)); }

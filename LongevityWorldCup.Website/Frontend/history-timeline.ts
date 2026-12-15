@@ -65,6 +65,21 @@ interface Window {
             strip.classList.remove("is-dealt");
             strip.classList.add("is-settled");
         };
+        for (const strip of strips) {
+            strip.addEventListener("focusin", event => {
+                settle(strip);
+                const image = event.target;
+                if (!(image instanceof HTMLElement) || !image.matches("img:focus-visible")
+                    || strip.scrollWidth <= strip.clientWidth) return;
+                // Native focus scrolling can snap back to the previous print
+                // when only a sliver of the next one is visible.
+                const bounds = strip.getBoundingClientRect();
+                const photo = image.getBoundingClientRect();
+                if (photo.left < bounds.left + 6 || photo.right > bounds.right - 6) {
+                    strip.scrollBy({ left: photo.left - bounds.left - 8, behavior: "instant" });
+                }
+            });
+        }
         if (dealtBefore || reduced.matches || !("IntersectionObserver" in window)) {
             strips.forEach(settle);
             return;
@@ -74,22 +89,15 @@ interface Window {
                 if (!item.isIntersecting) continue;
                 observer.unobserve(item.target);
                 if (item.target.classList.contains("is-settled")) continue;
-                item.target.classList.add("is-dealt");
+                if (item.boundingClientRect.top < window.innerHeight - 88) settle(item.target);
+                else item.target.classList.add("is-dealt");
                 if (!dealtBefore) {
                     dealtBefore = true;
                     try { sessionStorage.setItem(PRINTS_DEALT, "1"); } catch { /* storage unavailable */ }
                 }
             }
-        }, { rootMargin: "0px 0px -12% 0px" });
-        strips.forEach(strip => {
-            observer.observe(strip);
-            // Keyboard focus never lands on a print that is still waiting to
-            // deal in: it is simply there, with its focus ring.
-            strip.addEventListener("focusin", () => {
-                observer.unobserve(strip);
-                settle(strip);
-            }, { once: true });
-        });
+        }, { rootMargin: "0px 0px 112px 0px" });
+        strips.forEach(strip => observer.observe(strip));
         reduced.addEventListener?.("change", () => {
             if (!reduced.matches) return;
             observer.disconnect();

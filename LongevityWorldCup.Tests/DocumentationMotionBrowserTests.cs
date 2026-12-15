@@ -66,7 +66,7 @@ public sealed class DocumentationMotionBrowserTests(PlaywrightBrowserFixture bro
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/ruleset");
         await page.EvaluateAsync("document.dispatchEvent(new Event('DOMContentLoaded'))");
-        Assert.Equal(4, await page.Locator(".ruleset-rule-toggle").CountAsync());
+        Assert.Equal(5, await page.Locator(".ruleset-rule-toggle").CountAsync());
         var rule = page.Locator(".ruleset-rule").First;
         var toggle = rule.Locator(".ruleset-rule-toggle");
         var heading = rule.Locator("h2");
@@ -144,6 +144,42 @@ public sealed class DocumentationMotionBrowserTests(PlaywrightBrowserFixture bro
     }
 
     [Fact]
+    public async Task BackToSectionLink_KeepsTheLaterReadingPositionAfterFontsSettle()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/ruleset#the-macleod-amendment");
+        await Assertions.Expect(page.Locator("#the-macleod-amendment")).ToBeInViewportAsync();
+
+        var historyLink = page.Locator("#where-to-go-next + ul a[href='/history']");
+        await historyLink.ClickAsync();
+        await page.WaitForURLAsync("**/history");
+
+        // On a slow connection the browser can restore the reader's position before fonts settle.
+        await page.AddInitScriptAsync("""
+            Object.defineProperty(document.fonts, "ready", {
+                configurable: true,
+                value: new Promise(resolve => window.finishFonts = resolve)
+            });
+            """);
+        await page.GoBackAsync();
+        await Assertions.Expect(historyLink).ToBeInViewportAsync();
+        await page.EvaluateAsync("""
+            async () => {
+                delete document.fonts.ready;
+                window.finishFonts(await document.fonts.ready);
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            }
+            """);
+
+        Assert.Equal("#the-macleod-amendment", new Uri(page.Url).Fragment);
+        await Assertions.Expect(historyLink).ToBeInViewportAsync();
+    }
+
+    [Fact]
     public async Task RestoredScroll_RevealsTheReadingPositionWithoutAnEntrance()
     {
         await using var context = await NewContextAsync(Browser, App, new());
@@ -167,8 +203,19 @@ public sealed class DocumentationMotionBrowserTests(PlaywrightBrowserFixture bro
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/privacy");
         var toggle = page.Locator(".documentation-nav-toggle");
-        await toggle.ClickAsync();
-        await page.Locator(".documentation-nav a").First.FocusAsync();
+        // As on WebKit, deliver a click without focusing the button first.
+        await toggle.EvaluateAsync("button => button.click()");
+        await Assertions.Expect(toggle).ToBeFocusedAsync();
+        var articleY = await page.EvaluateAsync<double>("() => scrollY");
+        await page.Keyboard.PressAsync("PageDown");
+        await Assertions.Expect(page.Locator(".documentation-nav-links a").Last).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("PageUp");
+        await Assertions.Expect(page.Locator(".documentation-nav-links a").First).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("End");
+        await Assertions.Expect(page.Locator(".documentation-nav-links a").Last).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Home");
+        await Assertions.Expect(page.Locator(".documentation-nav-links a").First).ToBeFocusedAsync();
+        Assert.Equal(articleY, await page.EvaluateAsync<double>("() => scrollY"));
         await page.Keyboard.PressAsync("Escape");
         Assert.Equal("false", await toggle.GetAttributeAsync("aria-expanded"));
         Assert.True(await toggle.EvaluateAsync<bool>("e => document.activeElement === e"));

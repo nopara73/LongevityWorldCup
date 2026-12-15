@@ -82,13 +82,61 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         Assert.Equal(layout, await page.Locator("main").GetAttributeAsync("data-homepage-visit-layout"));
         await page.WaitForFunctionAsync("y => Math.abs(scrollY - y) < 3", position);
+        if (fontSize == 32)
+        {
+            // Native Back can reach the right offset for just one frame. Check it
+            // again after the board's resize observer and its queued layout pass.
+            await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+            Assert.InRange(Math.Abs(await page.EvaluateAsync<double>("scrollY") - position), 0, 2);
+        }
         if (search)
         {
-            // Incoming shared links have a one-second auto-scroll; it must not
-            // replay after the browser has already restored a history entry.
+            // Intentional wait: Check native restoration past the old one-second opening scroll.
             await page.WaitForTimeoutAsync(1300);
             Assert.InRange(Math.Abs(await page.EvaluateAsync<double>("scrollY") - position), 0, 2);
         }
+    }
+
+    [Theory]
+    [InlineData(390, "/leaderboard?filters=women%27s,gen%2520x&view=pheno")]
+    [InlineData(1440, "/league/pheno")]
+    public async Task SharedBoard_KeepsTheFirstStandingsInPlaceWhileControlsBecomeInteractive(int width, string path)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.NoPreference
+        });
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/api/data/athletes", async route =>
+        {
+            await release.Task;
+            await route.ContinueAsync();
+        });
+        var page = await context.NewPageAsync();
+        var chip = page.GetByRole(AriaRole.Button, new() { Name = "Remove Pheno age filter" });
+        var rows = page.Locator("#athleteLeaderboard tbody tr[data-athlete-name]:visible");
+        const string positions = "rows => rows.slice(0, 4).map(row => row.getBoundingClientRect().top)";
+        double[] before;
+        try
+        {
+            await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await page.EvaluateAsync("() => document.fonts.ready");
+            await Assertions.Expect(chip).ToBeDisabledAsync();
+            before = await rows.EvaluateAllAsync<double[]>(positions);
+            Assert.Equal(4, before.Length);
+        }
+        finally { release.TrySetResult(); }
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await Assertions.Expect(chip).ToBeEnabledAsync();
+        // Intentional wait: The old one-second scroll started after the board reported ready.
+        await page.WaitForTimeoutAsync(1300);
+        Assert.Equal(0, await page.EvaluateAsync<double>("scrollY"));
+        var after = await rows.EvaluateAllAsync<double[]>(positions);
+        Assert.Equal(before.Length, after.Length);
+        for (var i = 0; i < before.Length; i++) Assert.InRange(Math.Abs(after[i] - before[i]), 0, 1);
+        await chip.ClickAsync();
+        await Assertions.Expect(page.Locator("#view-ultimate")).ToBeCheckedAsync();
+        await Assertions.Expect(chip).ToHaveCountAsync(0);
     }
 
     [Fact]

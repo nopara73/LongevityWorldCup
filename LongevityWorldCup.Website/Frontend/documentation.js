@@ -80,6 +80,12 @@ window.LwcDocumentationArrive = target => {
     target.lwcArriveTimer = setTimeout(() => target.classList.remove("is-arriving"), 1700);
 };
 
+function syncDocumentationList(list, open) {
+    const compact = window.matchMedia("(max-width: 900px)").matches;
+    list.inert = compact && !open;
+    list.onwheel = compact && open ? window.lwcKeepPanelWheel : null;
+}
+
 function setDocumentationNavOpen(documentationNav, open) {
     const documentationNavToggle = documentationNav?.querySelector(".documentation-nav-toggle");
     if (!documentationNav || !documentationNavToggle) {
@@ -99,7 +105,10 @@ function setDocumentationNavOpen(documentationNav, open) {
     documentationNavToggle.setAttribute("aria-expanded", String(open));
     // The closing decoration must not keep an already dismissed menu in the tab order.
     const list = documentationNav.querySelector(".documentation-nav-links");
-    if (list) list.inert = !open && window.matchMedia("(max-width: 900px)").matches;
+    if (list) {
+        syncDocumentationList(list, open);
+        if (!open) list.classList.remove("is-navigating");
+    }
     const icon = documentationNavToggle.querySelector(".documentation-nav-toggle-icon");
     if (icon) {
         icon.textContent = open ? "−" : "+";
@@ -138,6 +147,9 @@ function setDocumentationNavOpen(documentationNav, open) {
             list.scrollTop = current.offsetTop - (list.clientHeight - current.offsetHeight) / 2;
         }
         if (open) {
+            // WebKit can leave focus on the article after a pointer click.
+            // The next navigation key should operate the newly opened list.
+            documentationNavToggle.focus({ preventScroll: true });
             placeInk(false);
         }
     });
@@ -186,6 +198,38 @@ function setDocumentationNavOpen(documentationNav, open) {
 
     // One solid marker glides along the rail to the section being read.
     const linksContainer = documentationNav?.querySelector(".documentation-nav-links");
+    linksContainer?.addEventListener("focusin", () => {
+        if (documentationNav.classList.contains("is-open")) linksContainer.classList.add("is-navigating");
+    });
+    // While the compact contents are open, navigation keys belong to the
+    // list. Native Home/End on the toggle would scroll the article behind it.
+    documentationNav?.addEventListener("keydown", event => {
+        if (!linksContainer || !documentationNav.classList.contains("is-open") ||
+            !window.matchMedia("(max-width: 900px)").matches || event.defaultPrevented || event.isComposing ||
+            event.altKey || event.ctrlKey || event.metaKey) return;
+        const space = event.key === " " && linksContainer.contains(event.target);
+        if (!space && (event.shiftKey || !["Home", "End", "ArrowUp", "ArrowDown", "PageUp", "PageDown"].includes(event.key))) return;
+        const links = Array.from(linksContainer.querySelectorAll("a[href]")).filter(link => link.getClientRects().length);
+        if (!links.length) return;
+        const index = links.indexOf(document.activeElement);
+        let next;
+        if (event.key === "Home") next = links[0];
+        else if (event.key === "End") next = links.at(-1);
+        else if (space || event.key === "PageUp" || event.key === "PageDown") {
+            // Measure the actual list so paging still lands on a link when
+            // headings wrap or the viewport shrinks.
+            const up = event.key === "PageUp" || event.shiftKey;
+            const origin = links[index]?.offsetTop ?? linksContainer.scrollTop;
+            const distance = Math.max(1, linksContainer.clientHeight - (links[index] ?? links[0]).offsetHeight);
+            next = up
+                ? links.slice().reverse().find(link => link.offsetTop <= origin - distance) ?? links[0]
+                : links.find(link => link.offsetTop >= origin + distance) ?? links.at(-1);
+        } else if (event.key === "ArrowDown") next = links[Math.min(index + 1, links.length - 1)];
+        else next = index === 0 ? documentationNavToggle : (index < 0 ? links.at(-1) : links[index - 1]);
+        event.preventDefault();
+        next.focus({ preventScroll: true });
+        window.lwcKeepPanelFocusVisible?.(linksContainer);
+    });
     const ink = document.createElement("span");
     ink.className = "documentation-nav-ink";
     ink.setAttribute("aria-hidden", "true");
@@ -430,8 +474,9 @@ function setDocumentationNavOpen(documentationNav, open) {
             entries
                 .filter(entry => entry.isIntersecting)
                 .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
-                .forEach((entry, index) => revealBlock(entry.target, Math.min(index, 5) * 70));
-        }, { rootMargin: "0px 0px -7% 0px" })
+                .forEach((entry, index) => revealBlock(entry.target, Math.min(index, 4) * 24,
+                    entry.boundingClientRect.top < window.innerHeight - 88));
+        }, { rootMargin: "0px 0px 112px 0px" })
         : null;
     // A jump shows its whole path at once instead of fading blocks in as it flies past.
     function revealUpTo(target) {
@@ -589,7 +634,7 @@ function setDocumentationNavOpen(documentationNav, open) {
         const offset = getOffset();
         document.documentElement.style.setProperty("--documentation-anchor-offset", `${offset}px`);
         if (documentationNavToggle) {
-            if (linksContainer) linksContainer.inert = window.matchMedia("(max-width: 900px)").matches && !documentationNav.classList.contains("is-open");
+            if (linksContainer) syncDocumentationList(linksContainer, documentationNav.classList.contains("is-open"));
             const available = Math.max(44, innerHeight - documentationNavToggle.getBoundingClientRect().bottom - 8);
             documentationNav.style.setProperty("--documentation-list-height", `${available}px`);
         }
@@ -603,21 +648,26 @@ function setDocumentationNavOpen(documentationNav, open) {
         updateActiveFromScroll();
     };
 
-    let ticking = false;
-    window.addEventListener("scroll", () => {
-        if (ticking) {
-            return;
-        }
-
-        ticking = true;
-        window.requestAnimationFrame(() => {
+    // The measured space under the toggle sets the list's own max-height.
+    // Never resize that list inside its ResizeObserver delivery. Merge
+    // scroll and resize work if they arrive during the same frame.
+    let geometryFrame = 0;
+    let repositionInk = false;
+    const scheduleGeometry = (resized = false) => {
+        repositionInk ||= resized;
+        if (geometryFrame) return;
+        geometryFrame = requestAnimationFrame(() => {
+            geometryFrame = 0;
             updateGeometry();
-            ticking = false;
+            if (repositionInk) placeInk(false);
+            repositionInk = false;
         });
-    }, { passive: true });
+    };
+    window.addEventListener("scroll", () => scheduleGeometry(), { passive: true });
     window.addEventListener("resize", () => {
         updateGeometry();
         revealActiveLink();
+        if (linksContainer && documentationNav.classList.contains("is-open")) window.lwcKeepPanelFocusVisible?.(linksContainer);
         placeInk(false);
     });
     window.addEventListener("hashchange", () => window.requestAnimationFrame(synchronizeNavigationFromHash));
@@ -636,10 +686,7 @@ function setDocumentationNavOpen(documentationNav, open) {
         finishDocumentationFolds();
     });
 
-    const geometryObserver = new ResizeObserver(() => {
-        updateGeometry();
-        placeInk(false);
-    });
+    const geometryObserver = new ResizeObserver(() => scheduleGeometry(true));
     for (const element of [document.getElementById("site-sticky-header"), documentationNavToggle, documentationArticle, linksContainer]) {
         if (element) geometryObserver.observe(element);
     }
@@ -657,7 +704,8 @@ function setDocumentationNavOpen(documentationNav, open) {
     });
     headerHeightObserver.observe(root, { attributes: true, attributeFilter: ["style"] });
     updateGeometry();
-    if (window.location.hash) {
+    // On Back or Forward the reader may have scrolled far beyond the original fragment.
+    if (window.location.hash && performance.getEntriesByType("navigation")[0]?.type !== "back_forward") {
         document.fonts.ready.then(() => window.requestAnimationFrame(() => {
             // The browser may have placed the initial fragment before fonts or
             // the enhanced contents bar had their final height.

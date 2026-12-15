@@ -72,7 +72,9 @@ public sealed class NotFoundPageBrowserTests(
         Assert.Equal(404, response?.Status);
         Assert.True(await page.EvaluateAsync<bool>("() => window.LwcDisableGoogleAnalytics === true"));
         await Assertions.Expect(page.Locator("#mortalityAgeForm")).ToHaveCountAsync(0);
-        await page.GetByRole(AriaRole.Button, new() { Name = "Home", Exact = true }).ClickAsync();
+        var home = page.Locator(".not-found-actions").GetByRole(AriaRole.Link, new() { Name = "Home", Exact = true });
+        await Assertions.Expect(home).ToHaveAttributeAsync("href", "/");
+        await home.ClickAsync();
         await page.WaitForURLAsync(App.BaseAddress.ToString());
         await Assertions.Expect(page.Locator(".not-found-main")).ToHaveCountAsync(0);
     }

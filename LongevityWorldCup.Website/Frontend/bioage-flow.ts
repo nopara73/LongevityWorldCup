@@ -3,6 +3,15 @@ type BioageStorageGetter = (key: string) => string | null;
 type BioageStorageRemover = (key: string) => void;
 type BioageClock = 'pheno' | 'bortz';
 
+interface BioageMeasuredPanel {
+    values: Record<string, number>;
+    count: number;
+    complete: boolean;
+    phenoCount: number;
+    phenoAge: number;
+    bortzAge: number;
+}
+
 interface BioageSelectedAthleteDateOfBirth {
     Year: unknown;
     Month: unknown;
@@ -11,6 +20,10 @@ interface BioageSelectedAthleteDateOfBirth {
 
 interface BioageSelectedAthlete {
     Name: string;
+    DisplayName?: unknown;
+    ProfilePicThumb?: unknown;
+    ProfilePicLeaderboardThumb?: unknown;
+    ProfilePic?: unknown;
     DateOfBirth: BioageSelectedAthleteDateOfBirth;
     Biomarkers?: unknown[];
 }
@@ -124,7 +137,11 @@ interface LwcBioageFlowApi {
     bindLiveInstrument: (options: BioageLiveInstrumentOptions) => void;
     isLiveInstrumentBound: () => boolean;
     readBiomarkerModelValue: (inputId: string, clock: BioageClock, useReference?: boolean) => number;
-    readBiomarkerSubmissionValue: (inputId: string, clock: BioageClock) => number;
+    fillPanelValues: (clock: BioageClock, read: (key: string) => unknown) => void;
+    fillPanelFromUrl: (clock: BioageClock, params: URLSearchParams, updateDays: () => void) => void;
+    hasPanelPrefill: (clock: BioageClock, params: URLSearchParams) => boolean;
+    readMeasuredPanel: (clock: BioageClock, age: number) => BioageMeasuredPanel | null;
+    showPartialReview: (clock: BioageClock, panel: BioageMeasuredPanel) => void;
     hasValidDates: (form: HTMLFormElement) => boolean;
     announceBioageResult: (
         resultElement: HTMLElement | null,
@@ -154,7 +171,6 @@ interface LwcBioageFlowApi {
     shouldReloadBioageUpdate: (clock: BioageClock) => boolean;
     hasFiniteBiomarkerValue: (value: unknown) => boolean;
     hideUpdateModeStepNavigation: () => void;
-    showUpdateAthleteHead: (form: HTMLElement | null, athlete: unknown) => void;
     initializeBiomarkerEntry: (options: BioageBiomarkerEntryOptions) => BioageBiomarkerEntryResult;
     isUpdateMode: (search?: string) => boolean;
     isValidSelectedAthlete: (value: unknown) => value is BioageSelectedAthlete;
@@ -163,6 +179,7 @@ interface LwcBioageFlowApi {
     completeInitialView: () => void;
     readBiomarkerValue: (entry: unknown, fieldNames: string | readonly string[]) => number | null;
     readSelectedAthlete: (getItem?: BioageStorageGetter) => unknown;
+    readStoredBiomarkerData: (clock: BioageClock, athleteName: string | null) => object | null;
     redirectMissingSelectedAthlete: (removeItem?: BioageStorageRemover) => void;
     removeBrowserStorageItem: (storageName: BioageBrowserStorageName, key: string) => void;
     removeLocalItem: BioageStorageRemover;
@@ -283,8 +300,135 @@ interface Window {
         return readConvertedBiomarkerValue(inputId, clock, 'model', useReference);
     }
 
-    function readBiomarkerSubmissionValue(inputId: string, clock: BioageClock): number {
-        return readConvertedBiomarkerValue(inputId, clock, 'submission');
+    const phenoFields = {
+        AlbGL: 'albumin', CreatUmolL: 'creatinine', GluMmolL: 'glucose', CrpMgL: 'crp',
+        Wbc1000cellsuL: 'wbc', LymPc: 'lymphocyte', McvFL: 'mcv', RdwPc: 'rcdw', AlpUL: 'ap'
+    };
+    const bortzFields = {
+        ...phenoFields, LymPc: 'lymphocyte_percentage', RdwPc: 'rdw', AlpUL: 'alp',
+        NeutrophilPc: 'neutrophil_percentage', MonocytePc: 'monocyte_percentage',
+        Rbc10e12L: 'rbc', MchPg: 'mch', AltUL: 'alt', GgtUL: 'ggt', UreaMmolL: 'urea',
+        CystatinCMgL: 'cystatin_c', Hba1cMmolMol: 'hba1c', CholesterolMmolL: 'cholesterol',
+        ApoA1GL: 'apoa1', ShbgNmolL: 'shbg', VitaminDNmolL: 'vitamin_d'
+    };
+
+    function panelFields(clock: BioageClock): Record<string, string> {
+        return clock === 'pheno' ? phenoFields : bortzFields;
+    }
+
+    function hasPanelPrefill(clock: BioageClock, params: URLSearchParams): boolean {
+        return ['Year', 'Month', 'Day', 'Date', ...Object.keys(panelFields(clock))].some(key => params.has(key));
+    }
+
+    function fillPanelFromUrl(clock: BioageClock, params: URLSearchParams, updateDays: () => void): void {
+        const year = params.get('Year');
+        const month = params.get('Month');
+        const day = params.get('Day');
+        const draw = params.get('Date');
+        // Month and day options use unpadded numbers, even when the link uses 01–09.
+        const unpad = (value: string) => value.replace(/^0([1-9])$/, '$1');
+        if (year) document.querySelector<HTMLSelectElement>('#dob-year')!.value = year;
+        if (month) document.querySelector<HTMLSelectElement>('#dob-month')!.value = unpad(month);
+        if (year || month || day) updateDays();
+        if (day) document.querySelector<HTMLSelectElement>('#dob-day')!.value = unpad(day);
+        if (draw) document.querySelector<HTMLInputElement>('#blood-draw-date')!.value = draw;
+        fillPanelValues(clock, key => params.get(key));
+    }
+
+    function fillPanelValues(clock: BioageClock, read: (key: string) => unknown): void {
+        for (const [key, id] of Object.entries(panelFields(clock))) {
+            const value = toFiniteBiomarkerNumber(read(key));
+            if (value === null) continue;
+            const input = document.querySelector<HTMLInputElement>(`#${id}`);
+            const unit = document.querySelector<HTMLSelectElement>(`#${id}Unit`);
+            if (!input || !unit) continue;
+            // URL and proof handoffs use canonical units, independent of the user's last selection.
+            input.value = String(value);
+            unit.value = clock === 'pheno' && id === 'crp' ? '10' : '1';
+        }
+    }
+
+    // Scoring and submission use the same draw. Historical values are comparison hints only.
+    function readMeasuredPanel(clock: BioageClock, age: number): BioageMeasuredPanel | null {
+        const values: Record<string, number> = {};
+        const fields = panelFields(clock);
+        for (const [key, id] of Object.entries(fields)) {
+            const input = document.querySelector<HTMLInputElement>(`#${id}`);
+            if (!input) return null;
+            if (!input.value.trim() && !input.validity.badInput) continue;
+            const value = readConvertedBiomarkerValue(id, clock, 'submission');
+            if (!isCompleteBiomarkerInput(input) || !Number.isFinite(value) || (id === 'wbc' && value <= 0)) {
+                const needsWbc = ['lymphocyte', 'lymphocyte_percentage', 'monocyte_percentage', 'neutrophil_percentage'].includes(id)
+                    && !Number.isFinite(value) && isCompleteBiomarkerInput(input);
+                const target = needsWbc ? document.getElementById('wbc') : input;
+                const message = needsWbc
+                    ? 'Enter WBC from this draw to convert absolute counts, or enter the differential as a percentage.'
+                    : `Please enter a valid value for ${getBiomarkerLabel(input)}.`;
+                void window.customAlert(message).then(() => target?.focus());
+                return null;
+            }
+            values[key] = value;
+        }
+
+        const count = Object.keys(values).length;
+        const complete = count === Object.keys(fields).length;
+        if (!count || (!complete && !isUpdateMode())) return null;
+
+        const phenoKeys = Object.keys(phenoFields);
+        const pheno = window.PhenoAge;
+        const bortz = window.BortzAge;
+        if (!pheno || (clock === 'bortz' && !bortz)) return null;
+        const phenoCount = phenoKeys.filter(key => key in values).length;
+        const phenoAge = phenoCount === phenoKeys.length
+            ? pheno.calculatePhenoAge([
+                age, values.AlbGL!, values.CreatUmolL!, values.GluMmolL!, Math.log(values.CrpMgL! / 10),
+                values.Wbc1000cellsuL!, values.LymPc!, values.McvFL!, values.RdwPc!, values.AlpUL!
+            ])
+            : NaN;
+        const bortzAge = clock === 'bortz' && bortz && complete
+            ? bortz.calculateBortzAge([age, ...bortz.features.slice(1)
+                .map(marker => readBiomarkerModelValue(marker.id, clock))])
+            : NaN;
+        return { values, count, complete, phenoCount, phenoAge, bortzAge };
+    }
+
+    function showPartialReview(clock: BioageClock, panel: BioageMeasuredPanel): void {
+        const result = document.getElementById(`${clock}AgeResult`)!;
+        document.getElementById('animatedAge')?.classList.remove('age-average', 'age-good', 'age-excellent');
+        delete result.dataset.chronologicalAge;
+        const review = document.createElement('div');
+        review.className = 'bioage-partial-review';
+        review.setAttribute('role', 'status');
+        const heading = document.createElement('strong');
+        heading.textContent = `${panel.count} measurement${panel.count === 1 ? '' : 's'}`;
+        review.append(heading);
+
+        function clockRow(label: string, count: number, total: number, score: number): void {
+            const row = document.createElement('div');
+            row.className = 'bioage-clock-coverage';
+            const name = document.createElement('span');
+            name.textContent = label;
+            const value = document.createElement('strong');
+            value.textContent = Number.isFinite(score) ? `${score.toFixed(1)} years` : `${count} / ${total} markers`;
+            const track = document.createElement('span');
+            track.setAttribute('aria-hidden', 'true');
+            track.style.setProperty('--coverage', `${100 * count / total}%`);
+            row.classList.toggle('is-scored', Number.isFinite(score));
+            row.append(name, value, track);
+            review.append(row);
+        }
+        clockRow('PhenoAge', panel.phenoCount, Object.keys(phenoFields).length, panel.phenoAge);
+        if (clock === 'bortz') clockRow('Bortz Age', panel.count, Object.keys(bortzFields).length, panel.bortzAge);
+
+        document.getElementById('validAgeInput')!.style.display = 'none';
+        document.getElementById('ensureCorrectInputSuggestion')!.style.display = 'none';
+        result.append(review);
+        result.classList.add('show');
+        const next = document.querySelector<HTMLButtonElement>('#continueButton')!;
+        next.disabled = false;
+        next.classList.add('show');
+        updateCalculateButton();
+        syncBioageResultVisibility();
     }
 
     function readConvertedBiomarkerValue(
@@ -713,7 +857,7 @@ interface Window {
         const example = typeof candidateExample === 'string' ? candidateExample : null;
 
         if (example) {
-            input.placeholder = example;
+            input.placeholder = isUpdateMode() ? `${submittedExample ? 'Last' : 'e.g.'} ${example}` : example;
         } else {
             input.removeAttribute('placeholder');
         }
@@ -747,8 +891,7 @@ interface Window {
     }
 
     function shouldReloadBioageUpdate(clock: BioageClock): boolean {
-        // A cached calculator can contain published carryover values filled during
-        // calculation. Reinitialize from the raw draft on every cached update return.
+        // Restore a cached update from the raw draft, including the original units.
         return biomarkerEntryControllers.get(clock)?.isUpdate === true;
     }
 
@@ -842,8 +985,7 @@ interface Window {
             || !(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return;
 
         const fields = serializeDraftFields(controller.form, true);
-        // An entered value or CRP checkbox also owns its unit controls. Changing
-        // just a unit must not turn a calculated carryover value into a new entry.
+        // Keep entered values and their units together. A unit-only edit owns just that control.
         const card = target instanceof HTMLInputElement ? target.closest('.biomarker-card') : null;
         const controls = card ? card.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input[id], select[id]') : [target];
         controls.forEach(control => {
@@ -926,8 +1068,7 @@ interface Window {
                 .filter(id => !['dob-year', 'dob-month', 'dob-day'].includes(id))
                 .forEach(id => applyDraftField(controller.form, draft.fields, id));
 
-            // Update calculations must distinguish the restored new values from
-            // unchanged markers that will carry over from the athlete's last result.
+            // Refresh comparisons and completion for the restored draw.
             if (controller.isUpdate) {
                 controller.inputs.forEach(input => {
                     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1346,6 +1487,13 @@ interface Window {
         if (calculateButton) {
             if (calculateButton.disabled !== !ready) calculateButton.disabled = !ready;
             setAttributeIfChanged(calculateButton, 'aria-describedby', controller.progress.id);
+            if (controller.isUpdate) {
+                const label = calculateButton.querySelector('.flow-action__label');
+                const action = completed === total ? 'Calculate' : 'Review results';
+                if (label) setTextIfChanged(label, action);
+                setAttributeIfChanged(calculateButton, 'aria-label', action);
+                setAttributeIfChanged(calculateButton, 'data-flow-dock-label', action);
+            }
             if (!document.getElementById('continueButton')?.classList.contains('show')) {
                 calculateButton.classList.toggle('green', ready);
                 calculateButton.classList.toggle('grey', !ready);
@@ -1564,8 +1712,53 @@ interface Window {
         sync();
     }
 
+    function initializeUpdateSheet(form: HTMLFormElement, athlete: BioageSelectedAthlete): void {
+        // Both rows can move out of the form. Let the dock keep Tab order in
+        // sync with the inline layout, including while the keyboard is open.
+        document.querySelectorAll('#lwcStepTwoActions, .phenoage-result-actions, .bioage-result-actions').forEach(actions => {
+            actions.classList.add('bioage-update-actions');
+            actions.setAttribute('data-flow-dock-inline-back-first', '');
+        });
+
+        const title = document.getElementById('mainPageTitleH2');
+        const instructions = document.getElementById('mainInstructions');
+        if (!title || !instructions) return;
+        const displayName = typeof athlete.DisplayName === 'string' ? athlete.DisplayName.trim() : '';
+        title.textContent = displayName || athlete.Name;
+        instructions.textContent = 'Enter only measurements from this blood draw. Leave untested markers blank.';
+
+        const placeholder = document.querySelector<HTMLMetaElement>('meta[name="lwc-athlete-placeholder"]')?.content;
+        const source = [athlete.ProfilePicThumb, athlete.ProfilePicLeaderboardThumb, athlete.ProfilePic]
+            .find((value): value is string => typeof value === 'string' && value.trim() !== '');
+        const image = document.createElement('img');
+        image.className = 'bioage-update-portrait-image';
+        image.alt = '';
+        image.width = 52;
+        image.height = 52;
+        image.decoding = 'async';
+        if (source && placeholder) {
+            image.addEventListener('error', () => { image.src = placeholder; }, { once: true });
+        }
+        const imageSource = source?.trim() || placeholder;
+        if (imageSource) image.src = imageSource;
+
+        const head = document.createElement('div');
+        head.className = 'bioage-update-head';
+        const text = document.createElement('div');
+        text.className = 'bioage-update-head-text';
+        text.append(title, instructions);
+        head.append(image, text);
+        form.prepend(head);
+    }
+
     function initializeBiomarkerEntry(options: BioageBiomarkerEntryOptions): BioageBiomarkerEntryResult {
         options.form.classList.toggle('bioage-update', options.isUpdate === true);
+        if (options.isUpdate) {
+            options.form.querySelectorAll<HTMLInputElement>('.biomarker-card input[required]').forEach(input => {
+                input.required = false;
+                input.removeAttribute('aria-required');
+            });
+        }
         const existing = biomarkerEntryControllers.get(options.clock);
         if (existing?.form === options.form) {
             syncBiomarkerCompletion(existing);
@@ -1592,7 +1785,9 @@ interface Window {
         stepHeading?.insertAdjacentElement('afterend', progress);
 
         const selectedAthlete = options.isUpdate ? readSelectedAthlete() : null;
-        const athleteName = isValidSelectedAthlete(selectedAthlete) ? selectedAthlete.Name : null;
+        const updateAthlete = isValidSelectedAthlete(selectedAthlete) ? selectedAthlete : null;
+        if (updateAthlete) initializeUpdateSheet(options.form, updateAthlete);
+        const athleteName = updateAthlete?.Name ?? null;
         const controller: BioageBiomarkerEntryController = {
             athleteName,
             clock: options.clock,
@@ -1602,7 +1797,7 @@ interface Window {
             form: options.form,
             hasPersistedDraft: false,
             inputs: Array.from(options.form.querySelectorAll<HTMLInputElement>(
-                '.biomarker-card input[type="text"][required]'
+                '.biomarker-card input[type="text"]'
             )),
             invalidBatchActive: false,
             nextInput: null,
@@ -1663,12 +1858,8 @@ interface Window {
 
     function prepareInitialView(clock: BioageClock): void {
         const params = new URLSearchParams(window.location.search);
-        const prefillKeys = ['Year', 'Month', 'Day', 'Date', 'AlbGL', 'AlpUL', 'CreatUmolL', 'CrpMgL',
-            'GluMmolL', 'LymPc', 'McvFL', 'RdwPc', 'Wbc1000cellsuL', 'NeutrophilPc', 'MonocytePc',
-            'Rbc10e12L', 'MchPg', 'AltUL', 'GgtUL', 'UreaMmolL', 'CystatinCMgL', 'Hba1cMmolMol',
-            'CholesterolMmolL', 'ApoA1GL', 'ShbgNmolL', 'VitaminDNmolL'];
         if (isUpdateMode() || readBioageDraft(clock) || params.get('fake') === '1'
-            || prefillKeys.some(key => params.has(key)) || getBrowserStorageItem('sessionStorage', 'biomarkerData')) {
+            || hasPanelPrefill(clock, params) || getBrowserStorageItem('sessionStorage', 'biomarkerData')) {
             window.LwcInitialView.prepare();
         }
     }
@@ -1752,6 +1943,27 @@ interface Window {
         remove('tempAthlete');
         remove('tempAthleteEdits');
         window.location.replace('/select-athlete');
+    }
+
+    function readStoredBiomarkerData(clock: BioageClock, athleteName: string | null): object | null {
+        const raw = getSessionItem('biomarkerData');
+        if (!raw) return null;
+
+        // All calculators share one handoff. Leave another draft's result intact.
+        // Older handoffs may have only the clock or neither identifier.
+        const storedClock = getSessionItem('bioageClock');
+        const draftKey = getSessionItem('biomarkerDraftKey');
+        if (storedClock && storedClock !== clock) return null;
+        if (draftKey && draftKey !== getBioageDraftKey(clock, athleteName)) return null;
+
+        try {
+            const parsed: unknown = JSON.parse(raw);
+            if (isObject(parsed) && Array.isArray(Reflect.get(parsed, 'Biomarkers'))) return parsed;
+        } catch (_) {
+        }
+
+        clearStoredBiomarkerHandoff();
+        return null;
     }
 
     function clearStoredBiomarkerHandoff(removeItem?: BioageStorageRemover): void {
@@ -2369,47 +2581,6 @@ interface Window {
         if (wizardNav) wizardNav.hidden = true;
     }
 
-    // A returning athlete's sheet opens with the athlete: portrait, name and the
-    // instruction line become the card's first row, as on the dashboard and /proofs.
-    function showUpdateAthleteHead(form: HTMLElement | null, athlete: unknown): void {
-        const title = document.getElementById('mainPageTitleH2');
-        const instructions = document.getElementById('mainInstructions');
-        if (!form || !title || form.querySelector('.bioage-update-head')) return;
-
-        const placeholder = document.querySelector<HTMLMetaElement>('meta[name="lwc-athlete-placeholder"]')?.content || '';
-        const source = isObject(athlete)
-            ? ['ProfilePicThumb', 'ProfilePicLeaderboardThumb', 'ProfilePic']
-                .map(key => Reflect.get(athlete, key))
-                .find((value): value is string => typeof value === 'string' && value.trim() !== '')
-            : undefined;
-
-        const head = document.createElement('div');
-        head.className = 'bioage-update-head';
-        const portrait = document.createElement('span');
-        portrait.className = 'bioage-update-portrait';
-        portrait.setAttribute('aria-hidden', 'true');
-        const image = document.createElement('img');
-        image.className = 'bioage-update-portrait-image';
-        image.alt = '';
-        image.width = 1024;
-        image.height = 1024;
-        image.decoding = 'async';
-        image.addEventListener('error', () => {
-            if (placeholder && image.getAttribute('src') !== placeholder) image.src = placeholder;
-        });
-        const imageSource = source?.trim() || placeholder;
-        if (imageSource) image.src = imageSource;
-        portrait.append(image);
-
-        const text = document.createElement('div');
-        text.className = 'bioage-update-head-text';
-        text.append(title);
-        if (instructions) text.append(instructions);
-        head.append(portrait, text);
-        form.prepend(head);
-        document.body.classList.add('bioage-update-route');
-    }
-
     // ---- Live instrument -------------------------------------------------
     // Once the panel is complete the result follows every edit: the age rolls
     // to its new value, the lane follows it, and nothing scrolls the page
@@ -2437,6 +2608,7 @@ interface Window {
     }
 
     function beginCalculation(): void {
+        document.querySelector('.bioage-partial-review')?.remove();
         if (!isLiveInstrumentBound()) return;
         cancelLiveCalculation();
         if (!liveRunActive) liveRevealSuppressed = false;
@@ -2856,7 +3028,11 @@ interface Window {
         bindLiveInstrument,
         isLiveInstrumentBound,
         readBiomarkerModelValue,
-        readBiomarkerSubmissionValue,
+        hasPanelPrefill,
+        fillPanelFromUrl,
+        fillPanelValues,
+        readMeasuredPanel,
+        showPartialReview,
         readCrpEntry,
         restoreReportedCrp,
         hasValidDates,
@@ -2878,7 +3054,6 @@ interface Window {
         getSessionItem,
         hasFiniteBiomarkerValue,
         hideUpdateModeStepNavigation,
-        showUpdateAthleteHead,
         initializeBiomarkerEntry,
         isUpdateMode,
         isValidSelectedAthlete,
@@ -2887,6 +3062,7 @@ interface Window {
         completeInitialView,
         readBiomarkerValue,
         readSelectedAthlete,
+        readStoredBiomarkerData,
         redirectMissingSelectedAthlete,
         removeBrowserStorageItem,
         removeLocalItem,

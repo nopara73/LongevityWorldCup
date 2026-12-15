@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
@@ -146,9 +147,61 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
         var portraitColors = new HashSet<SixLabors.ImageSharp.PixelFormats.Rgba32>();
         for (var y = 240; y < 580; y += 10)
             for (var x = 390; x < 690; x += 10) portraitColors.Add(image[x, y]);
-        Assert.True(portraitColors.Count > 100, "The athlete portrait must show through the foil frame.");
+        Assert.True(portraitColors.Count > 100, "The athlete portrait must be visible.");
         var changed = visual with { Placement = visual.Placement! with { Place = 10 } };
         Assert.NotEqual(url, await images.RenderAsync(changed, null));
+    }
+
+    [Fact]
+    public async Task InstagramPodium_UsesTheCurrentTopThreeAndHighlightsOnlyTheRecordedPlace()
+    {
+        var snapshot = sharedFactory.Services.GetRequiredService<AthleteDataService>().GetAthletesSnapshot();
+        var now = DateTime.UtcNow;
+        var rows = new PublicLeaderboardSnapshot(snapshot, now.Date).Select("/leaderboard", Microsoft.AspNetCore.Http.QueryCollection.Empty)
+            .Snapshot.Rows.Take(3).ToArray();
+        var second = rows[1];
+        var placement = new InstagramPlacement(2, InstagramPlacement.Overall);
+        var card = Assert.IsType<InstagramAthleteCard>(InstagramAthleteCard.Create(snapshot, now, second.RouteSlug, placement));
+        Assert.Equal(rows.Select(r => r.DisplayName), card.Podium.Select(a => a.Name));
+        Assert.Equal(card.Podium[1], card.Featured);
+        Assert.Equal(rows.Select(r => r.MetricDecimals), card.Podium.Select(a => a.Decimals));
+        var stale = InstagramAthleteCard.Create(snapshot, now, second.Slug, placement with { Place = 1 })!;
+        Assert.Empty(stale.Podium);
+        Assert.Equal(1, stale.Featured.Rank);
+
+        var item = new EventItem("podium", EventType.NewRank, $"slug[{second.Slug}] rank[2]", now, 1, true);
+        var service = sharedFactory.Services.GetRequiredService<InstagramAnnouncementService>();
+        var post = await service.BuildRequestAsync(item, _ => second.DisplayName, _ => "@athlete", default);
+        Assert.NotNull(post);
+        Assert.StartsWith("@athlete is now #2 overall", post.Caption);
+        var path = InstagramImagePath(post.ImageUrl);
+        CaptureInstagram(path, "standings");
+        using var image = Image.Load<Rgba32>(path);
+        Assert.True(image[20, 800].G < 100 && image[20, 972].G > 200 && image[20, 1144].G < 100);
+    }
+
+    [Fact]
+    public async Task InstagramResultPreview_UsesOneRankedPanelEvenForAPodiumAthlete()
+    {
+        var snapshot = sharedFactory.Services.GetRequiredService<AthleteDataService>().GetAthletesSnapshot();
+        var now = DateTime.UtcNow;
+        var leader = new PublicLeaderboardSnapshot(snapshot, now.Date).Athletes.First();
+        var card = InstagramAthleteCard.Create(snapshot, now, leader.Row.Slug, null)!;
+        Assert.Empty(card.Podium);
+        Assert.Equal(leader.Stats.BortzRankResult ?? leader.Stats.PhenoRankResult, card.Featured.Result);
+        Assert.Equal(leader.IsPro ? "Bortz" : "Pheno", card.Featured.Clock);
+
+        using var client = sharedFactory.CreateClient();
+        using var response = await client.PostAsJsonAsync("/api/custom-event-preview/image",
+            new { platform = "instagram", instagramResultSlug = leader.Row.RouteSlug });
+        response.EnsureSuccessStatusCode();
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        using var image = Image.Load<Rgba32>(await response.Content.ReadAsByteArrayAsync());
+        Assert.Equal((1080, 1350), (image.Width, image.Height));
+        Assert.True(image[10, 10].R > 235 && image[745, 1015].R < 40);
+        using var invalid = await client.PostAsJsonAsync("/api/custom-event-preview/image",
+            new { platform = "instagram", instagramPodiumRank = 4 });
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, invalid.StatusCode);
     }
 
     private string InstagramImagePath(string url) => Path.Combine(

@@ -37,26 +37,6 @@ internal static class BiomarkerPanelRequirements
             && HasFiniteValue(row.ApoA1GL);
     }
 
-    public static bool HasAnyBortzOnlyValue(BiomarkerData? biomarker)
-    {
-        if (biomarker is null)
-            return false;
-
-        return biomarker.UreaMmolL.HasValue
-            || biomarker.CholesterolMmolL.HasValue
-            || biomarker.CystatinCMgL.HasValue
-            || biomarker.Hba1cMmolMol.HasValue
-            || biomarker.GgtUL.HasValue
-            || biomarker.Rbc10e12L.HasValue
-            || biomarker.MonocytePc.HasValue
-            || biomarker.NeutrophilPc.HasValue
-            || biomarker.AltUL.HasValue
-            || biomarker.ShbgNmolL.HasValue
-            || biomarker.VitaminDNmolL.HasValue
-            || biomarker.MchPg.HasValue
-            || biomarker.ApoA1GL.HasValue;
-    }
-
     private static bool HasFiniteValue(double? value)
         => value.HasValue && double.IsFinite(value.Value);
 }

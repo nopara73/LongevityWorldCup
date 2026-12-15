@@ -2,11 +2,17 @@
  * The calculator is one instrument: a card whose top band carries the step
  * track, whose sections are full-width field rows, and whose footer band holds
  * the actions. Bands bleed to the card edge through --bioage-pad-x/-y.
+ * Docked actions move to body, so share the dimensions with their cards.
  */
-.bioageform {
+body {
     --bioage-card-width: 600px;
+    --bioage-form-inset: var(--lwc-space-5, 1.5rem);
+    --bioage-result-inset: clamp(1rem, 3vw, 2rem);
+}
+
+.bioageform {
     --bioage-card-max-width: calc(100vw - 2rem);
-    --bioage-pad-x: var(--lwc-space-5, 1.5rem);
+    --bioage-pad-x: var(--bioage-form-inset);
     --bioage-pad-y: var(--lwc-space-5, 1.5rem);
     --bioage-band: var(--lwc-surface-muted, #eef2f5);
     --bioage-hairline: var(--lwc-border, #d7e0e6);
@@ -867,15 +873,18 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
 }
 
 @media (min-width: 960px) and (min-height: 640px) {
-    .bioageform {
+    body {
         --bioage-card-width: 760px;
+    }
+
+    :is(#phenoAgeForm, #bortzAgeForm, #lwcStepOneActions, #lwcStepTwoActions) {
+        --bioage-form-inset: var(--lwc-space-6, 2rem);
     }
 
     #phenoAgeForm,
     #bortzAgeForm {
         width: min(100%, var(--bioage-card-width));
         margin: 1.25rem auto;
-        --bioage-pad-x: var(--lwc-space-6, 2rem);
     }
 }
 
@@ -1197,6 +1206,40 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
     background: var(--lwc-surface-muted, #f4f7f9);
     color: var(--lwc-ink, #2d3748);
     font-size: 0.95rem;
+}
+
+.flag-invitation {
+    display:flex; align-items:center; justify-content:center; gap:.5rem;
+    color:var(--lwc-accent); font-weight:700; margin:.5rem 0; overflow-wrap:anywhere;
+}
+.flag-invitation .fi { width:1.75rem; height:1.3125rem; border-radius:3px; box-shadow:0 0 0 1px var(--lwc-border); flex:none; }
+.flag-impact { container-type:inline-size; min-width:0; text-align:left; }
+.flag-impact[hidden], #personalDetails:has(#flag[aria-expanded="true"]) > #flagImpact { display:none; }
+.flag-impact-row {
+    --face-size:clamp(30px, 10cqi, 34px);
+    display:flex; align-items:center; flex-wrap:wrap; gap:.4rem clamp(.6rem, 3.25cqi, .8rem);
+    padding-block:.75rem .2rem; line-height:1.3; overflow-wrap:anywhere;
+    color:var(--lwc-accent); font-size:clamp(.885rem, 4.75cqi, .95rem);
+}
+.flag-impact-row > :last-child { flex:1 1 8.5rem; min-width:0; max-width:max-content; }
+.flag-impact-row strong { display:block; font-weight:700; text-wrap:balance; }
+.flag-impact-row small > span { white-space:nowrap; }
+.flag-impact-row small { display:block; margin-top:.2rem; font-size:.8rem; color:var(--lwc-muted); }
+.flag-impact-faces { display:flex; align-items:center; flex:none; }
+.flag-impact-row .flag-impact-faces > * {
+    /* Keep the portrait track independent of the image's responsive sizes attribute. */
+    display:grid; grid-template:100% / 100%; place-items:center;
+    width:var(--face-size); height:var(--face-size); border:1px solid var(--lwc-border);
+    border-radius:50%; background:var(--lwc-surface); color:var(--lwc-accent); box-sizing:border-box;
+    box-shadow:0 0 0 2px var(--lwc-surface); font:700 clamp(11px, 3.6cqi, 12px)/1 Roboto, sans-serif; overflow:hidden;
+}
+.flag-impact-faces > * + * { margin-inline-start:-6px; }
+.flag-impact-faces img { width:100%; height:100%; object-fit:cover; }
+.flag-impact-row .flag-impact-you { background:var(--lwc-surface-accent); border:2px solid var(--lwc-accent); z-index:1; }
+.flag-impact-faces .flag-impact-empty { border:1.5px dashed var(--lwc-border-strong); }
+.bioage-rank-preview > .flag-impact {
+    padding:0 var(--bioage-pad-x, 1rem) .75rem; border-bottom:1px solid var(--lwc-border);
+    background:var(--lwc-surface-accent);
 }
 
 .bioage-rank-preview[hidden] {
@@ -1619,8 +1662,8 @@ body #bortzAgeResult.show {
 
 body #phenoAgeResult.show,
 body #bortzAgeResult.show {
-    --bioage-pad-x: clamp(1rem, 3vw, 2rem);
-    --bioage-pad-y: clamp(1rem, 3vw, 2rem);
+    --bioage-pad-x: var(--bioage-result-inset);
+    --bioage-pad-y: var(--bioage-result-inset);
     padding: var(--bioage-pad-y) var(--bioage-pad-x);
 }
 
@@ -2061,6 +2104,117 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
 .bioage-rank-preview .bioage-rank-row-score {
     font-weight: 700;
     font-variant-numeric: tabular-nums;
+}
+
+.bloodwork-match {
+    --match-pad: var(--bioage-pad-x, 1rem);
+    border-top: 1px solid var(--lwc-border);
+    padding-bottom: .5rem;
+    text-align: left;
+    color: var(--lwc-ink);
+    overflow-wrap: anywhere;
+    font: 400 1rem/1.35 Roboto, sans-serif;
+}
+
+.bloodwork-heading, .bloodwork-profile {
+    display: flex;
+    align-items: center;
+    gap: .8rem;
+    padding-inline: var(--match-pad);
+}
+
+.bloodwork-heading {
+    justify-content: space-between;
+    min-height: 44px;
+    padding-block: .5rem;
+    box-sizing: border-box;
+    list-style: none;
+    cursor: pointer;
+    font-weight: 700;
+    background: var(--bioage-band, var(--lwc-surface-muted));
+    border-bottom: 1px solid var(--lwc-border);
+}
+
+.bloodwork-heading::-webkit-details-marker { display: none; }
+.bloodwork-heading i { color: var(--lwc-muted); }
+.bloodwork-match details[open] i { color: var(--lwc-accent); }
+.bloodwork-match details p {
+    margin: 0;
+    padding: .75rem var(--match-pad);
+    font-size: .9rem;
+    background: var(--lwc-surface-accent);
+}
+
+.bloodwork-match .bloodwork-profile {
+    padding-block: .95rem;
+    color: inherit;
+    text-decoration: none;
+}
+
+.bloodwork-profile:hover { background: var(--lwc-surface-muted); }
+.bloodwork-match :is(summary, a):focus-visible { outline: 2px solid var(--lwc-accent); outline-offset: -2px; }
+.bloodwork-portrait { display: flex; position: relative; flex: none; }
+.bloodwork-portrait .bioage-rank-row-avatar { width: clamp(44px,14cqi,56px); height: auto; aspect-ratio: 1; }
+.bloodwork-portrait .bloodwork-flag {
+    position: absolute;
+    right: -2px;
+    bottom: 0;
+    width: 36%;
+    height: 27%;
+    border-radius: 3px;
+    box-shadow: 0 0 0 2px var(--lwc-surface);
+}
+
+.bloodwork-person strong { font-size: 1.25em; display: block; }
+.bloodwork-person small { color: var(--lwc-muted); font-weight: 400; }
+.bloodwork-person time { white-space: nowrap; }
+.bloodwork-action {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+    color: var(--lwc-accent);
+    font-size: .9rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.bloodwork-match table {
+    width: calc(100% - 2 * var(--match-pad));
+    margin-inline: var(--match-pad);
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-variant-numeric: tabular-nums;
+}
+
+.bloodwork-match :is(th,td) { padding: .5rem 0; text-align: center; font-weight: 600; }
+.bloodwork-match th:first-child { width: 54%; text-align: left; }
+.bloodwork-match tbody tr { border-top: 1px solid var(--lwc-border); }
+.bloodwork-match td { font-size: 1.15em; }
+.bloodwork-match :is(th,td):nth-child(2) { color: var(--lwc-accent); }
+.bloodwork-match thead th, .bloodwork-match th :is(small,span) {
+    color: var(--lwc-muted);
+    font-size: .83em;
+    font-weight: 400;
+}
+.bloodwork-match th span { display: block; }
+.bloodwork-match thead th { padding-top: 0; font-weight: 500; }
+
+@container bioage-rank (max-width: 26rem) {
+    .bloodwork-action span { display: none; }
+    .bloodwork-match th:first-child { width: 49%; }
+    .bloodwork-match { font-size: .9rem; }
+}
+
+@container bioage-rank (max-width: 18rem) {
+    .bloodwork-match tbody, .bloodwork-match table, .bloodwork-match thead { display: block; }
+    .bloodwork-match tr { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .bloodwork-match th:first-child { width: auto; grid-column: 1 / -1; text-align: center; }
+    .bloodwork-match thead th:first-child { display: none; }
+    .bloodwork-match tbody th { padding-bottom: 0; }
+    .bloodwork-profile { flex-wrap: wrap; }
+    .bloodwork-person { flex: 1 1 6rem; }
+    .bloodwork-person time { white-space: normal; }
 }
 
 .bioage-rank-preview .bioage-rank-loading {
@@ -2910,6 +3064,183 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     to { transform: translateY(0); }
 }
 
+/* The update sheet and its result both lead with Back in DOM order. */
+.bioage-update-actions {
+    --lwc-hover-lift-control: 0px;
+}
+
+/* Moving the target under a stationary pointer can toggle hover every frame. */
+.bioage-update-actions > .option-button.flow-action:hover {
+    transform: none;
+}
+
+:is(#phenoAgeForm, #bortzAgeForm) .lwc-step-actions.bioage-update-actions {
+    padding: 0.55rem var(--bioage-pad-x);
+}
+
+.bioage-update-actions.flow-action-stack:not(.flow-action-stack--docked) {
+    flex-flow: row wrap;
+    align-items: stretch;
+    gap: 0.75rem;
+}
+
+.bioage-update-actions.flow-action-stack:not(.flow-action-stack--docked) > .flow-action {
+    flex: 1 1 min-content;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    margin: 0;
+    padding-inline: 0.75rem;
+    gap: 0.5em;
+    overflow-wrap: break-word;
+}
+
+.bioage-update-actions.flow-action-stack:not(.flow-action-stack--docked) > .flow-action > i {
+    position: static;
+    flex: none;
+    width: auto;
+    transform: none;
+}
+
+.bioage-update-actions.flow-action-stack:not(.flow-action-stack--docked) .flow-action__label {
+    width: auto;
+}
+
+.bioage-update-actions.flow-action-stack:not(.flow-action-stack--docked) > .back-button.flow-action--icon-left {
+    flex: 0 0 auto;
+    width: 8.5rem;
+    max-width: 100%;
+    align-self: stretch;
+    background: var(--lwc-surface);
+}
+
+/* Keep the calculator's actions in the card column, including while docked.
+   Phones and short landscape windows keep their full-width dock. */
+@media (width > 760px) and (not ((max-width: 1024px) and (max-height: 600px) and (orientation: landscape))) {
+    :is(#phenoAgeForm, #bortzAgeForm):not(.bioage-update) :is(#lwcStepOneActions, .bioage-live-actions) {
+        padding: 0.55rem var(--bioage-pad-x);
+    }
+
+    /* The same row wraps to content both in the card and in the dock. */
+    #lwcStepOneActions.flow-action-stack {
+        display: flex;
+        flex-flow: row wrap;
+        justify-content: flex-start;
+        gap: 0.75rem;
+    }
+
+    #lwcStepOneActions.flow-action-stack > .flow-action {
+        flex: 1 1 min-content;
+        width: auto;
+        min-width: 0;
+        max-width: none;
+        margin: 0;
+        overflow-wrap: break-word;
+    }
+
+    #lwcStepOneActions.flow-action-stack > .back-button.flow-action--icon-left {
+        flex: 0 0 auto;
+        width: 8.5rem;
+        max-width: 100%;
+    }
+
+    /* Centre Continue when there's room to balance Back and its gap. */
+    @media (min-width: 960px) {
+        body > #lwcStepOneActions.flow-action-stack--docked {
+            container: bioage-date-actions / inline-size;
+        }
+
+        /* Include the absolute arrow and a gap in the button's intrinsic size. */
+        body > #lwcStepOneActions.flow-action-stack--docked > #lwcToStep2Btn {
+            padding-inline: 2.9rem;
+        }
+
+        @container bioage-date-actions (min-width: 30rem) {
+            #lwcStepOneActions > #lwcToStep2Btn {
+                margin-inline-end: calc(8.5rem + 0.75rem);
+            }
+        }
+    }
+
+    .flow-action-stack.bioage-live-actions[data-flow-dock] {
+        grid-template-columns: minmax(0, 8.5rem) minmax(0, 9rem) minmax(min-content, 1fr) !important;
+        justify-content: stretch;
+        gap: 0.75rem;
+    }
+
+    .flow-action-stack.bioage-live-actions[data-flow-dock] > .back-button > .flow-action__label {
+        flex: 0 1 auto;
+        width: auto;
+    }
+
+    :is(body > #lwcStepOneActions, body > .bioage-live-actions, body > .bioage-update-actions).flow-action-stack.flow-action-stack--docked {
+        margin-inline: auto !important;
+        width: min(100% - 2rem, var(--bioage-card-width)) !important;
+        padding-inline: var(--bioage-action-inset, var(--bioage-form-inset));
+        border: 1px solid var(--lwc-border);
+        border-bottom: 0;
+        border-radius: var(--lwc-radius-lg, 12px) var(--lwc-radius-lg, 12px) 0 0;
+        background: var(--lwc-surface-muted);
+        box-shadow: 0 -8px 20px rgb(15 23 42 / 0.08);
+        box-sizing: border-box;
+    }
+
+    body > .bioage-update-actions.flow-action-stack--docked.flow-action-stack--back-primary-action {
+        display: flex;
+        gap: 0.75rem;
+    }
+
+    body > .bioage-update-actions.flow-action-stack--docked.flow-action-stack--back-primary-action > .back-button.flow-action--icon-left {
+        width: min(8.5rem, 35%);
+        align-self: stretch;
+    }
+
+    :is(.phenoage-result-actions, .bioage-result-actions):is(.bioage-live-actions, .bioage-update-actions) {
+        --bioage-action-inset: var(--bioage-result-inset);
+    }
+
+    /* A hidden dock slot separates the inline actions from the result card. */
+    main > :is(.phenoage-result-actions, .bioage-result-actions):is(.bioage-live-actions, .bioage-update-actions):not([hidden], .flow-action-stack--docked) {
+        width: min(100%, var(--bioage-card-width));
+        max-width: calc(100vw - 2rem);
+        margin: 0 auto 2rem;
+        padding: 0.55rem var(--bioage-result-inset);
+        border: 1px solid var(--lwc-border);
+        border-radius: 0 0 var(--lwc-radius-lg, 12px) var(--lwc-radius-lg, 12px);
+        background: var(--lwc-surface-muted);
+        box-sizing: border-box;
+    }
+
+    :is(#phenoAgeResult, #bortzAgeResult).show:has(~ :is(.bioage-live-actions, .bioage-update-actions):not([hidden], .flow-action-stack--docked)) {
+        margin-bottom: 0;
+        border-bottom: 0;
+        border-bottom-left-radius: 0;
+        border-bottom-right-radius: 0;
+    }
+}
+
+/* Short landscape keeps the full-width, centred dock. At double text the
+   middle column still needs room for both Continue and its arrow. */
+@media (960px <= width <= 1024px) and (max-height: 600px) {
+    body > #lwcStepOneActions.flow-action-stack--docked {
+        grid-template-columns: minmax(0, 11rem) minmax(11rem, 19rem) minmax(0, 11rem);
+    }
+}
+
+/* Let the 1200 × 630 share preview yield space to the destinations when the
+   result dock limits the popover's height. The image keeps its aspect ratio. */
+body.bioage-result-ready > .lwc-share:not(.is-sheet) {
+    container-type: inline-size;
+}
+
+body.bioage-result-ready > .lwc-share:not(.is-sheet) > .lwc-share__preview {
+    flex: 0 1 52.5cqi;
+    align-self: center;
+    min-height: 80px;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
 @media (forced-colors: active) {
     .bioage-age-lane {
         --lane-tone: Highlight;
@@ -3443,6 +3774,66 @@ body:has(:is(#phenoAgeForm, #bortzAgeForm)) #lwcToStep2Btn {
 
 .bioageform.bioage-update { padding-top: 0; }
 
+.bioageform.bioage-update > .bioage-update-head {
+    align-self: stretch;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.6rem 0.9rem;
+    margin: 0 calc(-1 * var(--bioage-pad-x));
+    padding: 1.1rem var(--bioage-pad-x);
+    border-bottom: 1px solid var(--bioage-hairline);
+    text-align: start;
+}
+
+.bioage-update-portrait-image {
+    flex: 0 0 auto;
+    width: min(3.25rem, 64px);
+    height: auto;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: 50%;
+    background: var(--bioage-band);
+    box-shadow: 0 0 0 1px var(--bioage-hairline);
+}
+
+.bioage-update-head-text {
+    flex: 1 1 12rem;
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
+.bioage-update-head #mainPageTitleH2 {
+    width: auto;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    font-size: clamp(1.3rem, 1.05rem + 0.9vw, 1.75rem);
+    line-height: 1.15;
+    text-align: start;
+    text-wrap: pretty;
+}
+
+.bioage-update-head #mainInstructions {
+    width: auto;
+    max-width: none;
+    margin: 0.3rem 0 0;
+    padding: 0;
+    font-size: var(--lwc-type-sm, 0.875rem);
+    line-height: 1.45;
+    text-align: start;
+}
+
+@media (max-width: 600px) {
+    .bioage-update-portrait-image {
+        width: min(2.75rem, 56px);
+    }
+
+    .bioageform.bioage-update > .bioage-update-head {
+        padding-block: 0.9rem;
+    }
+}
+
 .bioage-update .bioage-biomarker-progress {
     display: flex;
     align-items: center;
@@ -3450,7 +3841,6 @@ body:has(:is(#phenoAgeForm, #bortzAgeForm)) #lwcToStep2Btn {
     gap: 0.6rem;
     min-height: 52px;
     margin-top: 0;
-    border-radius: calc(var(--lwc-radius-lg, 12px) - 1px) calc(var(--lwc-radius-lg, 12px) - 1px) 0 0;
     color: var(--lwc-ink, #17212b);
     font-size: 0.95rem;
     font-weight: 700;
@@ -3517,184 +3907,58 @@ body:has(:is(#phenoAgeForm, #bortzAgeForm)) #lwcToStep2Btn {
     .bioage-update .bioage-biomarker-progress::before { transition: none; }
 }
 
-/*
- * Update sheet: a returning athlete's card opens with the athlete. Portrait,
- * name and the instruction line are the first row, the count is the status
- * band under it, and the actions close the card as the journey's foot band
- * (Back on the left, the next step filling the rest), as on /edit-profile and
- * /proofs. Wide windows pin the docked band to the card's column. Only update
- * mode: the onboarding calculator keeps its own head and footer.
- */
-body.bioage-update-route {
-    --bioage-update-card-width: 600px;
+/* An update can contain measurements without a score for the selected clock. */
+body :is(#phenoAgeResult, #bortzAgeResult):has(.bioage-partial-review) .bioage-result-share {
+    display: none;
 }
 
-@media (min-width: 960px) and (min-height: 640px) {
-    body.bioage-update-route {
-        --bioage-update-card-width: 760px;
+.bioage-partial-review {
+    width: min(100%, 26rem);
+    margin: 0 auto;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.bioage-partial-review > strong {
+    font-size: 1.25rem;
+    color: var(--lwc-ink);
+}
+
+@media (max-width: 420px) {
+    body :is(#phenoAgeResult, #bortzAgeResult).show:has(> .bioage-partial-review) {
+        padding-inline: 8px;
     }
 }
 
-.bioageform.bioage-update > .bioage-update-head {
-    align-self: stretch;
+.bioage-clock-coverage {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-start;
-    gap: 0.6rem 0.9rem;
-    margin: 0 calc(-1 * var(--bioage-pad-x));
-    padding: 1.1rem var(--bioage-pad-x);
-    border-bottom: 1px solid var(--bioage-hairline);
-    text-align: start;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.4rem;
+    margin-top: 1rem;
+    font-size: 0.95rem;
+    text-align: left;
 }
 
-.bioage-update-head .bioage-update-portrait {
-    flex: 0 0 auto;
-    width: min(3.25rem, 64px);
-    aspect-ratio: 1;
-    overflow: hidden;
-    border-radius: 50%;
-    background: var(--bioage-band);
-    box-shadow: 0 0 0 1px var(--bioage-hairline);
+.bioage-clock-coverage strong {
+    color: var(--lwc-muted, #52666e);
+    font-size: 0.9rem;
 }
 
-.bioage-update-head .bioage-update-portrait-image {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
+.bioage-clock-coverage.is-scored strong {
+    color: var(--lwc-success, #1f7a38);
+    font-size: 1.1rem;
 }
 
-.bioage-update-head .bioage-update-head-text {
-    flex: 1 1 12rem;
-    min-width: 0;
+.bioage-clock-coverage.is-scored {
+    --bioage-tone: var(--lwc-success, #1f7a38);
 }
 
-.bioage-update-head #mainPageTitleH2 {
-    width: auto;
-    max-width: none;
-    margin: 0;
-    padding: 0;
-    font-size: clamp(1.3rem, 1.05rem + 0.9vw, 1.75rem);
-    line-height: 1.15;
-    text-align: start;
-    text-wrap: pretty;
-    overflow-wrap: break-word;
-}
-
-.bioage-update-head #mainInstructions {
-    width: auto;
-    max-width: none;
-    margin: 0.3rem 0 0;
-    padding: 0;
-    font-size: var(--lwc-type-sm, 0.875rem);
-    line-height: 1.45;
-    text-align: start;
-}
-
-/* The count is no longer the card's top edge once the head leads it. */
-.bioageform.bioage-update:has(> .bioage-update-head) .bioage-biomarker-progress {
-    border-radius: 0;
-}
-
-/* Foot band: Back leads on the left whatever order the dock left the buttons in. */
-:is(#phenoAgeForm, #bortzAgeForm).bioage-update .lwc-step-actions:not(.flow-action-stack--docked) {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: stretch;
-    gap: 0.75rem;
-    padding: 0.55rem var(--bioage-pad-x);
-}
-
-:is(#phenoAgeForm, #bortzAgeForm).bioage-update .lwc-step-actions:not(.flow-action-stack--docked) > .option-button,
-body.bioage-update-route :is(.phenoage-result-actions, .bioage-result-actions):not(.flow-action-stack--docked) > .option-button {
-    flex: 1 1 min-content;
-    order: 2;
-    width: auto;
-    min-width: 0;
-    max-width: none;
-    margin: 0;
-}
-
-:is(#phenoAgeForm, #bortzAgeForm).bioage-update .lwc-step-actions:not(.flow-action-stack--docked) > .back-button.flow-action--icon-left,
-body.bioage-update-route :is(.phenoage-result-actions, .bioage-result-actions):not(.flow-action-stack--docked) > .back-button.flow-action--icon-left {
-    flex: 0 0 auto !important;
-    order: 1;
-    width: 8.5rem !important;
-    max-width: 100% !important;
-    margin: 0 !important;
-    align-self: stretch;
-    background: var(--lwc-surface);
-}
-
-/* The result's actions close the result card the same way. */
-body.bioage-update-route :is(.phenoage-result-actions, .bioage-result-actions):not([hidden], .flow-action-stack--docked) {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: stretch;
-    gap: 0.75rem;
-    width: min(100%, var(--bioage-update-card-width));
-    max-width: min(calc(100vw - 2rem), 780px);
-    margin: 0 auto var(--lwc-space-6, 2rem);
-    padding: 0.55rem clamp(1rem, 3vw, 2rem);
-    box-sizing: border-box;
-    border: 1px solid var(--lwc-border, #d7e0e6);
-    border-top-color: var(--bioage-hairline, var(--lwc-border, #d7e0e6));
-    border-radius: 0 0 var(--lwc-radius-lg, 12px) var(--lwc-radius-lg, 12px);
-    background: var(--lwc-surface-muted, #eef2f5);
-}
-
-/* A hidden dock slot sits between them; a docked band has left for <body>. */
-body.bioage-update-route :is(#phenoAgeResult, #bortzAgeResult).show:has(~ :is(.phenoage-result-actions, .bioage-result-actions):not([hidden], .flow-action-stack--docked)) {
-    margin-bottom: 0;
-    border-bottom: 0;
-    border-bottom-left-radius: 0;
-    border-bottom-right-radius: 0;
-}
-
-/* Wide windows pin the docked band to the card's column. */
-@media (width > 760px) and (not ((max-width: 1024px) and (max-height: 600px) and (orientation: landscape))) {
-    body.bioage-update-route > :is(.lwc-step-actions, .phenoage-result-actions, .bioage-result-actions).flow-action-stack.flow-action-stack--docked {
-        right: auto !important;
-        left: calc(50% - min(50% - 1rem, var(--bioage-update-card-width) / 2)) !important;
-        width: min(100% - 2rem, var(--bioage-update-card-width)) !important;
-        border: 1px solid var(--lwc-border);
-        border-bottom: 0;
-        border-radius: var(--lwc-radius-lg, 12px) var(--lwc-radius-lg, 12px) 0 0;
-        background: var(--lwc-surface-muted);
-        box-shadow: 0 -8px 20px rgb(15 23 42 / 0.08);
-        box-sizing: border-box;
-    }
-
-    body.bioage-update-route > .flow-action-stack.flow-action-stack--docked.flow-action-stack--back-primary-action {
-        display: grid;
-        grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr);
-        justify-content: stretch;
-        gap: 0.75rem;
-    }
-
-    body.bioage-update-route > .flow-action-stack.flow-action-stack--docked.flow-action-stack--back-primary-action > .flow-action:not(.back-button) {
-        grid-column: 2;
-        grid-row: 1;
-        width: 100%;
-        max-width: none;
-        justify-self: stretch;
-    }
-
-    body.bioage-update-route > .flow-action-stack.flow-action-stack--docked.flow-action-stack--back-primary-action > .back-button.flow-action--icon-left {
-        grid-column: 1;
-        grid-row: 1;
-        width: 100%;
-        max-width: none;
-        justify-self: stretch;
-    }
-}
-
-@media (max-width: 600px) {
-    .bioage-update-head .bioage-update-portrait {
-        width: min(2.75rem, 56px);
-    }
-
-    .bioageform.bioage-update > .bioage-update-head {
-        padding-block: 0.9rem;
-    }
+.bioage-clock-coverage span:last-child {
+    flex: 0 0 100%;
+    height: 0.375rem;
+    border-radius: 1rem;
+    background: linear-gradient(to right, var(--bioage-tone) var(--coverage), var(--lwc-border, #d6e3e6) var(--coverage));
 }

@@ -266,30 +266,10 @@
             color:var(--event-cream)!important;
         }
 
-        /* Announcements keep their card from the Highlights page. */
-        #events-embed-root .events-board tr.custom-event-row td.event-message{padding-right:var(--feed-pad-x)}
-        #events-embed-root .events-board tr.custom-event-row td.event-message .event-message-cell{
-            display:flex;
-            align-items:center;
-            min-height:var(--history-line);
-            padding:.5rem 1rem .5rem 1.25rem;
-            border-radius:8px;
-            background:var(--details-bg);
-            box-shadow:inset 3px 0 0 var(--custom-event-accent);
+        /* Keep the disclosure inside its target and the story in the message column. */
+        #events-embed-root .events-board tr.custom-event-row:not(.custom-event-no-details) td.event-message .event-message-cell{
+            padding-right:var(--event-disclosure);
         }
-        #events-embed-root .events-board tr.custom-event-row:not(.custom-event-no-details) td.event-message .event-message-cell{padding-right:52px}
-        #events-embed-root .events-board tr.custom-event-row.is-open td.event-message .event-message-cell{border-radius:8px 8px 0 0}
-        #events-embed-root .events-board .custom-event-title{font-weight:700}
-        #events-embed-root .events-board .custom-event-expander{right:4px!important;background:transparent!important;box-shadow:none!important}
-        #events-embed-root .events-board .custom-event-expander::after{
-            content:"";
-            position:absolute;
-            inset:7px;
-            border:1px solid var(--events-border);
-            border-radius:50%;
-            transition:border-color var(--feed-fast) var(--feed-ease);
-        }
-        #events-embed-root .events-board :is(.custom-event-expander:hover,tr.is-open .custom-event-expander)::after{border-color:var(--event-gain)}
         #events-embed-root .events-board tbody tr.custom-event-details,
         #events-embed-root .events-board tbody tr.custom-event-row.is-open + tr.custom-event-details{display:block}
         #events-embed-root .events-board tbody tr.custom-event-details > td.details-cell{
@@ -298,9 +278,6 @@
             border:0;
             background:transparent;
         }
-        #events-embed-root .events-board .custom-event-body{border-radius:0 0 8px 8px;background:var(--details-bg);box-shadow:inset 3px 0 0 var(--custom-event-accent)}
-        #events-embed-root .events-board tbody tr.custom-event-row.is-open + tr.custom-event-details .custom-event-content{padding:0 0 .75rem}
-        #events-embed-root .events-board tbody tr.custom-event-row.is-open + tr.custom-event-details .custom-event-body{padding:.25rem 1rem 1rem 1.25rem}
         :root[data-embed-theme="dark"] #events-embed-root .custom-event-body a{color:var(--event-link)}
 
         /* The dialog's tokens are see-through; a name's preview is not. */
@@ -378,7 +355,6 @@
             #events-embed-root .events-board tbody tr.main-row.day-start[data-year]:nth-child(n){--history-top:3.5rem}
             #events-embed-root .events-board tr[data-year]::before{top:.75rem;left:var(--event-message-start);width:auto}
             #events-embed-root .events-board tr.events-skeleton-row td.col-date{display:none}
-            #events-embed-root .events-board tr.custom-event-row:not(.custom-event-no-details) td.event-message .event-message-cell{padding:.5rem 48px .5rem 12px}
             #events-embed-root .events-board td.event-message .event-message-cell .event-rival{white-space:normal;overflow-wrap:anywhere}
         }
     </style>

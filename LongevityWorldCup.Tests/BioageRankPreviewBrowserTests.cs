@@ -1,4 +1,6 @@
+using LongevityWorldCup.Website.Business;
 using Microsoft.Playwright;
+using System.Text.Json.Nodes;
 using System.Text.Json;
 using Xunit;
 
@@ -10,6 +12,118 @@ public sealed class BioageRankPreviewBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    [Theory]
+    [InlineData("pheno", "alpha", "Glucose", "Creatinine")]
+    [InlineData("bortz", "bravo", "Creatinine", "Glucose")]
+    public async Task BloodworkMatch_ScalesDifferencesWithinTheSelectedClock(
+        string clock, string expected, string closest, string widest)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(),
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync($"/{clock}-age");
+        await page.WaitForFunctionAsync("() => Boolean(window.LwcBioAgeRankPreview)");
+        // Raw units would favor Bravo on both clocks. Alpha is closest after scaling
+        // creatinine and glucose, until Bortz also considers the two liver enzymes.
+        await page.EvaluateAsync("""
+            clock => {
+                fillFakeData();
+                const {values} = window.LwcBioageFlow.readMeasuredPanel(clock, 60);
+                const athlete = (name, creat, glucose, enzymes = 0) => ({
+                    Name: name, AthleteSlug: name, DateOfBirth: {Year: 1966, Month: 2, Day: 2},
+                    Biomarkers: [{ ...values, Date: '2026-02-02',
+                        CreatUmolL: values.CreatUmolL + creat, GluMmolL: values.GluMmolL + glucose,
+                        AltUL: (values.AltUL ?? 22) + enzymes, GgtUL: (values.GgtUL ?? 25) + enzymes }]
+                });
+                window.getSharedAthletes = async () => [
+                    athlete('alpha', 20, 0.1, 30), athlete('bravo', 0, 1), athlete('charlie', 100, 0)
+                ];
+                for (const field of document.querySelectorAll('input,select'))
+                    field.dispatchEvent(new Event('input', {bubbles:true}));
+            }
+            """, clock);
+        await page.Locator("#lwcToStep2Btn").ClickAsync();
+        var match = page.Locator(".bloodwork-match");
+        await Assertions.Expect(match.Locator("a")).ToHaveAttributeAsync("href", $"/athlete/{expected}");
+        var markers = match.Locator("tbody th");
+        await Assertions.Expect(markers.First).ToContainTextAsync(closest);
+        await Assertions.Expect(markers.Last).ToContainTextAsync(widest);
+    }
+
+    [Theory]
+    [InlineData("pheno")]
+    [InlineData("bortz")]
+    public async Task FlagInvitation_CalculatorAndEditedApplicationMatchTheScoredTrio(string clock)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(),
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        using var client = App.CreateClient();
+        var field = JsonNode.Parse(await client.GetStringAsync("/api/data/athletes"))!.AsArray();
+
+        // Keep the real competitors and panels but guarantee a pair even as today's teams qualify.
+        var pair = new PublicLeaderboardSnapshot(field, DateTime.UtcNow.Date).Athletes
+            .Where(a => a.IsPro && a.Stats.LowestPhenoAgeDateUtc.HasValue).Take(2).ToArray();
+        Assert.Equal(2, pair.Length);
+        foreach (var athlete in pair) athlete.Source["Flag"] = "Test Pair";
+        var before = field.ToJsonString();
+        await page.RouteAsync("**/api/data/athletes*", route => route.FulfillAsync(new()
+            { ContentType = "application/json", Body = before }));
+        await page.RouteAsync("**/api/data/flags", route => route.FulfillAsync(new()
+            { ContentType = "application/json", Body = """["Test Pair","Open Country"]""" }));
+
+        await page.GotoAsync($"/league/{clock}?group=flags");
+        var seat = page.Locator("#flag-team-test-pair .flag-seat");
+        await Assertions.Expect(seat).ToHaveAttributeAsync("href", $"/{clock}-age?team=Test%20Pair");
+        var search = page.Locator("#athleteSearch");
+        await search.FillAsync("Open Country");
+        await Assertions.Expect(page.Locator(".flag-first a")).ToHaveAttributeAsync("href", $"/{clock}-age?team=Open%20Country");
+        await search.ClearAsync();
+        await page.Locator("#flag-team-test-pair summary").ClickAsync();
+        await seat.ClickAsync();
+        await Assertions.Expect(page.Locator(".flag-invitation")).ToContainTextAsync("Test Pair");
+        await page.EvaluateAsync("""
+            () => {
+                fillFakeData();
+                for (const field of document.querySelectorAll('input,select'))
+                    field.dispatchEvent(new Event('input', {bubbles:true}));
+            }
+            """);
+        await page.Locator("#lwcToStep2Btn").ClickAsync();
+        var preview = page.Locator($".bioage-rank-preview .flag-impact-row[data-clock='{clock}']");
+        await Assertions.Expect(preview).ToBeVisibleAsync();
+        var projected = await preview.GetAttributeAsync("data-rank");
+        await page.Locator("#continueButton").ClickAsync();
+        var flag = page.Locator("#flag");
+        await Assertions.Expect(flag).ToHaveValueAsync("Test Pair");
+
+        var panel = JsonNode.Parse(await page.EvaluateAsync<string>("sessionStorage.getItem('biomarkerData')"))!.AsObject();
+        panel["Name"] = "New entrant";
+        panel["AthleteSlug"] = "new-entrant";
+        panel["Flag"] = "Test Pair";
+        field.Add(panel);
+        var scored = new PublicLeaderboardSnapshot(field, DateTime.UtcNow.Date);
+        var actual = FlagLeaderboard.Build(scored.Athletes, clock).Single(t => t.Flag.Name == "Test Pair");
+        Assert.NotNull(actual.Rank);
+        Assert.Equal(actual.Rank.ToString(), projected);
+        await Assertions.Expect(page.Locator($"#flagImpact [data-clock='{clock}']"))
+            .ToHaveAttributeAsync("data-rank", projected!);
+        await flag.FillAsync("Open Country");
+        await flag.PressAsync("Tab");
+        await Assertions.Expect(page.Locator("#flagImpact")).ToContainTextAsync("1/3");
+        await page.ReloadAsync();
+        await Assertions.Expect(flag).ToHaveValueAsync("Open Country");
+        await Assertions.Expect(page.Locator("#flagImpact .flag-impact-row")).ToHaveCountAsync(1);
+    }
+
     [Theory]
     [InlineData("/pheno-age", "phenoAgeRankPreview", "pheno", false)]
     [InlineData("/bortz-age", "bortzAgeRankPreview", "bortz", false)]
@@ -98,7 +212,7 @@ public sealed class BioageRankPreviewBrowserTests(
         var page = await context.NewPageAsync();
         var errors = new List<string>();
         page.PageError += (_, error) => errors.Add(error);
-        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, path);
+        await BioageFlowBrowserTests.OpenCalculatorForResultRevealAsync(page, path);
         await page.WaitForFunctionAsync("() => Boolean(window.LwcBioAgeRankPreview)");
         await page.EvaluateAsync(
             """
@@ -168,7 +282,7 @@ public sealed class BioageRankPreviewBrowserTests(
             window.getSharedAthletes = () => new Promise(resolve => window.__rankResolvers.push(resolve));
             """);
         var page = await context.NewPageAsync();
-        await page.GotoAsync(path);
+        await BioageFlowBrowserTests.OpenCalculatorForResultRevealAsync(page, path);
         await page.WaitForFunctionAsync("() => Boolean(window.LwcBioAgeRankPreview)");
         await page.EvaluateAsync(
             """

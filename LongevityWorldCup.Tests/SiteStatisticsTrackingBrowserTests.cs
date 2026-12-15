@@ -187,7 +187,7 @@ public sealed class SiteStatisticsTrackingBrowserTests(
             {
                 Status = route.Request.Url.Contains("failure=1", StringComparison.Ordinal) ? 500 : 200,
                 ContentType = "application/json",
-                Body = "{}"
+                Body = route.Request.PostData is null ? "{}" : """{"success":true,"paymentRequired":false}"""
             }));
         await page.RouteAsync("**/api/longevitymaxxing/signup", route =>
             route.FulfillAsync(new RouteFulfillOptions
@@ -198,7 +198,7 @@ public sealed class SiteStatisticsTrackingBrowserTests(
             }));
 
         await page.GotoAsync("/", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await page.WaitForFunctionAsync("() => !!window.LwcSiteStats");
+        await page.WaitForFunctionAsync("() => !!window.LwcSiteStats && !!window.submitApplicationWithRecovery");
         await page.EvaluateAsync(
             """
             window.__googleAnalyticsCalls = [];
@@ -216,11 +216,20 @@ public sealed class SiteStatisticsTrackingBrowserTests(
                     outcome: "clicked"
                 });
 
-                await fetch("/api/application/application", { method: "POST" });
+                // Even HTTP 200 is not a conversion unless the form confirmed its receipt.
                 await fetch("/api/application/application", { method: "POST" });
                 await fetch("/api/application/application?failure=1", { method: "POST" });
                 await fetch("/api/longevitymaxxing/signup", { method: "POST" });
-                await fetch("/api/longevitymaxxing/signup", { method: "POST" });
+            }
+            """);
+        Assert.Equal(["calculator_result_generated"], await page.EvaluateAsync<string[]>(
+            "() => window.__googleAnalyticsCalls.filter(args => args[0] === 'event').map(args => args[1])"));
+        await page.EvaluateAsync("""
+            async () => {
+                await window.submitApplicationWithRecovery({submissionId:'tracking-test'});
+                await window.submitApplicationWithRecovery({submissionId:'tracking-test'});
+                window.LwcSiteStats.trackGoogleKeyEvent("challenge_signup_succeeded");
+                window.LwcSiteStats.trackGoogleKeyEvent("challenge_signup_succeeded");
             }
             """);
 

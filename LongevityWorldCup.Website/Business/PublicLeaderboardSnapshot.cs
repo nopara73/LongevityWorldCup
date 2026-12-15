@@ -117,11 +117,16 @@ public sealed class PublicLeaderboardSnapshot
             var clockLabel = view == "ultimate" && cohortLabel.Length > 0 ? "" : FlagLeaderboard.Label(view!);
             railTitle = string.Join(' ', new[] { cohortLabel, clockLabel, view == "ultimate" ? "Flag League" : "by Flag" }.Where(s => s.Length > 0));
         }
+        var activeFilters = new List<(string Group, string Value)>();
+        if (tracks.Length == 1)
+            activeFilters.Add(("leagueTrack", tracks[0].Equals("professional", StringComparison.OrdinalIgnoreCase) ? "Professional" : "Amateur"));
+        activeFilters.AddRange(divisions.Select(value => ("division", value)));
+        activeFilters.AddRange(generations.Select(value => ("generation", value)));
+        activeFilters.AddRange(exclusive.Select(value => ("exclusiveLeague", value)));
+        activeFilters.AddRange(selectedFlags.Select(flag => ("flag", flag.Name)));
         return new PublicLeaderboardSelection(view!, new LeaderboardSnapshot(rows), railTitle, isDefault && !byFlag && !ordering.IsCustom)
         {
-            Filters = divisions.Concat(generations).Concat(exclusive)
-                .Concat(selectedFlags.Select(flag => flag.Name))
-                .Concat(tracks.Length == 1 ? new[] { tracks[0].Equals("professional", StringComparison.OrdinalIgnoreCase) ? "Professional" : "Amateur" } : []).Order(StringComparer.OrdinalIgnoreCase).ToArray(),
+            ActiveFilters = activeFilters,
             Flag = selectedFlags.Count == 1 ? selectedFlags[0] : null,
             Ordering = ordering,
             LeagueTitle = leagueTitle,
@@ -250,7 +255,8 @@ public sealed record PublicAthlete(LeaderboardSnapshotRow Row, PhenoStatsCalcula
 
 public sealed record PublicLeaderboardSelection(string View, LeaderboardSnapshot Snapshot, string RailTitle, bool IsDefault)
 {
-    public IReadOnlyList<string> Filters { get; init; } = [];
+    public IReadOnlyList<(string Group, string Value)> ActiveFilters { get; init; } = [];
+    public IReadOnlyList<string> Filters => ActiveFilters.Select(filter => filter.Value).Order(StringComparer.OrdinalIgnoreCase).ToArray();
     public FlagRouteInfo? Flag { get; init; }
     public IReadOnlyList<string> EmblemClasses { get; init; } = [];
     public string LeagueTitle { get; init; } = "";

@@ -65,6 +65,36 @@ public sealed class CrowdAgeProfileImageTests
     }
 
     [Fact]
+    public void GuessRetryAfterRestartKeepsTheOriginalComparisonWithoutCountingAgain()
+    {
+        using var workspace = new TestWorkspace();
+        var portrait = CreateProfileImage(new Rgba32(35, 120, 210));
+        workspace.WriteProfileImage(portrait);
+        var imageId = Hash(portrait);
+        var id = Guid.NewGuid();
+        using (var first = CreateFactory(workspace))
+        {
+            var athletes = first.Services.GetRequiredService<AthleteDataService>();
+            Assert.Equal(AthleteDataService.GuessOutcome.Recorded,
+                athletes.SubmitAgeGuess(AthleteSlug, imageId, 40, id, () => true, out var previous));
+            Assert.Null(previous);
+            Assert.True(athletes.TryAddAgeGuess(AthleteSlug, imageId, 56));
+        }
+
+        using var second = CreateFactory(workspace);
+        var restored = second.Services.GetRequiredService<AthleteDataService>();
+        Assert.Equal(AthleteDataService.GuessOutcome.Replayed, restored.SubmitAgeGuess(
+            AthleteSlug, imageId, 40, id, () => throw new InvalidOperationException("Replay consumed a vote"), out var original));
+        Assert.Null(original);
+        Assert.Throws<FormSubmissionConflictException>(() =>
+            restored.SubmitAgeGuess(AthleteSlug, imageId, 41, id, () => true, out _));
+        Assert.Equal(AthleteDataService.GuessOutcome.RateLimited,
+            restored.SubmitAgeGuess(AthleteSlug, imageId, 40, Guid.NewGuid(), () => false, out _));
+        Assert.Equal((48d, 2), restored.GetCrowdStats(AthleteSlug));
+        Assert.Equal(2, ReadStoredGuesses(second).Count);
+    }
+
+    [Fact]
     public async Task ConcurrentGuessesCompeteAgainstOnlyTheEarlierVotesForTheirPhoto()
     {
         using var workspace = new TestWorkspace();

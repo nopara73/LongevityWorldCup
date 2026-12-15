@@ -200,6 +200,39 @@ public sealed class PlayAthleteSearchLayoutBrowserTests(
     }
 
     [Fact]
+    public async Task AthleteSearch_DismissingSuggestionsKeepsTheFieldAboveTheKeyboard()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 },
+            IsMobile = true, HasTouch = true
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/select-athlete");
+        var input = page.Locator("#playAthleteInput");
+        await input.FillAsync("a");
+        await Assertions.Expect(input).ToHaveAttributeAsync("aria-expanded", "true");
+        await page.SetViewportSizeAsync(390, 414);
+        await Assertions.Expect(page.Locator("body")).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("flow-input-keyboard-open"));
+
+        await input.PressAsync("Escape");
+        await AssertEditingAsync();
+        await page.Keyboard.PressAsync("ArrowDown");
+        await Assertions.Expect(input).ToHaveAttributeAsync("aria-expanded", "true");
+        await page.Keyboard.TypeAsync("zzzzz");
+        await Assertions.Expect(page.Locator("#playAthleteError")).ToHaveTextAsync("No matching athlete.");
+        await AssertEditingAsync();
+
+        async Task AssertEditingAsync()
+        {
+            await Assertions.Expect(input).ToHaveAttributeAsync("aria-expanded", "false");
+            await Assertions.Expect(input).ToBeFocusedAsync();
+            await WaitForFiniteAnimationsAsync(page);
+            await Assertions.Expect(input).ToBeInViewportAsync(new() { Ratio = 1 });
+        }
+    }
+
+    [Fact]
     public async Task AthleteSearch_RefitsAfterTextAndViewportChangesWithoutLosingTheActiveOption()
     {
         await using var context = await NewContextAsync(Browser, App, new()

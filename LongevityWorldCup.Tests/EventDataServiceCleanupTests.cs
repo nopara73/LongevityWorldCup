@@ -1,5 +1,6 @@
 using LongevityWorldCup.Website;
 using LongevityWorldCup.Website.Business;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -8,6 +9,36 @@ namespace LongevityWorldCup.Tests;
 public sealed class EventDataServiceCleanupTests(TestWebApplicationFactory sharedFactory)
     : IClassFixture<TestWebApplicationFactory>
 {
+    [Fact]
+    public void Startup_SuppressesArchivedResultsBeforeClaimingPendingAnnouncements()
+    {
+        var db = sharedFactory.Services.GetRequiredService<DatabaseManager>();
+        db.Run(sqlite =>
+        {
+            using var clear = sqlite.CreateCommand();
+            clear.CommandText = "DELETE FROM Events;";
+            clear.ExecuteNonQuery();
+            InsertEvent(sqlite, "archived", EventType.NewRank, "slug[connor_macleod] rank[1]");
+            InsertEvent(sqlite, "active", EventType.NewRank, "slug[alice] rank[2] prev[connor_macleod]");
+        });
+        string? Pending() => db.Run(sqlite =>
+        {
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = "SELECT group_concat(Id, ',' ORDER BY Id) FROM Events WHERE SlackProcessed = 0;";
+            return cmd.ExecuteScalar() as string;
+        });
+
+        var config = new ConfigurationManager { ["EnableEventDispatch"] = "true" };
+        using var events = ActivatorUtilities.CreateInstance<EventDataService>(sharedFactory.Services, config);
+        Assert.Equal("active,archived", Pending());
+        var active = Enumerable.Range(1, 10).Select(i => $"athlete_{i}").Append("alice").ToHashSet();
+        events.CleanupEventsForMissingAthletes(active, new HashSet<string> { "connor_macleod" });
+        Assert.Equal("active", Pending());
+        events.StartEventDispatch();
+        Assert.Null(Pending());
+        Assert.Equal(2, events.GetEvents(visibleOnWebsite: true).Count);
+    }
+
     [Fact]
     public void CleanupEventsForMissingAthletes_HidesOnlyAthleteEventsWithMissingSlugReferences()
     {

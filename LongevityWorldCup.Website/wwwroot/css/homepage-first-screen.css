@@ -122,7 +122,7 @@ html body main.homepage-main .podium {
         conic-gradient(at 50% -14%, transparent 170deg, color-mix(in srgb, var(--lwc-gold) 16%, transparent) 180deg, transparent 190deg),
         radial-gradient(ellipse 30% 46% at 50% 34%, color-mix(in srgb, var(--lwc-gold) 12%, transparent), transparent 100%);
     margin: 0 0 var(--home-gap);
-    padding: var(--lwc-space-6) 0 0;
+    padding: var(--lwc-space-5) 0 0;
     overflow: hidden;
     /* An inset outline, not a border: the podium's container query keeps the
        full stage width, and the edge still draws over the prize steps. */
@@ -138,6 +138,10 @@ html body main.homepage-main .podium-item {
 }
 
 html body main.homepage-main .podium-rank {
+    box-shadow: 0 0 0 3px var(--lwc-surface), inset 0 0 0 2px rgba(23, 33, 43, .14), 0 3px 6px rgba(23, 33, 43, .18);
+}
+
+html body main.homepage-main .podium-item.first .podium-rank {
     box-shadow: 0 0 0 3px var(--lwc-surface);
 }
 

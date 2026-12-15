@@ -82,8 +82,9 @@ interface Window {
     const tipOwnTitle = "data-lwc-tip-title";
     // Surfaces with their own richer hover card or popover keep it.
     const tipExcluded = ".badge-class, iframe, [data-lwc-no-tip], .lwc-tip";
-    // The leaderboard name already opens a preview card; its title only doubles it.
-    const tipSilenced = "#athleteLeaderboard .athlete-name, .podium-item .athlete-name";
+    // Athlete previews and platform names already appear on hover and focus.
+    // RSS and notifications sit outside the platform groups and still need a tip.
+    const tipSilenced = "#athleteLeaderboard .athlete-name, .podium-item .athlete-name, .footer-follow-links";
     const truncationProbe = "td, th, a, button, span, p, h1, h2, h3, h4, label, li, div";
 
     const tip = document.createElement("div");
