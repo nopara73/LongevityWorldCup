@@ -91,10 +91,15 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
         await page.EvaluateAsync("percent => document.documentElement.style.fontSize = percent + '%'", textPercent);
         await page.Locator("#proofPicInput").SetInputFilesAsync(await CreateProofImagesAsync(context, 1));
         await page.WaitForFunctionAsync("() => !document.getElementById('proofPicInput').disabled");
+        await AssertWordsFitAsync(page, "#uploadProofButton .flow-action__label, .biomarker-item > span");
+    }
+
+    private static async Task AssertWordsFitAsync(IPage page, string selector)
+    {
         var brokenWords = await page.EvaluateAsync<string[]>("""
-            () => {
+            selector => {
                 const broken = [];
-                for (const element of document.querySelectorAll('#uploadProofButton .flow-action__label, .biomarker-item > span')) {
+                for (const element of document.querySelectorAll(selector)) {
                     const bounds = element.getBoundingClientRect();
                     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
                     let text;
@@ -110,7 +115,7 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
                 }
                 return broken;
             }
-            """);
+            """, selector);
         Assert.Empty(brokenWords);
         await FlowActionDockBrowserTests.ExpectNoHorizontalOverflowAsync(page);
     }
@@ -207,6 +212,123 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
         Assert.True(Math.Abs(preparing[6] - landed[6]) <= 1 && Math.Abs(preparing[8] - landed[8]) <= 1);
         if (!phone) Assert.True(Math.Abs(preparing[7] - landed[7]) <= 1, "The tracker should not move when the first page lands.");
         Assert.Equal(1, preparing[9]);
+    }
+
+    [Theory]
+    [InlineData(1440, false)]
+    [InlineData(390, true)]
+    public async Task Desk_IsOneFlowCardWithThePortraitHeadAndBackLeadingItsFoot(int width, bool dark)
+    {
+        var phone = width < 600;
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = phone ? 844 : 900 },
+            ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
+            ReducedMotion = ReducedMotion.Reduce, IsMobile = phone, HasTouch = phone
+        });
+        // A one-pixel portrait the page can show without the network.
+        await context.AddInitScriptAsync(AthleteState + """
+            const athlete = JSON.parse(sessionStorage.getItem('selectedAthlete'));
+            athlete.ProfilePicThumb = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+            sessionStorage.setItem('selectedAthlete', JSON.stringify(athlete));
+            """);
+        var page = await OpenAsync(context);
+        await page.WaitForFunctionAsync("() => document.querySelector('.proof-upload-portrait-image')?.naturalWidth > 0");
+        // [card shell | head, sheet and pages inside | portrait beside title | foot spans the card (or its column when docked) | foot closes the card | Back leads | portrait is the athlete's]
+        const string card = """
+            () => {
+                const main = document.querySelector('.proof-upload-main');
+                const box = element => element.getBoundingClientRect();
+                const c = box(main), border = parseFloat(getComputedStyle(main).borderTopWidth);
+                const inside = element => { const r = box(element); return r.left >= c.left - 1 && r.right <= c.right + 1 && r.top >= c.top - 1 && r.bottom <= c.bottom + 1; };
+                const head = main.querySelector('.proof-upload-head');
+                const portrait = box(head.querySelector('.proof-upload-portrait')), title = box(document.getElementById('character-title'));
+                const foot = document.querySelector('.proof-upload-final-actions');
+                const docked = foot.classList.contains('flow-action-stack--docked');
+                const f = box(foot), back = box(foot.querySelector('.back-button'));
+                const submit = document.getElementById('submitButton');
+                const s = getComputedStyle(submit).display === 'none' ? null : box(submit);
+                const surface = getComputedStyle(main).backgroundColor;
+                return [
+                    border >= 1 && surface !== 'rgba(0, 0, 0, 0)' ? 1 : 0,
+                    [head, main.querySelector('.proof-upload-start'), document.getElementById('proofImageContainer')].filter(element => element.getClientRects().length).every(inside) ? 1 : 0,
+                    portrait.right <= title.left && Math.abs((portrait.top + portrait.bottom) / 2 - (title.top + title.bottom) / 2) <= 4 ? 1 : 0,
+                    // Inline, the foot closes the card edge to edge; docked on a wide window, the band keeps the card's column.
+                    docked && innerWidth < 761 ? 1 : Math.abs(f.left - (c.left + (docked ? 0 : border))) <= 1.5 && Math.abs(f.right - (c.right - (docked ? 0 : border))) <= 1.5 ? 1 : 0,
+                    docked ? 1 : Math.abs(f.bottom - (c.bottom - border)) <= 1.5 ? 1 : 0,
+                    back.left - f.left < f.width / 4 && (!s || back.right <= s.left) ? 1 : 0,
+                    document.querySelector('.proof-upload-portrait-image').currentSrc.startsWith('data:image/png') ? 1 : 0
+                ];
+            }
+            """;
+        var empty = await page.EvaluateAsync<double[]>(card);
+        Assert.Equal(new double[] { 1, 1, 1, 1, 1, 1, 1 }, empty);
+        await Assertions.Expect(page.Locator(".proof-upload-final-actions .back-button")).ToBeInViewportAsync(new() { Ratio = 1 });
+
+        await page.Locator("#proofPicInput").SetInputFilesAsync(await CreateProofImagesAsync(context, 2));
+        await page.WaitForFunctionAsync("() => document.querySelectorAll('.proof-page-card').length === 2 && !document.getElementById('proofPicInput').disabled");
+        await page.EvaluateAsync("() => document.querySelectorAll('.biomarker-checkbox').forEach(box => box.click())");
+        await page.WaitForFunctionAsync("() => getComputedStyle(document.getElementById('submitButton')).display !== 'none'");
+        var desk = await page.EvaluateAsync<double[]>(card);
+        Assert.Equal(new double[] { 1, 1, 1, 1, 1, 1, 1 }, desk);
+        if (!phone)
+        {
+            // A tall window puts the actions back in the card, where CSS order
+            // alone would leave keyboard users travelling in the wrong direction.
+            await page.SetViewportSizeAsync(width, 2200);
+            await Assertions.Expect(page.Locator("main .proof-upload-final-actions")).ToBeVisibleAsync();
+        }
+        await page.Locator(".proof-upload-final-actions .back-button").FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator("#submitButton")).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task ShortLandscape_KeepsTheTitleInViewOutsideTheCompactGrid()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1280, Height = 400 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        await context.AddInitScriptAsync(AthleteState);
+        var page = await OpenAsync(context);
+        await page.WaitForFunctionAsync("() => document.querySelector('.proof-upload-portrait-image')?.naturalWidth > 0");
+        foreach (var (width, height) in new[] { (1280, 400), (568, 320) })
+        {
+            await page.SetViewportSizeAsync(width, height);
+            await Assertions.Expect(page.Locator("#character-title")).ToBeInViewportAsync(new() { Ratio = 1 });
+            Assert.True(await page.Locator(".proof-upload-portrait-image").EvaluateAsync<bool>(
+                "image => image.getBoundingClientRect().height <= 64"));
+        }
+    }
+
+    [Theory]
+    [InlineData(320)]
+    [InlineData(361)]
+    [InlineData(640)]
+    public async Task EnlargedActions_ReturnBelowTheTrackerWhenTooTallToDock(int width)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = width == 361 ? 480 : 320 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        await context.AddInitScriptAsync(AthleteState);
+        var page = await OpenAsync(context);
+        await page.EvaluateAsync("() => document.documentElement.style.fontSize = '200%'");
+        await page.Locator("#proofPicInput").SetInputFilesAsync(await CreateProofImagesAsync(context, 1));
+        await page.WaitForFunctionAsync("() => document.querySelector('.proof-page-card') && !document.getElementById('proofPicInput').disabled");
+        await page.EvaluateAsync("() => document.querySelectorAll('.biomarker-checkbox').forEach(box => box.click())");
+        await Assertions.Expect(page.Locator("main #submitButton")).ToBeVisibleAsync();
+        var tracker = (await page.Locator("#biomarker-checklist").BoundingBoxAsync())!;
+        var back = page.Locator(".proof-upload-final-actions .back-button");
+        Assert.True((await back.BoundingBoxAsync())!.Y >= tracker.Y + tracker.Height);
+        await back.FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        var submit = page.Locator("#submitButton");
+        await Assertions.Expect(submit).ToBeFocusedAsync();
+        await Assertions.Expect(submit).ToBeInViewportAsync(new() { Ratio = 1 });
+        Assert.True(await submit.EvaluateAsync<bool>("button => button.scrollWidth <= button.clientWidth + 1"));
+        await AssertWordsFitAsync(page, ".proof-upload-final-actions .flow-action__label");
     }
 
     [Fact]
