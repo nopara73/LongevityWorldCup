@@ -774,7 +774,7 @@ main.event-board-page {
 }
 
 .event-board-page .events-board tbody tr.main-row.day-continues,
-.event-board-page .events-board tbody tr.main-row.custom-event-row.is-open {
+.event-board-page .events-board tbody tr.main-row:is(.custom-event-row, .event-crowd-row).is-open {
     padding-bottom: 0;
 }
 
@@ -912,6 +912,13 @@ main.event-board-page {
         bottom: auto;
     }
 
+    /* A crowd's disclosure stands beside its link. */
+    .event-board-page .events-board tr.event-crowd-row .event-message-cell > .custom-event-expander {
+        top: calc(var(--event-rail-top) - 22px);
+        right: calc(min(var(--lwc-space-4, 16px), 4vw) + 44px);
+        bottom: auto;
+    }
+
     /* With large text, use the space beside the day instead of narrowing the story. */
     @container (max-width: 15rem) {
         .event-board-page .events-board .day-start .event-message-cell:has(.event-permalink) {
@@ -957,6 +964,11 @@ main.event-board-page {
         .event-board-page .events-board .day-repeat .event-permalink i {
             background: var(--card-bg);
             padding-block: 5px;
+        }
+
+        /* Its link has moved beside the day or onto the rail, so the disclosure takes the edge. */
+        .event-board-page .events-board tr.event-crowd-row .event-message-cell > .custom-event-expander {
+            right: min(var(--lwc-space-4, 16px), 4vw);
         }
     }
 
