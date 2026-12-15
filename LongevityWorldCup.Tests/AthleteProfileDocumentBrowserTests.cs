@@ -28,6 +28,15 @@ public sealed class AthleteProfileDocumentBrowserTests(
         try
         {
             await page.GotoAsync(Profile, new() { WaitUntil = WaitUntilState.Load });
+            var stats = page.Locator("#athlete-stats");
+            var top = await stats.EvaluateAsync<double>("""
+                element => {
+                    const content = element.closest('.modal-content');
+                    content.scrollTo({top: content.scrollHeight, behavior: 'instant'});
+                    return element.getBoundingClientRect().top;
+                }
+                """);
+            await Assertions.Expect(page.Locator("#modalStickyHeader")).ToBeVisibleAsync();
             release.TrySetResult();
             await page.WaitForFunctionAsync("""
                 () => {
@@ -37,6 +46,7 @@ public sealed class AthleteProfileDocumentBrowserTests(
                         && !content.hasAttribute('data-server-rendered-profile');
                 }
                 """);
+            Assert.InRange(await stats.EvaluateAsync<double>("e => e.getBoundingClientRect().top"), top - 2, top + 2);
             var state = await page.EvaluateAsync<string>("""
                 () => JSON.stringify({ navigation: window.__profileNavigation, styles:
                     [...document.querySelectorAll('link[rel="stylesheet"]')]

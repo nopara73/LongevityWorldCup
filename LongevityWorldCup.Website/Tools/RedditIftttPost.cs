@@ -28,6 +28,15 @@ internal static partial class RedditIftttPost
     internal static string FingerprintFromHtml(string title, string text) =>
         Fingerprint(title, WebUtility.HtmlDecode(LineBreakPattern().Replace(text, "\n")));
 
+    // Reddit's Content ingredient can drop single line breaks while keeping paragraph
+    // separators. Derive that rendering from the prepared post, never by guessing at word boundaries.
+    internal static string? JoinedLineFingerprint(RedditPostRequest post)
+    {
+        var text = post.Text.ReplaceLineEndings("\n");
+        var joined = SingleLineBreakPattern().Replace(text, "");
+        return joined == text ? null : Fingerprint(post.Title, joined);
+    }
+
     internal static string? GetPostId(string? postUrl)
     {
         if (postUrl is not { Length: <= 2048 } || !Uri.TryCreate(postUrl, UriKind.Absolute, out var url) ||
@@ -47,6 +56,9 @@ internal static partial class RedditIftttPost
 
     [GeneratedRegex(@"<br\s*/?>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex LineBreakPattern();
+
+    [GeneratedRegex(@"(?<!\n)\n(?!\n)")]
+    private static partial Regex SingleLineBreakPattern();
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex WhitespacePattern();

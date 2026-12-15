@@ -306,6 +306,7 @@ public sealed class InPageWaitBrowserTests(
 
     [Theory]
     [InlineData(200, "Subscription successful.", "success")]
+    [InlineData(200, "", "error")]
     [InlineData(400, "This email is already subscribed.", "success")]
     [InlineData(503, "Unavailable.", "error")]
     [InlineData(0, "", "error")]

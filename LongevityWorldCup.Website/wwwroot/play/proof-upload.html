@@ -823,7 +823,7 @@
             return biomarkerData
                 && Array.isArray(biomarkerData.Biomarkers)
                 && biomarkerData.Biomarkers.every(entry => entry
-                    && Object.keys(entry).some(key => key !== 'Date' && hasStoredBiomarkerValue(entry[key])));
+                && BORTZ_RESULT_BIOMARKER_KEYS.some(key => hasStoredBiomarkerValue(entry[key])));
         }
 
         const PHENO_RESULT_BIOMARKER_KEYS = ['AlbGL', 'CreatUmolL', 'GluMmolL', 'CrpMgL', 'Wbc1000cellsuL', 'LymPc', 'McvFL', 'RdwPc', 'AlpUL'];
@@ -948,26 +948,6 @@
             return undefined;
         }
 
-        function normalizeCheckoutLink(value) {
-            if (typeof value !== 'string') return null;
-            const trimmed = value.trim();
-            if (!trimmed) return null;
-            try {
-                const checkoutUrl = new URL(trimmed, window.location.origin);
-                return checkoutUrl.protocol === 'http:' || checkoutUrl.protocol === 'https:'
-                    ? checkoutUrl.href
-                    : null;
-            } catch (_) {
-                return null;
-            }
-        }
-
-        function getCheckoutLink(submitResult) {
-            return submitResult && submitResult.paymentRequired
-                ? normalizeCheckoutLink(submitResult.checkoutLink)
-                : null;
-        }
-
         function isPaymentRequired(submitResult) {
             return !!(submitResult && submitResult.paymentRequired);
         }
@@ -992,7 +972,7 @@
         async function finishResultSubmission(submitResult, submissionContext) {
             window.LwcInitialView.hold();
             await window.clearProofRedactionDraft?.('result:' + (submissionContext.applicantName || athlete.Name));
-            const checkoutLink = getCheckoutLink(submitResult);
+            const checkoutLink = window.getApplicationCheckoutLink(submitResult);
             const invoiceId = getInvoiceId(submitResult);
             const paymentRequired = isPaymentRequired(submitResult);
             const paymentUnavailable = isPaymentUnavailable(submitResult);
@@ -1181,16 +1161,19 @@
                     && chronoPhenoDifference === null
                     && chronoBortzDifference === null
                     && hasStoredBiomarkerValues(biomarkerData);
-                const hasRequiredAgeDifferences = isLegacyUnclockedResult || (chronoPhenoDifference !== null
-                    && (bioageClock === 'pheno' || (bioageClock === 'bortz' && chronoBortzDifference !== null)));
-                if ((!bioageClock && !isLegacyUnclockedResult) || !hasRequiredAgeDifferences || !biomarkerData || !Array.isArray(biomarkerData.Biomarkers) || !biomarkerData.Biomarkers.length || !hasStoredBiomarkerDates(biomarkerData) || !hasCompleteSubmittedBiomarkerValues(biomarkerData, bioageClock)) {
+                // The source form identifies the draft. Each clock qualifies independently.
+                const scoresMatch = (chronoPhenoDifference !== null) === hasCompleteSubmittedBiomarkerValues(biomarkerData, 'pheno')
+                    && (chronoBortzDifference !== null) === hasCompleteSubmittedBiomarkerValues(biomarkerData, 'bortz');
+                if ((!isLegacyUnclockedResult && (!bioageClock || !scoresMatch))
+                    || !biomarkerData?.Biomarkers?.length || !hasStoredBiomarkerDates(biomarkerData)
+                    || !hasStoredBiomarkerValues(biomarkerData)) {
                     clearStoredBiomarkerHandoff();
                     customAlert('Biomarker data is missing. Please fill out the biomarker form first.')
                         .then(() => window.location.href = '/dashboard');
                     return;
                 }
 
-                const paymentOffer = readAdjustedPendingPaymentOffer();
+                const paymentOffer = chronoBortzDifference !== null ? readAdjustedPendingPaymentOffer() : null;
                 if (paymentOffer === undefined) return;
 
                 const submissionKind = 'result-upload';
@@ -1271,7 +1254,7 @@
                         if (submissionWait) void submissionWait('error');
                         else hideLoading();
                         const displayError = error && error.message ? error.message : String(error);
-                        const alertMessage = `Your connection was interrupted. Your results may have been received. Submission ID: ${submissionId}. Please contact LWC before trying again.`;
+                        const alertMessage = window.applicationSubmissionWarning(error, submissionKind, submissionId);
                         void window.trySendApplicationSubmissionReport(applicantData, submissionId, 'failed', submissionKind, {
                             type: error && error.name || 'Error',
                             message: displayError

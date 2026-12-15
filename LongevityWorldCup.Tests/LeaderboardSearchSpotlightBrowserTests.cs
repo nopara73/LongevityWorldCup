@@ -351,6 +351,8 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
         Assert.True(await panel.EvaluateAsync<bool>("e => e.scrollHeight > e.clientHeight && e.scrollWidth <= e.clientWidth"));
         await reason.PressAsync("Tab");
         await Assertions.Expect(panel).ToBeFocusedAsync();
+        // Scrolling the reason into view brings in the sticky header and shortens the panel.
+        await Assertions.Expect(page.Locator("#site-sticky-header.visible:not([inert])")).ToBeVisibleAsync();
         await panel.PressAsync("Control+End");
         await page.WaitForFunctionAsync("() => { const e=document.querySelector('.search-reason-popover'); return e.scrollTop + e.clientHeight >= e.scrollHeight - 1; }");
         await page.Keyboard.PressAsync("Escape");

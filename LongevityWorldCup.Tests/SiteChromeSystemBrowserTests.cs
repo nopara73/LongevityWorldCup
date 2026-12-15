@@ -416,6 +416,37 @@ public sealed class SiteChromeSystemBrowserTests(
     }
 
     [Theory]
+    [InlineData(503, 360, 740, false)]
+    [InlineData(502, 390, 844, true)]
+    [InlineData(504, 430, 932, false)]
+    public async Task OutageCards_FillThePhoneScreenWithTheLockupOnOneLine(int code, int width, int height, bool dark)
+    {
+        await using var context = await NewChromeContextAsync(width, height, dark);
+        var page = await OpenAsync(context, $"/error/{code}.html", settle: false);
+        var layout = await page.EvaluateAsync<double[]>(
+            """
+            () => {
+                const rect = selector => document.querySelector(selector).getBoundingClientRect();
+                const name = document.createRange();
+                name.selectNodeContents(document.querySelector('.brand > :last-child'));
+                const lines = new Set([...name.getClientRects()].map(r => Math.round(r.top))).size;
+                const card = rect('.error-card'), brand = rect('.brand'), status = rect('.code'), retry = rect('button[data-retry]');
+                const offCentre = r => Math.abs((r.left + r.right) / 2 - innerWidth / 2);
+                return [lines, card.left, card.top, card.right, card.bottom, brand.bottom, status.top, offCentre(brand), offCentre(status),
+                    retry.bottom, document.documentElement.scrollHeight, innerWidth, innerHeight];
+            }
+            """);
+        var scenario = $"{code} at {width}x{height}";
+        Assert.True(layout[0] == 1, $"{scenario}: the lockup wrapped onto {layout[0]} lines.");
+        Assert.True(layout[1] <= 0.5 && layout[2] <= 0.5 && layout[3] >= layout[11] - 0.5 && layout[4] >= layout[12] - 0.5,
+            $"{scenario}: the card should fill the phone screen, not float at its top ({layout[1]},{layout[2]} to {layout[3]},{layout[4]}).");
+        Assert.True(layout[10] <= layout[12] + 1, $"{scenario}: filling the screen should not make the page scroll ({layout[10]}px).");
+        Assert.True(layout[6] >= layout[5] && layout[7] <= 1 && layout[8] <= 1, $"{scenario}: the status should sit centred beneath the lockup.");
+        Assert.True(layout[9] <= layout[12], $"{scenario}: Try again should be on the first screen.");
+        await ExpectNoHorizontalOverflowAsync(page);
+    }
+
+    [Theory]
     [InlineData(502)]
     [InlineData(503)]
     [InlineData(504)]

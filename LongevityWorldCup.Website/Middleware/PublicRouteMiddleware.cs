@@ -11,14 +11,24 @@ public sealed class PublicRouteMiddleware(RequestDelegate next)
         "/.well-known/agent-card.json", "/ai/index.md", "/ai/leaderboard.md", "/ai/athlete-names.md"
     };
 
-    public async Task Invoke(HttpContext context, AthleteDataService athletes)
+    public async Task Invoke(HttpContext context, AthleteDataService athletes, HighlightCatalog highlights)
     {
         var path = context.Request.Path.Value ?? "/";
         var trimmedPath = path.TrimEnd('/');
         string? canonicalPath = null;
         var query = context.Request.QueryString;
 
-        if (context.Request.Path.StartsWithSegments("/athlete", StringComparison.OrdinalIgnoreCase)
+        if (trimmedPath.Equals("/highlights", StringComparison.OrdinalIgnoreCase))
+            canonicalPath = "/events";
+        else if (path == "/event-board/event-board.html" && context.Request.Query["event"] is { Count: 1 } ids
+            && highlights.SlugFor(ids.ToString().Trim()) is { } articleSlug)
+        {
+            canonicalPath = HighlightArticle.PathFor(articleSlug);
+            query = QueryString.Create(context.Request.Query.Where(pair =>
+                !pair.Key.Equals("event", StringComparison.OrdinalIgnoreCase)));
+        }
+        else if (context.Request.Path.StartsWithSegments("/athlete", StringComparison.OrdinalIgnoreCase)
+            || context.Request.Path.StartsWithSegments("/highlights", StringComparison.OrdinalIgnoreCase)
             || context.Request.Path.StartsWithSegments("/league", StringComparison.OrdinalIgnoreCase)
             || context.Request.Path.StartsWithSegments("/flag", StringComparison.OrdinalIgnoreCase))
         {
@@ -33,9 +43,16 @@ public sealed class PublicRouteMiddleware(RequestDelegate next)
 
             switch (parts[1].ToLowerInvariant())
             {
+                case "highlights":
+                    if (highlights.Find(slug) is { } article)
+                    {
+                        canonicalPath = article.Path;
+                        context.Items[typeof(HighlightArticle)] = article;
+                    }
+                    break;
                 case "athlete":
                     var athleteSlug = AthleteSlug.Normalize(slug);
-                    if (athletes.HasActiveAthlete(athleteSlug))
+                    if (athletes.HasPublicProfile(athleteSlug))
                         canonicalPath = "/athlete/" + athleteSlug.Replace('_', '-');
                     break;
                 case "flag":

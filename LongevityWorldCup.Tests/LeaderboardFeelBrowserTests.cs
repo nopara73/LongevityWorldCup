@@ -202,6 +202,14 @@ public sealed partial class LeaderboardFeelBrowserTests(PlaywrightBrowserFixture
         await Assertions.Expect(page.Locator(".lb-rail")).Not.ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-visible"));
         await page.Locator(Rows + ":visible").Nth(20).ScrollIntoViewIfNeededAsync();
         await Assertions.Expect(page.Locator(".lb-rail")).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-visible"));
+        var scoreLines = await page.Locator(Rows + ":visible").Nth(20).Locator(".age-reduction").EvaluateAsync<int>("""
+            score => {
+                const text = document.createRange();
+                text.selectNodeContents(score);
+                return new Set([...text.getClientRects()].map(rect => Math.round(rect.top))).size;
+            }
+            """);
+        Assert.True(scoreLines == 1, $"The rank rail split a score across {scoreLines} lines at {width}px.");
         var tick = page.Locator("button.lb-rail-tick").Nth(2);
         await tick.FocusAsync();
         await tick.PressAsync("Enter");

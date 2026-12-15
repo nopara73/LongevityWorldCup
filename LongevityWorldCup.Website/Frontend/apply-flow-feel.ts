@@ -178,11 +178,10 @@ declare const applicationProfilePending: boolean;
         const stage = document.body.dataset.convergenceStage;
         if (stage === "4") {
             if (typeof applicationProfilePending !== 'undefined' && applicationProfilePending) return null;
-            const uploadPart = document.getElementById("uploadPart");
             const section = document.getElementById("profileUploadSection");
             const input = document.getElementById("profilePicInput") as HTMLInputElement | null;
             const button = document.getElementById("uploadButton") as HTMLButtonElement | null;
-            if (!section || !input || input.disabled || button?.disabled || !uploadPart || uploadPart.style.display === "none") return null;
+            if (!section || !input || input.disabled || button?.disabled) return null;
             return { section, input, single: true };
         }
         if (stage === "5") {

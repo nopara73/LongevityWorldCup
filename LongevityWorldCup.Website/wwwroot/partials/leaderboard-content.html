@@ -306,21 +306,24 @@
                 </tbody>
             </table>
         </div>
+        <div id="flagPageInvitation" hidden></div>
 
 <!--ATHLETE-DIALOG-START-->
         <div id="detailsModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="athleteName" tabindex="-1">
             <div class="modal-content">
-                <div class="modal-sticky-header" id="modalStickyHeader">
-                    <div class="modal-scroll-progress" id="modalScrollProgress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Scroll progress"></div>
-                    <div class="sticky-header-left">
-                        <img class="sticky-athlete-portrait" id="stickyAthletePortrait" alt="" aria-hidden="true" hidden>
-                        <span class="sticky-athlete-name" id="stickyAthleteName"></span>
-                        <span class="sticky-pro-badge" id="stickyProBadge"></span>
-                    </div>
-                    <button class="sticky-close-btn" id="stickyCloseBtn" aria-label="Close athlete details">&times;</button>
-                    <div class="athlete-steps" role="group" aria-label="Browse athletes" hidden>
-                        <button type="button" class="athlete-step" data-step="previous" aria-label="Previous athlete" disabled><i class="fa fa-chevron-left" aria-hidden="true"></i></button>
-                        <button type="button" class="athlete-step" data-step="next" aria-label="Next athlete" disabled><i class="fa fa-chevron-right" aria-hidden="true"></i></button>
+                <div class="athlete-header-anchor">
+                    <div class="modal-sticky-header" id="modalStickyHeader">
+                        <div class="modal-scroll-progress" id="modalScrollProgress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Scroll progress"></div>
+                        <div class="sticky-header-left">
+                            <img class="sticky-athlete-portrait" id="stickyAthletePortrait" alt="" aria-hidden="true" hidden>
+                            <span class="sticky-athlete-name" id="stickyAthleteName"></span>
+                            <span class="sticky-pro-badge" id="stickyProBadge"></span>
+                        </div>
+                        <button class="sticky-close-btn" id="stickyCloseBtn" aria-label="Close athlete details">&times;</button>
+                        <div class="athlete-steps" role="group" aria-label="Browse athletes" hidden>
+                            <button type="button" class="athlete-step" data-step="previous" aria-label="Previous athlete" disabled><i class="fa fa-chevron-left" aria-hidden="true"></i></button>
+                            <button type="button" class="athlete-step" data-step="next" aria-label="Next athlete" disabled><i class="fa fa-chevron-right" aria-hidden="true"></i></button>
+                        </div>
                     </div>
                 </div>
                 <button type="button" id="closeAthleteDetailsModal" class="close" aria-label="Close athlete details">&times;</button>
@@ -336,6 +339,13 @@
                         <a id="modalFlagMark" class="portrait-flag" href="#" hidden></a>
                     </span>
                     <h2 id="athleteName"></h2>
+                    <div id="athleteRuling" hidden>
+                        <a class="ruling-stamp" data-ruling-link aria-label="Disqualified. Read the official ruling">Disqualified</a>
+                        <div class="ruling-links">
+                            <a data-ruling-link><i class="fas fa-balance-scale" aria-hidden="true"></i><span>Official ruling</span></a>
+                            <a class="ruling-evidence" target="_blank" rel="noopener noreferrer"><i class="fa fa-play" aria-hidden="true"></i><span>Security footage</span></a>
+                        </div>
+                    </div>
                     <div class="athlete-links">
                         <div class="athlete-share-wrapper">
                             <button id="shareAthleteProfile" type="button" class="modal-link" aria-label="Share athlete profile" aria-haspopup="dialog" aria-expanded="false" aria-controls="athleteShareMenu" aria-describedby="athleteShareStatus">

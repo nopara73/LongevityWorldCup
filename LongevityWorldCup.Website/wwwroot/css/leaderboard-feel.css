@@ -139,6 +139,14 @@ main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr[id^=
     }
 }
 
+/* Tablet cells include their padding in the column width. Reserve space for
+   the rail in addition to the score. Phones and custom orders use grids. */
+@media (min-width:481px) and (max-width:768px){
+    #athleteLeaderboard.has-rank-rail:not(.leaderboard--ordered) > table :is(th[data-order-key="metric"], td.age-reduction-td) {
+        width: calc(7.5rem + var(--rail-clearance, 48px));
+    }
+}
+
 @media (prefers-reduced-motion:no-preference){
     main[data-leaderboard-page="full"] #athleteLeaderboard > table > thead th{
         transition-duration:var(--lwc-motion-base, 200ms);

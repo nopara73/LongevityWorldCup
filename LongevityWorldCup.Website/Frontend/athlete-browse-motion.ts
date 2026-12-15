@@ -161,15 +161,12 @@
         ], { duration: token("--lwc-motion-base", 200), easing: enterEase() });
     }
 
-    // Closing retains the complete card throughout the existing shared fade.
-    // Only the return scroll/focus target changes when paging reached a new row.
-    // While the dialog is open the page is held by a fixed body offset. When
-    // the athlete on screen is not where the visitor left the board, move that
-    // offset so their row is in view for the return.
+    // Line up the locked board before the fade exposes it. A rotation or
+    // text resize may have moved even the original link off the screen.
     function bringRowIntoView(row: HTMLElement): number | null {
         const body = document.body;
-        if (body.style.position !== "fixed") return null;
-        const saved = -parseFloat(body.style.top || "0") || 0;
+        if (!body.classList.contains("athlete-scroll-locked")) return null;
+        const saved = body.scrollTop;
         const rect = row.getBoundingClientRect();
         // A visible return target should stay where the visitor left it. The
         // old percentage margins re-centered visible rows near the bottom,
@@ -178,25 +175,28 @@
         const bannerBottom = document.querySelector("header[role='banner']")?.getBoundingClientRect().bottom ?? 0;
         const coveredTop = Math.max(0, bannerBottom, ...Array.from(head?.querySelectorAll("th") ?? [])
             .map(cell => cell.getBoundingClientRect().bottom));
-        if (rect.top >= coveredTop && rect.bottom <= innerHeight) return null;
-        const max = Math.max(0, body.scrollHeight - innerHeight);
-        const target = Math.round(Math.min(max, Math.max(0, rect.top + saved - (innerHeight - rect.height) / 2)));
-        if (Math.abs(target - saved) < 1) return null;
-        body.style.top = `-${target}px`;
-        return target;
+        // Native scroll anchoring may already have followed a reflow.
+        // Unlock at that position, not the offset from before the resize.
+        if (rect.top >= coveredTop && rect.bottom <= innerHeight) return saved;
+        const max = Math.max(0, body.scrollHeight - body.clientHeight);
+        const top = coveredTop > 0 && coveredTop + rect.height <= innerHeight ? coveredTop : 0;
+        const target = Math.round(Math.min(max, Math.max(0, rect.top + saved - (top + innerHeight - rect.height) / 2)));
+        if (Math.abs(target - saved) < 1) return saved;
+        body.scrollTo({ top: target, behavior: "instant" });
+        return body.scrollTop;
     }
 
     function onClosing(state: CloseReturn): void {
         clearMotion();
         resetCounts();
         const slug = currentSlug();
-        const row = findRow(slug);
-        const scrollTo = row && slug !== openerSlug ? bringRowIntoView(row) : null;
-        if (scrollTo !== null) state.scrollTop = scrollTo;
-        if (row && slug !== openerSlug) {
+        const row = slug !== openerSlug ? findRow(slug) : null;
+        if (row) {
             const link = row.querySelector<HTMLElement>("a.athlete-name") || row.querySelector<HTMLElement>("a.athlete-profile-link");
             if (shown(link)) state.returnFocusTo = link;
         }
+        const target = row ?? state.returnFocusTo;
+        if (shown(target)) state.scrollTop = bringRowIntoView(target) ?? state.scrollTop;
     }
 
     // A horizontal swipe drags the profile and steps on release.

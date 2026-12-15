@@ -82,10 +82,10 @@ internal static partial class ApplicationPaymentPolicy
                 isUpgrade: false);
     }
 
-    public static bool HasBortzBiomarkersWithoutBortzResult(ApplicantData applicantData)
+    public static bool HasCompleteBortzPanelWithoutResult(ApplicantData applicantData)
     {
         return string.IsNullOrWhiteSpace(applicantData.ChronoBortzDifference)
-            && applicantData.Biomarkers?.Any(BiomarkerPanelRequirements.HasAnyBortzOnlyValue) is true;
+            && applicantData.Biomarkers?.Any(BiomarkerPanelRequirements.HasCompleteBortzPanel) is true;
     }
 
     private static ApplicationPaymentDecision CreateAmateurDecision(ApplicantData applicantData)
@@ -268,7 +268,7 @@ internal static partial class ApplicationPaymentPolicy
                 2 => 90m,
                 3 => 80m,
                 >= 4 and <= 10 => 70m,
-                >= 11 and <= 20 => 60m,
+                >= 11 and <= 20 when label.Equals("S25", StringComparison.OrdinalIgnoreCase) => 60m,
                 _ => 0m
             };
         }

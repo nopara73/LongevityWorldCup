@@ -98,8 +98,38 @@ CREATE TABLE IF NOT EXISTS {AwardsTable} (
             var uncorrected = _corrections.RevertPendingCorrections(snapshot, silentCorrections);
             var uncorrectedAwards = BuildAwards(BuildAthleteStats(now.Date, uncorrected));
             correctedSlots = ChangedAwardSlots(uncorrectedAwards, awards);
-            var suppressed = badgeEvents.RemoveAll(e => correctedSlots.Contains(AwardSlotKey(e.BadgeLabel, e.LeagueCategory, e.LeagueValue, e.Place)));
-            _log.LogInformation("Rebaselining {CorrectionCount} approved athlete correction(s) silently; suppressed {BadgeEventCount} correction-related badge event(s).", silentCorrections.Count, suppressed);
+        }
+        // Compare against the same field with the outgoing holders still present. This includes
+        // cascades through second and third place without swallowing unrelated new awards.
+        var quietSlots = new HashSet<string>(correctedSlots, StringComparer.Ordinal);
+        var restorations = new Dictionary<Guid, CompetitionRuling.Restoration[]>();
+        var archived = _athletes.GetArchivedProfiles().OfType<JsonObject>()
+            .ToDictionary(profile => profile["AthleteSlug"]!.GetValue<string>(), StringComparer.OrdinalIgnoreCase);
+        foreach (var ruling in _athletes.Rulings)
+        {
+            if (!ruling.Disqualified.All(person => archived.ContainsKey(person.Slug))) continue;
+            if (previous.Count > 0 && !ruling.Disqualified.Any(person =>
+                previous.Any(row => row.AthleteSlug.Equals(person.Slug, StringComparison.OrdinalIgnoreCase)))) continue;
+
+            var beforeRuling = (JsonArray)snapshot.DeepClone();
+            foreach (var person in ruling.Disqualified) beforeRuling.Add(archived[person.Slug].DeepClone());
+            var priorAwards = BuildAwards(BuildAthleteStats(now.Date, beforeRuling));
+            var affected = ChangedAwardSlots(priorAwards, awards);
+            quietSlots.UnionWith(affected);
+            // Record only awards actually passed on. A fresh database has no earlier award
+            // snapshot, so reconstruct it from the same field with the entrants reinstated.
+            var changes = previous.Count == 0
+                ? BuildBadgeAwardEventsForCurrentSnapshotChange(priorAwards, awards, now, currentProSlugs)
+                : badgeEvents;
+            affected.ExceptWith(correctedSlots);
+            var restored = changes.Where(e => !e.BecameSoloOwner &&
+                affected.Contains(AwardSlotKey(e.BadgeLabel, e.LeagueCategory, e.LeagueValue, e.Place)));
+            restorations[ruling.Id] = BuildRestorations(restored, beforeRuling, snapshot, now.Date);
+        }
+        if (quietSlots.Count > 0)
+        {
+            var suppressed = badgeEvents.RemoveAll(e => quietSlots.Contains(AwardSlotKey(e.BadgeLabel, e.LeagueCategory, e.LeagueValue, e.Place)));
+            _log.LogInformation("Rebaselining {CorrectionCount} approved correction(s) and {RulingCount} ruling(s). Suppressed {BadgeEventCount} standalone badge event(s).", silentCorrections.Count, restorations.Count, suppressed);
         }
         var suppressBadgeEvents = badgeEvents.Count > MaxBadgeEventsPerRecompute;
         if (suppressBadgeEvents)
@@ -119,13 +149,37 @@ CREATE TABLE IF NOT EXISTS {AwardsTable} (
             SuppressCorrectionAnnouncements(sqlite, tx, changedRules, correctedSlots);
 
             StoreAwardsIfChanged(sqlite, tx, awards);
+            foreach (var (id, entries) in restorations)
+                EventDataService.StoreRestorations(sqlite, tx, id, entries);
 
             AthleteDataCorrections.CompleteBadgeBaselines(sqlite, tx, silentCorrections);
             tx.Commit();
         });
 
+        if (restorations.Count > 0) _events.RefreshPublicEvents();
         if (!suppressBadgeEvents)
             CreateBadgeAwardEvents(badgeEvents);
+    }
+
+    private static CompetitionRuling.Restoration[] BuildRestorations(
+        IEnumerable<BadgeEventItem> changes, JsonArray before, JsonArray after, DateTime asOf)
+    {
+        // The overall podium also carries the global Age reduction medals. Pheno Age
+        // has separate placement Highlights, so its leader may not have a medal to recover.
+        var badges = changes.ToLookup(item => item.AthleteSlug, StringComparer.OrdinalIgnoreCase);
+        var athletes = badges.Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var previousLeader = AthleteDataService.BuildBiologicalAgeLeaderboard("pheno", before, asOf).FirstOrDefault()?.Slug;
+        var leader = AthleteDataService.BuildBiologicalAgeLeaderboard("pheno", after, asOf).FirstOrDefault()?.Slug;
+        var restoredPheno = previousLeader != leader ? leader : null;
+        if (restoredPheno is not null) athletes.Add(restoredPheno);
+
+        return athletes.Order(StringComparer.Ordinal).Select(slug =>
+        {
+            var gained = badges[slug].Select(item => new CompetitionRuling.RestoredBadge(
+                item.BadgeLabel, item.LeagueCategory, item.LeagueValue, item.Place)).ToArray();
+            var rank = gained.FirstOrDefault(item => item is { BadgeLabel: "Age reduction", LeagueCategory: "Global" })?.Place;
+            return new CompetitionRuling.Restoration(slug, rank, slug == restoredPheno ? 1 : null, gained);
+        }).ToArray();
     }
 
     private static void StoreAwardsIfChanged(SqliteConnection sqlite, SqliteTransaction tx, IReadOnlyList<AwardRow> awards)
@@ -846,81 +900,43 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
 
     private void AddSeasonFinalResultsAwards(List<AwardRow> awards)
     {
-        try
+        _db.Run(sqlite =>
         {
-            _db.Run(sqlite =>
+            using var cmd = sqlite.CreateCommand();
+            // Startup can refresh badges before the finalizer first creates its table.
+            cmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='SeasonFinalResults';";
+            if (cmd.ExecuteScalar() is null) return;
+
+            // Places are shared across the Ultimate League, even when the
+            // clock used for an individual finish differs between tracks.
+            cmd.CommandText = """
+                WITH finishes AS (
+                    SELECT SeasonId, AthleteSlug, Place, SeasonClosesAtUtc,
+                           CASE WHEN SeasonId = 2025 THEN 20 ELSE 10 END AS TopN
+                    FROM SeasonFinalResults
+                )
+                SELECT SeasonId, AthleteSlug, Place, SeasonClosesAtUtc, TopN FROM finishes
+                WHERE Place BETWEEN 1 AND TopN ORDER BY SeasonId, Place;
+                """;
+            using var reader = cmd.ExecuteReader();
+            var ruleHashes = new Dictionary<int, string>();
+            while (reader.Read())
             {
-                var seasons = new Dictionary<int, (string ClockId, string MaxFinalizedAtUtc)>();
-
-                using (var cmd = sqlite.CreateCommand())
+                var seasonId = reader.GetInt32(0);
+                var label = BuildSeasonLabel(seasonId);
+                if (!ruleHashes.TryGetValue(seasonId, out var hash))
+                    ruleHashes[seasonId] = hash = BuildSeasonFinalRuleHash(label, seasonId, topN: reader.GetInt32(4));
+                awards.Add(new AwardRow
                 {
-                    cmd.CommandText = "SELECT SeasonId, ClockId, MAX(FinalizedAtUtc) FROM SeasonFinalResults GROUP BY SeasonId, ClockId;";
-                    using var r = cmd.ExecuteReader();
-                    while (r.Read())
-                    {
-                        var seasonId = r.GetInt32(0);
-                        var clockId = r.GetString(1);
-                        var maxFinalizedAtUtc = r.IsDBNull(2) ? "" : r.GetString(2);
-
-                        if (!seasons.TryGetValue(seasonId, out var cur))
-                        {
-                            seasons[seasonId] = (clockId, maxFinalizedAtUtc);
-                            continue;
-                        }
-
-                        var cmp = string.CompareOrdinal(maxFinalizedAtUtc, cur.MaxFinalizedAtUtc);
-                        if (cmp > 0 || (cmp == 0 && string.CompareOrdinal(clockId, cur.ClockId) < 0))
-                            seasons[seasonId] = (clockId, maxFinalizedAtUtc);
-                    }
-                }
-
-                var ruleHashBySeason = new Dictionary<int, string>();
-                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-                foreach (var kv in seasons)
-                {
-                    var seasonId = kv.Key;
-                    var clockId = kv.Value.ClockId;
-
-                    var label = BuildSeasonLabel(seasonId);
-
-                    if (!ruleHashBySeason.TryGetValue(seasonId, out var ruleHash))
-                    {
-                        ruleHash = BuildSeasonFinalRuleHash(label, seasonId, topN: 20);
-                        ruleHashBySeason[seasonId] = ruleHash;
-                    }
-
-                    using var cmd = sqlite.CreateCommand();
-                    cmd.CommandText = "SELECT AthleteSlug, Place, SeasonClosesAtUtc FROM SeasonFinalResults WHERE SeasonId = $seasonId AND ClockId = $clockId AND Place <= 20;";
-                    cmd.Parameters.AddWithValue("$seasonId", seasonId);
-                    cmd.Parameters.AddWithValue("$clockId", clockId);
-                    using var r = cmd.ExecuteReader();
-                    while (r.Read())
-                    {
-                        var athleteSlug = r.GetString(0);
-                        var place = r.GetInt32(1);
-                        var closesAtUtc = r.IsDBNull(2) ? (DateTime?)null : ParseUtc(r.GetString(2));
-
-                        var k = $"{seasonId}|{place}|{athleteSlug}";
-                        if (!seen.Add(k)) continue;
-
-                        awards.Add(new AwardRow
-                        {
-                            BadgeLabel = label,
-                            LeagueCategory = "Global",
-                            LeagueValue = null,
-                            Place = place,
-                            AthleteSlug = athleteSlug,
-                            DefinitionHash = ruleHash,
-                            OccurredAtUtc = closesAtUtc
-                        });
-                    }
-                }
-            });
-        }
-        catch
-        {
-        }
+                    BadgeLabel = label,
+                    LeagueCategory = "Global",
+                    Place = reader.GetInt32(2),
+                    AthleteSlug = reader.GetString(1),
+                    DefinitionHash = hash,
+                    OccurredAtUtc = ParseUtc(reader.GetString(3))
+                });
+            }
+        });
     }
 
     private sealed class AwardRow

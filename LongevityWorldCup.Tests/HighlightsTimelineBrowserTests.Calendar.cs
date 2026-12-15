@@ -262,7 +262,7 @@ public sealed partial class HighlightsTimelineBrowserTests
         // A nested live edit and a scroll deep in history must not enumerate the
         // timeline. Count geometry calls across the shared reading tracker too.
         athletes = """[{"Key":"outside-feed","Name":"Unrelated athlete","CurrentPlacement":500}]""";
-        var counts = await page.EvaluateAsync<int[]>("""
+        await page.EvaluateAsync("""
             async () => {
                 const row = document.querySelector('tr.main-row[data-event-id="calendar-160"]');
                 const y = scrollY + row.getBoundingClientRect().top - 100;
@@ -283,12 +283,20 @@ public sealed partial class HighlightsTimelineBrowserTests
                 row.querySelector('td').append(document.createTextNode(' '));
                 // Intentional wait: cross the original 120ms mutation debounce to detect a delayed whole-feed scan.
                 await new Promise(resolve => setTimeout(resolve, 180));
+                // The fixed clock can run both frames before Chromium delivers
+                // the native scroll that queues the reading tracker.
+                window.addEventListener('scroll', () => {
+                    requestAnimationFrame(() => requestAnimationFrame(() => {
+                        window.calendarScrollCounts = [scans, reads];
+                    }));
+                }, { once: true });
                 scrollTo({top:y, behavior:'instant'});
-                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                return [scans, reads];
             }
             """);
+        await using var sample = await page.WaitForFunctionAsync("() => window.calendarScrollCounts");
+        var counts = await sample.JsonValueAsync<int[]>();
         Assert.Equal(0, counts[0]);
         Assert.InRange(counts[1], 1, 16);
+        await Assertions.Expect(calendar.Locator("button[data-day='2025-7-9']")).ToHaveAttributeAsync("aria-current", "date");
     }
 }

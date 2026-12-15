@@ -1287,6 +1287,9 @@ public sealed class AestheticSystemBrowserTests(
                 case "css/homepage.css":
                     await AssertNewsletterContainerBoundariesAsync(page, source.ToArray());
                     break;
+                case "unsubscribe.html":
+                    await NewsletterUnsubscribeBrowserTests.AssertContainerBoundariesAsync(page, source.ToArray());
+                    break;
                 case "css/prize-pool.css":
                     await AssertPrizePoolContainerBoundariesAsync(page, source.ToArray());
                     break;
@@ -1325,6 +1328,9 @@ public sealed class AestheticSystemBrowserTests(
                     break;
                 case "event-board-embed.html":
                     await HighlightsEventAnatomyBrowserTests.AssertProfileHistoryContainerBoundariesAsync(page, source.ToArray());
+                    break;
+                case "css/highlights-page.css":
+                    await HighlightsEnlargedTextBrowserTests.AssertLinkBoundariesAsync(page, source.ToArray());
                     break;
                 case "css/ruleset-figures.css":
                     await RulesetFiguresBrowserTests.AssertContainerBoundariesAsync(page, source.ToArray());
@@ -2116,6 +2122,7 @@ public sealed class AestheticSystemBrowserTests(
         IPage page,
         ResponsiveContainerCondition[] conditions)
     {
+        Assert.Equal([6d, 9d, 22d], conditions.Select(c => c.Value).Order());
         await NavigateAndSettleAsync(page, "/ruleset");
         var normalFontSize = await page.EvaluateAsync<double>(
             "() => parseFloat(getComputedStyle(document.documentElement).fontSize)");
@@ -2127,7 +2134,6 @@ public sealed class AestheticSystemBrowserTests(
                 Assert.Null(condition.Name);
                 Assert.Equal("max", condition.Bound);
                 Assert.Equal("rem", condition.Unit);
-                Assert.Equal(24, condition.Value);
                 var threshold = condition.Value * fontSize;
                 foreach (var delta in new[] { -1, 0, 1, 0, -1 })
                 {
@@ -2142,15 +2148,18 @@ public sealed class AestheticSystemBrowserTests(
                             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                             const platforms = footer.querySelector('.footer-follow-links:not(.footer-follow-links--primary)');
                             const subscriptions = footer.querySelector('.footer-subscriptions');
+                            const cells = footer.querySelectorAll('.footer-follow-links--primary a');
                             return {
                                 ContainerWidth: parseFloat(getComputedStyle(footer).width),
+                                FeaturedRows: new Set([...cells].map(cell => cell.offsetTop)).size,
                                 IsCompact: subscriptions.getBoundingClientRect().top >= platforms.getBoundingClientRect().bottom - 1,
                                 HorizontalOverflow: Math.max(0, footer.scrollWidth - footer.clientWidth)
                             };
                         }
                         """, width);
                     Assert.Equal(width, diagnostics.ContainerWidth, 1);
-                    Assert.Equal(width <= threshold, diagnostics.IsCompact);
+                    Assert.Equal(width <= 22 * fontSize, diagnostics.IsCompact);
+                    Assert.Equal(width <= 6 * fontSize ? 3 : width <= 9 * fontSize ? 2 : 1, diagnostics.FeaturedRows);
                     Assert.True(diagnostics.HorizontalOverflow <= 1, $"Footer overflowed at {width}px with {fontSize}px text.");
                 }
             }
@@ -2516,6 +2525,40 @@ public sealed class AestheticSystemBrowserTests(
                     Assert.True(diagnostics.HorizontalOverflow <= 1,
                         $"{route} rank preview overflowed at {inlineSize}px.");
                 }
+                continue;
+            }
+
+            if (condition.Name == "bioage-date-actions")
+            {
+                Assert.Equal("min", condition.Bound);
+                Assert.Equal("rem", condition.Unit);
+                Assert.Equal(30, condition.Value);
+                await page.SetViewportSizeAsync(1280, 560);
+                await NavigateAndSettleAsync(page, route);
+                var dock = page.Locator("body > #lwcStepOneActions.flow-action-stack--docked");
+                foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                {
+                    var width = condition.Value * rootFontSize + delta;
+                    var layout = await dock.EvaluateAsync<double[]>("""
+                        async (actions, width) => {
+                            actions.style.boxSizing = 'content-box';
+                            actions.style.setProperty('width', `${width}px`, 'important');
+                            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                            const back = actions.querySelector('.back-button').getBoundingClientRect();
+                            const next = actions.querySelector('#lwcToStep2Btn').getBoundingClientRect();
+                            return [parseFloat(getComputedStyle(actions).width), next.left - back.right,
+                                next.right - back.left, next.left + next.width / 2 - back.left,
+                                actions.scrollWidth - actions.clientWidth];
+                        }
+                        """, width);
+                    Assert.Equal(width, layout[0], 1);
+                    Assert.True(layout[1] > 0, $"{route} Continue must follow Back at {width}px.");
+                    // Below the threshold Continue fills the row. At and above it the button is centred.
+                    if (delta < 0) Assert.Equal(width, layout[2], 1);
+                    else Assert.Equal(width / 2, layout[3], 1);
+                    Assert.True(layout[4] <= 1, $"{route} date actions overflowed at {width}px.");
+                }
+                await page.SetViewportSizeAsync(1280, 800);
                 continue;
             }
 
@@ -3254,6 +3297,7 @@ public sealed class AestheticSystemBrowserTests(
 
     internal sealed class ContainerQueryDiagnostics
     {
+        public int FeaturedRows { get; set; }
         public double ContainerWidth { get; set; }
         public bool IsCompact { get; set; }
         public double BodyIndent { get; set; }

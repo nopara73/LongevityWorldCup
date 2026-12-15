@@ -237,19 +237,21 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
 
     [Theory]
     [InlineData("{\"checkedInvoice\":false,\"isPaid\":true}", "is-waiting")]
+    [InlineData("{\"success\":false,\"checkedInvoice\":true,\"isPaid\":true}", "is-waiting")]
     [InlineData("{\"checkedInvoice\":true,\"isPaid\":\"false\"}", "is-waiting")]
     [InlineData("{\"checkedInvoice\":true,\"isPaid\":false,\"status\":\"Processing\"}", "is-waiting")]
     [InlineData("{\"checkedInvoice\":true,\"isPaid\":false,\"status\":\"Failed\"}", "is-failed")]
     [InlineData("{\"checkedInvoice\":true,\"isPaid\":false,\"status\":\"Cancelled\"}", "is-failed")]
     [InlineData("{\"checkedInvoice\":true,\"isPaid\":false,\"status\":\"Expired\"}", "is-failed")]
     [InlineData("{\"checkedInvoice\":true,\"isPaid\":true,\"status\":\"Expired\"}", "is-done")]
-    public async Task Review_OnlyVerifiedPaidResponsesAdvanceTheTrail(string response, string state)
+    [InlineData("{\"checkedInvoice\":true,\"isPaid\":true}", "is-waiting", 202)]
+    public async Task Review_OnlyVerifiedPaidResponsesAdvanceTheTrail(string response, string state, int status = 200)
     {
         await using var context = await NewReviewContextAsync(390, 844, "dark");
         await context.AddInitScriptAsync($"sessionStorage.setItem('pendingPaymentInvoice', {System.Text.Json.JsonSerializer.Serialize(PendingInvoice)});");
         await context.RouteAsync("**/api/application/payment-status", route => route.FulfillAsync(new()
         {
-            ContentType = "application/json", Body = response
+            Status = status, ContentType = "application/json", Body = response
         }));
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/review");

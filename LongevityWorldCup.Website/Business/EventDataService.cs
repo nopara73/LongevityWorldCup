@@ -9,7 +9,9 @@ namespace LongevityWorldCup.Website.Business;
 
 public record EventItem(string Id, EventType Type, string Text, DateTime OccurredAtUtc, double Relevance, bool VisibleOnWebsite)
 {
-    public JsonObject ToJson()
+    internal string? RestorationsJson { get; init; }
+
+    public JsonObject ToJson(AssetVersionProvider? assetVersions = null)
     {
         var json = new JsonObject
         {
@@ -20,7 +22,19 @@ public record EventItem(string Id, EventType Type, string Text, DateTime Occurre
             ["Relevance"] = Relevance,
             ["VisibleOnWebsite"] = VisibleOnWebsite
         };
-        if (Type == EventType.CustomEvent && CustomEventArtwork.ForLinkedPage(Text) is { } artwork)
+        if (RestorationsJson is not null)
+            json["Restorations"] = JsonNode.Parse(RestorationsJson);
+        if (Type == EventType.CustomEvent && Id == CompetitionRuling.MacLeod.Id.ToString("N"))
+        {
+            const string image = "/assets/content-images/macleod-amendment.png";
+            json["Artwork"] = new JsonObject
+            {
+                ["ImageUrl"] = SitemapService.SiteBaseUrl + (assetVersions?.AppendVersion(image) ?? image),
+                ["AltText"] = "Rule 05, the MacLeod Amendment. Competitors may reduce their own biological age. They may not reduce another competitor’s life expectancy.",
+                ["LinkUrl"] = SitemapService.SiteBaseUrl + CompetitionRuling.Amendment
+            };
+        }
+        else if (Type == EventType.CustomEvent && CustomEventArtwork.ForLinkedPage(Text) is { } artwork)
             json["Artwork"] = new JsonObject
             {
                 ["ImageUrl"] = artwork.PublicUrl,
@@ -128,9 +142,12 @@ public sealed partial class EventDataService : IDisposable
     private readonly ThreadsEventService _threadsEvents;
     private readonly FacebookEventService _facebookEvents;
     private readonly ILogger<EventDataService> _log;
-    private readonly bool _enableEventDispatch;
+    private readonly bool _dispatchConfigured;
+    private volatile bool _enableEventDispatch;
     private readonly bool _telegramConfigured;
     private readonly AthleteDataCorrections _corrections;
+    private readonly AssetVersionProvider? _assetVersions;
+    private readonly TimeProvider _clock;
     private int _processingImmediateCustomEvents;
     private long? _cachedPublicRevision;
 
@@ -138,25 +155,40 @@ public sealed partial class EventDataService : IDisposable
     private readonly Dictionary<string, int> _customEventRetryCount = new();
     private readonly object _retryCountLock = new();
 
-    internal sealed class PublicFeedSnapshot(JsonArray events)
+    internal sealed class PublicFeedSnapshot(JsonArray events, Dictionary<string, EventItem> highlights, DateTime? nextPublicationUtc = null)
     {
         public JsonArray Events { get; } = events;
+        public DateTime? NextPublicationUtc { get; } = nextPublicationUtc;
+        public IReadOnlyDictionary<string, EventItem> Highlights { get; } = highlights;
+        public IReadOnlyDictionary<string, string> SlugsById { get; } = highlights.ToDictionary(pair => pair.Value.Id, pair => pair.Key, StringComparer.Ordinal);
         public string ETag { get; } = $"W/\"{Guid.NewGuid():N}\"";
     }
 
-    private PublicFeedSnapshot _publicFeed = new([]);
-    internal PublicFeedSnapshot PublicFeed => Volatile.Read(ref _publicFeed);
+    private PublicFeedSnapshot _publicFeed = new([], []);
+    internal PublicFeedSnapshot PublicFeed
+    {
+        get
+        {
+            var current = Volatile.Read(ref _publicFeed);
+            if (current.NextPublicationUtc is not { } due || due > _clock.GetUtcNow().UtcDateTime) return current;
+            // Time can publish an announcement without a database write.
+            RefreshPublicEvents();
+            return Volatile.Read(ref _publicFeed);
+        }
+    }
     public JsonArray Events => PublicFeed.Events;
 
-    public EventDataService(IWebHostEnvironment env, SlackEventService slackEvents, XEventService xEvents, ThreadsEventService threadsEvents, FacebookEventService facebookEvents, DatabaseManager db, ILogger<EventDataService> log, IConfiguration configuration, AthleteDataCorrections? corrections = null, Config? config = null)
+    public EventDataService(IWebHostEnvironment env, SlackEventService slackEvents, XEventService xEvents, ThreadsEventService threadsEvents, FacebookEventService facebookEvents, DatabaseManager db, ILogger<EventDataService> log, IConfiguration configuration, AthleteDataCorrections? corrections = null, Config? config = null, AssetVersionProvider? assetVersions = null, TimeProvider? clock = null)
     {
+        _clock = clock ?? TimeProvider.System;
+        _assetVersions = assetVersions;
         _slackEvents = slackEvents;
         _xEvents = xEvents;
         _threadsEvents = threadsEvents;
         _facebookEvents = facebookEvents;
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _log = log;
-        _enableEventDispatch = configuration.GetValue("EnableEventDispatch", !env.IsDevelopment());
+        _dispatchConfigured = configuration.GetValue("EnableEventDispatch", !env.IsDevelopment());
         _telegramConfigured = config?.Telegram is not null;
         _corrections = corrections ?? new AthleteDataCorrections();
 
@@ -164,6 +196,7 @@ public sealed partial class EventDataService : IDisposable
         Directory.CreateDirectory(dataDir);
 
         _db.Run(InitializeEventSchema);
+        _db.Run(FormSubmission.Initialize);
 
         InitializeCrowdAgeAnnouncements();
         SocialDeliveryStore.InitializeChannel(_db, SocialDeliveryStore.Mastodon);
@@ -174,14 +207,19 @@ public sealed partial class EventDataService : IDisposable
         if (_telegramConfigured)
             SocialDeliveryStore.InitializeChannel(_db, SocialDeliveryStore.Telegram, baselineSelectedTargets: true);
 
-        if (_enableEventDispatch)
-        {
-            ProcessPendingSlackEvents();
-            ProcessPendingImmediateCustomEvents();
-        }
         ReloadIntoCache();
 
         _db.DatabaseChanged += OnDatabaseChanged;
+    }
+
+    // Startup reconciliation can change the database. Do not claim or buffer a
+    // pending result until missing athletes and disqualifications are resolved.
+    internal void StartEventDispatch()
+    {
+        if (!_dispatchConfigured) return;
+        _enableEventDispatch = true;
+        ProcessPendingSlackEvents();
+        ProcessPendingImmediateCustomEvents();
     }
 
     private void OnDatabaseChanged()
@@ -1562,12 +1600,10 @@ public sealed partial class EventDataService : IDisposable
     public void UpsertSeasonFinalResults(
         int seasonId,
         DateTime closesAtUtc,
-        string clockId,
         IReadOnlyList<SeasonFinalResultRow> rows,
         double defaultRelevance = 2d)
     {
         if (rows is null) throw new ArgumentNullException(nameof(rows));
-        if (string.IsNullOrWhiteSpace(clockId)) throw new ArgumentNullException(nameof(clockId));
 
         var occurredAt = EnsureUtc(closesAtUtc).ToString("o");
         int created = 0;
@@ -1599,7 +1635,7 @@ public sealed partial class EventDataService : IDisposable
                 if (r.Place < 1) continue;
 
                 var ageDiffText = r.AgeDiff.ToString("0.00", CultureInfo.InvariantCulture);
-                var text = $"slug[{r.AthleteSlug}] season[{seasonId}] place[{r.Place}] clock[{clockId}] ageDiff[{ageDiffText}]";
+                var text = $"slug[{r.AthleteSlug}] season[{seasonId}] place[{r.Place}] clock[{r.ClockId}] ageDiff[{ageDiffText}]";
 
                 pId.Value = Guid.NewGuid().ToString("N");
                 pText.Value = text;
@@ -1623,14 +1659,17 @@ public sealed partial class EventDataService : IDisposable
         DateTime? occurredAtUtc = null,
         double relevance = 15d,
         bool visibleOnWebsite = true,
-        CustomEventDeliveryTargets? deliveryTargets = null)
+        CustomEventDeliveryTargets? deliveryTargets = null,
+        Guid? submissionId = null,
+        Guid? permanentEventId = null)
     {
         if (string.IsNullOrWhiteSpace(titleRaw)) throw new ArgumentNullException(nameof(titleRaw));
         contentRaw ??= "";
 
         var combinedRaw = titleRaw + "\n\n" + contentRaw;
+        var submission = FormSubmission.Create("custom-event", submissionId, new { titleRaw, contentRaw, deliveryTargets });
         var occurredAt = EnsureUtc(occurredAtUtc ?? DateTime.UtcNow).ToString("o");
-        var eventId = Guid.NewGuid().ToString("N");
+        var eventId = (permanentEventId ?? Guid.NewGuid()).ToString("N");
         var storageFlags = deliveryTargets?.ToStorageFlags()
             ?? CustomEventStorageFlags.ForDefaultCustomEvent(
                 visibleOnWebsite,
@@ -1642,14 +1681,20 @@ public sealed partial class EventDataService : IDisposable
 
         _db.Run(sqlite =>
         {
-            using var tx = sqlite.BeginTransaction();
+            using var tx = sqlite.BeginTransaction(deferred: false);
+            if (submission?.Read(sqlite, tx) is string existingId)
+            {
+                eventId = existingId;
+                return;
+            }
 
             using var insertCmd = sqlite.CreateCommand();
             insertCmd.Transaction = tx;
             insertCmd.CommandText =
                 """
                 INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite, SlackProcessed, XProcessed, ThreadsProcessed, FacebookProcessed)
-                VALUES (@id, @type, @text, @occ, @rel, @visibleOnWebsite, @slackProcessed, @xProcessed, @threadsProcessed, @facebookProcessed);
+                VALUES (@id, @type, @text, @occ, @rel, @visibleOnWebsite, @slackProcessed, @xProcessed, @threadsProcessed, @facebookProcessed)
+                ON CONFLICT(Id) DO NOTHING;
                 """;
             insertCmd.Parameters.AddWithValue("@id", eventId);
             insertCmd.Parameters.AddWithValue("@type", (int)EventType.CustomEvent);
@@ -1662,7 +1707,7 @@ public sealed partial class EventDataService : IDisposable
             insertCmd.Parameters.AddWithValue("@threadsProcessed", storageFlags.ThreadsProcessed);
             insertCmd.Parameters.AddWithValue("@facebookProcessed", storageFlags.FacebookProcessed);
 
-            insertCmd.ExecuteNonQuery();
+            if (insertCmd.ExecuteNonQuery() == 0) return;
             created = 1;
 
             SocialDeliveryStore.SelectCustomEventTarget(sqlite, tx, eventId,
@@ -1680,6 +1725,7 @@ public sealed partial class EventDataService : IDisposable
             SocialDeliveryStore.SelectCustomEventTarget(sqlite, tx, eventId,
                 deliveryTargets?.SendToTelegram ?? _telegramConfigured, SocialDeliveryStore.Telegram);
 
+            submission?.Complete(sqlite, tx, eventId);
             tx.Commit();
         });
 
@@ -1723,15 +1769,15 @@ public sealed partial class EventDataService : IDisposable
         });
     }
 
+    private const string SelectEventRows =
+        "SELECT Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite, Restorations FROM Events";
+
     internal IReadOnlyList<EventItem> GetFeedCandidates() => _db.Run(sqlite =>
     {
         using var command = sqlite.CreateCommand();
         // The feed orders parsed timestamps and ordinal IDs, then takes the
         // first readable entries. Profile-only Events never enter that selection.
-        command.CommandText = """
-            SELECT Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite FROM Events
-            WHERE VisibleOnWebsite = 1 AND Type NOT IN (@accepted, @seasonResult);
-            """;
+        command.CommandText = SelectEventRows + " WHERE VisibleOnWebsite = 1 AND Type NOT IN (@accepted, @seasonResult);";
         command.Parameters.AddWithValue("@accepted", (int)EventType.TestResultAccepted);
         command.Parameters.AddWithValue("@seasonResult", (int)EventType.SeasonFinalResult);
         return ReadEventRows(command);
@@ -1774,7 +1820,7 @@ public sealed partial class EventDataService : IDisposable
         }
 
         var sql =
-            "SELECT Id, Type, Text, OccurredAt, Relevance, VisibleOnWebsite FROM Events" +
+            SelectEventRows +
             (filters.Count > 0 ? " WHERE " + string.Join(" AND ", filters) : "") +
             $" ORDER BY OccurredAt {(newestFirst ? "DESC" : "ASC")}, CASE " +
             $"WHEN Type = {(int)EventType.Joined} THEN 0 " +
@@ -1813,7 +1859,8 @@ public sealed partial class EventDataService : IDisposable
         return events;
     }
 
-    public int CleanupEventsForMissingAthletes(IReadOnlySet<string> activeAthleteSlugs)
+    public int CleanupEventsForMissingAthletes(IReadOnlySet<string> activeAthleteSlugs,
+        IReadOnlySet<string>? archivedSlugs = null)
     {
         ArgumentNullException.ThrowIfNull(activeAthleteSlugs);
 
@@ -1834,6 +1881,7 @@ public sealed partial class EventDataService : IDisposable
         {
             var staleIds = new List<string>();
             var restorableIds = new List<string>();
+            var archivedIds = new List<string>();
 
             using (var select = sqlite.CreateCommand())
             {
@@ -1855,7 +1903,14 @@ public sealed partial class EventDataService : IDisposable
                     if (referencedSlugs.Count == 0)
                         continue;
 
-                    var hasMissingReference = referencedSlugs.Any(slug => !normalizedActiveSlugs.Contains(slug));
+                    // Keep the original result and its links readable. Only retire unsent announcements
+                    // about the disqualified athlete, not a competitor who previously overtook them.
+                    if (archivedSlugs is not null && EventHelpers.TryExtractSlug(text, out var subject) &&
+                        archivedSlugs.Contains(NormalizeAthleteSlugForEventCleanup(subject)))
+                        archivedIds.Add(id);
+
+                    var hasMissingReference = referencedSlugs.Any(slug =>
+                        !normalizedActiveSlugs.Contains(slug) && archivedSlugs?.Contains(slug) != true);
                     if (isVisible && hasMissingReference)
                     {
                         staleIds.Add(id);
@@ -1871,10 +1926,13 @@ public sealed partial class EventDataService : IDisposable
                 }
             }
 
-            if (staleIds.Count == 0 && restorableIds.Count == 0)
+            if (staleIds.Count == 0 && restorableIds.Count == 0 && archivedIds.Count == 0)
                 return (0, 0);
 
             using var tx = sqlite.BeginTransaction();
+            foreach (var id in archivedIds)
+                SocialDeliveryStore.SuppressUnsentEvent(sqlite, tx, id, "Disqualified", DateTimeOffset.UtcNow);
+
             using var hide = sqlite.CreateCommand();
             hide.Transaction = tx;
             hide.CommandText =
@@ -2024,6 +2082,20 @@ public sealed partial class EventDataService : IDisposable
         return updated;
     }
 
+    // Store the per-profile history on the single website ruling, in the same transaction
+    // as the awards. Never turn an administrative change into a competitive social event.
+    internal static void StoreRestorations(SqliteConnection sqlite, SqliteTransaction tx,
+        Guid rulingId, CompetitionRuling.Restoration[] restorations)
+    {
+        using var command = sqlite.CreateCommand();
+        command.Transaction = tx;
+        command.CommandText = "UPDATE Events SET Restorations=@results WHERE Id=@id AND Type=@type AND Restorations IS NULL";
+        command.Parameters.AddWithValue("@id", rulingId.ToString("N"));
+        command.Parameters.AddWithValue("@type", (int)EventType.CustomEvent);
+        command.Parameters.AddWithValue("@results", JsonSerializer.Serialize(restorations));
+        command.ExecuteNonQuery();
+    }
+
     public void ReloadIntoCache() => RefreshPublicEvents(force: true);
 
     internal void RefreshPublicEvents(bool force = false)
@@ -2034,11 +2106,28 @@ public sealed partial class EventDataService : IDisposable
             using var command = sqlite.CreateCommand();
             command.CommandText = "SELECT Revision FROM PublicEventFeedRevision WHERE Id = 1;";
             var revision = (long)command.ExecuteScalar()!;
-            if (!force && _cachedPublicRevision == revision) return;
+            var now = _clock.GetUtcNow().UtcDateTime;
+            if (!force && _cachedPublicRevision == revision &&
+                (_publicFeed.NextPublicationUtc is not { } due || due > now)) return;
+            var items = GetEvents(visibleOnWebsite: true);
+            var nextPublication = items.Where(e => e.Type == EventType.CustomEvent && e.OccurredAtUtc > now)
+                .Min(e => (DateTime?)e.OccurredAtUtc);
+            if (nextPublication.HasValue)
+                items = items.Where(e => e.Type != EventType.CustomEvent || e.OccurredAtUtc <= now).ToArray();
+            var slugs = HighlightPermalinks.GetOrAssign(sqlite, items);
+            var highlights = new Dictionary<string, EventItem>(StringComparer.OrdinalIgnoreCase);
             var arr = new JsonArray();
-            foreach (var e in GetEvents(visibleOnWebsite: true))
-                arr.Add(e.ToJson());
-            Volatile.Write(ref _publicFeed, new PublicFeedSnapshot(arr));
+            foreach (var e in items)
+            {
+                var json = e.ToJson(_assetVersions);
+                if (e.Type == EventType.CustomEvent && slugs.TryGetValue(e.Id, out var slug))
+                {
+                    json["ArticlePath"] = HighlightArticle.PathFor(slug);
+                    highlights.Add(slug, e);
+                }
+                arr.Add(json);
+            }
+            Volatile.Write(ref _publicFeed, new PublicFeedSnapshot(arr, highlights, nextPublication));
             _cachedPublicRevision = revision;
         });
     }
@@ -2053,7 +2142,10 @@ public sealed partial class EventDataService : IDisposable
         var visibleOnWebsite = r.GetInt32(5) != 0;
 
         var type = Enum.IsDefined(typeof(EventType), typeInt) ? (EventType)typeInt : EventType.General;
-        return new EventItem(id, type, text, occurred, relevance, visibleOnWebsite);
+        return new EventItem(id, type, text, occurred, relevance, visibleOnWebsite)
+        {
+            RestorationsJson = r.IsDBNull(6) ? null : r.GetString(6)
+        };
     }
 
     internal static bool IsAthleteCentricEventType(EventType type) =>

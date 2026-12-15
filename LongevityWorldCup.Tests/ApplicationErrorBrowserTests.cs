@@ -36,6 +36,46 @@ public sealed class ApplicationErrorBrowserTests(
         Assert.Equal(expected, actual);
     }
 
+    [Theory]
+    [InlineData("{\"success\":true,\"paymentRequired\":true}")]
+    [InlineData("{\"success\":true,\"paymentRequired\":true,\"invoiceId\":\"test\",\"checkoutLink\":\"about:blank\"}")]
+    public async Task Submission_OnlyCompletesWithAReceiptIncludingThePaymentDecision(string unusableCheckout)
+    {
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
+        await context.RouteAsync("**/frontend-error-test", route => route.FulfillAsync(new()
+        {
+            ContentType = "text/html", Body = "<script type='module' src='/js/misc.js'></script>"
+        }));
+        var paths = new List<string>();
+        var bodies = new List<string?>();
+        await context.RouteAsync("**/api/application/**", route =>
+        {
+            paths.Add(new Uri(route.Request.Url).Segments.Last());
+            bodies.Add(route.Request.PostData);
+            return route.FulfillAsync(new()
+            {
+                ContentType = "application/json",
+                Body = paths.Count switch
+                {
+                    1 => """{"success":false,"paymentRequired":false}""",
+                    2 => """{"success":true}""",
+                    3 => unusableCheckout,
+                    _ => """{"success":true,"paymentRequired":true,"paymentUnavailable":true}"""
+                }
+            });
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/frontend-error-test");
+        Assert.True(await page.EvaluateAsync<bool>("""
+            async () => {
+                const result = await window.submitApplicationWithRecovery({submissionId:'receipt-test'});
+                return result.ok && result.recovered && result.submitResult.paymentUnavailable === true;
+            }
+            """));
+        Assert.Equal(["application", "submission-status", "application", "submission-status"], paths);
+        Assert.All(bodies, body => Assert.Contains("receipt-test", body));
+    }
+
     [Fact]
     public async Task SubmissionPreflight_CountsUtf8BytesAndKeepsTheExactBoundarySubmittable()
     {
@@ -49,7 +89,7 @@ public sealed class ApplicationErrorBrowserTests(
         await context.RouteAsync("**/api/application/application", route =>
         {
             requests++;
-            return route.FulfillAsync(new() { Status = 200, ContentType = "application/json", Body = "{\"success\":true}" });
+            return route.FulfillAsync(new() { Status = 200, ContentType = "application/json", Body = """{"success":true,"paymentRequired":false}""" });
         });
         var page = await context.NewPageAsync();
         await page.GotoAsync("/frontend-error-test");
