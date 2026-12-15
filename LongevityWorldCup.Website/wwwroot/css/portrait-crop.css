@@ -256,7 +256,7 @@
 #croppingPart {
     position: fixed;
     inset: 0;
-    /* Under the site alert (10050), which can report a failed crop over it. */
+    /* The site alert can report a failed crop above this dialog. */
     z-index: 10000;
     display: grid;
     place-items: center;
@@ -268,8 +268,10 @@
     overscroll-behavior: contain;
 }
 
+html:has(> body.convergence-cropping),
 body.convergence-cropping {
     overflow: hidden;
+    overscroll-behavior: none;
 }
 
 .convergence-crop-panel {
@@ -343,6 +345,44 @@ body.convergence-cropping {
 @media (max-height: 480px) {
     #croppingPart .convergence-upload-action {
         padding-block: min(0.6rem, 10px);
+    }
+}
+
+/* Keep room to frame the subject when zoom leaves very little height. */
+@media (max-height: 360px) {
+    #croppingPart {
+        padding: 6px;
+    }
+
+    .convergence-crop-panel {
+        max-height: calc(100dvh - 12px);
+    }
+
+    #croppingPart .convergence-upload-action {
+        padding: 6px;
+        gap: 6px;
+    }
+
+    #croppingPart .convergence-upload-action > .flow-action {
+        min-height: 44px;
+        padding: 6px 8px;
+    }
+}
+
+@media (max-height: 360px) and (min-width: 280px) and (orientation: landscape) {
+    .convergence-crop-panel {
+        display: grid;
+        grid-template-columns: 55% 45%;
+        grid-template-rows: minmax(0, 1fr);
+        width: min(100%, max(480px, 24rem));
+        height: calc(100dvh - 12px);
+    }
+
+    #croppingPart .convergence-upload-action {
+        display: flex;
+        justify-content: center;
+        border-top: 0;
+        border-left: 1px solid var(--lwc-border);
     }
 }
 
