@@ -546,12 +546,14 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
         }
         await OpenSidebarAsync(page);
         var options = page.Locator($"input[name={group}]");
+        // A generation or flag may include unranked profiles in the footer.
+        var results = Rows(page).Or(page.Locator(".leaderboard-archives tr:visible"));
         var first = options.Nth(0);
         var second = options.Nth(1);
         var firstCount = await ReadVisibleFilterCountAsync(first.Locator("..").Locator(".filter-count"));
         var secondCount = await ReadVisibleFilterCountAsync(second.Locator("..").Locator(".filter-count"));
         await first.CheckAsync();
-        await Assertions.Expect(Rows(page)).ToHaveCountAsync(firstCount);
+        await Assertions.Expect(results).ToHaveCountAsync(firstCount);
         if (docked)
             await Assertions.Expect(page.Locator(".sidebar-toggle")).ToHaveAttributeAsync("aria-expanded", "false");
         // Applied filters close the docked desktop panel.
@@ -561,14 +563,20 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
         await Assertions.Expect(second.Locator("..").Locator(".filter-count")).ToHaveTextAsync(secondCount.ToString());
         await second.CheckAsync();
         await Assertions.Expect(first).ToBeCheckedAsync();
-        await Assertions.Expect(Rows(page)).ToHaveCountAsync(firstCount + secondCount);
+        await Assertions.Expect(results).ToHaveCountAsync(firstCount + secondCount);
+        if (group == "generation")
+        {
+            await Assertions.Expect(Rows(page)).ToHaveCountAsync(secondCount);
+            await Assertions.Expect(page.Locator("#leaderboardResultCount")).ToHaveTextAsync($"{secondCount} ranked · {firstCount} disqualified");
+            await Assertions.Expect(Rows(page).First.Locator(".rank")).ToHaveTextAsync("1");
+        }
         if (group == "leagueTrack")
         {
             Assert.True(await Rows(page).EvaluateAllAsync<bool>("rows => rows.every(row => row.querySelector('.rank').textContent === row.dataset.rank)"));
         }
         await page.ReloadAsync();
         await Assertions.Expect(page.Locator(".leaderboard-selection-chip")).ToHaveCountAsync(group == "leagueTrack" ? 0 : 2);
-        await Assertions.Expect(Rows(page)).ToHaveCountAsync(firstCount + secondCount);
+        await Assertions.Expect(results).ToHaveCountAsync(firstCount + secondCount);
     }
 
     [Fact]

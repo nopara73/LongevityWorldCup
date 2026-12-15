@@ -1,0 +1,28 @@
+{
+  "Name": "Dimitriy Nenashev",
+  "DisplayName": null,
+  "MediaContact": "https://www.instagram.com/Dimitriy_forever_young",
+  "DateOfBirth": {
+    "Year": 1984,
+    "Month": 1,
+    "Day": 27
+  },
+  "Biomarkers": [
+    {
+      "Date": "2026-12-06",
+      "AlbGL": 42.99999999999999,
+      "CreatUmolL": 66.3716814159292,
+      "GluMmolL": 4.718028419182949,
+      "CrpMgL": 0.36,
+      "LymPc": 40,
+      "McvFL": 85.7,
+      "RdwPc": 12.4,
+      "AlpUL": 53,
+      "Wbc1000cellsuL": 4.9
+    }
+  ],
+  "Division": "Men's",
+  "Flag": "Cyberspace",
+  "Why": "By applying the principles of Body Age Management in my own life, I aim to demonstrate what is possible through science-based lifestyle changes and inspire others to extend their healthspan.",
+  "PersonalLink": "https://epigenetic-rejuvenation.com"
+}

@@ -10,6 +10,14 @@ public static class EventHelpers
 
     public static bool TryExtractSlug(string raw, out string slug) => TryExtractField(raw, "slug", out slug);
 
+    internal static bool TryExtractResultDate(string raw, out DateTime date)
+    {
+        date = default;
+        return TryExtractFieldSpan(raw, "date", out var value) &&
+            DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out date);
+    }
+
     public static bool TryExtractBadgeLabel(string raw, out string label) => TryExtractField(raw, "badge", out label);
 
     public static bool TryExtractCustomEventTitle(string? rawText, out string title)

@@ -5,15 +5,16 @@ using static LongevityWorldCup.Tests.FlowActionDockBrowserTests;
 
 namespace LongevityWorldCup.Tests;
 
-// The Rejuvenation Olympics guide, the Reddit app policy pages and Unsubscribe are one landing-page family:
-// one sheet with a muted cover band (accent bar, eyebrow, bold title), a body and an accent-soft closing band.
+// The Rejuvenation Olympics guide and Unsubscribe are one landing-page family:
+// one sheet with a muted cover band (accent bar, eyebrow, bold title), a body and an accent-soft closing band,
+// standing between the site header and footer.
 [Collection(BrowserTestCollections.WorkloadB)]
 public sealed class LandingPageFamilyBrowserTests(
     PlaywrightBrowserFixture browserFixture,
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    private static readonly string[] FamilyPages = ["/rejuvenation-olympics", "/reddit-privacy.html", "/reddit-terms.html", "/unsubscribe"];
+    private static readonly string[] FamilyPages = ["/rejuvenation-olympics", "/unsubscribe"];
 
     [Theory]
     [InlineData(1440, 200)]
@@ -101,7 +102,9 @@ public sealed class LandingPageFamilyBrowserTests(
                     if (bar.width !== '48px' || bar.height !== '4px' || bar.backgroundColor !== accent) issues.push(`accent bar ${bar.width}x${bar.height} ${bar.backgroundColor}`);
                     if (getComputedStyle(cover).backgroundColor !== muted) issues.push('cover band is not the muted surface');
                     const sheetBox = sheet.getBoundingClientRect(), coverBox = cover.getBoundingClientRect();
-                    if (Math.abs(coverBox.top - sheetBox.top) > 1.5 || Math.abs(coverBox.width - sheetBox.width) > 2.5) issues.push('cover band does not span the top of the sheet');
+                    const banner = sheet.querySelector(':scope > .ro-artwork[aria-hidden=true]:first-child');
+                    const top = banner ? banner.getBoundingClientRect().bottom : sheetBox.top;
+                    if (Math.abs(coverBox.top - top) > 1.5 || Math.abs(coverBox.width - sheetBox.width) > 2.5) issues.push('cover band does not span the top of the sheet');
                     if (getComputedStyle(title).fontWeight !== '700') issues.push(`title weight ${getComputedStyle(title).fontWeight}`);
                     const fonts = [...document.fonts].filter(font => font.family.replaceAll('"', '') === 'Roboto' && font.status === 'loaded');
                     if (!fonts.some(font => font.weight === '700')) issues.push('Roboto Bold is not loaded, so bold headings fall back');
@@ -118,11 +121,51 @@ public sealed class LandingPageFamilyBrowserTests(
 
     [Theory]
     [InlineData(1440, 900, "light")]
+    [InlineData(768, 1024, "dark")]
+    [InlineData(390, 844, "dark")]
+    public async Task EveryFamilyPage_StandsBetweenTheSiteHeaderAndFooterWithoutConsoleErrors(int width, int height, string theme)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height },
+            ColorScheme = theme == "dark" ? ColorScheme.Dark : ColorScheme.Light,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        var errors = new List<string>();
+        page.Console += (_, message) => { if (message.Type == "error") errors.Add(message.Text); };
+        foreach (var path in FamilyPages)
+        {
+            errors.Clear();
+            await NavigateAndSettleAsync(page, path);
+            var problems = await page.EvaluateAsync<string[]>(
+                """
+                () => {
+                    const issues = [];
+                    const sheet = document.querySelector('main .landing-sheet')?.getBoundingClientRect();
+                    const header = document.querySelector('#lwc-site-header')?.getBoundingClientRect();
+                    const footer = document.querySelector('footer.footer')?.getBoundingClientRect();
+                    if (!sheet) return ['no landing sheet'];
+                    if (!header) issues.push('no site header');
+                    else if (header.bottom > sheet.top + 1) issues.push('the site header does not stand above the sheet');
+                    if (!footer) issues.push('no site footer');
+                    else if (footer.top < sheet.bottom - 1) issues.push('the site footer does not close the page below the sheet');
+                    if (!document.querySelector('link[rel="icon"]')) issues.push('no site icon');
+                    return issues;
+                }
+                """);
+            Assert.True(problems.Length == 0 && errors.Count == 0,
+                $"{path} at {width}px {theme}: {string.Join("; ", problems.Concat(errors))}");
+        }
+    }
+
+    [Theory]
+    [InlineData(1440, 900, "light")]
     [InlineData(1024, 768, "dark")]
     [InlineData(768, 1024, "light")]
     [InlineData(390, 844, "dark")]
     [InlineData(320, 640, "light")]
-    public async Task RejuvenationOlympics_IsOneSheetOverThePosterWithTimelineAndActionBands(int width, int height, string theme)
+    public async Task RejuvenationOlympics_IsOneSheetOpenedByItsPosterWithTimelineAndActionBands(int width, int height, string theme)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -139,8 +182,9 @@ public sealed class LandingPageFamilyBrowserTests(
                 const box = selector => document.querySelector(selector)?.getBoundingClientRect();
                 const sheet = box('.ro-essay.landing-sheet'), poster = box('.ro-artwork');
                 if (!sheet) return ['the essay is not one sheet'];
-                if (!(sheet.top < poster.bottom - 16)) issues.push('sheet does not ride over the poster');
-                for (const selector of ['.ro-intro', '.ro-body', '.ro-timeline', '.ro-actions']) {
+                if (document.querySelector('.ro-essay').firstElementChild !== document.querySelector('.ro-artwork')
+                    || Math.abs(poster.top - sheet.top) > 1.5) issues.push('the poster does not open the sheet');
+                for (const selector of ['.ro-artwork', '.ro-intro', '.ro-body', '.ro-timeline', '.ro-actions']) {
                     const part = box(`.ro-essay > ${selector}`);
                     if (!part || Math.abs(part.width - sheet.width) > 2.5) issues.push(`${selector} is not a full-width band of the sheet`);
                 }
@@ -148,7 +192,8 @@ public sealed class LandingPageFamilyBrowserTests(
                 if (actions && Math.abs(actions.bottom - sheet.bottom) > 1.5) issues.push('actions do not close the sheet');
                 const buttons = [...document.querySelectorAll('.ro-actions a')].map(a => a.getBoundingClientRect());
                 const left = Math.min(...buttons.map(b => b.left)) - actions.left, right = actions.right - Math.max(...buttons.map(b => b.right));
-                if (innerWidth > 700 && Math.abs(left - right) > 2) issues.push(`actions are not centred (${left.toFixed(1)} vs ${right.toFixed(1)})`);
+                const edge = box('.ro-intro h1').left - actions.left;
+                if (Math.abs(left - edge) > 1.5) issues.push(`actions are off the reading edge (${left.toFixed(1)} vs ${edge.toFixed(1)}, ${right.toFixed(1)} right)`);
                 for (const time of document.querySelectorAll('.ro-milestones time')) {
                     if (!getComputedStyle(time).fontFamily.includes('Orbitron')) issues.push('milestone dates are not competition marks');
                     if (time.scrollWidth > time.clientWidth + 1 || time.getBoundingClientRect().right > sheet.right) issues.push(`${time.textContent} overflows`);
@@ -183,7 +228,7 @@ public sealed class LandingPageFamilyBrowserTests(
         await Assertions.Expect(page.Locator("#message")).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-error"));
         var error = await GlyphAsync(page);
 
-        await page.RouteAsync("**/api/home/unsubscribe", route => route.FulfillAsync(new() { Status = 200, Body = "" }));
+        await page.RouteAsync("**/api/home/unsubscribe", route => route.FulfillAsync(new() { Status = 200, Body = "Unsubscription successful." }));
         await page.Locator("#email").FillAsync("athlete@example.com");
         await page.Locator("#unsubscribe-button").ClickAsync();
         await Assertions.Expect(page.Locator("#message")).ToHaveTextAsync("Removed athlete@example.com from the yearly newsletter.");

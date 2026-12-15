@@ -77,7 +77,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             var post = posts.Last()!;
             post["replyCount"] = 1;
             post["replies"] = JsonSerializer.SerializeToNode(new[] { Reply("announcement-reply", "p1", "Browser Tester", "Earned words!", DateTimeOffset.UtcNow.ToString("o")) });
-            await FulfillJsonAsync(route, state.ToJsonString());
+            await FulfillReplyMutationAsync(route, state.ToJsonString());
         });
         await announcement.Locator("[data-reply-submit]").ClickAsync();
         await Assertions.Expect(announcement.Locator(".lmx-discussion-reply-item")).ToContainTextAsync("Earned words!");

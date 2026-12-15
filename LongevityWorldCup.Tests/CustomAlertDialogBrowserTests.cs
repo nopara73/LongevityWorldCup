@@ -544,6 +544,39 @@ public sealed class CustomAlertDialogBrowserTests(
         await cdp.DetachAsync();
     }
 
+    [Theory]
+    [InlineData(390)]
+    [InlineData(1440)]
+    public async Task LoadingThenAlert_KeepsTheReadingPositionDuringAndAfterTheHandoff(int width)
+    {
+        await using var scrollBrowser = await Browser.BrowserType.LaunchAsync(new()
+        {
+            Headless = true, IgnoreDefaultArgs = ["--hide-scrollbars"]
+        });
+        await using var context = await NewContextAsync(scrollBrowser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var link = page.Locator("#athleteLeaderboard tbody a.athlete-name:visible").Nth(24);
+        await link.EvaluateAsync("a => { a.scrollIntoView({ block: 'center', behavior: 'instant' }); a.focus({ preventScroll: true }); }");
+        const string position = "a => [scrollY, a.getBoundingClientRect().top, a.getBoundingClientRect().left]";
+        var before = await link.EvaluateAsync<double[]>(position);
+        Assert.True(before[0] > 0);
+        await page.EvaluateAsync("() => showLoading()");
+        Assert.Equal(before, await link.EvaluateAsync<double[]>(position));
+        await page.EvaluateAsync("() => { void customAlert('Verification error'); hideLoading(); }");
+        await Assertions.Expect(page.Locator("#custom-alert-close")).ToBeFocusedAsync();
+        Assert.Equal(before, await link.EvaluateAsync<double[]>(position));
+        Assert.True(await page.Locator("#custom-alert").EvaluateAsync<bool>(
+            "overlay => overlay.getBoundingClientRect().width === innerWidth"));
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(link).ToBeFocusedAsync();
+        Assert.Equal(before, await link.EvaluateAsync<double[]>(position));
+    }
+
     [Fact]
     public async Task Alert_PreservesAnExistingScrollLockAndReleasesALoadingHandoff()
     {

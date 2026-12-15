@@ -40,6 +40,7 @@ public sealed class FrontendTypeScriptBuildTests
         "portrait-system",
         "proof-desk",
         "ruleset-figures",
+        "submission-retry",
         "upload-photo",
         "share-sheet",
         "touch",

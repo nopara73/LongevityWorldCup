@@ -411,11 +411,11 @@ namespace LongevityWorldCup.Website.Controllers
                 return await BadRequestWithStatsAsync("incomplete_biomarker_results", biomarkerResultError).ConfigureAwait(false);
             }
 
-            if (ApplicationPaymentPolicy.HasBortzBiomarkersWithoutBortzResult(applicantData))
+            if (ApplicationPaymentPolicy.HasCompleteBortzPanelWithoutResult(applicantData))
             {
                 return await BadRequestWithStatsAsync(
                     "missing_bortz_result",
-                    "Submitted Bortz biomarkers require a bortz age result.").ConfigureAwait(false);
+                    "A complete Bortz panel requires a Bortz age result.").ConfigureAwait(false);
             }
 
             var requestFingerprint = CreateApplicationSubmissionFingerprint(applicantData);
@@ -539,7 +539,7 @@ namespace LongevityWorldCup.Website.Controllers
                 }
 
                 // 1) Build a temp folder with profile + proofs + athlete.json
-                var includePhenoDifference = !string.IsNullOrWhiteSpace(chronoPhenoDifference);
+                var includePhenoDifference = BiomarkerPanelRequirements.HasCompletePhenoPanel(applicantData.Biomarkers?.LastOrDefault());
                 var includeBortzDifference = !string.IsNullOrWhiteSpace(chronoBortzDifference);
                 var canonicalDifferences = SubmittedAgeDifferenceCalculator.Calculate(
                     applicantData.DateOfBirth ?? TryReadExistingAthleteDateOfBirth(existingAthleteFields),

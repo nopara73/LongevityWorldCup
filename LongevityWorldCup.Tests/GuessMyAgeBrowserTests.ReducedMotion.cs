@@ -274,8 +274,12 @@ public sealed class GuessMyAgeReducedMotionBrowserTests(
         Assert.Empty(errors);
     }
 
-    [Fact]
-    public async Task GuessSubmission_RequestFailureRestoresRetryableControls()
+    [Theory]
+    [InlineData(503, "{}")]
+    [InlineData(200, "{\"actualAge\":null,\"guessAccepted\":false}")]
+    [InlineData(200, "{\"success\":false,\"actualAge\":41,\"guessAccepted\":true}")]
+    [InlineData(200, "{\"actualAge\":41,\"guessAccepted\":true,\"profileImageId\":\"different\"}")]
+    public async Task GuessSubmission_RequestFailureRestoresRetryableControls(int status, string body)
     {
         var app = App;
         var browser = Browser;
@@ -286,12 +290,12 @@ public sealed class GuessMyAgeReducedMotionBrowserTests(
             ViewportSize = new ViewportSize { Width = 390, Height = 844 }
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
-        await context.RouteAsync("**/api/Guess/athlete-age**", route => route.FulfillAsync(new RouteFulfillOptions
+        var ids = new List<string?>();
+        await context.RouteAsync("**/api/Guess/athlete-age**", route =>
         {
-            Status = 503,
-            ContentType = "application/json",
-            Body = "{}"
-        }));
+            ids.Add(route.Request.Headers.GetValueOrDefault("idempotency-key"));
+            return route.FulfillAsync(new() { Status = status, ContentType = "application/json", Body = body });
+        });
 
         var page = await context.NewPageAsync();
         var errors = new List<string>();
@@ -329,6 +333,11 @@ public sealed class GuessMyAgeReducedMotionBrowserTests(
         Assert.False(await page.Locator("#detailsModal .modal-content").EvaluateAsync<bool>(
             "element => element.classList.contains('gma-result-ready')"));
         Assert.False(await page.Locator("#closeAthleteDetailsModal").IsVisibleAsync());
+        await submit.ClickAsync();
+        await Assertions.Expect(submit).ToBeEnabledAsync();
+        Assert.Equal(2, ids.Count);
+        Assert.True(Guid.TryParse(ids[0], out _));
+        Assert.Equal(ids[0], ids[1]);
         Assert.Empty(errors);
     }
 

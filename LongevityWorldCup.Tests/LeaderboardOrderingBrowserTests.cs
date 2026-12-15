@@ -286,6 +286,58 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeVisibleAsync();
     }
 
+    [Fact]
+    public async Task PhoneSort_DefersDistantRowsWithoutMeasuringTheirControls()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true, IsMobile = true,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAsync(page, "/leaderboard?sort=crp&then=lastTest");
+        await Loaded(page);
+        var heading = page.Locator("th[data-order-key=lastTest] button");
+        await heading.ScrollIntoViewIfNeededAsync();
+        await page.EvaluateAsync("""
+            () => {
+                const bounds = Element.prototype.getBoundingClientRect;
+                window.distantReads = 0;
+                HTMLAnchorElement.prototype.getBoundingClientRect = function () {
+                    if (this.matches('.leaderboard tbody tr[data-athlete-name] .athlete-name')
+                        && !this.checkVisibility({contentVisibilityAuto:true})
+                        && bounds.call(this.closest('tr')).top > innerHeight * 5) window.distantReads++;
+                    return bounds.call(this);
+                };
+            }
+            """);
+        await heading.TapAsync();
+        await page.EvaluateAsync("""
+            async () => {
+                await new Promise(requestAnimationFrame);
+                window.LwcTouch.refresh();
+                await new Promise(requestAnimationFrame);
+            }
+            """);
+        Assert.Equal(0, await page.EvaluateAsync<int>("distantReads"));
+
+        // A previously skipped name can wrap just above the rail's destination.
+        // The chosen athlete should still land directly below the pinned head.
+        await Rows(page).Nth(25).ScrollIntoViewIfNeededAsync();
+        var tick = page.Locator(".lb-rail-tick").Nth(2);
+        await Assertions.Expect(tick).ToBeInViewportAsync();
+        var index = await tick.EvaluateAsync<int>("button => Number(button.dataset.index)");
+        var target = Rows(page).Nth(index);
+        var name = target.Locator(".athlete-name");
+        Assert.False(await name.EvaluateAsync<bool>("el => el.checkVisibility({contentVisibilityAuto:true})"));
+        await Rows(page).Nth(index - 3).Locator(".athlete-name").EvaluateAsync("el => el.textContent = 'Marie-Claude Geneviève Van den Broeck Johannsdottir'");
+        await tick.TapAsync();
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await Assertions.Expect(name).ToBeInViewportAsync();
+        var gap = await target.EvaluateAsync<double>("row => row.getBoundingClientRect().top - row.closest('table').tHead.getBoundingClientRect().bottom");
+        Assert.InRange(gap, 2, 6);
+    }
+
     [Theory]
     [InlineData(1280)]
     [InlineData(390)]
@@ -682,7 +734,11 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
                 if (metric.getBoundingClientRect().width && (Math.abs((help.top + help.bottom - score.top - score.bottom) / 2) > 1 || help.left < score.right - 1)) problems.push('The ranking help icon wrapped away from its heading.');
                 if (innerWidth <= 768 && headers.length === 2 && textPercent === 100) {
                     const labels = headers.map(h => h.querySelector('.order-heading-label').getBoundingClientRect());
-                    if (Math.abs(labels[0].top - labels[1].top) > 1) problems.push('Selected headings do not share a top edge.');
+                    // Phone-width boards stack the then-by heading under the order-by heading; wider boards set them side by side.
+                    const table = document.querySelector('#athleteLeaderboard > table');
+                    const stacked = table.getBoundingClientRect().width <= 32 * parseFloat(getComputedStyle(table).fontSize);
+                    if (stacked ? labels[0].bottom > labels[1].top + 1 : Math.abs(labels[0].top - labels[1].top) > 1)
+                        problems.push(stacked ? 'The then-by heading is not under the order-by heading.' : 'Selected headings do not share a top edge.');
                     const row = document.querySelector('#athleteLeaderboard tr[data-athlete-name]');
                     for (const header of headers) {
                         const cell = row.querySelector(`td[data-order-key="${header.dataset.orderKey}"]`);
@@ -1101,6 +1157,88 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         await page.Locator("th[data-order-key=rank] button").ClickAsync();
         await Assertions.Expect(page.Locator(".podium")).ToBeVisibleAsync();
         await Assertions.Expect(Rows(page)).ToHaveCountAsync(7);
+    }
+
+    [Theory]
+    [InlineData(390, "/leaderboard?sort=pheno")]
+    [InlineData(390, "/leaderboard?sort=crp&then=lastTest")]
+    [InlineData(390, "/leaderboard?sort=metric&then=age&thenDir=desc")]
+    [InlineData(390, "/leaderboard?sort=name&then=metric")]
+    [InlineData(390, "/leaderboard?sort=age&then=metric", 125)]
+    [InlineData(768, "/leaderboard?sort=pheno&then=age")]
+    [InlineData(769, "/leaderboard?sort=age&then=metric")]
+    public async Task PhoneAndTabletOrders_KeepSelectedValuesInOrderAndClearOfTheRankRail(int width, string url, int textPercent = 100)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }, HasTouch = width < 600, IsMobile = width < 600,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAsync(page, url);
+        await Loaded(page);
+        if (textPercent != 100)
+            await page.EvaluateAsync("percent => document.documentElement.style.fontSize = percent + '%'", textPercent);
+        await page.EvaluateAsync("scrollTo({top:3000, behavior:'instant'})");
+        if (width <= 768)
+            await page.WaitForFunctionAsync("() => document.querySelector('.lb-rail.is-visible') && !document.querySelector('.lb-rail').inert");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        var problems = await page.EvaluateAsync<string[]>("""
+            () => {
+                const problems = [];
+                const table = document.querySelector('#athleteLeaderboard > table');
+                const rail = document.querySelector('.lb-rail.is-visible')?.getBoundingClientRect();
+                if (!!rail !== (innerWidth <= 768)) problems.push('Unexpected rank rail visibility.');
+                const edge = rail ? rail.left - 1 : table.getBoundingClientRect().right;
+                const text = element => { const range = document.createRange(); range.selectNodeContents(element); return range.getBoundingClientRect(); };
+                const em = table.getBoundingClientRect().width / parseFloat(getComputedStyle(table).fontSize);
+                const stacked = em <= 32;
+                const below = em <= 18.75;
+                const inOrder = (first, second) => stacked
+                    ? first.bottom <= second.top + 1 && Math.abs(first.right - second.right) <= 1
+                    : first.right <= second.left + 1;
+                // Name is the identity column, even when it is one of the sort keys.
+                const headings = [1, 2].map(level => table.querySelector(`thead th[data-order-level="${level}"]`))
+                    .filter(header => header && header.dataset.orderKey !== 'name');
+                for (const heading of headings) {
+                    const button = heading.querySelector('button');
+                    const { x, y, width, height } = button.getBoundingClientRect();
+                    if (!button.contains(document.elementFromPoint(x + width / 2, y + height / 2)))
+                        problems.push(`The pinned ${heading.dataset.orderKey} heading cannot be reached.`);
+                }
+                const labels = headings.map(header => header.querySelector('.leaderboard-metric-heading, .order-heading-label'));
+                if (!labels.length || labels.some(label => text(label).right > edge)) problems.push('Missing or obscured ordered heading.');
+                if (labels.length === 2 && !inOrder(...labels.map(label => label.getBoundingClientRect())))
+                    problems.push('The headings do not follow the selected order.');
+                const rows = [...table.querySelectorAll('tbody tr[data-athlete-name]')];
+                const visible = rows.filter(row => {
+                    const box = row.getBoundingClientRect();
+                    return box.height && box.bottom > (rail?.top ?? 0) && box.top < (rail?.bottom ?? innerHeight);
+                });
+                if (visible.length < (below ? 3 : 5)) problems.push(`Only ${visible.length} rows in view.`);
+                if (rows.some(row => text(row.querySelector('.athlete-name')).right > edge)) problems.push('A name runs under the rail.');
+                for (const row of visible) {
+                    const athlete = row.querySelector('.athlete-td').getBoundingClientRect();
+                    const values = headings.map(({dataset: {orderKey: key}}) =>
+                        row.querySelector(key === 'metric' ? ':scope > .age-reduction-td' : `:scope > td[data-order-key="${key}"]`));
+                    for (const [index, cell] of values.entries()) {
+                        const box = text(cell);
+                        if (box.right > edge) problems.push(`${row.dataset.athleteName}: a selected value runs under the rank rail.`);
+                        if (Math.abs(box.right - labels[index].getBoundingClientRect().right) > 1) problems.push('Misaligned heading and value.');
+                        if (below ? box.top < athlete.bottom - 1 : box.top < athlete.top - 1 || box.bottom > athlete.bottom + 1)
+                            problems.push(`${row.dataset.athleteName}: a selected value is misplaced relative to the athlete.`);
+                    }
+                    if (values.length !== 2) continue;
+                    if (!inOrder(...values.map(text))) problems.push(`${row.dataset.athleteName}: incorrect value order.`);
+                    if (stacked && !below) {
+                        const size = cell => parseFloat(getComputedStyle(cell.querySelector('.age-reduction') ?? cell).fontSize);
+                        if (size(values[1]) >= size(values[0])) problems.push('The then-by value reads as loud as the order-by value.');
+                    }
+                }
+                return [...new Set(problems)].slice(0, 12);
+            }
+            """);
+        Assert.True(problems.Length == 0, string.Join("\n", problems));
     }
 
     private static async Task NavigateAsync(IPage page, string path)

@@ -82,8 +82,9 @@ interface Window {
     const tipOwnTitle = "data-lwc-tip-title";
     // Surfaces with their own richer hover card or popover keep it.
     const tipExcluded = ".badge-class, iframe, [data-lwc-no-tip], .lwc-tip";
-    // The leaderboard name already opens a preview card; its title only doubles it.
-    const tipSilenced = "#athleteLeaderboard .athlete-name, .podium-item .athlete-name";
+    // Athlete previews and platform names already appear on hover and focus.
+    // RSS and notifications sit outside the platform groups and still need a tip.
+    const tipSilenced = "#athleteLeaderboard .athlete-name, .podium-item .athlete-name, .footer-follow-links";
     const truncationProbe = "td, th, a, button, span, p, h1, h2, h3, h4, label, li, div";
 
     const tip = document.createElement("div");
@@ -112,8 +113,10 @@ interface Window {
 
     function mountTip(owner: HTMLElement): void {
         // Moving into the tip stays inside the owning preview or modal.
-        const host = owner.closest("[data-lwc-tip-host], dialog:modal") || document.body;
+        const host = owner.closest("[data-lwc-tip-host], dialog:modal, #detailsModal") || document.body;
         if (tip.parentElement !== host) host.append(tip);
+        // A previously used tip may have been isolated with the page behind the profile.
+        if (tip.inert) tip.inert = false;
     }
 
     function textFor(element: HTMLElement): string {
@@ -182,6 +185,10 @@ interface Window {
         const profileHeader = profile?.querySelector(".modal-sticky-header.visible")?.getBoundingClientRect();
         const topEdge = Math.max(0, profileBox?.top ?? 0, profileHeader?.bottom ?? window.lwcPageHeaderInset?.(owner) ?? 0) + margin;
         const bottomEdge = Math.min(window.lwcPopupBottom?.(owner) ?? window.innerHeight, profileBox?.bottom ?? Infinity) - margin;
+        if (profile && tipSource === "keyboard" && (rect.bottom <= topEdge || rect.top >= bottomEdge)) {
+            hideTip(true);
+            return;
+        }
         tip.style.maxWidth = `min(20rem, ${viewportWidth - margin * 2}px)`;
         tip.style.maxHeight = `${Math.max(0, bottomEdge - topEdge)}px`;
         const width = tip.offsetWidth;
@@ -219,6 +226,7 @@ interface Window {
             try { tip.showPopover(); } catch { /* not connected yet */ }
         }
         placeTip(owner);
+        if (tip.hidden) return;
         const described = owner.getAttribute("aria-describedby") || "";
         if (!described.split(/\s+/).includes(tip.id)) {
             owner.setAttribute("aria-describedby", `${described} ${tip.id}`.trim());
@@ -377,7 +385,15 @@ interface Window {
         if (!(event.target instanceof Node && tip.contains(event.target))) hideTip(true);
     }, true);
     window.addEventListener("scroll", event => {
-        if (tipOwner && !(event.target instanceof Node && tip.contains(event.target))) hideTip(true);
+        if (!tipOwner || (event.target instanceof Node && tip.contains(event.target))) return;
+        // A late profile layout adjustment can scroll the focused result by
+        // a few pixels. Keep its pending keyboard tip, or refit the open one.
+        if (tipSource === "keyboard" && document.activeElement === tipOwner
+            && event.target === tipOwner.closest("#detailsModal .modal-content")) {
+            if (!tip.hidden) placeTip(tipOwner);
+            return;
+        }
+        hideTip(true);
     }, { passive: true, capture: true });
     window.addEventListener("blur", () => hideTip(true));
     const refitOpenTip = (): void => { if (tipOwner && !tip.hidden) placeTip(tipOwner); };

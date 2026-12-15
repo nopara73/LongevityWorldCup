@@ -24,10 +24,10 @@ public sealed class RedditIntegrationTests
         using var fixture = Fixture.Create();
         fixture.Events.CreateCustomEvent("Before activation", "Old content", deliveryTargets: RedditOnly);
         var service = Service(fixture, new Clock(DateTimeOffset.UtcNow));
-        Assert.Null(await service.GetNextAsync());
+        Assert.Null(await service.ClaimNextIftttAsync());
         Assert.True(new RedditDeliveryStore(fixture.Database).IsActive);
         var id = fixture.Events.CreateCustomEvent("After activation", "New content", deliveryTargets: RedditOnly);
-        Assert.Equal(id, (await service.GetNextAsync())!.EventId);
+        Assert.Equal(id, (await service.ClaimNextIftttAsync())!.EventId);
     }
 
     [Fact]
@@ -36,10 +36,10 @@ public sealed class RedditIntegrationTests
         using var fixture = Fixture.Create();
         var clock = new Clock(DateTimeOffset.UtcNow);
         var service = Service(fixture, clock);
-        Assert.Null(await service.GetNextAsync());
+        Assert.Null(await service.ClaimNextIftttAsync());
         fixture.Events.CreateCustomEvent("Excluded", "", deliveryTargets: new(false, false, true, false, false));
         var id = fixture.Events.CreateCustomEvent("Keep this title!", "Keep this full body", deliveryTargets: RedditOnly);
-        var first = (await service.GetNextAsync())!;
+        var first = PrepareCustom(fixture, id, clock);
         Assert.Equal(id, first.EventId);
         Assert.Contains("Keep this full body", first.Text);
         Assert.DoesNotContain("/events?", first.Text);
@@ -50,54 +50,38 @@ public sealed class RedditIntegrationTests
             cmd.Parameters.AddWithValue("@id", id);
             cmd.ExecuteNonQuery();
         });
-        Assert.Equal(first, await Service(fixture, clock).GetNextAsync());
+        Assert.Equal(first, await Service(fixture, clock).ClaimNextIftttAsync());
+        Assert.Null(await Service(fixture, clock).ClaimNextIftttAsync());
         Assert.Empty(fixture.XRequests);
         Assert.Empty(fixture.ThreadsRequests);
         Assert.Empty(fixture.FacebookRequests);
     }
 
     [Fact]
-    public async Task Bridge_StartIsDurableAndReceiptIsIdempotentWithoutReopeningCompletedDelivery()
-    {
-        using var fixture = Fixture.Create();
-        var now = DateTimeOffset.UtcNow;
-        var service = Service(fixture, new Clock(now));
-        await service.GetNextAsync();
-        fixture.Events.CreateCustomEvent("One post", "", deliveryTargets: RedditOnly);
-        var post = (await service.GetNextAsync())!;
-        var store = new RedditDeliveryStore(fixture.Database);
-        Assert.False(store.Complete(post.DeliveryId, "t3_abc123", now));
-        Assert.Equal(RedditBeginResult.Started, store.Begin(post.DeliveryId, now));
-        Assert.Equal(RedditBeginResult.AlreadyStarted, new RedditDeliveryStore(fixture.Database).Begin(post.DeliveryId, now.AddMinutes(1)));
-        Assert.True(store.RequireReview(post.DeliveryId, now));
-        Assert.Null(await service.GetNextAsync());
-        // A late known receipt can resolve an uncertain outcome; it cannot change a sent receipt.
-        Assert.True(store.Complete(post.DeliveryId, "t3_abc123", now));
-        Assert.True(store.Complete(post.DeliveryId, "t3_abc123", now.AddMinutes(1)));
-        Assert.False(store.Complete(post.DeliveryId, "t3_different", now));
-        Assert.False(store.RequireReview(post.DeliveryId, now));
-        Assert.Equal("sent", store.Find(post.DeliveryId)!.Status);
-        Assert.Null(await Service(fixture, new Clock(now.AddDays(3))).GetNextAsync());
-    }
-
-    [Fact]
-    public async Task LostBeginBeforeServerMarker_RequiresReviewWithoutBlockingTheQueue()
+    public async Task Ifttt_UnconfirmedSubmissionCannotBeReplayedAndALateReceiptResolvesOnlyItsOwnPost()
     {
         using var fixture = Fixture.Create();
         var clock = new Clock(DateTimeOffset.UtcNow);
         var service = Service(fixture, clock);
-        await service.GetNextAsync();
-        fixture.Events.CreateCustomEvent("Unconfirmed start", "", deliveryTargets: RedditOnly);
-        var first = Assert.IsType<RedditDeliveryPayload>(await service.GetNextAsync());
+        await service.ClaimNextIftttAsync();
+        var id = fixture.Events.CreateCustomEvent("One post", "", deliveryTargets: RedditOnly);
+        var post = PrepareCustom(fixture, id, clock);
         var store = new RedditDeliveryStore(fixture.Database);
-        // The app persisted its own start marker, but its begin request never
-        // committed on the server. Retain the delivery for review and move on.
-        Assert.True(store.RequireReview(first.DeliveryId, clock.GetUtcNow().AddMinutes(46)));
-        Assert.Equal(RedditBeginResult.NotPending, store.Begin(first.DeliveryId, clock.GetUtcNow()));
-        Assert.False(store.Complete(first.DeliveryId, "t3_unstarted", clock.GetUtcNow()));
-        Assert.Equal("review", store.Find(first.DeliveryId)!.Status);
+        Assert.False(Confirm(store, post, "t3_abc123", clock.Current));
+        Assert.False(store.RequireReview(post.DeliveryId, clock.Current));
+        Assert.Equal(post, await service.ClaimNextIftttAsync());
+        var restarted = new RedditDeliveryStore(fixture.Database);
+        Assert.Equal(RedditBeginResult.AlreadyStarted, restarted.Begin(post.DeliveryId, clock.Current.AddMinutes(1)));
+        Assert.True(restarted.RequireReview(post.DeliveryId, clock.Current));
+        Assert.Null(await Service(fixture, clock).ClaimNextIftttAsync());
         var nextId = fixture.Events.CreateCustomEvent("Next announcement", "", deliveryTargets: RedditOnly);
-        Assert.Equal(nextId, Assert.IsType<RedditDeliveryPayload>(await service.GetNextAsync()).EventId);
+        Assert.Equal(nextId, Assert.IsType<RedditDeliveryPayload>(await service.ClaimNextIftttAsync()).EventId);
+        Assert.True(Confirm(restarted, post, "t3_abc123", clock.Current));
+        Assert.True(Confirm(restarted, post, "t3_abc123", clock.Current.AddMinutes(1)));
+        Assert.False(Confirm(restarted, post, "t3_different", clock.Current));
+        Assert.False(restarted.RequireReview(post.DeliveryId, clock.Current));
+        Assert.Equal("sent", DeliveryState(fixture, id).Status);
+        Assert.Null(await Service(fixture, new Clock(clock.Current.AddDays(3))).ClaimNextIftttAsync());
     }
 
     [Fact]
@@ -106,19 +90,19 @@ public sealed class RedditIntegrationTests
         using var fixture = Fixture.Create(seedLeaderboardAssets: true);
         var clock = new Clock(DateTimeOffset.UtcNow);
         var service = Service(fixture, clock);
-        await service.GetNextAsync();
+        await service.ClaimNextIftttAsync();
         var leader = fixture.Athletes.GetAthletesForX().Single(a => a.CurrentRank == 1);
         fixture.InsertEvent(EventType.NewRank, $"slug[{leader.Slug}] rank[1]", clock.GetUtcNow().UtcDateTime);
         await service.PrepareDailyAsync();
-        var first = (await service.GetNextAsync())!;
+        var first = (await service.ClaimNextIftttAsync())!;
         var store = new RedditDeliveryStore(fixture.Database);
-        Assert.Equal(RedditBeginResult.Started, store.Begin(first.DeliveryId, clock.GetUtcNow()));
-        Assert.True(store.Complete(first.DeliveryId, "t3_first", clock.GetUtcNow()));
+        Assert.NotNull(DeliveryState(fixture, first.EventId).FirstAttempt);
+        Assert.True(Confirm(store, first, "t3_first", clock.GetUtcNow()));
         Assert.False(new RedditDeliveryStore(fixture.Database).ReserveDailyDelivery("another-event", clock.GetUtcNow()));
         var customId = fixture.Events.CreateCustomEvent("Competition announcement", "This is deliberately selected.", deliveryTargets: RedditOnly);
-        var custom = Assert.IsType<RedditDeliveryPayload>(await Service(fixture, clock).GetNextAsync());
+        var custom = Assert.IsType<RedditDeliveryPayload>(await Service(fixture, clock).ClaimNextIftttAsync());
         Assert.Equal(customId, custom.EventId);
-        Assert.Equal(RedditBeginResult.Started, store.Begin(custom.DeliveryId, clock.GetUtcNow()));
+        Assert.NotNull(DeliveryState(fixture, customId).FirstAttempt);
         Assert.True(store.ReserveDailyDelivery("tomorrows-event", clock.GetUtcNow().AddDays(1)));
     }
 
@@ -128,12 +112,12 @@ public sealed class RedditIntegrationTests
         using var fixture = Fixture.Create();
         var clock = new Clock(DateTimeOffset.UtcNow);
         var service = Service(fixture, clock);
-        await service.GetNextAsync();
+        await service.ClaimNextIftttAsync();
         fixture.Events.CreateBecameProEvents([("alice", clock.GetUtcNow().UtcDateTime)]);
         fixture.Events.CreateBiologicalAgeImprovementEvents([("bob", clock.GetUtcNow().UtcDateTime, "pheno", 44.2, 41.8)]);
         fixture.InsertEvent(EventType.TestResultAccepted, "Profile-only accepted result", clock.GetUtcNow().UtcDateTime);
         await service.PrepareDailyAsync();
-        Assert.Null(await service.GetNextAsync());
+        Assert.Null(await service.ClaimNextIftttAsync());
         Assert.Empty(new SocialDeliveryStore(fixture.Database).GetPending(SocialDeliveryStore.Reddit, false, clock.GetUtcNow()));
     }
 
@@ -143,61 +127,52 @@ public sealed class RedditIntegrationTests
         using var fixture = Fixture.Create(seedLeaderboardAssets: true);
         var clock = new Clock(DateTimeOffset.UtcNow);
         var service = Service(fixture, clock);
-        await service.GetNextAsync();
+        await service.ClaimNextIftttAsync();
         var leader = fixture.Athletes.GetAthletesForX().Single(a => a.CurrentRank == 1);
         var text = $"slug[{leader.Slug}] rank[1]";
         fixture.InsertEvent(EventType.NewRank, text, clock.GetUtcNow().UtcDateTime.AddDays(-8));
         await service.PrepareDailyAsync();
-        Assert.Null(await service.GetNextAsync());
+        Assert.Null(await service.ClaimNextIftttAsync());
         var id = fixture.InsertEvent(EventType.NewRank, text, clock.GetUtcNow().UtcDateTime);
         await service.PrepareDailyAsync();
-        var first = Assert.IsType<RedditDeliveryPayload>(await service.GetNextAsync());
+        var first = Assert.IsType<RedditDeliveryPayload>(await service.ClaimNextIftttAsync());
         Assert.Equal(id, first.EventId);
         var store = new RedditDeliveryStore(fixture.Database);
-        Assert.Equal(RedditBeginResult.Started, store.Begin(first.DeliveryId, clock.GetUtcNow()));
-        Assert.True(store.Complete(first.DeliveryId, "t3_benjamin", clock.GetUtcNow()));
+        Assert.NotNull(DeliveryState(fixture, first.EventId).FirstAttempt);
+        Assert.True(Confirm(store, first, "t3_benjamin", clock.GetUtcNow()));
         clock.Current = clock.Current.AddDays(1);
         var nextId = fixture.InsertEvent(EventType.NewRank, text, clock.GetUtcNow().UtcDateTime);
         await service.PrepareDailyAsync();
-        Assert.Null(await service.GetNextAsync());
+        Assert.Null(await service.ClaimNextIftttAsync());
         clock.Current = clock.Current.AddDays(1).AddMinutes(1);
         await service.PrepareDailyAsync();
-        Assert.Equal(nextId, Assert.IsType<RedditDeliveryPayload>(await service.GetNextAsync()).EventId);
+        Assert.Equal(nextId, Assert.IsType<RedditDeliveryPayload>(await service.ClaimNextIftttAsync()).EventId);
     }
 
     [Fact]
-    public async Task InvalidBridgeAuthentication_CannotActivateOrConsumeTheQueue()
+    public async Task CustomEventRetryAcknowledgesOneQueueEntryAndStillRequiresAuthorization()
     {
         using var fixture = Fixture.Create();
         var clock = new Clock(DateTimeOffset.UtcNow);
-        var config = new Config { RedditEnabled = true, RedditBridgeSecretHash = TestHash() };
-        var controller = Controller(fixture, clock, config);
-        controller.Request.Headers.Authorization = "Bearer incorrect-test-key";
-        Assert.IsType<UnauthorizedResult>(await controller.Next(default));
-        Assert.False(new RedditDeliveryStore(fixture.Database).IsActive);
-        controller.Request.Headers.Authorization = "Bearer test-only-reddit-key";
-        config.RedditBridgeSecretHash = "";
-        Assert.Equal(503, Assert.IsType<StatusCodeResult>(await controller.Next(default)).StatusCode);
-        Assert.False(new RedditDeliveryStore(fixture.Database).IsActive);
-    }
+        var config = IftttConfig();
+        config.CustomEventDesignerSecretHash = TestHash();
+        await Service(fixture, clock, config).ClaimNextIftttAsync();
+        var store = new RedditDeliveryStore(fixture.Database);
+        var controller = new CustomEventsController(fixture.Events, config, NullLogger<CustomEventsController>.Instance, store);
+        var request = new CustomEventsController.CreateCustomEventRequest("test-only-reddit-key", "Mock event", "Test only",
+            true, false, false, false, false, SendToReddit: true);
+        var id = Guid.NewGuid();
+        string? Queue(Guid key) => JsonSerializer.SerializeToElement(
+            Assert.IsType<OkObjectResult>(controller.Create(request, key)).Value).GetProperty("eventId").GetString();
 
-    [Fact]
-    public async Task Controller_ValidatesReceiptIdentityAndConflictingDuplicates()
-    {
-        using var fixture = Fixture.Create();
-        var clock = new Clock(DateTimeOffset.UtcNow);
-        var controller = Controller(fixture, clock, new Config { RedditEnabled = true, RedditBridgeSecretHash = TestHash() });
-        controller.Request.Headers.Authorization = "Bearer test-only-reddit-key";
-        Assert.IsType<NoContentResult>(await controller.Next(default));
-        fixture.Events.CreateCustomEvent("New post", "", deliveryTargets: RedditOnly);
-        var delivery = Assert.IsType<RedditDeliveryPayload>(Assert.IsType<OkObjectResult>(await controller.Next(default)).Value);
-        Assert.IsType<OkObjectResult>(controller.Begin(new(delivery.DeliveryId)));
-        Assert.IsType<ConflictObjectResult>(controller.Begin(new(delivery.DeliveryId)));
-        Assert.IsType<BadRequestResult>(controller.Receipt(new(delivery.DeliveryId, "https://example.com")));
-        Assert.IsType<OkObjectResult>(controller.Receipt(new(delivery.DeliveryId, "t3_abc123")));
-        Assert.IsType<OkObjectResult>(controller.Receipt(new(delivery.DeliveryId, "t3_abc123")));
-        Assert.IsType<ConflictResult>(controller.Receipt(new(delivery.DeliveryId, "t3_other")));
-        Assert.IsType<NoContentResult>(await controller.Next(default));
+        var first = Queue(id);
+        Assert.Equal(first, Queue(id));
+        Assert.IsType<UnauthorizedObjectResult>(controller.Create(request with { Secret = "wrong" }, id));
+        Assert.IsType<ConflictObjectResult>(controller.Create(request with { SendToWebpage = false }, id));
+        var social = new SocialDeliveryStore(fixture.Database);
+        Assert.Equal(first, Assert.Single(social.GetPending(SocialDeliveryStore.Reddit, true, clock.GetUtcNow())).Event.Id);
+        Assert.NotEqual(first, Queue(Guid.NewGuid()));
+        Assert.Equal(2, social.GetPending(SocialDeliveryStore.Reddit, true, clock.GetUtcNow()).Count);
     }
 
     [Fact]
@@ -205,14 +180,20 @@ public sealed class RedditIntegrationTests
     {
         using var fixture = Fixture.Create();
         var clock = new Clock(DateTimeOffset.UtcNow);
-        var config = new Config { RedditEnabled = true, CustomEventDesignerSecretHash = TestHash() };
+        var config = IftttConfig();
+        config.CustomEventDesignerSecretHash = TestHash();
         var store = new RedditDeliveryStore(fixture.Database);
         var controller = new CustomEventsController(fixture.Events, config, NullLogger<CustomEventsController>.Instance, store);
         var request = new CustomEventsController.CreateCustomEventRequest("test-only-reddit-key", "A new announcement", "",
             false, false, false, false, false, false, false, true);
         Assert.Equal(503, Assert.IsType<ObjectResult>(controller.Create(request)).StatusCode);
         Assert.Empty(new SocialDeliveryStore(fixture.Database).GetPending(SocialDeliveryStore.Reddit, true, clock.GetUtcNow()));
-        await Service(fixture, clock, config).GetNextAsync();
+        await Service(fixture, clock, config).ClaimNextIftttAsync();
+        // A saved activation marker cannot substitute for a working publisher.
+        config.RedditUseIfttt = false;
+        Assert.Equal(503, Assert.IsType<ObjectResult>(controller.Create(request)).StatusCode);
+        Assert.False(fixture.Events.HasCustomEventWithTitle(request.Title!));
+        config.RedditUseIfttt = true;
         Assert.IsType<OkObjectResult>(controller.Create(request));
         Assert.Equal(EventType.CustomEvent, Assert.Single(new SocialDeliveryStore(fixture.Database).GetPending(SocialDeliveryStore.Reddit, true, clock.GetUtcNow())).Event.Type);
     }
@@ -222,9 +203,10 @@ public sealed class RedditIntegrationTests
     {
         using var fixture = Fixture.Create();
         var clock = new Clock(DateTimeOffset.UtcNow);
-        var config = new Config { RedditEnabled = true, CustomEventDesignerSecretHash = TestHash() };
+        var config = IftttConfig();
+        config.CustomEventDesignerSecretHash = TestHash();
         var store = new RedditDeliveryStore(fixture.Database);
-        await Service(fixture, clock, config).GetNextAsync();
+        await Service(fixture, clock, config).ClaimNextIftttAsync();
         var controller = new CustomEventsController(fixture.Events, config, NullLogger<CustomEventsController>.Instance, store);
         const string link = "https://IFT.TT./article";
         var request = new CustomEventsController.CreateCustomEventRequest("test-only-reddit-key", "A new announcement",
@@ -234,7 +216,7 @@ public sealed class RedditIntegrationTests
         Assert.Equal(link, queued.GetProperty("blockedRedditLink").GetString());
         Assert.Equal("webpage", Assert.Single(queued.GetProperty("queuedTargets").EnumerateArray()).GetString());
         Assert.True(fixture.Events.HasCustomEventWithTitle(request.Title!));
-        Assert.Null(await Service(fixture, clock, config).GetNextAsync());
+        Assert.Null(await Service(fixture, clock, config).ClaimNextIftttAsync());
 
         var redditOnly = request with { Title = "Reddit only", SendToWebpage = false };
         var rejected = JsonSerializer.SerializeToElement(Assert.IsType<BadRequestObjectResult>(controller.Create(redditOnly)).Value);
@@ -249,10 +231,10 @@ public sealed class RedditIntegrationTests
         var clock = new Clock(DateTimeOffset.UtcNow);
         var config = IftttConfig();
         var service = Service(fixture, clock, config);
-        await service.GetNextAsync();
+        await service.ClaimNextIftttAsync();
         const string link = "https://publisher.example/rejected-article";
-        fixture.Events.CreateCustomEvent("An announcement", $"[Source]({link})", deliveryTargets: RedditOnly);
-        var prepared = Assert.IsType<RedditDeliveryPayload>(await service.GetNextAsync());
+        var id = fixture.Events.CreateCustomEvent("An announcement", $"[Source]({link})", deliveryTargets: RedditOnly);
+        var prepared = PrepareCustom(fixture, id, clock);
         fixture.Database.Run(sqlite =>
         {
             using var cmd = sqlite.CreateCommand();
@@ -302,9 +284,9 @@ public sealed class RedditIntegrationTests
         Assert.Empty(ifttt.Requests);
         Assert.True(store.IsActive);
 
-        fixture.Events.CreateCustomEvent("IFTTT announcement", "One & two\n\nAnother paragraph", deliveryTargets: RedditOnly);
-        var delivery = Assert.IsType<RedditDeliveryPayload>(await announcements.GetNextAsync());
+        var id = fixture.Events.CreateCustomEvent("IFTTT announcement", "One & two\n\nAnother paragraph", deliveryTargets: RedditOnly);
         await publisher.DispatchAsync(default);
+        var delivery = PreparedPost(fixture, id, clock);
         await publisher.DispatchAsync(default);
         var sent = Assert.Single(ifttt.Requests);
         Assert.Equal("/trigger/lwc_reddit_announcement/with/key/test-webhooks-key", sent.Path);
@@ -346,16 +328,97 @@ public sealed class RedditIntegrationTests
     }
 
     [Fact]
+    public async Task Ifttt_LeaderReceiptCanLoseTheLineBreakBeforeTheRunnerUp()
+    {
+        using var fixture = Fixture.Create(seedLeaderboardAssets: true);
+        var clock = new Clock(DateTimeOffset.UtcNow);
+        var config = IftttConfig();
+        var service = Service(fixture, clock, config);
+        await service.ClaimNextIftttAsync();
+        var roster = fixture.Athletes.GetAthletesForX();
+        var leader = roster.Single(a => a.CurrentRank == 1);
+        var runnerUp = roster.Single(a => a.CurrentRank == 2);
+        fixture.InsertEvent(EventType.NewRank, $"slug[{leader.Slug}] rank[1]", clock.Current.UtcDateTime);
+        await service.PrepareDailyAsync();
+        var post = Assert.IsType<RedditDeliveryPayload>(await service.ClaimNextIftttAsync());
+
+        // IFTTT returned two spaces between paragraphs but "(Pro track).Benjamin" within one.
+        var received = post.Text.Replace("\n\n", "  ").Replace("\n", "");
+        Assert.Contains($"track).{runnerUp.Name}", received);
+        var receipt = new RedditIftttReceiptsController.ReceiptRequest("LongevityWorldCup", "nopara73",
+            "https://www.reddit.com/r/LongevityWorldCup/comments/abc123/new_leader/?utm_source=ifttt",
+            post.Title, received, clock.Current.AddSeconds(1).ToUnixTimeSeconds());
+        clock.Current = clock.Current.AddMinutes(26);
+        var store = new RedditDeliveryStore(fixture.Database);
+        var controller = IftttController(store, clock, config);
+        Assert.False(Matched(controller.Receive(receipt with { Text = received.Replace("second place", "secondplace") })));
+        Assert.False(Matched(controller.Receive(receipt with { Text = received.Replace("  ", "") })));
+        Assert.False(Matched(controller.Receive(receipt with { Title = "Another leader" })));
+        Assert.Equal("pending", store.Find(post.DeliveryId)!.Status);
+        Assert.True(Matched(controller.Receive(receipt)));
+        Assert.Equal("t3_abc123", store.Find(post.DeliveryId)!.PostId);
+        Assert.Equal("sent", DeliveryState(fixture, post.EventId).Status);
+        Assert.Null(await service.ClaimNextIftttAsync());
+    }
+
+    [Theory]
+    [InlineData("One\nTwo", "OneTwo")]
+    [InlineData("OneTwo", "One\nTwo")]
+    public async Task Ifttt_OverlappingCopiesThatCanProduceTheSameReceiptMustWait(string firstText, string secondText)
+    {
+        using var fixture = Fixture.Create();
+        var clock = new Clock(DateTimeOffset.UtcNow);
+        var service = Service(fixture, clock);
+        await service.ClaimNextIftttAsync();
+        fixture.Events.CreateCustomEvent("Announcement", firstText, deliveryTargets: RedditOnly);
+        var first = Assert.IsType<RedditDeliveryPayload>(await service.ClaimNextIftttAsync());
+        var store = new RedditDeliveryStore(fixture.Database);
+        Assert.True(Confirm(store, first, "t3_first", clock.Current));
+
+        var id = fixture.Events.CreateCustomEvent("Announcement", secondText, deliveryTargets: RedditOnly);
+        var second = PrepareCustom(fixture, id, clock);
+        Assert.Equal(RedditBeginResult.IdenticalPostInReceiptWindow, store.Begin(second.DeliveryId, clock.Current));
+        Assert.Null(DeliveryState(fixture, id).FirstAttempt);
+        clock.Current = clock.Current.AddHours(2).AddMinutes(1);
+        Assert.Equal(second, await service.ClaimNextIftttAsync());
+    }
+
+    [Fact]
+    public void Ifttt_RejectsAmbiguousReceiptsAcrossExactAndJoinedMatches()
+    {
+        using var fixture = Fixture.Create();
+        var clock = new Clock(DateTimeOffset.UtcNow);
+        var store = new RedditDeliveryStore(fixture.Database);
+        store.Activate();
+        var controller = IftttController(store, clock, IftttConfig());
+        var id = fixture.Events.CreateCustomEvent("News", "One &\nTwo", deliveryTargets: RedditOnly);
+        var original = new RedditPostRequest("News", "One &\r\nTwo\r\n\r\nThree");
+        var first = SeedIftttAttempt(fixture, id, original, clock.Current);
+        var receipt = new RedditIftttReceiptsController.ReceiptRequest("LongevityWorldCup", "nopara73",
+            "https://www.reddit.com/r/LongevityWorldCup/comments/first/", "News", "One &amp;Two<br><br>Three",
+            clock.Current.ToUnixTimeSeconds());
+        Assert.True(Matched(controller.Receive(receipt)));
+        Assert.Equal(first.Json, store.Find(first.Key)!.Json);
+
+        // Older versions allowed both submissions in the same receipt window.
+        var otherId = fixture.Events.CreateCustomEvent("News", "One &Two", deliveryTargets: RedditOnly);
+        var other = SeedIftttAttempt(fixture, otherId, original with { Text = "One &Two\n\nThree" }, clock.Current);
+        Assert.False(Matched(controller.Receive(receipt with { PostUrl = "https://www.reddit.com/r/LongevityWorldCup/comments/other/" })));
+        Assert.Equal("t3_first", store.Find(first.Key)!.PostId);
+        Assert.Equal("pending", store.Find(other.Key)!.Status);
+    }
+
+    [Fact]
     public async Task IftttDispatch_SkipsPreviouslyPreparedBannedLinkAndSendsTheNextAllowedLink()
     {
         using var fixture = Fixture.Create();
         var clock = new Clock(DateTimeOffset.UtcNow);
         var config = IftttConfig();
         var announcements = Service(fixture, clock, config);
-        await announcements.GetNextAsync();
+        await announcements.ClaimNextIftttAsync();
         const string banned = "https://news.example/blocked?article=1";
-        fixture.Events.CreateCustomEvent("Prepared announcement", $"[Source]({banned})", deliveryTargets: RedditOnly);
-        var prepared = Assert.IsType<RedditDeliveryPayload>(await announcements.GetNextAsync());
+        var id = fixture.Events.CreateCustomEvent("Prepared announcement", $"[Source]({banned})", deliveryTargets: RedditOnly);
+        var prepared = PrepareCustom(fixture, id, clock);
         config.RedditBlockedLinks = [banned, "blocked.example"];
         fixture.Events.CreateCustomEvent("Blocked domain", "See https://www.blocked.example/article.", deliveryTargets: RedditOnly);
         const string allowed = "https://news.example/blocked?article=2";
@@ -395,17 +458,17 @@ public sealed class RedditIntegrationTests
         var controller = IftttController(store, clock, config);
         await publisher.DispatchAsync(default);
 
-        fixture.Events.CreateCustomEvent("Repeated announcement", "Same copy", deliveryTargets: RedditOnly);
-        var first = Assert.IsType<RedditDeliveryPayload>(await announcements.GetNextAsync());
+        var firstId = fixture.Events.CreateCustomEvent("Repeated announcement", "Same copy", deliveryTargets: RedditOnly);
         await publisher.DispatchAsync(default);
+        var first = PreparedPost(fixture, firstId, clock);
         var receipt = new RedditIftttReceiptsController.ReceiptRequest("LongevityWorldCup", "nopara73",
             "https://www.reddit.com/r/LongevityWorldCup/comments/abc123/", first.Title, first.Text, clock.Current.ToUnixTimeSeconds());
         Assert.True(Matched(controller.Receive(receipt)));
 
         clock.Current = clock.Current.AddMinutes(1);
-        fixture.Events.CreateCustomEvent("Repeated announcement", "Same copy", deliveryTargets: RedditOnly);
-        var second = Assert.IsType<RedditDeliveryPayload>(await announcements.GetNextAsync());
+        var secondId = fixture.Events.CreateCustomEvent("Repeated announcement", "Same copy", deliveryTargets: RedditOnly);
         await publisher.DispatchAsync(default);
+        var second = PreparedPost(fixture, secondId, clock);
         Assert.Single(ifttt.Requests);
 
         clock.Current = clock.Current.AddHours(2);
@@ -423,7 +486,7 @@ public sealed class RedditIntegrationTests
         using var fixture = Fixture.Create(seedLeaderboardAssets: true);
         var clock = new Clock(DateTimeOffset.UtcNow);
         var service = Service(fixture, clock);
-        await service.GetNextAsync();
+        await service.ClaimNextIftttAsync();
         var roster = fixture.Athletes.GetAthletesForX();
         var leader = roster.Single(a => a.CurrentRank == 1);
         var previous = roster.Single(a => a.CurrentRank == 2);
@@ -436,7 +499,7 @@ public sealed class RedditIntegrationTests
         var leadId = fixture.InsertEvent(EventType.NewRank, $"slug[{leader.Slug}] rank[1]", clock.Current.UtcDateTime);
 
         await service.PrepareDailyAsync();
-        var post = Assert.IsType<RedditDeliveryPayload>(await service.GetNextAsync());
+        var post = Assert.IsType<RedditDeliveryPayload>(await service.ClaimNextIftttAsync());
         Assert.Equal(leadId, post.EventId);
         Assert.Contains(leader.Name, post.Title);
         Assert.Contains("lowest submitted", post.Text);
@@ -452,9 +515,9 @@ public sealed class RedditIntegrationTests
                 prepared.Prepare(SocialDeliveryStore.Reddit, id, JsonSerializer.Serialize(new RedditPostRequest("Old caption", "Old body")), null, clock.Current);
         }
         var reddit = new RedditDeliveryStore(fixture.Database);
-        Assert.Equal(RedditBeginResult.Started, reddit.Begin(post.DeliveryId, clock.Current));
-        Assert.True(reddit.Complete(post.DeliveryId, "t3_leader", clock.Current));
-        Assert.Null(await service.GetNextAsync());
+        Assert.NotNull(DeliveryState(fixture, post.EventId).FirstAttempt);
+        Assert.True(Confirm(reddit, post, "t3_leader", clock.Current));
+        Assert.Null(await service.ClaimNextIftttAsync());
         Assert.All(excluded, id => Assert.Equal("skipped", DeliveryState(fixture, id).Status));
         Assert.All(excluded, id => Assert.Equal((1, null), fixture.ReadPlatformState(id, "X")));
         Assert.Empty(fixture.ThreadsRequests);
@@ -469,14 +532,14 @@ public sealed class RedditIntegrationTests
         var clock = new Clock(DateTimeOffset.UtcNow);
         var config = IftttConfig();
         var service = Service(fixture, clock, config);
-        await service.GetNextAsync();
+        await service.ClaimNextIftttAsync();
         var oldId = fixture.InsertEvent(EventType.AthleteCountMilestone, "athletes[250]", clock.Current.UtcDateTime);
         var store = new RedditDeliveryStore(fixture.Database);
         var old = new SocialDeliveryStore(fixture.Database).Prepare(SocialDeliveryStore.Reddit, oldId,
             JsonSerializer.Serialize(new RedditPostRequest("250 athletes", "Routine milestone")), null, clock.Current);
         Assert.True(store.ReserveDailyDelivery(oldId, clock.Current));
         if (beginDirectly)
-            Assert.Equal(RedditBeginResult.NotPending, store.Begin(old.Key, clock.Current, "unused-fingerprint"));
+            Assert.Equal(RedditBeginResult.NotPending, store.Begin(old.Key, clock.Current));
         else
             Assert.Null(await service.ClaimNextIftttAsync(default));
         Assert.Equal(("skipped", RedditEventPolicy.RoutineUpdate, (string?)null), DeliveryState(fixture, oldId));
@@ -495,25 +558,12 @@ public sealed class RedditIntegrationTests
         var clock = new Clock(DateTimeOffset.UtcNow);
         var config = IftttConfig();
         var service = Service(fixture, clock, config);
-        await service.GetNextAsync();
+        await service.ClaimNextIftttAsync();
         var oldId = fixture.InsertEvent(EventType.DonationReceived, "sats[8455]", clock.Current.UtcDateTime);
         var post = new RedditPostRequest("Existing post", "Already submitted before the policy change");
-        var prepared = new SocialDeliveryStore(fixture.Database).Prepare(SocialDeliveryStore.Reddit, oldId,
-            JsonSerializer.Serialize(post), null, clock.Current);
         var store = new RedditDeliveryStore(fixture.Database);
         Assert.True(store.ReserveDailyDelivery(oldId, clock.Current));
-        fixture.Database.Run(sqlite =>
-        {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = """
-                UPDATE SocialDeliveries SET FirstAttemptAtUtc = @now WHERE RecordKey = @key AND Platform = 'reddit';
-                INSERT INTO RedditIftttAttempts (RecordKey, Fingerprint) VALUES (@key, @fingerprint);
-                """;
-            cmd.Parameters.AddWithValue("@now", clock.Current.UtcDateTime.ToString("o"));
-            cmd.Parameters.AddWithValue("@key", prepared.Key);
-            cmd.Parameters.AddWithValue("@fingerprint", RedditIftttPost.Fingerprint(post.Title, post.Text));
-            cmd.ExecuteNonQuery();
-        });
+        var prepared = SeedIftttAttempt(fixture, oldId, post, clock.Current);
         store.SkipUnstarted(oldId, RedditEventPolicy.RoutineUpdate, clock.Current);
         await service.PrepareDailyAsync();
         Assert.Null(await service.ClaimNextIftttAsync(default));
@@ -534,20 +584,20 @@ public sealed class RedditIntegrationTests
         using var fixture = Fixture.Create(seedLeaderboardAssets: true);
         var clock = new Clock(DateTimeOffset.UtcNow);
         var service = Service(fixture, clock);
-        await service.GetNextAsync();
+        await service.ClaimNextIftttAsync();
         var leader = fixture.Athletes.GetAthletesForX().Single(a => a.CurrentRank == 1);
         var text = $"slug[{leader.Slug}] rank[1]";
         var oldId = fixture.InsertEvent(EventType.NewRank, text, clock.Current.UtcDateTime.AddHours(-1));
         var latestId = fixture.InsertEvent(EventType.NewRank, text, clock.Current.UtcDateTime);
         await service.PrepareDailyAsync();
-        var latest = Assert.IsType<RedditDeliveryPayload>(await service.GetNextAsync());
+        var latest = Assert.IsType<RedditDeliveryPayload>(await service.ClaimNextIftttAsync());
         Assert.Equal(latestId, latest.EventId);
         var store = new RedditDeliveryStore(fixture.Database);
-        Assert.Equal(RedditBeginResult.Started, store.Begin(latest.DeliveryId, clock.Current));
-        Assert.True(store.Complete(latest.DeliveryId, "t3_latest", clock.Current));
+        Assert.NotNull(DeliveryState(fixture, latest.EventId).FirstAttempt);
+        Assert.True(Confirm(store, latest, "t3_latest", clock.Current));
         clock.Current = clock.Current.AddDays(3);
         await Service(fixture, clock).PrepareDailyAsync();
-        Assert.Null(await service.GetNextAsync());
+        Assert.Null(await service.ClaimNextIftttAsync());
         Assert.Equal(("skipped", "SupersededLeader", (string?)null), DeliveryState(fixture, oldId));
     }
 
@@ -559,12 +609,12 @@ public sealed class RedditIntegrationTests
         using var fixture = Fixture.Create(seedLeaderboardAssets: true);
         var clock = new Clock(DateTimeOffset.UtcNow);
         var service = Service(fixture, clock);
-        await service.GetNextAsync();
+        await service.ClaimNextIftttAsync();
         var leader = fixture.Athletes.GetAthletesForX().Single(a => a.CurrentRank == 1);
         var text = $"slug[{leader.Slug}] rank[1]";
         var id = fixture.InsertEvent(EventType.NewRank, text, clock.Current.UtcDateTime);
         await service.PrepareDailyAsync();
-        var prepared = Assert.IsType<RedditDeliveryPayload>(await service.GetNextAsync());
+        var prepared = PreparedPost(fixture, id, clock);
         if (expired) clock.Current = clock.Current.AddDays(8);
         else fixture.InsertEvent(EventType.NewRank, text, clock.Current.UtcDateTime.AddSeconds(1));
         Assert.Equal(RedditBeginResult.NotPending, new RedditDeliveryStore(fixture.Database).Begin(prepared.DeliveryId, clock.Current));
@@ -580,6 +630,47 @@ public sealed class RedditIntegrationTests
         Assert.True(reader.Read());
         return (reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2));
     });
+
+    private static (string Key, string Json) SeedIftttAttempt(Fixture fixture, string id, RedditPostRequest post, DateTimeOffset now)
+    {
+        var prepared = new SocialDeliveryStore(fixture.Database).Prepare(SocialDeliveryStore.Reddit, id,
+            JsonSerializer.Serialize(post), null, now);
+        fixture.Database.Run(sqlite =>
+        {
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = """
+                UPDATE SocialDeliveries SET FirstAttemptAtUtc = @now WHERE RecordKey = @key AND Platform = 'reddit';
+                INSERT INTO RedditIftttAttempts (RecordKey, Fingerprint) VALUES (@key, @fingerprint);
+                """;
+            cmd.Parameters.AddWithValue("@now", now.UtcDateTime.ToString("o"));
+            cmd.Parameters.AddWithValue("@key", prepared.Key);
+            cmd.Parameters.AddWithValue("@fingerprint", RedditIftttPost.Fingerprint(post.Title, post.Text));
+            cmd.ExecuteNonQuery();
+        });
+        return prepared;
+    }
+
+    private static RedditDeliveryPayload PrepareCustom(Fixture fixture, string id, Clock clock)
+    {
+        // Simulate a restart between saving the immutable copy and claiming it for IFTTT.
+        var deliveries = new SocialDeliveryStore(fixture.Database);
+        var item = deliveries.GetPending(SocialDeliveryStore.Reddit, true, clock.Current).Single(x => x.Event.Id == id).Event;
+        var request = Assert.IsType<RedditPostRequest>(RedditPost.Build(item, "", slug => slug));
+        deliveries.Prepare(SocialDeliveryStore.Reddit, id, JsonSerializer.Serialize(request), null, clock.Current);
+        return PreparedPost(fixture, id, clock);
+    }
+
+    private static RedditDeliveryPayload PreparedPost(Fixture fixture, string id, Clock clock)
+    {
+        var saved = new SocialDeliveryStore(fixture.Database).GetPending(SocialDeliveryStore.Reddit, true, clock.Current)
+            .Single(x => x.Event.Id == id);
+        var post = JsonSerializer.Deserialize<RedditPostRequest>(saved.RecordJson!)!;
+        return new(saved.RecordKey!, id, post.Title, post.Text);
+    }
+
+    private static bool Confirm(RedditDeliveryStore store, RedditDeliveryPayload post, string postId, DateTimeOffset now) =>
+        store.ConfirmIfttt(RedditIftttPost.Fingerprint(post.Title, post.Text),
+            RedditIftttPost.FingerprintFromHtml(post.Title, post.Text), postId, now, now);
 
     private static Config IftttConfig() => new()
     {
@@ -617,12 +708,8 @@ public sealed class RedditIntegrationTests
     }
 
     private static RedditAnnouncementService Service(Fixture fixture, TimeProvider clock, Config? config = null) => new(
-        config ?? new Config { RedditEnabled = true }, fixture.Events, new SocialDeliveryStore(fixture.Database),
+        config ?? IftttConfig(), fixture.Events, new SocialDeliveryStore(fixture.Database),
         new RedditDeliveryStore(fixture.Database), fixture.Athletes, clock);
-
-    private static RedditBridgeController Controller(Fixture fixture, TimeProvider clock, Config config) => new(
-        config, Service(fixture, clock, config), new RedditDeliveryStore(fixture.Database), clock)
-        { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
 
     private static string TestHash()
     {

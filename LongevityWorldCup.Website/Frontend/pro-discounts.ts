@@ -81,6 +81,10 @@ function isSeasonBadgeLabel(label: unknown): boolean {
     return /^S\d{2}$/i.test(String(label || "").trim());
 }
 
+function isInauguralTop20(label: string, place: number | null): boolean {
+    return label.toUpperCase() === "S25" && place !== null && place >= 11 && place <= 20;
+}
+
 function readServerBadges(athlete: BadgeAthlete | null | undefined): readonly ServerBadge[] {
     if (!athlete) return [];
     if (Array.isArray(athlete.Badges)) return athlete.Badges;
@@ -259,7 +263,7 @@ function weightForBadge(badge: ServerBadge): number {
         if (place === 2) return 90;
         if (place === 3) return 80;
         if (place !== null && place >= 4 && place <= 10) return 70;
-        if (place !== null && place >= 11 && place <= 20) return 60;
+        if (isInauguralTop20(label, place)) return 60;
         return 0;
     }
 
@@ -445,7 +449,7 @@ function describeServerBadgeReason(badge: ServerBadge): string | null {
         if (place === 2) return `a 2nd-place finish in ${seasonTag}`;
         if (place === 3) return `a 3rd-place finish in ${seasonTag}`;
         if (place !== null && place >= 4 && place <= 10) return `a top-10 finish in ${seasonTag}`;
-        if (place !== null && place >= 11 && place <= 20) return `a top-20 finish in ${seasonTag}`;
+        if (isInauguralTop20(label, place)) return `a top-20 finish in ${seasonTag}`;
         return `a seasonal finish in ${seasonTag}`;
     }
 

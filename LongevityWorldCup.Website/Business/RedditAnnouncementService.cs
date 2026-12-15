@@ -4,7 +4,7 @@ using LongevityWorldCup.Website.Tools;
 
 namespace LongevityWorldCup.Website.Business;
 
-public sealed record RedditDeliveryPayload(string DeliveryId, string EventId, string Subreddit, string Title, string Text);
+internal sealed record RedditDeliveryPayload(string DeliveryId, string EventId, string Title, string Text);
 
 public sealed class RedditAnnouncementService(
     Config config,
@@ -41,23 +41,20 @@ public sealed class RedditAnnouncementService(
         finally { _gate.Release(); }
     }
 
-    public Task<RedditDeliveryPayload?> GetNextAsync(CancellationToken ct = default) => GetNextAsync(false, ct);
-
-    internal Task<RedditDeliveryPayload?> ClaimNextIftttAsync(CancellationToken ct) => GetNextAsync(true, ct);
-
-    private async Task<RedditDeliveryPayload?> GetNextAsync(bool ifttt, CancellationToken ct)
+    internal async Task<RedditDeliveryPayload?> ClaimNextIftttAsync(CancellationToken ct = default)
     {
         _ = events;
+        if (!config.RedditDispatchEnabled) return null;
         await _gate.WaitAsync(ct);
         try
         {
             reddit.Activate();
             var now = time.GetUtcNow();
-            if (ifttt) reddit.ExpireIftttAttempts(now);
+            reddit.ExpireIftttAttempts(now);
             foreach (var candidate in deliveries.GetPending(SocialDeliveryStore.Reddit, customOnly: true, now))
             {
                 ct.ThrowIfCancellationRequested();
-                if (ifttt && candidate.FirstAttemptAtUtc.HasValue) continue;
+                if (candidate.FirstAttemptAtUtc.HasValue) continue;
                 if (SkipIneligible(candidate, now)) continue;
                 var key = candidate.RecordKey;
                 var json = candidate.RecordJson;
@@ -70,10 +67,9 @@ public sealed class RedditAnnouncementService(
                 }
                 var prepared = JsonSerializer.Deserialize<RedditPostRequest>(json)
                     ?? throw new InvalidOperationException("The saved Reddit request is invalid.");
-                if (ifttt && reddit.Begin(key!, now, RedditIftttPost.Fingerprint(prepared.Title, prepared.Text),
-                    reddit.GetBlockedLinks(config.RedditBlockedLinks)) != RedditBeginResult.Started)
+                if (reddit.Begin(key!, now, reddit.GetBlockedLinks(config.RedditBlockedLinks)) != RedditBeginResult.Started)
                     continue;
-                return new(key!, candidate.Event.Id, Subreddit, prepared.Title, prepared.Text);
+                return new(key!, candidate.Event.Id, prepared.Title, prepared.Text);
             }
             return null;
         }

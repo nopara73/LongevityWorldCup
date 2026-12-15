@@ -5,8 +5,7 @@
  * visits. Each gets one moment that answers the visitor:
  *
  * - 404: the score rolls in like a stadium board and the last 4 trips over
- *   the line, because this page didn't qualify. Herold leans toward the
- *   pointer and shakes his head when tapped.
+ *   the line, because this page didn't qualify.
  * - Unsubscribe: the button gives way, sweeps while it works, then the
  *   envelope is sent off and comes back stamped with a check. A refusal
  *   shakes the field once.
@@ -72,16 +71,6 @@
     white-space: pre;
 }
 
-.not-found-visual {
-    perspective: 900px;
-}
-
-.not-found-visual picture {
-    display: block;
-    position: absolute;
-    inset: 0;
-}
-
 @media (prefers-reduced-motion: no-preference) {
     .nf-reel::before {
         display: block;
@@ -98,39 +87,6 @@
     /* The last digit lands, catches its toe and steadies itself. */
     .nf-digit:nth-child(3) {
         animation: nf-stumble 720ms 1080ms var(--lwc-ease-standard, ease) both;
-    }
-
-    .not-found-title .nf-rest {
-        display: inline-block;
-        animation: nf-arrive 420ms 1000ms var(--lwc-ease-enter, ease-out) backwards;
-    }
-
-    .not-found-copy {
-        animation: nf-arrive 420ms 1180ms var(--lwc-ease-enter, ease-out) backwards;
-    }
-
-    .not-found-actions {
-        animation: nf-arrive 420ms 1300ms var(--lwc-ease-enter, ease-out) backwards;
-    }
-
-    /* Herold arrives a beat before the score, then follows the pointer. */
-    .not-found-visual .illustration {
-        transform:
-            rotateY(calc(var(--nf-tilt-x, 0) * 7deg))
-            rotateX(calc(var(--nf-tilt-y, 0) * -5deg))
-            scale(var(--nf-zoom, 1));
-        transition: transform 420ms var(--lwc-ease-standard, ease);
-        animation: nf-herold-in 900ms 60ms var(--lwc-ease-enter, ease-out) backwards;
-    }
-
-    .not-found-card:hover .not-found-visual {
-        --nf-zoom: 1.035;
-    }
-
-    /* The shake joins the entrance instead of replacing it, so tapping never
-       replays Herold's arrival. */
-    .not-found-visual[data-nope] .illustration {
-        animation: nf-herold-in 900ms 60ms var(--lwc-ease-enter, ease-out) backwards, nf-nope 560ms var(--lwc-ease-standard, ease);
     }
 
     .not-found-actions .option-button .fa-home {
@@ -154,22 +110,6 @@
     52% { rotate: -5deg; }
     74% { rotate: 3deg; }
     100% { rotate: 0deg; }
-}
-
-@keyframes nf-arrive {
-    from { opacity: 0; translate: 0 10px; }
-}
-
-@keyframes nf-herold-in {
-    from { opacity: 0; scale: 1.08; filter: saturate(0.4); }
-}
-
-@keyframes nf-nope {
-    0%, 100% { translate: 0 0; }
-    18% { translate: -9px 0; rotate: -1.5deg; }
-    38% { translate: 8px 0; rotate: 1.2deg; }
-    58% { translate: -5px 0; rotate: -0.6deg; }
-    78% { translate: 3px 0; }
 }
 
 /* ---------- Unsubscribe: sent off, stamped, done ---------- */
@@ -326,8 +266,7 @@
         transition:
             opacity var(--lwc-motion-move, 260ms) var(--lwc-ease-standard, ease),
             filter 520ms var(--lwc-ease-standard, ease),
-            scale 520ms var(--lwc-ease-standard, ease),
-            transform 360ms var(--lwc-ease-standard, ease);
+            scale 520ms var(--lwc-ease-standard, ease);
     }
 
     .media-file-thumb[data-state="ready"] img {
@@ -335,20 +274,8 @@
         scale: 1;
     }
 
-    .media-file-thumb[data-fill="photo"]::before {
-        transition: transform 600ms var(--lwc-ease-standard, ease);
-    }
-
-    /* Hover preview: the picture leans forward in its well. */
+    /* Keep the entire picture in view while pointing at a download. */
     @media (hover: hover) {
-        .media-file-tile:hover .media-file-thumb[data-state="ready"] img {
-            transform: scale(1.06);
-        }
-
-        .media-file-tile:hover .media-file-thumb[data-fill="photo"]::before {
-            transform: scale(1.12);
-        }
-
         .media-file-tile:not(.media-file-doc) .media-file-button {
             transition:
                 background-color var(--lwc-motion-fast, 140ms) var(--lwc-ease-standard, ease),

@@ -48,7 +48,7 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
                     e.dataset.testGapAtEntrance = getComputedStyle(e.querySelector('.ro-row.is-chasing .ro-row-bar')).getPropertyValue('--ro-gap');
                 });
                 observer.observe(e, {attributes:true, attributeFilter:['class']});
-                e.scrollIntoView({block:'start'});
+                scrollBy({ top: e.getBoundingClientRect().top - innerHeight + 32, behavior: 'instant' });
             }
             """);
         await Assertions.Expect(standings).ToHaveAttributeAsync("data-test-gap-at-entrance", "rgba(0, 0, 0, 0)");
@@ -219,7 +219,7 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
     [InlineData("failure")]
     [InlineData("invalid")]
     [InlineData("stalled")]
-    public async Task UnavailableStandings_ReturnFinishLineToActions(string mode)
+    public async Task UnavailableStandings_HandTheTimelineStraightToTheActions(string mode)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         if (mode == "stalled")
@@ -235,7 +235,8 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
         var page = await context.NewPageAsync();
         await page.GotoAsync("/rejuvenation-olympics");
         await Assertions.Expect(page.Locator(".ro-standings")).ToHaveCountAsync(0, new() { Timeout = 15000 });
-        Assert.Contains("conic-gradient", await page.Locator(".ro-actions").EvaluateAsync<string>("e => getComputedStyle(e,'::before').backgroundImage"));
+        Assert.True(await page.Locator(".ro-actions").EvaluateAsync<bool>(
+            "e => Math.abs(e.getBoundingClientRect().top - document.querySelector('.ro-timeline').getBoundingClientRect().bottom) <= 1"));
         await Assertions.Expect(page.Locator(".ro-actions a").First).ToBeVisibleAsync();
         await ExpectNoHorizontalOverflowAsync(page);
     }
@@ -263,9 +264,10 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Entrance_SettlesImmediatelyForReaderFocusOrReducedMotionChange(bool reduce)
+    [InlineData("focus")]
+    [InlineData("reduce")]
+    [InlineData("scroll")]
+    public async Task Entrance_KeepsScoresAndSettlesForTheReader(string interaction)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 390, Height = 320 } });
         var page = await context.NewPageAsync();
@@ -273,17 +275,35 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
         var standings = page.Locator(".ro-standings");
         await Assertions.Expect(standings).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-ready"));
         await Assertions.Expect(standings).Not.ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-in"));
-        await standings.EvaluateAsync("e => e.scrollIntoView({block:'start'})");
+        // Approach the board at the viewport edge. A direct jump skips the entrance.
+        await standings.EvaluateAsync("e => scrollBy({ top: e.getBoundingClientRect().top - innerHeight + 32, behavior: 'instant' })");
         await Assertions.Expect(standings).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-playing"));
-        if (reduce) await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        await AssertScoresAsync();
+        if (interaction == "reduce") await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        else if (interaction == "scroll") await standings.EvaluateAsync("e => e.scrollIntoView({ block: 'start', behavior: 'instant' })");
         else await page.Locator(".ro-step-link").First.FocusAsync();
         await Assertions.Expect(standings).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-settled"));
         Assert.Equal(0, await standings.EvaluateAsync<int>("e => e.getAnimations({subtree:true}).filter(a=>a.playState==='running').length"));
-        Assert.True(await standings.EvaluateAsync<bool>("""
+        await AssertScoresAsync();
+        if (interaction == "focus") Assert.Equal("1", await page.Locator(":focus").EvaluateAsync<string>("e => getComputedStyle(e).opacity"));
+
+        async Task AssertScoresAsync() => Assert.True(await standings.EvaluateAsync<bool>("""
             e => [...e.querySelectorAll('[data-value]')].every(s => s.textContent ===
                 (Number(s.dataset.value)>0?'+':'') + Number(s.dataset.value).toFixed(Number(s.dataset.decimals)) + ' years')
             """));
-        if (!reduce) Assert.Equal("1", await page.Locator(":focus").EvaluateAsync<string>("e => getComputedStyle(e).opacity"));
+    }
+
+    [Fact]
+    public async Task JumpToFooter_SettlesSkippedBandsWithoutWaitingForAScrollBack()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 844, Height = 390 } });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/rejuvenation-olympics");
+        await page.Locator(".ro-standings.is-ready").WaitForAsync();
+        await page.EvaluateAsync("() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })");
+        await Assertions.Expect(page.Locator(".ro-standings.is-settled")).ToHaveCountAsync(1);
+        await Assertions.Expect(page.Locator(".ro-timeline-heading")).ToHaveCSSAsync("opacity", "1");
+        await Assertions.Expect(page.Locator(".ro-button")).ToHaveCSSAsync("opacity", "1");
     }
 
     [Fact]

@@ -60,6 +60,9 @@ public static class PhenoStatsCalculator
     }
 
     public static Result Compute(JsonObject o, DateTime asOf)
+        => Compute(o, asOf, bortzSeasonYear: null);
+
+    internal static Result Compute(JsonObject o, DateTime asOf, int? bortzSeasonYear)
     {
         var slug = o["AthleteSlug"]?.GetValue<string>() ?? "";
         var name = o["Name"]?.GetValue<string>() ?? slug;
@@ -97,7 +100,8 @@ public static class PhenoStatsCalculator
 
                 var ageAtEntry = AgeAt(entryDate);
 
-                if (TryBuildBortzInput(entry, ageAtEntry, out var bortzInput))
+                if ((!bortzSeasonYear.HasValue || entryDate.Year == bortzSeasonYear) &&
+                    TryBuildBortzInput(entry, ageAtEntry, out var bortzInput))
                 {
                     var bortzAge = BortzAgeHelper.CalculateBortzAgeFromRaw(ageAtEntry, bortzInput);
                     if (!double.IsNaN(bortzAge) && !double.IsInfinity(bortzAge))

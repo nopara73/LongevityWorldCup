@@ -441,6 +441,56 @@ public sealed class BiomarkerHistoryBrowserTests(
     }
 
     [Fact]
+    public async Task MarkerGuides_ShowClockSpecificScoringAndOnlyDrawCapsInThePlottedUnit()
+    {
+        await using var context = await NewContextAsync(390, true, touch: true);
+        var athlete = await HistoryAthleteAsync("Benjamin Garden", 66, partial: false);
+        await context.AddInitScriptAsync($"window.getSharedAthletes = async () => ([{athlete.ToJsonString()}]);");
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/benjamin-garden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var detail = page.Locator(".result-detail-row:not([hidden])");
+        foreach (var (key, cap) in new (string, double?)[]
+        {
+            ("ALT (U/L)", 29), ("Creatinine (µmol/L)", 44), ("WBC (10^3 cells/µL)", 3.5),
+            ("Albumin (g/L)", 54), ("Monocytes (%)", null), ("Neutrophils (%)", null), ("ALP (U/L)", null)
+        })
+        {
+            await Row(page, key).GetByRole(AriaRole.Button).ClickAsync();
+            await WaitForChartAsync(page);
+            var rules = detail.Locator(".result-score-rule");
+            await Expect(rules).ToHaveCountAsync(key.StartsWith("Creatinine", StringComparison.Ordinal) ? 2 : 1);
+            if (key == "Creatinine (µmol/L)")
+            {
+                await Expect(rules.First).ToContainTextAsync("Higher for a better bortz score");
+                await Expect(rules.Last).ToContainTextAsync("Lower for a better pheno score");
+                await Expect(rules.Last).ToContainTextAsync("pheno cap 44 µmol/L");
+                Assert.Contains("µmol/L", await detail.Locator("thead th").Last.InnerTextAsync());
+            }
+            if (key is "Monocytes (%)" or "Neutrophils (%)")
+                await Expect(rules).ToContainTextAsync(key == "Monocytes (%)" ? "Count cap 0.3 × 10⁹/L" : "Count cap 2 × 10⁹/L");
+
+            // A one-result field puts the cap outside the measured range. The
+            // line must remain in view without introducing a selectable point.
+            var plot = await detail.Locator("canvas").EvaluateAsync<JsonElement>("""
+                canvas => {
+                    const c = Chart.getChart(canvas);
+                    return { caps: c.options.plugins.resultScoreCaps.caps, min: c.scales.y.min, max: c.scales.y.max,
+                        readings: c.data.datasets.flatMap(d => d.data).length };
+                }
+                """);
+            Assert.Equal(1, plot.GetProperty("readings").GetInt32());
+            var caps = plot.GetProperty("caps").EnumerateArray().ToArray();
+            if (cap is not double value)
+            {
+                Assert.Empty(caps);
+                continue;
+            }
+            Assert.Equal(value, Assert.Single(caps).GetDouble());
+            Assert.True(plot.GetProperty("min").GetDouble() < value && value < plot.GetProperty("max").GetDouble(), key);
+        }
+    }
+
+    [Fact]
     public async Task EveryResult_UsesMeasuredCohortValuesAndHighlightsOnlyTheViewedAthlete()
     {
         await using var context = await NewContextAsync(390, true);
@@ -777,6 +827,13 @@ public sealed class BiomarkerHistoryBrowserTests(
         var page = await context.NewPageAsync();
         await page.GotoAsync("/athlete/benjamin-garden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await Expect(page.Locator("#ageRadarFallback")).ToBeVisibleAsync();
+        Assert.True(await page.Locator("#ageRadarFallback").EvaluateAsync<bool>("""
+            summary => {
+                const box = summary.getBoundingClientRect();
+                return box.top >= document.getElementById('ageClockSwitch').getBoundingClientRect().bottom
+                    && box.bottom <= document.getElementById('ageResultPicker').getBoundingClientRect().top;
+            }
+            """), "The result should stay between the clocks and date when the chart is unavailable.");
         await Expect(page.Locator("#ageRadarChart")).ToBeHiddenAsync();
         await page.Locator("#ageResultSelect").SelectOptionAsync("1");
         await Expect(page.Locator("#ageResultDate")).ToHaveTextAsync("1 Jan 2026");

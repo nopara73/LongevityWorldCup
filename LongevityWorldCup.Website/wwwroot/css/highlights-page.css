@@ -532,8 +532,7 @@ main.event-board-page {
 }
 
 .event-board-page .events-board table tbody tr.main-row:hover,
-.event-board-page .events-board table tbody tr.main-row:focus-within,
-.event-board-page .events-board table tbody tr.custom-event-row:has(+ tr.custom-event-details:hover) {
+.event-board-page .events-board table tbody tr.main-row:focus-within {
     background-color: var(--events-hover-bg);
 }
 
@@ -590,39 +589,28 @@ main.event-board-page {
     padding: 0;
 }
 
-/* Announcements: the chevron closes the card, where the other rows have
-   their figures, and the opened story is a panel that starts where the
-   message starts. */
-.event-board-page .events-board .custom-event-title {
-    font-weight: 700;
+/* The full timeline adds a share link at the end of each message. */
+.event-board-page .events-board .event-message-cell:has(.event-permalink) {
+    --event-copy: 44px;
 }
 
-.event-board-page .events-board .custom-event-expander::after {
-    content: "";
-    position: absolute;
-    inset: 7px;
-    border: 1px solid var(--events-border);
-    border-radius: 50%;
-    transition: border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+.event-board-page .events-board td.event-message .event-message-cell:has(> .event-permalink) {
+    position: relative;
+    min-height: 44px;
+    margin-right: var(--event-copy);
 }
 
-/* Touch can retain :hover after a tap. Keep the chevron's ring as its
-   surface, and reserve the outer outline for keyboard navigation. */
-.event-board-page .events-board .custom-event-expander {
-    background: transparent !important;
-    box-shadow: none !important;
+.event-board-page .events-board .event-message-cell > .event-permalink {
+    right: calc(-1 * var(--event-copy));
 }
 
-.event-board-page .events-board .custom-event-expander:focus-visible {
-    outline: 2px solid var(--secondary-color, #087685) !important;
-    outline-offset: 2px;
+@media (hover: hover) and (pointer: fine) {
+    .event-board-page .events-board tr:not(:hover, :focus-within) .event-permalink:not(.is-copied) {
+        opacity: .65;
+    }
 }
 
-.event-board-page .events-board .custom-event-expander:hover::after,
-.event-board-page .events-board tr.custom-event-row.is-open .custom-event-expander::after {
-    border-color: var(--secondary-color, #087685);
-}
-
+/* The story reads straight down the message column. */
 .event-board-page .events-board tbody tr.custom-event-details,
 .event-board-page .events-board tbody tr.custom-event-row.is-open + tr.custom-event-details {
     display: block;
@@ -634,21 +622,6 @@ main.event-board-page {
     padding: 0 var(--feed-pad-x) 0 var(--event-message-start);
     border: 0;
     background: transparent;
-}
-
-.event-board-page .events-board tbody tr.custom-event-row.is-open + tr.custom-event-details .custom-event-content {
-    padding: 0 0 var(--lwc-space-4, 16px);
-}
-
-.event-board-page .events-board .custom-event-body {
-    box-sizing: border-box;
-    border-radius: var(--lwc-radius-md, 8px);
-    background: var(--details-bg);
-    box-shadow: inset 3px 0 0 var(--custom-event-accent);
-}
-
-.event-board-page .events-board tbody tr.custom-event-row.is-open + tr.custom-event-details .custom-event-body {
-    padding: var(--lwc-space-4, 16px) var(--lwc-space-4, 16px) var(--lwc-space-4, 16px) var(--lwc-space-5, 20px);
 }
 
 .event-board-page .events-board .custom-event-artwork img {
@@ -800,94 +773,9 @@ main.event-board-page {
     --event-day-rule: var(--event-rail);
 }
 
-.event-board-page .events-board tbody tr.main-row.day-continues:not(.custom-event-row) {
+.event-board-page .events-board tbody tr.main-row.day-continues,
+.event-board-page .events-board tbody tr.main-row:is(.custom-event-row, .event-crowd-row).is-open {
     padding-bottom: 0;
-}
-
-/* Announcements are the news: each one is a card on the timeline, and
-   its opened story continues the same card. */
-.event-board-page .events-board table tbody tr.main-row.custom-event-row {
-    --timeline-row-top: var(--lwc-space-2, 8px);
-    padding-bottom: var(--lwc-space-2, 8px);
-}
-
-.event-board-page .events-board table tbody tr.main-row.day-start.custom-event-row:not(.month-start) {
-    --timeline-row-top: var(--lwc-space-4, 16px);
-}
-
-.event-board-page .events-board table tbody tr.main-row.custom-event-row:not(.custom-event-no-details) {
-    cursor: pointer;
-}
-
-/* The card fills its row, so the portrait's target never leaves a gap
-   between the title and its opened story. */
-.event-board-page .events-board table tbody tr.main-row.custom-event-row > td.event-message {
-    align-self: stretch;
-}
-
-.event-board-page .events-board table tbody tr.main-row.custom-event-row > td.event-message .event-message-cell {
-    height: 100%;
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-    box-sizing: border-box;
-    padding: var(--lwc-space-2, 8px) 56px var(--lwc-space-2, 8px) var(--lwc-space-5, 20px);
-    border-radius: var(--lwc-radius-md, 8px);
-    background: var(--details-bg);
-    box-shadow: inset 3px 0 0 var(--custom-event-accent);
-    transition: box-shadow var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
-}
-
-.event-board-page .events-board table tbody tr.main-row.custom-event-row.custom-event-no-details > td.event-message .event-message-cell {
-    padding-right: var(--lwc-space-4, 16px);
-}
-
-/* The card is the surface: the row behind it neither tints nor lifts. */
-.event-board-page .events-board table tbody tr.custom-event-row,
-.event-board-page .events-board table tbody tr.custom-event-row:is(:hover, :focus-within, .group-hover),
-.event-board-page .events-board table tbody tr.custom-event-row:has(+ tr.custom-event-details:hover),
-.event-board-page .events-board table tbody tr.custom-event-row + tr.custom-event-details,
-.event-board-page .events-board table tbody tr.custom-event-row + tr.custom-event-details:hover,
-.event-board-page .events-board table tbody tr.custom-event-row:hover + tr.custom-event-details,
-.event-board-page .events-board table tbody tr.custom-event-row.is-open:hover + tr.custom-event-details {
-    background-color: transparent;
-    box-shadow: none;
-    transform: none;
-}
-
-.event-board-page .events-board .custom-event-row .custom-event-title {
-    flex: 1 1 auto;
-    font-size: 1.0625rem;
-    line-height: 1.4;
-}
-
-.event-board-page .events-board table tbody tr.main-row.custom-event-row.is-open {
-    padding-bottom: 0;
-}
-
-.event-board-page .events-board table tbody tr.main-row.custom-event-row.is-open > td.event-message .event-message-cell {
-    border-radius: var(--lwc-radius-md, 8px) var(--lwc-radius-md, 8px) 0 0;
-}
-
-.event-board-page .events-board tbody tr.custom-event-row.is-open + tr.custom-event-details .custom-event-content {
-    padding: 0 0 var(--lwc-space-3, 12px);
-}
-
-.event-board-page .events-board tbody tr.custom-event-row.is-open + tr.custom-event-details .custom-event-body {
-    padding-top: var(--lwc-space-1, 4px);
-    border-radius: 0 0 var(--lwc-radius-md, 8px) var(--lwc-radius-md, 8px);
-}
-
-.event-board-page .events-board tbody tr.custom-event-row.is-open + tr.custom-event-details .custom-event-body > :first-child {
-    margin-top: 0;
-}
-
-/* The loading card has the same anatomy: day groups and an announcement. */
-.event-board-page .events-board tr.events-skeleton-row:nth-child(3) .event-message-cell {
-    border-radius: var(--lwc-radius-md, 8px);
-    background: var(--details-bg);
-    box-shadow: inset 3px 0 0 var(--custom-event-accent);
-    padding-inline: var(--lwc-space-5, 20px) var(--lwc-space-4, 16px);
 }
 
 .event-board-page .events-board tr.events-skeleton-row:is(:nth-child(2), :nth-child(4)) > td.col-date::before {
@@ -923,6 +811,7 @@ main.event-board-page {
     .event-board-heading h1 { font-size: clamp(1.5rem, 7vw, 2rem); }
 
     .event-board-page .events-board {
+        container-type: inline-size;
         --event-date-column: 0px;
         --event-avatar-target: 44px;
         --event-avatar-inset: var(--lwc-space-2, 8px);
@@ -1012,12 +901,75 @@ main.event-board-page {
         padding-right: min(var(--lwc-space-4, 16px), 4vw);
     }
 
-    .event-board-page .events-board tbody tr.custom-event-row.is-open + tr.custom-event-details .custom-event-content {
-        padding-top: var(--lwc-space-2, 8px);
+    /* Phone flags are positioned on the portrait, relative to the row. */
+    .event-board-page .events-board td.event-message .event-message-cell:has(> .event-permalink) {
+        position: static;
     }
 
-    .event-board-page .events-board tbody tr.custom-event-row.is-open + tr.custom-event-details .custom-event-body {
-        padding: var(--lwc-space-3, 12px) var(--lwc-space-3, 12px) var(--lwc-space-3, 12px) var(--lwc-space-4, 16px);
+    .event-board-page .events-board .event-message-cell > .event-permalink {
+        top: calc(var(--event-rail-top) - 22px);
+        right: min(var(--lwc-space-4, 16px), 4vw);
+        bottom: auto;
+    }
+
+    /* A crowd's disclosure stands beside its link. */
+    .event-board-page .events-board tr.event-crowd-row .event-message-cell > .custom-event-expander {
+        top: calc(var(--event-rail-top) - 22px);
+        right: calc(min(var(--lwc-space-4, 16px), 4vw) + 44px);
+        bottom: auto;
+    }
+
+    /* With large text, use the space beside the day instead of narrowing the story. */
+    @container (max-width: 15rem) {
+        .event-board-page .events-board .day-start .event-message-cell:has(.event-permalink) {
+            --event-copy: 0px;
+            --event-copy-top: min(.5rem - 22px, var(--event-date-label) - 44px);
+        }
+
+        .event-board-page .events-board .day-start .event-message-cell:has(.custom-event-expander + .event-permalink) {
+            margin-right: calc(-1 * min(var(--lwc-space-4, 16px), 4vw));
+        }
+
+        .event-board-page .events-board .day-start .event-message-cell > .event-permalink {
+            top: calc(var(--timeline-row-top) + var(--event-copy-top));
+            right: 0;
+        }
+
+        .event-board-page .events-board .day-start .custom-event-title > .event-permalink {
+            top: calc(var(--event-copy-top) - var(--event-date-label));
+            right: 0;
+            bottom: auto;
+        }
+
+        /* Later rows have no date line. Keep the text column wide and give
+           the link its own touch target below the portrait on the rail. */
+        .event-board-page .events-board .day-repeat td.event-message .event-message-cell:has(.event-permalink) {
+            --event-copy: 0px;
+            --copy-below-portrait: calc(var(--event-avatar-target) + 4px);
+            min-height: calc(var(--copy-below-portrait) + 44px);
+        }
+
+        .event-board-page .events-board .day-repeat .event-message-cell > .event-permalink {
+            left: var(--event-avatar-inset);
+            right: auto;
+            top: calc(var(--timeline-row-top) + var(--copy-below-portrait));
+        }
+
+        .event-board-page .events-board .day-repeat .custom-event-title > .event-permalink {
+            right: calc(100% + var(--event-avatar-gap));
+            top: var(--copy-below-portrait);
+            bottom: auto;
+        }
+
+        .event-board-page .events-board .day-repeat .event-permalink i {
+            background: var(--card-bg);
+            padding-block: 5px;
+        }
+
+        /* Its link has moved beside the day or onto the rail, so the disclosure takes the edge. */
+        .event-board-page .events-board tr.event-crowd-row .event-message-cell > .custom-event-expander {
+            right: min(var(--lwc-space-4, 16px), 4vw);
+        }
     }
 
     /* The day leads its group as a label over its first event; the
@@ -1076,22 +1028,6 @@ main.event-board-page {
     .event-board-page .events-board tbody tr.events-skeleton-row:is(:first-child, :nth-child(3), :nth-child(5)) > td.col-date::before {
         margin: .2rem 0 0;
         visibility: visible;
-    }
-
-    .event-board-page .events-board table tbody tr.main-row.custom-event-row > td.event-message .event-message-cell {
-        padding: var(--lwc-space-2, 8px) 48px var(--lwc-space-2, 8px) var(--lwc-space-4, 16px);
-    }
-
-    .event-board-page .events-board .custom-event-row .custom-event-title {
-        font-size: var(--lwc-type-body, 1rem);
-    }
-
-    .event-board-page .events-board tbody tr.custom-event-row.is-open + tr.custom-event-details .custom-event-content {
-        padding-top: 0;
-    }
-
-    .event-board-page .events-board tbody tr.custom-event-row.is-open + tr.custom-event-details .custom-event-body {
-        padding-top: var(--lwc-space-2, 8px);
     }
 }
 

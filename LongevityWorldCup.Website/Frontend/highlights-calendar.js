@@ -237,7 +237,8 @@
                 spanned.add(year);
                 first = Math.min(first, day);
             }
-            busiest = Math.max(busiest, ++entry.count);
+            // A crowd row still counts each of its highlights.
+            busiest = Math.max(busiest, entry.count += row._crowdIds?.size || 1);
         }
         if (next.size) spanned.add(yearOf(last));
         const focus = calendar.contains(document.activeElement) ? document.activeElement : null;

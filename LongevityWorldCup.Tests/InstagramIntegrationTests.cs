@@ -25,6 +25,7 @@ public sealed class InstagramIntegrationTests
     [InlineData(EventType.NewRank, "slug[alice] rank[2]", 8, SocialEventSkipReason.StalePrimaryEvent)]
     [InlineData(EventType.NewRank, "slug[alice] rank[4]", 0, SocialEventSkipReason.RoutineInstagramUpdate)]
     [InlineData(EventType.NewRank, "rank[1]", 0, SocialEventSkipReason.RoutineInstagramUpdate)]
+    [InlineData(EventType.TestResultAccepted, "slug[alice] date[2026-10-07]", 0, SocialEventSkipReason.RoutineInstagramUpdate)]
     [InlineData(EventType.AthleteCountMilestone, "athletes[300]", 0, null)]
     [InlineData(EventType.AthleteCountMilestone, "athletes[256]", 0, null)]
     [InlineData(EventType.AthleteCountMilestone, "athletes[404]", 8, null)]
@@ -395,6 +396,93 @@ public sealed class InstagramIntegrationTests
         Assert.Empty(fixture.XRequests);
         Assert.Empty(fixture.ThreadsRequests);
         Assert.Empty(fixture.FacebookRequests);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task IndividualResults_DailyDispatchPublishesTheClockCardOnce(bool topTen)
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create(seedLeaderboardAssets: true);
+        var clock = new FixedTime(DateTimeOffset.UtcNow.AddDays(10));
+        var board = new PublicLeaderboardSnapshot(fixture.Athletes.GetAthletesSnapshot(), clock.Now.UtcDateTime);
+        var original = board.Athletes[3].Row.Slug;
+        var date = clock.Now.AddDays(-2).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        fixture.Athletes.UpdateAthletesJsonInPlace(athlete =>
+        {
+            if (athlete["AthleteSlug"]?.GetValue<string>() != original) return;
+            athlete["AthleteSlug"] = "new_player";
+            if (!topTen)
+                athlete["Biomarkers"] = new System.Text.Json.Nodes.JsonArray(
+                    InstagramSpotlightTests.Panel("2025-01-01", 16), InstagramSpotlightTests.Panel(date, 12));
+        });
+        var id = topTen
+            ? fixture.InsertEvent(EventType.NewRank, "slug[new_player] rank[4] prevPlace[12]", clock.Now.UtcDateTime)
+            : fixture.InsertEvent(EventType.TestResultAccepted, $"slug[new_player] date[{date}]", clock.Now.UtcDateTime);
+        var writes = 0;
+        string? caption = null;
+        string? imageUrl = null;
+        var api = Client(async request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/me")) return Identity();
+            if (path.EndsWith("/media"))
+            {
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+                caption = body.RootElement.GetProperty("caption").GetString();
+                imageUrl = body.RootElement.GetProperty("image_url").GetString();
+                return Json("""{"id":"222"}""");
+            }
+            if (path.EndsWith("/222")) return Json("""{"id":"222","status_code":"FINISHED"}""");
+            if (path.EndsWith("/media_publish")) { writes++; return Json("""{"id":"333"}"""); }
+            return Json(JsonSerializer.Serialize(new { id = "333", caption, media_type = "IMAGE",
+                permalink = "https://www.instagram.com/p/verified-post/" }));
+        }, new Config { InstagramAccountId = "111", InstagramAccessToken = "test-token",
+            InstagramAccessTokenExpiresAtUtc = clock.Now.AddDays(60).ToString("o") }, clock);
+        var service = Service(fixture, api, clock);
+        await service.DispatchAsync(true);
+        Assert.Null(caption);
+        await service.DispatchAsync(false);
+        await Service(fixture, api, clock).DispatchAsync(false);
+        Assert.Equal(1, writes);
+        Assert.Contains(topTen ? "first time, at #4" : "personal best", caption);
+        Assert.Contains("/athlete/new-player", caption);
+        var path = Path.Combine(fixture.Env.WebRootPath, "generated", "instagram", Path.GetFileName(new Uri(imageUrl!).LocalPath));
+        using var image = SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(path);
+        Assert.Equal((1080, 1350), (image.Width, image.Height));
+        Assert.True(image[10, 10].R > 235 && image[745, 1015].R < 40);
+        var store = new SocialDeliveryStore(fixture.Database);
+        Assert.DoesNotContain(store.GetPending(SocialDeliveryStore.Instagram, false, clock.Now), p => p.Event.Id == id);
+        Assert.True(store.InstagramSpotlightOnCooldown("next", "another", clock.Now.AddDays(6)));
+        Assert.False(store.InstagramSpotlightOnCooldown("next", "another", clock.Now.AddDays(7)));
+        Assert.True(store.InstagramSpotlightOnCooldown("next", "new_player", clock.Now.AddDays(89)));
+        Assert.False(store.InstagramSpotlightOnCooldown("next", "new_player", clock.Now.AddDays(90)));
+    }
+
+    [Fact]
+    public void SpotlightActivation_SkipsOnlyExistingResultsOnceAndPreservesPodiums()
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
+        fixture.Database.Run(sqlite =>
+        {
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = "DELETE FROM SocialDeliveryChannels WHERE Platform = 'instagram-results'";
+            cmd.ExecuteNonQuery();
+        });
+        fixture.InsertEvent(EventType.TestResultAccepted, "slug[alice] date[2026-10-06]", Now.UtcDateTime);
+        fixture.InsertEvent(EventType.NewRank, "slug[bob] rank[4]", Now.UtcDateTime);
+        var podium = fixture.InsertEvent(EventType.NewRank, "slug[carol] rank[2]", Now.UtcDateTime);
+        SocialDeliveryStore.InitializeChannel(fixture.Database, SocialDeliveryStore.Instagram);
+        var result = fixture.InsertEvent(EventType.NewRank, "slug[dan] rank[9]", Now.UtcDateTime);
+        SocialDeliveryStore.InitializeChannel(fixture.Database, SocialDeliveryStore.Instagram);
+        var store = new SocialDeliveryStore(fixture.Database);
+        var pending = store.GetPending(SocialDeliveryStore.Instagram, false, Now);
+        Assert.Equal(new[] { podium, result }, pending.Select(p => p.Event.Id));
+
+        // A historical top-ten receipt from the old policy is not a B post.
+        store.Prepare(SocialDeliveryStore.Instagram, result, JsonSerializer.Serialize(Post), "dan", Now);
+        store.Complete(SocialDeliveryStore.Instagram, result, new("receipt", "url"), Now);
+        Assert.False(store.InstagramSpotlightOnCooldown("next", "dan", Now.AddDays(1)));
     }
 
     private static InstagramAnnouncementService Service(SocialJobIntegrationTests.SocialJobFixture fixture, InstagramApiClient api, TimeProvider clock)

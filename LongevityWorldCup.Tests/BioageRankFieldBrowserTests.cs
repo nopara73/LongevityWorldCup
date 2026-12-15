@@ -25,7 +25,7 @@ public sealed class BioageRankFieldBrowserTests(
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/pheno-age");
+        await BioageFlowBrowserTests.OpenCalculatorForResultRevealAsync(page, "/pheno-age");
         await page.WaitForFunctionAsync("() => window.LwcBioAgeRankPreview");
         var fits = await page.EvaluateAsync<bool>("""
             async textPercent => {

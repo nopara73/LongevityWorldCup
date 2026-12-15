@@ -9,6 +9,38 @@ public static class LeaderboardHtmlRenderer
 {
     public const string ServerRenderedTbodyAttributes = "data-server-rendered=\"true\" aria-busy=\"false\"";
 
+    // Use the same keys as updateLeaderboardSelectionSummary so loading the
+    // interactive board can enable the existing controls without moving rows.
+    public static string ApplySelectionChips(string html, PublicLeaderboardSelection selection, string search)
+    {
+        var chips = new StringBuilder();
+        void AddChip(string key, string label)
+        {
+            chips.Append($"<button type=\"button\" class=\"leaderboard-selection-chip\" data-chip-key=\"{EncodeAttribute(key)}\" disabled")
+                .Append($" aria-label=\"Remove {EncodeAttribute(label)} filter\"><span>{EncodeText(label)}</span><span aria-hidden=\"true\">×</span></button>");
+        }
+
+        if (selection.ByFlag) AddChip("by-flag", "By Flag");
+        var viewLabel = selection.View switch
+        {
+            "bortz" => "Bortz age", "pheno" => "Pheno age", "crowd" => "Crowd age",
+            "improvement" => "Pheno improvement", "bortz-improvement" => "Bortz improvement", _ => ""
+        };
+        if (viewLabel.Length > 0) AddChip("view:" + selection.View, viewLabel);
+        foreach (var (group, value) in selection.ActiveFilters)
+            AddChip($"{group}:{value}", group == "leagueTrack" && value == "Professional" ? "Pro" : value);
+        var filterCount = selection.ActiveFilters.Count + (selection.ByFlag ? 1 : 0) + (viewLabel.Length > 0 ? 1 : 0);
+        if (filterCount > 0)
+            html = html.Replace("class=\"sidebar-toggle\"",
+                $"class=\"sidebar-toggle has-active-state\" data-filter-count=\"{filterCount}\" aria-description=\"{filterCount} active filter{(filterCount == 1 ? "" : "s")}\"", StringComparison.Ordinal);
+        if (!string.IsNullOrWhiteSpace(search)) AddChip("search", $"Search: {search.Trim()}");
+        if (chips.Length == 0) return html;
+
+        return PublicProfileHtmlRenderer.SetContent(html, "leaderboardSelectionChips", chips.ToString())
+            .Replace("id=\"leaderboardSelectionSummary\" hidden", "id=\"leaderboardSelectionSummary\"", StringComparison.Ordinal)
+            .Replace("class=\"leaderboard-clear-all\" hidden", "class=\"leaderboard-clear-all\" disabled", StringComparison.Ordinal);
+    }
+
     public static string RenderPodium(LeaderboardSnapshot snapshot, IReadOnlySet<string> visibleSlugs, IReadOnlyList<PublicAthlete> athletes)
     {
         var sb = new StringBuilder();
@@ -16,14 +48,15 @@ public static class LeaderboardHtmlRenderer
         {
             var rankClass = new[] { "first", "second", "third" }[row.Rank - 1];
             var athlete = athletes.First(a => a.Row.Slug == row.Slug);
-            var place = new[] { "1st", "2nd", "3rd" }[row.Rank - 1];
+            var place = new[] { "1st Place", "2nd Place", "3rd Place" }[row.Rank - 1];
+            var medal = row.Rank == 1 ? "" : row.Rank.ToString(CultureInfo.InvariantCulture);
             var blurred = visibleSlugs.Contains(row.Slug) ? "" : " blurred";
             sb.Append($"<div class=\"podium-item {rankClass}{blurred}\" data-athlete-name=\"{EncodeAttribute(row.AthleteName ?? row.DisplayName)}\">")
-                .Append($"<div class=\"podium-rank\" title=\"{place} Place\"></div>")
+                .Append($"<div class=\"podium-rank\" role=\"img\" aria-label=\"{place}\" title=\"{place}\">{medal}</div>")
                 .Append($"<a class=\"athlete-profile-link\" href=\"{EncodeAttribute(row.AthletePath)}\" aria-label=\"View stats of {EncodeAttribute(row.DisplayName)}\"><img src=\"{EncodeAttribute(row.LeaderboardThumbnailUrl)}\" alt=\"{EncodeAttribute(row.DisplayName)} portrait\" class=\"podium-portrait\" {PodiumPortraitLoading(row.Rank)}></a>")
                 .Append($"<div class=\"name-row\"><a class=\"athlete-name\" href=\"{EncodeAttribute(row.AthletePath)}\" title=\"View stats of {EncodeAttribute(row.DisplayName)}\">{EncodeText(row.DisplayName)}</a></div>")
-                .Append(RenderPodiumLinks(athlete))
                 .Append($"<div class=\"podium-score\"><span class=\"age-reduction\">{PublicHtmlFormat.Fixed(Math.Abs(row.EffectiveAgeReductionYears ?? 0), row.MetricDecimals)} years</span> reduced</div>")
+                .Append(RenderPodiumLinks(athlete))
                 .Append("<a class=\"podium-item-lower\" href=\"#contribute\" aria-label=\"Donate to the prize pool\" aria-busy=\"true\"><div class=\"btc-amount\">&nbsp;</div><div class=\"prize-money\">&mdash;</div></a></div>");
         }
         return sb.ToString();
@@ -71,6 +104,37 @@ public static class LeaderboardHtmlRenderer
         => rank == 1
             ? "loading=\"eager\" fetchpriority=\"high\" decoding=\"async\""
             : "loading=\"eager\" decoding=\"async\"";
+
+    internal static string RenderArchives(IReadOnlyList<ArchivedProfile> profiles, PublicLeaderboardSelection selection)
+    {
+        if (profiles.Count == 0) return "";
+        var columns = 5 + selection.DisplayOrdering.Columns.Count();
+        var html = new StringBuilder("<tfoot class=\"leaderboard-archives\" aria-label=\"Disqualified athletes\">");
+        foreach (var profile in profiles)
+        {
+            var hidden = selection.Archives.Contains(profile) ? "" : " hidden";
+            var track = profile.IsPro ? "Professional" : "Amateur";
+            var name = EncodeText(profile.DisplayName);
+            var portrait = IsGeneratedAssetUrl(profile.Thumbnail)
+                ? $"<img loading=\"lazy\" src=\"{EncodeAttribute(profile.Thumbnail)}\" alt=\"\">" : "";
+            var deceased = profile.Deceased ? " <span role=\"img\" aria-label=\"Deceased\">†</span>" : "";
+            var details = string.Join(" · ", new[] { profile.Flag, profile.BirthYear is int year ? $"Born {year}" : "", profile.Generation }
+                .Where(value => value.Length > 0));
+            html.Append($"""
+                <tr data-archive-slug="{EncodeAttribute(profile.Slug)}" data-generation="{EncodeAttribute(profile.Generation)}"
+                    data-flag="{EncodeAttribute(profile.Flag)}" data-division="{EncodeAttribute(profile.Division)}"
+                    data-exclusive-league="{EncodeAttribute(profile.ExclusiveLeague)}" data-track="{track}" data-aliases="{EncodeAttribute(profile.SearchAliases)}"{hidden}>
+                    <td colspan="{columns}"><div class="archive-entry">
+                        <a class="archive-profile" href="/athlete/{EncodeAttribute(profile.Slug.Replace('_', '-'))}">
+                            {portrait}<span><span class="archive-name">{name}</span>{deceased}<small>{EncodeText(details)}</small></span>
+                        </a>
+                        <a class="archive-ruling" href="{EncodeAttribute(profile.Ruling)}" title="Read the official ruling" aria-label="{name} disqualified. Read the official ruling"><span>Disqualified</span></a>
+                    </div></td>
+                </tr>
+                """);
+        }
+        return html.Append("</tfoot>").ToString();
+    }
 
     public static string RenderRows(LeaderboardSnapshot snapshot, string metricLabel = "Age reduction", bool separateTracks = true,
         LeaderboardOrderState? ordering = null, bool includeLane = false)
@@ -167,12 +231,16 @@ public static class LeaderboardHtmlRenderer
             return "";
         }
 
+        var label = EncodeAttribute($"Contact {row.DisplayName}");
+        if (row.MediaContact.StartsWith('@'))
+            return $"<span class=\"media-contact-handle\" title=\"{label}\">{EncodeText(row.MediaContact)}</span>";
+
         var href = row.MediaContact.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
                    row.MediaContact.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
             ? row.MediaContact
             : $"https://{row.MediaContact}";
 
-        return $"<a href=\"{EncodeAttribute(href)}\" target=\"_blank\" rel=\"noopener\" class=\"media-contact\">Contact</a>";
+        return $"<a href=\"{EncodeAttribute(href)}\" target=\"_blank\" rel=\"noopener\" class=\"media-contact\" aria-label=\"{label}\" title=\"{label}\"><i class=\"fa fa-link\" aria-hidden=\"true\"></i></a>";
     }
 
     private static bool IsGeneratedAssetUrl(string? url)

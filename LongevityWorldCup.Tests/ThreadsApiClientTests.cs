@@ -274,31 +274,33 @@ public sealed class ThreadsApiClientTests
     [InlineData(HttpStatusCode.BadRequest, """{"error":{"message":"retry later","type":"OAuthException","is_transient":true,"code":2}}""")]
     [InlineData(HttpStatusCode.TooManyRequests, "{}")]
     [InlineData(HttpStatusCode.InternalServerError, "{}")]
-    public void IsTransientThreadsError_ReturnsTrue_ForRetryableResponse(HttpStatusCode statusCode, string responseBody)
+    [InlineData(HttpStatusCode.BadGateway, """{"error":"Bad gateway"}""")]
+    public void ClassifyThreadsFailure_RetriesTransientErrors(HttpStatusCode statusCode, string responseBody)
     {
-        var isTransient = ThreadsApiClient.IsTransientThreadsError(
-            statusCode,
-            responseBody);
-
-        Assert.True(isTransient);
+        Assert.Equal(ThreadsApiClient.ThreadsFailureKind.Transient, ThreadsApiClient.ClassifyThreadsFailure(statusCode, responseBody));
     }
 
-    [Fact]
-    public void IsMissingThreadsContainerError_RecognizesMetaMediaNotFoundCode()
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.BadRequest)]
+    public void ClassifyThreadsFailure_StillRefreshesExpiredTokens(HttpStatusCode statusCode)
     {
-        var isMissing = ThreadsApiClient.IsMissingThreadsContainerError(
-            """{"error":{"code":24,"error_subcode":4279009,"is_transient":false,"error_user_title":"Media Not Found"}}""");
+        var failure = ThreadsApiClient.ClassifyThreadsFailure(statusCode,
+            """{"error":{"code":190,"error_subcode":463,"type":"OAuthException","message":"Error validating access token: Session has expired."}}""");
 
-        Assert.True(isMissing);
+        Assert.Equal(ThreadsApiClient.ThreadsFailureKind.RefreshToken, failure);
     }
 
-    [Fact]
-    public void IsMissingThreadsContainerError_DoesNotTreatOtherBadRequestsAsMissingContainers()
+    [Theory]
+    [InlineData("""{"error":{"code":24,"error_subcode":4279009}}""", true)]
+    [InlineData("""{"error":{"code":24,"error_user_title":"Media Not Found"}}""", true)]
+    [InlineData("""{"error":{"code":100,"error_subcode":4279009,"error_user_title":"Media Not Found"}}""", false)]
+    public void ClassifyThreadsFailure_RequiresMediaNotFoundCodeForMissingContainer(string responseBody, bool missing)
     {
-        var isMissing = ThreadsApiClient.IsMissingThreadsContainerError(
-            """{"error":{"code":100,"error_subcode":4279009,"error_user_title":"Media Not Found"}}""");
+        var failure = ThreadsApiClient.ClassifyThreadsFailure(HttpStatusCode.BadRequest, responseBody);
 
-        Assert.False(isMissing);
+        var expected = missing ? ThreadsApiClient.ThreadsFailureKind.ContainerMissing : ThreadsApiClient.ThreadsFailureKind.Permanent;
+        Assert.Equal(expected, failure);
     }
 
     private static ThreadsApiClient CreateClient(

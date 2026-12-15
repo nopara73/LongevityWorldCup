@@ -19,11 +19,16 @@ public sealed class PublicLeaderboardSnapshot
     };
 
     public IReadOnlyList<PublicAthlete> Athletes { get; }
+    internal IReadOnlyList<ArchivedProfile> Archives { get; }
     internal JsonArray Source { get; }
 
-    public PublicLeaderboardSnapshot(JsonArray athletes, DateTime asOf)
+    public PublicLeaderboardSnapshot(JsonArray athletes, DateTime asOf, JsonArray? archivedProfiles = null)
     {
         Source = athletes;
+        Archives = archivedProfiles?.OfType<JsonObject>()
+            .Where(profile => profile["Disqualification"] is JsonObject)
+            .Select(profile => LeaderboardSnapshotBuilder.BuildArchivedProfile(profile, asOf))
+            .OrderBy(profile => profile.DisplayName, StringComparer.OrdinalIgnoreCase).ToArray() ?? [];
         var stats = PhenoStatsCalculator.BuildAll(athletes, asOf);
         var order = CompetitionRanking.SortByCompetitionRules(stats.Values
             .Where(s => s.DobUtc.HasValue)
@@ -71,12 +76,17 @@ public sealed class PublicLeaderboardSnapshot
         // Flag competitions compare the whole cohort, even on an old flag-filtered URL.
         var (flagNames, selectedFlags) = MatchFlags(byFlag ? [] : filters);
         var tracks = filters.Where(f => f.Equals("professional", StringComparison.OrdinalIgnoreCase) || f.Equals("amateur", StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var cohort = Order(view!).Where(a =>
-            (tracks.Length != 1 || a.IsPro == tracks[0].Equals("professional", StringComparison.OrdinalIgnoreCase)) &&
-            (divisions.Count == 0 || divisions.Contains(a.Row.Division)) &&
-            (generations.Count == 0 || generations.Contains(a.Row.Generation)) &&
-            (exclusive.Count == 0 || exclusive.Contains(a.Row.ExclusiveLeague)) &&
-            (flagNames is null || flagNames.Contains(a.Row.Flag))).ToList();
+        bool Matches(bool isPro, string division, string generation, string exclusiveLeague, string flag) =>
+            (tracks.Length != 1 || isPro == tracks[0].Equals("professional", StringComparison.OrdinalIgnoreCase)) &&
+            (divisions.Count == 0 || divisions.Contains(division)) &&
+            (generations.Count == 0 || generations.Contains(generation)) &&
+            (exclusive.Count == 0 || exclusive.Contains(exclusiveLeague)) &&
+            (flagNames is null || flagNames.Contains(flag));
+        var cohort = Order(view!).Where(a => Matches(a.IsPro, a.Row.Division, a.Row.Generation, a.Row.ExclusiveLeague, a.Row.Flag)).ToList();
+        // Search is applied by the client. A generation or flag can also surface
+        // archived profiles even when it has no remaining competitors.
+        var showArchives = !byFlag && (generations.Count > 0 || flagNames is not null)
+            && string.IsNullOrWhiteSpace(query["search"]) && view is "ultimate" or "pheno" or "bortz";
         var rows = RankedRows(cohort, view!);
         if (!byFlag) LeaderboardOrdering.Sort(rows, ordering);
         var railTitle = view switch
@@ -117,11 +127,18 @@ public sealed class PublicLeaderboardSnapshot
             var clockLabel = view == "ultimate" && cohortLabel.Length > 0 ? "" : FlagLeaderboard.Label(view!);
             railTitle = string.Join(' ', new[] { cohortLabel, clockLabel, view == "ultimate" ? "Flag League" : "by Flag" }.Where(s => s.Length > 0));
         }
+        var activeFilters = new List<(string Group, string Value)>();
+        if (tracks.Length == 1)
+            activeFilters.Add(("leagueTrack", tracks[0].Equals("professional", StringComparison.OrdinalIgnoreCase) ? "Professional" : "Amateur"));
+        activeFilters.AddRange(divisions.Select(value => ("division", value)));
+        activeFilters.AddRange(generations.Select(value => ("generation", value)));
+        activeFilters.AddRange(exclusive.Select(value => ("exclusiveLeague", value)));
+        activeFilters.AddRange(selectedFlags.Select(flag => ("flag", flag.Name)));
         return new PublicLeaderboardSelection(view!, new LeaderboardSnapshot(rows), railTitle, isDefault && !byFlag && !ordering.IsCustom)
         {
-            Filters = divisions.Concat(generations).Concat(exclusive)
-                .Concat(selectedFlags.Select(flag => flag.Name))
-                .Concat(tracks.Length == 1 ? new[] { tracks[0].Equals("professional", StringComparison.OrdinalIgnoreCase) ? "Professional" : "Amateur" } : []).Order(StringComparer.OrdinalIgnoreCase).ToArray(),
+            ActiveFilters = activeFilters,
+            Archives = showArchives ? Archives.Where(a => (view != "bortz" || a.IsPro) &&
+                Matches(a.IsPro, a.Division, a.Generation, a.ExclusiveLeague, a.Flag)).ToArray() : [],
             Flag = selectedFlags.Count == 1 ? selectedFlags[0] : null,
             Ordering = ordering,
             LeagueTitle = leagueTitle,
@@ -168,11 +185,12 @@ public sealed class PublicLeaderboardSnapshot
         return Athletes.Select(getValue).Concat(namedValues).Where(value => !string.IsNullOrEmpty(value) && filters.Contains(value, StringComparer.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
-    private IEnumerable<string> DistinctFlagNames() => Athletes.Select(a => a.Row.Flag).Distinct(StringComparer.Ordinal);
+    internal IEnumerable<string> DistinctFlagNames() =>
+        Athletes.Select(a => a.Row.Flag).Concat(Archives.Select(a => a.Flag)).Distinct(StringComparer.Ordinal);
 
     private (HashSet<string>? Names, IReadOnlyList<FlagRouteInfo> Routes) MatchFlags(string[] filters)
     {
-        if (filters.Length == 0 || Athletes.Count == 0) return (null, []);
+        if (filters.Length == 0) return (null, []);
 
         var requestedSlugs = filters.Select(FlagKey).ToHashSet(StringComparer.Ordinal);
         requestedSlugs.Remove(string.Empty);
@@ -250,7 +268,9 @@ public sealed record PublicAthlete(LeaderboardSnapshotRow Row, PhenoStatsCalcula
 
 public sealed record PublicLeaderboardSelection(string View, LeaderboardSnapshot Snapshot, string RailTitle, bool IsDefault)
 {
-    public IReadOnlyList<string> Filters { get; init; } = [];
+    internal IReadOnlyList<ArchivedProfile> Archives { get; init; } = [];
+    public IReadOnlyList<(string Group, string Value)> ActiveFilters { get; init; } = [];
+    public IReadOnlyList<string> Filters => ActiveFilters.Select(filter => filter.Value).Order(StringComparer.OrdinalIgnoreCase).ToArray();
     public FlagRouteInfo? Flag { get; init; }
     public IReadOnlyList<string> EmblemClasses { get; init; } = [];
     public string LeagueTitle { get; init; } = "";
