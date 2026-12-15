@@ -1283,17 +1283,6 @@
             };
         }
 
-        function overwritePhenoFormFromUrlParams() {
-            var params = new URLSearchParams(window.location.search);
-            var y = params.get('Year'), m = params.get('Month'), d = params.get('Day'), bd = params.get('Date');
-            if (y) { var yEl = document.getElementById('dob-year'); if (yEl) yEl.value = y; }
-            if (m) { var mEl = document.getElementById('dob-month'); if (mEl) mEl.value = m; }
-            if (y || m || d) { if (typeof updateDays === 'function') updateDays(); }
-            if (d) { var dEl = document.getElementById('dob-day'); if (dEl) dEl.value = d; }
-            if (bd && bloodDrawDateInput) bloodDrawDateInput.value = bd;
-            bioageFlow.fillPanelValues('pheno', key => params.get(key));
-        }
-
         function addSubmittedBiomarkerPlaceholder(placeholders, inputId, fieldNames, displayValueForUnit) {
             const latest = bioageFlow.getLatestBiomarkerValue(athlete, fieldNames);
             if (!latest) return null;
@@ -2011,7 +2000,7 @@
             if (isFake) {
                 fillFakeData();
             }
-            overwritePhenoFormFromUrlParams();
+            bioageFlow.fillPanelFromUrl('pheno', urlParams, updateDays);
 
             if (isUpdate && hasSelectedAthlete) {
                 hideMainProgress();
@@ -2093,7 +2082,7 @@
                 bioageFlow.restoreReportedCrp(stored.CrpReports?.[entry.Date]);
             }
             // Explicit links take precedence over an older result handoff.
-            overwritePhenoFormFromUrlParams();
+            bioageFlow.fillPanelFromUrl('pheno', urlParams, updateDays);
             // Expand cards for any field filled from URL (when no sessionStorage or in addition)
             ['wbc', 'lymphocyte', 'mcv', 'rcdw', 'albumin', 'ap', 'creatinine', 'glucose', 'crp'].forEach(id => {
                 const el = document.getElementById(id);

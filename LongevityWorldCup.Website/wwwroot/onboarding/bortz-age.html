@@ -1547,17 +1547,6 @@
             };
         }
 
-        function overwriteBortzFormFromUrlParams() {
-            var params = new URLSearchParams(window.location.search);
-            var y = params.get('Year'), m = params.get('Month'), d = params.get('Day'), bd = params.get('Date');
-            if (y) { var yEl = document.getElementById('dob-year'); if (yEl) yEl.value = y; }
-            if (m) { var mEl = document.getElementById('dob-month'); if (mEl) mEl.value = m; }
-            if (y || m || d) { if (typeof updateDays === 'function') updateDays(); }
-            if (d) { var dEl = document.getElementById('dob-day'); if (dEl) dEl.value = d; }
-            if (bd && bloodDrawDateInput) bloodDrawDateInput.value = bd;
-            bioageFlow.fillPanelValues('bortz', key => params.get(key));
-        }
-
         const bortzFieldIds = ['lymphocyte_percentage', 'neutrophil_percentage', 'monocyte_percentage', 'rbc', 'mcv', 'mch', 'rdw', 'albumin', 'urea', 'creatinine', 'cystatin_c', 'glucose', 'hba1c', 'cholesterol', 'apoa1', 'alt', 'alp', 'ggt', 'crp', 'shbg', 'vitamin_d'];
 
         function addSubmittedBiomarkerPlaceholder(placeholders, inputId, fieldNames, displayValueForUnit) {
@@ -2408,7 +2397,7 @@
             if (isFake) {
                 fillFakeData();
             }
-            overwriteBortzFormFromUrlParams();
+            bioageFlow.fillPanelFromUrl('bortz', urlParams, updateDays);
 
             if (isUpdate && hasSelectedAthlete) {
                 hideMainProgress();
@@ -2492,7 +2481,7 @@
                 bioageFlow.restoreReportedCrp(stored.CrpReports?.[entry.Date]);
             }
             // Explicit links take precedence over an older result handoff.
-            overwriteBortzFormFromUrlParams();
+            bioageFlow.fillPanelFromUrl('bortz', urlParams, updateDays);
             // Expand cards for any field filled from URL (when no sessionStorage or in addition)
             [...bortzFieldIds, 'wbc'].forEach(id => {
                 const el = document.getElementById(id);

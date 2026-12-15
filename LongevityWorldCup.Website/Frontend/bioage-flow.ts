@@ -134,6 +134,7 @@ interface LwcBioageFlowApi {
     isLiveInstrumentBound: () => boolean;
     readBiomarkerModelValue: (inputId: string, clock: BioageClock, useReference?: boolean) => number;
     fillPanelValues: (clock: BioageClock, read: (key: string) => unknown) => void;
+    fillPanelFromUrl: (clock: BioageClock, params: URLSearchParams, updateDays: () => void) => void;
     hasPanelPrefill: (clock: BioageClock, params: URLSearchParams) => boolean;
     readMeasuredPanel: (clock: BioageClock, age: number) => BioageMeasuredPanel | null;
     showPartialReview: (clock: BioageClock, panel: BioageMeasuredPanel) => void;
@@ -313,6 +314,21 @@ interface Window {
 
     function hasPanelPrefill(clock: BioageClock, params: URLSearchParams): boolean {
         return ['Year', 'Month', 'Day', 'Date', ...Object.keys(panelFields(clock))].some(key => params.has(key));
+    }
+
+    function fillPanelFromUrl(clock: BioageClock, params: URLSearchParams, updateDays: () => void): void {
+        const year = params.get('Year');
+        const month = params.get('Month');
+        const day = params.get('Day');
+        const draw = params.get('Date');
+        // Month and day options use unpadded numbers, even when the link uses 01–09.
+        const unpad = (value: string) => value.replace(/^0([1-9])$/, '$1');
+        if (year) document.querySelector<HTMLSelectElement>('#dob-year')!.value = year;
+        if (month) document.querySelector<HTMLSelectElement>('#dob-month')!.value = unpad(month);
+        if (year || month || day) updateDays();
+        if (day) document.querySelector<HTMLSelectElement>('#dob-day')!.value = unpad(day);
+        if (draw) document.querySelector<HTMLInputElement>('#blood-draw-date')!.value = draw;
+        fillPanelValues(clock, key => params.get(key));
     }
 
     function fillPanelValues(clock: BioageClock, read: (key: string) => unknown): void {
@@ -2968,6 +2984,7 @@ interface Window {
         isLiveInstrumentBound,
         readBiomarkerModelValue,
         hasPanelPrefill,
+        fillPanelFromUrl,
         fillPanelValues,
         readMeasuredPanel,
         showPartialReview,

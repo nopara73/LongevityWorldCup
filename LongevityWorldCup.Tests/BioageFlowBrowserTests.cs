@@ -10,6 +10,26 @@ public sealed class BioageFlowBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    [Theory]
+    [InlineData("pheno", 390)]
+    [InlineData("bortz", 1440)]
+    public async Task CalculatorLink_PreservesZeroPaddedBirthMonthAndDay(string clock, int width)
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync($"/{clock}-age?Year=1980&Month=02&Day=09&Date=2026-06-01");
+        await page.WaitForSelectorAsync(".bioage-biomarker-entry-ready");
+
+        await Assertions.Expect(page.Locator("#dob-month")).ToHaveValueAsync("2");
+        await Assertions.Expect(page.Locator("#dob-day")).ToHaveValueAsync("9");
+        await Assertions.Expect(page.Locator("#dob-day option[value='29']")).ToHaveCountAsync(1);
+        await Assertions.Expect(page.Locator("#dob-day option[value='30']")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator("#blood-draw-date")).ToHaveValueAsync("2026-06-01");
+    }
+
     [Fact]
     public async Task BortzAgeCalculator_ConfiguredCapsPlateauInRawLaboratoryUnits()
     {
