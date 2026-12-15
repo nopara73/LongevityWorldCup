@@ -66,7 +66,7 @@ public sealed class DocumentationMotionBrowserTests(PlaywrightBrowserFixture bro
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/ruleset");
         await page.EvaluateAsync("document.dispatchEvent(new Event('DOMContentLoaded'))");
-        Assert.Equal(4, await page.Locator(".ruleset-rule-toggle").CountAsync());
+        Assert.Equal(5, await page.Locator(".ruleset-rule-toggle").CountAsync());
         var rule = page.Locator(".ruleset-rule").First;
         var toggle = rule.Locator(".ruleset-rule-toggle");
         var heading = rule.Locator("h2");
@@ -141,6 +141,42 @@ public sealed class DocumentationMotionBrowserTests(PlaywrightBrowserFixture bro
         Assert.InRange(Math.Abs(await page.EvaluateAsync<double>("scrollY") - stopped), 0, 1);
         Assert.Equal("reader", await page.EvaluateAsync<string>("history.state.returnTo"));
         Assert.Equal(0, await page.Locator(".is-arriving").CountAsync());
+    }
+
+    [Fact]
+    public async Task BackToSectionLink_KeepsTheLaterReadingPositionAfterFontsSettle()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/ruleset#the-macleod-amendment");
+        await Assertions.Expect(page.Locator("#the-macleod-amendment")).ToBeInViewportAsync();
+
+        var historyLink = page.Locator("#where-to-go-next + ul a[href='/history']");
+        await historyLink.ClickAsync();
+        await page.WaitForURLAsync("**/history");
+
+        // On a slow connection the browser can restore the reader's position before fonts settle.
+        await page.AddInitScriptAsync("""
+            Object.defineProperty(document.fonts, "ready", {
+                configurable: true,
+                value: new Promise(resolve => window.finishFonts = resolve)
+            });
+            """);
+        await page.GoBackAsync();
+        await Assertions.Expect(historyLink).ToBeInViewportAsync();
+        await page.EvaluateAsync("""
+            async () => {
+                delete document.fonts.ready;
+                window.finishFonts(await document.fonts.ready);
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            }
+            """);
+
+        Assert.Equal("#the-macleod-amendment", new Uri(page.Url).Fragment);
+        await Assertions.Expect(historyLink).ToBeInViewportAsync();
     }
 
     [Fact]

@@ -68,7 +68,7 @@ internal static class ShareCardCanvas
         private string[] FallbackPaths { get; }
 
         internal bool Exist => AllPaths.All(File.Exists);
-        private IEnumerable<string> AllPaths => new[] { BoldPath, RegularPath, DisplayPath }.Concat(FallbackPaths);
+        internal IEnumerable<string> AllPaths => new[] { BoldPath, RegularPath, DisplayPath }.Concat(FallbackPaths);
 
         internal string Ticks => string.Join(",",
             AllPaths.Select(path =>
@@ -220,7 +220,7 @@ internal static class ShareCardCanvas
                 ctx.DrawImage(mark, new Point(LogoX, LogoY), 0.96f);
             });
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             log.LogWarning(ex, "Failed to draw share card logo.");
         }

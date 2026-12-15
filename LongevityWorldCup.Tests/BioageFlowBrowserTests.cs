@@ -44,8 +44,8 @@ public sealed class BioageFlowBrowserTests(
     }
 
     [Theory]
-    [InlineData("/pheno-age?update=1", "Glucose", "#glucose", "#glucoseUnit", "18.016", "94", "1", "5.2")]
-    [InlineData("/bortz-age?update=1", "Hemoglobin A1c (HbA1c)", "#hba1c", "#hba1cUnit", "0.0915", "5.4", "1", "35")]
+    [InlineData("/pheno-age?update=1", "Glucose", "#glucose", "#glucoseUnit", "18.016", "e.g. 94", "1", "e.g. 5.2")]
+    [InlineData("/bortz-age?update=1", "Hemoglobin A1c (HbA1c)", "#hba1c", "#hba1cUnit", "0.0915", "e.g. 5.4", "1", "e.g. 35")]
     public async Task UpdateBioageFlow_UsesSelectedAthleteAndKeepsUnitExamplesInSync(
         string path,
         string biomarkerHeader,
@@ -123,8 +123,8 @@ public sealed class BioageFlowBrowserTests(
     }
 
     [Theory]
-    [InlineData("/pheno-age?update=1", "#glucose", "#glucoseUnit", "18.016", "93.68", "1", "5.2")]
-    [InlineData("/bortz-age?update=1", "#hba1c", "#hba1cUnit", "0.0915", "5.35", "1", "35")]
+    [InlineData("/pheno-age?update=1", "#glucose", "#glucoseUnit", "18.016", "Last 93.68", "1", "Last 5.2")]
+    [InlineData("/bortz-age?update=1", "#hba1c", "#hba1cUnit", "0.0915", "Last 5.35", "1", "Last 35")]
     public async Task UpdateBioageFlow_UsesLastSubmittedResultsAsBiomarkerWatermarks(
         string path,
         string inputSelector,
@@ -323,8 +323,7 @@ public sealed class BioageFlowBrowserTests(
         var errors = new List<string>();
         page.PageError += (_, error) => errors.Add(error);
         await page.Clock.InstallAsync();
-        await page.GotoAsync(path, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await page.WaitForFunctionAsync("() => typeof window.LwcBioageFlow?.animateBioageResult === 'function'");
+        await OpenCalculatorForResultRevealAsync(page, path);
         await page.WaitForFunctionAsync(
             """
             () => Array.from(document.styleSheets).some(sheet => {
@@ -336,7 +335,6 @@ public sealed class BioageFlowBrowserTests(
                 }
             })
             """);
-        await page.WaitForFunctionAsync("() => window.__lwcPlayFlowScrollInitialized === true");
         await page.EvaluateAsync(
             "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
         await GuessMyAgeBrowserTests.PauseClockAsync(page);
@@ -858,10 +856,7 @@ public sealed class BioageFlowBrowserTests(
         var page = await context.NewPageAsync();
         var errors = new List<string>();
         page.PageError += (_, error) => errors.Add(error);
-        await page.GotoAsync("/pheno-age", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await page.WaitForFunctionAsync("() => typeof window.LwcBioageFlow?.animateBioageResult === 'function'");
-        // Let the shared startup scroll reset finish before bringing the result into view.
-        await page.WaitForFunctionAsync("() => window.__lwcPlayFlowScrollInitialized === true");
+        await OpenCalculatorForResultRevealAsync(page, "/pheno-age");
         await page.EvaluateAsync(
             "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
         await page.EvaluateAsync(
@@ -940,10 +935,7 @@ public sealed class BioageFlowBrowserTests(
         await page.BringToFrontAsync();
         var errors = new List<string>();
         page.PageError += (_, error) => errors.Add(error);
-        await page.GotoAsync("/pheno-age", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await page.WaitForFunctionAsync("() => typeof window.LwcBioageFlow?.animateBioageResult === 'function'");
-        // The shared scroll reset can run after the calculator helpers are available.
-        await page.WaitForFunctionAsync("() => window.__lwcPlayFlowScrollInitialized === true");
+        await OpenCalculatorForResultRevealAsync(page, "/pheno-age");
         await page.EvaluateAsync("() => document.fonts.ready");
         await page.EvaluateAsync(
             """
@@ -1018,6 +1010,22 @@ public sealed class BioageFlowBrowserTests(
         Assert.Equal("37.4", finalValues[0]);
         Assert.Equal("Your biological age is 37.4 years.", finalValues[1]);
         Assert.Empty(errors);
+    }
+
+    internal static async Task OpenCalculatorForResultRevealAsync(IPage page, string path)
+    {
+        // The live instrument clears incomplete results in a timer queued on pageshow.
+        // Let that reset run before inserting the synthetic result or pausing the clock.
+        await page.AddInitScriptAsync(
+            "window.addEventListener('pageshow', () => { window.__bioagePageShown = true; }, { once: true })");
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, path);
+        await page.WaitForFunctionAsync(
+            """
+            () => window.__bioagePageShown && window.__lwcPlayFlowScrollInitialized === true
+                && window.LwcBioageFlow?.isLiveInstrumentBound()
+                && typeof window.LwcBioageFlow.animateBioageResult === 'function'
+            """);
+        await page.EvaluateAsync("() => new Promise(resolve => setTimeout(resolve, 0))");
     }
 
     private static async Task<string> ExpandBiomarkerCardAsync(IPage page, string inputSelector)

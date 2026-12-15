@@ -280,10 +280,11 @@ public sealed class BioageKeyboardViewportBrowserTests(
             $"The focused biomarker must remain fully visible: input {state.InputTop}-{state.InputBottom}, "
             + $"visual viewport {state.VisualViewportTop}-{state.VisualViewportBottom}.");
         Assert.Equal("next", await biomarker.GetAttributeAsync("enterkeyhint"));
-        await page.EvaluateAsync(
-            """
-            () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-            """);
+
+        // Font swaps and the card's completion animation can still shift the scroll
+        // anchor. Start the manual scrolling check on the settled keyboard layout.
+        await page.EvaluateAsync("() => document.fonts.ready");
+        await WaitForFiniteAnimationsAsync(page);
 
         await page.EvaluateAsync("() => window.scrollTo({ top: 0, behavior: 'instant' })");
         await page.WaitForFunctionAsync("() => window.scrollY <= 1");

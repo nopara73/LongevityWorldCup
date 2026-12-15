@@ -44,10 +44,20 @@ public sealed class PublicEventApiDocument
     [JsonPropertyName("VisibleOnWebsite")]
     public required bool VisibleOnWebsite { get; init; }
 
+    /// <summary>Permanent relative path to the standalone article. Present only for a public CustomEvent.</summary>
+    [JsonPropertyName("ArticlePath")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ArticlePath { get; init; }
+
     /// <summary>Optional attached artwork for a CustomEvent, omitted when no artwork is configured.</summary>
     [JsonPropertyName("Artwork")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PublicEventArtworkDocument? Artwork { get; init; }
+
+    /// <summary>Placements and badges restored by this ruling, recorded at decision time for athlete Highlights.</summary>
+    [JsonPropertyName("Restorations")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CompetitionRuling.Restoration[]? Restorations { get; init; }
 }
 
 /// <summary>Attached public artwork and its destination. All three fields are present when Artwork is included.</summary>

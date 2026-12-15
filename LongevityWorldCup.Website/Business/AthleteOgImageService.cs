@@ -61,7 +61,8 @@ public sealed class AthleteOgImageService
         string MetricLabel,
         string Description,
         string? ProfilePicUrl,
-        string Signature);
+        string Signature,
+        bool Disqualified = false);
 
     public bool IsConfigured => File.Exists(_logoPath) && _fonts.Exist;
 
@@ -88,7 +89,19 @@ public sealed class AthleteOgImageService
                 normalized,
                 StringComparison.Ordinal));
         if (athleteJson is null)
-            return false;
+        {
+            if (_athletes.GetArchivedProfile(normalized) is not { } profile) return false;
+            var archivedName = profile["DisplayName"]?.GetValue<string>() ?? profile["Name"]!.GetValue<string>();
+            if (profile["Disqualification"]?["Deceased"]?.GetValue<bool>() == true) archivedName += " †";
+            const string heading = "Official ruling";
+            const string rulingText = "Disqualified from the Longevity World Cup. All results forfeited.";
+            var portrait = profile["ProfilePic"]?.GetValue<string>();
+            var version = ComputeSignature(normalized, "ultimate", 0, 0, archivedName, heading, "Disqualified",
+                "", "", rulingText, portrait, profile["ProfileImageId"]?.GetValue<string>());
+            payload = new AthleteOgPayload(normalized, normalized.Replace('_', '-'), "ultimate", archivedName,
+                heading, 0, 0, "Disqualified", "", "", rulingText, portrait, version, Disqualified: true);
+            return true;
+        }
         var athlete = athleteJson;
 
         var athleteName = athlete["DisplayName"]?.GetValue<string>() ?? athlete["Name"]?.GetValue<string>();
@@ -255,6 +268,11 @@ public sealed class AthleteOgImageService
         image.Mutate(ctx =>
         {
             ShareCardCanvas.DrawLines(ctx, _fonts, nameLines, nameFont, ShareCardCanvas.Ink, ColumnX, top, lineHeight);
+            if (payload.Disqualified)
+            {
+                DrawMetricTile(ctx, "DISQUALIFIED", "Competition status", Color.ParseHex("#FF7777"), ColumnX, tileY, ColumnWidth);
+                return;
+            }
             DrawMetricTile(ctx, $"#{payload.Rank.ToString(CultureInfo.InvariantCulture)}", payload.RankLabel, RankColor, ColumnX, tileY, tileWidth);
             DrawMetricTile(ctx, payload.MetricValue, payload.MetricLabel, ReductionColor, ColumnX + tileWidth + TileGap, tileY, tileWidth);
         });

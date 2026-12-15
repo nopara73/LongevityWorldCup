@@ -1120,6 +1120,7 @@
 
         /* Rules use the shared chapter tile, numbered by their own counter. */
         .documentation-document .ruleset-rule > h2 {
+            position: relative;
             counter-increment: ruleset-rule;
         }
 
@@ -1129,10 +1130,38 @@
 
         /* Collect flex lines using the longest word, not the entire title.
            If even that word exceeds a full line, break-word can still reflow it. */
-        .ruleset-rule-title {
+        .documentation-document a.ruleset-rule-title {
             flex: 1 1 min-content;
             min-width: 0;
             max-width: 100%;
+            color: inherit;
+            font-weight: inherit;
+            text-decoration: none;
+            text-wrap: balance;
+        }
+
+        .ruleset-rule-title::before {
+            content: "";
+            position: absolute;
+            inset: 0 auto 0 0;
+            width: 2.6rem;
+        }
+
+        .ruleset-rule-title svg {
+            width: .68em;
+            height: .68em;
+            margin-left: .35em;
+            color: var(--lwc-accent);
+        }
+
+        .documentation-document a.ruleset-rule-title:is(:hover, :focus-visible) {
+            color: var(--lwc-accent-hover);
+            text-decoration: underline;
+        }
+
+        .ruleset-rule-title:focus-visible {
+            outline: 3px solid var(--lwc-accent-bright);
+            outline-offset: 4px;
         }
 
         .documentation-nav a.documentation-nav-rule {
@@ -1277,7 +1306,8 @@
             --rule-head-top: 0rem;
         }
 
-        .has-rule-folds .ruleset-rule > h2 {
+        /* Reserve the toggle's space on first paint so adding it cannot rewrap a title. */
+        .ruleset-document .ruleset-rule > h2 {
             padding-right: 3.4rem;
         }
 
@@ -1428,7 +1458,7 @@
                 right: -0.55rem;
             }
 
-            .has-rule-folds .ruleset-rule > h2 {
+            .ruleset-document .ruleset-rule > h2 {
                 padding-right: 2.6rem;
             }
         }
@@ -1459,6 +1489,7 @@
             <a class="documentation-nav-level-2 documentation-nav-rule" href="#tracks">Tracks</a>
             <a class="documentation-nav-level-2 documentation-nav-rule" href="#point-system-ranking">Point system (ranking)</a>
             <a class="documentation-nav-level-2 documentation-nav-rule" href="#prizes-and-payouts">Prizes and payouts</a>
+            <a class="documentation-nav-level-2 documentation-nav-rule" href="#the-macleod-amendment">The MacLeod Amendment</a>
             <a class="documentation-nav-level-2" href="#faq">FAQ</a>
             <a class="documentation-nav-level-3" href="#general-questions">General questions</a>
             <a class="documentation-nav-level-3" href="#about-aging-clocks-and-testing">About aging clocks and testing</a>
@@ -1474,7 +1505,7 @@
 <p class="ruleset-lede">The Longevity World Cup is a competition between longevity athletes. The goal is to improve the results of biological aging clocks.</p>
 </div>
 <section class="ruleset-section ruleset-rule">
-<h2 id="seasons--schedule"><span class="ruleset-rule-title">Seasons &amp; schedule</span></h2>
+<h2 id="seasons--schedule"><a class="ruleset-rule-title" href="#seasons--schedule">Seasons &amp; schedule<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19"/></svg></a></h2>
 <div class="ruleset-rule-body" id="seasons--schedule-body">
 <ul>
 <li>A <strong>Season</strong> is the yearly competition window for <strong>seasonal clocks</strong> (for example the Season 2026 <a href="https://www.nature.com/articles/s42003-023-05456-z" target="_blank" rel="noopener noreferrer">bortz age</a> competition).</li>
@@ -1493,7 +1524,7 @@
 </div>
 </section>
 <section class="ruleset-section ruleset-rule">
-<h2 id="tracks"><span class="ruleset-rule-title">Tracks</span></h2>
+<h2 id="tracks"><a class="ruleset-rule-title" href="#tracks">Tracks<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19"/></svg></a></h2>
 <div class="ruleset-rule-body" id="tracks-body">
 <p>The Longevity World Cup has multiple tracks: <strong>Amateur</strong> and <strong>Professional</strong>. These use different clocks and rules.</p>
 <ul>
@@ -1503,7 +1534,7 @@
 </div>
 </section>
 <section class="ruleset-section ruleset-rule">
-<h2 id="point-system-ranking"><span class="ruleset-rule-title">Point system (ranking)</span></h2>
+<h2 id="point-system-ranking"><a class="ruleset-rule-title" href="#point-system-ranking">Point system (ranking)<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19"/></svg></a></h2>
 <div class="ruleset-rule-body" id="point-system-ranking-body">
 <ul>
 <li>What counts is <strong>biological age reduction</strong>: the more your biological age is below your chronological age, the higher you rank.</li>
@@ -1511,7 +1542,7 @@
 <ul>
 <li>For <strong>all-time clocks</strong> (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5940111/pdf/aging-10-101414.pdf" target="_blank" rel="noopener noreferrer">pheno age</a>), the site uses your <strong>greatest biological age reduction</strong> across your full submission history, comparing each result with your chronological age at that test.</li>
 <li>For <strong>seasonal clocks</strong> (<a href="https://www.nature.com/articles/s42003-023-05456-z" target="_blank" rel="noopener noreferrer">bortz age</a>), the site uses your <strong>greatest biological age reduction</strong> achieved during the 2026 season’s valid window, comparing each result with your chronological age at that test.</li>
-<li><strong>Partial or non-same-day submissions are not allowed for a given clock</strong>. Required biomarkers must come from the same blood draw or report date.</li>
+<li><strong>You can submit partial results.</strong> Each clock scores only when all its required biomarkers come from the same blood draw or report date.</li>
 </ul>
 </li>
 <li>The competition also uses <strong>leagues</strong> (for example generation-based or other category-based rankings). You can rank globally and still compete within your generation league.</li>
@@ -1529,7 +1560,7 @@
 </div>
 </section>
 <section class="ruleset-section ruleset-rule">
-<h2 id="prizes-and-payouts"><span class="ruleset-rule-title">Prizes and payouts</span></h2>
+<h2 id="prizes-and-payouts"><a class="ruleset-rule-title" href="#prizes-and-payouts">Prizes and payouts<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19"/></svg></a></h2>
 <div class="ruleset-rule-body" id="prizes-and-payouts-body">
 <ul>
 <li>Prize money is awarded to the top three athletes in the Ultimate League.</li>
@@ -1550,6 +1581,14 @@
 </div>
 </div>
 </figure>
+</div>
+</section>
+<section class="ruleset-section ruleset-rule">
+<h2 id="the-macleod-amendment"><a class="ruleset-rule-title" href="#the-macleod-amendment">The MacLeod Amendment<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19"/></svg></a></h2>
+<div class="ruleset-rule-body" id="the-macleod-amendment-body">
+<p>Competitors may reduce their own biological age. They may not reduce another competitor’s life expectancy.</p>
+<p>An athlete who deliberately harms another competitor, attempts to do so or sabotages their results may be disqualified and forfeit all results, badges and prizes.</p>
+<p>Review <a href="https://www.youtube.com/watch?v=DegHehO_nfc" target="_blank" rel="noopener noreferrer">the security footage</a> of the incident that set this precedent, or <a href="/history#2026-december---the-macleod-ruling">read the ruling</a>.</p>
 </div>
 </section>
 <section class="ruleset-section ruleset-faq">
@@ -1834,6 +1873,10 @@
                 const toggle = makeToggle("ruleset-rule-toggle", body, heading);
                 toggle.setAttribute("aria-expanded", "true");
                 toggle.addEventListener("click", () => setRuleOpen(rule, rule.classList.contains("is-folded")));
+                // Following a link to the current hash does not fire hashchange.
+                heading.querySelector(".ruleset-rule-title")?.addEventListener("click", event => {
+                    if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) setRuleOpen(rule, true, false);
+                });
                 body.addEventListener("beforematch", () => setRuleOpen(rule, true, false));
             });
             document.querySelector(".ruleset-document")?.classList.add("has-rule-folds");

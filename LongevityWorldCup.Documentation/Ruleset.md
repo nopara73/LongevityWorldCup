@@ -19,7 +19,7 @@ The Longevity World Cup has multiple tracks: **Amateur** and **Professional**. T
 - You can submit as many tests as you want. Result updates are free unless you’re upgrading from Amateur to Pro.
   - For **all-time clocks** ([pheno age](https://pmc.ncbi.nlm.nih.gov/articles/PMC5940111/pdf/aging-10-101414.pdf)), the site uses your **greatest biological age reduction** across your full submission history, comparing each result with your chronological age at that test.
   - For **seasonal clocks** ([bortz age](https://www.nature.com/articles/s42003-023-05456-z)), the site uses your **greatest biological age reduction** achieved during the 2026 season’s valid window, comparing each result with your chronological age at that test.
-  - **Partial or non-same-day submissions are not allowed for a given clock**. Required biomarkers must come from the same blood draw or report date.
+  - **You can submit partial results.** Each clock scores only when all its required biomarkers come from the same blood draw or report date.
 - The competition also uses **leagues** (for example generation-based or other category-based rankings). You can rank globally and still compete within your generation league.
 
 ![Multiple submissions may improve ranking but can mean extra lab costs. One strategic submission may miss the optimum.](https://github.com/user-attachments/assets/968fc0b2-3389-40a3-93e9-4a415f565b11)
@@ -30,6 +30,14 @@ The Longevity World Cup has multiple tracks: **Amateur** and **Professional**. T
 - Payouts are made in Bitcoin in mid-January. If you need a Bitcoin wallet, we'll help you set one up. We recommend [Green Wallet](https://blockstream.com/green/) for mobile or [Wasabi Wallet](https://wasabiwallet.io/) for desktop. Fun fact: Wasabi Wallet and the Longevity World Cup share the same creator.
 
 ![Prize money timeline from Bitcoin donations through allocation, costs, prize pool funding, optional wallet setup, and mid-January payouts](https://github.com/user-attachments/assets/9a41f400-92a1-496d-8553-b727186580b2)
+
+## The MacLeod Amendment
+
+Competitors may reduce their own biological age. They may not reduce another competitor’s life expectancy.
+
+An athlete who deliberately harms another competitor, attempts to do so or sabotages their results may be disqualified and forfeit all results, badges and prizes.
+
+Review [the security footage](https://www.youtube.com/watch?v=DegHehO_nfc) of the incident that set this precedent, or [read the ruling](/history#2026-december---the-macleod-ruling).
 
 ## FAQ
 

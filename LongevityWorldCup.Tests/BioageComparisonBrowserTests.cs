@@ -92,15 +92,15 @@ public sealed class BioageComparisonBrowserTests(PlaywrightBrowserFixture browse
             ColorScheme = theme == "dark" ? ColorScheme.Dark : ColorScheme.Light
         });
         var page = await OpenAsync(context, clock);
-        await page.EvaluateAsync("""
-            () => {
-                document.documentElement.style.fontSize = '200%';
-                for (const input of document.querySelectorAll('.biomarker-card input[type="text"]')) {
-                    input.value = input.placeholder;
-                    input.dispatchEvent(new Event('input', {bubbles:true}));
-                }
-            }
-            """);
+        await page.EvaluateAsync("() => document.documentElement.style.fontSize = '200%'");
+        if (clock == "bortz")
+        {
+            await FlowActionDockBrowserTests.FillBortzBiomarkersAsync(page);
+        }
+        else
+        {
+            await FlowActionDockBrowserTests.FillPhenoBiomarkersAsync(page);
+        }
         await page.EvaluateAsync("() => document.fonts.ready");
         Assert.Equal(clock == "pheno" ? 9 : 22, await page.Locator(".bioage-input-comparison-chip:visible").CountAsync());
         Assert.True(await page.EvaluateAsync<bool>("""
