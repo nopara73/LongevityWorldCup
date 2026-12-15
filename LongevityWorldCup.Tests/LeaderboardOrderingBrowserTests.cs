@@ -1111,8 +1111,11 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
     [InlineData(390, "/leaderboard?sort=pheno")]
     [InlineData(390, "/leaderboard?sort=crp&then=lastTest")]
     [InlineData(390, "/leaderboard?sort=metric&then=age&thenDir=desc")]
+    [InlineData(390, "/leaderboard?sort=name&then=metric")]
+    [InlineData(390, "/leaderboard?sort=age&then=metric", 125)]
     [InlineData(768, "/leaderboard?sort=pheno&then=age")]
-    public async Task PhoneAndTabletOrders_ClearTheRankRailAndKeepEachAthleteOnOneLine(int width, string url)
+    [InlineData(769, "/leaderboard?sort=age&then=metric")]
+    public async Task PhoneAndTabletOrders_KeepSelectedValuesInOrderAndClearOfTheRankRail(int width, string url, int textPercent = 100)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -1122,36 +1125,60 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
         var page = await context.NewPageAsync();
         await NavigateAsync(page, url);
         await Loaded(page);
+        if (textPercent != 100)
+            await page.EvaluateAsync("percent => document.documentElement.style.fontSize = percent + '%'", textPercent);
         await page.EvaluateAsync("scrollTo({top:3000, behavior:'instant'})");
-        await page.WaitForFunctionAsync("() => document.querySelector('.lb-rail.is-visible') && !document.querySelector('.lb-rail').inert");
+        if (width <= 768)
+            await page.WaitForFunctionAsync("() => document.querySelector('.lb-rail.is-visible') && !document.querySelector('.lb-rail').inert");
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
         var problems = await page.EvaluateAsync<string[]>("""
             () => {
                 const problems = [];
-                const rail = document.querySelector('.lb-rail').getBoundingClientRect();
-                const text = element => { const range = document.createRange(); range.selectNodeContents(element); return range.getBoundingClientRect(); };
-                const keys = [1, 2].map(level => document.querySelector(`#athleteLeaderboard thead th[data-order-level="${level}"]`)?.dataset.orderKey).filter(Boolean);
-                const cellFor = (row, key) => row.querySelector(key === 'metric' ? ':scope > .age-reduction-td' : `:scope > td[data-order-key="${key}"]`);
                 const table = document.querySelector('#athleteLeaderboard > table');
-                const stacked = table.getBoundingClientRect().width <= 32 * parseFloat(getComputedStyle(table).fontSize);
-                for (const key of keys) {
-                    const label = text(document.querySelector(`#athleteLeaderboard thead th[data-order-key="${key}"] .order-heading-label`));
-                    if (label.right > rail.left - 1) problems.push(`The ${key} heading runs under the rank rail.`);
+                const rail = document.querySelector('.lb-rail.is-visible')?.getBoundingClientRect();
+                if (!!rail !== (innerWidth <= 768)) problems.push('Unexpected rank rail visibility.');
+                const edge = rail ? rail.left - 1 : table.getBoundingClientRect().right;
+                const text = element => { const range = document.createRange(); range.selectNodeContents(element); return range.getBoundingClientRect(); };
+                const em = table.getBoundingClientRect().width / parseFloat(getComputedStyle(table).fontSize);
+                const stacked = em <= 32;
+                const below = em <= 18.75;
+                const inOrder = (first, second) => stacked
+                    ? first.bottom <= second.top + 1 && Math.abs(first.right - second.right) <= 1
+                    : first.right <= second.left + 1;
+                // Name is the identity column, even when it is one of the sort keys.
+                const headings = [1, 2].map(level => table.querySelector(`thead th[data-order-level="${level}"]`))
+                    .filter(header => header && header.dataset.orderKey !== 'name');
+                for (const heading of headings) {
+                    const button = heading.querySelector('button');
+                    const { x, y, width, height } = button.getBoundingClientRect();
+                    if (!button.contains(document.elementFromPoint(x + width / 2, y + height / 2)))
+                        problems.push(`The pinned ${heading.dataset.orderKey} heading cannot be reached.`);
                 }
-                const rows = [...document.querySelectorAll('#athleteLeaderboard tbody tr[data-athlete-name]')]
-                    .filter(row => { const box = row.getBoundingClientRect(); return box.height && box.bottom > rail.top && box.top < rail.bottom; });
-                if (rows.length < 5) problems.push(`Only ${rows.length} rows run beside the rank rail.`);
-                for (const row of rows) {
+                const labels = headings.map(header => header.querySelector('.leaderboard-metric-heading, .order-heading-label'));
+                if (!labels.length || labels.some(label => text(label).right > edge)) problems.push('Missing or obscured ordered heading.');
+                if (labels.length === 2 && !inOrder(...labels.map(label => label.getBoundingClientRect())))
+                    problems.push('The headings do not follow the selected order.');
+                const rows = [...table.querySelectorAll('tbody tr[data-athlete-name]')];
+                const visible = rows.filter(row => {
+                    const box = row.getBoundingClientRect();
+                    return box.height && box.bottom > (rail?.top ?? 0) && box.top < (rail?.bottom ?? innerHeight);
+                });
+                if (visible.length < (below ? 3 : 5)) problems.push(`Only ${visible.length} rows in view.`);
+                if (rows.some(row => text(row.querySelector('.athlete-name')).right > edge)) problems.push('A name runs under the rail.');
+                for (const row of visible) {
                     const athlete = row.querySelector('.athlete-td').getBoundingClientRect();
-                    const values = keys.map(key => cellFor(row, key));
-                    for (const cell of values) {
+                    const values = headings.map(({dataset: {orderKey: key}}) =>
+                        row.querySelector(key === 'metric' ? ':scope > .age-reduction-td' : `:scope > td[data-order-key="${key}"]`));
+                    for (const [index, cell] of values.entries()) {
                         const box = text(cell);
-                        if (box.right > rail.left - 1) problems.push(`${row.dataset.athleteName}: a selected value runs under the rank rail.`);
-                        if (box.top < athlete.top - 1 || box.bottom > athlete.bottom + 1) problems.push(`${row.dataset.athleteName}: a selected value leaves the athlete's line.`);
+                        if (box.right > edge) problems.push(`${row.dataset.athleteName}: a selected value runs under the rank rail.`);
+                        if (Math.abs(box.right - labels[index].getBoundingClientRect().right) > 1) problems.push('Misaligned heading and value.');
+                        if (below ? box.top < athlete.bottom - 1 : box.top < athlete.top - 1 || box.bottom > athlete.bottom + 1)
+                            problems.push(`${row.dataset.athleteName}: a selected value is misplaced relative to the athlete.`);
                     }
-                    if (stacked && values.length === 2) {
-                        const [first, second] = values.map(text);
-                        if (first.bottom > second.top + 1 || Math.abs(first.right - second.right) > 1) problems.push(`${row.dataset.athleteName}: the then-by value is not under the order-by value.`);
+                    if (values.length !== 2) continue;
+                    if (!inOrder(...values.map(text))) problems.push(`${row.dataset.athleteName}: incorrect value order.`);
+                    if (stacked && !below) {
                         const size = cell => parseFloat(getComputedStyle(cell.querySelector('.age-reduction') ?? cell).fontSize);
                         if (size(values[1]) >= size(values[0])) problems.push('The then-by value reads as loud as the order-by value.');
                     }
