@@ -265,7 +265,7 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
 @media (max-width:768px) {
     #athleteLeaderboard.has-rank-rail.leaderboard--ordered > table > thead > tr,
     #athleteLeaderboard.has-rank-rail.leaderboard--ordered > table > tbody > tr[data-athlete-name] {
-        padding-right:clamp(.75rem,100cqi - 10rem,calc(var(--rail-clearance, 48px) + 8px));
+        padding-right:clamp(.75rem,100% - 10rem,calc(var(--rail-clearance, 48px) + 8px));
     }
 }
 @media (max-width:360px) {
