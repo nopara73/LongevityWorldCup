@@ -78,7 +78,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
     [InlineData("pheno", 1280)]
     [InlineData("bortz", 390)]
     [InlineData("bortz", 1280)]
-    public async Task UpdateDraft_RestoresRawValuesAndCalculatesThemAfterReloadAndProofReturn(string clock, int width)
+    public async Task UpdateDraft_RestoresRawValuesAndSubmitsOnlyThoseValuesAfterReloadAndProofReturn(string clock, int width)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.Reduce });
         var page = await context.NewPageAsync();
@@ -95,11 +95,12 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await page.Locator("#calculateBioageButton").ClickAsync();
         await Assertions.Expect(page.Locator($"#{clock}AgeResult.show")).ToBeVisibleAsync();
         await ContinueToProofsAsync(page);
-        var stored = await page.EvaluateAsync<JsonElement>("() => JSON.parse(sessionStorage.getItem('biomarkerData')).Biomarkers[0]");
+        using var handoff = JsonDocument.Parse(await page.EvaluateAsync<string>("() => sessionStorage.getItem('biomarkerData')"));
+        var stored = handoff.RootElement.GetProperty("Biomarkers")[0];
         Assert.Equal("2026-09-01", stored.GetProperty("Date").GetString());
         Assert.Equal(5.2, stored.GetProperty("Wbc1000cellsuL").GetDouble(), 6);
         Assert.Equal(5, stored.GetProperty("GluMmolL").GetDouble(), 6);
-        Assert.Equal(45, stored.GetProperty("AlbGL").GetDouble());
+        Assert.Equal(["Date", "GluMmolL", "Wbc1000cellsuL"], stored.EnumerateObject().Select(p => p.Name).Order());
         Assert.Equal($"bioageDraft:{clock}:update:Draft%20Test%20Athlete:v1", await page.EvaluateAsync<string>("() => sessionStorage.getItem('biomarkerDraftKey')"));
 
         await page.GoBackAsync();
@@ -134,7 +135,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await FillMarkerAsync(page, "glucose", "90.08", "18.016");
         await page.Locator("#calculateBioageButton").ClickAsync();
         await Assertions.Expect(page.Locator($"#{clock}AgeResult.show")).ToBeVisibleAsync();
-        await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("45");
+        await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("");
         await ContinueToProofsAsync(page);
 
         var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -170,7 +171,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
     [Theory]
     [InlineData("pheno")]
     [InlineData("bortz")]
-    public async Task CachedReturn_LateChangeCannotPromoteCarryoverIntoRawDraft(string clock)
+    public async Task CachedReturn_LateChangeKeepsUnmeasuredFieldsBlank(string clock)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -183,9 +184,8 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-09-01");
         await FillMarkerAsync(page, "wbc", "5.2");
         await page.Locator("#calculateBioageButton").ClickAsync();
-        await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("45");
-        // A late native commit or restored form event must not turn a value
-        // filled by calculation into an explicit edit while the view is cached.
+        await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("");
+        // A late native commit while the page is cached must keep the raw draft intact.
         await RunCachedReturnAsync(page, () => page.EvaluateAsync("""
             () => {
                 window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted:true}));
@@ -209,7 +209,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
     [Theory]
     [InlineData("pheno")]
     [InlineData("bortz")]
-    public async Task ProofReturn_ReadyModulesCannotRestoreCalculatedCarryoverOverTheRawDraft(string clock)
+    public async Task ProofReturn_ReadyModulesPreserveTheRawDraft(string clock)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -241,7 +241,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         Assert.True(readyGates > 0, "The return must exercise the controlled module-loading order.");
         await Assertions.Expect(page.Locator("#wbc")).ToHaveValueAsync("5.2");
         await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("");
-        Assert.Equal(45, await page.EvaluateAsync<double>("() => JSON.parse(sessionStorage.getItem('biomarkerData')).Biomarkers[0].AlbGL"));
+        Assert.True(await page.EvaluateAsync<bool>("() => !('AlbGL' in JSON.parse(sessionStorage.getItem('biomarkerData')).Biomarkers[0])"));
     }
 
     [Theory]
@@ -358,6 +358,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await SelectAthleteAsync(page);
         await OpenCalculatorAsync(page, clock);
         await FillMarkerAsync(page, "wbc", "5.2");
+        await FillMarkerAsync(page, "albumin", "43");
         if (calculated)
         {
             await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-09-01");
@@ -368,6 +369,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await page.GotoAsync($"/{clock}-age?update=1&Wbc1000cellsuL=7.3&Date=2026-09-02");
         await WaitForEntryAsync(page);
         await Assertions.Expect(page.Locator("#wbc")).ToHaveValueAsync("7.3");
+        await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("");
         await Assertions.Expect(page.Locator("#blood-draw-date")).ToHaveValueAsync("2026-09-02");
     }
 
@@ -393,7 +395,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
     [Theory]
     [InlineData("pheno")]
     [InlineData("bortz")]
-    public async Task CachedUpdateReturn_KeepsCarriedValuesOutOfTheRawDraft(string clock)
+    public async Task CachedUpdateReturn_KeepsUnmeasuredValuesBlank(string clock)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce });
         var page = await context.NewPageAsync();
@@ -403,7 +405,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await FillMarkerAsync(page, "wbc", "5.2");
         await page.Locator("#calculateBioageButton").ClickAsync();
         await Assertions.Expect(page.Locator($"#{clock}AgeResult.show")).ToBeVisibleAsync();
-        await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("45");
+        await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("");
 
         // Keep the calculated DOM alive, as the browser back/forward cache does.
         await RunCachedReturnAsync(page, () => page.EvaluateAsync("() => { window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted:true})); window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true})); }"));

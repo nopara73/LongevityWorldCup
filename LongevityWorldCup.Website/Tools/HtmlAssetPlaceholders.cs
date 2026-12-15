@@ -118,6 +118,7 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_TYPE_SYSTEM_CSS}}"] = "/css/type-system.css",
         ["{{ASSET_LAYOUT_SYSTEM_CSS}}"] = "/css/layout-system.css",
         ["{{ASSET_DEPTH_SYSTEM_CSS}}"] = "/css/depth-system.css",
+        ["{{ASSET_DARK_SYSTEM_CSS}}"] = "/css/dark-system.css",
         ["{{ASSET_HOMEPAGE_FIRST_SCREEN_CSS}}"] = "/css/homepage-first-screen.css",
         ["{{ASSET_HOMEPAGE_CSS}}"] = "/css/homepage.css",
         ["{{ASSET_HOMEPAGE_JS}}"] = "/js/homepage.js",

@@ -82,10 +82,10 @@ internal static partial class ApplicationPaymentPolicy
                 isUpgrade: false);
     }
 
-    public static bool HasBortzBiomarkersWithoutBortzResult(ApplicantData applicantData)
+    public static bool HasCompleteBortzPanelWithoutResult(ApplicantData applicantData)
     {
         return string.IsNullOrWhiteSpace(applicantData.ChronoBortzDifference)
-            && applicantData.Biomarkers?.Any(BiomarkerPanelRequirements.HasAnyBortzOnlyValue) is true;
+            && applicantData.Biomarkers?.Any(BiomarkerPanelRequirements.HasCompleteBortzPanel) is true;
     }
 
     private static ApplicationPaymentDecision CreateAmateurDecision(ApplicantData applicantData)

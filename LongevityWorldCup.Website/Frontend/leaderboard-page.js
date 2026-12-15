@@ -5077,11 +5077,23 @@ function syncRankingChildren(parent, source) {
     while (parent.childNodes.length > children.length) parent.lastChild.remove();
 }
 
+// Follow the calculator's clock only for the matched profile, not the next athlete browsed.
+function bloodworkMatchClock(athleteData) {
+    const opener = athleteDialogReturnFocus?.element;
+    const clock = opener?.dataset.bloodworkClock;
+    if (clock !== 'pheno' && clock !== 'bortz') return undefined;
+    return normalizeAthleteSlugForLookup(getAthleteSlugFromProfileLink(opener)) ===
+        normalizeAthleteSlugForLookup(athleteData.athleteSlug || athleteData.name) ? clock : undefined;
+}
+
 function renderProfileRankings(athleteData, ultimateRank) {
     const rankings = getRuntimeElementById('athleteRankings');
     const ultimateRankText = getModalRankText(ultimateRank);
     const rankingViews = ['bortz', 'pheno', 'bortz-improvement', 'pheno-improvement', 'crowd'];
-    const bestView = (athleteData.bestRankCandidates || [])
+    const matchClock = bloodworkMatchClock(athleteData);
+    const matchView = matchClock && athleteData.bestRankCandidates?.find(candidate =>
+        candidate.leagueType === matchClock && candidate.rank !== ultimateRank);
+    const bestView = matchView || (athleteData.bestRankCandidates || [])
         .filter(candidate => rankingViews.includes(candidate.leagueType)
             && candidate.href && getModalRankText(candidate.rank)
             && (!ultimateRankText || candidate.rank < Number(ultimateRank)))
@@ -6149,7 +6161,7 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
             // Commit result text and controls with this identity. Only the
             // canvas dependency and construction wait until after its first paint.
             generateAgeVisualization(bioAge, chronoAge, athleteData, athleteResults, biomarkerHistory.clockResults,
-                () => window.ensureChartJs());
+                () => window.ensureChartJs(), bloodworkMatchClock(athleteData));
             if (!modalContent) {
                 console.error('Modal content element not found');
                 return;
@@ -7891,6 +7903,9 @@ function installLeaderboardTableHeightObserver() {
         if (icon) leaderboardTableResizeObserver.observe(icon);
     }
 
+    // Font swaps can shrink the table before ResizeObserver queues the next frame.
+    // Update the sidebar and minimum height before the homepage restores scroll anchoring.
+    document.fonts.addEventListener('loadingdone', scheduleLeaderboardTableHeightSync);
     scheduleLeaderboardTableHeightSync();
 }
 

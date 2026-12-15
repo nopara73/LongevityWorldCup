@@ -461,9 +461,14 @@ const eventsPageAssets = document.currentScript.dataset;
         return Number.isFinite(n)?n:null;
     }
 
+    const tokenPatterns = new Map();
     function extractToken(text, key){
-        const escapedKey = String(key||"").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const rx = new RegExp(`${escapedKey}\\[(.*?)\\]`);
+        let rx = tokenPatterns.get(key);
+        if (!rx) {
+            const escapedKey = String(key||"").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            rx = new RegExp(`${escapedKey}\\[(.*?)\\]`);
+            tokenPatterns.set(key, rx);
+        }
         const m = rx.exec(String(text));
         return m ? m[1] : null;
     }
@@ -881,23 +886,27 @@ const eventsPageAssets = document.currentScript.dataset;
     }
 
     function groupBadgeBursts(rows, windowMs=60000){
+        // Preserve arrival order within each award stream. Looking for the
+        // next badge by walking the rest of the entire feed was quadratic.
+        const lastByKey = new Map();
+        const nextAward = new Map();
+        rows.forEach((row, index) => {
+            if (row?.type !== EVENT_TYPE.BadgeAward || !row.primarySlug || !row.occurredAt
+                || String(row.badgeLabel || "").trim().toLowerCase() === "podcast") return;
+            const key = row.badgeBurstKey || row.primarySlug;
+            if (lastByKey.has(key)) nextAward.set(lastByKey.get(key), index);
+            lastByKey.set(key, index);
+        });
+
         const out=[];
         const removed=new Set();
         for(let i=0;i<rows.length;i++){
             if(removed.has(i)) continue;
             const r=rows[i];
-            if(!(r && r.type===EVENT_TYPE.BadgeAward && r.primarySlug && r.occurredAt)){
+            if(!nextAward.has(i)){
                 out.push(r);
                 continue;
             }
-
-            const badgeKey = String(r.badgeLabel||"").trim().toLowerCase();
-            if(badgeKey === "podcast"){
-                out.push(r);
-                continue;
-            }
-
-            const groupKey = r.badgeBurstKey || r.primarySlug;
 
             const t0=+new Date(r.occurredAt);
             if(!Number.isFinite(t0)){ out.push(r); continue; }
@@ -909,17 +918,9 @@ const eventsPageAssets = document.currentScript.dataset;
                 items.push({ label:r.badgeLabel||"badge", prevSlug:r.prevSlug||null, leagueCategory:r.leagueCategory||null, leagueValue:r.leagueValue||null, place:r.place??null });
             }
 
-            for(let j=i+1;j<rows.length;j++){
+            for (let j = nextAward.get(i); j !== undefined; j = nextAward.get(j)) {
                 if(removed.has(j)) continue;
                 const x=rows[j];
-                if(!(x && x.type===EVENT_TYPE.BadgeAward && x.primarySlug && x.occurredAt)) continue;
-
-                const xGroupKey = x.badgeBurstKey || x.primarySlug;
-                if(xGroupKey !== groupKey) continue;
-
-                const xBadgeKey = String(x.badgeLabel||"").trim().toLowerCase();
-                if(xBadgeKey === "podcast") continue;
-
                 const tj=+new Date(x.occurredAt);
                 if(!Number.isFinite(tj)) continue;
                 if(tj>=t0 && tj<end){
@@ -1676,7 +1677,9 @@ const eventsPageAssets = document.currentScript.dataset;
         let card = null, anchor = null, showTimer = 0, hideTimer = 0, pressTimer = 0, leaveTimer = 0;
         let pendingPreview = null;
         let pressing = false, pressStart = null, suppressClickFor = null;
-        let scrollX = window.scrollX, scrollY = window.scrollY;
+        // Each preview records its own scroll position when it is requested.
+        // Reading it during parsing would force layout of the unfinished page.
+        let scrollX, scrollY;
 
         function rememberScroll(){
             scrollX = window.scrollX;
@@ -1908,7 +1911,8 @@ const eventsPageAssets = document.currentScript.dataset;
         }
         window.addEventListener('scroll', () => {
             // Ignore delayed notifications for a scroll already accounted for.
-            if (scrollX !== window.scrollX || scrollY !== window.scrollY) resetAfterViewportChange();
+            if ((anchor || pendingPreview || pressing) && (scrollX !== window.scrollX || scrollY !== window.scrollY))
+                resetAfterViewportChange();
         }, { passive: true });
         window.addEventListener('resize', resetAfterViewportChange, { passive: true });
         const refitOpenPreview = () => { if (anchor && !card.hidden) place(anchor); };
@@ -2131,7 +2135,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 && url
                 && !isSelfRow
                 && (linkNames || openLinksInNewTab);
-            const avatarLoadingAttrs = idx < 10
+            const avatarLoadingAttrs = idx < options.eagerRows
                 ? `loading="eager" fetchpriority="high"`
                 : `loading="lazy" fetchpriority="low"`;
 
@@ -2754,6 +2758,16 @@ const eventsPageAssets = document.currentScript.dataset;
         expandedEvents.forEach(id => renderedTimelineRows.get(id)?._setCustomEventExpanded?.(true));
 
         markFeedGroups(tbody);
+        if (options.fitRows) {
+            // Measure all candidates together, then discard the surplus before
+            // revealing the feed or recording which events the visitor has seen.
+            const keep = options.fitRows(table, units.map(([row]) => row), timelineFocus?.eventId);
+            if (keep < units.length) {
+                for (const unit of units.slice(keep)) for (const node of unit) node.remove();
+                rows.length = keep;
+                markFeedGroups(tbody);
+            }
+        }
         if (chapters) window.highlightsFigures?.watch(table.querySelectorAll('tr.main-row'));
         if (chapters) mountFeedMore(table);
         table.closest('.events-board').style.removeProperty('min-height');
@@ -3135,7 +3149,17 @@ const eventsPageAssets = document.currentScript.dataset;
         const eventsReq=window.getSharedEvents(!useSharedEvents);
         const athletesReq=window.getSharedAthletes(live);
 
-        return Promise.all([eventsReq,athletesReq]).then(([events,athletes])=>scoped(()=>{
+        let ready = Promise.all([eventsReq, athletesReq]);
+        if (loadKey === 'events-root-index' && !live && !loadRoot.querySelector('tr.main-row')) {
+            // Prefetched data can resolve inside DOMContentLoaded. Give input a
+            // turn before building the feed, keeping later refits in one paint.
+            ready = ready.then(async snapshot => {
+                if (window.scheduler?.yield) await window.scheduler.yield();
+                else await new Promise(resolve => setTimeout(resolve, 0));
+                return snapshot;
+            });
+        }
+        return ready.then(([events,athletes])=>scoped(()=>{
             if (!current()) return;
             const root=document.getElementById('events-root');
             const archive = JSON.parse(root?.dataset.archivedIdentities || '[]');
@@ -3295,8 +3319,12 @@ const eventsPageAssets = document.currentScript.dataset;
 
             rows = groupAthleteBursts(rows, 60000, fullTimeline);
 
-            if(n!==null) rows=rows.slice(0,n);
-            const currentRowIds = rows.map(r => r && r.id ? String(r.id) : '').filter(Boolean);
+            // Only a full set of distinct highlights is prefix-stable. On a
+            // sparse feed the requested count changes which repeats are chosen.
+            const initialFit = !live && mode === 'highlights' && options?.initialFit
+                && rows.length >= options.initialFit.limit && !root.querySelector('tr.main-row')
+                ? options.initialFit : null;
+            if(n!==null) rows=rows.slice(0,initialFit?.limit ?? n);
             const snapshotFor = feedAthleteSnapshot(athletesIndex);
             const snapshot = fullTimeline ? chapterSnapshot(rows, snapshotFor, !!linkNames) : null;
             if (!live || snapshot === null || snapshot !== loadRoot._chapterSnapshot) {
@@ -3304,18 +3332,20 @@ const eventsPageAssets = document.currentScript.dataset;
                     snapshotFor,
                     seenBefore: fullTimeline ? readSeenAt(mode) : 0,
                     seenMode: (!live && mode !== "athlete") ? mode : null,
-                    layoutOnly: !!options?.layoutOnly && !live
+                    layoutOnly: !!options?.layoutOnly && !live,
+                    fitRows: initialFit?.measure,
+                    eagerRows: initialFit ? n : 10
                 });
                 loadRoot._chapterSnapshot = snapshot;
             } else if (fullTimeline) {
                 updateHighlightFlags(loadRoot.querySelector('table')._joinedRows, athletesIndex);
             }
             if (mode !== "athlete") {
-                feedLoads.set(loadKey, [maxRows, showViewAll, athleteId, linkNames, options && { ...options, live: false }]);
+                feedLoads.set(loadKey, [initialFit ? rows.length : maxRows, showViewAll, athleteId, linkNames, options && { ...options, live: false }]);
                 if (live) writeSeenAt(mode, rows.reduce((max, r) => Math.max(max, +new Date(r.occurredAt || 0) || 0), 0));
             }
             if(mode === "highlights"){
-                window.__homepageLastRenderIds = currentRowIds;
+                window.__homepageLastRenderIds = rows.map(r => r && r.id ? String(r.id) : '').filter(Boolean);
             }
             clearEventsLoadingState(rows.length ? 'Events loaded.' : 'No events yet.');
         })).catch(()=>scoped(()=>{
