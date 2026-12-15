@@ -20,6 +20,10 @@ interface BioageSelectedAthleteDateOfBirth {
 
 interface BioageSelectedAthlete {
     Name: string;
+    DisplayName?: unknown;
+    ProfilePicThumb?: unknown;
+    ProfilePicLeaderboardThumb?: unknown;
+    ProfilePic?: unknown;
     DateOfBirth: BioageSelectedAthleteDateOfBirth;
     Biomarkers?: unknown[];
 }
@@ -1708,6 +1712,45 @@ interface Window {
         sync();
     }
 
+    function initializeUpdateSheet(form: HTMLFormElement, athlete: BioageSelectedAthlete): void {
+        // Both rows can move out of the form. Let the dock keep Tab order in
+        // sync with the inline layout, including while the keyboard is open.
+        document.querySelectorAll('#lwcStepTwoActions, .phenoage-result-actions, .bioage-result-actions').forEach(actions => {
+            actions.classList.add('bioage-update-actions');
+            actions.setAttribute('data-flow-dock-inline-back-first', '');
+        });
+
+        const title = document.getElementById('mainPageTitleH2');
+        const instructions = document.getElementById('mainInstructions');
+        if (!title || !instructions) return;
+        const displayName = typeof athlete.DisplayName === 'string' ? athlete.DisplayName.trim() : '';
+        title.textContent = displayName || athlete.Name;
+        instructions.textContent = 'Enter only measurements from this blood draw. Leave untested markers blank.';
+
+        const placeholder = document.querySelector<HTMLMetaElement>('meta[name="lwc-athlete-placeholder"]')?.content;
+        const source = [athlete.ProfilePicThumb, athlete.ProfilePicLeaderboardThumb, athlete.ProfilePic]
+            .find((value): value is string => typeof value === 'string' && value.trim() !== '');
+        const image = document.createElement('img');
+        image.className = 'bioage-update-portrait-image';
+        image.alt = '';
+        image.width = 52;
+        image.height = 52;
+        image.decoding = 'async';
+        if (source && placeholder) {
+            image.addEventListener('error', () => { image.src = placeholder; }, { once: true });
+        }
+        const imageSource = source?.trim() || placeholder;
+        if (imageSource) image.src = imageSource;
+
+        const head = document.createElement('div');
+        head.className = 'bioage-update-head';
+        const text = document.createElement('div');
+        text.className = 'bioage-update-head-text';
+        text.append(title, instructions);
+        head.append(image, text);
+        form.prepend(head);
+    }
+
     function initializeBiomarkerEntry(options: BioageBiomarkerEntryOptions): BioageBiomarkerEntryResult {
         options.form.classList.toggle('bioage-update', options.isUpdate === true);
         if (options.isUpdate) {
@@ -1742,7 +1785,9 @@ interface Window {
         stepHeading?.insertAdjacentElement('afterend', progress);
 
         const selectedAthlete = options.isUpdate ? readSelectedAthlete() : null;
-        const athleteName = isValidSelectedAthlete(selectedAthlete) ? selectedAthlete.Name : null;
+        const updateAthlete = isValidSelectedAthlete(selectedAthlete) ? selectedAthlete : null;
+        if (updateAthlete) initializeUpdateSheet(options.form, updateAthlete);
+        const athleteName = updateAthlete?.Name ?? null;
         const controller: BioageBiomarkerEntryController = {
             athleteName,
             clock: options.clock,
