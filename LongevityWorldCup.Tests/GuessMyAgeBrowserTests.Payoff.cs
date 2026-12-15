@@ -336,21 +336,20 @@ public sealed partial class GuessMyAgePayoffBrowserTests(
 
         // The finale holds, and the takeover dissolves before it is removed.
         // RunFor advances JS timers, while CSS uses the real rendering timeline.
-        // Capture and pause the actual outro when it starts; on a busy runner its
-        // full 900ms fade can finish before RunFor returns to the assertion.
+        // The transition exists before the browser dispatches transitionrun.
+        // Pause it as soon as the outro starts, before either clock can race the sample.
         await page.EvaluateAsync("""
             () => {
                 const overlay = document.querySelector('.gma-exact-jackpot');
                 window.__gmaOutro = null;
-                overlay.addEventListener('transitionrun', event => {
-                    if (event.target !== overlay || event.propertyName !== 'opacity'
-                        || overlay.dataset.ending !== 'true') return;
+                const observer = new MutationObserver(() => {
+                    if (overlay.dataset.ending !== 'true') return;
+                    observer.disconnect();
                     const fade = overlay.getAnimations().find(animation => animation.transitionProperty === 'opacity');
-                    if (fade) {
-                        fade.pause();
-                        window.__gmaOutro = fade;
-                    }
+                    fade?.pause();
+                    window.__gmaOutro = fade;
                 });
+                observer.observe(overlay, { attributeFilter: ['data-ending'] });
             }
             """);
         await page.Clock.RunForAsync(9100);

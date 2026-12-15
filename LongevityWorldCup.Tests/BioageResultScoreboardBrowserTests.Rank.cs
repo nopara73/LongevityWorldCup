@@ -87,7 +87,7 @@ public sealed partial class BioageResultScoreboardBrowserTests
             ReducedMotion = ReducedMotion.Reduce
         });
         var page = await context.NewPageAsync();
-        await page.GotoAsync(path);
+        await BioageFlowBrowserTests.OpenCalculatorForResultRevealAsync(page, path);
         await page.WaitForFunctionAsync("() => window.LwcBioAgeRankPreview && window.PhenoAge && window.BortzAge");
         await page.EvaluateAsync(
             """

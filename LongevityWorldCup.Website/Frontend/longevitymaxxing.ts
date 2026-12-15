@@ -10917,6 +10917,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
     function normalizeTimeZoneQuery(value: string): string {
         return String(value || "")
+            .normalize("NFD")
+            .replace(/\p{M}/gu, "")
             .toLowerCase()
             .replace(/[_/-]+/g, " ")
             .replace(/[^a-z0-9+ ]+/g, "")

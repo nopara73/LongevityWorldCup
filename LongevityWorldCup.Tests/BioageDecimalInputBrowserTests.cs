@@ -208,9 +208,69 @@ public sealed class BioageDecimalInputBrowserTests(PlaywrightBrowserFixture brow
     }
 
     [Theory]
+    [InlineData(390, "vitamin_d", true)]
+    [InlineData(1280, "vitamin_d", true)]
+    [InlineData(390, "albumin", false)]
+    public async Task ResultUpdate_KeepsAllMeasurementsAndScoresOnlyCompleteClocks(int width, string missing, bool phenoComplete)
+    {
+        await using var context = await NewContextAsync(width, "en-US");
+        var requestBody = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/api/application/application", async route =>
+        {
+            requestBody.TrySetResult(route.Request.PostData!);
+            await route.FulfillAsync(new() { ContentType = "application/json", Body = """{"success":true,"paymentRequired":false}""" });
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/health");
+        await page.EvaluateAsync("""
+            () => {
+                sessionStorage.setItem('selectedAthlete', JSON.stringify({ Name: 'Test Athlete', AccountEmail: 'test@example.test',
+                    DateOfBirth: { Year: 1980, Month: 5, Day: 20 }, Biomarkers: [{ Date: '2026-06-01', VitaminDNmolL: 55, AlbGL: 44 }] }));
+                sessionStorage.setItem('pendingPaymentOffer', JSON.stringify({ source: 'go-pro-upgrade', offerType: 'pro', currency: 'USD', amountUsd: 80 }));
+            }
+            """);
+        await page.GotoAsync("/bortz-age?update=1&upgrade=1");
+        await WaitForEntryAsync(page);
+        await FillBloodDrawDateAsync(page, "2026-09-01");
+        await FillBortzBiomarkersAsync(page);
+        await RevealBioageResultAsync(page);
+        await Assertions.Expect(page.Locator("#validAgeInput")).ToBeVisibleAsync();
+        await page.Locator($"#{missing}").FillAsync("");
+        await Assertions.Expect(page.Locator("#continueButton")).ToBeHiddenAsync();
+        await RevealBioageResultAsync(page);
+        await Assertions.Expect(page.Locator(".bioage-partial-review")).ToContainTextAsync("21 measurements");
+        await Assertions.Expect(page.Locator("#validAgeInput")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator(".bioage-clock-coverage.is-scored")).ToHaveCountAsync(phenoComplete ? 1 : 0);
+        await CaptureAsync(page, $"review-{width}-{missing}");
+        await page.Locator("#continueButton").ClickAsync(new() { Scroll = ScrollMode.None });
+        await page.WaitForDocumentLoadedAsync("/proofs");
+        await page.WaitForFunctionAsync("() => document.querySelector('#uploadProofButton')?.dataset.listener === 'true'");
+        Assert.Null(await page.EvaluateAsync<string?>("() => sessionStorage.getItem('pendingPaymentOffer')"));
+        Assert.Null(await page.EvaluateAsync<string?>("() => sessionStorage.getItem('chronoBortzDifference')"));
+        await page.EvaluateAsync("""
+            () => {
+                const canvas = document.createElement('canvas');
+                proofPics.push(canvas.toDataURL('image/png'));
+                document.querySelectorAll('.biomarker-checkbox').forEach(box => box.checked = true);
+                document.getElementById('submitButton').disabled = false;
+            }
+            """);
+        await page.Locator("#submitButton").ClickAsync();
+        using var payload = JsonDocument.Parse(await requestBody.Task.WaitAsync(TimeSpan.FromSeconds(15)));
+        var body = payload.RootElement;
+        var panel = body.GetProperty("biomarkers")[0];
+        Assert.Equal(22, panel.EnumerateObject().Count());
+        Assert.False(panel.TryGetProperty(phenoComplete ? "VitaminDNmolL" : "AlbGL", out _));
+        Assert.Equal(1.52, panel.GetProperty("ApoA1GL").GetDouble());
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("paymentOffer").ValueKind);
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("chronoBortzDifference").ValueKind);
+        Assert.Equal(phenoComplete ? JsonValueKind.String : JsonValueKind.Null, body.GetProperty("chronoPhenoDifference").ValueKind);
+    }
+
+    [Theory]
     [InlineData("pheno")]
     [InlineData("bortz")]
-    public async Task ResultUpdate_ConvertsCommaValuesAndPreservesCarryovers_InTheSubmittedRequest(string clock)
+    public async Task ResultUpdate_ConvertsCommaValuesAndOmitsUnmeasuredValues_InTheSubmittedRequest(string clock)
     {
         await using var context = await NewContextAsync(390, "en-US", hasTouch: true);
         var requestBody = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -261,7 +321,9 @@ public sealed class BioageDecimalInputBrowserTests(PlaywrightBrowserFixture brow
         Assert.Equal("<0,015 mg/dL", payload.RootElement.GetProperty("crpReports").GetProperty("2026-09-01").GetString());
         Assert.Equal(0.15, panel.GetProperty("CrpMgL").GetDouble(), 8);
         Assert.Equal(5, panel.GetProperty("GluMmolL").GetDouble(), 8);
-        Assert.Equal(45, panel.GetProperty("AlbGL").GetDouble());
+        Assert.Equal(3, panel.EnumerateObject().Count());
+        Assert.Equal(JsonValueKind.Null, payload.RootElement.GetProperty("chronoPhenoDifference").ValueKind);
+        Assert.Equal(JsonValueKind.Null, payload.RootElement.GetProperty("chronoBortzDifference").ValueKind);
         Assert.Equal("2026-09-01", panel.GetProperty("Date").GetString());
     }
 

@@ -704,7 +704,8 @@ function setDocumentationNavOpen(documentationNav, open) {
     });
     headerHeightObserver.observe(root, { attributes: true, attributeFilter: ["style"] });
     updateGeometry();
-    if (window.location.hash) {
+    // On Back or Forward the reader may have scrolled far beyond the original fragment.
+    if (window.location.hash && performance.getEntriesByType("navigation")[0]?.type !== "back_forward") {
         document.fonts.ready.then(() => window.requestAnimationFrame(() => {
             // The browser may have placed the initial fragment before fonts or
             // the enhanced contents bar had their final height.
