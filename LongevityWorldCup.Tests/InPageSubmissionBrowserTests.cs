@@ -71,8 +71,9 @@ public sealed class InPageSubmissionBrowserTests(
         {
             await page.WaitForFunctionAsync("() => !document.getElementById('nextButton').disabled");
             await page.EvaluateAsync("() => { currentStage=4; goToStage(4); }");
-            await Assertions.Expect(page.Locator(".apply-card-portrait img")).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("#profileImage")).ToBeVisibleAsync();
             await page.EvaluateAsync("() => { currentStage=7; goToStage(7); }");
+            await Assertions.Expect(page.Locator(".apply-card-portrait img")).ToBeVisibleAsync();
         }
         else await page.Locator("#whyDisplayInput").FillAsync("More healthy years exploring the world with my family.");
         var before = await page.EvaluateAsync<string>("""
