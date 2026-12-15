@@ -6,6 +6,11 @@ namespace LongevityWorldCup.Website.Business;
 
 public sealed record LeaderboardSnapshot(IReadOnlyList<LeaderboardSnapshotRow> Rows);
 
+// Searchable identities have no place, score or other competition results.
+internal sealed record ArchivedProfile(string Slug, string DisplayName, string Thumbnail, string Division,
+    string Generation, string Flag, string ExclusiveLeague, bool IsPro, int? BirthYear,
+    bool Deceased, string Ruling, string SearchAliases);
+
 public sealed record LeaderboardSnapshotRow(
     int Rank,
     string Slug,
@@ -92,6 +97,18 @@ public static class LeaderboardSnapshotBuilder
         }
 
         return new LeaderboardSnapshot(rows);
+    }
+
+    internal static ArchivedProfile BuildArchivedProfile(JsonObject athlete, DateTime asOf)
+    {
+        var extra = BuildExtra(athlete);
+        var stats = PhenoStatsCalculator.Compute(athlete, asOf);
+        var ruling = athlete["Disqualification"]!.AsObject();
+        return new(extra.Slug, extra.DisplayName,
+            FirstNonEmpty(extra.ProfilePicLeaderboardThumb, extra.ProfilePicThumb, extra.ProfilePic),
+            extra.Division, extra.Generation, extra.Flag, extra.ExclusiveLeague,
+            stats.BortzAgeReduction is double reduction && double.IsFinite(reduction), stats.DobUtc?.Year,
+            ruling["Deceased"]?.GetValue<bool>() == true, GetString(ruling, "Ruling"), GetString(ruling, "SearchAliases"));
     }
 
     private static AthleteExtra BuildExtra(JsonObject athlete)

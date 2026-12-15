@@ -39,7 +39,8 @@ public sealed class IndexNowContentSnapshot(
         var paths = SitemapService.StaticRoutes.Select(route => route.Path)
             .Concat(articles.Select(pair => HighlightArticle.PathFor(pair.Key)))
             .Concat(SitemapService.PublicLeaguePaths)
-            .Concat(FlagRouteCatalog.BuildRoutes(leaderboard.Rows.Select(row => row.Flag)).Select(flag => flag.Path))
+            .Concat(FlagRouteCatalog.BuildRoutes(leaderboard.Rows.Select(row => row.Flag)
+                .Concat(archives.Values.Select(profile => profile["Flag"]?.GetValue<string>()))).Select(flag => flag.Path))
             .Concat(leaderboard.Rows.Select(row => row.AthletePath))
             .Concat(archives.Keys);
         var pageHashes = pages.Build(paths, cancellationToken);
