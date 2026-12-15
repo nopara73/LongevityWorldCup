@@ -4,6 +4,9 @@ interface BioageRankPreviewOptions {
     clock?: BioageRankClock;
     ageReduction: unknown;
     dateOfBirth: Date;
+    measurements?: Record<string, number>;
+    reportedCrp?: boolean;
+    updating?: { AthleteSlug?: string; Name: string } | null;
 }
 
 interface BioageRankPreviewApi {
@@ -46,34 +49,40 @@ declare global {
         Biomarkers: unknown[];
     }
 
-    interface PhenoBiomarkerSet {
-        Date: string;
-        Wbc1000cellsuL: number;
-        LymPc: number;
-        McvFL: number;
-        RdwPc: number;
-        AlbGL: number;
-        AlpUL: number;
-        CreatUmolL: number;
-        GluMmolL: number;
-        CrpMgL: number;
-    }
-
-    interface BortzBiomarkerSet extends PhenoBiomarkerSet {
-        UreaMmolL: number;
-        CholesterolMmolL: number;
-        CystatinCMgL: number;
-        Hba1cMmolMol: number;
-        GgtUL: number;
-        Rbc10e12L: number;
-        MonocytePc: number;
-        NeutrophilPc: number;
-        AltUL: number;
-        ShbgNmolL: number;
-        VitaminDNmolL: number;
-        MchPg: number;
-        ApoA1GL: number;
-    }
+    // Same canonical units as readMeasuredPanel and the public dated panels.
+    const phenoMarkers = {
+        AlbGL: ['Albumin', 'g/L'],
+        CreatUmolL: ['Creatinine', 'µmol/L'],
+        GluMmolL: ['Glucose', 'mmol/L'],
+        CrpMgL: ['CRP', 'mg/L'],
+        Wbc1000cellsuL: ['White blood cells', '10⁹/L'],
+        LymPc: ['Lymphocytes', '%'],
+        McvFL: ['MCV', 'fL'],
+        RdwPc: ['RDW', '%'],
+        AlpUL: ['ALP', 'U/L']
+    } as const;
+    const extraMarkers = {
+        UreaMmolL: ['Urea', 'mmol/L'],
+        CholesterolMmolL: ['Total cholesterol', 'mmol/L'],
+        CystatinCMgL: ['Cystatin C', 'mg/L'],
+        Hba1cMmolMol: ['HbA1c', 'mmol/mol'],
+        GgtUL: ['GGT', 'U/L'],
+        Rbc10e12L: ['Red blood cells', '10¹²/L'],
+        MonocytePc: ['Monocytes', '%'],
+        NeutrophilPc: ['Neutrophils', '%'],
+        AltUL: ['ALT', 'U/L'],
+        ShbgNmolL: ['SHBG', 'nmol/L'],
+        VitaminDNmolL: ['Vitamin D', 'nmol/L'],
+        MchPg: ['MCH', 'pg'],
+        ApoA1GL: ['ApoA1', 'g/L']
+    } as const;
+    const bortzMarkers = { ...phenoMarkers, ...extraMarkers };
+    type Marker = keyof typeof bortzMarkers;
+    type PhenoBiomarkerSet = { Date: string } & Record<keyof typeof phenoMarkers, number>;
+    type BortzBiomarkerSet = { Date: string } & Record<Marker, number>;
+    const phenoKeys = Object.keys(phenoMarkers) as Marker[];
+    const extraKeys = Object.keys(extraMarkers) as Marker[];
+    const bortzKeys = [...phenoKeys, ...extraKeys];
 
     interface RankRow {
         slug?: string;
@@ -84,11 +93,9 @@ declare global {
         dateOfBirth: Date;
         ageReduction: number | null;
         bortzAgeReduction: number | null;
+        phenoDraw?: PhenoBiomarkerSet | undefined;
+        bortzDraw?: BortzBiomarkerSet | undefined;
         isYou?: boolean;
-    }
-
-    interface AgeSummary {
-        ageReduction: number;
     }
 
     interface BiologicalAgeClock {
@@ -189,21 +196,11 @@ declare global {
 
     function isCompletePhenoBiomarkerSet(set: unknown): set is PhenoBiomarkerSet {
         if (!isObject(set) || !Reflect.get(set, 'Date')) return false;
-        var properties = [
-            'Wbc1000cellsuL', 'LymPc', 'McvFL', 'RdwPc', 'AlbGL',
-            'AlpUL', 'CreatUmolL', 'GluMmolL', 'CrpMgL'
-        ];
-        return hasFiniteProperties(set, properties) && Number(Reflect.get(set, 'CrpMgL')) > 0;
+        return hasFiniteProperties(set, phenoKeys) && Number(Reflect.get(set, 'CrpMgL')) > 0;
     }
 
     function isCompleteBortzBiomarkerSet(set: unknown): set is BortzBiomarkerSet {
-        if (!isCompletePhenoBiomarkerSet(set)) return false;
-        var properties = [
-            'UreaMmolL', 'CholesterolMmolL', 'CystatinCMgL', 'Hba1cMmolMol',
-            'GgtUL', 'Rbc10e12L', 'MonocytePc', 'NeutrophilPc', 'AltUL',
-            'ShbgNmolL', 'VitaminDNmolL', 'MchPg', 'ApoA1GL'
-        ];
-        return hasFiniteProperties(set, properties);
+        return isCompletePhenoBiomarkerSet(set) && hasFiniteProperties(set, extraKeys);
     }
 
     function ageAtLabDate(dob: Date, value: string): number {
@@ -248,20 +245,18 @@ declare global {
             profilePicThumb: athlete.ProfilePicThumb || athlete.ProfilePicLeaderboardThumb || athlete.ProfilePic || '',
             dateOfBirth: dob,
             ageReduction: phenoSummary ? phenoSummary.ageReduction : null,
-            bortzAgeReduction: bortzSummary ? bortzSummary.ageReduction : null
+            bortzAgeReduction: bortzSummary ? bortzSummary.ageReduction : null,
+            phenoDraw: phenoSummary?.draw,
+            bortzDraw: bortzSummary?.draw
         };
     }
 
-    function getPhenoSummary(athlete: AthleteSource, dob: Date): AgeSummary | null {
+    function getPhenoSummary(athlete: AthleteSource, dob: Date) {
         var clock = Reflect.get(window, 'PhenoAge') as BiologicalAgeClock | undefined;
         const calculatePhenoAge = clock?.calculatePhenoAge;
         if (typeof calculatePhenoAge !== 'function') return null;
 
-        var bestReduction = Infinity;
-        athlete.Biomarkers.forEach(function (entry: unknown) {
-            if (!isCompletePhenoBiomarkerSet(entry)) return;
-
-            var ageAtEntry = ageAtLabDate(dob, entry.Date);
+        return bestDraw(athlete, dob, isCompletePhenoBiomarkerSet, (entry, ageAtEntry) => {
             var values = [
                 ageAtEntry,
                 entry.AlbGL,
@@ -274,27 +269,16 @@ declare global {
                 entry.RdwPc,
                 entry.AlpUL
             ];
-            if (!values.every(Number.isFinite)) return;
-
-            var phenoAge = calculatePhenoAge.call(clock, values);
-            if (Number.isFinite(phenoAge)) bestReduction = Math.min(bestReduction, phenoAge - ageAtEntry);
+            return calculatePhenoAge.call(clock, values);
         });
-
-        return Number.isFinite(bestReduction)
-            ? { ageReduction: bestReduction }
-            : null;
     }
 
-    function getBortzSummary(athlete: AthleteSource, dob: Date): AgeSummary | null {
+    function getBortzSummary(athlete: AthleteSource, dob: Date) {
         var clock = Reflect.get(window, 'BortzAge') as BiologicalAgeClock | undefined;
         const calculateBortzAge = clock?.calculateBortzAge;
         if (typeof calculateBortzAge !== 'function') return null;
 
-        var bestReduction = Infinity;
-        athlete.Biomarkers.forEach(function (entry: unknown) {
-            if (!isCompleteBortzBiomarkerSet(entry)) return;
-
-            var ageAtEntry = ageAtLabDate(dob, entry.Date);
+        return bestDraw(athlete, dob, isCompleteBortzBiomarkerSet, (entry, ageAtEntry) => {
             var wbc = entry.Wbc1000cellsuL;
             var values = [
                 ageAtEntry,
@@ -320,15 +304,26 @@ declare global {
                 entry.MchPg,
                 entry.ApoA1GL
             ];
-            if (!values.every(Number.isFinite)) return;
-
-            var bortzAge = calculateBortzAge.call(clock, ageAtEntry, values);
-            if (Number.isFinite(bortzAge)) bestReduction = Math.min(bestReduction, bortzAge - ageAtEntry);
+            return calculateBortzAge.call(clock, ageAtEntry, values);
         });
+    }
 
-        return Number.isFinite(bestReduction)
-            ? { ageReduction: bestReduction }
-            : null;
+    // Keep the actual panel behind each rank. PhenoStatsCalculator breaks an exact tie by earlier date.
+    function bestDraw<T extends PhenoBiomarkerSet>(athlete: AthleteSource, dob: Date,
+        complete: (entry: unknown) => entry is T, calculate: (entry: T, age: number) => number) {
+        let best: { ageReduction: number; draw: T } | null = null;
+        for (const draw of athlete.Biomarkers) {
+            if (!complete(draw)) continue;
+            const age = ageAtLabDate(dob, draw.Date);
+            if (!Number.isFinite(age)) continue;
+            const ageReduction = calculate(draw, age) - age;
+            if (!Number.isFinite(ageReduction)) continue;
+            if (!best || ageReduction < best.ageReduction ||
+                (ageReduction === best.ageReduction && draw.Date < best.draw.Date)) {
+                best = { ageReduction, draw };
+            }
+        }
+        return best;
     }
 
     function compareByClock(clock: BioageRankClock): (a: RankRow, b: RankRow) => number {
@@ -356,6 +351,105 @@ declare global {
 
     function getReduction(row: RankRow, clock: BioageRankClock): number | null {
         return clock === 'bortz' ? row.bortzAgeReduction : row.ageReduction;
+    }
+
+    interface MarkerDifference {
+        key: Marker;
+        yours: number;
+        theirs: number;
+        gap: number;
+    }
+
+    function closestBloodwork(rows: RankRow[], clock: BioageRankClock, options: BioageRankPreviewOptions) {
+        const measurements = options.measurements;
+        const keys = clock === 'pheno' ? phenoKeys : bortzKeys;
+        if (!measurements || !hasFiniteProperties(measurements, keys)) return null;
+
+        // Use published places, before inserting You. An update must never match its owner.
+        const owner = options.updating;
+        const field = rows.filter(row => !row.isYou).slice(0, 100);
+        const candidates = field.flatMap((row, index) => {
+            const draw: Partial<BortzBiomarkerSet> | undefined = clock === 'pheno' ? row.phenoDraw : row.bortzDraw;
+            if (!row.slug || !row.displayName || !draw?.Date) return [];
+            if (owner && (typeof owner.AthleteSlug === 'string' && owner.AthleteSlug
+                ? owner.AthleteSlug.replace(/_/g, '-') === row.slug.replace(/_/g, '-')
+                : owner.Name === row.name)) return [];
+            return [{ row, draw, rank: index + 1 }];
+        });
+        if (candidates.length < 2) return null;
+
+        // |z(you) - z(athlete)| = |you - athlete| / SD. Fit the population SD only
+        // on the ranked draws. A constant marker or a CRP limit cannot separate two readings.
+        const scales = keys.flatMap(key => {
+            if (key === 'CrpMgL' && options.reportedCrp) return [];
+            const values = candidates.map(({ draw }) => draw[key]!);
+            if (values.every(value => value === values[0])) return [];
+            const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+            const sd = Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length);
+            return sd > 0 && Number.isFinite(sd) ? [{ key, sd }] : [];
+        });
+        if (scales.length < 2) return null;
+
+        let best: { row: RankRow; rank: number; date: string; differences: MarkerDifference[]; distance: number } | null = null;
+        for (const { row, rank, draw } of candidates) {
+            const differences = scales.map(({ key, sd }) => {
+                const yours = measurements[key]!;
+                const theirs = draw[key]!;
+                return { key, yours, theirs, gap: Math.abs(yours - theirs) / sd };
+            });
+            const distance = differences.reduce((sum, difference) => sum + difference.gap, 0) / differences.length;
+            // Keep the higher official rank on ties, including unit-conversion roundoff.
+            if (Number.isFinite(distance) && (!best || distance < best.distance - 1e-12)) {
+                best = { row, rank, date: draw.Date!, differences, distance };
+            }
+        }
+        if (!best) return null;
+        best.differences.sort((a, b) => a.gap - b.gap);
+        return { ...best, fieldSize: field.length };
+    }
+
+    function comparisonRow({ key, yours, theirs }: MarkerDifference, caption: string): string {
+        const [label, unit] = bortzMarkers[key];
+        let precision = 2;
+        const format = (value: number) => Number(value.toFixed(precision)).toString();
+        while (precision < 6 && ((Math.abs(yours - theirs) > 1e-9 && format(yours) === format(theirs))
+            || (yours !== 0 && format(yours) === '0') || (theirs !== 0 && format(theirs) === '0'))) precision++;
+        return '<tr><th scope="row">' + label + ' <small>' + unit + '</small><span>' + caption + '</span></th>' +
+            '<td>' + format(yours) + '</td><td>' + format(theirs) + '</td></tr>';
+    }
+
+    function bloodworkHtml(rows: RankRow[], clock: BioageRankClock, options: BioageRankPreviewOptions): string {
+        const match = closestBloodwork(rows, clock, options);
+        if (!match) return '';
+        const { row, differences, rank, fieldSize } = match;
+        const first = differences[0]!;
+        const last = differences[differences.length - 1]!;
+        const tied = last.gap - first.gap < 1e-12;
+        const league = clock === 'pheno' ? 'Pheno Age' : 'Bortz Age';
+        const date = new Date(match.date).toLocaleDateString('en-GB',
+            { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+        const flag = window.LwcFlags?.renderFlagIcon(row.flag, 'bloodwork-flag') ?? '';
+        const name = escapeHtml(row.displayName);
+        const shortName = row.displayName.split(/\s+/)[0]!;
+        const column = /^\p{L}{3,9}$/u.test(shortName) && !/^(you|the|prof)$/i.test(shortName)
+            ? escapeHtml(shortName) : 'Athlete';
+        const link = '/athlete/' + encodeURIComponent(row.slug!.replace(/_/g, '-'));
+        const field = fieldSize === 100 ? 'the top 100 ' + league + ' athletes' : 'all ' + fieldSize + ' ' + league + ' athletes';
+        return '<section class="bloodwork-match" aria-label="Closest bloodwork match">' +
+            '<details><summary class="bloodwork-heading">Closest bloodwork match<i class="fas fa-circle-info" aria-hidden="true"></i></summary>' +
+            '<p>We compare ' + differences.length + ' markers from your test with the ranked tests of ' + field +
+            (options.updating ? ', excluding your own' : '') +
+            '. We adjust for how much each marker varies across athletes and find the smallest average gap.' +
+            (options.reportedCrp ? ' Your CRP report gives no exact value, so we left it out.' : '') + '</p></details>' +
+            '<a class="bloodwork-profile" data-bloodwork-clock="' + clock + '" href="' + link + '" referrerpolicy="no-referrer">' +
+            '<span class="bloodwork-portrait">' + buildAvatar(row) + flag + '</span>' +
+            '<span class="bloodwork-person"><strong>' + name + '</strong>' +
+            '<small>#' + rank + ' in ' + league + ' · <time>' + date + '</time></small></span>' +
+            '<span class="bloodwork-action"><span>View profile</span><i class="fas fa-chevron-right" aria-hidden="true"></i></span></a>' +
+            '<table aria-label="Your blood markers compared with ' + name + '"><thead><tr>' +
+            '<th scope="col">Blood marker</th><th scope="col">You</th><th scope="col">' + column + '</th></tr></thead><tbody>' +
+            comparisonRow(first, tied ? 'Joint closest' : 'Closest match') +
+            comparisonRow(last, tied ? 'Joint closest' : 'Biggest difference') + '</tbody></table></section>';
     }
 
     function chooseReductionPrecision(rows: RankRow[], clock: BioageRankClock): number {
@@ -739,7 +833,8 @@ declare global {
                 var topPercent = Math.max(1, Math.ceil(rank / rankedFieldSize * 100));
                 const team = flagImpact(projectFlag(summaries, you, clock, invitedFlag()));
                 target.innerHTML = (team ? '<div class="flag-impact">' + team + '</div>' : '')
-                    + buildHtml(clock, rank, rankedFieldSize, topPercent, rows, youIndex);
+                    + buildHtml(clock, rank, rankedFieldSize, topPercent, rows, youIndex)
+                    + bloodworkHtml(rows, clock, options);
                 installAvatarFallbacks(target);
                 target.setAttribute('aria-busy', 'false');
                 playRankReveal(target, renderToken);

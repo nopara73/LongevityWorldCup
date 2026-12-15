@@ -178,35 +178,112 @@ public sealed class PortraitCropBrowserTests(PlaywrightBrowserFixture browserFix
     }
 
     [Theory]
-    [InlineData(390, false)]
-    [InlineData(390, true)]
-    [InlineData(481, false)]
-    [InlineData(600, false)]
-    public async Task ApplicationLandscape_KeepsCropCommandsAboveDockAndPreservesSelectionOnHeightChanges(int height, bool rotateDuringEntrance)
+    [InlineData(390, 844, false, false)]
+    [InlineData(1440, 900, false, true)]
+    [InlineData(844, 390, false, false)]
+    [InlineData(844, 390, true, true)]
+    [InlineData(844, 481, false, false)]
+    [InlineData(320, 240, false, true)]
+    [InlineData(160, 284, false, false)]
+    [InlineData(844, 320, false, true, true)]
+    public async Task ApplicationCrop_OpensAsADialogWithEveryCommandInViewAndKeepsTheSelectionOnResize(int width, int height, bool rotateDuringEntrance, bool dark, bool largeText = false)
     {
         await using var context = await ContextAsync();
         var page = await PrepareAsync(context, true, rotateDuringEntrance);
-        await page.SetViewportSizeAsync(844, height);
-        if (height == 390)
-            await page.WaitForFunctionAsync("() => document.getElementById('cropperImage').cropper.getContainerData().height < 200");
-        await Assertions.Expect(page.GetByRole(AriaRole.Slider, new() { Name = "Zoom" })).ToBeVisibleAsync();
-        var before = await DataAsync(page, "cropperImage");
-        await page.EvaluateAsync("""
-            hold => {
-                document.querySelector('.convergence-crop-preview').scrollIntoView({block:'start'});
-                if (hold) for (const animation of document.querySelector('.convergence-stage-layout').getAnimations()) animation.play();
-            }
-            """, rotateDuringEntrance);
+        await page.EmulateMediaAsync(new() { ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light });
+        await page.SetViewportSizeAsync(width, height);
+        if (largeText) await page.AddStyleTagAsync(new() { Content = "html {font-size:200% !important;}" });
+        if (rotateDuringEntrance)
+            await page.EvaluateAsync("() => { for (const animation of document.querySelector('.convergence-stage-layout').getAnimations()) animation.play(); }");
         await WaitForFiniteAnimationsAsync(page);
-        Assert.True(await page.EvaluateAsync<bool>("""
-            () => { const dock=document.querySelector('.flow-action-stack--docked').getBoundingClientRect();
-                return ['cropButton','cancelProfileCropButton'].every(id=>{const r=document.getElementById(id).getBoundingClientRect();return r.top>=0 && r.bottom<=dock.top && r.height>=44;}); }
+        await page.WaitForFunctionAsync("() => Math.abs(document.getElementById('cropperImage').cropper.getContainerData().height - document.querySelector('.convergence-crop-stage').clientHeight) <= 1");
+        var before = await DataAsync(page, "cropperImage");
+        // Choosing a photo opens the crop over the page: the photo, its zoom, Crop and Cancel
+        // all show at once, nothing needs scrolling, and nothing behind it can be pressed.
+        Assert.Equal("", await page.EvaluateAsync<string>("""
+            () => {
+                const problems = [];
+                const stage = document.querySelector('[data-lwc-crop-stage]');
+                const reachable = (element, owner = element) => {
+                    const r = element.getBoundingClientRect();
+                    return r.width > 0 && r.height > 0 && r.top >= -.5 && r.left >= -.5 && r.bottom <= innerHeight + .5 && r.right <= innerWidth + .5
+                        && owner.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+                };
+                if (!reachable(stage.querySelector('cropper-selection'), stage)) problems.push('the photo window is not fully in view');
+                if (stage.querySelector('cropper-selection').getBoundingClientRect().width < 80) problems.push('the photo is too small to frame');
+                for (const control of stage.querySelectorAll('.lwc-crop-zoom > *')) {
+                    const r = control.getBoundingClientRect();
+                    if (!reachable(control) || r.width < 44 || r.height < 44) problems.push('the zoom is not fully usable');
+                }
+                for (const id of ['cropButton', 'cancelProfileCropButton']) {
+                    const button = document.getElementById(id);
+                    if (!reachable(button)) problems.push(`${id} is not fully in view`);
+                    if (button.getBoundingClientRect().height < 44) problems.push(`${id} is shorter than 44px`);
+                    const r = button.getBoundingClientRect();
+                    const label = document.createRange();
+                    label.selectNodeContents(button.querySelector('.flow-action__label'));
+                    if ([...label.getClientRects()].some(t => t.left < r.left || t.right > r.right || t.top < r.top || t.bottom > r.bottom))
+                        problems.push(`${id} label overflows`);
+                }
+                const dialog = document.querySelector('#croppingPart [role="dialog"][aria-modal="true"]');
+                if (!dialog) problems.push('the crop is not a modal dialog');
+                else if (dialog.scrollHeight > dialog.clientHeight + 1 || dialog.scrollWidth > dialog.clientWidth + 1) problems.push('the dialog scrolls');
+                if (document.activeElement?.id !== 'cropButton') problems.push('Crop does not hold focus');
+                if (!document.getElementById('backButton').closest('[inert]')) problems.push('Back stays live behind the crop');
+                if (getComputedStyle(document.body).overflow !== 'hidden' || getComputedStyle(document.scrollingElement).overflowY !== 'hidden')
+                    problems.push('the page scrolls behind the crop');
+                return problems.join('; ');
+            }
             """));
         await page.SetViewportSizeAsync(844, 900);
         // A square 400px photo area returns, with the zoom slider beneath it.
         await page.WaitForFunctionAsync("() => document.getElementById('cropperImage').cropper.getContainerData().height === 448");
         var after = await DataAsync(page, "cropperImage");
         for (var i=0;i<before.Length;i++) Assert.Equal(before[i],after[i],4);
+        // Escape puts the crop away and hands the page back.
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator("#croppingPart")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#uploadButton")).ToBeFocusedAsync();
+        Assert.False(await page.Locator("#backButton").EvaluateAsync<bool>("e => !!e.closest('[inert]')"));
+    }
+
+    [Fact]
+    public async Task ApplicationCrop_ContainsKeyboardFocusEvenAfterPressingTheBackdrop()
+    {
+        await using var context = await ContextAsync();
+        var page = await PrepareAsync(context, true);
+        await page.Locator("#cancelProfileCropButton").PressAsync("Tab");
+        await Assertions.Expect(page.Locator("cropper-canvas")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(page.Locator("#cancelProfileCropButton")).ToBeFocusedAsync();
+        await page.Mouse.ClickAsync(3, 3);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator("#uploadButton")).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task ApplicationCrop_PanningDoesNotMeasureTheBackgroundActions()
+    {
+        await using var context = await ContextAsync();
+        var page = await PrepareAsync(context, true);
+        await WaitForFiniteAnimationsAsync(page);
+        Assert.Equal(0, await page.EvaluateAsync<int>("""
+            async () => {
+                const crop = document.getElementById('cropperImage').cropper;
+                const next = document.getElementById('nextButton');
+                const measure = next.getBoundingClientRect.bind(next);
+                let reads = 0;
+                next.getBoundingClientRect = () => { reads++; return measure(); };
+                crop.zoomBy(2);
+                const start = crop.getData().x;
+                for (let i = 0; i < 6; i++) {
+                    crop.pan(2, 0);
+                    await new Promise(requestAnimationFrame);
+                }
+                if (crop.getData().x <= start) throw new Error('The photo did not move');
+                return reads;
+            }
+            """));
     }
 
     [Fact]

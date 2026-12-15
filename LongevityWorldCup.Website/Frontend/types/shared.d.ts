@@ -550,7 +550,8 @@ interface Window {
         athleteData: AgeVisualizationAthlete | null | undefined,
         athleteResults: readonly AgeVisualizationAthlete[] | null | undefined,
         history?: AgeVisualizationHistory,
-        loadChart?: () => Promise<unknown>
+        loadChart?: () => Promise<unknown>,
+        initialClock?: 'pheno' | 'bortz'
     ): void;
     generateAgeVisualizationInternal?(
         visualizationContainer: HTMLElement,
@@ -585,10 +586,12 @@ interface Window {
     lwcKeepPanelWheel?: (event: WheelEvent) => void;
     lwcPopupLeftBeside?: (anchor: DOMRect, width: number, gap: number, margin: number) => number | null;
     LwcBadges?: {
-        searchText(athlete: BadgeAthlete, guess: unknown): string;
+        searchParts(athlete: BadgeAthlete, guess: unknown): readonly string[];
         celebrate(scope: Element | null | undefined): void;
         rarity(badge: ServerBadge): 'legendary' | 'rare' | '';
         makeMedal(source: Element, extraClass: string): HTMLElement;
+        makeOverflowMedal(entry: StashedBadge, extraClass: string): HTMLElement | null;
+        overflowItems(owner: HTMLElement): readonly StashedBadge[] | undefined;
         stashOverflow(owner: HTMLElement, html: string): void;
         openProfileBadgeCard(owner: HTMLElement, badges: readonly StashedBadge[] | undefined): void;
     };

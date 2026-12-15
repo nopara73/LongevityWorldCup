@@ -225,7 +225,7 @@ public sealed class BioageMobileUxBrowserTests(
         Assert.Equal("0 new biomarkers",
             await page.Locator(".bioage-biomarker-progress").InnerTextAsync());
         Assert.Equal(biomarkerCount, await page.Locator(
-            "#lwc-step-2 .biomarker-card input[type=\"text\"][required]").CountAsync());
+            "#lwc-step-2 .biomarker-card input[type=\"text\"]:optional").CountAsync());
 
         var bloodDrawDate = page.Locator("#blood-draw-date");
         await bloodDrawDate.FillAsync("");
@@ -269,8 +269,9 @@ public sealed class BioageMobileUxBrowserTests(
         Assert.True(await page.Locator("#continueButton").EvaluateAsync<bool>(
             "button => button.scrollWidth <= button.clientWidth && button.getBoundingClientRect().right <= innerWidth"));
         Assert.Equal("5.2", await page.Locator("#glucose").InputValueAsync());
-        Assert.Equal("6.54", await page.Locator("#wbc").InputValueAsync());
-        Assert.True(await page.Locator("#validAgeInput").IsVisibleAsync());
+        Assert.Equal("", await page.Locator("#wbc").InputValueAsync());
+        Assert.False(await page.Locator("#validAgeInput").IsVisibleAsync());
+        await Assertions.Expect(page.Locator(".bioage-partial-review")).ToContainTextAsync("1 measurement");
         Assert.False(await page.Locator("#ensureCorrectInputSuggestion").IsVisibleAsync());
         Assert.Empty(errors);
         await page.CloseAsync();

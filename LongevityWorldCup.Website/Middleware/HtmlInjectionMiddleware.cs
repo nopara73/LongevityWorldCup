@@ -250,12 +250,21 @@ namespace LongevityWorldCup.Website.Middleware
                     // These template boundaries are only used while assembling the response.
                     leaderboardContent = Regex.Replace(leaderboardContent, @"<!--(?:LEADERBOARD|ATHLETE-DIALOG|ORDER)-[A-Z-]+-->", string.Empty);
 
+                    var preview = await ReadPartialAsync("home-preview.html", championPortrait is not null);
+                    // Recover the preview's byte cost from indentation in the static
+                    // head and markup between tags in the homepage template.
+                    if (championPortrait is not null)
+                    {
+                        head = Regex.Replace(head, @"(?m)^[ \t]+", string.Empty);
+                        bodyContent = CompactStaticMarkup(bodyContent);
+                    }
+
                     // Replace placeholders with header and footer content
                     bodyContent = bodyContent
                         .Replace("{{SEO_DESCRIPTION}}", EncodeMeta(seo.Description))
                         .Replace("{{SEO_ROBOTS}}", EncodeMeta(seo.Robots))
                         .Replace("{{SEO_CANONICAL_URL}}", EncodeMeta(seo.CanonicalUrl))
-                        .Replace("<!--HEAD-->", HomepagePodiumAssets.PrepareHead(head, championPortrait))
+                        .Replace("<!--HEAD-->", HomepagePodiumAssets.PrepareHead(head, championPortrait, preview))
                         .Replace("<!--HOMEPAGE-SECTION-STYLES-->", championPortrait is null ? HomepagePodiumAssets.SectionStyles : string.Empty)
                         .Replace("<!--HEADER-->", header)
                         .Replace("<!--FOOTER-->", footer)
