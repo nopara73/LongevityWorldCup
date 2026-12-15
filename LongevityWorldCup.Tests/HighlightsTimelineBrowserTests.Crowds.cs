@@ -7,7 +7,7 @@ namespace LongevityWorldCup.Tests;
 // When many athletes do the same thing on one day, the timeline tells it once.
 public sealed partial class HighlightsTimelineBrowserTests
 {
-    private static readonly string CrowdAthletes = JsonSerializer.Serialize(Enumerable.Range(1, 8).Select(i => new
+    private static string MakeCrowdAthletes(int count) => JsonSerializer.Serialize(Enumerable.Range(1, count).Select(i => new
     {
         Key = $"crowd-{i}",
         Name = $"Crowd Athlete {i}",
@@ -15,17 +15,24 @@ public sealed partial class HighlightsTimelineBrowserTests
         ProfilePic = i % 3 == 0 ? null : "/assets/favicon-64x64.png"
     }));
 
-    // Eight athletes went Pro on one day; three joined on another, too few to gather.
-    private static readonly string CrowdEvents = JsonSerializer.Serialize(
-        Enumerable.Range(1, 8).Select(i => new
+    private static string MakeCrowdEvents(int count, bool repeat = false) => JsonSerializer.Serialize(
+        Enumerable.Range(1, count).Select(i => new
         {
             Id = $"pro-{i}", Type = 9, Text = $"slug[crowd-{i}]",
             OccurredAt = new DateTime(2026, 11, 20, 12, 0, 0, DateTimeKind.Utc).AddMinutes(-i), Relevance = 10
-        }).Concat(Enumerable.Range(1, 3).Select(i => new
+        }).Concat(Enumerable.Repeat(new
+        {
+            Id = "another", Type = 9, Text = "slug[crowd-1]",
+            OccurredAt = new DateTime(2026, 11, 20, 11, 55, 30, DateTimeKind.Utc), Relevance = 10
+        }, repeat ? 1 : 0)).Concat(Enumerable.Range(1, 3).Select(i => new
         {
             Id = $"joined-{i}", Type = 1, Text = $"slug[crowd-{i}]",
             OccurredAt = new DateTime(2026, 11, 10, 12, 0, 0, DateTimeKind.Utc).AddMinutes(-i), Relevance = 10
         })));
+
+    // Eight athletes went Pro on one day; three joined on another, too few to gather.
+    private static readonly string CrowdAthletes = MakeCrowdAthletes(8);
+    private static readonly string CrowdEvents = MakeCrowdEvents(8);
 
     [Theory]
     [InlineData(1440, 900, "light", 6, "+2")]
@@ -108,5 +115,54 @@ public sealed partial class HighlightsTimelineBrowserTests
         await Assertions.Expect(page.Locator("tr.event-crowd-row .custom-event-expander")).ToHaveAttributeAsync("aria-expanded", "true");
         await Assertions.Expect(member).ToBeInViewportAsync(new() { Ratio = 1 });
         await Assertions.Expect(member.GetByRole(AriaRole.Link, new() { Name = "Crowd Athlete 7", Exact = true })).ToBeVisibleAsync();
+    }
+
+    [Fact]
+    public async Task Crowds_EarliestMemberLinkAndSeparateRepeatSurviveGrouping()
+    {
+        await using var context = await OpenAsync(390, 360, "light", MakeCrowdEvents(8, repeat: true), CrowdAthletes, "/events?event=pro-8");
+        var page = context.Pages[0];
+        var last = page.Locator(".event-crowd-member[data-event-id='pro-8']");
+        await Assertions.Expect(last).ToBeInViewportAsync(new() { Ratio = 1 });
+        await Assertions.Expect(page.Locator("tr.main-row[data-event-id='another'] .name-and-rank .event-athlete-link"))
+            .ToHaveAttributeAsync("href", "/athlete/crowd-1");
+        Assert.EndsWith(" 9 highlights", await page.Locator(".event-pulse [data-day='2026-11-20']").GetAttributeAsync("title"));
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/events")]
+    public async Task Crowds_TouchOpensLocallyAndEachMemberHasAClearTarget(string path)
+    {
+        const string longName = "CrowdAthleteWithAnUnusuallyLongUnbrokenName";
+        await using var context = await OpenAsync(320, 640, "dark", MakeCrowdEvents(39), MakeCrowdAthletes(39).Replace("Crowd Athlete 8", longName), path);
+        var page = context.Pages[0];
+        await page.EvaluateAsync("document.documentElement.style.setProperty('font-size', '200%', 'important')");
+        var row = page.Locator("tr.event-crowd-row");
+        var button = row.Locator("button.custom-event-expander");
+        var other = await page.Locator("tr.main-row:not(.event-crowd-row) a").First.ElementHandleAsync();
+        Assert.Empty(await row.Locator(".event-crowd a[href]").AllAsync());
+        var chip = row.Locator(".event-crowd-more > span:visible");
+        await Assertions.Expect(chip).ToHaveTextAsync("+35");
+        Assert.True(await chip.EvaluateAsync<bool>(
+            """
+            chip => chip.scrollWidth <= chip.clientWidth && chip.scrollHeight <= chip.clientHeight
+                && chip.getBoundingClientRect().right <= chip.closest('tr').querySelector('button').getBoundingClientRect().left
+            """));
+        await row.Locator(".event-crowd-face").First.TapAsync();
+        await Assertions.Expect(button).ToHaveAttributeAsync("aria-expanded", "true");
+        var profile = page.GetByRole(AriaRole.Link, new() { Name = longName, Exact = true });
+        await Assertions.Expect(profile).ToBeVisibleAsync();
+        Assert.True(await profile.EvaluateAsync<bool>(
+            """
+            a => {
+                const face = a.querySelector('.event-crowd-face').getBoundingClientRect();
+                return a.offsetHeight >= 44 && a.offsetWidth >= 44 && a.scrollWidth <= a.clientWidth
+                    && face.width >= 28 && face.width === face.height;
+            }
+            """));
+        await chip.TapAsync();
+        await Assertions.Expect(button).ToHaveAttributeAsync("aria-expanded", "false");
+        Assert.True(await other!.EvaluateAsync<bool>("a => a.isConnected"));
     }
 }

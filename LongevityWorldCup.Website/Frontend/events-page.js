@@ -998,6 +998,15 @@ const eventsPageAssets = document.currentScript.dataset;
         return out;
     }
 
+    function compareEventTime(a,b){
+        const ta=+new Date(a.displayOccurredAt||a.occurredAt||0);
+        const tb=+new Date(b.displayOccurredAt||b.occurredAt||0);
+        if(!Number.isFinite(ta) && !Number.isFinite(tb)) return 0;
+        if(!Number.isFinite(ta)) return -1;
+        if(!Number.isFinite(tb)) return 1;
+        return tb - ta || +new Date(b.occurredAt||0) - +new Date(a.occurredAt||0);
+    }
+
     // When many athletes do the same thing on one day, the feed tells it once:
     // their portraits stand together, and the row opens to all of them.
     const CROWD_TYPES = new Set([EVENT_TYPE.Joined, EVENT_TYPE.BecamePro]);
@@ -1007,7 +1016,7 @@ const eventsPageAssets = document.currentScript.dataset;
     function groupDayCrowds(rows, athletes){
         const days = new Map();
         for (const r of rows) {
-            if (!(r && CROWD_TYPES.has(r.type) && r.primarySlug && !r.rulingId)) continue;
+            if (!(r && CROWD_TYPES.has(r.type) && r.primarySlug && r.occurredAt && !r.rulingId)) continue;
             const at = new Date(r.displayOccurredAt || r.occurredAt);
             if (isNaN(at)) continue;
             const key = `${r.type}|${+startOfLocalDay(at)}`;
@@ -1016,16 +1025,16 @@ const eventsPageAssets = document.currentScript.dataset;
         }
         const crowdOf = new Map();
         for (const list of days.values()) {
+            if (list.length < CROWD_MIN) continue;
             const bySlug = new Map();
-            const time = r => +new Date(r.occurredAt) || 0;
-            list.sort((a, b) => time(b) - time(a));
+            list.sort(compareEventTime);
             for (const r of list) if (!bySlug.has(String(r.primarySlug))) bySlug.set(String(r.primarySlug), r);
             if (bySlug.size < CROWD_MIN) continue;
             const members = [...bySlug.values()];
             const crowd = {
                 ...list[0],
                 // The earliest member names the row, so later arrivals keep its identity.
-                id: list[list.length - 1].id,
+                id: members.at(-1).id,
                 primarySlug: null,
                 slugs: [...bySlug.keys()],
                 // A newcomer's flag is part of what the roster says about them.
@@ -1033,10 +1042,10 @@ const eventsPageAssets = document.currentScript.dataset;
                     const athlete = athletes.get(String(m.primarySlug));
                     const flag = m.type === EVENT_TYPE.Joined ? (athlete?.Flag ?? athlete?.flag ?? '') : undefined;
                     return { id: m.id, slug: String(m.primarySlug), flag };
-                }),
-                crowdIds: list.map(m => String(m.id))
+                })
             };
-            list.forEach(r => crowdOf.set(r, crowd));
+            // A second record for the same person is still its own highlight.
+            members.forEach(r => crowdOf.set(r, crowd));
         }
         if (!crowdOf.size) return rows;
         const out = [], placed = new Set();
@@ -1049,6 +1058,17 @@ const eventsPageAssets = document.currentScript.dataset;
             }
         }
         return out;
+    }
+
+    function crowdFace(member, loading, shortcut){
+        const pic = member.athlete && athletePic(member.athlete);
+        const portrait = pic
+            ? `<img class="event-crowd-face" data-lwc-image-role="athlete" src="${esc(pic)}" alt="" ${loading} decoding="async" referrerpolicy="no-referrer">`
+            : `<span class="event-crowd-face avatar-fallback" data-lwc-image-role="athlete">${esc(initialsFromName(member.name))}</span>`;
+        const attrs = `data-athlete-name="${esc(member.name)}" aria-hidden="true"`;
+        return shortcut && member.athlete
+            ? `<a href="${makeAthleteUrlFromSlug(member.slug)}" class="event-athlete-link" ${attrs} tabindex="-1" data-athlete-slug="${esc(member.slug)}" title="${esc(member.name)}">${portrait}</a>`
+            : `<span ${attrs}>${portrait}</span>`;
     }
 
     function setFeedRowIndex(row, index){
@@ -2173,37 +2193,33 @@ const eventsPageAssets = document.currentScript.dataset;
             let msgHtml = "";
             let measureHtml = "";
             let overflowBadgeHtml = '';
-            let crowdRosterHtml = '';
+            let roster = null;
 
             if (r.crowd) {
                 const people = r.crowd.map(m => {
                     const athlete = athletesIndex.get(m.slug);
                     return { ...m, athlete, name: athlete ? (athleteName(athlete) || m.slug) : m.slug };
                 });
-                const linked = linkNames || openLinksInNewTab;
-                const face = (m, loading) => {
-                    const pic = m.athlete ? athletePic(m.athlete) : '';
-                    const portrait = pic
-                        ? `<img class="event-crowd-face" data-lwc-image-role="athlete" src="${esc(pic)}" alt="" ${loading} decoding="async" referrerpolicy="no-referrer">`
-                        : `<span class="event-crowd-face avatar-fallback" data-lwc-image-role="athlete">${initialsFromName(m.name)}</span>`;
-                    const key = slugifyLocal(normalizeLinkId(m.slug));
-                    // The names are read from the sentence and the roster; a face is a pointer shortcut.
-                    const named = `title="${esc(m.name)}" data-athlete-name="${esc(m.name)}" aria-hidden="true"`;
-                    return linked
-                        ? `<a href="${makeAthleteUrlFromSlug(m.slug)}" class="event-athlete-link" ${named} tabindex="-1"${openLinksInNewTab ? avatarTargetAttrs : ` data-athlete-slug="${esc(key)}"`}>${portrait}</a>`
-                        : `<span ${named}>${portrait}</span>`;
-                };
+                // On touch screens the pile opens the roster through the row's
+                // disclosure. Only fine pointers get overlapping profile shortcuts.
+                const shortcuts = linkNames && !window.matchMedia('(any-pointer: coarse)').matches;
+                const faces = people.slice(0, CROWD_FACES).map(m => crowdFace(m, avatarLoadingAttrs, shortcuts)).join('');
                 const wide = people.length - CROWD_FACES;
                 const narrow = people.length - CROWD_FACES_NARROW;
                 const more = narrow > 0
                     ? `<span class="event-crowd-more" aria-hidden="true">${wide > 0 ? `<span class="event-crowd-more-wide">+${wide}</span>` : ''}<span class="event-crowd-more-narrow">+${narrow}</span></span>`
                     : '';
-                const subject = `<span class="event-crowd">${people.slice(0, CROWD_FACES).map(m => face(m, avatarLoadingAttrs)).join('')}${more}<span class="visually-hidden">${esc(people.map(m => m.name).join(', '))}</span></span>`;
+                const subject = `<span class="event-crowd">${faces}${more}<span class="visually-hidden">${esc(people.map(m => m.name).join(', '))}</span></span>`;
                 msgHtml = `${subject} <span class="event-crowd-what">${r.type === EVENT_TYPE.Joined ? `joined ${rel}` : 'went Pro'}</span>`;
-                crowdRosterHtml = `<ul class="event-crowd-roster">${people.map(m => {
+                // Keep the roster out of both the DOM and the image loader until first opened.
+                const rank = afterNameWithCurrentRankFor();
+                roster = () => `<ul class="event-crowd-roster">${people.map(m => {
                     const flag = chapters && m.flag ? (window.highlightsFigures?.flag(m.flag) || '') : '';
-                    const nameWithRank = renderTextWithSlugLinks(`slug[${m.slug}]`, linkNames, athletesIndex, afterNameWithCurrentRankFor());
-                    return `<li class="event-crowd-member" data-event-id="${esc(m.id)}">${face(m, 'loading="lazy"')}${nameWithRank}${flag}</li>`;
+                    const label = `${crowdFace(m, 'loading="lazy"', false)}<span>${esc(m.name)}</span>`;
+                    const profile = linkNames && m.athlete
+                        ? `<a class="event-athlete-link" href="${makeAthleteUrlFromSlug(m.slug)}" data-athlete-slug="${esc(m.slug)}">${label}</a>`
+                        : `<span class="athlete-name-text">${label}</span>`;
+                    return `<li class="event-crowd-member" data-event-id="${esc(m.id)}"><span class="name-and-rank">${profile}${rank(m.slug, m.athlete)}</span>${flag}</li>`;
                 }).join('')}</ul>`;
             } else if (r.rulingId) {
                 const subject = renderTextWithSlugLinks(`slug[${r.primarySlug}]`, linkNames, athletesIndex, afterNameWithCurrentRankFor());
@@ -2628,8 +2644,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 detailsHtml = r.restorations ? contentHtml + artworkHtml : artworkHtml + contentHtml;
             } else if (r.crowd) {
                 tr.classList.add("event-crowd-row");
-                // The roster's portraits load when it first opens.
-                detailsHtml = `<template>${crowdRosterHtml}</template>`;
+                detailsHtml = '';
             }
             if (detailsHtml !== null) {
                 const detailsTr = document.createElement("tr");
@@ -2644,7 +2659,10 @@ const eventsPageAssets = document.currentScript.dataset;
                 const setExpanded = open => {
                     const panel = detailsTr.querySelector('.custom-event-content');
                     // Collapsed panels can be close enough to the viewport to fetch lazy images.
-                    if (open) {
+                    if (open && roster) {
+                        panel.querySelector('.custom-event-body').innerHTML = roster();
+                        roster = null;
+                    } else if (open && isCustomEvent) {
                         const artwork = panel.querySelector('.custom-event-body > template');
                         if (artwork) artwork.replaceWith(artwork.content);
                     }
@@ -2684,7 +2702,7 @@ const eventsPageAssets = document.currentScript.dataset;
             const row = existingRows.get(String(r.id)) || document.createElement('tr');
             if (r.id) row.dataset.eventId = String(r.id);
             // A crowd answers for each of its members' links.
-            row._crowdIds = r.crowd ? new Set(r.crowdIds) : null;
+            row._crowdIds = r.crowd ? new Set(r.crowd.map(m => m.id)) : null;
             const occurredAt = r.displayOccurredAt || r.occurredAt;
             const day = occurredAt && new Date(occurredAt);
             if (day && !isNaN(day)) row.dataset.day = `${day.getFullYear()}-${day.getMonth() + 1}-${day.getDate()}`;
@@ -2825,9 +2843,9 @@ const eventsPageAssets = document.currentScript.dataset;
                 if (targetRow.matches(".custom-event-row, .event-crowd-row") && !targetRow.classList.contains("is-open")) {
                     targetRow._setCustomEventExpanded?.(true);
                 }
-                // A link to one of a crowd leads to them in its roster.
-                const target = targetRow.dataset.eventId === requestedEventId ? targetRow
-                    : targetRow._feedDetails?.querySelector(`.event-crowd-member[data-event-id="${window.CSS.escape(requestedEventId)}"]`) || targetRow;
+                // The header shares its earliest member's ID, so check the roster first.
+                const target = targetRow._feedDetails?.querySelector(`.event-crowd-member[data-event-id="${window.CSS.escape(requestedEventId)}"]`) || targetRow;
+                if (target !== targetRow) target.classList.add('is-linked');
 
                 requestAnimationFrame(() => {
                     if (window.lwcInitialJump?.aborted || !target.isConnected || getRequestedEventId() !== requestedEventId) return;
@@ -3308,14 +3326,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 rows = selectHomepageHighlightRows(rows, n);
             }
 
-            rows.sort((a,b)=>{
-                const ta=+new Date(a.displayOccurredAt||a.occurredAt||0);
-                const tb=+new Date(b.displayOccurredAt||b.occurredAt||0);
-                if(!Number.isFinite(ta) && !Number.isFinite(tb)) return 0;
-                if(!Number.isFinite(ta)) return -1;
-                if(!Number.isFinite(tb)) return 1;
-                return tb - ta || +new Date(b.occurredAt||0) - +new Date(a.occurredAt||0);
-            });
+            rows.sort(compareEventTime);
 
             rows = groupAthleteBursts(rows, 60000, fullTimeline);
 
