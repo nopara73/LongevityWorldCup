@@ -136,6 +136,7 @@ public sealed class GuessMyAgeStageAccessibilityBrowserTests(
     [InlineData(195, 422, 100, 44, 12)]
     [InlineData(195, 422, 100, 40, 1)]
     [InlineData(195, 422, 100, 40, 12)]
+    [InlineData(568, 240, 200, 40, 1)]
     [InlineData(1440, 900, 200, 40, 1)]
     public async Task PayoffBanners_KeepEveryGlyphInsideTheCard(int width, int height, int textPercent, int guess, int crowdCount)
     {
@@ -169,6 +170,7 @@ public sealed class GuessMyAgeStageAccessibilityBrowserTests(
                 const r = banner.getBoundingClientRect();
                 const card = document.getElementById('guessAgeContainer').getBoundingClientRect();
                 const modal = document.querySelector('#detailsModal .modal-content');
+                const viewport = modal.getBoundingClientRect();
                 const walker = document.createTreeWalker(banner, NodeFilter.SHOW_TEXT);
                 const glyphs = [];
                 let node;
@@ -181,7 +183,10 @@ public sealed class GuessMyAgeStageAccessibilityBrowserTests(
                 return {
                     glyphsFit: glyphs.every(g => g.left >= r.left && g.right <= r.right
                         && g.top >= r.top && g.bottom <= r.bottom),
-                    bannerFits: r.left >= card.left && r.right <= card.right,
+                    bannerFits: r.left >= card.left && r.right <= card.right
+                        && r.top >= viewport.top && r.bottom <= viewport.bottom,
+                    bannerHeight: r.height,
+                    visibleHeight: modal.clientHeight,
                     horizontalOverflow: modal.scrollWidth - modal.clientWidth,
                     cardHeight: card.height,
                     portraitWidth: document.querySelector('#athlete-profile .portrait-wrapper').getBoundingClientRect().width

@@ -2182,12 +2182,13 @@
 
 /* Landscape phones have no height to stack in, so the portrait stands to the card's left. */
 @media (min-width: 560px) and (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {
+    /* Keep the gutters fixed so enlarged text gets the full width beside the portrait. */
     #detailsModal .modal-content.guess-mode {
-        width: calc(100vw - .75rem);
-        height: calc(100dvh - .75rem);
-        max-height: calc(100dvh - .75rem);
-        margin: .375rem auto;
-        padding: .75rem;
+        width: calc(100vw - 12px);
+        height: calc(100dvh - 12px);
+        max-height: calc(100dvh - 12px);
+        margin: 6px auto;
+        padding: 12px;
     }
 
     #detailsModal .modal-content.guess-mode #athlete-profile {
@@ -2200,9 +2201,9 @@
         grid-template-rows: minmax(min-content, 1fr);
         justify-content: center;
         align-items: center;
-        column-gap: clamp(1rem, 3vw, 1.5rem);
+        column-gap: clamp(16px, 3vw, 24px);
         min-height: 100%;
-        padding: 0 0.65rem 0 3.25rem;
+        padding: 0 10px 0 52px;
     }
 
     #detailsModal .modal-content.guess-mode #athlete-profile .portrait-wrapper {
@@ -2210,7 +2211,7 @@
         grid-column: 1;
         align-self: start;
         height: clamp(86px, 25vh, 116px);
-        margin: max(0px, calc((100dvh - clamp(86px, 25vh, 116px)) / 2 - 1.125rem)) 0 0;
+        margin: max(0px, calc((100dvh - clamp(86px, 25vh, 116px)) / 2 - 18px)) 0 0;
     }
 
     #detailsModal .modal-content.guess-mode #guessAgeContainer {
@@ -2226,6 +2227,15 @@
         width: 100%;
         --gma-card-inset: .9rem;
         padding: .7rem var(--gma-card-inset) .8rem;
+    }
+
+    /* Wrap the words between the medals before giving each medal its own row. */
+    #detailsModal .gma-pop-banner {
+        column-gap: 4px;
+        padding-inline: 8px;
+    }
+    #detailsModal .gma-pop-banner-copy {
+        flex: 1 1 min-content;
     }
 
     #detailsModal .modal-content.guess-mode .gma-heading,
