@@ -639,7 +639,7 @@
     font-size:12px;
     line-height:1;
 }
-.custom-event-row.is-open .custom-event-expander::before{
+:is(.custom-event-row,.event-crowd-row).is-open .custom-event-expander::before{
     transform:rotate(180deg);
 }
 
@@ -648,6 +648,143 @@
 
 @media (prefers-reduced-motion:reduce){
     .custom-event-expander::before{transition:none}
+}
+
+/* A crowd: many athletes did the same thing on one day. What they did stands
+   on the rail, their faces lead the sentence, and the row opens to all of them. */
+.events-board tbody tr.event-crowd-row{cursor:pointer}
+.events-board tbody tr.event-crowd-row td.event-message .event-message-cell{
+    position:relative;
+    min-height:44px;
+    padding-right:44px;
+}
+.events-board tr.event-crowd-row .event-message .custom-event-expander{right:0}
+
+:is(.event-board-page, [id="events-root-index"]) .events-board tr.main-row.event-crowd-row .event-avatar-frame > .event-kind{
+    position:static;
+    width:var(--event-avatar-size,40px);
+    height:var(--event-avatar-size,40px);
+    box-shadow:0 0 0 4px var(--card-bg);
+    font-size:calc(var(--event-avatar-size,40px) * .4);
+    transform:none;
+}
+
+.events-board .event-crowd{
+    display:inline-flex;
+    min-height:44px;
+    max-width:calc(100% - 4px);
+    align-items:center;
+    vertical-align:middle;
+    margin-inline-end:4px;
+}
+.events-board .event-crowd > :not(.event-crowd-more){
+    display:block;
+    /* On narrow lines let the portraits overlap further before squeezing the count. */
+    min-width:0;
+    border-radius:50%;
+    line-height:0;
+}
+/* Names in the sentence sit flush; faces in the pile overlap. */
+.events-board .event-message .event-crowd > * + :not(.event-crowd-more),
+.events-board .event-crowd-more > span{margin-inline-start:-8px}
+.events-board .event-crowd-face,
+.events-board .event-crowd-face.avatar-fallback{
+    display:block;
+    width:32px;
+    height:32px;
+    max-width:none;
+    box-sizing:border-box;
+    border-radius:50%;
+    object-fit:cover;
+    box-shadow:0 0 0 2px var(--card-bg);
+}
+.events-board span.event-crowd-face{
+    display:grid;
+    place-items:center;
+    font-size:.7rem;
+    line-height:1;
+}
+.events-board .event-crowd > a:is(:hover,:focus-visible) .event-crowd-face{
+    position:relative;
+    box-shadow:0 0 0 2px var(--secondary-color,#087685);
+}
+/* What they did moves to the next line whole rather than breaking after the faces. */
+.events-board .event-crowd-what{display:inline-block}
+.events-board .event-crowd-more{display:contents}
+.events-board .event-crowd-more > span{
+    position:relative;
+    display:grid;
+    flex:none;
+    place-items:center;
+    min-width:32px;
+    min-height:1.3em;
+    height:32px;
+    box-sizing:border-box;
+    padding:0 min(.45rem,7px);
+    border-radius:999px;
+    background:var(--lwc-surface-muted,#f1f5f6);
+    box-shadow:0 0 0 2px var(--card-bg);
+    color:var(--events-muted);
+    font-size:.78rem;
+    font-weight:800;
+    font-variant-numeric:tabular-nums;
+    line-height:1;
+}
+.events-board .event-crowd-more-narrow{display:none!important}
+
+.events-board .event-crowd-roster{
+    display:grid;
+    grid-template-columns:repeat(auto-fill,minmax(min(100%,14rem),1fr));
+    gap:0 var(--lwc-space-4,16px);
+    margin:0;
+    padding:2px 0 0;
+    list-style:none;
+}
+.events-board .event-crowd-member{
+    display:flex;
+    align-items:center;
+    gap:6px;
+    min-width:0;
+    min-height:44px;
+}
+.events-board .event-crowd-member.is-linked{
+    background:color-mix(in srgb,var(--events-header-action) 10%,transparent);
+    border-radius:var(--radius-md,8px);
+}
+.events-board .event-crowd-member .name-and-rank{
+    display:flex;
+    flex:1;
+    flex-wrap:wrap;
+    align-items:center;
+    overflow-wrap:anywhere;
+}
+.events-board .event-crowd-member .name-and-rank > *{
+    display:flex;
+    align-items:center;
+    min-height:44px;
+    min-width:44px;
+    box-sizing:border-box;
+    padding-inline:4px;
+}
+.events-board .event-crowd-member .name-and-rank > :first-child{
+    flex:1 1 7rem;
+    gap:8px;
+}
+.events-board .event-crowd-member [data-athlete-name]{flex:none}
+.events-board .event-crowd-member .name-and-rank > :first-child > :last-child{min-width:0}
+.events-board .event-crowd-member .placement-link{justify-content:center}
+.events-board .event-crowd-member a:focus-visible{outline-offset:-2px}
+.events-board .event-crowd-member .event-flag{flex:none;margin-inline-start:auto}
+.events-board .event-crowd-member .event-flag > .fi{width:20px;height:15px;border-radius:3px}
+
+@media (max-width:600px){
+    .events-board .event-crowd-face,
+    .events-board .event-crowd-face.avatar-fallback,
+    .events-board .event-crowd-more > span{width:28px;height:28px}
+    .events-board .event-crowd-more > span{width:auto;min-width:28px}
+    .events-board .event-crowd > :nth-child(n + 5):not(.event-crowd-more, .visually-hidden){display:none}
+    .events-board .event-crowd-more-wide{display:none!important}
+    .events-board .event-crowd-more-narrow{display:grid!important}
 }
 
 .custom-event-content{
@@ -666,7 +803,7 @@
 .custom-event-body{min-height:0;overflow:hidden;overflow-wrap:anywhere;max-width:720px}
 .custom-event-body > :first-child{margin-top:0}
 
-.events-board tbody tr.custom-event-row.is-open + tr.custom-event-details .custom-event-content{
+.events-board tbody tr:is(.custom-event-row,.event-crowd-row).is-open + tr.custom-event-details .custom-event-content{
     padding:0 0 var(--lwc-space-3,12px);
     grid-template-rows:1fr;
     opacity:1;
@@ -927,14 +1064,14 @@
     color: var(--card-bg, #fff);
 }
 
-.event-message .name-and-rank > a {
+:is(.event-message, .event-crowd-member) .name-and-rank > a {
     color: var(--primary-color);
     font-weight: 700;
     text-decoration: none;
 }
 
-.event-message .name-and-rank > a:hover,
-.event-message .name-and-rank > a:focus-visible {
+:is(.event-message, .event-crowd-member) .name-and-rank > a:hover,
+:is(.event-message, .event-crowd-member) .name-and-rank > a:focus-visible {
     color: var(--secondary-color, #087685);
     text-decoration: underline;
     text-decoration-thickness: 2px;
@@ -945,7 +1082,7 @@
     font-weight: 700;
 }
 
-.event-message .name-and-rank .placement-link,
+:is(.event-message, .event-crowd-member) .name-and-rank .placement-link,
 .events-board td.event-message .event-message-cell .name-and-rank .placement-link {
     color: var(--events-muted);
     font-size: .875em;
@@ -953,8 +1090,8 @@
     font-variant-numeric: tabular-nums;
 }
 
-.event-message .name-and-rank a.placement-link:hover,
-.event-message .name-and-rank a.placement-link:focus-visible,
+:is(.event-message, .event-crowd-member) .name-and-rank a.placement-link:hover,
+:is(.event-message, .event-crowd-member) .name-and-rank a.placement-link:focus-visible,
 .events-board td.event-message .event-message-cell .name-and-rank a.placement-link:hover,
 .events-board td.event-message .event-message-cell .name-and-rank a.placement-link:focus-visible {
     color: var(--secondary-color, #087685);
@@ -1309,7 +1446,7 @@
 
 /* Portraits sit on the rail with a ring of the card around them. */
 :is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board .avatar,
-:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board .avatar-fallback,
+:is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board .avatar-fallback:where(:not(.event-crowd-face)),
 :is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board .avatar-link:is(:hover, :focus) .avatar,
 :is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board .avatar-link:is(:hover, :focus) .avatar-fallback,
 :is(.event-board-page, [id="events-root-index"], [id="events-embed-root"]) .events-board .donation-gift-avatar,

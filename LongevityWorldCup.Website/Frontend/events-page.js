@@ -998,6 +998,79 @@ const eventsPageAssets = document.currentScript.dataset;
         return out;
     }
 
+    function compareEventTime(a,b){
+        const ta=+new Date(a.displayOccurredAt||a.occurredAt||0);
+        const tb=+new Date(b.displayOccurredAt||b.occurredAt||0);
+        if(!Number.isFinite(ta) && !Number.isFinite(tb)) return 0;
+        if(!Number.isFinite(ta)) return -1;
+        if(!Number.isFinite(tb)) return 1;
+        return tb - ta || +new Date(b.occurredAt||0) - +new Date(a.occurredAt||0);
+    }
+
+    // When many athletes do the same thing on one day, the feed tells it once:
+    // their portraits stand together, and the row opens to all of them.
+    const CROWD_TYPES = new Set([EVENT_TYPE.Joined, EVENT_TYPE.BecamePro]);
+    const CROWD_MIN = 4;
+    const CROWD_FACES = 6;
+    const CROWD_FACES_NARROW = 4;
+    function groupDayCrowds(rows, athletes){
+        const days = new Map();
+        for (const r of rows) {
+            if (!(r && CROWD_TYPES.has(r.type) && r.primarySlug && r.occurredAt && !r.rulingId)) continue;
+            const at = new Date(r.displayOccurredAt || r.occurredAt);
+            if (isNaN(at)) continue;
+            const key = `${r.type}|${+startOfLocalDay(at)}`;
+            if (!days.has(key)) days.set(key, []);
+            days.get(key).push(r);
+        }
+        const crowdOf = new Map();
+        for (const list of days.values()) {
+            if (list.length < CROWD_MIN) continue;
+            const bySlug = new Map();
+            list.sort(compareEventTime);
+            for (const r of list) if (!bySlug.has(String(r.primarySlug))) bySlug.set(String(r.primarySlug), r);
+            if (bySlug.size < CROWD_MIN) continue;
+            const members = [...bySlug.values()];
+            const crowd = {
+                ...list[0],
+                // The earliest member names the row, so later arrivals keep its identity.
+                id: members.at(-1).id,
+                primarySlug: null,
+                slugs: [...bySlug.keys()],
+                // A newcomer's flag is part of what the roster says about them.
+                crowd: members.map(m => {
+                    const athlete = athletes.get(String(m.primarySlug));
+                    const flag = m.type === EVENT_TYPE.Joined ? (athlete?.Flag ?? athlete?.flag ?? '') : undefined;
+                    return { id: m.id, slug: String(m.primarySlug), flag };
+                })
+            };
+            // A second record for the same person is still its own highlight.
+            members.forEach(r => crowdOf.set(r, crowd));
+        }
+        if (!crowdOf.size) return rows;
+        const out = [], placed = new Set();
+        for (const r of rows) {
+            const crowd = crowdOf.get(r);
+            if (!crowd) out.push(r);
+            else if (!placed.has(crowd)) {
+                placed.add(crowd);
+                out.push(crowd);
+            }
+        }
+        return out;
+    }
+
+    function crowdFace(member, loading, shortcut){
+        const pic = member.athlete && athletePic(member.athlete);
+        const portrait = pic
+            ? `<img class="event-crowd-face" data-lwc-image-role="athlete" src="${esc(pic)}" alt="" ${loading} decoding="async" referrerpolicy="no-referrer">`
+            : `<span class="event-crowd-face avatar-fallback" data-lwc-image-role="athlete">${esc(initialsFromName(member.name))}</span>`;
+        const attrs = `data-athlete-name="${esc(member.name)}" aria-hidden="true"`;
+        return shortcut && member.athlete
+            ? `<a href="${makeAthleteUrlFromSlug(member.slug)}" class="event-athlete-link" ${attrs} tabindex="-1" data-athlete-slug="${esc(member.slug)}" title="${esc(member.name)}">${portrait}</a>`
+            : `<span ${attrs}>${portrait}</span>`;
+    }
+
     function setFeedRowIndex(row, index){
         row.dataset.rowIndex = String(index);
         row.classList.toggle('zebra-even', index % 2 === 0);
@@ -2055,7 +2128,7 @@ const eventsPageAssets = document.currentScript.dataset;
             const gainScale = chapters && r.type === EVENT_TYPE.BiologicalAgeImproved ? longestGain : null;
             const signature = JSON.stringify([content, dateLabel, feedRowSlugs(r).map(options.snapshotFor), linkNames, openLinksInNewTab, allowBadgeClicks, gainScale]);
             const retained = existingRows.get(String(r.id));
-            const flagged = chapters && r.type === EVENT_TYPE.Joined;
+            const flagged = chapters && r.type === EVENT_TYPE.Joined && !r.crowd;
             if (retained?._feedSignature === signature) {
                 setFeedRowIndex(retained, idx);
                 if (homepageHighlightSelection) retained.dataset.highlightSelection = homepageHighlightSelection;
@@ -2091,7 +2164,10 @@ const eventsPageAssets = document.currentScript.dataset;
                 ? ` data-athlete-slug="${esc(primaryKey)}"`
                 : ``;
 
-            if (r.type === EVENT_TYPE.Joined || r.type === EVENT_TYPE.NewRank || r.type === EVENT_TYPE.BadgeAward || r.type === EVENT_TYPE.SeasonFinalResult || r.type === EVENT_TYPE.BecamePro || r.type === EVENT_TYPE.BiologicalAgeImproved || r.type === EVENT_TYPE.CrowdAgeTop10Change || r.type === EVENT_TYPE.AgeImprovementTop10Change || r.type === EVENT_TYPE.PhenoAgeTop10Change || r.type === EVENT_TYPE.TestResultAccepted || (r.type === EVENT_TYPE.LongevitymaxxingChallengeResult && r.primarySlug)) {
+            if (r.crowd) {
+                // The rail carries what they did; their faces carry who.
+                avatarHtml = unlinkedEventPortrait(eventKindMark(r));
+            } else if (r.type === EVENT_TYPE.Joined || r.type === EVENT_TYPE.NewRank || r.type === EVENT_TYPE.BadgeAward || r.type === EVENT_TYPE.SeasonFinalResult || r.type === EVENT_TYPE.BecamePro || r.type === EVENT_TYPE.BiologicalAgeImproved || r.type === EVENT_TYPE.CrowdAgeTop10Change || r.type === EVENT_TYPE.AgeImprovementTop10Change || r.type === EVENT_TYPE.PhenoAgeTop10Change || r.type === EVENT_TYPE.TestResultAccepted || (r.type === EVENT_TYPE.LongevitymaxxingChallengeResult && r.primarySlug)) {
                 const portrait = img
                     ? `<img class="avatar" data-lwc-image-role="athlete" src="${esc(img)}" alt="${esc(name)}" ${avatarLoadingAttrs} decoding="async" referrerpolicy="no-referrer">`
                     : `<div class="avatar-fallback" data-lwc-image-role="athlete">${initialsFromName(name)}</div>`;
@@ -2117,8 +2193,35 @@ const eventsPageAssets = document.currentScript.dataset;
             let msgHtml = "";
             let measureHtml = "";
             let overflowBadgeHtml = '';
+            let roster = null;
 
-            if (r.rulingId) {
+            if (r.crowd) {
+                const people = r.crowd.map(m => {
+                    const athlete = athletesIndex.get(m.slug);
+                    return { ...m, athlete, name: athlete ? (athleteName(athlete) || m.slug) : m.slug };
+                });
+                // On touch screens the pile opens the roster through the row's
+                // disclosure. Only fine pointers get overlapping profile shortcuts.
+                const shortcuts = linkNames && !window.matchMedia('(any-pointer: coarse)').matches;
+                const faces = people.slice(0, CROWD_FACES).map(m => crowdFace(m, avatarLoadingAttrs, shortcuts)).join('');
+                const wide = people.length - CROWD_FACES;
+                const narrow = people.length - CROWD_FACES_NARROW;
+                const more = narrow > 0
+                    ? `<span class="event-crowd-more" aria-hidden="true">${wide > 0 ? `<span class="event-crowd-more-wide">+${wide}</span>` : ''}<span class="event-crowd-more-narrow">+${narrow}</span></span>`
+                    : '';
+                const subject = `<span class="event-crowd">${faces}${more}<span class="visually-hidden">${esc(people.map(m => m.name).join(', '))}</span></span>`;
+                msgHtml = `${subject} <span class="event-crowd-what">${r.type === EVENT_TYPE.Joined ? `joined ${rel}` : 'went Pro'}</span>`;
+                // Keep the roster out of both the DOM and the image loader until first opened.
+                const rank = afterNameWithCurrentRankFor();
+                roster = () => `<ul class="event-crowd-roster">${people.map(m => {
+                    const flag = chapters && m.flag ? (window.highlightsFigures?.flag(m.flag) || '') : '';
+                    const label = `${crowdFace(m, 'loading="lazy"', false)}<span>${esc(m.name)}</span>`;
+                    const profile = linkNames && m.athlete
+                        ? `<a class="event-athlete-link" href="${makeAthleteUrlFromSlug(m.slug)}" data-athlete-slug="${esc(m.slug)}">${label}</a>`
+                        : `<span class="athlete-name-text">${label}</span>`;
+                    return `<li class="event-crowd-member" data-event-id="${esc(m.id)}"><span class="name-and-rank">${profile}${rank(m.slug, m.athlete)}</span>${flag}</li>`;
+                }).join('')}</ul>`;
+            } else if (r.rulingId) {
                 const subject = renderTextWithSlugLinks(`slug[${r.primarySlug}]`, linkNames, athletesIndex, afterNameWithCurrentRankFor());
                 const ruling = `<a href="/events?event=${encodeURIComponent(r.rulingId)}" target="_top">the ruling</a>`;
                 if (r.restoredBadges) {
@@ -2485,6 +2588,7 @@ const eventsPageAssets = document.currentScript.dataset;
             tr.dataset.badgeEarned = String(r.type === EVENT_TYPE.BadgeAward && r.badgeDirection !== 'lost' && r.badgeDirection !== 'solo' && !r.isSolo);
             if (r.primarySlug) tr.dataset.primarySlug = String(r.primarySlug);
             if (r.homepageHighlightSelection) tr.dataset.highlightSelection = String(r.homepageHighlightSelection);
+            if (r.crowd) msgHtml += `<button class="custom-event-expander" type="button" aria-expanded="false" aria-controls="${esc(detailsId)}" aria-label="Show details" title="Show details"></button>`;
             if (chapters && r.id && !isCustomEvent) msgHtml += permalink('/events?event=' + encodeURIComponent(r.id));
             tr.innerHTML =
                 `<td class="col-avatar"><div class="athlete-td">${avatarHtml}</div></td>
@@ -2521,6 +2625,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 }, { once: true });
             }
 
+            let detailsHtml = null;
             if (isCustomEvent) {
                 tr.classList.add("custom-event-row");
 
@@ -2536,8 +2641,12 @@ const eventsPageAssets = document.currentScript.dataset;
                 const contentHtml = renderCustomMarkupWithBreaks(contentTrim);
                 const artworkHtml = isSafeHttpUrl(r.artwork?.ImageUrl) && isSafeHttpUrl(r.artwork?.LinkUrl)
                     ? `<template><a class="custom-event-artwork" href="${esc(artworkUrl(r.artwork.LinkUrl))}" target="_top" rel="noopener"><img src="${esc(artworkUrl(r.artwork.ImageUrl))}" alt="${esc(r.artwork.AltText || '')}" decoding="async"></a></template>` : "";
-                const detailsHtml = r.restorations ? contentHtml + artworkHtml : artworkHtml + contentHtml;
-
+                detailsHtml = r.restorations ? contentHtml + artworkHtml : artworkHtml + contentHtml;
+            } else if (r.crowd) {
+                tr.classList.add("event-crowd-row");
+                detailsHtml = '';
+            }
+            if (detailsHtml !== null) {
                 const detailsTr = document.createElement("tr");
                 detailsTr.className = "details-row custom-event-details";
                 if (r.id) detailsTr.dataset.eventId = String(r.id);
@@ -2550,7 +2659,10 @@ const eventsPageAssets = document.currentScript.dataset;
                 const setExpanded = open => {
                     const panel = detailsTr.querySelector('.custom-event-content');
                     // Collapsed panels can be close enough to the viewport to fetch lazy images.
-                    if (open) {
+                    if (open && roster) {
+                        panel.querySelector('.custom-event-body').innerHTML = roster();
+                        roster = null;
+                    } else if (open && isCustomEvent) {
                         const artwork = panel.querySelector('.custom-event-body > template');
                         if (artwork) artwork.replaceWith(artwork.content);
                     }
@@ -2589,6 +2701,8 @@ const eventsPageAssets = document.currentScript.dataset;
         const units = rows.map((r, idx) => {
             const row = existingRows.get(String(r.id)) || document.createElement('tr');
             if (r.id) row.dataset.eventId = String(r.id);
+            // A crowd answers for each of its members' links.
+            row._crowdIds = r.crowd ? new Set(r.crowd.map(m => m.id)) : null;
             const occurredAt = r.displayOccurredAt || r.occurredAt;
             const day = occurredAt && new Date(occurredAt);
             if (day && !isNaN(day)) row.dataset.day = `${day.getFullYear()}-${day.getMonth() + 1}-${day.getDate()}`;
@@ -2598,7 +2712,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 renderRow(r, idx, row);
                 if (chapters) row.classList.toggle('day-continues', !!row.dataset.day && row.dataset.day === units[idx + 1]?.[0].dataset.day);
                 if (row._feedDetails) unit.push(row._feedDetails);
-                if (chapters && r.type === EVENT_TYPE.Joined) {
+                if (chapters && r.type === EVENT_TYPE.Joined && !r.crowd) {
                     table._joinedRows.push(row);
                     updateHighlightFlags([row], feedAthletesIndex);
                 }
@@ -2610,7 +2724,7 @@ const eventsPageAssets = document.currentScript.dataset;
         if (chapters) {
             // Long timelines render a first chunk; the rest follows on scroll.
             const requestedId = getRequestedEventId();
-            const requestedIndex = requestedId ? units.findIndex(unit => unit[0].dataset?.eventId === requestedId) : -1;
+            const requestedIndex = requestedId ? units.findIndex(unit => unit[0].dataset?.eventId === requestedId || unit[0]._crowdIds?.has(requestedId)) : -1;
             const retainedEnd = units.findLastIndex(unit => previousFeed?.positions.has(unit[0].dataset.eventId));
             const keep = Math.max(FEED_CHUNK, retainedEnd + 1, requestedIndex + 10, restoredFeed?.rendered || 0);
             units.slice(0, keep).forEach(unit => {
@@ -2723,15 +2837,26 @@ const eventsPageAssets = document.currentScript.dataset;
         // Back restores the reader's place and any stories they opened or closed.
         // Only follow the original link if this entry hasn't displayed its feed yet.
         if (requestedEventId && !restoredFeed?.rendered && window.CSS && typeof window.CSS.escape === "function") {
-            const targetRow = table.querySelector(`tr.main-row[data-event-id="${window.CSS.escape(requestedEventId)}"]`);
-            if (targetRow && !timelineRows.some(row => row.dataset.eventId === requestedEventId)) {
-                if (targetRow.classList.contains("custom-event-row") && !targetRow.classList.contains("is-open")) {
+            const targetRow = table.querySelector(`tr.main-row[data-event-id="${window.CSS.escape(requestedEventId)}"]`)
+                || [...table.querySelectorAll('tr.event-crowd-row')].find(row => row._crowdIds?.has(requestedEventId));
+            if (targetRow && !timelineRows.includes(targetRow)) {
+                if (targetRow.matches(".custom-event-row, .event-crowd-row") && !targetRow.classList.contains("is-open")) {
                     targetRow._setCustomEventExpanded?.(true);
                 }
+                // The header shares its earliest member's ID, so check the roster first.
+                const target = targetRow._feedDetails?.querySelector(`.event-crowd-member[data-event-id="${window.CSS.escape(requestedEventId)}"]`) || targetRow;
+                if (target !== targetRow) target.classList.add('is-linked');
 
                 requestAnimationFrame(() => {
-                    if (window.lwcInitialJump?.aborted || !targetRow.isConnected || getRequestedEventId() !== requestedEventId) return;
-                    targetRow.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: "center" });
+                    if (window.lwcInitialJump?.aborted || !target.isConnected || getRequestedEventId() !== requestedEventId) return;
+                    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+                    if (target === targetRow) {
+                        target.scrollIntoView({ behavior, block: "center" });
+                        return;
+                    }
+                    // The roster may still be opening: move the page, not its clipped panel.
+                    const box = target.getBoundingClientRect();
+                    window.scrollTo({ top: window.scrollY + box.top - (window.innerHeight - box.height) / 2, behavior });
                 });
             }
         }
@@ -3195,19 +3320,13 @@ const eventsPageAssets = document.currentScript.dataset;
                 rows = filterBadgeRowsForMainFeed(rows, mode);
             }
             if (linkedBadge) rows.push(linkedBadge);
+            if (!target) rows = groupDayCrowds(rows, athletesIndex);
 
             if(mode==="highlights"){
                 rows = selectHomepageHighlightRows(rows, n);
             }
 
-            rows.sort((a,b)=>{
-                const ta=+new Date(a.displayOccurredAt||a.occurredAt||0);
-                const tb=+new Date(b.displayOccurredAt||b.occurredAt||0);
-                if(!Number.isFinite(ta) && !Number.isFinite(tb)) return 0;
-                if(!Number.isFinite(ta)) return -1;
-                if(!Number.isFinite(tb)) return 1;
-                return tb - ta || +new Date(b.occurredAt||0) - +new Date(a.occurredAt||0);
-            });
+            rows.sort(compareEventTime);
 
             rows = groupAthleteBursts(rows, 60000, fullTimeline);
 
