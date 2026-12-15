@@ -43,7 +43,16 @@ internal static class HighlightArticleHtml
             article.Artwork["LinkUrl"]?.GetValue<string>() is { } link)
         {
             var alt = WebUtility.HtmlEncode(article.Artwork["AltText"]?.GetValue<string>());
-            artwork = $"""<a class="highlight-artwork" href="{Url(link)}"><img src="{Url(src)}" alt="{alt}"></a>""";
+            // Reserve the artwork's natural proportions before the image arrives.
+            var imageUrl = Url(src);
+            var (width, height) = imageUrl.Split('?')[0] switch
+            {
+                "/assets/content-images/macleod-amendment.png" => (1354, 458),
+                "/assets/social/rejuvenation-olympics.png" => (1200, 480),
+                "/assets/social/crossfit-vs-hyrox.png" => (720, 405),
+                _ => (1200, 675)
+            };
+            artwork = $"""<a class="highlight-artwork" href="{Url(link)}"><img src="{imageUrl}" width="{width}" height="{height}" alt="{alt}"></a>""";
         }
 
         // A headline-only announcement is all cover; anything more follows in the prose column below it.

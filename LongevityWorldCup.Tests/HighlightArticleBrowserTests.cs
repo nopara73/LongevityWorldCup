@@ -24,9 +24,9 @@ public sealed class HighlightArticleBrowserTests(
     public async Task Article_IsOneLandingSheetAndItsFooterMeetsTheWindowBottom(int width, int height, string scheme)
     {
         var events = App.Services.GetRequiredService<EventDataService>();
-        var headlineOnly = events.CreateCustomEvent("Announcements are now on [Reddit](https://www.reddit.com/r/longevityworldcup/)", "");
+        var headlineOnly = events.CreateCustomEvent("LWC announcements are now on [Reddit](https://www.reddit.com/r/LongevityWorldCup/)", "");
         var story = events.CreateCustomEvent("Season review",
-            "The [season](https://example.com/season) closed.\n\n" + string.Join(' ', Enumerable.Repeat("A longer story keeps going past the fold.", 60)));
+            "Read the [interview](https://longevityclinic.guide/athletes/zhivko-gichev/).\n\n" + string.Join(' ', Enumerable.Repeat("A longer story keeps going past the fold.", 60)));
         using var client = App.CreateClient();
         using var feed = JsonDocument.Parse(await client.GetStringAsync("/api/events"));
         var paths = feed.RootElement.EnumerateArray().Where(e => e.TryGetProperty("ArticlePath", out _))
@@ -43,10 +43,59 @@ public sealed class HighlightArticleBrowserTests(
         var page = await context.NewPageAsync();
 
         await NavigateAndSettleAsync(page, paths[headlineOnly]);
+        if (width == 390)
+        {
+            // Collapsing the browser chrome leaves the small viewport shorter than the visible one.
+            var cdp = await context.NewCDPSessionAsync(page);
+            await cdp.SendAsync("Emulation.setSmallViewportHeightDifferenceOverride", new() { ["difference"] = 88 });
+        }
         Assert.Empty(await page.EvaluateAsync<string[]>(Measure, true));
 
-        await NavigateAndSettleAsync(page, paths[story]);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/assets/social/*.png", async route =>
+        {
+            await release.Task;
+            await route.ContinueAsync();
+        });
+        var footer = page.Locator("body > footer.footer");
+        var artwork = page.Locator(".highlight-artwork img");
+        double before;
+        try
+        {
+            await NavigateAndSettleAsync(page, paths[story]);
+            Assert.False(await artwork.EvaluateAsync<bool>("img => img.complete"));
+            before = await footer.EvaluateAsync<double>("el => el.getBoundingClientRect().top");
+        }
+        finally
+        {
+            release.SetResult();
+        }
+        await artwork.EvaluateAsync("img => img.decode()");
+        var after = await footer.EvaluateAsync<double>("el => el.getBoundingClientRect().top");
+        Assert.InRange(Math.Abs(after - before), 0, 1);
         Assert.Empty(await page.EvaluateAsync<string[]>(Measure, false));
+    }
+
+    [Fact]
+    public async Task ArticleShareSheet_ShowsAllDestinationsWithDoubleTextOnAShortPhone()
+    {
+        App.Services.GetRequiredService<EventDataService>().CreateCustomEvent("Article share", "");
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 320, Height = 640 },
+            ReducedMotion = ReducedMotion.Reduce,
+            IsMobile = true,
+            HasTouch = true
+        });
+        await context.AddInitScriptAsync("Object.defineProperty(navigator, 'share', {value: undefined})");
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/highlights/article-share");
+        await page.AddStyleTagAsync(new() { Content = "html { font-size: 200% !important; }" });
+        await page.Locator(".highlight-byline [data-lwc-share]").TapAsync();
+        await page.Locator(".lwc-share__preview.is-loaded").WaitForAsync();
+        var sheet = page.Locator(".lwc-share");
+        await Assertions.Expect(sheet.Locator(".lwc-share__destination").Last).ToBeInViewportAsync(new() { Ratio = 1 });
+        Assert.True(await sheet.EvaluateAsync<bool>("e => e.scrollHeight <= e.clientHeight && e.scrollWidth <= e.clientWidth"));
     }
 
     private const string Measure = """
@@ -88,6 +137,8 @@ public sealed class HighlightArticleBrowserTests(
             if (narrow && (Math.abs(sheet.left) > 0.5 || Math.abs(sheet.right - document.documentElement.clientWidth) > 0.5))
                 issues.push(`the phone sheet runs ${Math.round(sheet.left)}..${Math.round(sheet.right)} instead of edge to edge`);
             if (narrow && Math.abs(box(main).bottom - sheet.bottom) > 1) issues.push('the phone sheet stops short of the footer');
+            if (narrow && headlineOnly && Math.abs(box(cover).bottom - box(document.querySelector('body > footer.footer')).top) > 1)
+                issues.push('the phone cover leaves a blank band before the footer');
 
             scrollTo(0, document.documentElement.scrollHeight);
             const footer = box(document.querySelector('body > footer.footer'));

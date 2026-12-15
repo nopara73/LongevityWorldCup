@@ -6,7 +6,7 @@ body.highlight-article-page {
     display: flex;
     flex-direction: column;
     min-height: 100vh;
-    min-height: 100svh;
+    min-height: 100dvh;
 }
 
 main.highlight-article {
@@ -122,14 +122,19 @@ main.highlight-article:has(.highlight-posters) {
 /* Phones: the sheet runs edge to edge under the header and down to the footer. */
 @media (max-width: 560px) {
     main.highlight-article {
-        display: flex;
-        flex-direction: column;
+        align-content: stretch;
         margin: 0;
         padding-inline: 0;
     }
 
-    .highlight-article article {
-        flex: 1 0 auto;
+    /* Keep the clearance for the footer crest inside a headline-only cover. */
+    .highlight-article .landing-cover:only-child {
+        min-height: 100%;
+        padding-bottom: 3.25rem;
+    }
+
+    .highlight-article:has(.landing-cover:only-child) ~ .footer {
+        margin-top: 0;
     }
 
     .highlight-article .highlight-byline {
@@ -142,5 +147,18 @@ main.highlight-article:has(.highlight-posters) {
     .highlight-article .highlight-byline time {
         order: 1;
         flex-basis: 100%;
+    }
+}
+
+/* Leave room for both rows of share destinations when text is enlarged. */
+@media (max-height: 768px) {
+    .highlight-article-page .lwc-share.is-sheet {
+        gap: 8px;
+        padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .highlight-article-page .lwc-share.is-sheet :is(.lwc-share__copy, .lwc-share__destination) {
+        padding-block: 6px;
+        row-gap: 6px;
     }
 }
