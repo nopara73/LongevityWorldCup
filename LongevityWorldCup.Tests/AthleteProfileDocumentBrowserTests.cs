@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Microsoft.Playwright;
 using Xunit;
 
@@ -77,7 +78,7 @@ public sealed class AthleteProfileDocumentBrowserTests(
             () => {
                 const failures = [];
                 const visible = el => el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().height > 0;
-                const cards = ['#athleteRankings', '#modalBadgeStrip', '#ageVisualization', '#athlete-stats',
+                const cards = ['#athleteRankings', '#ageVisualization', '#athlete-stats', '#modalBadgeStrip',
                     '#athlete-biomarkers', '#athlete-proofs', '#detailsModal .events-embed']
                     .map(selector => [selector, document.querySelector(selector)])
                     .filter(([, el]) => visible(el));
@@ -98,15 +99,11 @@ public sealed class AthleteProfileDocumentBrowserTests(
                 if (ranks.length > 1 && ranks.some(link => Math.abs(link.getBoundingClientRect().top - ranks[0].getBoundingClientRect().top) > 1))
                     failures.push('rank cells should share the card band');
 
-                // The open quote keeps its own lead-in; every framed neighbour shares one gap.
-                const q = selector => document.querySelector(selector);
-                const firstVisible = (...selectors) => selectors.map(q).find(visible);
-                const gaps = [[q('#athleteRankings'), q('#ageVisualization')], [q('#ageVisualization'), q('#athlete-stats')],
-                    [q('#athlete-stats'), q('#modalBadgeStrip')],
-                    [firstVisible('#athleteBio', '#modalBadgeStrip', '#athlete-stats'), q('#athlete-biomarkers')],
-                    [q('#athlete-biomarkers'), q('#athlete-proofs')], [q('#athlete-proofs'), q('#detailsModal .events-embed')]]
-                    .filter(([a, b]) => visible(a) && visible(b))
-                    .map(([a, b]) => Math.round(b.getBoundingClientRect().top - a.getBoundingClientRect().bottom));
+                // The quote has its own lead-in. The cards from the age profile onward
+                // keep one gap, including when there is no badge cabinet.
+                const sections = cards.filter(([selector]) => selector !== '#athleteRankings').map(([, el]) => el);
+                const gaps = sections.slice(1).map((el, i) =>
+                    Math.round(el.getBoundingClientRect().top - sections[i].getBoundingClientRect().bottom));
                 if (gaps.some(gap => Math.abs(gap - gaps[0]) > 1)) failures.push(`uneven section gaps ${gaps.join(', ')}`);
 
                 const modal = document.querySelector('#detailsModal .modal-content');
@@ -126,6 +123,11 @@ public sealed class AthleteProfileDocumentBrowserTests(
     public async Task OpeningAProfile_LeadsWithTheAthletesResult(int width, int height, bool dark)
     {
         await using var context = await NewContextAsync(width, height, dark);
+        await RouteAthleteFixtureAsync(context, athletes =>
+        {
+            var michael = athletes.OfType<JsonObject>().Single(a => a["AthleteSlug"]!.GetValue<string>() == "michael_lustgarten");
+            michael["Badges"] = new JsonArray(new JsonObject { ["BadgeLabel"] = "≥2 submissions" });
+        });
         var page = await OpenProfileAsync(context);
 
         var problems = await page.EvaluateAsync<string[]>(
@@ -139,16 +141,27 @@ public sealed class AthleteProfileDocumentBrowserTests(
                 const fold = Math.min(content.getBoundingClientRect().bottom, innerHeight);
                 const box = value.getBoundingClientRect();
                 if (!value.getClientRects().length) failures.push('result is not shown');
-                else if (box.bottom > fold + 1) failures.push(`result starts ${Math.round(box.bottom - fold)}px below the first screen`);
+                else if (box.bottom > fold + 1) failures.push(`result ends ${Math.round(box.bottom - fold)}px below the first screen`);
 
-                // Who, their standing, their result; its date and radar explain it, then the details.
-                const order = ['#athleteName', '#athleteRankings', '#ageClockSwitch', '#ageRadarCenter', '#ageResultPicker',
-                    '#ageRadarWrapper', '#athlete-stats', '#modalBadgeStrip', '#athleteBio', '#athlete-biomarkers']
-                    .map(selector => [selector, document.querySelector(selector)])
-                    .filter(([, element]) => element && element.getClientRects().length && element.getBoundingClientRect().height > 0);
-                for (let i = 1; i < order.length; i++)
-                    if (order[i][1].getBoundingClientRect().top < order[i - 1][1].getBoundingClientRect().bottom - 1)
-                        failures.push(`${order[i][0]} should follow ${order[i - 1][0]}`);
+                const quotes = document.querySelectorAll('#detailsModal #athleteBio');
+                if (quotes.length !== 1 || !quotes[0].textContent.trim() || !quotes[0].checkVisibility())
+                    failures.push('the athlete’s quote should appear once');
+                else if (quotes[0].scrollHeight > quotes[0].clientHeight + 1 || quotes[0].scrollWidth > quotes[0].clientWidth + 1)
+                    failures.push('the quote should fit without internal overflow');
+                const order = ['#athleteName', '#athleteRankings', '#athleteBio', '#ageClockSwitch', '#ageRadarCenter',
+                    '#ageResultPicker', '#ageRadarWrapper', '#athlete-stats', '#modalBadgeStrip', '#athlete-biomarkers'];
+                let previous;
+                for (const selector of order) {
+                    const element = document.querySelector(selector);
+                    if (!element?.getBoundingClientRect().height) {
+                        failures.push(selector + ' missing');
+                        continue;
+                    }
+                    if (previous && (!(previous.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)
+                        || element.getBoundingClientRect().top < previous.getBoundingClientRect().bottom - 1))
+                        failures.push(selector + ' should follow #' + previous.id);
+                    previous = element;
+                }
                 return failures;
             }
             """);

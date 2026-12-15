@@ -12,6 +12,11 @@
         <span class="age-diff-label" id="ageRadarCenterLabel">age reduction</span>
         <span class="age-bio-age" id="ageRadarCenterBio">biological age: —</span>
     </div>
+    <div class="age-radar-summary" id="ageRadarFallback" aria-live="polite" style="display: none;">
+        <span class="age-diff" id="ageRadarFallbackValue">—</span>
+        <span class="age-diff-label" id="ageRadarFallbackLabel">age reduction</span>
+        <span class="age-bio-age" id="ageRadarFallbackBio">biological age: —</span>
+    </div>
     <div class="age-result-picker" id="ageResultPicker" hidden>
         <button type="button" class="age-result-step" id="ageResultEarlier" aria-label="Earlier result" aria-controls="ageRadarWrapper">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" /></svg>
@@ -30,10 +35,5 @@
     <div class="age-radar-wrapper" id="ageRadarWrapper">
         <canvas id="ageRadarChart" role="img" aria-label="Domain percentile radar chart"></canvas>
         <span id="ageRadarFocus" class="visually-hidden" role="status"></span>
-    </div>
-    <div class="age-radar-fallback" id="ageRadarFallback" style="display: none;">
-        <span class="age-diff" id="ageRadarFallbackValue">—</span>
-        <span class="age-diff-label" id="ageRadarFallbackLabel">age reduction</span>
-        <span class="age-bio-age" id="ageRadarFallbackBio">biological age: —</span>
     </div>
 </div>
