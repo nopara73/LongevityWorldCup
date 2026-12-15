@@ -43,13 +43,14 @@
     outline-offset: 2px;
 }
 
-/* Revealed content hangs from a thin accent thread under the marker. */
-:root[data-lwc-disclosure] details:not(.flag-team):not([data-disclosure='off']):has(> summary:not([class])) > :not(summary) {
+/* Style the content following the summary directly. A :has() ancestor
+   with a universal child can invalidate the entire page on unrelated edits. */
+:root[data-lwc-disclosure] details:not(.flag-team):not([data-disclosure='off']) > summary:not([class]) ~ :not(summary) {
     margin-inline-start: .5rem;
     padding-inline-start: .9rem;
     border-inline-start: 2px solid var(--lwc-border-strong, var(--lwc-border));
 }
-:root[data-lwc-disclosure] details[open]:not(.flag-team):has(> summary:not([class])) > :not(summary) {
+:root[data-lwc-disclosure] details[open]:not(.flag-team) > summary:not([class]) ~ :not(summary) {
     border-inline-start-color: var(--lwc-accent-bright, var(--lwc-accent));
 }
 

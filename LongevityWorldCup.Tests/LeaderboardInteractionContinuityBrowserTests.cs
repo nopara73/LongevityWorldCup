@@ -82,6 +82,13 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         Assert.Equal(layout, await page.Locator("main").GetAttributeAsync("data-homepage-visit-layout"));
         await page.WaitForFunctionAsync("y => Math.abs(scrollY - y) < 3", position);
+        if (fontSize == 32)
+        {
+            // Native Back can reach the right offset for just one frame. Check it
+            // again after the board's resize observer and its queued layout pass.
+            await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+            Assert.InRange(Math.Abs(await page.EvaluateAsync<double>("scrollY") - position), 0, 2);
+        }
         if (search)
         {
             // Intentional wait: Check native restoration past the old one-second opening scroll.

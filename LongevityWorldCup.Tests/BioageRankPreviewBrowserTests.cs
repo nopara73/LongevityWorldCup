@@ -13,6 +13,48 @@ public sealed class BioageRankPreviewBrowserTests(
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
+    [InlineData("pheno", "alpha", "Glucose", "Creatinine")]
+    [InlineData("bortz", "bravo", "Creatinine", "Glucose")]
+    public async Task BloodworkMatch_ScalesDifferencesWithinTheSelectedClock(
+        string clock, string expected, string closest, string widest)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(),
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync($"/{clock}-age");
+        await page.WaitForFunctionAsync("() => Boolean(window.LwcBioAgeRankPreview)");
+        // Raw units would favor Bravo on both clocks. Alpha is closest after scaling
+        // creatinine and glucose, until Bortz also considers the two liver enzymes.
+        await page.EvaluateAsync("""
+            clock => {
+                fillFakeData();
+                const {values} = window.LwcBioageFlow.readMeasuredPanel(clock, 60);
+                const athlete = (name, creat, glucose, enzymes = 0) => ({
+                    Name: name, AthleteSlug: name, DateOfBirth: {Year: 1966, Month: 2, Day: 2},
+                    Biomarkers: [{ ...values, Date: '2026-02-02',
+                        CreatUmolL: values.CreatUmolL + creat, GluMmolL: values.GluMmolL + glucose,
+                        AltUL: (values.AltUL ?? 22) + enzymes, GgtUL: (values.GgtUL ?? 25) + enzymes }]
+                });
+                window.getSharedAthletes = async () => [
+                    athlete('alpha', 20, 0.1, 30), athlete('bravo', 0, 1), athlete('charlie', 100, 0)
+                ];
+                for (const field of document.querySelectorAll('input,select'))
+                    field.dispatchEvent(new Event('input', {bubbles:true}));
+            }
+            """, clock);
+        await page.Locator("#lwcToStep2Btn").ClickAsync();
+        var match = page.Locator(".bloodwork-match");
+        await Assertions.Expect(match.Locator("a")).ToHaveAttributeAsync("href", $"/athlete/{expected}");
+        var markers = match.Locator("tbody th");
+        await Assertions.Expect(markers.First).ToContainTextAsync(closest);
+        await Assertions.Expect(markers.Last).ToContainTextAsync(widest);
+    }
+
+    [Theory]
     [InlineData("pheno")]
     [InlineData("bortz")]
     public async Task FlagInvitation_CalculatorAndEditedApplicationMatchTheScoredTrio(string clock)
@@ -170,7 +212,7 @@ public sealed class BioageRankPreviewBrowserTests(
         var page = await context.NewPageAsync();
         var errors = new List<string>();
         page.PageError += (_, error) => errors.Add(error);
-        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, path);
+        await BioageFlowBrowserTests.OpenCalculatorForResultRevealAsync(page, path);
         await page.WaitForFunctionAsync("() => Boolean(window.LwcBioAgeRankPreview)");
         await page.EvaluateAsync(
             """
@@ -240,7 +282,7 @@ public sealed class BioageRankPreviewBrowserTests(
             window.getSharedAthletes = () => new Promise(resolve => window.__rankResolvers.push(resolve));
             """);
         var page = await context.NewPageAsync();
-        await page.GotoAsync(path);
+        await BioageFlowBrowserTests.OpenCalculatorForResultRevealAsync(page, path);
         await page.WaitForFunctionAsync("() => Boolean(window.LwcBioAgeRankPreview)");
         await page.EvaluateAsync(
             """

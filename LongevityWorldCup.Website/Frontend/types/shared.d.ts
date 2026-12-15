@@ -550,7 +550,8 @@ interface Window {
         athleteData: AgeVisualizationAthlete | null | undefined,
         athleteResults: readonly AgeVisualizationAthlete[] | null | undefined,
         history?: AgeVisualizationHistory,
-        loadChart?: () => Promise<unknown>
+        loadChart?: () => Promise<unknown>,
+        initialClock?: 'pheno' | 'bortz'
     ): void;
     generateAgeVisualizationInternal?(
         visualizationContainer: HTMLElement,

@@ -827,6 +827,13 @@ public sealed class BiomarkerHistoryBrowserTests(
         var page = await context.NewPageAsync();
         await page.GotoAsync("/athlete/benjamin-garden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await Expect(page.Locator("#ageRadarFallback")).ToBeVisibleAsync();
+        Assert.True(await page.Locator("#ageRadarFallback").EvaluateAsync<bool>("""
+            summary => {
+                const box = summary.getBoundingClientRect();
+                return box.top >= document.getElementById('ageClockSwitch').getBoundingClientRect().bottom
+                    && box.bottom <= document.getElementById('ageResultPicker').getBoundingClientRect().top;
+            }
+            """), "The result should stay between the clocks and date when the chart is unavailable.");
         await Expect(page.Locator("#ageRadarChart")).ToBeHiddenAsync();
         await page.Locator("#ageResultSelect").SelectOptionAsync("1");
         await Expect(page.Locator("#ageResultDate")).ToHaveTextAsync("1 Jan 2026");

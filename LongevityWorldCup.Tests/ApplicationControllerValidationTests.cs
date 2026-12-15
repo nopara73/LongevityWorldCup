@@ -448,7 +448,7 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
     }
 
     [Fact]
-    public async Task SubmissionWithBortzOnlyBiomarkersButNoBortzResultReturnsBadRequest()
+    public async Task SubmissionWithCompleteBortzPanelButNoBortzResultReturnsBadRequest()
     {
         var factory = sharedFactory;
         var controller = CreateController(factory);
@@ -471,14 +471,26 @@ public sealed class ApplicationControllerValidationTests(TestWebApplicationFacto
                     McvFL = 90,
                     RdwPc = 12,
                     AlpUL = 70,
-                    Hba1cMmolMol = 35
+                    Hba1cMmolMol = 35,
+                    UreaMmolL = 5,
+                    CholesterolMmolL = 4,
+                    CystatinCMgL = 0.8,
+                    GgtUL = 20,
+                    Rbc10e12L = 4.8,
+                    MonocytePc = 8,
+                    NeutrophilPc = 55,
+                    AltUL = 20,
+                    ShbgNmolL = 40,
+                    VitaminDNmolL = 100,
+                    MchPg = 30,
+                    ApoA1GL = 1.5
                 }
             ],
             ProofPics = ["data:image/png;base64,AA=="]
         }, CancellationToken.None);
 
         var badRequest = Assert.IsType<BadRequestObjectResult>(result);
-        Assert.Equal("Submitted Bortz biomarkers require a bortz age result.", badRequest.Value);
+        Assert.Equal("A complete Bortz panel requires a Bortz age result.", badRequest.Value);
     }
 
     [Fact]

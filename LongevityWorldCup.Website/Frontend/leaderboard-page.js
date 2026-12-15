@@ -2320,11 +2320,6 @@ function isolateAthleteModalBackground() {
 }
 
 function activateAthleteModal() {
-    isolateAthleteModalBackground();
-    for (let ancestor = modal.parentElement; ancestor; ancestor = ancestor.parentElement) {
-        athleteModalIsolationObserver.observe(ancestor, { childList: true });
-        if (ancestor === document.body) break;
-    }
     modal.querySelectorAll('iframe').forEach(bindAthleteModalFrame);
     if (!modal.contains(document.activeElement)) {
         cancelAnimationFrame(athleteModalEntryFocusFrame);
@@ -2451,7 +2446,7 @@ if (isAthleteDialogOnlyRuntime && returningFromReloadedProfile) {
 }
 if (initialServerDialog) {
     initialServerDialog.classList.add('is-loading');
-    lockBodyScroll();
+    lockAthleteModalBackground();
     activateAthleteModal();
     if (initialServerDialog.hasAttribute('data-server-rendered-profile')) initializeScrollProgress(initialServerDialog);
     replaceAthleteDialogHistory(initialServerDialog.dataset.athleteSlug);
@@ -2593,7 +2588,7 @@ function resetModalForLoading(athleteSlug, allowPaging = false) {
     }
     // Read the page's scrollbar/background before rebuilding the card. Doing
     // this after showing the loading state forced an intermediate full layout.
-    lockBodyScroll();
+    lockAthleteModalBackground();
     modal.dispatchEvent(new CustomEvent('athlete-dialog-loading', { detail: { slug: athleteSlug } }));
     ensureAthleteModalDeferredSections();
     resetAthleteShareState();
@@ -2710,10 +2705,17 @@ function getLockedBodyWidth(previousWidth) {
     return `calc(100% - ${releasedWidth}px)`;
 }
 
-function lockBodyScroll() {
-    if (document.body.classList.contains('no-scroll')) return;
+function lockAthleteModalBackground() {
+    for (let ancestor = modal.parentElement; ancestor; ancestor = ancestor.parentElement) {
+        athleteModalIsolationObserver.observe(ancestor, { childList: true });
+        if (ancestor === document.body) break;
+    }
+    if (document.body.classList.contains('no-scroll')) {
+        isolateAthleteModalBackground();
+        return;
+    }
 
-    const bodyWidth = document.body.clientWidth;
+    const lockedWidth = getLockedBodyWidth(document.body.clientWidth);
     const bodyBackground = getComputedStyle(document.body).backgroundColor || getComputedStyle(document.documentElement).backgroundColor;
     savedBodyScroll = window.scrollY || window.pageYOffset || document.documentElement.scrollTop;
     if ('scrollRestoration' in history) {
@@ -2724,9 +2726,12 @@ function lockBodyScroll() {
     // Shifting the entire body offscreen also takes sticky controls with it.
     document.body.classList.add('no-scroll', 'athlete-scroll-locked');
     document.body.style.position = 'fixed';
-    document.body.style.setProperty('--locked-body-width', getLockedBodyWidth(bodyWidth));
+    document.body.style.setProperty('--locked-body-width', lockedWidth);
     savedBodyBackground = document.body.style.backgroundColor;
     document.body.style.backgroundColor = bodyBackground;
+    // scrollTo forces layout. Make the background inert first so the full
+    // standings need only one style pass for both changes.
+    isolateAthleteModalBackground();
     document.body.scrollTo({ top: savedBodyScroll, behavior: 'instant' });
 }
 
@@ -5077,11 +5082,23 @@ function syncRankingChildren(parent, source) {
     while (parent.childNodes.length > children.length) parent.lastChild.remove();
 }
 
+// Follow the calculator's clock only for the matched profile, not the next athlete browsed.
+function bloodworkMatchClock(athleteData) {
+    const opener = athleteDialogReturnFocus?.element;
+    const clock = opener?.dataset.bloodworkClock;
+    if (clock !== 'pheno' && clock !== 'bortz') return undefined;
+    return normalizeAthleteSlugForLookup(getAthleteSlugFromProfileLink(opener)) ===
+        normalizeAthleteSlugForLookup(athleteData.athleteSlug || athleteData.name) ? clock : undefined;
+}
+
 function renderProfileRankings(athleteData, ultimateRank) {
     const rankings = getRuntimeElementById('athleteRankings');
     const ultimateRankText = getModalRankText(ultimateRank);
     const rankingViews = ['bortz', 'pheno', 'bortz-improvement', 'pheno-improvement', 'crowd'];
-    const bestView = (athleteData.bestRankCandidates || [])
+    const matchClock = bloodworkMatchClock(athleteData);
+    const matchView = matchClock && athleteData.bestRankCandidates?.find(candidate =>
+        candidate.leagueType === matchClock && candidate.rank !== ultimateRank);
+    const bestView = matchView || (athleteData.bestRankCandidates || [])
         .filter(candidate => rankingViews.includes(candidate.leagueType)
             && candidate.href && getModalRankText(candidate.rank)
             && (!ultimateRankText || candidate.rank < Number(ultimateRank)))
@@ -6149,7 +6166,7 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
             // Commit result text and controls with this identity. Only the
             // canvas dependency and construction wait until after its first paint.
             generateAgeVisualization(bioAge, chronoAge, athleteData, athleteResults, biomarkerHistory.clockResults,
-                () => window.ensureChartJs());
+                () => window.ensureChartJs(), bloodworkMatchClock(athleteData));
             if (!modalContent) {
                 console.error('Modal content element not found');
                 return;
@@ -7891,6 +7908,9 @@ function installLeaderboardTableHeightObserver() {
         if (icon) leaderboardTableResizeObserver.observe(icon);
     }
 
+    // Font swaps can shrink the table before ResizeObserver queues the next frame.
+    // Update the sidebar and minimum height before the homepage restores scroll anchoring.
+    document.fonts.addEventListener('loadingdone', scheduleLeaderboardTableHeightSync);
     scheduleLeaderboardTableHeightSync();
 }
 
