@@ -890,14 +890,12 @@
 
             var centerEl = document.getElementById('ageRadarCenter');
             var ChartConstructor = window.Chart;
-            if (!data || !ChartConstructor || !canvas) {
+            var ctx = data && ChartConstructor && canvas?.getContext('2d');
+            if (!data || !ChartConstructor || !canvas || !ctx) {
                 cancelRadarBuild();
                 wrapper.style.display = 'none';
                 if (centerEl) centerEl.style.display = 'none';
                 fallback.style.display = data ? 'flex' : 'none';
-                fallback.style.flexDirection = 'column';
-                fallback.style.alignItems = 'center';
-                fallback.style.justifyContent = 'center';
                 return;
             }
 
@@ -905,16 +903,6 @@
             if (centerEl) centerEl.style.display = 'flex';
             fallback.style.display = 'none';
 
-            var ctx = canvas.getContext('2d');
-            if (!ctx) {
-                wrapper.style.display = 'none';
-                if (centerEl) centerEl.style.display = 'none';
-                fallback.style.display = 'flex';
-                fallback.style.flexDirection = 'column';
-                fallback.style.alignItems = 'center';
-                fallback.style.justifyContent = 'center';
-                return;
-            }
             var fontFamily = window.getComputedStyle(document.body).fontFamily || 'system-ui, sans-serif';
             var modal = document.getElementById('detailsModal');
             var modalStyles = modal ? window.getComputedStyle(modal) : null;

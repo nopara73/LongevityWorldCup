@@ -1171,7 +1171,7 @@
      color: var(--athlete-modal-accent, #7bdde3);
      font-family: Georgia, "Times New Roman", serif;
      font-size: 3.4rem;
-     line-height: 1;
+     line-height: .75;
      opacity: .8;
  }
  #detailsModal #athleteBio:empty,
@@ -3333,11 +3333,8 @@
  /* =========================
     Athlete dialog: one document
     =========================
-    Every block of the profile is the same card on one column: one width, one
-    frame, one gap and one header band. The ranks are the band of the badge
-    card, the clocks are the band of the radar card, and the contact actions
-    are the footer band of the stats card, so the profile reads as a sequence
-    of sections instead of a stack of unrelated boxes. */
+    The profile cards share one column, frame, gap and header band.
+    The athlete's own words stay between the rankings and age data. */
  #detailsModal .modal-content{
      --athlete-doc-width:640px;
      --athlete-doc-gap:1.5rem;
@@ -3368,7 +3365,7 @@
  #detailsModal .modal-content > .events-embed{ margin-bottom:var(--athlete-doc-gap); }
  #detailsModal .modal-content > #athlete-biomarkers{ margin-bottom:0; }
 
- /* Hero: portrait, name, then the rank card. */
+ /* Hero: portrait, name, actions and ranks. */
  #detailsModal #athleteName{
      margin:1.6rem 0 0;
      line-height:1.15;
@@ -3462,17 +3459,7 @@
  #detailsModal #athleteRankings a:hover,
  #detailsModal #athleteRankings a:focus-visible{ background:var(--athlete-modal-card-hover); }
  #detailsModal #athleteRankings a:focus-visible{ outline-offset:-3px; }
- /* The badges hang under the ranks as the body of the same card. */
- #detailsModal #athlete-profile:has(> #modalBadgeStrip:not(:empty)) > #athleteRankings:not([hidden]){
-     border-bottom-left-radius:0;
-     border-bottom-right-radius:0;
- }
- #detailsModal #athlete-profile > #athleteRankings:not([hidden]) ~ #modalBadgeStrip{
-     margin-top:0;
-     border-top:0;
-     border-top-left-radius:0;
-     border-top-right-radius:0;
- }
+ /* The badge cabinet follows the age data as its own card. */
  #detailsModal #athlete-profile > #modalBadgeStrip:empty{ display:none; }
  /* Badge names remain readable when visitors enlarge text. The generic strip's
     two-line clamp otherwise hides part of the athlete's earned title. */
@@ -5560,10 +5547,13 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     #detailsModal .modal-sticky-header .sticky-athlete-name{ white-space:nowrap; }
 }
 
-/* Portrait: a little smaller, so the name, actions and ranks share the first view. */
+/* Leave room for the quote and the result on short screens. */
 #detailsModal #athlete-profile .portrait-wrapper{
     width:min(56%, 236px);
     max-width:236px;
+}
+#detailsModal .modal-content:not(.guess-mode) #athlete-profile .portrait-wrapper{
+    max-width:clamp(112px, 100svh - 590px, 236px);
 }
 /* The flag sits on the rim opposite the PRO badge and leads to the flag's team. */
 #detailsModal .portrait-flag{
@@ -5772,6 +5762,14 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     #detailsModal #athlete-profile > .athlete-links > #mediaContact:not([href]){ flex-basis:100%; max-width:none; }
     #detailsModal #athlete-profile > .athlete-links .athlete-share-menu{ left:0; right:0; margin-left:0; width:auto; }
 }
+@media (max-height: 780px){
+    #detailsModal .modal-content{ --athlete-frame-ring:max(44px, 2.75rem); }
+    #detailsModal #athleteName{ margin-top:1rem; }
+    #detailsModal #athlete-profile > .athlete-links,
+    #detailsModal #athlete-profile > .athlete-links + #athleteRankings,
+    #detailsModal #athleteBio{ margin-top:.75rem; }
+    #detailsModal #athleteRankings a{ padding-block:.45rem; }
+}
 @media (max-width: 932px) and (max-height: 480px) and (orientation: landscape){
     #detailsModal .modal-content{ --athlete-frame-inset:12px; }
     #detailsModal .modal-content > .athlete-steps{ top:12px; right:12px; }
@@ -5891,8 +5889,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 
 /* The gap gauge: the calendar age is the middle tick; the biological age is
    the dot, younger to the left, and the span between them is the gap. */
-#detailsModal .age-radar-summary .age-story-gap,
-#detailsModal #ageRadarFallback .age-story-gap{
+#detailsModal .age-radar-summary .age-story-gap{
     --story-gap:0;
     position:relative;
     display:block;
