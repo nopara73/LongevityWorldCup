@@ -815,7 +815,7 @@
             return biomarkerData
                 && Array.isArray(biomarkerData.Biomarkers)
                 && biomarkerData.Biomarkers.every(entry => entry
-                    && Object.keys(entry).some(key => key !== 'Date' && hasStoredBiomarkerValue(entry[key])));
+                && BORTZ_RESULT_BIOMARKER_KEYS.some(key => hasStoredBiomarkerValue(entry[key])));
         }
 
         const PHENO_RESULT_BIOMARKER_KEYS = ['AlbGL', 'CreatUmolL', 'GluMmolL', 'CrpMgL', 'Wbc1000cellsuL', 'LymPc', 'McvFL', 'RdwPc', 'AlpUL'];
@@ -1138,16 +1138,19 @@
                     && chronoPhenoDifference === null
                     && chronoBortzDifference === null
                     && hasStoredBiomarkerValues(biomarkerData);
-                const hasRequiredAgeDifferences = isLegacyUnclockedResult || (chronoPhenoDifference !== null
-                    && (bioageClock === 'pheno' || (bioageClock === 'bortz' && chronoBortzDifference !== null)));
-                if ((!bioageClock && !isLegacyUnclockedResult) || !hasRequiredAgeDifferences || !biomarkerData || !Array.isArray(biomarkerData.Biomarkers) || !biomarkerData.Biomarkers.length || !hasStoredBiomarkerDates(biomarkerData) || !hasCompleteSubmittedBiomarkerValues(biomarkerData, bioageClock)) {
+                // The source form identifies the draft. Each clock qualifies independently.
+                const scoresMatch = (chronoPhenoDifference !== null) === hasCompleteSubmittedBiomarkerValues(biomarkerData, 'pheno')
+                    && (chronoBortzDifference !== null) === hasCompleteSubmittedBiomarkerValues(biomarkerData, 'bortz');
+                if ((!isLegacyUnclockedResult && (!bioageClock || !scoresMatch))
+                    || !biomarkerData?.Biomarkers?.length || !hasStoredBiomarkerDates(biomarkerData)
+                    || !hasStoredBiomarkerValues(biomarkerData)) {
                     clearStoredBiomarkerHandoff();
                     customAlert('Biomarker data is missing. Please fill out the biomarker form first.')
                         .then(() => window.location.href = '/dashboard');
                     return;
                 }
 
-                const paymentOffer = readAdjustedPendingPaymentOffer();
+                const paymentOffer = chronoBortzDifference !== null ? readAdjustedPendingPaymentOffer() : null;
                 if (paymentOffer === undefined) return;
 
                 const submissionKind = 'result-upload';

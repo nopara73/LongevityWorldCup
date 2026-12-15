@@ -44,8 +44,8 @@ public sealed class BioageFlowBrowserTests(
     }
 
     [Theory]
-    [InlineData("/pheno-age?update=1", "Glucose", "#glucose", "#glucoseUnit", "18.016", "94", "1", "5.2")]
-    [InlineData("/bortz-age?update=1", "Hemoglobin A1c (HbA1c)", "#hba1c", "#hba1cUnit", "0.0915", "5.4", "1", "35")]
+    [InlineData("/pheno-age?update=1", "Glucose", "#glucose", "#glucoseUnit", "18.016", "e.g. 94", "1", "e.g. 5.2")]
+    [InlineData("/bortz-age?update=1", "Hemoglobin A1c (HbA1c)", "#hba1c", "#hba1cUnit", "0.0915", "e.g. 5.4", "1", "e.g. 35")]
     public async Task UpdateBioageFlow_UsesSelectedAthleteAndKeepsUnitExamplesInSync(
         string path,
         string biomarkerHeader,
@@ -123,8 +123,8 @@ public sealed class BioageFlowBrowserTests(
     }
 
     [Theory]
-    [InlineData("/pheno-age?update=1", "#glucose", "#glucoseUnit", "18.016", "93.68", "1", "5.2")]
-    [InlineData("/bortz-age?update=1", "#hba1c", "#hba1cUnit", "0.0915", "5.35", "1", "35")]
+    [InlineData("/pheno-age?update=1", "#glucose", "#glucoseUnit", "18.016", "Last 93.68", "1", "Last 5.2")]
+    [InlineData("/bortz-age?update=1", "#hba1c", "#hba1cUnit", "0.0915", "Last 5.35", "1", "Last 35")]
     public async Task UpdateBioageFlow_UsesLastSubmittedResultsAsBiomarkerWatermarks(
         string path,
         string inputSelector,

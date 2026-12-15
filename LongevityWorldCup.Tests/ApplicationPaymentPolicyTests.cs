@@ -270,15 +270,28 @@ public sealed class ApplicationPaymentPolicyTests
     }
 
     [Fact]
-    public void BortzOnlyBiomarkersWithoutBortzResult_AreDetected()
+    public void PartialBortzPanel_PreservesAmateurStatusAndOnlyACompletePanelRequiresAnUpgrade()
     {
+        var panel = CompleteBortzBiomarkers();
+        panel.VitaminDNmolL = null;
         var applicant = new ApplicantData
         {
+            Name = "Existing Amateur",
             ChronoPhenoDifference = "-1.0",
-            Biomarkers = [new BiomarkerData { Date = "2026-08-01", Hba1cMmolMol = 35 }]
+            Biomarkers = [panel],
+            PaymentOffer = new PaymentOfferData { Source = "go-pro-upgrade", OfferType = "pro", Currency = "USD", AmountUsd = 80m }
         };
+        var fields = ExistingAthleteFields(null, [CompletePhenoBiomarkers(), panel]);
+        Assert.False(ApplicationPaymentPolicy.HasCompleteBortzPanelWithoutResult(applicant));
+        var decision = ApplicationPaymentPolicy.Evaluate(applicant, true, false, fields, null);
+        Assert.True(decision.Success);
+        Assert.False(decision.IsPro);
+        Assert.Null(decision.PaymentOffer);
 
-        Assert.True(ApplicationPaymentPolicy.HasBortzBiomarkersWithoutBortzResult(applicant));
+        panel.VitaminDNmolL = 100;
+        Assert.True(ApplicationPaymentPolicy.HasCompleteBortzPanelWithoutResult(applicant));
+        applicant.ChronoBortzDifference = "-2.0";
+        Assert.True(ApplicationPaymentPolicy.Evaluate(applicant, true, false, fields, null).PaymentRequired);
     }
 
     [Theory]
