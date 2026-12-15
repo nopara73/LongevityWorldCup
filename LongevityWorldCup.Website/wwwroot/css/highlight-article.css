@@ -1,17 +1,23 @@
+/* Highlight articles are landing sheets (landing-page.css): the muted cover carries the accent bar,
+   the byline and the headline; the story follows in the measured prose column. The page fills the
+   window, so the footer meets the bottom edge however short the announcement is. */
+
+body.highlight-article-page {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    min-height: 100dvh;
+}
+
 main.highlight-article {
+    flex: 1 0 auto;
+    display: grid;
+    align-content: center;
+    box-sizing: border-box;
     width: min(100%, 790px);
     margin: clamp(18px, 5vw, 56px) auto;
     color: var(--lwc-ink);
     overflow-wrap: anywhere;
-}
-
-.highlight-article article {
-    padding: clamp(20px, 5vw, 56px);
-    padding-top: clamp(16px, 3.2vw, 36px);
-    background: var(--lwc-surface);
-    border: 1px solid var(--lwc-border);
-    border-radius: var(--lwc-radius-lg, 12px);
-    box-shadow: var(--lwc-shadow-sm);
 }
 
 .highlight-article .highlight-byline {
@@ -21,8 +27,6 @@ main.highlight-article {
     gap: 0.5rem 1rem;
     color: var(--lwc-muted);
     font-size: 0.9375rem;
-    padding-bottom: clamp(14px, 2vw, 20px);
-    border-bottom: 1px solid var(--lwc-border);
 }
 
 .highlight-article .highlight-byline a {
@@ -31,41 +35,62 @@ main.highlight-article {
     gap: 0.55em;
     min-height: 40px;
     margin-right: auto;
+    font-weight: 700;
     text-decoration: none;
 }
 
-.highlight-article article h1 {
-    margin: clamp(24px, 4vw, 36px) 0 0;
-    font-size: clamp(1.75rem, 4.75vw, 2.75rem);
-    font-weight: 800;
-    line-height: 1.13;
-    letter-spacing: -0.03em;
-    text-wrap: balance;
+.highlight-article .highlight-byline a:hover {
+    text-decoration: underline;
 }
 
-.highlight-article article p {
-    margin: 1.05em 0 0;
-    font-size: clamp(1.0625rem, 2.2vw, 1.1875rem);
-    line-height: 1.65;
+.highlight-article h1 {
+    margin-top: var(--lwc-space-3);
+    color: var(--lwc-ink);
+    font-size: clamp(1.875rem, 3.6vw, 2.75rem);
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
     text-wrap: pretty;
 }
 
-.highlight-article article a {
-    color: var(--lwc-accent);
-    font-weight: 700;
-    text-underline-offset: 0.16em;
+/* Linked words stay part of the headline: ink type on an accent underline. */
+.highlight-article h1 a {
+    color: inherit;
+    text-decoration-line: underline;
+    text-decoration-color: var(--lwc-accent);
     text-decoration-thickness: 0.07em;
+    text-underline-offset: 0.12em;
 }
 
-.highlight-article article a:hover { text-decoration: underline; }
-.highlight-article article h1 a { font-weight: inherit; }
+.highlight-article h1 a:hover {
+    color: var(--lwc-accent);
+}
 
+.highlight-article .landing-cover:last-child {
+    border-bottom: 0;
+}
+
+.highlight-article .landing-prose a {
+    font-weight: 700;
+}
+
+.highlight-article .highlight-artwork {
+    display: block;
+    max-width: var(--landing-column);
+    margin-top: var(--lwc-space-6);
+}
+
+.highlight-article .highlight-artwork:first-child {
+    margin-top: 0;
+}
+
+/* The ruling's poster pair widens the sheet and leads the story under the cover. */
 main.highlight-article:has(.highlight-posters) {
     width: min(100%, 1040px);
 }
 
 .highlight-article article:has(.highlight-posters) {
-    padding-inline: clamp(12px, 6vw - 24px, 56px);
+    --landing-pad: clamp(12px, 6vw - 24px, 56px);
 }
 
 .highlight-posters {
@@ -75,6 +100,10 @@ main.highlight-article:has(.highlight-posters) {
     margin: clamp(20px, 3vw, 32px) 0;
 }
 
+.highlight-posters:first-child {
+    margin-top: 0;
+}
+
 .highlight-posters img {
     display: block;
     width: 100%;
@@ -82,7 +111,6 @@ main.highlight-article:has(.highlight-posters) {
     border-radius: var(--lwc-radius-md, 8px);
 }
 
-.highlight-article .highlight-artwork { display: block; margin-top: 1.75rem; }
 .highlight-article .highlight-artwork img {
     display: block;
     width: 100%;
@@ -91,11 +119,46 @@ main.highlight-article:has(.highlight-posters) {
     border: 1px solid var(--lwc-border);
 }
 
-@media (max-width: 540px) {
-    main.highlight-article { margin: 1rem auto 2rem; }
-    .highlight-article .highlight-byline { font-size: 0.875rem; column-gap: 0.5rem; }
+/* Phones: the sheet runs edge to edge under the header and down to the footer. */
+@media (max-width: 560px) {
+    main.highlight-article {
+        align-content: stretch;
+        margin: 0;
+        padding-inline: 0;
+    }
+
+    /* Keep the clearance for the footer crest inside a headline-only cover. */
+    .highlight-article .landing-cover:only-child {
+        min-height: 100%;
+        padding-bottom: 3.25rem;
+    }
+
+    .highlight-article:has(.landing-cover:only-child) ~ .footer {
+        margin-top: 0;
+    }
+
+    .highlight-article .highlight-byline {
+        font-size: 0.875rem;
+        column-gap: 0.5rem;
+    }
 }
 
 @media (max-width: 370px) {
-    .highlight-article .highlight-byline time { order: 1; flex-basis: 100%; }
+    .highlight-article .highlight-byline time {
+        order: 1;
+        flex-basis: 100%;
+    }
+}
+
+/* Leave room for both rows of share destinations when text is enlarged. */
+@media (max-height: 768px) {
+    .highlight-article-page .lwc-share.is-sheet {
+        gap: 8px;
+        padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .highlight-article-page .lwc-share.is-sheet :is(.lwc-share__copy, .lwc-share__destination) {
+        padding-block: 6px;
+        row-gap: 6px;
+    }
 }
