@@ -67,8 +67,11 @@ interface Window {
     const gestureExclusions = "a, button, input, select, textarea, canvas, iframe, video, [contenteditable]:not([contenteditable='false']), [role='button'], [role='slider'], [role='spinbutton'], [role='menu'], [role='listbox'], .cropper-container, .athlete-share-menu, .site-menu, .sidebar-filter-list, [data-lwc-no-gesture]";
     // Calendar squares already own a whole day slot. Extending an isolated one
     // into an empty day would make the date under a finger ambiguous.
+    // Search evidence, filters and rank ticks own their touch targets in CSS.
+    // Growing them again can intercept nearby taps and rescan the page on each key.
     const smallControls = [
-        "button:not(.event-pulse-cell)", "[role='button']", "summary", "label.view-badge", "a.modal-link",
+        "button:not(.event-pulse-cell, .search-reason, .leaderboard-selection-chip, .lb-rail-tick)",
+        "[role='button']", "summary", "label.view-badge", "a.modal-link",
         ".athlete-step", ".close", ".sticky-close-btn", ".clear-icon", ".image-nav",
         ".footer-link", ".event-feed-link", ".view-all a", "a.view-all",
     ].join(", ");

@@ -72,9 +72,16 @@ public sealed class StickyHeaderPopupBrowserTests(PlaywrightBrowserFixture brows
             """);
         const string header = "#detailsModal .modal-sticky-header.visible";
         await Assertions.Expect(page.Locator(header)).ToBeVisibleAsync();
-        await owner.EvaluateAsync("e => e.focus({preventScroll: true})");
+        // Reproduce scroll anchoring after the keyboard tip has been scheduled.
+        await owner.EvaluateAsync("""
+            e => {
+                e.focus({preventScroll: true});
+                requestAnimationFrame(() => e.closest('.modal-content').scrollBy({top: 1, behavior: 'instant'}));
+            }
+            """);
         var tip = page.Locator("#lwc-tip");
         await Assertions.Expect(tip).ToBeVisibleAsync();
+        Assert.True(await tip.EvaluateAsync<bool>("e => !e.closest('[inert]') && e.scrollHeight <= e.clientHeight && e.scrollWidth <= e.clientWidth"));
         await AssertClearsHeaderAsync(tip, header);
         await Assertions.Expect(owner).ToBeFocusedAsync();
     }

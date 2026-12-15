@@ -3786,10 +3786,15 @@ function renderFlagTeams(teams, state, cohort, searchOnly, revisedSearch) {
         }
         nextChildren.push(empty);
     }
+    // Drop departing teams first. Moving the survivors ahead of them would
+    // restart their animations and discard focus even when the order is stable.
+    const retainedChildren = new Set(nextChildren);
+    for (const child of [...container.children]) {
+        if (!retainedChildren.has(child)) child.remove();
+    }
     nextChildren.forEach((element, index) => {
         if (container.children[index] !== element) container.insertBefore(element, container.children[index] || null);
     });
-    while (container.children.length > nextChildren.length) container.lastElementChild.remove();
     if (focusedTeam && document.activeElement !== focused) {
         const retained = existingTeams.get(focusedTeam.id);
         const matchingLink = retained?.isConnected && focusedHref
@@ -3864,10 +3869,10 @@ function leaderboardSearchEntry(athlete) {
     const badges = athlete.Badges || athlete.badges;
     const cached = leaderboardSearchCache.get(athlete);
     if (cached && cached.guess === guess && cached.badges === badges) return cached;
-    const badgeText = window.LwcBadges.searchText(athlete, guess);
-    const text = window.normalizeString([athlete.name, athlete.displayName, badgeText, athlete.mediaContact,
+    const badgeParts = window.LwcBadges.searchParts(athlete, guess);
+    const text = window.normalizeString([athlete.name, athlete.displayName, badgeParts.join(' '), athlete.mediaContact,
         athlete.flag, athlete.canonicalFlag, athlete.why].join(' '));
-    const entry = { guess, badges, badgeText, text };
+    const entry = { guess, badges, badgeParts, text };
     leaderboardSearchCache.set(athlete, entry);
     return entry;
 }
@@ -4029,13 +4034,11 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
 
     const showAll = uniqueSearchTerms.length === 0;
 
-    const athleteBadgeTextByName = new Map();
     const searchTextByAthlete = new Map();
     if (uniqueSearchTerms.length && !orderingSnapshot) {
         for (const athlete of athleteResults) {
             const entry = leaderboardSearchEntry(athlete);
             searchTextByAthlete.set(athlete, entry.text);
-            if (selectedState.byFlag) athleteBadgeTextByName.set(athlete.name, entry.badgeText);
         }
     }
 
@@ -4104,7 +4107,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         const { cohort, matching: matchingTeams } = getMatchingFlagTeams(selectedState);
         renderFlagTeams(matchingTeams.slice(0, maxAthletesGlobal), selectedState, cohort, searchOnly, revisedSearch);
         offerFirstFlag(getRuntimeElementById('flagLeaderboard'), selectedState, searchInput.value.trim(), cohort);
-        markFlagSearchReasons(uniqueSearchTerms, matchingTeams, athleteBadgeTextByName);
+        markFlagSearchReasons(uniqueSearchTerms, matchingTeams);
         updateViewAllAthletesButton(matchingTeams.length, true, updateUrl, boardGliding);
         updateFilterCounts(selectedState, getMatchingFlagEntries, getMatchingFlagEntries(selectedState));
         updateLeaderboardTitles(selectedState, animateLeague);
@@ -4262,7 +4265,11 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
                 const visible = filteredNames.has(element.closest('[data-athlete-name]')?.dataset.athleteName);
                 const name = visible ? normalizeSearchText(element.textContent) : '';
                 const terms = uniqueSearchTerms.filter(term => name.includes(term));
-                if (terms.length || element.querySelector('.highlight')) window.highlightText(element, terms);
+                const key = terms.join(' ');
+                const current = element.querySelector('.highlight') ? element._nameHighlights : '';
+                if (key === current) return;
+                window.highlightText(element, terms);
+                element._nameHighlights = key;
             });
         } else if (runtimeRoot.querySelector('.athlete-name .highlight')) {
             window.removeAllHighlights();
@@ -8075,21 +8082,13 @@ function getMetricSearchParts(entry, view) {
 
 function getSearchSnippet(text, term) {
     const source = String(text || '').replace(/\s+/g, ' ').trim();
-    if (source.length <= 96) return source;
-    // NFKD can expand ligatures or remove combining marks. Locate the match in
-    // original code points before slicing, rather than cutting at folded offsets.
-    const positions = [];
-    let offset = 0;
-    for (const character of source) {
-        for (let i = 0; i < normalizeSearchText(character).length; i++) positions.push([offset, offset + character.length]);
-        offset += character.length;
-    }
-    const index = Math.max(0, normalizeSearchText(source).indexOf(term));
-    const matchStart = positions[index]?.[0] || 0;
-    const matchEnd = positions[index + term.length - 1]?.[1] || source.length;
-    const start = matchStart - [...source.slice(0, matchStart)].slice(-28).join('').length;
-    const end = matchEnd + [...source.slice(matchEnd)].slice(0, 36).join('').length;
-    return `${start > 0 ? '…' : ''}${source.slice(start, end).trim()}${end < source.length ? '…' : ''}`;
+    if (source.length <= 140) return source;
+    // Match folded text, but quote the original sentence. Slicing by folded
+    // offsets could split a ligature, a long word or the thought itself.
+    const sentences = source.split(/(?<=[.!?…]) /);
+    const index = sentences.findIndex(sentence => normalizeSearchText(sentence).includes(term));
+    if (index < 0) return source;
+    return (index ? '…' : '') + sentences[index];
 }
 
 let searchReasonPopover;
@@ -8112,40 +8111,83 @@ function placeSearchReason() {
     }
     const panel = searchReasonPopover;
     const margin = 8;
-    const topEdge = (window.lwcPageHeaderInset?.(searchReasonOwner) ?? 0) + margin;
+    const topEdge = Math.max(window.visualViewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(searchReasonOwner) ?? 0) + margin;
     const bottomEdge = (window.lwcPopupBottom?.(searchReasonOwner) ?? innerHeight) - margin;
-    panel.style.maxWidth = `min(22.5rem, ${document.documentElement.clientWidth - margin * 2}px)`;
-    panel.style.maxHeight = `${Math.max(0, bottomEdge - topEdge)}px`;
+    const right = document.documentElement.clientWidth - margin;
+    const below = anchor.bottom + margin;
+    const above = anchor.top - margin;
+    const roomBelow = bottomEdge - below;
+    const roomAbove = above - topEdge;
+    panel.style.maxWidth = `min(22.5rem, ${right - margin}px)`;
     const width = panel.offsetWidth;
+    // Always leave the opener reachable. Prefer the whole quote beside it
+    // before constraining a long one to the larger space above or below.
+    const naturalHeight = panel.scrollHeight + panel.offsetHeight - panel.clientHeight;
+    const beside = naturalHeight > Math.max(roomAbove, roomBelow)
+        ? window.lwcPopupLeftBeside?.(anchor, width, margin, margin) ?? null : null;
+    const useBelow = naturalHeight <= roomBelow || roomBelow >= roomAbove;
+    const available = beside !== null ? bottomEdge - topEdge : useBelow ? roomBelow : roomAbove;
+    panel.style.maxHeight = `${Math.max(0, Math.min(available, bottomEdge - topEdge))}px`;
     const height = panel.offsetHeight;
-    const below = anchor.bottom + 8;
-    const above = anchor.top - height - 8;
-    const fitsBelow = below + height <= bottomEdge;
-    const beside = topEdge > margin && !fitsBelow && above < topEdge
-        ? window.lwcPopupLeftBeside?.(anchor, width, 8, margin) ?? null : null;
-    const left = beside ?? Math.max(margin, Math.min(anchor.left + (anchor.width - width) / 2, document.documentElement.clientWidth - width - margin));
-    const top = beside !== null ? anchor.top + (anchor.height - height) / 2 : fitsBelow ? below : above;
+    const left = beside ?? Math.max(margin, Math.min(anchor.left + (anchor.width - width) / 2, right - width));
+    const top = beside !== null ? anchor.top + (anchor.height - height) / 2 : useBelow ? below : above - height;
+    panel.tabIndex = panel.scrollHeight > panel.clientHeight ? 0 : -1;
     panel.style.left = `${left}px`;
     panel.style.top = `${Math.max(topEdge, Math.min(top, bottomEdge - height))}px`;
-    panel.tabIndex = panel.scrollHeight > panel.clientHeight ? 0 : -1;
 }
 
-function appendSearchReason(host, source, text, terms, className = '') {
+// Retain the actual source (flag code, badge, or athlete) so a query refinement
+// doesn't clone medals, start image requests or serialize DOM to compare marks.
+function getSearchReasonMark(kind, evidence) {
+    if (!evidence) return null;
+    if (kind === 'flag') {
+        const flag = document.createElement('span');
+        flag.className = `fi fi-${evidence}`;
+        return flag;
+    }
+    if (kind === 'member') {
+        const face = document.createElement('img');
+        face.className = 'search-reason-face';
+        face.alt = '';
+        face.src = getAthletePortraitUrl(evidence);
+        wirePortraitFallback(face, evidence);
+        return face;
+    }
+    return evidence instanceof Element
+        ? window.LwcBadges.makeMedal(evidence, 'search-reason-medal')
+        : window.LwcBadges.makeOverflowMedal(evidence, 'search-reason-medal');
+}
+
+function appendSearchReason(host, source, text, terms, evidence = null) {
     const existing = host.querySelector(`:scope > .search-reason--${source.kind}`);
     const chip = existing || document.createElement('button');
-    searchReasonPayloads.set(chip, { text, terms });
+    if (!existing) chip.className = `search-reason search-reason--${source.kind}`;
+    if (searchReasonPayloads.get(chip)?.evidence !== evidence) {
+        const mark = getSearchReasonMark(source.kind, evidence);
+        chip.classList.toggle('search-reason--pictured', !!mark);
+        chip.classList.toggle('search-reason--overflow', source.kind === 'badge' && !!evidence?.html);
+        if (mark) {
+            mark.setAttribute('aria-hidden', 'true');
+            chip.replaceChildren(mark);
+        } else chip.innerHTML = `<i class="fas ${source.icon}" aria-hidden="true"></i>`;
+    }
+    searchReasonPayloads.set(chip, { text, terms, evidence });
     if (existing) return chip;
     chip.type = 'button';
-    chip.className = `search-reason search-reason--${source.kind} ${className}`.trim();
-    chip.innerHTML = `<i class="fas ${source.icon}" aria-hidden="true"></i>`;
     chip.setAttribute('aria-label', source.label);
     chip.setAttribute('aria-expanded', 'false');
     chip.setAttribute('aria-controls', 'leaderboardSearchReason');
+    // Light dismiss closes the disclosure on press, before this chip's click
+    // arrives. Remember it was open so a second tap closes instead of reopening.
+    chip.addEventListener('pointerdown', () => {
+        chip._openAtPress = searchReasonOwner === chip && !!searchReasonPopover?.matches(':popover-open');
+    });
     chip.addEventListener('click', event => {
         const { text, terms } = searchReasonPayloads.get(chip);
         event.preventDefault();
         event.stopPropagation();
-        const wasOpen = searchReasonOwner === chip && searchReasonPopover?.matches(':popover-open');
+        const wasOpen = (event.detail > 0 && chip._openAtPress) || (searchReasonOwner === chip && searchReasonPopover?.matches(':popover-open'));
+        chip._openAtPress = false;
         closeSearchReason();
         if (wasOpen) return;
         if (!searchReasonPopover) {
@@ -8178,6 +8220,7 @@ function appendSearchReason(host, source, text, terms, className = '') {
         chip.setAttribute('aria-expanded', 'true');
         chip.setAttribute('aria-describedby', searchReasonPopover.id);
         searchReasonPopover.showPopover({ source: chip });
+        searchReasonPopover.scrollTop = 0;
         placeSearchReason();
     });
     host.appendChild(chip);
@@ -8204,7 +8247,8 @@ function markSearchReasons(terms, entries, view) {
         const chip = appendSearchReason(host, ...args);
         const previous = preceding.get(host);
         const next = previous ? previous.nextElementSibling : host.querySelector(':scope > .search-reason');
-        if (chip !== next) host.insertBefore(chip, next);
+        // Existing reasons are already in source order. Only insert new ones.
+        if (!unusedChips.has(chip) && chip !== next) host.insertBefore(chip, next);
         preceding.set(host, chip);
         unusedChips.delete(chip);
     };
@@ -8226,10 +8270,21 @@ function markSearchReasons(terms, entries, view) {
         const badges = Array.from(row.querySelectorAll('.badge-section .badge-class, .athlete-name-links .badge-class'));
         const badgeReasons = new Set();
         const badgeTerms = [];
+        let firstBadgeHit = null;
         pending = pending.filter(term => {
             const hits = badges.filter(badge => normalizeSearchText(`${badge.getAttribute('title') || badge.getAttribute('data-badge-tip') || ''} ${badge.getAttribute('aria-label') || ''} ${badge.textContent || ''}`).includes(term));
             hits.forEach(badge => {
                 mark(badge, 'is-search-hit');
+                // The +N title concatenates unrelated awards. Use just the
+                // matching items in the same stash as its badge tray.
+                if (badge.classList.contains('badge-overflow-count')) {
+                    const items = window.LwcBadges.overflowItems(badge)?.filter(item => normalizeSearchText(item.text).includes(term));
+                    if (items?.length) {
+                        firstBadgeHit ||= items[0];
+                        items.forEach(item => badgeReasons.add(item.text));
+                        return;
+                    }
+                } else firstBadgeHit ||= badge;
                 const text = [badge.getAttribute('title') || badge.getAttribute('data-badge-tip'), badge.getAttribute('aria-label'), badge.textContent]
                     .find(value => normalizeSearchText(value).includes(term));
                 badgeReasons.add(getSearchSnippet(text, term));
@@ -8237,7 +8292,8 @@ function markSearchReasons(terms, entries, view) {
             if (hits.length) badgeTerms.push(term);
             return hits.length === 0;
         });
-        if (badgeTerms.length) reportReason(identity, { kind: 'badge', icon: 'fa-medal', label: 'Badge match' }, [...badgeReasons].join('\n'), badgeTerms);
+        const badgeSource = { kind: 'badge', icon: 'fa-medal', label: 'Badge match' };
+        if (badgeTerms.length) reportReason(identity, badgeSource, [...badgeReasons].join('\n'), badgeTerms, firstBadgeHit);
 
         SEARCH_REASON_SOURCES.forEach(source => {
             const text = source.read(athlete);
@@ -8245,7 +8301,8 @@ function markSearchReasons(terms, entries, view) {
             const hits = pending.filter(term => normalized.includes(term));
             if (!hits.length) return;
             pending = pending.filter(term => !hits.includes(term));
-            reportReason(identity, source, [...new Set(hits.map(term => getSearchSnippet(text, term)))].join('\n'), hits);
+            const code = source.kind === 'flag' ? getFlagIconCode(athlete.flag) || getFlagIconCode(athlete.canonicalFlag) : null;
+            reportReason(identity, source, [...new Set(hits.map(term => getSearchSnippet(text, term)))].join('\n'), hits, code);
         });
         const metricParts = getMetricSearchParts(entry, view);
         const metricHits = pending.filter(term => metricParts.some(part => normalizeSearchText(part.value).includes(term)));
@@ -8261,7 +8318,7 @@ function markSearchReasons(terms, entries, view) {
     unusedMarks.forEach(node => node.classList.remove('is-search-hit', 'is-search-value'));
 }
 
-function markFlagSearchReasons(terms, teams, badgeTextByName) {
+function markFlagSearchReasons(terms, teams) {
     const athleteTable = runtimeRoot.querySelector('.leaderboard table');
     if (athleteTable) clearSearchReasons(athleteTable);
     else closeSearchReason();
@@ -8288,17 +8345,19 @@ function markFlagSearchReasons(terms, teams, badgeTextByName) {
             const sources = [
                 athlete.displayName,
                 ...SEARCH_REASON_SOURCES.map(source => source.read(athlete)),
-                badgeTextByName.get(athlete.name)
+                ...leaderboardSearchEntry(athlete).badgeParts
             ];
             const evidence = new Set();
             for (const term of athleteTerms) {
                 const source = sources.find(text => normalizeSearchText(text).includes(term));
-                if (source) {
-                    evidence.add(`${athlete.displayName}: ${getSearchSnippet(source, term)}`);
-                }
+                if (source) evidence.add(getSearchSnippet(source, term));
             }
             if (evidence.size) {
-                appendSearchReason(name, { kind: 'member', icon: 'fa-magnifying-glass', label: 'Athlete match' }, [...evidence].join('\n'), athleteTerms);
+                // All the terms belong to one member. Name them only once,
+                // even if the query spans their name, a badge and a quote.
+                evidence.delete(athlete.displayName);
+                const text = evidence.size ? `${athlete.displayName}: ${[...evidence].join('\n')}` : athlete.displayName;
+                appendSearchReason(name, { kind: 'member', icon: 'fa-magnifying-glass', label: 'Athlete match' }, text, athleteTerms, athlete);
                 return;
             }
         }

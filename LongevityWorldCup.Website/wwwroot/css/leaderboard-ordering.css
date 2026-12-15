@@ -200,6 +200,7 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
         #athleteLeaderboard.leaderboard--ordered > table thead th.leaderboard-order-column .leaderboard-column-order { grid-template-columns:auto minmax(0,1fr); }
     }
     .leaderboard--ordered .athlete-td :is(.badge-section,.athlete-name-links) { display:none; }
+    .leaderboard--ordered .athlete-td .search-reason--badge { display:inline-grid; }
     #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > .age-reduction-td { order:var(--order-score-order,0); grid-column:var(--order-value-column); grid-row:var(--order-value-row); text-align:right; align-items:flex-end; }
     #athleteLeaderboard.leaderboard--ordered:not([data-order-columns="0"]) > table > thead:not(:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"]))) > tr > th[data-order-key="metric"],
     #athleteLeaderboard.leaderboard--ordered:not([data-order-columns="0"]) > table > thead:not(:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"]))) + tbody > tr[data-athlete-name] > .age-reduction-td { display:none; }

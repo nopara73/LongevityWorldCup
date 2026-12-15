@@ -128,8 +128,9 @@
     2) Utilities / helpers
     ========================= */
  .visually-hidden{ position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); border:0; }
+ /* The marker reaches past its letters without pushing them apart. */
  .highlight{
-     background:var(--lwc-accent-soft, rgba(0,188,212,.16)); color:var(--lwc-ink, var(--dark-text-color)); border-radius:.28em; padding:0 .12em;
+     background:var(--lwc-accent-soft, rgba(0,188,212,.16)); color:var(--lwc-ink, var(--dark-text-color)); border-radius:.28em; padding:0 .12em; margin:0 -.12em;
      box-shadow:inset 0 -0.12em 0 rgba(8,118,133,.34);
  }
  .fade-out{ opacity:0; transition:opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease); }
@@ -6126,7 +6127,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 }
 .search-reason:is(:hover, [aria-expanded="true"]){ background:var(--lwc-accent); color:var(--lwc-on-accent, #fff); }
 .search-reason:focus-visible{ outline:2px solid var(--lwc-accent); outline-offset:2px; }
-.leaderboard .search-reason--badge{ display:none; }
+.leaderboard .search-reason--badge:not(.search-reason--overflow){ display:none; }
 .search-reason-popover{
     position:fixed; inset:auto; margin:0; box-sizing:border-box;
     width:max-content; max-width:calc(100vw - 16px); max-height:calc(100dvh - 16px);
@@ -6134,13 +6135,55 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     background:var(--lwc-surface); color:var(--lwc-ink);
     box-shadow:0 8px 32px rgba(0,0,0,.22);
     font:inherit; font-size:.9rem; line-height:1.5;
-    white-space:pre-line; overflow-wrap:anywhere; overflow:auto;
+    white-space:pre-line; overflow-wrap:anywhere; overflow:auto; overscroll-behavior:contain;
 }
 @media (max-width:900px), (max-width:932px) and (max-height:480px) and (orientation:landscape){
-    .leaderboard .search-reason--badge{ display:inline-grid; }
+    .leaderboard .search-reason--badge:not(.search-reason--overflow){ display:inline-grid; }
+}
+@media (pointer:coarse), (max-width:900px), (max-width:932px) and (max-height:480px) and (orientation:landscape){
     .leaderboard .search-reason, .flag-leaderboard .search-reason{ width:2.75rem; height:2.75rem; min-width:2.75rem; min-height:2.75rem; }
 }
 .leaderboard .search-reason--why i{ transform:translateY(-1px); }
+/* A flag, a badge or a team member needs no stand-in: the chip shows the real one. */
+:is(.leaderboard, .flag-leaderboard) .search-reason--pictured{ background:none; box-shadow:none; }
+:is(.leaderboard, .flag-leaderboard) .search-reason--pictured > .search-reason-face{
+    width:1.75rem; height:1.75rem; border-radius:50%; object-fit:cover;
+    box-shadow:0 0 0 2px var(--lwc-surface), 0 0 0 3px color-mix(in srgb, var(--lwc-accent) 45%, transparent);
+}
+:is(.leaderboard, .flag-leaderboard) .search-reason--pictured:is(:hover, [aria-expanded="true"]) > .search-reason-face{
+    box-shadow:0 0 0 2px var(--lwc-surface), 0 0 0 4px var(--lwc-accent);
+}
+.leaderboard .search-reason--pictured > .fi{
+    width:1.375rem; height:1rem; border-radius:3px; background-size:cover;
+    box-shadow:0 0 0 1px color-mix(in srgb, var(--lwc-ink) 18%, transparent);
+}
+.leaderboard .search-reason--pictured > .badge-class{ width:1.5rem; height:1.5rem; font-size:.7rem; pointer-events:none; }
+.leaderboard .search-reason--pictured > .badge-class.badge-family-domain{ width:1.65rem; }
+.leaderboard .search-reason--pictured:is(:hover, [aria-expanded="true"]),
+.flag-leaderboard .search-reason--pictured:is(:hover, [aria-expanded="true"]){ background:none; }
+.leaderboard .search-reason--pictured:is(:hover, [aria-expanded="true"]) > .fi,
+.leaderboard .search-reason--pictured:is(:hover, [aria-expanded="true"]) > .badge-class:not(.badge-family-domain){
+    box-shadow:0 0 0 2px var(--lwc-surface), 0 0 0 4px var(--lwc-accent);
+}
+.leaderboard .search-reason--pictured:is(:hover, [aria-expanded="true"]) > .badge-family-domain{
+    filter:drop-shadow(0 0 1.5px var(--lwc-accent)) drop-shadow(0 0 3px var(--lwc-accent));
+}
+/* On narrow standings the evidence follows the name like a word, so a match
+   keeps its row's height. The name keeps its full touch height, and the
+   evidence's touch area reaches into the space beside it. */
+@media (max-width:900px), (max-width:932px) and (max-height:480px) and (orientation:landscape){
+    .leaderboard table tbody td.athlete-td .athlete-identity:has(> .search-reason){ display:block; min-height:44px; align-content:center; text-align:start; }
+    .leaderboard table tbody .athlete-identity:has(> .search-reason) > .athlete-name{ display:inline; padding-block:max(0px, (44px - 1em) / 2); }
+    .leaderboard table tbody .athlete-identity > .search-reason{
+        position:relative; vertical-align:middle;
+        width:1.5rem; height:1.5rem; min-width:1.5rem; min-height:1.5rem; margin:0 0 0 .3rem;
+        font-size:.625rem;
+    }
+    .leaderboard table tbody .athlete-identity > .search-reason::after{ content:""; position:absolute; inset:-10px -16px -10px -4px; }
+    /* Adjacent targets need their own space even when they wrap. */
+    .leaderboard table tbody .search-reason:has(+ .search-reason){ margin-right:16px; margin-block:10px; }
+    .leaderboard table tbody .search-reason + .search-reason{ margin-block:10px; }
+}
 @keyframes lwc-search-sweep{
     from{ background-size:0% 100%; }
     to{ background-size:100% 100%; }
