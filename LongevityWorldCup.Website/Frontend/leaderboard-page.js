@@ -4162,7 +4162,11 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     const field = orderingSnapshot?.field ?? getFieldEntries(selectedState);
     const cohortEntries = orderingSnapshot?.entries ?? searchEntries(field, selectedState);
     const archived = matchingArchive(selectedState);
-    const columns = archived.length && runtimeRoot.querySelectorAll('.leaderboard table thead th').length;
+    // Derive header visibility here. A table-wide :has() selector makes a
+    // press on one athlete invalidate styles across the ordered standings.
+    const header = getRuntimeElementById('leaderboardColumns');
+    header.hidden = !cohortEntries.length && archived.length > 0;
+    const columns = archived.length && header.rows[0].cells.length;
     for (const entry of archiveEntries) {
         const { row } = entry;
         const visible = archived.includes(entry);

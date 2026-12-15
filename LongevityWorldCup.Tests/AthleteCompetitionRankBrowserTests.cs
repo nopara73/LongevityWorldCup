@@ -489,6 +489,7 @@ public sealed class AthleteCompetitionRankBrowserTests(
         await Assertions.Expect(page.Locator(".leaderboard .no-results")).ToBeVisibleAsync();
         await search.FillAsync("macl");
         await Assertions.Expect(summary).ToHaveTextAsync("2 disqualified");
+        await Assertions.Expect(page.Locator("#leaderboardColumns")).ToBeHiddenAsync();
         await Assertions.Expect(matches).ToHaveCountAsync(2);
         await Assertions.Expect(page.Locator(".leaderboard .no-results, .leaderboard [id^='rank-']:visible")).ToHaveCountAsync(0);
         if (path == "/")
@@ -514,6 +515,7 @@ public sealed class AthleteCompetitionRankBrowserTests(
         await Assertions.Expect(matches).ToContainTextAsync("Duncan MacLeod");
         await search.FillAsync("");
         await Assertions.Expect(summary).ToHaveTextAsync(initial);
+        await Assertions.Expect(page.Locator("#leaderboardColumns")).ToBeVisibleAsync();
         await Assertions.Expect(matches).ToHaveCountAsync(0);
     }
 
@@ -536,6 +538,7 @@ public sealed class AthleteCompetitionRankBrowserTests(
             await Assertions.Expect(page.Locator(".archive-profile:visible")).ToHaveCountAsync(2);
             await Assertions.Expect(page.Locator(".leaderboard .no-results, .leaderboard-archives .rank")).ToHaveCountAsync(0);
             var ranked = await page.Locator(".leaderboard tbody tr[data-athlete-name]:visible").CountAsync();
+            Assert.Equal(ranked > 0, await page.Locator("#leaderboardColumns").IsVisibleAsync());
             var count = ranked > 0 ? $"{ranked} ranked · 2 disqualified" : "2 disqualified";
             await Assertions.Expect(page.Locator("#leaderboardResultCount")).ToHaveTextAsync(count);
             Assert.False(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth > innerWidth"));

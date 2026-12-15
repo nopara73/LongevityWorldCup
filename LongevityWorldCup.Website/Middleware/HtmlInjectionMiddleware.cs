@@ -585,9 +585,11 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         html = html.Replace("class=\"podium\" aria-busy=\"true\" style=\"display:none;\"", $"class=\"podium\" data-server-rendered=\"true\" aria-busy=\"false\" style=\"display:{podiumDisplay};\"", StringComparison.Ordinal);
                         table = new LeaderboardSnapshot(selection.IsDefault ? visible.Skip(3).ToList() : visible);
                     }
-                    html = ReplaceLeaderboardRows(html, table.Rows.Count == 0 && selection.Archives.Count > 0
-                        ? "" : LeaderboardHtmlRenderer.RenderRows(table, selection.MetricLabel,
-                        selection.View == "ultimate", selection.DisplayOrdering, includeLane: !isPreview && !selection.ByFlag));
+                    var archivesOnly = table.Rows.Count == 0 && selection.Archives.Count > 0;
+                    if (archivesOnly)
+                        html = html.Replace("id=\"leaderboardColumns\"", "id=\"leaderboardColumns\" hidden", StringComparison.Ordinal);
+                    html = ReplaceLeaderboardRows(html, archivesOnly ? "" : LeaderboardHtmlRenderer.RenderRows(
+                        table, selection.MetricLabel, selection.View == "ultimate", selection.DisplayOrdering, includeLane: !isPreview && !selection.ByFlag));
                     // Keep the existing "loaded" signal reserved for the fully
                     // initialized controls, even though the rows are readable now.
                     html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardStatus", "Leaderboard available.");
