@@ -2406,9 +2406,6 @@
             if (isUpdate && hasSelectedAthlete) {
                 hideMainProgress();
 
-                document.getElementById('mainPageTitleH2').textContent = athlete.Name;
-                document.getElementById('mainInstructions').textContent = 'Enter only measurements from this blood draw. Leave untested markers blank.';
-
                 // Fill out the date of birth because we'll need it for calculations, but hide it as well so the user doesn't wanna change that.
                 document.getElementById('dob-year').value = athlete.DateOfBirth.Year;
                 document.getElementById('dob-month').value = athlete.DateOfBirth.Month;
