@@ -21,7 +21,6 @@
     color: var(--lwc-ink);
 }
 
-
 .ro-guide *, .ro-guide *::before, .ro-guide *::after {
     box-sizing: border-box;
 }
@@ -30,6 +29,7 @@
     margin: 0;
     text-align: left;
 }
+
 /* One sheet carries the whole guide, top to bottom: the RO x LWC poster as its banner, the cover,
    the essay, the timeline band, the standings and the closing actions. */
 .ro-guide .ro-essay {
@@ -44,6 +44,8 @@
    text cannot push its pieces into each other. */
 .ro-artwork {
     --ro-poster-accent: var(--ro-racing);
+    position: relative;
+    overflow: clip;
     container-type: inline-size;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -82,16 +84,38 @@
     opacity: 0.86;
 }
 
+.ro-lanes,
 .ro-phoenix {
     grid-column: 2;
     grid-row: 1 / -1;
+}
+
+/* Frame the phoenix with the original oval, keeping the bright bend above the seam. */
+.ro-lanes {
+    position: absolute;
+    top: 43%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    height: 116%;
+    width: auto;
+    max-width: none;
+    overflow: visible;
+    stroke: var(--ro-lane);
+    pointer-events: none;
+}
+
+.ro-racing-line {
+    stroke: var(--ro-poster-accent);
+    stroke-width: 5;
+}
+
+.ro-phoenix {
     align-self: center;
     width: 26cqi;
     height: auto;
     opacity: 0.93;
     transform: rotate(-9deg);
 }
-
 
 .ro-guide a {
     text-underline-offset: 0.2em;
@@ -400,13 +424,23 @@
 .ro-clock-part > span {
     display: inline-grid;
     place-items: center;
-    width: 0.8em;
+    width: 0.94em;
     height: 1.35em;
     text-align: center;
 }
 
 .ro-clock-part > span:not(.is-sep) {
+    display: block;
+    position: relative;
     overflow: hidden;
+}
+
+/* Keep layout and stacking local to the digit throughout its roll. */
+.ro-clock-part > span:not(.is-sep) > span {
+    position: absolute;
+    inset: 0;
+    contain: strict;
+    isolation: isolate;
 }
 
 .ro-clock-part > .is-sep {
@@ -757,13 +791,11 @@
     .ro-milestones li:nth-child(2) { --ro-i: 1; }
     .ro-milestones li:nth-child(3) { --ro-i: 2; }
 
-    .ro-timeline.ro-reveal .ro-milestones li {
-        transition: --ro-progress 700ms var(--ro-ease-out) calc(200ms + var(--ro-i, 0) * 140ms);
+    .ro-timeline.ro-reveal.is-in .ro-milestones li::before {
+        animation: ro-fill 700ms var(--ro-ease-out) calc(200ms + var(--ro-i, 0) * 140ms) backwards;
     }
 
-    .ro-timeline.ro-reveal:not(.is-in) .ro-milestones li {
-        --ro-progress: 0 !important;
-    }
+    @keyframes ro-fill { from { --ro-progress: 0; } }
 
     .ro-clock-part .is-rolling {
         animation: ro-roll 280ms var(--ro-ease-out);

@@ -99,13 +99,15 @@ public sealed class RejuvenationOlympicsBrowserTests(
     [InlineData(320, 640, 100)]
     [InlineData(1440, 900, 200)]
     [InlineData(820, 1180, 200)]
+    [InlineData(768, 900, 200)]
     [InlineData(701, 900, 200)]
     [InlineData(390, 844, 200)]
-    public async Task Poster_OpensTheSheetAsItsBannerWithoutARaceTrack(int width, int height, int textPercent)
+    [InlineData(320, 640, 200)]
+    public async Task Poster_KeepsTheStaticTrackInsideTheBannerAndClearOfTheWords(int width, int height, int textPercent)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = height }, ReducedMotion = ReducedMotion.Reduce
+            ViewportSize = new() { Width = width, Height = height }, ReducedMotion = ReducedMotion.NoPreference
         });
         var page = await context.NewPageAsync();
         await page.GotoAsync("/rejuvenation-olympics");
@@ -144,7 +146,15 @@ public sealed class RejuvenationOlympicsBrowserTests(
                 if (hits(boxes.mark, boxes.phoenix) || hits(boxes.tagline, boxes.phoenix)) issues.push('phoenix hits the words');
                 const title = box(document.querySelector('.ro-intro h1'));
                 if (readingEdge && Math.abs(boxes.mark.left - title.left) > 1.5) issues.push('mark is off the reading edge');
-                if (document.querySelector('.ro-lanes, .ro-racing-line, .ro-lane, .ro-strip-runner')) issues.push('a race track is still drawn');
+                const line = poster.querySelector('.ro-lanes .ro-racing-line');
+                if (!line || poster.querySelectorAll('.ro-lanes rect').length !== 3) issues.push('missing poster track');
+                else {
+                    const track = box(line);
+                    if (!hits(art, track) || getComputedStyle(line).stroke === 'none') issues.push('no visible racing line');
+                    if (hits(boxes.tagline, track) || hits(boxes.mark, track)) issues.push('racing line crosses the words');
+                }
+                if (poster.getAnimations({ subtree: true }).length) issues.push('poster is animated');
+                if (document.querySelector('.ro-lane, .ro-strip-runner, .ro-racing-glint')) issues.push('runner or glint returned');
                 return issues;
             }
             """, textPercent == 100);

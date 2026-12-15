@@ -57,7 +57,7 @@
         [...text.replace(' ', '')].forEach((char, i) => {
             const glyph = glyphs[i];
             if (glyph.textContent === char) return;
-            glyph.textContent = char;
+            glyph.firstChild.data = char;
             if (moving()) glyph.classList.add('is-rolling');
         });
     };
@@ -97,7 +97,7 @@
             const progress = state === 'past' ? 1 : state === 'next' && i > 0 ? (now - ends[i - 1]) / (ends[i] - ends[i - 1]) : 0;
             item.style.setProperty('--ro-progress', String(Math.min(1, Math.max(0, progress))));
         });
-        list.dataset.roLive = '';
+        list.toggleAttribute('data-ro-live', true);
         tick();
         // Refresh progress while open, and meet the next deadline exactly.
         if (next !== -1 && !document.hidden) timer = setTimeout(refresh, Math.min(60000, ends[next] - now));
@@ -132,16 +132,21 @@
     const bands = guide ? [...guide.querySelectorAll('.ro-timeline, .ro-standings, .ro-actions')] : [];
     if (bands.length && 'IntersectionObserver' in window && moving()) {
         const fold = window.innerHeight;
-        const observer = new IntersectionObserver(entries => entries.forEach(entry => {
-            if (!entry.isIntersecting) return;
-            observer.unobserve(entry.target);
-            // A jump straight to the reading position skips the entrance.
-            if (entry.boundingClientRect.top < window.innerHeight - 88) entry.target.classList.remove('ro-reveal');
-            reveal(entry.target);
-        }), { rootMargin: '0px 0px 112px 0px' });
-        bands.forEach(band => {
+        const visible = bands.map(band => band.getBoundingClientRect().top < fold);
+        // Include the page above the viewport. A jump past a whole band would
+        // otherwise go from non-intersecting to non-intersecting without a callback.
+        const observer = new IntersectionObserver(entries => {
+            const readingLine = window.innerHeight - 88;
+            for (const entry of entries) {
+                if (!entry.isIntersecting) continue;
+                observer.unobserve(entry.target);
+                if (entry.boundingClientRect.top < readingLine) entry.target.classList.remove('ro-reveal');
+                reveal(entry.target);
+            }
+        }, { rootMargin: `${document.documentElement.scrollHeight}px 0px 112px 0px` });
+        bands.forEach((band, i) => {
             // Anything already on screen when the script runs stays put: no flash, no late entrance.
-            if (band.getBoundingClientRect().top < fold) {
+            if (visible[i]) {
                 reveal(band);
                 return;
             }

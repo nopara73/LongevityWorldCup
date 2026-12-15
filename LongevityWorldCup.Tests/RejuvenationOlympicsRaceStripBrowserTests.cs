@@ -110,6 +110,7 @@ public sealed class RejuvenationOlympicsRaceStripBrowserTests(
         await clock.EvaluateAsync("""
             clock => {
                 const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+                clock.digits = [...clock.querySelectorAll('.ro-clock-part > :not(.is-sep) > span')].map(g => g.firstChild);
                 clock.testLayoutReads = 0;
                 Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { ...width, get() {
                     if (clock.contains(this)) clock.testLayoutReads++;
@@ -127,6 +128,37 @@ public sealed class RejuvenationOlympicsRaceStripBrowserTests(
         await Assertions.Expect(clock).ToHaveTextAsync("116d11:59:59");
         Assert.Equal(0, await clock.EvaluateAsync<int>("clock => clock.testLayoutReads"));
         await Assertions.Expect(clock).ToHaveAttributeAsync("data-glyph-roll", "true");
+        Assert.True(await clock.EvaluateAsync<bool>("""
+            clock => clock.digits.length === 9 && clock.digits.every(digit => {
+                if (!digit.isConnected) return false;
+                const range = document.createRange();
+                range.selectNodeContents(digit);
+                return range.getBoundingClientRect().width <= digit.parentElement.parentElement.getBoundingClientRect().width;
+            })
+            """), "Rolling digits must fit their fixed cells and update in place.");
+    }
+
+    [Fact]
+    public async Task Meter_RefreshesWithoutReplayingTheEntrance()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 390, Height = 640 } });
+        var page = await context.NewPageAsync();
+        var noon = new DateTime(2027, 1, 14, 12, 0, 0, DateTimeKind.Utc);
+        await page.Clock.SetFixedTimeAsync(noon);
+        await page.GotoAsync("/rejuvenation-olympics");
+        var band = page.Locator(".ro-timeline");
+        await band.EvaluateAsync("e => window.scrollBy({ top: e.getBoundingClientRect().top - innerHeight + 16, behavior: 'instant' })");
+        await page.Locator(".ro-timeline.ro-reveal.is-in").WaitForAsync();
+        var active = band.Locator("[aria-current=step]");
+        await active.EvaluateAsync("e => Promise.all(e.getAnimations({subtree:true}).map(a => a.finished))");
+        await page.Clock.SetFixedTimeAsync(noon.AddMinutes(1));
+        Assert.True(await active.EvaluateAsync<bool>("""
+            e => {
+                window.dispatchEvent(new Event('pageshow'));
+                return Number(getComputedStyle(e, '::before').getPropertyValue('--ro-progress')) > 0.5
+                    && !e.getAnimations({subtree:true}).some(a => a.effect.target === e);
+            }
+            """), "A minute refresh should update the meter immediately and leave it still.");
     }
 
     [Fact]

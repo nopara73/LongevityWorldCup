@@ -294,6 +294,19 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
     }
 
     [Fact]
+    public async Task JumpToFooter_SettlesSkippedBandsWithoutWaitingForAScrollBack()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 844, Height = 390 } });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/rejuvenation-olympics");
+        await page.Locator(".ro-standings.is-ready").WaitForAsync();
+        await page.EvaluateAsync("() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })");
+        await Assertions.Expect(page.Locator(".ro-standings.is-settled")).ToHaveCountAsync(1);
+        await Assertions.Expect(page.Locator(".ro-timeline-heading")).ToHaveCSSAsync("opacity", "1");
+        await Assertions.Expect(page.Locator(".ro-button")).ToHaveCSSAsync("opacity", "1");
+    }
+
+    [Fact]
     public async Task SettledBoard_PreservesScoreTextWhenTabbingBetweenAthletes()
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });

@@ -102,9 +102,8 @@ public sealed class LandingPageFamilyBrowserTests(
                     if (bar.width !== '48px' || bar.height !== '4px' || bar.backgroundColor !== accent) issues.push(`accent bar ${bar.width}x${bar.height} ${bar.backgroundColor}`);
                     if (getComputedStyle(cover).backgroundColor !== muted) issues.push('cover band is not the muted surface');
                     const sheetBox = sheet.getBoundingClientRect(), coverBox = cover.getBoundingClientRect();
-                    // A decorative poster banner may open the sheet; the cover band then follows it directly.
-                    const banner = cover.previousElementSibling;
-                    const top = banner?.getAttribute('aria-hidden') === 'true' ? banner.getBoundingClientRect().bottom : sheetBox.top;
+                    const banner = sheet.querySelector(':scope > .ro-artwork[aria-hidden=true]:first-child');
+                    const top = banner ? banner.getBoundingClientRect().bottom : sheetBox.top;
                     if (Math.abs(coverBox.top - top) > 1.5 || Math.abs(coverBox.width - sheetBox.width) > 2.5) issues.push('cover band does not span the top of the sheet');
                     if (getComputedStyle(title).fontWeight !== '700') issues.push(`title weight ${getComputedStyle(title).fontWeight}`);
                     const fonts = [...document.fonts].filter(font => font.family.replaceAll('"', '') === 'Roboto' && font.status === 'loaded');
