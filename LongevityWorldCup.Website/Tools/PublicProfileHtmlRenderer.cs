@@ -83,8 +83,9 @@ public static partial class PublicProfileHtmlRenderer
                 .Replace("<strong>Chronological age</strong>", "<strong>Age at last test</strong>", StringComparison.Ordinal);
             html = SetContent(html, "athleteDivision", Encode(row.Division));
             html = ShowRow(html, "athleteGenerationContainer");
-            html = SetContent(html, "athleteGeneration", Encode(row.Generation));
-            html = SetContent(html, "athleteFlag", Encode(row.Flag));
+            html = SetContent(html, "athleteGeneration", LeagueLink(row.Generation));
+            html = SetContent(html, "athleteFlag", FlagRouteCatalog.TryCreate(row.Flag, out var flag)
+                ? FlagLink(flag) : Encode(row.Flag));
         }
         else
         {
@@ -120,7 +121,7 @@ public static partial class PublicProfileHtmlRenderer
         }
         html = SetContent(html, "athleteFlag", FlagRouteCatalog.TryCreate(row.Flag, out var flag)
             ? Standing(ahead.Count(a => FlagRouteCatalog.TryCreate(a.Row.Flag, out var other) && other.Slug == flag.Slug) + 1,
-                $"<a class=\"league-link\" href=\"{Encode(flag.Path)}\">{Encode(flag.Name)}</a>") : "");
+                FlagLink(flag)) : "");
         return html;
     }
 
@@ -282,11 +283,15 @@ public static partial class PublicProfileHtmlRenderer
         return SetContent(html, id + "Rank", rank > 0 ? $"#{rank}" : "");
     }
 
-    private static string LeagueStanding(string label, int rank)
+    private static string FlagLink(FlagRouteInfo flag) => $"<a class=\"league-link\" href=\"{Encode(flag.Path)}\">{Encode(flag.Name)}</a>";
+
+    private static string LeagueStanding(string label, int rank) =>
+        string.IsNullOrWhiteSpace(label) ? "" : Standing(rank, LeagueLink(label));
+
+    private static string LeagueLink(string label)
     {
-        if (string.IsNullOrWhiteSpace(label)) return "";
         var slug = PublicLeaderboardSnapshot.LeagueFilters.FirstOrDefault(pair => pair.Value.Equals(label, StringComparison.OrdinalIgnoreCase)).Key;
-        return Standing(rank, slug is null ? Encode(label) : $"<a class=\"league-link\" href=\"/league/{slug}\">{Encode(label)}</a>");
+        return slug is null ? Encode(label) : $"<a class=\"league-link\" href=\"/league/{slug}\">{Encode(label)}</a>";
     }
 
     private static string Standing(int rank, string label)

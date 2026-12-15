@@ -316,11 +316,24 @@ public sealed class HomepageLandingBrowserTests(
         {
             ContentType = "application/json", Body = JsonSerializer.Serialize(events)
         }));
+        await context.AddInitScriptAsync("""
+            document.addEventListener('DOMContentLoaded', () => {
+                const board = document.querySelector('#events-root-index #events-root');
+                window.initialFeedRestarts = 0;
+                const observer = new MutationObserver(changes => {
+                    window.initialFeedRestarts += changes.filter(change => change.oldValue === 'false').length;
+                    if (board.getAttribute('aria-busy') === 'false') requestAnimationFrame(() => observer.disconnect());
+                });
+                observer.observe(board, { attributeFilter: ['aria-busy'], attributeOldValue: true });
+            }, { capture: true });
+            """);
         var page = await context.NewPageAsync();
         await page.SetViewportSizeAsync(1440, 900);
         await page.GotoAsync("/", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.WaitForSelectorAsync("#events-root-index .custom-event-expander");
         await FitInitialHighlightsAsync(page);
+        // Fitting must not announce a new load for every additional row before first paint.
+        Assert.Equal(0, await page.EvaluateAsync<int>("window.initialFeedRestarts"));
         var expander = page.Locator("#events-root-index .custom-event-expander").Last;
         await expander.FocusAsync();
         await expander.PressAsync("Enter");

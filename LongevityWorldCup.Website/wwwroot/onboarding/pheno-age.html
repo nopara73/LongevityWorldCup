@@ -1105,7 +1105,7 @@
             const stored =
                 !!serializedBiomarkerData
                 && setSessionItem('bioageClock', 'pheno')
-                && setSessionItem('chronoPhenoDifference', chronoPhenoDifference.toFixed(2))
+                && (!Number.isFinite(chronoPhenoDifference) || setSessionItem('chronoPhenoDifference', chronoPhenoDifference.toFixed(2)))
                 && setSessionItem('biomarkerData', serializedBiomarkerData)
                 && (!draftKey || setSessionItem('biomarkerDraftKey', draftKey))
                 && (!serializedPaymentOffer || setSessionItem(PENDING_PAYMENT_OFFER_KEY, serializedPaymentOffer))
@@ -1283,56 +1283,6 @@
             };
         }
 
-        function overwritePhenoFormFromUrlParams() {
-            var params = new URLSearchParams(window.location.search);
-            var y = params.get('Year'), m = params.get('Month'), d = params.get('Day'), bd = params.get('Date');
-            if (y) { var yEl = document.getElementById('dob-year'); if (yEl) yEl.value = y; }
-            if (m) { var mEl = document.getElementById('dob-month'); if (mEl) mEl.value = m; }
-            if (y || m || d) { if (typeof updateDays === 'function') updateDays(); }
-            if (d) { var dEl = document.getElementById('dob-day'); if (dEl) dEl.value = d; }
-            if (bd && bloodDrawDateInput) bloodDrawDateInput.value = bd;
-            var map = { AlbGL: ['albumin', '1'], CreatUmolL: ['creatinine', '1'], GluMmolL: ['glucose', '1'], CrpMgL: ['crp', '10'], Wbc1000cellsuL: ['wbc', '1'], LymPc: ['lymphocyte', '1'], McvFL: ['mcv', '1'], RdwPc: ['rcdw', '1'], AlpUL: ['ap', '1'] };
-            Object.keys(map).forEach(function (key) {
-                var val = params.get(key);
-                if (val === null || val === '') return;
-                var num = parseBiomarkerInput(val);
-                if (!Number.isFinite(num)) return;
-                var inputId = map[key][0], unitVal = map[key][1];
-                var el = document.getElementById(inputId), uEl = document.getElementById(inputId + 'Unit');
-                if (el && uEl) { el.value = num; uEl.value = unitVal; touchedBiomarkers.add(inputId); }
-            });
-        }
-
-        //–– keep track of which fields the user actually edits (or clears)
-        const touchedBiomarkers = new Set();
-        ['wbc', 'lymphocyte', 'mcv', 'rcdw', 'albumin', 'ap', 'creatinine', 'glucose', 'crp']
-            .forEach(id => {
-                const el = document.getElementById(id);
-                el.addEventListener('input', () => {
-                    if (el.value.trim() === '') touchedBiomarkers.delete(id);
-                    else touchedBiomarkers.add(id);
-                });
-            });
-
-        function syncFilledBiomarkersForNewApplication(fieldIds) {
-            if (isUpdate) return;
-
-            fieldIds.forEach(id => {
-                const el = document.getElementById(id);
-                if (el && el.value.trim() !== '') touchedBiomarkers.add(id);
-            });
-        }
-
-        function hasStoredFiniteBiomarkerValue(value) {
-            if (value === null || value === undefined || typeof value === 'boolean') return false;
-            if (typeof value === 'number') return Number.isFinite(value);
-            if (typeof value === 'string') {
-                const trimmed = value.trim();
-                return trimmed !== '' && Number.isFinite(Number(trimmed));
-            }
-            return false;
-        }
-
         function addSubmittedBiomarkerPlaceholder(placeholders, inputId, fieldNames, displayValueForUnit) {
             const latest = bioageFlow.getLatestBiomarkerValue(athlete, fieldNames);
             if (!latest) return null;
@@ -1508,30 +1458,15 @@
             }
         }
 
-        //–– seed from stored data
-        const stored = bioageFlow.readStoredBiomarkerData('pheno', isUpdate ? athlete?.Name : null);
+        const hasExplicitBiomarkerPrefill = bioageFlow.hasPanelPrefill('pheno', urlParams);
+        const stored = isUpdate && hasExplicitBiomarkerPrefill
+            ? null
+            : bioageFlow.readStoredBiomarkerData('pheno', isUpdate ? athlete?.Name : null);
         if (stored?.Biomarkers?.[0]) {
             const latest = stored.Biomarkers[0];
             if (latest.Date && bloodDrawDateInput) {
                 bloodDrawDateInput.value = latest.Date;
             }
-            const propMap = {
-                wbc: 'Wbc1000cellsuL',
-                lymphocyte: 'LymPc',
-                mcv: 'McvFL',
-                rcdw: 'RdwPc',
-                albumin: 'AlbGL',
-                ap: 'AlpUL',
-                creatinine: 'CreatUmolL',
-                glucose: 'GluMmolL',
-                crp: 'CrpMgL'
-            };
-
-            Object.entries(propMap).forEach(([id, prop]) => {
-                if (hasStoredFiniteBiomarkerValue(latest[prop])) {
-                    touchedBiomarkers.add(id);
-                }
-            });
         }
 
         function getValidatedBloodDrawDate(silent) {
@@ -1570,6 +1505,7 @@
         let lastCalculatedPhenoAge = NaN;
         function hideCalculatedResult() {
             isResultCalculated = false;
+            window.LwcBioAgeRankPreview?.clear('phenoAgeRankPreview');
             document.getElementById('phenoAgeResult')?.classList.remove('show');
             document.getElementById('continueButton')?.classList.remove('show');
             updateCalculateButton();
@@ -1629,39 +1565,6 @@
             bioageFlow.beginCalculation();
             lastCalculatedPhenoAge = NaN;
             isResultCalculated = false;
-            syncFilledBiomarkersForNewApplication(['wbc', 'lymphocyte', 'mcv', 'rcdw', 'albumin', 'ap', 'creatinine', 'glucose', 'crp']);
-
-            // Fill missing biomarker fields on update
-            if (isUpdate && athlete?.Biomarkers?.length) {
-                const latestValue = fieldNames =>
-                    bioageFlow.getLatestBiomarkerValue(athlete, fieldNames)?.value;
-                const biomarkerDefaults = {
-                    wbc: { val: latestValue('Wbc1000cellsuL'), unit: '1' },
-                    lymphocyte: { val: latestValue('LymPc'), unit: '1' },
-                    mcv: { val: latestValue('McvFL'), unit: '1' },
-                    rcdw: { val: latestValue('RdwPc'), unit: '1' },
-                    albumin: { val: latestValue('AlbGL'), unit: '1' },
-                    ap: { val: latestValue('AlpUL'), unit: '1' },
-                    creatinine: { val: latestValue('CreatUmolL'), unit: '1' },
-                    glucose: { val: latestValue('GluMmolL'), unit: '1' },
-                    crp: { val: latestValue('CrpMgL'), unit: '10' }
-                };
-
-                Object.entries(biomarkerDefaults).forEach(([id, { val, unit }]) => {
-                    const input = document.getElementById(id);
-                    if (hasStoredFiniteBiomarkerValue(val) && !input.value) {
-                        input.value = val;
-                        document.getElementById(id + 'Unit').value = unit;
-                    }
-                });
-            }
-
-            if (isUpdate && touchedBiomarkers.size === 0) {
-                document.getElementById('continueButton').classList.remove('show');
-                customAlert('Change at least one biomarker value before continuing.')
-                    .then(() => focusFirstEditableBiomarker(['wbc', 'lymphocyte', 'mcv', 'rcdw', 'albumin', 'ap', 'creatinine', 'glucose', 'crp']));
-                return;
-            }
 
             const bloodDrawDate = getValidatedBloodDrawDate();
             if (!bloodDrawDate) {
@@ -1669,8 +1572,6 @@
                 updateCalculateButton();
                 return;
             }
-
-            const markerValues = [];
 
             // Get age from separate Date of Birth inputs
             const yearSelect = document.getElementById('dob-year');
@@ -1703,28 +1604,18 @@
                 return;
             }
 
-            // Add age as the first marker value
-            markerValues.push(chronologicalAgeAtTimeOfTest);
-
             correctCorrectableUnits();
-
-            // The incomplete reading and the final result share unit conversion.
-            for (const marker of window.PhenoAge.biomarkers.slice(1)) {
-                const value = bioageFlow.readBiomarkerModelValue(marker.id, 'pheno');
-                if (Number.isNaN(value)) {
-                    expandFieldCard(marker.id);
-                    customAlert(`Please enter a valid value for ${marker.name}.`).then(() => {
-                        document.getElementById('continueButton').classList.remove('show');
-                        updateCalculateButton();
-                    });
-                    return;
-                }
-                markerValues.push(value);
-            }
-
-            // Calculate PhenoAge using the helper function
-            const phenoAge = window.PhenoAge.calculatePhenoAge(markerValues);
+            const panel = bioageFlow.readMeasuredPanel('pheno', chronologicalAgeAtTimeOfTest);
+            if (!panel) return;
+            const { phenoAge } = panel;
             lastCalculatedPhenoAge = phenoAge;
+
+            if (!panel.complete) {
+                window.LwcBioAgeRankPreview?.clear('phenoAgeRankPreview');
+                bioageFlow.showPartialReview('pheno', panel);
+                isResultCalculated = true;
+                return;
+            }
 
             // Display the result
             const resultElement = document.getElementById('phenoAgeResult');
@@ -1757,6 +1648,9 @@
             const ageCategory = ageDiff < -2 ? 'age-excellent' : (ageDiff < 0 ? 'age-good' : 'age-average');
             const phenoRankPreview = {
                 clock: 'pheno',
+                measurements: panel.values,
+                reportedCrp: Boolean(bioageFlow.readCrpEntry().report),
+                updating: isUpdate ? athlete : null,
                 ageReduction: ageDiff,
                 dateOfBirth: new Date(year, month, day)
             };
@@ -2110,13 +2004,10 @@
             if (isFake) {
                 fillFakeData();
             }
-            overwritePhenoFormFromUrlParams();
+            bioageFlow.fillPanelFromUrl('pheno', urlParams, updateDays);
 
             if (isUpdate && hasSelectedAthlete) {
                 hideMainProgress();
-
-                document.getElementById('mainPageTitleH2').textContent = athlete.Name;
-                document.getElementById('mainInstructions').textContent = 'Enter the blood draw date and at least one new biomarker value. Unchanged values will carry over from your latest result.';
 
                 // Fill out the date of birth because we'll need it for calculations, but hide it as well so the user doesn't wanna change that.
                 document.getElementById('dob-year').value = athlete.DateOfBirth.Year;
@@ -2142,10 +2033,6 @@
             applyPhenoSubmittedBiomarkerPlaceholders();
             setupPhenoSubmittedBiomarkerComparisons();
             bioageFlow.syncBiomarkerExamplePlaceholders();
-            const hasExplicitBiomarkerPrefill = [
-                'Year', 'Month', 'Day', 'Date', 'AlbGL', 'CreatUmolL', 'GluMmolL',
-                'CrpMgL', 'Wbc1000cellsuL', 'LymPc', 'McvFL', 'RdwPc', 'AlpUL'
-            ].some(key => urlParams.has(key));
             const biomarkerEntry = bioageFlow.initializeBiomarkerEntry({
                 clock: 'pheno',
                 form: document.getElementById('phenoAgeForm'),
@@ -2178,20 +2065,7 @@
         function updateModeFormInitializerUnique() {
             if (!isUpdate) return;
 
-
-            const idMapUnique = {
-                Wbc1000cellsuL: 'wbc',
-                LymPc: 'lymphocyte',
-                McvFL: 'mcv',
-                RdwPc: 'rcdw',
-                AlbGL: 'albumin',
-                AlpUL: 'ap',
-                CreatUmolL: 'creatinine',
-                GluMmolL: 'glucose',
-                CrpMgL: 'crp'
-            };
-
-            Object.values(idMapUnique).forEach(bioId => {
+            ['wbc', 'lymphocyte', 'mcv', 'rcdw', 'albumin', 'ap', 'creatinine', 'glucose', 'crp'].forEach(bioId => {
                 document.getElementById(bioId).value = '';
             });
 
@@ -2200,27 +2074,16 @@
                 card.classList.remove('active');
             });
 
-            // cos this shitty function wiped it all
             if (isFake) {
                 fillFakeData();
-            }
-            // refill only saved biomarkers
-            const entry = stored?.Biomarkers?.[0];
-            if (entry) {
-                if (bloodDrawDateInput) {
-                    bloodDrawDateInput.value = entry.Date || '';
-                }
-                Object.keys(entry).forEach(prop => {
-                    const id = idMapUnique[prop];
-                    if (id) {
-                        document.getElementById(id).value = entry[prop];
-                        expandFieldCard(id);
-                    }
-                });
+            } else if (stored?.Biomarkers?.[0]) {
+                const entry = stored.Biomarkers[0];
+                if (bloodDrawDateInput) bloodDrawDateInput.value = entry.Date || '';
+                bioageFlow.fillPanelValues('pheno', key => entry[key]);
                 bioageFlow.restoreReportedCrp(stored.CrpReports?.[entry.Date]);
             }
             // Explicit links take precedence over an older result handoff.
-            overwritePhenoFormFromUrlParams();
+            bioageFlow.fillPanelFromUrl('pheno', urlParams, updateDays);
             // Expand cards for any field filled from URL (when no sessionStorage or in addition)
             ['wbc', 'lymphocyte', 'mcv', 'rcdw', 'albumin', 'ap', 'creatinine', 'glucose', 'crp'].forEach(id => {
                 const el = document.getElementById(id);
@@ -2258,13 +2121,6 @@
 
         function proceedToNextPage() {
             if (!bioageFlow.flushLiveInstrument()) return;
-            syncFilledBiomarkersForNewApplication(['wbc', 'lymphocyte', 'mcv', 'rcdw', 'albumin', 'ap', 'creatinine', 'glucose', 'crp']);
-
-            if (isUpdate && touchedBiomarkers.size === 0) {
-                customAlert('Change at least one biomarker value before continuing.')
-                    .then(() => focusFirstEditableBiomarker(['wbc', 'lymphocyte', 'mcv', 'rcdw', 'albumin', 'ap', 'creatinine', 'glucose', 'crp']));
-                return;
-            }
 
             const yearInput = document.getElementById('dob-year').value;
             const monthInput = document.getElementById('dob-month').value;
@@ -2281,21 +2137,11 @@
             const month = monthInput ? parseInt(monthInput) - 1 : 11; // Convert to 0-based index
             const day = dayInput ? parseInt(dayInput) : 31; // Default to last day
 
-            // Store the complete panel at the precision used for the preview.
-            const read = id => bioageFlow.readBiomarkerSubmissionValue(id, 'pheno');
+            const chronoAgeAtTimeOfTest = window.calculateAgeAtDate(new Date(year, month, day), new Date(`${bloodDrawDate}T00:00:00`));
+            const panel = bioageFlow.readMeasuredPanel('pheno', chronoAgeAtTimeOfTest);
+            if (!panel) return;
             const crp = bioageFlow.readCrpEntry();
-            const entry = {
-                Date: bloodDrawDate,
-                Wbc1000cellsuL: read('wbc'),
-                LymPc: read('lymphocyte'),
-                McvFL: read('mcv'),
-                RdwPc: read('rcdw'),
-                AlbGL: read('albumin'),
-                AlpUL: read('ap'),
-                CreatUmolL: read('creatinine'),
-                GluMmolL: read('glucose'),
-                CrpMgL: crp.mgL
-            };
+            const entry = { Date: bloodDrawDate, ...panel.values };
 
             const biomarkerData = {
                 DateOfBirth: {
@@ -2307,10 +2153,7 @@
             };
             if (crp.report) biomarkerData.CrpReports = { [entry.Date]: crp.report };
 
-            // Store the data in sessionStorage
-            const chronoAgeAtTimeOfTest = window.calculateAgeAtDate(new Date(year, month, day), new Date(`${bloodDrawDate}T00:00:00`));
-            const phenoAge = lastCalculatedPhenoAge;
-            const chronoPhenoDifference = phenoAge - chronoAgeAtTimeOfTest;
+            const chronoPhenoDifference = panel.phenoAge - chronoAgeAtTimeOfTest;
             if (!storePhenoResultForNextStep(biomarkerData, chronoPhenoDifference)) return;
 
              if (isUpdate) {
@@ -2359,10 +2202,8 @@
             document.getElementById('crpUnit').value = 10;
 
 
-            // mark all biomarkers as touched in fake mode and expand them
             ['wbc', 'lymphocyte', 'mcv', 'rcdw', 'albumin', 'ap', 'creatinine', 'glucose', 'crp']
                 .forEach(id => {
-                    touchedBiomarkers.add(id);
                     expandFieldCard(id);
                 });
 
@@ -2439,17 +2280,8 @@
             bioageFlow.expandBiomarkerCard(field);
         }
 
-        function focusFirstEditableBiomarker(fieldIds) {
-            const input = fieldIds
-                .map(id => document.getElementById(id))
-                .find(Boolean);
-            if (!input) return;
-
-            expandFieldCard(input);
-            input.focus();
-        }
-
         const form = document.getElementById('phenoAgeForm');
+        if (isUpdate) form.addEventListener('input', calculateResultIfResultAlreadyCalculated);
 
         // On submit, defer to browser validation; only when the form is fully valid do we preventDefault and run calculateResult()
         form.addEventListener('submit', function (e) {
@@ -2462,8 +2294,7 @@
                 return;
             }
 
-            // New applications require the complete panel. Updates fill untouched values
-            // from the athlete's latest result inside calculateResult().
+            // Only a first application requires the entire selected panel.
             if (!isUpdate && !this.reportValidity()) {
                 return;
             }

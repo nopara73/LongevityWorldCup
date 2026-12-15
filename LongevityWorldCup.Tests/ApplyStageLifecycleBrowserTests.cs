@@ -194,7 +194,8 @@ public sealed class ApplyStageLifecycleBrowserTests(
         await page.Locator("#profilePicInput").SetInputFilesAsync(
             Path.Combine(webRoot, "assets", "content-images", "play-athlete-placeholder.jpg"));
         await page.WaitForFunctionAsync("() => window.heldPortraitReady.length > 0 && document.getElementById('cropperImage').cropper");
-        await page.Locator("#backButton").ClickAsync();
+        // The open crop keeps Back out of reach; a stage change from script still hides it.
+        await page.EvaluateAsync("() => { currentStage = 3; goToStage(3); }");
         await page.WaitForFunctionAsync("() => document.querySelector('.convergence-crop-stage').clientWidth === 0");
         await page.EvaluateAsync("() => window.releasePortraitReady()");
         await page.WaitForFunctionAsync("() => document.getElementById('cropperImage').cropper.ready");
@@ -212,12 +213,14 @@ public sealed class ApplyStageLifecycleBrowserTests(
         await page.Locator("#cancelProfileCropButton").ClickAsync();
     }
 
-    [Fact]
-    public async Task PortraitCrop_NativeTouchDragCannotAlsoNavigateBack()
+    [Theory]
+    [InlineData(390, 844)]
+    [InlineData(568, 320)]
+    public async Task PortraitCrop_NativeTouchDragCannotAlsoNavigateBackOrSwallowTheNextTap(int width, int height)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true
+            ViewportSize = new() { Width = width, Height = height }, HasTouch = true, IsMobile = true
         });
         var page = await context.NewPageAsync();
         await page.GotoAsync("/apply?fake=1");
@@ -236,16 +239,17 @@ public sealed class ApplyStageLifecycleBrowserTests(
         var y = box.Y + box.Height / 2;
         var cdp = await context.NewCDPSessionAsync(page);
         await cdp.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = "touchStart", ["touchPoints"] = new[] { new { x, y, id = 1 } } });
+        // Release while the photo is still moving, then tap the command immediately.
         for (var step = 1; step <= 8; step++)
-        {
             await cdp.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = "touchMove", ["touchPoints"] = new[] { new { x = x + step * 12, y, id = 1 } } });
-            await page.WaitForTimeoutAsync(20);
-        }
         await cdp.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = "touchEnd", ["touchPoints"] = Array.Empty<object>() });
         Assert.Equal(4, await page.EvaluateAsync<int>("() => currentStage"));
         Assert.True(await page.EvaluateAsync<double>("() => document.getElementById('cropperImage').cropper.getData().x") < before - 5,
             "The photo must still receive and move with the native touch drag.");
+        await page.Locator("#cancelProfileCropButton").TapAsync();
         await cdp.DetachAsync();
+        await Assertions.Expect(page.Locator("#croppingPart")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#uploadButton")).ToBeFocusedAsync();
     }
 
     [Fact]
@@ -610,7 +614,9 @@ public sealed class ApplyStageLifecycleBrowserTests(
         if (delayRead) await page.WaitForFunctionAsync("() => window.releaseProfileRead");
         else await Assertions.Expect(page.Locator("#croppingPart")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator("#nextButton")).ToBeDisabledAsync();
-        await page.Locator("#backButton").ClickAsync();
+        // Back stays reachable while the photo reads; the open crop keeps it out of reach.
+        if (delayRead) await page.Locator("#backButton").ClickAsync();
+        else await page.EvaluateAsync("() => { currentStage = 3; goToStage(3); }");
         if (delayRead) await page.EvaluateAsync("() => window.releaseProfileRead()");
         await Assertions.Expect(page.Locator("#nextButton")).ToBeEnabledAsync();
         await page.Locator("#nextButton").ClickAsync();
@@ -758,7 +764,8 @@ public sealed class ApplyStageLifecycleBrowserTests(
             }
             """, options: new() { Timeout = 5_000 });
         await Assertions.Expect(page.Locator("#nextButton")).ToBeDisabledAsync();
-        await page.Locator("#backButton").ClickAsync();
+        // The open crop keeps Back out of reach; a stage change from script still hides it.
+        await page.EvaluateAsync("() => { currentStage = 3; goToStage(3); }");
         await page.SetViewportSizeAsync(width + 20, height);
         await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
         Assert.True(await page.EvaluateAsync<bool>("() => document.getElementById('cropperImage').cropper.disabled"));

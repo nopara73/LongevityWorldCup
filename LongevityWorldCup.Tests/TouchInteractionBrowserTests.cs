@@ -116,6 +116,29 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
     }
 
     [Fact]
+    public async Task AddingSearchEvidence_DoesNotRemeasureUnrelatedTouchTargets()
+    {
+        await using var context = await ContextAsync();
+        var page = await FixtureAsync(context);
+        Assert.Equal(0, await page.EvaluateAsync<int>("""
+            async () => {
+                const paint = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+                await paint();
+                const other = document.querySelector('#hover');
+                const measure = other.getBoundingClientRect.bind(other);
+                let reads = 0;
+                other.getBoundingClientRect = () => { reads++; return measure(); };
+                document.querySelector('#board').insertAdjacentHTML('beforeend', `
+                    <button class="leaderboard-selection-chip">Search</button>
+                    <button class="search-reason">Flag</button>
+                    <button class="lb-rail-tick">3</button>`);
+                await paint();
+                return reads;
+            }
+            """));
+    }
+
+    [Fact]
     public async Task TouchTargets_InLongFeedsOnlyCheckTheirNeighbours()
     {
         await using var context = await ContextAsync();

@@ -213,7 +213,8 @@ public sealed partial class HighlightsTimelineBrowserTests(
         Assert.Equal(0, await failed.Locator(".event-pulse:visible, .event-pulse-slot[data-waiting], .event-pulse-rail[data-waiting]").CountAsync());
     }
 
-    private async Task<IBrowserContext> OpenAsync(int width, int height, string scheme, string? eventsBody)
+    private async Task<IBrowserContext> OpenAsync(int width, int height, string scheme, string? eventsBody,
+        string athletes = Athletes, string path = "/events")
     {
         var context = await NewContextAsync(Browser, App, new()
         {
@@ -223,7 +224,7 @@ public sealed partial class HighlightsTimelineBrowserTests(
             IsMobile = width < 600,
             HasTouch = width < 600
         });
-        await context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new() { ContentType = "application/json", Body = Athletes }));
+        await context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new() { ContentType = "application/json", Body = athletes }));
         await context.RouteAsync("**/api/events", route => eventsBody switch
         {
             null => Task.CompletedTask,
@@ -231,7 +232,7 @@ public sealed partial class HighlightsTimelineBrowserTests(
             _ => route.FulfillAsync(new() { ContentType = "application/json", Body = eventsBody })
         });
         var page = await context.NewPageAsync();
-        await NavigateAndSettleAsync(page, "/events");
+        await NavigateAndSettleAsync(page, path);
         return context;
     }
 }

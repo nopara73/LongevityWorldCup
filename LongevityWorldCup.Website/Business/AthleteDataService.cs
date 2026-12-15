@@ -2483,10 +2483,10 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             return FindAthleteBySlugLocked(slug) is not null || FindAthleteBySlug(_archivedProfiles, slug) is not null;
     }
 
-    internal string?[] GetActiveAthleteFlags()
+    internal string?[] GetPublicProfileFlags()
     {
         lock (_athletesJsonLock)
-            return _athletes.OfType<JsonObject>().Select(athlete => athlete["Flag"]?.GetValue<string>())
+            return _athletes.Concat(_archivedProfiles).OfType<JsonObject>().Select(athlete => athlete["Flag"]?.GetValue<string>())
                 .Distinct(StringComparer.Ordinal).ToArray();
     }
 

@@ -1317,6 +1317,9 @@ public sealed class AestheticSystemBrowserTests(
                 case "play/edit-profile.html":
                     await AssertEditProfileContainerBoundariesAsync(page, source.ToArray());
                     break;
+                case "onboarding/application-review.html":
+                    await AssertReviewContainerBoundariesAsync(page, source.ToArray());
+                    break;
                 case "misc-pages/media.html":
                     await AssertMediaKitDocsContainerBoundariesAsync(page, source.ToArray());
                     break;
@@ -1661,6 +1664,57 @@ public sealed class AestheticSystemBrowserTests(
         }
     }
 
+    private static async Task AssertReviewContainerBoundariesAsync(
+        IPage page,
+        ResponsiveContainerCondition[] conditions)
+    {
+        await page.SetViewportSizeAsync(1920, 900);
+        await NavigateAndSettleAsync(page, "/review");
+        // The seal scales from 30%. Its bounding box only marks the layout edge after arrival.
+        await WaitForFiniteAnimationsAsync(page, ".application-review-seal");
+        try
+        {
+            foreach (var fontSize in new[] { 16, 32 })
+            {
+                await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", fontSize);
+                foreach (var condition in conditions)
+                {
+                    Assert.Equal("application-review", condition.Name);
+                    Assert.Equal("max", condition.Bound);
+                    Assert.Equal("rem", condition.Unit);
+                    Assert.Equal(34, condition.Value);
+                    var threshold = condition.Value * fontSize;
+                    foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                    {
+                        var width = threshold + delta;
+                        var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>("""
+                            async width => {
+                                const panel = document.querySelector('.application-review-panel');
+                                Object.assign(panel.style, { boxSizing: 'content-box', width: `${width}px`, maxWidth: 'none' });
+                                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                                // Narrow cards move the title from beside the seal to under it.
+                                const title = panel.querySelector('.application-review-title').getBoundingClientRect();
+                                const seal = panel.querySelector('.application-review-seal').getBoundingClientRect();
+                                return {
+                                    ContainerWidth: parseFloat(getComputedStyle(panel).width),
+                                    IsCompact: title.top >= seal.bottom - 1,
+                                    HorizontalOverflow: Math.max(0, panel.scrollWidth - panel.clientWidth)
+                                };
+                            }
+                            """, width);
+                        Assert.Equal(width, diagnostics.ContainerWidth, 1);
+                        Assert.Equal(width <= threshold, diagnostics.IsCompact);
+                        Assert.True(diagnostics.HorizontalOverflow <= 1, $"Review card overflowed at {width}px.");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            await page.EvaluateAsync("() => document.documentElement.style.fontSize = ''");
+        }
+    }
+
     private static async Task AssertApplicationContainerBoundariesAsync(
         IPage page,
         ResponsiveContainerCondition[] conditions)
@@ -1922,7 +1976,9 @@ public sealed class AestheticSystemBrowserTests(
                         };
                     }
                     """, new { Width = width, Results = results,
-                        DeepStack = !results && condition.Value == 18.75,
+                        // At 32em the then-by value stacks under the order-by value at the end of the
+                        // athlete's line; at 18.75em the values drop under the athlete.
+                        DeepStack = !results && condition.Value == 32,
                         IdentityStack = !results && condition.Value == 10 });
                 Assert.Equal(width, diagnostics.ContainerWidth, 1);
                 Assert.True(diagnostics.IsCompact == (width <= threshold),
@@ -2486,20 +2542,20 @@ public sealed class AestheticSystemBrowserTests(
         var rootFontSize = await page.EvaluateAsync<double>(
             "() => parseFloat(getComputedStyle(document.documentElement).fontSize)");
 
-        foreach (var condition in conditions)
+        var rankConditions = conditions.Where(c => c.Name == "bioage-rank").ToArray();
+        if (rankConditions.Length > 0)
         {
-            if (condition.Name == "bioage-rank")
+            await FlowActionDockBrowserTests.FillBioageStepOneAsync(
+                page, DateTime.UtcNow.Date.AddDays(-9).ToString("yyyy-MM-dd"));
+            if (route == "/bortz-age") await FlowActionDockBrowserTests.FillBortzBiomarkersAsync(page);
+            else await FlowActionDockBrowserTests.FillPhenoBiomarkersAsync(page);
+            await FlowActionDockBrowserTests.RevealBioageResultAsync(page);
+            await page.Locator(".bloodwork-match").WaitForAsync();
+
+            foreach (var condition in rankConditions)
             {
                 Assert.Equal("max", condition.Bound);
                 Assert.Equal("rem", condition.Unit);
-                Assert.Equal(24, condition.Value);
-                await NavigateAndSettleAsync(page, route);
-                await FlowActionDockBrowserTests.FillBioageStepOneAsync(
-                    page, DateTime.UtcNow.Date.AddDays(-9).ToString("yyyy-MM-dd"));
-                if (route == "/bortz-age") await FlowActionDockBrowserTests.FillBortzBiomarkersAsync(page);
-                else await FlowActionDockBrowserTests.FillPhenoBiomarkersAsync(page);
-                await FlowActionDockBrowserTests.RevealBioageResultAsync(page);
-                await page.Locator(".bioage-rank-summary").WaitForAsync();
                 var rankThreshold = condition.Value * rootFontSize;
                 foreach (var delta in new[] { -1, 0, 1, 0, -1 })
                 {
@@ -2512,10 +2568,18 @@ public sealed class AestheticSystemBrowserTests(
                             rank.style.inlineSize = `${argument.InlineSize}px`;
                             rank.style.maxInlineSize = 'none';
                             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                            const avatar = getComputedStyle(rank.querySelector('.bioage-rank-row-avatar'));
+                            const style = selector => getComputedStyle(rank.querySelector(selector));
+                            const compact = () => {
+                                switch (argument.Boundary) {
+                                    case 18: return style('.bloodwork-match tbody tr').display === 'grid';
+                                    case 24: return parseFloat(style('.bioage-rank-row-avatar').width) === 28;
+                                    case 26: return style('.bloodwork-action span').display === 'none';
+                                    default: throw new Error('Unknown rank breakpoint: ' + argument.Boundary);
+                                }
+                            };
                             return {
                                 ContainerWidth: parseFloat(getComputedStyle(rank).width),
-                                IsCompact: parseFloat(avatar.width) === 28,
+                                IsCompact: compact(),
                                 HorizontalOverflow: Math.max(0, rank.scrollWidth - rank.clientWidth)
                             };
                         }
@@ -2525,9 +2589,11 @@ public sealed class AestheticSystemBrowserTests(
                     Assert.True(diagnostics.HorizontalOverflow <= 1,
                         $"{route} rank preview overflowed at {inlineSize}px.");
                 }
-                continue;
             }
+        }
 
+        foreach (var condition in conditions.Where(c => c.Name != "bioage-rank"))
+        {
             if (condition.Name == "bioage-date-actions")
             {
                 Assert.Equal("min", condition.Bound);

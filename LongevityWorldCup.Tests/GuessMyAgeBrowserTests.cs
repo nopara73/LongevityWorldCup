@@ -745,10 +745,10 @@ public sealed class GuessMyAgeBrowserTests(
             real => {
                 const answer = real.getBoundingClientRect();
                 const submitted = document.getElementById('gmaBubble').getBoundingClientRect();
-                return submitted.left < answer.right && submitted.right > answer.left;
+                return submitted.left >= answer.right || submitted.right <= answer.left;
             }
             """));
-        await Assertions.Expect(page.Locator("#gmaBubble")).ToHaveCSSAsync("opacity", "0");
+        await Assertions.Expect(page.Locator("#gmaBubble")).ToHaveCSSAsync("opacity", "1");
         Assert.Equal(0, await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "See profile", Exact = true }).CountAsync());
         Assert.True(await page.Locator("#detailsModal .modal-content").EvaluateAsync<bool>(
             "element => element.classList.contains('gma-result-ready')"));

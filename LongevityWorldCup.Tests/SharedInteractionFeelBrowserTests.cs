@@ -260,8 +260,35 @@ public sealed class SharedInteractionFeelBrowserTests(
             await page.AddScriptTagAsync(new() { Url = new Uri(App.BaseAddress, "/js/empty-state.js").ToString() });
             await Assertions.Expect(page.Locator(".athlete-search-empty > svg")).ToHaveCountAsync(1);
         }
+        var restyledCounts = await MeasureRestylesAsync(page, () => page.Locator("#press").ClickAsync());
+        Assert.True(await page.EvaluateAsync<bool>("() => LwcMotion.enabled()"));
+        Assert.NotEmpty(restyledCounts);
+        Assert.True(restyledCounts.Max() < 100,
+            $"Enabling motion restyled {restyledCounts.Max()} elements in the fixture with 6,000 unrelated nodes.");
+    }
+
+    [Fact]
+    public async Task ReleasingAnAthleteLink_DoesNotRestyleTheOrderedStandings()
+    {
+        await using var context = await ContextAsync(390);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard?sort=age&then=metric");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await page.EvaluateAsync("() => document.fonts.ready");
+        var rows = page.Locator("#athleteLeaderboard.leaderboard--ordered tbody tr[data-athlete-name]");
+        var count = await rows.CountAsync();
+        var link = rows.First.Locator("a.athlete-name");
+        // Isolate the press feedback from the dialog's necessary background lock.
+        await link.EvaluateAsync("a => a.dataset.lwcPressed = 'control'");
+        var restyled = await MeasureRestylesAsync(page, () => link.EvaluateAsync("a => delete a.dataset.lwcPressed"));
+        Assert.NotEmpty(restyled);
+        Assert.True(restyled.Max() < count, $"Releasing one name restyled {restyled.Max()} elements across {count} rows.");
+    }
+
+    private static async Task<List<int>> MeasureRestylesAsync(IPage page, Func<Task> interact)
+    {
         await page.EvaluateAsync("() => document.body.getBoundingClientRect().height");
-        var cdp = await context.NewCDPSessionAsync(page);
+        var cdp = await page.Context.NewCDPSessionAsync(page);
         var frameTree = await cdp.SendAsync("Page.getFrameTree");
         var frameId = frameTree!.Value.GetProperty("frameTree").GetProperty("frame").GetProperty("id").GetString();
         var restyledCounts = new List<int>();
@@ -281,15 +308,18 @@ public sealed class SharedInteractionFeelBrowserTests(
         };
         cdp.Event("Tracing.tracingComplete").OnEvent += (_, _) => complete.TrySetResult();
         await cdp.SendAsync("Tracing.start", new() { ["categories"] = "devtools.timeline", ["transferMode"] = "ReportEvents" });
-        await page.Locator("#press").ClickAsync();
-        await page.EvaluateAsync("() => document.body.getBoundingClientRect().height");
-        await cdp.SendAsync("Tracing.end");
-        await complete.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.True(await page.EvaluateAsync<bool>("() => LwcMotion.enabled()"));
-        Assert.NotEmpty(restyledCounts);
-        Assert.True(restyledCounts.Max() < 100,
-            $"Enabling motion restyled {restyledCounts.Max()} elements in the fixture with 6,000 unrelated nodes.");
-        await cdp.DetachAsync();
+        try
+        {
+            await interact();
+            await page.EvaluateAsync("() => document.body.getBoundingClientRect().height");
+        }
+        finally
+        {
+            await cdp.SendAsync("Tracing.end");
+            await complete.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await cdp.DetachAsync();
+        }
+        return restyledCounts;
     }
 
     [Theory]

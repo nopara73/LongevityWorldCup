@@ -29,7 +29,7 @@ public static class LeaderboardOrderingHtmlRenderer
         html = html.Replace("<!--ORDER-EXTRA-HEADERS-->", string.Concat(display.Columns.Select(field => Header(field.Key, field.Label, display, field.Unit))), StringComparison.Ordinal);
         if (display.IsCustom)
         {
-            html = html.Replace("class=\"leaderboard\"", $"class=\"leaderboard leaderboard--ordered\" data-order-columns=\"{display.Columns.Count()}\"", StringComparison.Ordinal)
+            html = html.Replace("class=\"leaderboard\"", $"class=\"leaderboard leaderboard--ordered\" data-order-columns=\"{display.Columns.Count()}\" data-order-metric=\"{Level(display, "metric")}\"", StringComparison.Ordinal)
                 .Replace("class=\"leaderboard-order-toggle\"", "class=\"leaderboard-order-toggle is-active\"", StringComparison.Ordinal)
                 .Replace("id=\"leaderboardOrderReset\" hidden disabled", "id=\"leaderboardOrderReset\" disabled", StringComparison.Ordinal);
         }
@@ -51,9 +51,12 @@ public static class LeaderboardOrderingHtmlRenderer
         return values[..(Array.FindLastIndex(values, value => value is not null) + 1)];
     }
 
+    private static int Level(LeaderboardOrderState state, string key) =>
+        state.IsCustom && state.Sort == key ? 1 : state.Then == key ? 2 : 0;
+
     public static string Header(string key, string label, LeaderboardOrderState state, string unit = "")
     {
-        var level = state.IsCustom && state.Sort == key ? 1 : state.Then == key ? 2 : 0;
+        var level = Level(state, key);
         var direction = level == 2 ? state.ThenDirection : state.Direction;
         var accessibleUnit = LeaderboardOrdering.Find(key)?.Unit ?? unit;
         var accessibleLabel = label + (accessibleUnit.Length > 0 ? $" ({accessibleUnit})" : "");

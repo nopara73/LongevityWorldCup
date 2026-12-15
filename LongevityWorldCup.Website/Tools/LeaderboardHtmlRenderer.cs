@@ -105,6 +105,37 @@ public static class LeaderboardHtmlRenderer
             ? "loading=\"eager\" fetchpriority=\"high\" decoding=\"async\""
             : "loading=\"eager\" decoding=\"async\"";
 
+    internal static string RenderArchives(IReadOnlyList<ArchivedProfile> profiles, PublicLeaderboardSelection selection)
+    {
+        if (profiles.Count == 0) return "";
+        var columns = 5 + selection.DisplayOrdering.Columns.Count();
+        var html = new StringBuilder("<tfoot class=\"leaderboard-archives\" aria-label=\"Disqualified athletes\">");
+        foreach (var profile in profiles)
+        {
+            var hidden = selection.Archives.Contains(profile) ? "" : " hidden";
+            var track = profile.IsPro ? "Professional" : "Amateur";
+            var name = EncodeText(profile.DisplayName);
+            var portrait = IsGeneratedAssetUrl(profile.Thumbnail)
+                ? $"<img loading=\"lazy\" src=\"{EncodeAttribute(profile.Thumbnail)}\" alt=\"\">" : "";
+            var deceased = profile.Deceased ? " <span role=\"img\" aria-label=\"Deceased\">†</span>" : "";
+            var details = string.Join(" · ", new[] { profile.Flag, profile.BirthYear is int year ? $"Born {year}" : "", profile.Generation }
+                .Where(value => value.Length > 0));
+            html.Append($"""
+                <tr data-archive-slug="{EncodeAttribute(profile.Slug)}" data-generation="{EncodeAttribute(profile.Generation)}"
+                    data-flag="{EncodeAttribute(profile.Flag)}" data-division="{EncodeAttribute(profile.Division)}"
+                    data-exclusive-league="{EncodeAttribute(profile.ExclusiveLeague)}" data-track="{track}" data-aliases="{EncodeAttribute(profile.SearchAliases)}"{hidden}>
+                    <td colspan="{columns}"><div class="archive-entry">
+                        <a class="archive-profile" href="/athlete/{EncodeAttribute(profile.Slug.Replace('_', '-'))}">
+                            {portrait}<span><span class="archive-name">{name}</span>{deceased}<small>{EncodeText(details)}</small></span>
+                        </a>
+                        <a class="archive-ruling" href="{EncodeAttribute(profile.Ruling)}" title="Read the official ruling" aria-label="{name} disqualified. Read the official ruling"><span>Disqualified</span></a>
+                    </div></td>
+                </tr>
+                """);
+        }
+        return html.Append("</tfoot>").ToString();
+    }
+
     public static string RenderRows(LeaderboardSnapshot snapshot, string metricLabel = "Age reduction", bool separateTracks = true,
         LeaderboardOrderState? ordering = null, bool includeLane = false)
     {

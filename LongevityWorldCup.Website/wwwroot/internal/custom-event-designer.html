@@ -1911,13 +1911,11 @@
                 return;
             }
 
-            const target = activeMentionContext.target;
-            const value = target.value || "";
-            const nextValue = `${value.slice(0, activeMentionContext.start)}${item.slug}${value.slice(activeMentionContext.end)}`;
-            target.value = nextValue;
-            const caret = activeMentionContext.start + item.slug.length;
+            const { target, start, end } = activeMentionContext;
+            // The toolbar supplies the closing parenthesis. A typed mention may not have one yet.
+            const afterMention = target.value[end] === ")" ? end + 1 : end;
+            target.setRangeText(item.slug + ")", start, afterMention, "end");
             target.focus();
-            target.setSelectionRange(caret, caret);
             closeMentionSuggestions();
             update();
         }
@@ -2851,7 +2849,12 @@
         [titleInput, contentInput].forEach(el => {
             el.addEventListener("focus", () => setActiveEditor(el));
             el.addEventListener("click", () => setActiveEditor(el));
-            el.addEventListener("keyup", () => setActiveEditor(el));
+            el.addEventListener("keyup", event => {
+                // Input already handles edits. Only caret navigation should reopen a dismissed list.
+                if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
+                    setActiveEditor(el);
+                }
+            });
             el.addEventListener("select", () => setActiveEditor(el));
             el.addEventListener("keydown", event => {
                 if (mentionSuggestions.hidden || !activeMentionContext || activeMentionContext.target !== el) {
@@ -2890,21 +2893,18 @@
                 }
             });
             el.addEventListener("blur", () => {
-                setTimeout(() => {
-                    if (document.activeElement && mentionSuggestions.contains(document.activeElement)) {
-                        return;
-                    }
-                    closeMentionSuggestions();
-                }, 0);
+                // The toolbar may already have returned focus to an editor.
+                setTimeout(() => closeMentionSuggestionsIfOutside(document.activeElement), 0);
             });
         });
 
-        document.addEventListener("click", event => {
-            if (event.target === titleInput || event.target === contentInput || mentionSuggestions.contains(event.target)) {
-                return;
+        function closeMentionSuggestionsIfOutside(target) {
+            if (target !== titleInput && target !== contentInput && !mentionSuggestions.contains(target)) {
+                closeMentionSuggestions();
             }
-            closeMentionSuggestions();
-        });
+        }
+
+        document.addEventListener("click", event => closeMentionSuggestionsIfOutside(event.target));
 
         document.addEventListener("click", event => {
             const button = event.target instanceof Element ? event.target.closest("[data-copy-key], [data-copy-source]") : null;

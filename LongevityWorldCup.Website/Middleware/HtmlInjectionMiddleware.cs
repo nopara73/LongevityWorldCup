@@ -250,12 +250,21 @@ namespace LongevityWorldCup.Website.Middleware
                     // These template boundaries are only used while assembling the response.
                     leaderboardContent = Regex.Replace(leaderboardContent, @"<!--(?:LEADERBOARD|ATHLETE-DIALOG|ORDER)-[A-Z-]+-->", string.Empty);
 
+                    var preview = await ReadPartialAsync("home-preview.html", championPortrait is not null);
+                    // Recover the preview's byte cost from indentation in the static
+                    // head and markup between tags in the homepage template.
+                    if (championPortrait is not null)
+                    {
+                        head = Regex.Replace(head, @"(?m)^[ \t]+", string.Empty);
+                        bodyContent = CompactStaticMarkup(bodyContent);
+                    }
+
                     // Replace placeholders with header and footer content
                     bodyContent = bodyContent
                         .Replace("{{SEO_DESCRIPTION}}", EncodeMeta(seo.Description))
                         .Replace("{{SEO_ROBOTS}}", EncodeMeta(seo.Robots))
                         .Replace("{{SEO_CANONICAL_URL}}", EncodeMeta(seo.CanonicalUrl))
-                        .Replace("<!--HEAD-->", HomepagePodiumAssets.PrepareHead(head, championPortrait))
+                        .Replace("<!--HEAD-->", HomepagePodiumAssets.PrepareHead(head, championPortrait, preview))
                         .Replace("<!--HOMEPAGE-SECTION-STYLES-->", championPortrait is null ? HomepagePodiumAssets.SectionStyles : string.Empty)
                         .Replace("<!--HEADER-->", header)
                         .Replace("<!--FOOTER-->", footer)
@@ -545,6 +554,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         .Replace($"name=\"agingClockView\" value=\"{selection.View}\"", $"name=\"agingClockView\" value=\"{selection.View}\" checked", StringComparison.Ordinal)
                         .Replace("id=\"athleteSearch\"", $"id=\"athleteSearch\" value=\"{System.Net.WebUtility.HtmlEncode(search)}\"", StringComparison.Ordinal);
                     html = LeaderboardHtmlRenderer.ApplySelectionChips(html, selection, search);
+                    html = html.Replace("<!--LEADERBOARD-ARCHIVES-->", LeaderboardHtmlRenderer.RenderArchives(snapshot.Archives, selection), StringComparison.Ordinal);
                 }
                 if (selection is not null && ShouldRenderLeaderboardRows(context))
                 {
@@ -552,7 +562,10 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     var isPreview = path is "/" or "/contribute" || IsAthleteRoute(path);
                     var total = selection.ByFlag ? selection.FlagTeams.Count : table.Rows.Count;
                     var unit = selection.ByFlag ? "flag" : "athlete";
-                    html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardResultCount", $"{total} {unit}{(total == 1 ? "" : "s")}")
+                    var count = selection.Archives.Count > 0
+                        ? (total > 0 ? $"{total} ranked · " : "") + $"{selection.Archives.Count} disqualified"
+                        : $"{total} {unit}{(total == 1 ? "" : "s")}";
+                    html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardResultCount", count)
                         .Replace("id=\"leaderboardSelectionSummary\" hidden", "id=\"leaderboardSelectionSummary\"", StringComparison.Ordinal);
                     if (selection.ByFlag)
                     {
@@ -572,8 +585,11 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         html = html.Replace("class=\"podium\" aria-busy=\"true\" style=\"display:none;\"", $"class=\"podium\" data-server-rendered=\"true\" aria-busy=\"false\" style=\"display:{podiumDisplay};\"", StringComparison.Ordinal);
                         table = new LeaderboardSnapshot(selection.IsDefault ? visible.Skip(3).ToList() : visible);
                     }
-                    html = ReplaceLeaderboardRows(html, LeaderboardHtmlRenderer.RenderRows(table, selection.MetricLabel,
-                        selection.View == "ultimate", selection.DisplayOrdering, includeLane: !isPreview && !selection.ByFlag));
+                    var archivesOnly = table.Rows.Count == 0 && selection.Archives.Count > 0;
+                    if (archivesOnly)
+                        html = html.Replace("id=\"leaderboardColumns\"", "id=\"leaderboardColumns\" hidden", StringComparison.Ordinal);
+                    html = ReplaceLeaderboardRows(html, archivesOnly ? "" : LeaderboardHtmlRenderer.RenderRows(
+                        table, selection.MetricLabel, selection.View == "ultimate", selection.DisplayOrdering, includeLane: !isPreview && !selection.ByFlag));
                     // Keep the existing "loaded" signal reserved for the fully
                     // initialized controls, even though the rows are readable now.
                     html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardStatus", "Leaderboard available.");
@@ -603,7 +619,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
         {
             const string key = "Lwc.PublicLeaderboardSnapshot";
             if (context.Items[key] is PublicLeaderboardSnapshot snapshot) return snapshot;
-            snapshot = new PublicLeaderboardSnapshot(athleteSnapshots.GetAthletesSnapshot(), DateTime.UtcNow.Date);
+            snapshot = new PublicLeaderboardSnapshot(athleteSnapshots.GetAthletesSnapshot(), DateTime.UtcNow.Date, athleteSnapshots.GetArchivedProfiles());
             context.Items[key] = snapshot;
             return snapshot;
         }
@@ -1365,7 +1381,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             }
 
             var rawSlug = canonicalRequestPath["/flag/".Length..].Trim('/');
-            var availableFlags = GetPublicLeaderboardSnapshot(context).Athletes.Select(athlete => athlete.Row.Flag);
+            var availableFlags = GetPublicLeaderboardSnapshot(context).DistinctFlagNames();
             if (!FlagRouteCatalog.TryResolve(rawSlug, availableFlags, out var flagRoute))
             {
                 return false;
