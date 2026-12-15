@@ -437,10 +437,8 @@ public class ThreadsApiClient
 
         if (!res.IsSuccessStatusCode)
         {
-            var shouldRefreshToken = ShouldRefreshToken(res.StatusCode, json);
-            var isMissingContainer = IsMissingThreadsContainerError(json);
-            var isTransientFailure = IsTransientThreadsError(res.StatusCode, json);
-            if (isMissingContainer)
+            var failure = ClassifyThreadsFailure(res.StatusCode, json);
+            if (failure == ThreadsFailureKind.ContainerMissing)
             {
                 _log.LogWarning(
                     "Threads container {CreationId} disappeared before its status could be checked: {StatusCode} {Body}",
@@ -448,7 +446,7 @@ public class ThreadsApiClient
                     res.StatusCode,
                     json);
             }
-            else if (isTransientFailure)
+            else if (failure == ThreadsFailureKind.Transient)
             {
                 _log.LogWarning(
                     "Threads container status check transiently failed for creationId {CreationId}: {StatusCode} {Body}",
@@ -459,11 +457,9 @@ public class ThreadsApiClient
 
             return (
                 false,
-                !shouldRefreshToken &&
-                    !isMissingContainer &&
-                    !isTransientFailure,
-                shouldRefreshToken,
-                isMissingContainer,
+                failure == ThreadsFailureKind.Permanent,
+                failure == ThreadsFailureKind.RefreshToken,
+                failure == ThreadsFailureKind.ContainerMissing,
                 "STATUS_CHECK_FAILED",
                 json);
         }
@@ -591,77 +587,57 @@ public class ThreadsApiClient
                responseBody.Contains("Session has expired", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static ThreadsFailureKind ClassifyThreadsFailure(HttpStatusCode statusCode, string? responseBody)
+    internal static ThreadsFailureKind ClassifyThreadsFailure(HttpStatusCode statusCode, string? responseBody)
     {
+        var error = ParseThreadsGraphError(responseBody);
+        // Meta uses code 190 for both expired tokens and checkpoints. A refresh cannot clear a checkpoint.
+        if (error.Code == 190 && error.Message?.Contains("complete a checkpoint", StringComparison.OrdinalIgnoreCase) == true)
+            return ThreadsFailureKind.Permanent;
+
         if (ShouldRefreshToken(statusCode, responseBody))
             return ThreadsFailureKind.RefreshToken;
 
-        if (IsMissingThreadsContainerError(responseBody))
+        if (error.Code == 24 && (error.Subcode == 4279009 ||
+            string.Equals(error.UserTitle, "Media Not Found", StringComparison.OrdinalIgnoreCase)))
             return ThreadsFailureKind.ContainerMissing;
 
-        return IsTransientThreadsError(statusCode, responseBody)
-            ? ThreadsFailureKind.Transient
-            : ThreadsFailureKind.Permanent;
+        if (error.IsTransient || error.Code == 2 ||
+            statusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests || (int)statusCode >= 500)
+            return ThreadsFailureKind.Transient;
+
+        return ThreadsFailureKind.Permanent;
     }
 
-    internal static bool IsTransientThreadsError(HttpStatusCode statusCode, string? responseBody)
+    private static ThreadsGraphError ParseThreadsGraphError(string? responseBody)
     {
-        if (TryParseThreadsGraphError(responseBody, out var error) &&
-            (error.IsTransient || error.Code == 2))
-            return true;
-
-        var numericStatusCode = (int)statusCode;
-        return statusCode == HttpStatusCode.RequestTimeout ||
-               numericStatusCode == 429 ||
-               numericStatusCode >= 500;
-    }
-
-    internal static bool IsMissingThreadsContainerError(string? responseBody)
-    {
-        if (!TryParseThreadsGraphError(responseBody, out var error) || error.Code != 24)
-            return false;
-
-        return error.Subcode == 4279009 ||
-               string.Equals(error.UserTitle, "Media Not Found", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool TryParseThreadsGraphError(string? responseBody, out ThreadsGraphError error)
-    {
-        error = default;
         if (string.IsNullOrWhiteSpace(responseBody))
-            return false;
+            return default;
 
         try
         {
             using var doc = JsonDocument.Parse(responseBody);
-            if (!doc.RootElement.TryGetProperty("error", out var errorElement))
-                return false;
+            if (doc.RootElement.ValueKind != JsonValueKind.Object ||
+                !doc.RootElement.TryGetProperty("error", out var error) || error.ValueKind != JsonValueKind.Object)
+                return default;
 
-            int? code = null;
-            if (errorElement.TryGetProperty("code", out var codeElement) &&
-                codeElement.TryGetInt32(out var codeValue))
-                code = codeValue;
-
-            int? subcode = null;
-            if (errorElement.TryGetProperty("error_subcode", out var subcodeElement) &&
-                subcodeElement.TryGetInt32(out var subcodeValue))
-                subcode = subcodeValue;
-
-            var isTransient =
-                errorElement.TryGetProperty("is_transient", out var transientElement) &&
-                transientElement.ValueKind == JsonValueKind.True;
-
-            var userTitle =
-                errorElement.TryGetProperty("error_user_title", out var titleElement)
-                    ? titleElement.GetString()
+            int? Number(string name) =>
+                error.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number)
+                    ? number
                     : null;
 
-            error = new(code, subcode, isTransient, userTitle);
-            return true;
+            string? Text(string name) =>
+                error.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+            return new(
+                Number("code"),
+                Number("error_subcode"),
+                error.TryGetProperty("is_transient", out var transient) && transient.ValueKind == JsonValueKind.True,
+                Text("error_user_title"),
+                Text("message"));
         }
         catch (JsonException)
         {
-            return false;
+            return default;
         }
     }
 
@@ -729,9 +705,10 @@ public class ThreadsApiClient
         int? Code,
         int? Subcode,
         bool IsTransient,
-        string? UserTitle);
+        string? UserTitle,
+        string? Message);
 
-    private enum ThreadsFailureKind
+    internal enum ThreadsFailureKind
     {
         None,
         RefreshToken,

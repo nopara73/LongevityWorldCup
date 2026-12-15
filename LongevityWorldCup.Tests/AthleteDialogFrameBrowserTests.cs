@@ -184,6 +184,42 @@ public sealed partial class AthleteDialogFrameBrowserTests(
     [Theory]
     [InlineData(1440, 900)]
     [InlineData(390, 844)]
+    public async Task StickyHeader_DoesNotMoveTheProfileWhenCrossingTheNameInEitherDirection(int width, int height)
+    {
+        await using var context = await NewContextAsync(width, height, dark: false);
+        var page = await OpenProfileAsync(context, Profile, "michael-lustgarten");
+        var issues = await page.Locator("#detailsModal .modal-content").EvaluateAsync<string[]>("""
+            async content => {
+                const header = content.querySelector('#modalStickyHeader');
+                const name = content.querySelector('#athleteName');
+                const links = content.querySelector('.athlete-links');
+                const start = links.getBoundingClientRect().top;
+                const clearance = getComputedStyle(content).scrollPaddingTop;
+                const edge = Math.ceil(name.getBoundingClientRect().bottom - header.getBoundingClientRect().bottom);
+                const frame = () => new Promise(requestAnimationFrame);
+                const issues = [];
+                for (const top of [edge - 4, edge + 4, edge - 4, 0]) {
+                    content.scrollTo({ top, behavior: 'instant' });
+                    await frame();
+                    await frame();
+                    if ((getComputedStyle(header).visibility === 'visible') !== (top > edge))
+                        issues.push(`Unexpected header visibility at ${top}px`);
+                    // Scroll anchoring can hide a layout jump by moving the scroll position instead.
+                    const distance = start - links.getBoundingClientRect().top;
+                    if (getComputedStyle(content).scrollPaddingTop !== clearance)
+                        issues.push(`Keyboard clearance changed while crossing the header at ${top}px`);
+                    if (Math.abs(content.scrollTop - top) > 1 || Math.abs(distance - top) > 1)
+                        issues.push(`Requested ${top}px, scrolled ${content.scrollTop}px, links moved ${distance}px`);
+                }
+                return issues;
+            }
+            """);
+        Assert.Empty(issues);
+    }
+
+    [Theory]
+    [InlineData(1440, 900)]
+    [InlineData(390, 844)]
     public async Task StickyHeader_CarriesThePortraitAndTheSteps(int width, int height)
     {
         await using var context = await NewContextAsync(width, height, dark: true);
@@ -209,6 +245,17 @@ public sealed partial class AthleteDialogFrameBrowserTests(
         Assert.True(row[2] is >= 0 and < 32, $"{width}px: the steps should end the header ({row[2]:0}px from its edge).");
         Assert.True(row[3] <= 1, $"{width}px: close and steps should share the header's centre line.");
         Assert.True(row[4] <= 0, $"{width}px: the name should not run under the steps.");
+
+        var profile = page.Locator("#detailsModal .modal-content");
+        await Assertions.Expect(page.Locator("#stickyCloseBtn")).ToBeEnabledAsync();
+        var position = await profile.EvaluateAsync<double>("el => el.scrollTop");
+        foreach (var button in await page.Locator("#modalStickyHeader button:enabled").AllAsync())
+        {
+            await button.FocusAsync();
+            await Assertions.Expect(button).ToBeFocusedAsync();
+            Assert.Equal(position, await profile.EvaluateAsync<double>("el => el.scrollTop"));
+        }
+
         await FlowActionDockBrowserTests.ExpectNoHorizontalOverflowAsync(page);
     }
 

@@ -72,11 +72,10 @@ namespace LongevityWorldCup.Website
         public bool RedditEnabled { get; set; }
         // Confirmed Reddit bans can be added as bare domains or exact HTTP(S) URLs.
         public string[] RedditBlockedLinks { get; set; } = [];
-        public string? RedditBridgeSecretHash { get; set; }
         public bool RedditUseIfttt { get; set; }
         public string? RedditIftttWebhookKey { get; set; }
         public string? RedditIftttReceiptSecretHash { get; set; }
-        internal bool RedditDispatchEnabled => RedditEnabled && (!RedditUseIfttt || RedditIftttPost.IsConfigured(this));
+        internal bool RedditDispatchEnabled => RedditEnabled && RedditUseIfttt && RedditIftttPost.IsConfigured(this);
         internal TelegramCredentials? Telegram { get; set; }
         public string? CustomEventDesignerSecretHash { get; set; }
         public LongevitymaxxingChallengeConfig? LongevitymaxxingChallenge { get; set; }

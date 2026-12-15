@@ -163,7 +163,7 @@ public sealed class ApplyCardBrowserTests(
             }
             else
             {
-                await route.FulfillAsync(new() { ContentType = "application/json", Body = """{"success":true}""" });
+                await route.FulfillAsync(new() { ContentType = "application/json", Body = """{"success":true,"paymentRequired":false}""" });
             }
         });
         var page = await OpenStageAsync(context, 7);

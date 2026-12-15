@@ -10,7 +10,7 @@
     <script src="{{ASSET_SITE_STATISTICS_TRACKING_JS}}" defer></script>
     <link rel="stylesheet" href="{{ASSET_BIOAGEFORM_CSS}}">
     <link rel="stylesheet" href="{{ASSET_ENTRY_JOURNEY_CSS}}">
-    <link rel="expect" href="#lwc-site-header" blocking="render">
+    <link rel="expect" href="#inputForm" blocking="render">
     <link rel="stylesheet" href="{{ASSET_APPLY_FLOW_FEEL_CSS}}">
     <script src="{{ASSET_APPLY_FLOW_FEEL_JS}}" defer></script>
     <link rel="stylesheet" href="{{ASSET_APPLY_CARD_CSS}}">
@@ -692,6 +692,14 @@
                 #personalDetails > #divisionError { grid-area: division-error; }
                 #personalDetails > label[for="flag"] { grid-area: flag-label; }
                 #personalDetails > .autocomplete-container { grid-area: flag-input; }
+                #personalDetails > #flagImpact:not([hidden]) {
+                    grid-column: 1 / -1;
+                    display: grid;
+                    grid-auto-flow: column;
+                    grid-auto-columns: minmax(0, 1fr);
+                    gap: 1rem;
+                }
+                #flagImpact .flag-impact-row { justify-content: center; }
             }
 
             #inputForm.bioageform > fieldset > label {
@@ -974,7 +982,8 @@
             <form id="descriptionForm" class="bioageform" data-aos="fade" data-aos-duration="700" data-aos-delay="450">
                 <div class="convergence-visual">
                     <picture id="illustrationPicture" style="display:''">
-                        <source type="image/webp" srcset="../assets/content-images/apply-arena.webp">
+                        <source type="image/webp" srcset="../assets/content-images/apply-arena-640.webp 640w, ../assets/content-images/apply-arena-1280.webp 1280w, ../assets/content-images/apply-arena.webp 2170w"
+                                sizes="(max-width: 240px) calc(100vw - 6px), (max-width: 640px) calc(100vw - 2rem - 2px), min(638px, 100vw - 3rem - 2px)">
                         <source type="image/jpeg" srcset="../assets/content-images/apply-arena.jpg">
                         <img id="illustrationImage" src="../assets/content-images/apply-arena.jpg" alt="Hooded applicant enters a sunlit stadium with longevity athletes" class="illustration" width="2170" height="725" loading="eager" fetchpriority="high" decoding="async">
                     </picture>
@@ -1039,6 +1048,7 @@
                         <input type="text" id="flag" name="flag" required aria-required="true" aria-describedby="flagError" minlength="3" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Cyberspace" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="flag-autocomplete-list">
                         <span id="flagError" class="error-message" aria-live="polite"></span>
                     </div>
+                    <div id="flagImpact" class="flag-impact" role="status" aria-live="polite" aria-atomic="true" hidden></div>
                 </fieldset>
                 <fieldset id="privacyDetails">
                     <p>
@@ -1051,7 +1061,7 @@
                     </p>
                 </fieldset>
                 <fieldset id="profileUploadSection">
-                    <div id="uploadPart" style="display:block">
+                    <div id="uploadPart">
                         <p><strong>Upload a clear headshot:</strong></p>
                         <ol class="smaller-text convergence-upload-guidance">
                             <li>It must be you.</li>
@@ -1070,21 +1080,6 @@
                             </button>
                         </div>
                         <span id="profilePictureError" class="error-message" aria-live="polite" hidden></span>
-                    </div>
-                    <div id="croppingPart" style="display:none">
-                        <div class="convergence-crop-preview">
-                            <div class="convergence-crop-stage">
-                                <img id="cropperImage" src="" alt="Selected profile image preview for cropping">
-                            </div>
-                        </div>
-                        <div class="convergence-upload-action flow-action-stack">
-                            <button type="button" id="cropButton" class="option-button flow-action">
-                                <span class="flow-action__label">Crop and save</span>
-                            </button>
-                            <button type="button" id="cancelProfileCropButton" class="option-button grey flow-action flow-action--secondary">
-                                <span class="flow-action__label">Cancel</span>
-                            </button>
-                        </div>
                     </div>
                 </fieldset>
                 <fieldset id="proofUploadSection">
@@ -1154,6 +1149,24 @@
             </form>
         </div>
     </main>
+    <!-- The crop opens over the page, as the same card Edit profile uses. -->
+    <div id="croppingPart" style="display:none">
+        <div class="convergence-crop-panel" role="dialog" aria-modal="true" aria-label="Crop profile picture" tabindex="-1">
+            <div class="convergence-crop-preview">
+                <div class="convergence-crop-stage">
+                    <img id="cropperImage" src="" alt="Selected profile image preview for cropping">
+                </div>
+            </div>
+            <div class="convergence-upload-action flow-action-stack">
+                <button type="button" id="cropButton" class="option-button flow-action">
+                    <span class="flow-action__label">Crop and save</span>
+                </button>
+                <button type="button" id="cancelProfileCropButton" class="option-button grey flow-action flow-action--secondary">
+                    <span class="flow-action__label">Cancel</span>
+                </button>
+            </div>
+        </div>
+    </div>
     <!--FOOTER-->
     <!-- JavaScript -->
     <script>
@@ -1305,6 +1318,17 @@
 
         // Restore before asynchronous modules or directory reads can delay typing.
         initializeApplicationDraft();
+        const invitedFlag = urlParams.get('team');
+        if (invitedFlag !== null) {
+            // Consume an invitation once. Subsequent reloads restore the entrant's edits.
+            const cleanUrl = new URL(location.href);
+            cleanUrl.searchParams.delete('team');
+            history.replaceState(history.state, '', cleanUrl);
+            if (!isFake && validateFlag(invitedFlag).valid) {
+                document.getElementById('flag').value = invitedFlag.trim();
+                saveApplicationDraft();
+            }
+        }
 
         // Update the progress bar to the appropriate stage
         // Assuming updateMainProgress and updateSubProgress are defined elsewhere
@@ -1811,26 +1835,6 @@
                 : '/pheno-age';
         }
 
-        function normalizeCheckoutLink(value) {
-            if (typeof value !== 'string') return null;
-            const trimmed = value.trim();
-            if (!trimmed) return null;
-            try {
-                const checkoutUrl = new URL(trimmed, window.location.origin);
-                return checkoutUrl.protocol === 'http:' || checkoutUrl.protocol === 'https:'
-                    ? checkoutUrl.href
-                    : null;
-            } catch (_) {
-                return null;
-            }
-        }
-
-        function getCheckoutLink(submitResult) {
-            return submitResult && submitResult.paymentRequired
-                ? normalizeCheckoutLink(submitResult.checkoutLink)
-                : null;
-        }
-
         function isPaymentRequired(submitResult) {
             return !!(submitResult && submitResult.paymentRequired);
         }
@@ -1856,7 +1860,7 @@
             applyCard.classList.add('is-stamped');
             window.LwcInitialView.hold();
             await window.clearProofRedactionDraft?.(proofRedactionScope);
-            const checkoutLink = getCheckoutLink(submitResult);
+            const checkoutLink = window.getApplicationCheckoutLink(submitResult);
             const invoiceId = getInvoiceId(submitResult);
             const paymentRequired = isPaymentRequired(submitResult);
             const paymentUnavailable = isPaymentUnavailable(submitResult);
@@ -1993,6 +1997,28 @@
         let stageEntranceTimer = 0;
         let hasShownFirstStage = false;
         let stageIllustrationVersion = 0;
+        // Phones and standard screens take a banner sized for them. While a stage is
+        // read, the next stage's banner downloads quietly, so Next shows it at once.
+        const stageBanners = ['apply-arena', 'apply-encouragement', 'apply-interview', 'apply-reveal', 'apply-bloodwork', 'apply-daydream', 'apply-first-step'];
+        const bannerSrcset = (imageName, width) => [640, 1280]
+            .map(size => `../assets/content-images/${imageName}-${size}.webp ${size}w`)
+            .concat(`../assets/content-images/${imageName}.webp ${width}w`)
+            .join(', ');
+        const warmedBanners = new Set();
+        function warmNextBanner(stage, currentSrc) {
+            const nextName = stageBanners[stage];
+            if (!nextName || navigator.connection?.saveData) return;
+            // All seven scenes share the same variant suffixes. Reuse the browser's
+            // selected file so a resize or JPEG fallback warms only the next scene.
+            const source = currentSrc.replace('/' + stageBanners[stage - 1], '/' + nextName);
+            if (warmedBanners.has(source)) return;
+            warmedBanners.add(source);
+            const image = new Image();
+            image.fetchPriority = 'low';
+            image.decoding = 'async';
+            image.src = source;
+            image.decode().catch(() => warmedBanners.delete(source));
+        }
         const stageEntranceMotion = window.matchMedia('(prefers-reduced-motion: no-preference)');
         function cancelStageEntrance() {
             window.clearTimeout(stageEntranceTimer);
@@ -2044,8 +2070,9 @@
             const webpSource = illustrationPicture.querySelector('source[type="image/webp"]');
             const jpegSource = illustrationPicture.querySelector('source[type="image/jpeg"]');
 
-            function updateIllustration(imageName, format, webpSource, jpegSource, illustrationImage, width = 2172, height = 724) {
-                const source = `../assets/content-images/${imageName}.${format}`;
+            function updateIllustration(width = 2172, height = 724) {
+                const imageName = stageBanners[stage - 1];
+                const source = `../assets/content-images/${imageName}.jpg`;
                 if (illustrationImage.getAttribute('src') === source && illustrationPicture.dataset.bannerState === 'ready') return;
                 const version = ++stageIllustrationVersion;
                 illustrationPicture.dataset.bannerState = 'loading';
@@ -2054,7 +2081,10 @@
                 const reveal = async () => {
                     try {
                         await illustrationImage.decode();
-                        if (version === stageIllustrationVersion) illustrationPicture.dataset.bannerState = 'ready';
+                        if (version === stageIllustrationVersion) {
+                            illustrationPicture.dataset.bannerState = 'ready';
+                            warmNextBanner(stage, illustrationImage.currentSrc);
+                        }
                     } catch (_) {
                         if (version === stageIllustrationVersion && illustrationImage.complete && !illustrationImage.naturalWidth) {
                             illustrationPicture.dataset.bannerState = 'failed';
@@ -2066,8 +2096,8 @@
                     if (version === stageIllustrationVersion) illustrationPicture.dataset.bannerState = 'failed';
                 };
                 illustrationImage.loading = 'eager';
-                webpSource.srcset = `../assets/content-images/${imageName}.webp`;
-                jpegSource.srcset = `../assets/content-images/${imageName}.${format}`;
+                webpSource.srcset = bannerSrcset(imageName, width);
+                jpegSource.srcset = source;
                 illustrationImage.src = source;
                 illustrationImage.width = width;
                 illustrationImage.height = height;
@@ -2086,7 +2116,7 @@
                 case 1:
                     // Stage 1: Enter the Arena
                     document.querySelector('h1').textContent = "Enter the arena";
-                    updateIllustration("apply-arena", "jpg", webpSource, jpegSource, illustrationImage, 2170, 725);
+                    updateIllustration(2170, 725);
                     illustrationImage.alt = "Hooded applicant enters a sunlit stadium with longevity athletes";
                     document.getElementById('personalDetails').style.display = '';
                     nextButton.innerHTML = '<span class="flow-action__label">Next</span><i class="fas fa-arrow-right" aria-hidden="true"></i>';
@@ -2107,7 +2137,7 @@
                 case 2:
                     // Stage 2: Finding Your Why
                     document.querySelector('h1').textContent = "Finding your why";
-                    updateIllustration("apply-encouragement", "jpg", webpSource, jpegSource, illustrationImage);
+                    updateIllustration();
                     illustrationImage.alt = "Dave Pascoe offers a helping hand to the hooded applicant";
                     document.getElementById('whyField').style.display = 'block';
                     nextButton.innerHTML = '<span class="flow-action__label">Next</span><i class="fas fa-arrow-right" aria-hidden="true"></i>';
@@ -2126,7 +2156,7 @@
                 case 3:
                     // Stage 3: The price of glory
                     document.querySelector('h1').textContent = "The price of glory";
-                    updateIllustration("apply-interview", "jpg", webpSource, jpegSource, illustrationImage);
+                    updateIllustration();
                     illustrationImage.alt = "Siim Land and Wong join the hooded applicant for a press interview";
                     document.getElementById('privacyText').style.display = '';
                     document.getElementById('privacyDetails').style.display = '';
@@ -2140,7 +2170,7 @@
                 case 4:
                     // Stage 4: Almost There
                     document.querySelector('h1').textContent = "Almost there";
-                    updateIllustration("apply-reveal", "jpg", webpSource, jpegSource, illustrationImage);
+                    updateIllustration();
                     illustrationImage.alt = "The applicant lifts their hood to reveal their identity";
                     document.getElementById('profilePicText').style.display = '';
                     document.getElementById('profileUploadSection').style.display = '';
@@ -2167,7 +2197,7 @@
                 case 5:
                     // Stage 5: Don't Trust, Verify
                     document.querySelector('h1').textContent = "Don't trust, verify";
-                    updateIllustration("apply-bloodwork", "jpg", webpSource, jpegSource, illustrationImage);
+                    updateIllustration();
                     illustrationImage.alt = "A surprised judge examines the applicant's bloodwork";
                     document.getElementById('proofText').style.display = '';
                     document.getElementById('proofUploadSection').style.display = '';
@@ -2196,7 +2226,7 @@
                 case 6:
                     // Stage 6: Final Details
                     document.querySelector('h1').textContent = "Final details";
-                    updateIllustration("apply-daydream", "jpg", webpSource, jpegSource, illustrationImage);
+                    updateIllustration();
                     illustrationImage.alt = "The applicant imagines a trophy victory alongside longevity athletes";
                     document.getElementById('finalDetailsText').style.display = '';
                     document.getElementById('finalDetails').style.display = '';
@@ -2220,7 +2250,7 @@
                 case 7:
                     // Stage 7: Application
                     document.querySelector('h1').textContent = "Application";
-                    updateIllustration("apply-first-step", "jpg", webpSource, jpegSource, illustrationImage);
+                    updateIllustration();
                     illustrationImage.alt = "The applicant takes a first step across the stadium's painted field line";
                     document.getElementById('congratsText').style.display = '';
                     document.getElementById('applyDetails').style.display = '';
@@ -2256,7 +2286,7 @@
                 let target = targetId ? document.getElementById(targetId) : document.querySelector('h1');
                 if (stage === 4 && document.getElementById('croppingPart').style.display !== 'none') {
                     const cropButton = document.getElementById('cropButton');
-                    target = cropButton.disabled ? document.querySelector('h1') : cropButton;
+                    target = cropButton.disabled ? document.querySelector('#croppingPart [role="dialog"]') : cropButton;
                 }
                 target?.focus({ preventScroll: true });
             }
@@ -2362,10 +2392,16 @@
             ])
                 .then(([flags, athletes]) => {
                     const flagOptions = window.LwcFlags.buildFlagOptions(flags, athletes);
-                    window.LwcFlags.bindAutocomplete(document.getElementById('flag'), {
+                    const input = document.getElementById('flag');
+                    window.LwcFlags.bindAutocomplete(input, {
                         getOptions: () => flagOptions,
                         inline: true
                     });
+                    if (!isFake && Array.isArray(athletes) && athletes.length) {
+                        window.LwcBioAgeRankPreview?.bindFlagPreview(
+                            input, document.getElementById('flagImpact'), flagOptions, athletes,
+                            getSessionItem('biomarkerData'), getSessionItem('bioageClock'));
+                    }
                 });
 
             const fallbackDivisions = ["Men's", "Women's", "Open"];
@@ -2558,7 +2594,7 @@
                         if (submissionWait) void submissionWait('error');
                         else hideLoading();
                         const displayError = error && error.message ? error.message : String(error);
-                        const alertMessage = `Your connection was interrupted. Your application may have been received. Submission ID: ${submissionId}. Please contact LWC before trying again.`;
+                        const alertMessage = window.applicationSubmissionWarning(error, submissionKind, submissionId);
                         void window.trySendApplicationSubmissionReport(applicantData, submissionId, 'failed', submissionKind, {
                             type: error && error.name || 'Error',
                             message: displayError
@@ -2626,6 +2662,60 @@
             let pendingProfileSource = null;
             let profileReadVersion = 0;
             const cropImage = document.getElementById('cropperImage');
+            const croppingPart = document.getElementById('croppingPart');
+            const cropPanel = croppingPart.querySelector('[role="dialog"]');
+            const cropBackgroundInert = new Map();
+            let cropReturnFocus = uploadButton;
+            // The crop stays open while another stage shows, and returns with it.
+            let profileCropOpen = false;
+
+            function setCropBackgroundInert(inert) {
+                if (inert) {
+                    for (const element of document.body.children) {
+                        // The site alert can report a failed crop over the dialog.
+                        if (element === croppingPart || element.id === 'custom-alert' || element.id === 'loading-dialog'
+                            || element.tagName === 'SCRIPT' || element.tagName === 'STYLE') continue;
+                        cropBackgroundInert.set(element, element.inert);
+                        element.inert = true;
+                    }
+                    return;
+                }
+                cropBackgroundInert.forEach((wasInert, element) => { element.inert = wasInert; });
+                cropBackgroundInert.clear();
+            }
+
+            function syncProfileCropDialog() {
+                const visible = profileCropOpen && currentStage === 4;
+                if ((croppingPart.style.display !== 'none') === visible) return;
+                croppingPart.style.display = visible ? '' : 'none';
+                // Photo transforms must not remeasure or move the inert Back/Next dock.
+                document.documentElement.toggleAttribute('data-flow-dock-hold', visible);
+                document.body.classList.toggle('convergence-cropping', visible);
+                setCropBackgroundInert(visible);
+                if (visible) cropPanel.focus({ preventScroll: true });
+                else window.LwcFlowActionDock?.refresh();
+            }
+
+            function openProfileCrop() {
+                profileCropOpen = true;
+                syncProfileCropDialog();
+            }
+
+            function closeProfileCrop() {
+                profileCropOpen = false;
+                syncProfileCropDialog();
+            }
+
+            croppingPart.addEventListener('mousedown', event => {
+                // Pressing the backdrop should leave keyboard control in the dialog.
+                if (event.target === croppingPart) event.preventDefault();
+            });
+            croppingPart.addEventListener('keydown', event => {
+                if (event.key === 'Tab') return trapFocusWithin(cropPanel, event);
+                if (event.key !== 'Escape' || encodingCropper) return;
+                event.preventDefault();
+                document.getElementById('cancelProfileCropButton').click();
+            });
 
             function clearCropper() {
                 cropImage.onerror = null;
@@ -2637,9 +2727,13 @@
             }
 
             function syncProfileCropLayout() {
-                document.getElementById('cropButton').disabled = !!encodingCropper || !cropper?.ready;
+                syncProfileCropDialog();
+                const cropButton = document.getElementById('cropButton');
+                cropButton.disabled = !!encodingCropper || !cropper?.ready;
                 document.getElementById('cancelProfileCropButton').disabled = !!encodingCropper;
                 if (!cropper?.ready) return;
+                // The dialog holds focus while the photo prepares; Crop takes it once ready.
+                if (!cropButton.disabled && document.activeElement === cropPanel) cropButton.focus({ preventScroll: true });
                 if (currentStage !== 4 || cropper === encodingCropper) {
                     cropper.disable();
                     return;
@@ -2660,12 +2754,11 @@
                 applicationProfilePending = false;
                 pendingProfileSource = null;
                 clearCropper();
-                document.getElementById('uploadPart').style.display = '';
-                document.getElementById('croppingPart').style.display = 'none';
+                closeProfileCrop();
                 if (currentStage === 4) document.getElementById('nextButton').disabled = !profilePic;
                 updateUploadButtons();
                 customAlert(message)
-                    .then(() => { if (failedVersion === profileReadVersion && currentStage === 4) uploadButton?.focus(); });
+                    .then(() => { if (failedVersion === profileReadVersion && currentStage === 4) cropReturnFocus.focus({ preventScroll: true }); });
             }
 
             function showProfileCrop(source) {
@@ -2679,8 +2772,7 @@
                     // Reading bytes successfully does not mean the browser can decode them.
                     cropImage.onerror = () => failProfileUpload(version);
                     LwcUploadPhoto.setCropImage(cropImage, source);
-                    document.getElementById('uploadPart').style.display = 'none';
-                    document.getElementById('croppingPart').style.display = '';
+                    openProfileCrop();
                     cropper = new LwcPortraitCropper(cropImage, {
                         error: () => failProfileUpload(version),
                         ready() {
@@ -2707,9 +2799,10 @@
                 const file = input.files[0];
                 input.value = '';
                 if (file) {
+                    cropReturnFocus = input === profileCameraInput ? takeProfileSelfieButton : uploadButton;
                     if (!isSupportedProfilePictureFile(file)) {
                         customAlert('Profile picture must be an image file.')
-                            .then(() => uploadButton?.focus());
+                            .then(() => cropReturnFocus.focus({ preventScroll: true }));
                         return;
                     }
 
@@ -2784,13 +2877,15 @@
 
                         clearCropper();
 
-                        document.getElementById('uploadPart').style.display = '';
-                        document.getElementById('croppingPart').style.display = 'none';
+                        closeProfileCrop();
 
                         const nextButton = document.getElementById('nextButton');
                         if (currentStage === 4) nextButton.disabled = false;
                         updateUploadButtons();
-                        if (currentStage === 4) LwcPortraitCropper.land(cropWindow, croppedImageDataURL, document.getElementById('profileImage'));
+                        if (currentStage === 4) {
+                            cropReturnFocus.focus({ preventScroll: true });
+                            LwcPortraitCropper.land(cropWindow, croppedImageDataURL, document.getElementById('profileImage'));
+                        }
                     } catch (_) {
                         if (version !== profileReadVersion || cropper !== activeCropper) return;
                         customAlert('Profile picture crop failed. Please try another image.')
@@ -2808,13 +2903,12 @@
                     ++profileReadVersion;
                     clearCropper();
 
-                    document.getElementById('uploadPart').style.display = '';
-                    document.getElementById('croppingPart').style.display = 'none';
+                    closeProfileCrop();
 
                     const nextButton = document.getElementById('nextButton');
                     nextButton.disabled = !profilePic;
                     updateUploadButtons();
-                    if (currentStage === 4) uploadButton?.focus({ preventScroll: true });
+                    if (currentStage === 4) cropReturnFocus.focus({ preventScroll: true });
                 });
 
                 profilePicInput.setAttribute('data-listener', 'true');

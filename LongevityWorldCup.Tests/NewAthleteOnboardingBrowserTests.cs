@@ -1021,7 +1021,7 @@ public sealed partial class NewAthleteOnboardingBrowserTests(
             {
                 Status = 200,
                 ContentType = "application/json",
-                Body = """{"paymentRequired":false}"""
+                Body = """{"success":true,"paymentRequired":false}"""
             });
         });
 

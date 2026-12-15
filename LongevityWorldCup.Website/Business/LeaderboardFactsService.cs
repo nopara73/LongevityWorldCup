@@ -16,6 +16,10 @@ public sealed class LeaderboardFactsService(
 
     public LeaderboardSnapshot GetLeaderboardSnapshot() => Locked(() => GetSnapshot().Leaderboard);
 
+    internal IReadOnlyDictionary<string, JsonObject> GetArchivedProfilesByPath() => athletes.GetArchivedProfiles()
+        .OfType<JsonObject>().ToDictionary(
+            profile => "/athlete/" + profile["AthleteSlug"]!.GetValue<string>().Replace('_', '-'), StringComparer.Ordinal);
+
     internal (FactsSnapshot Facts, IReadOnlyDictionary<string, LeaderboardFactsDocument> Documents) CaptureCatalog(
         DateTime? asOf = null, CancellationToken cancellationToken = default) => Locked(() =>
     {

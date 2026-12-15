@@ -265,13 +265,17 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await context.RouteAsync("**/api/longevitymaxxing/discussion/thread?*", route =>
             FulfillJsonAsync(route, JsonSerializer.Serialize(new { note = archived, systemPost = (object?)null })));
         var state = DiscussionWorkspaceState();
-        await context.RouteAsync("**/api/longevitymaxxing/discussion/replies/delete", route => FulfillJsonAsync(route, state.ToJsonString()));
+        var attempts = 0;
+        await context.RouteAsync("**/api/longevitymaxxing/discussion/replies/delete", route =>
+            ++attempts == 1 ? FulfillJsonAsync(route, state.ToJsonString()) : FulfillReplyMutationAsync(route, state.ToJsonString()));
         var page = await OpenDiscussionPolishAsync(context, state, "#discussion/post/archived/10/reply/owned-archived");
         var thread = DiscussionThread(page, "archived", 10);
         await thread.Locator("[data-discussion-reply-edit]").ClickAsync();
         await Assertions.Expect(thread.Locator("textarea")).ToHaveValueAsync("My old reply.");
         await thread.Locator("[data-reply-action='close']").ClickAsync();
         page.Dialog += (_, dialog) => dialog.AcceptAsync();
+        await thread.Locator("[data-discussion-reply-delete]").ClickAsync();
+        await Assertions.Expect(thread.Locator(".lmx-discussion-reply-status.error")).ToBeVisibleAsync();
         await thread.Locator("[data-discussion-reply-delete]").ClickAsync();
         await Assertions.Expect(thread.Locator("[data-discussion-reply-id]")).ToHaveCountAsync(0);
         await Assertions.Expect(thread.Locator(".lmx-discussion-count")).ToHaveTextAsync("0 replies");

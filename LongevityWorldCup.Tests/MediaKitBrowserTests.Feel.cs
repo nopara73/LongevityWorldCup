@@ -7,7 +7,7 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class MediaKitBrowserTests
 {
     [Fact]
-    public async Task PointerFeedback_UsesOnePreviewScaleAndLetsPressOverrideHover()
+    public async Task PointerFeedback_KeepsTheWholePreviewVisibleAndLetsPressOverrideHover()
     {
         await using var context = await NewContextAsync(Browser, App, new());
         await InstallKitFixtureAsync(context);
@@ -18,8 +18,16 @@ public sealed partial class MediaKitBrowserTests
         await image.ScrollIntoViewIfNeededAsync();
         await Assertions.Expect(image.Locator("..")).ToHaveAttributeAsync("data-state", "ready");
         await image.HoverAsync();
-        await Assertions.Expect(image).ToHaveCSSAsync("scale", "1.045");
+        await Assertions.Expect(image).ToHaveCSSAsync("scale", "1");
         await Assertions.Expect(image).ToHaveCSSAsync("transform", "none");
+        Assert.True(await image.EvaluateAsync<bool>("""
+            image => {
+                const shown = image.getBoundingClientRect();
+                const frame = image.parentElement.getBoundingClientRect();
+                return shown.left >= frame.left - 1 && shown.right <= frame.right + 1
+                    && shown.top >= frame.top - 1 && shown.bottom <= frame.bottom + 1;
+            }
+            """), "Hover must not crop a logo inside its frame.");
         await button.HoverAsync();
         await Assertions.Expect(button).ToHaveCSSAsync("scale", "1.08");
         await page.Mouse.DownAsync();

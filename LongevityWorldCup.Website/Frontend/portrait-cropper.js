@@ -119,6 +119,11 @@
                 event.preventDefault();
                 brieflyAdjust();
             });
+            // Cropper owns pans and pinches. A native fling can otherwise consume
+            // the very next tap on Crop or Cancel, even with touch-action: none.
+            this.canvas.addEventListener('touchstart', event => {
+                if (event.cancelable) event.preventDefault();
+            }, { passive: false });
             // A drag keeps the surround lifted until it ends, whatever a key or slider nudge scheduled.
             this.canvas.addEventListener('actionstart', () => {
                 if (this.disabled) return;

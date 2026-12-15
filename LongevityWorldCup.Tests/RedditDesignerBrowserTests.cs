@@ -8,6 +8,33 @@ namespace LongevityWorldCup.Tests;
 public sealed class RedditDesignerBrowserTests(PlaywrightBrowserFixture browserFixture, BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    [Fact]
+    public async Task Queue_LostResponseKeepsTheSameKeyOnlyForTheSameEvent()
+    {
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        await context.RouteAsync("**/api/**", route => route.Request.Method == "GET"
+            ? route.FallbackAsync() : route.FulfillAsync(new() { Status = 503 }));
+        var ids = new List<string?>();
+        await context.RouteAsync("**/api/custom-events", route =>
+        {
+            ids.Add(route.Request.Headers.GetValueOrDefault("idempotency-key"));
+            return route.AbortAsync("connectionreset");
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/internal/custom-event-designer.html");
+        foreach (var title in new[] { "A mock event", "A mock event", "Another mock event" })
+        {
+            await page.Locator("#titleInput").FillAsync(title);
+            await page.Locator("#postEventBtn").ClickAsync();
+            await Assertions.Expect(page.Locator("#directPostStatus.is-error")).ToBeVisibleAsync();
+        }
+        Assert.Equal(3, ids.Count);
+        Assert.All(ids, id => Assert.True(Guid.TryParse(id, out _)));
+        Assert.Equal(ids[0], ids[1]);
+        Assert.NotEqual(ids[1], ids[2]);
+    }
+
     [Theory]
     [InlineData(1280)]
     [InlineData(360)]
@@ -20,6 +47,7 @@ public sealed class RedditDesignerBrowserTests(PlaywrightBrowserFixture browserF
             ReducedMotion = ReducedMotion.Reduce
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
+        await context.RouteAsync("**/api/custom-event-preview/**", route => route.FulfillAsync(new() { Status = 503 }));
         var payload = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         await context.RouteAsync("**/api/custom-events", async route =>
         {
@@ -63,6 +91,27 @@ public sealed class RedditDesignerBrowserTests(PlaywrightBrowserFixture browserF
     }
 
     [Theory]
+    [InlineData("text/html", "<h1>Unavailable</h1>")]
+    [InlineData("application/json", "{\"success\":true,\"queuedTargets\":[\"webpage\"]}")]
+    [InlineData("application/json", "{\"success\":false,\"eventId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"queuedTargets\":[\"webpage\"]}")]
+    public async Task Queue_RequiresAnEventReceiptBeforeOfferingCleanup(string type, string body)
+    {
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        await context.RouteAsync("**/api/**", route => route.Request.Method == "GET"
+            ? route.FallbackAsync() : route.FulfillAsync(new() { Status = 503 }));
+        await context.RouteAsync("**/api/custom-events", route => route.FulfillAsync(new() { ContentType = type, Body = body }));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/internal/custom-event-designer.html");
+        await page.Locator("#titleInput").FillAsync("Retain this title");
+        await page.Locator("#postEventBtn").ClickAsync();
+        await Assertions.Expect(page.Locator("#directPostStatus.is-error")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#cleanupCommandOutput")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#titleInput")).ToHaveValueAsync("Retain this title");
+        await Assertions.Expect(page.Locator("#postEventBtn")).ToBeEnabledAsync();
+    }
+
+    [Theory]
     [InlineData(1280)]
     [InlineData(360)]
     public async Task RedditDestination_ShowsBlockedLinkAlongsideSuccessfulQueue(int width)
@@ -74,6 +123,7 @@ public sealed class RedditDesignerBrowserTests(PlaywrightBrowserFixture browserF
             ReducedMotion = ReducedMotion.Reduce
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
+        await context.RouteAsync("**/api/custom-event-preview/**", route => route.FulfillAsync(new() { Status = 503 }));
         var link = "https://ift.tt/" + new string('a', 150);
         await context.RouteAsync("**/api/custom-events", route => route.FulfillAsync(new RouteFulfillOptions
         {

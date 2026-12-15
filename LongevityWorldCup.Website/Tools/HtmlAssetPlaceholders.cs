@@ -23,6 +23,8 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_BADGES_JS}}"] = "/js/badges.js",
         ["{{ASSET_BEAN_WAITING_PNG}}"] = "/assets/content-images/bean-waiting.png",
         ["{{ASSET_BEAN_WAITING_WEBP}}"] = "/assets/content-images/bean-waiting.webp",
+        ["{{ASSET_BEAN_WAITING_STRIP_JPG}}"] = "/assets/content-images/bean-waiting-strip.jpg",
+        ["{{ASSET_BEAN_WAITING_STRIP_WEBP}}"] = "/assets/content-images/bean-waiting-strip.webp",
         ["{{ASSET_BIOAGEFORM_CSS}}"] = "/css/bioageform.css",
         ["{{ASSET_BORTZ_AGE_JS}}"] = "/js/bortz-age.js",
         ["{{ASSET_RO_GUIDE_CSS}}"] = "/css/ro-guide.css",
@@ -46,6 +48,7 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_FLAG_ICONS_CSS}}"] = "/vendor/flag-icons/css/flag-icons.min.css",
         ["{{ASSET_FLOW_CONTROLS_CSS}}"] = "/css/flow-controls.css",
         ["{{ASSET_FIELD_VALIDATION_JS}}"] = "/js/field-validation.js",
+        ["{{ASSET_SUBMISSION_RETRY_JS}}"] = "/js/submission-retry.js",
         ["{{ASSET_INITIAL_VIEW_JS}}"] = "/js/initial-view.js",
         ["{{ASSET_INITIAL_VIEW_CSS}}"] = "/css/initial-view.css",
         ["{{ASSET_FONT_AWESOME_CSS}}"] = "/vendor/font-awesome/6.7.2/css/all.min.css",
@@ -117,6 +120,7 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_TYPE_SYSTEM_CSS}}"] = "/css/type-system.css",
         ["{{ASSET_LAYOUT_SYSTEM_CSS}}"] = "/css/layout-system.css",
         ["{{ASSET_DEPTH_SYSTEM_CSS}}"] = "/css/depth-system.css",
+        ["{{ASSET_DARK_SYSTEM_CSS}}"] = "/css/dark-system.css",
         ["{{ASSET_HOMEPAGE_FIRST_SCREEN_CSS}}"] = "/css/homepage-first-screen.css",
         ["{{ASSET_HOMEPAGE_CSS}}"] = "/css/homepage.css",
         ["{{ASSET_HOMEPAGE_JS}}"] = "/js/homepage.js",
@@ -146,6 +150,7 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_AGE_VISUALIZATION_CSS}}"] = "/css/age-visualization.css",
         ["{{ASSET_EVENT_BOARD_CSS}}"] = "/css/event-board.css",
         ["{{ASSET_HIGHLIGHTS_PAGE_CSS}}"] = "/css/highlights-page.css",
+        ["{{ASSET_HIGHLIGHT_ARTICLE_CSS}}"] = "/css/highlight-article.css",
         ["{{ASSET_HIGHLIGHTS_CALENDAR_JS}}"] = "/js/highlights-calendar.js",
         ["{{ASSET_HIGHLIGHTS_FIGURES_JS}}"] = "/js/highlights-figures.js",
         ["{{ASSET_EVENTS_PAGE_JS}}"] = "/js/events-page.js",
@@ -164,9 +169,10 @@ public static partial class HtmlAssetPlaceholders
     public static string Replace(string html, Func<string, string> appendVersion)
     {
         var versions = new Dictionary<string, string>(StringComparer.Ordinal);
-        return AssetPlaceholder().Replace(html, match =>
+        return AssetReference().Replace(html, match =>
         {
-            if (!Paths.TryGetValue(match.Value, out var path))
+            var path = match.Value;
+            if (path[0] != '/' && !Paths.TryGetValue(match.Value, out path))
                 return match.Value;
 
             if (!versions.TryGetValue(path, out var versionedPath))
@@ -179,6 +185,7 @@ public static partial class HtmlAssetPlaceholders
         });
     }
 
-    [GeneratedRegex(@"\{\{ASSET_[A-Z0-9_]+\}\}", RegexOptions.CultureInvariant)]
-    private static partial Regex AssetPlaceholder();
+    // Markdown pages emit local image paths directly so the source still renders on GitHub.
+    [GeneratedRegex(@"\{\{ASSET_[A-Z0-9_]+\}\}|(?<=<img src="")/assets/content-images/[\w/-]+\.(?:png|jpe?g|webp|avif|svg)(?="")", RegexOptions.CultureInvariant)]
+    private static partial Regex AssetReference();
 }

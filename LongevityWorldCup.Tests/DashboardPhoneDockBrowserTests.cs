@@ -41,7 +41,8 @@ public sealed class DashboardPhoneDockBrowserTests(
             (isPro => {
                 const athlete = {
                     Name: 'Browser Test Athlete', DisplayName: 'Browser Test Athlete', PersonalLink: 'https://example.test/browser-test-athlete',
-                    DateOfBirth: { Year: 1980, Month: 5, Day: 20 }, Biomarkers: isPro ? [{ Date: '2026-06-19', Hba1cMmolMol: 35 }] : []
+                    DateOfBirth: { Year: 1980, Month: 5, Day: 20 }, LowestBortzAge: isPro ? 32 : null,
+                    Biomarkers: [{ Date: '2026-06-19', Hba1cMmolMol: 35 }]
                 };
                 sessionStorage.setItem('selectedAthlete', JSON.stringify(athlete));
                 localStorage.setItem('selectedAthleteName', athlete.Name);

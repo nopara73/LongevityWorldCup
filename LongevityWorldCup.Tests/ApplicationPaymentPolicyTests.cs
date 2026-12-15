@@ -270,15 +270,28 @@ public sealed class ApplicationPaymentPolicyTests
     }
 
     [Fact]
-    public void BortzOnlyBiomarkersWithoutBortzResult_AreDetected()
+    public void PartialBortzPanel_PreservesAmateurStatusAndOnlyACompletePanelRequiresAnUpgrade()
     {
+        var panel = CompleteBortzBiomarkers();
+        panel.VitaminDNmolL = null;
         var applicant = new ApplicantData
         {
+            Name = "Existing Amateur",
             ChronoPhenoDifference = "-1.0",
-            Biomarkers = [new BiomarkerData { Date = "2026-08-01", Hba1cMmolMol = 35 }]
+            Biomarkers = [panel],
+            PaymentOffer = new PaymentOfferData { Source = "go-pro-upgrade", OfferType = "pro", Currency = "USD", AmountUsd = 80m }
         };
+        var fields = ExistingAthleteFields(null, [CompletePhenoBiomarkers(), panel]);
+        Assert.False(ApplicationPaymentPolicy.HasCompleteBortzPanelWithoutResult(applicant));
+        var decision = ApplicationPaymentPolicy.Evaluate(applicant, true, false, fields, null);
+        Assert.True(decision.Success);
+        Assert.False(decision.IsPro);
+        Assert.Null(decision.PaymentOffer);
 
-        Assert.True(ApplicationPaymentPolicy.HasBortzBiomarkersWithoutBortzResult(applicant));
+        panel.VitaminDNmolL = 100;
+        Assert.True(ApplicationPaymentPolicy.HasCompleteBortzPanelWithoutResult(applicant));
+        applicant.ChronoBortzDifference = "-2.0";
+        Assert.True(ApplicationPaymentPolicy.Evaluate(applicant, true, false, fields, null).PaymentRequired);
     }
 
     [Theory]
@@ -287,7 +300,13 @@ public sealed class ApplicationPaymentPolicyTests
     [InlineData("Chronological age – youngest", "Global", 3, 10)]
     [InlineData("Crowd – most guessed", "Global", 2, 90)]
     [InlineData("First applicants", "Global", 8, 70)]
-    [InlineData("S26", "Global", 15, 60)]
+    [InlineData("S25", "Global", 11, 60)]
+    [InlineData("S25", "Global", 20, 60)]
+    [InlineData("S25", "Global", 21, 0)]
+    [InlineData("S26", "Global", 10, 70)]
+    [InlineData("S26", "Global", 11, 0)]
+    [InlineData("S26", "Global", 15, 0)]
+    [InlineData("S27", "Global", 20, 0)]
     [InlineData("Perfect application", "Global", null, 10)]
     public void ServerBadgeWeights_MatchPublishedFrontendPricing(
         string label,

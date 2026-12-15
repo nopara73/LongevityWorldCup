@@ -1,6 +1,7 @@
 using Microsoft.Playwright;
 using Xunit;
 using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
+using static LongevityWorldCup.Tests.FlowActionDockBrowserTests;
 
 namespace LongevityWorldCup.Tests;
 
@@ -59,6 +60,122 @@ public sealed class StandaloneRecoveryBrowserTests(
             Assert.Equal(1, await page.EvaluateAsync<int>("probes.length"));
         }
         finally { release.TrySetResult(); }
+    }
+
+    [Theory]
+    [InlineData("/error/503.html", ".visual img", "h1, .joke, .note, button[data-retry]")]
+    [InlineData("/no-such-page", ".not-found-visual img", ".nf-rest, .not-found-copy, .not-found-actions .option-button")]
+    public async Task StatusPages_ShowALightHeroldTheMessageAndTheActionOnTheFirstFrame(string path, string portrait, string message)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 },
+            ReducedMotion = ReducedMotion.NoPreference,
+            IsMobile = true,
+            HasTouch = true
+        });
+        var page = await context.NewPageAsync();
+        var image = page.WaitForResponseAsync(response => new Uri(response.Url).AbsolutePath == "/error/herold.png");
+        await page.GotoAsync(path);
+        var bytes = (await (await image).BodyAsync()).Length;
+        Assert.True(bytes <= 160_000, $"{path}: Herold's portrait weighs {bytes:N0} bytes on a page people reach while waiting.");
+        await page.Locator(portrait).EvaluateAsync("image => image.decode()");
+
+        // Rewind every timed animation to its first frame: whatever is still faded
+        // out there is something the visitor has to wait for. (Scroll-driven
+        // header animations have no first frame in time.)
+        var hidden = await page.EvaluateAsync<string[]>(
+            """
+            ([portrait, message]) => {
+                document.getAnimations().filter(animation => animation.timeline === document.timeline)
+                    .forEach(animation => { animation.pause(); animation.currentTime = 0; });
+                return [...document.querySelectorAll(portrait + ', ' + message)].filter(element => {
+                    let opacity = 1;
+                    for (let node = element; node; node = node.parentElement) opacity *= Number(getComputedStyle(node).opacity);
+                    return opacity < 0.99;
+                }).map(element => element.outerHTML.slice(0, 80));
+            }
+            """, new[] { portrait, message });
+        Assert.Empty(hidden);
+    }
+
+    [Fact]
+    public async Task Outage_PendingStylesheetDoesNotBlockManualRecovery()
+    {
+        await using var context = await RecoveryContextAsync();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/css/error-system.css*", async route =>
+        {
+            await release.Task;
+            await route.ContinueAsync();
+        });
+        var page = await context.NewPageAsync();
+        await page.SetViewportSizeAsync(390, 844);
+        try
+        {
+            await page.GotoAsync("/error/503.html", new() { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = 5000 });
+            var retry = page.GetByRole(AriaRole.Button, new() { Name = "Try again" });
+            await Assertions.Expect(retry).ToBeInViewportAsync(new() { Ratio = 1 });
+            await retry.PressAsync("Enter");
+            await Assertions.Expect(page.Locator(".error-card")).ToHaveAttributeAsync("data-retry", "still");
+        }
+        finally { release.TrySetResult(); }
+    }
+
+    [Theory]
+    [InlineData("/no-such-page", "Home", "/")]
+    [InlineData("/error/503.html?keep=1", "Try again", "/error/503.html?keep=1")]
+    public async Task StatusPages_KeyboardRecoveryWorksWithoutScriptsOrArtwork(string path, string label, string destination)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            JavaScriptEnabled = false,
+            ViewportSize = new() { Width = 390, Height = 844 }
+        });
+        await context.RouteAsync("**/error/herold.png", route => route.AbortAsync());
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(path);
+        var action = page.Locator("main").GetByText(label, new() { Exact = true });
+        var box = await action.BoundingBoxAsync();
+        Assert.NotNull(box);
+        Assert.True(box.Height >= 44 && box.Y >= 0 && box.Y + box.Height <= 844);
+        await action.FocusAsync();
+        var request = await page.RunAndWaitForRequestAsync(() => page.Keyboard.PressAsync("Enter"),
+            request => request.IsNavigationRequest && request.Method == "GET", new() { Timeout = 4000 });
+        Assert.Equal(destination, new Uri(request.Url).PathAndQuery);
+    }
+
+    [Theory]
+    [InlineData("/no-such-page", 320, 200)]
+    [InlineData("/no-such-page", 160, 100)]
+    [InlineData("/error/503.html", 160, 100)]
+    public async Task StatusPages_KeepThePortraitAndRecoveryLabelWholeAtZoom(string path, int width, int textPercent)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 640 },
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(path);
+        await page.AddStyleTagAsync(new() { Content = $"html {{ font-size: {textPercent}% !important; }}" });
+        await page.EvaluateAsync("() => document.fonts.ready");
+        var fits = await page.EvaluateAsync<bool>(
+            """
+            () => {
+                const card = document.querySelector('.not-found-card, .error-card').getBoundingClientRect();
+                const image = document.querySelector('main img[src="/error/herold.png"]').getBoundingClientRect();
+                const action = document.querySelector('.not-found-actions .option-button, button[data-retry]');
+                const label = document.createRange();
+                label.selectNodeContents(action.lastChild);
+                const lines = [...label.getClientRects()].filter(r => r.width > 0);
+                const rect = action.getBoundingClientRect();
+                return image.left >= card.left && image.right <= card.right && rect.left >= card.left && rect.right <= card.right
+                    && lines.length === 1 && lines[0].left >= rect.left && lines[0].right <= rect.right;
+            }
+            """);
+        Assert.True(fits, $"{path} at {width}px with {textPercent}% text clipped its portrait or broke its recovery label.");
+        await ExpectNoHorizontalOverflowAsync(page);
     }
 
     [Fact]
@@ -200,7 +317,8 @@ public sealed class StandaloneRecoveryBrowserTests(
         await using var context = await NewContextAsync(Browser, App, new());
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await context.RouteAsync("**/api/home/unsubscribe", async route => {
-            await release.Task; await route.FulfillAsync(new() {Status = status, Body = "Fixture response"});
+            await release.Task;
+            await route.FulfillAsync(new() { Status = status, Body = status == 200 ? "Unsubscription successful." : "Unavailable" });
         });
         var page = await context.NewPageAsync();
         try

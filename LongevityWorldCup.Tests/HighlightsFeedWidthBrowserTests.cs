@@ -123,7 +123,7 @@ public sealed class HighlightsFeedWidthBrowserTests(
             () => {
                 const board = document.querySelector('.event-board-page .events-board').getBoundingClientRect();
                 const heading = document.querySelector('.event-board-heading').getBoundingClientRect();
-                const avatar = document.querySelector('.event-board-page .events-board tr.main-row:not(.is-moment) .avatar, .event-board-page .events-board tr.main-row:not(.is-moment) .avatar-fallback').getBoundingClientRect();
+                const avatar = document.querySelector('.event-board-page .events-board tr.main-row:not(.is-moment) :is(.avatar, .avatar-fallback, .event-crowd-face)').getBoundingClientRect();
                 const calendar = document.querySelector('.event-pulse-rail .event-pulse')?.getBoundingClientRect();
                 const menu = document.querySelector('#lwc-site-header .site-header-actions')?.getBoundingClientRect();
                 // Wide, the feed and its calendar fill the site's column; narrower, the feed stands alone.

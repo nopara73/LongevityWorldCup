@@ -11,6 +11,7 @@ public sealed class WebPushWorkerLifecycleTests(PlaywrightBrowserFixture browser
     [InlineData("400")]
     [InlineData("503")]
     [InlineData("network")]
+    [InlineData("html")]
     [InlineData("provider")]
     [InlineData("timeout")]
     [InlineData("configuration-503")]
@@ -43,12 +44,13 @@ public sealed class WebPushWorkerLifecycleTests(PlaywrightBrowserFixture browser
                     calls.push({ url, body: options.body && JSON.parse(options.body) });
                     if (mode.includes('timeout')) {
                         options.signal.addEventListener('abort', () => { window.aborted = true; });
-                        if (mode === 'configuration-body-timeout') return { ok: true, json: () => new Promise(() => {}) };
+                        if (mode === 'configuration-body-timeout') return { ok: true, status: 200, json: () => new Promise(() => {}) };
                         return new Promise(() => {});
                     }
                     if (mode === 'network') throw new TypeError('offline');
+                    if (mode === 'html') return new Response('<h1>Unavailable</h1>', { headers: { 'Content-Type': 'text/html' } });
                     if (mode !== 'success') return { ok: false, status: Number.parseInt(mode.replace('configuration-', '')) };
-                    return { ok: true, json: async () => ({ publicKey: 'BA' }) };
+                    return { ok: true, status: options.body ? 204 : 200, json: async () => ({ publicKey: 'BA' }) };
                 };
                 const restart = () => {
                     handlers = {};
@@ -126,7 +128,7 @@ public sealed class WebPushWorkerLifecycleTests(PlaywrightBrowserFixture browser
                 };
                 new Function('self', 'fetch', 'Notification', shared)(scope, async (url, options) => {
                     calls.push({ url, body: options.body && JSON.parse(options.body) });
-                    return { ok: true, json: async () => ({ publicKey: 'BA' }) };
+                    return { ok: true, status: options.body ? 204 : 200, json: async () => ({ publicKey: 'BA' }) };
                 }, { permission: scenario === 'revoked' ? 'denied' : 'granted' });
                 new Function('self', 'LwcWebPush', 'importScripts', worker)(scope, scope.LwcWebPush, () => {});
                 if (scenario === 'opted-out') await scope.LwcWebPush.disable(scope.registration);
@@ -169,8 +171,8 @@ public sealed class WebPushWorkerLifecycleTests(PlaywrightBrowserFixture browser
                 } };
                 const fetch = async (url, options) => {
                     calls.push(url);
-                    if (url.endsWith('/subscribe')) { started(); return new Promise(resolve => { release = () => resolve({ ok: true }); }); }
-                    return { ok: !cleanupFails, status: 503 };
+                    if (url.endsWith('/subscribe')) { started(); return new Promise(resolve => { release = () => resolve({ ok: true, status: 204 }); }); }
+                    return { ok: !cleanupFails, status: cleanupFails ? 503 : 204 };
                 };
                 const scope = { registration, addEventListener: (name, handler) => { handlers[name] = handler; } };
                 new Function('self', 'fetch', 'Notification', shared)(scope, fetch, { permission: 'granted' });

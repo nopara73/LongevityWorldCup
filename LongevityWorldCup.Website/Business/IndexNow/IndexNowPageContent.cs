@@ -64,6 +64,12 @@ public sealed class IndexNowPageContent(IWebHostEnvironment environment, string?
         {
             var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
             if (template is not null && !AddTemplate(template, files)) return null;
+            if (dependencies.Article)
+            {
+                AddTemplate("partials/head.html", files);
+                AddTemplate("partials/header.html", files);
+                AddTemplate("partials/footer.html", files);
+            }
             if (template?.EndsWith(".html", StringComparison.Ordinal) == true)
             {
                 AddTemplate("partials/head.html", files);
@@ -101,7 +107,7 @@ public sealed class IndexNowPageContent(IWebHostEnvironment environment, string?
         return (relativePath + ":" + Hash(content.Replace("\r\n", "\n", StringComparison.Ordinal)), partials);
     }
 
-    private readonly record struct PageDependencies(bool Html, bool Ranking, bool Events, bool Challenge, bool Pheno, bool Bortz, bool Api)
+    private readonly record struct PageDependencies(bool Html, bool Ranking, bool Events, bool Challenge, bool Pheno, bool Bortz, bool Api, bool Article)
     {
         public static PageDependencies For(string path)
         {
@@ -111,13 +117,14 @@ public sealed class IndexNowPageContent(IWebHostEnvironment environment, string?
             return new(Html: !path.Contains('.') || path == "/swagger/index.html", Ranking: ranking,
                 Events: path is "/" or "/events" || profile, Challenge: path == "/longevitymaxxing",
                 Pheno: ranking || path == "/pheno-age", Bortz: ranking || path == "/bortz-age",
-                Api: path.StartsWith("/swagger", StringComparison.Ordinal));
+                Api: path.StartsWith("/swagger", StringComparison.Ordinal),
+                Article: path.StartsWith("/highlights/", StringComparison.Ordinal));
         }
 
         public bool Includes(string group) => group switch
         {
             "html" => Html, "ranking" => Ranking, "events" => Events, "challenge" => Challenge,
-            "pheno" => Pheno, "bortz" => Bortz, "api" => Api,
+            "pheno" => Pheno, "bortz" => Bortz, "api" => Api, "article" => Article,
             _ => false
         };
     }

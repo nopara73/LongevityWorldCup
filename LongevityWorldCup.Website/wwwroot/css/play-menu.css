@@ -228,6 +228,12 @@ body.play-route-hydrating .play-hub-main::before {
     box-sizing: border-box;
 }
 
+/* The hidden track cards still need their full height for dock measurements.
+   Keep the loading card in view until that content is actually available. */
+html[data-play-entry="join"][data-initial-view="pending"] {
+    overflow-y: hidden;
+}
+
 /* While a hub entry resolves, its hidden panel keeps its layout; the card
    floats over it instead of a lone spinner, centred on the column. */
 html[data-initial-view="pending"]:not([data-play-entry="start"]) .play-hub-main::before {
@@ -1926,9 +1932,11 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
 .autocomplete-items div {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: min(0.75rem, 12px);
     min-height: 52px;
-    padding: 0.4rem 0.6rem;
+    /* Let enlarged names use the available lines instead of scaling up
+       the gutters and pushing the last line outside the popup. */
+    padding: min(0.4rem, 6px) min(0.6rem, 10px);
 }
 
 .autocomplete-items .athlete-option-thumb {
@@ -2158,6 +2166,16 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
         font-size: 1.15rem;
         padding: 0.55rem 0.6rem;
     }
+}
+
+/* Keep the field in the same space between searches, even when a typo
+   or Escape dismisses the list before the phone keyboard goes away. */
+.flow-input-keyboard-open .play-athlete-panel:has(#playAthleteInput:focus) .play-athlete-visual {
+    display: block;
+    height: 0;
+    margin: 0;
+    overflow: clip;
+    transition: none;
 }
 
 @media (max-height: 480px) {
@@ -2820,6 +2838,13 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
 
     .play-hub-main .play-join-foot .play-join-actions:not(.flow-action-stack--docked) #joinTrackBackBtn {
         background: var(--lwc-surface);
+    }
+
+    /* A dock covers the whole row. Its reserve must follow the challenge
+       link, even when the link and the inline Back button fit side by side. */
+    .play-hub-main .play-join-foot > .flow-action-dock-placeholder:not([hidden]) {
+        flex: 0 0 100%;
+        order: 1;
     }
 
     .play-hub-main .play-join-foot .play-join-challenge-note {

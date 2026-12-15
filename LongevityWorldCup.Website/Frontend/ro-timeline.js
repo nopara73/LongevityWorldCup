@@ -135,8 +135,10 @@
         const observer = new IntersectionObserver(entries => entries.forEach(entry => {
             if (!entry.isIntersecting) return;
             observer.unobserve(entry.target);
+            // A jump straight to the reading position skips the entrance.
+            if (entry.boundingClientRect.top < window.innerHeight - 88) entry.target.classList.remove('ro-reveal');
             reveal(entry.target);
-        }), { rootMargin: '0px 0px -12% 0px', threshold: 0 });
+        }), { rootMargin: '0px 0px 112px 0px' });
         bands.forEach(band => {
             // Anything already on screen when the script runs stays put: no flash, no late entrance.
             if (band.getBoundingClientRect().top < fold) {
@@ -252,27 +254,24 @@
         return item;
     };
 
-    // Scores count up from zero in the board's own rhythm, then settle on the exact text.
+    // Keep scores readable throughout the race. Only the bars and positions move.
     const entranceTimers = new Set();
-    const frames = new Set();
-    const showScore = (element, value, decimals) => {
-        const text = formatScore(value, decimals);
-        if (element.textContent !== text) element.textContent = text;
+    // A continuous flick can cross the approach and reading positions
+    // in separate frames. Stop the race before the reader reaches its rows.
+    let readAt = Infinity;
+    const followEntrance = () => {
+        if (window.scrollY >= readAt) settleEntrance();
     };
     const later = (callback, delay) => {
         const id = setTimeout(() => { entranceTimers.delete(id); callback(); }, delay);
         entranceTimers.add(id);
     };
-    const nextFrame = callback => {
-        const id = requestAnimationFrame(time => { frames.delete(id); callback(time); });
-        frames.add(id);
-    };
     const settleEntrance = () => {
         if (standings.classList.contains('is-settled')) return;
+        window.removeEventListener('scroll', followEntrance);
+        window.removeEventListener('resize', settleEntrance);
         entranceTimers.forEach(clearTimeout);
         entranceTimers.clear();
-        frames.forEach(cancelAnimationFrame);
-        frames.clear();
         standings.classList.remove('is-playing');
         standings.classList.add('is-settled', 'is-in');
         standings.querySelectorAll('.is-overtaking').forEach(row => row.classList.remove('is-overtaking'));
@@ -281,35 +280,22 @@
             void standings.offsetWidth;
             standings.getAnimations({ subtree: true }).forEach(animation => animation.cancel());
         }
-        standings.querySelectorAll('[data-value]').forEach(element => {
-            showScore(element, Number(element.dataset.value), Number(element.dataset.decimals));
-        });
-    };
-    const countUp = (element, delay) => {
-        if (!element.hasAttribute('data-value')) return;
-        const value = Number(element.dataset.value);
-        const decimals = Number(element.dataset.decimals);
-        if (!Number.isFinite(value)) return;
-        const duration = 720;
-        const start = performance.now() + delay;
-        showScore(element, 0, decimals);
-        const frame = time => {
-            const t = Math.min(1, Math.max(0, (time - start) / duration));
-            const eased = 1 - Math.pow(1 - t, 3);
-            showScore(element, value * eased, decimals);
-            if (t < 1) nextFrame(frame);
-        };
-        later(() => nextFrame(frame), delay);
     };
 
     const ease = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
     const settle = 'cubic-bezier(0.34, 1.4, 0.64, 1)';
 
     const playEntrance = (rows, steps, boardRows) => {
-        if (!moving() || typeof Element.prototype.animate !== 'function' || standings.classList.contains('is-settled') || document.hidden) {
+        const boardTop = standings.getBoundingClientRect().top;
+        if (!moving() || typeof Element.prototype.animate !== 'function' || standings.classList.contains('is-settled')
+            || document.hidden || !standings.classList.contains('ro-reveal')
+            || boardTop < window.innerHeight - 88) {
             settleEntrance();
             return;
         }
+        readAt = window.scrollY + boardTop - window.innerHeight + 160;
+        window.addEventListener('scroll', followEntrance, { passive: true });
+        window.addEventListener('resize', settleEntrance);
         standings.classList.add('is-playing');
         // Podium: third, then second, then the champion lands last for the biggest moment.
         const order = [3, 2, 1];
@@ -325,8 +311,6 @@
             step.querySelectorAll('.ro-step-name, .ro-step-score').forEach(text => text.animate(
                 [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
                 { duration: 260, delay: delay + 260, easing: ease, fill: 'backwards' }));
-            const score = step.querySelector('.ro-step-score');
-            if (score) countUp(score, delay + 260);
             if (step.dataset.place === '1') {
                 later(() => step.classList.add('is-crowned'), delay + 520);
             }
@@ -349,8 +333,6 @@
                     { opacity: 1, transform: 'none' }
                 ],
                 { duration: offset ? 760 : 460, delay, easing: ease, fill: 'backwards' });
-            const score = item.querySelector('.ro-row-score');
-            if (score) countUp(score, delay + 200);
             // A climber passes over the rows it overtakes.
             if (offset > 0) later(() => item.classList.add('is-overtaking'), delay);
             later(() => {

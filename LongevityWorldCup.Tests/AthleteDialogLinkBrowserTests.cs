@@ -655,7 +655,7 @@ public sealed class AthleteDialogLinkBrowserTests(
 
         var page = await context.NewPageAsync();
         page.SetDefaultTimeout(15_000);
-        await page.GotoAsync("/pheno-age", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await BioageFlowBrowserTests.OpenCalculatorForResultRevealAsync(page, "/pheno-age");
         await AssertSharedDialogInstalledAsync(page);
         await page.WaitForSelectorAsync(".flow-action-stack--docked");
         await page.WaitForFunctionAsync("() => Boolean(window.LwcBioAgeRankPreview)");

@@ -741,7 +741,7 @@
     /* Bands below the fold arrive as they scroll in. */
     .ro-timeline.ro-reveal > :not(script),
     .ro-actions.ro-reveal > * {
-        transition: opacity 420ms var(--ro-ease-out), transform 420ms var(--ro-ease-out);
+        transition: opacity 180ms var(--ro-ease-out), transform 260ms var(--ro-ease-out);
     }
 
     .ro-timeline.ro-reveal:not(.is-in) > :not(script),
@@ -750,8 +750,8 @@
         transform: translateY(16px);
     }
 
-    .ro-timeline.ro-reveal > .ro-timeline-note { transition-delay: 240ms; }
-    .ro-actions.ro-reveal > :nth-child(2) { transition-delay: 90ms; }
+    .ro-timeline.ro-reveal > .ro-timeline-note { transition-delay: 96ms; }
+    .ro-actions.ro-reveal > :nth-child(2) { transition-delay: 24ms; }
 
     /* Once the band is in, each meter fills to today's progress, one deadline after another. */
     .ro-milestones li:nth-child(2) { --ro-i: 1; }

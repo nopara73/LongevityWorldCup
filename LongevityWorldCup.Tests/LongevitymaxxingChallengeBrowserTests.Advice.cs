@@ -34,7 +34,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             calls++;
             var payload = JsonNode.Parse(route.Request.PostData!)!;
             Assert.Equal(id, (string?)payload["replyId"]);
-            await FulfillJsonAsync(route, state.ToJsonString());
+            await FulfillReplyMutationAsync(route, state.ToJsonString());
         });
         var page = await OpenDiscussionWorkspaceAsync(context, state);
         var post = page.Locator("#lmxNotes > .lmx-advice-post");
@@ -86,7 +86,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             state["notes"] = answered["notes"]!.DeepClone();
             state["public"] = answered["public"]!.DeepClone();
             state["updatedDiscussionThread"] = state["notes"]!.AsArray().Single(note => note!["advice"] != null)!.DeepClone();
-            await FulfillJsonAsync(route, state.ToJsonString());
+            await FulfillReplyMutationAsync(route, state.ToJsonString());
         });
         var page = await OpenDiscussionFeedAsync(context, state, automatic: false);
         var errors = new List<string>();
@@ -226,7 +226,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             state["notes"] = answered["notes"]!.DeepClone();
             state["public"] = answered["public"]!.DeepClone();
             state["updatedDiscussionThread"] = state["notes"]!.AsArray().Single(note => note!["advice"] != null)!.DeepClone();
-            await FulfillJsonAsync(route, state.ToJsonString());
+            await FulfillReplyMutationAsync(route, state.ToJsonString());
         });
         try
         {
@@ -311,6 +311,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             var payload = JsonNode.Parse(route.Request.PostData!)!;
             Assert.Equal(AdviceStory, payload["story"]!.GetValue<string>());
             if (++publishCalls == 1) { await route.FulfillAsync(new() { Status = 503, ContentType = "application/json", Body = "{\"message\":\"Temporarily unavailable.\"}" }); return; }
+            if (publishCalls == 2) { await FulfillJsonAsync(route, state.ToJsonString()); return; }
             state = AdviceBrowserState(0);
             state["notes"]![0]!["note"] = AdviceCheckInNote;
             state["public"]!["notes"]![0]!["note"] = AdviceCheckInNote;
@@ -349,6 +350,9 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(dialog.Locator("textarea")).ToHaveValueAsync(AdviceStory);
         await dialog.Locator("button[type=submit]").ClickAsync();
         await Assertions.Expect(dialog.Locator(".lmx-status")).ToContainTextAsync("Your story is kept");
+        await Assertions.Expect(dialog.Locator("textarea")).ToHaveValueAsync(AdviceStory);
+        await dialog.Locator("button[type=submit]").ClickAsync();
+        await Assertions.Expect(dialog.Locator(".lmx-status")).ToContainTextAsync("Couldn’t confirm");
         await Assertions.Expect(dialog.Locator("textarea")).ToHaveValueAsync(AdviceStory);
         await dialog.Locator("button[type=submit]").ClickAsync();
         await Assertions.Expect(dialog).ToBeHiddenAsync();
@@ -501,7 +505,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             Assert.True(payload["isAdvice"]!.GetValue<bool>());
             Assert.Null(payload["adviceRootId"]);
             state = AdviceBrowserState(2, advisor: true, higherId: payload["replyId"]!.GetValue<string>());
-            await FulfillJsonAsync(route, state.ToJsonString());
+            await FulfillReplyMutationAsync(route, state.ToJsonString());
         });
         var page = await OpenDiscussionWorkspaceAsync(context, state);
         var errors = new List<string>();
@@ -646,7 +650,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await context.RouteAsync("**/api/longevitymaxxing/discussion/replies", async route =>
         {
             submitted = JsonNode.Parse(route.Request.PostData!);
-            await FulfillJsonAsync(route, state.ToJsonString());
+            await FulfillReplyMutationAsync(route, state.ToJsonString());
         });
         var page = await OpenDiscussionWorkspaceAsync(context, state);
         await page.GotoAsync("/longevitymaxxing#discussion/post/p1/22/reply/old-comment");
@@ -718,7 +722,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
                 return;
             }
             submitted = JsonNode.Parse(route.Request.PostData!);
-            await FulfillJsonAsync(route, state.ToJsonString());
+            await FulfillReplyMutationAsync(route, state.ToJsonString());
         });
         await context.AddInitScriptAsync("localStorage.setItem('lmxAccessToken','browser-token')");
         await context.RouteAsync("**/api/longevitymaxxing/state", route => FulfillJsonAsync(route, state["public"]!.ToJsonString()));
@@ -753,6 +757,12 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         JsonNode? edited = null;
         await context.RouteAsync("**/api/longevitymaxxing/advice/edit", async route =>
         {
+            if (edited is null)
+            {
+                edited = JsonNode.Parse(route.Request.PostData!);
+                await FulfillJsonAsync(route, state.ToJsonString());
+                return;
+            }
             edited = JsonNode.Parse(route.Request.PostData!);
             var updated = state["notes"]![0]!.DeepClone();
             updated["advice"]!["story"] = edited!["story"]!.GetValue<string>();
@@ -785,6 +795,9 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await edit.ClickAsync();
         await input.FillAsync(story);
         await input.PressAsync("Control+Enter");
+        await Assertions.Expect(post.Locator(".lmx-advice-story-editor .lmx-status")).ToContainTextAsync("Couldn’t confirm");
+        await Assertions.Expect(input).ToHaveValueAsync(story);
+        await input.PressAsync("Control+Enter");
         await Assertions.Expect(post.Locator(".lmx-advice-story-editor")).ToHaveCountAsync(0);
         await Assertions.Expect(post.Locator(".lmx-advice-story")).ToContainTextAsync(story);
         await Assertions.Expect(edit).ToBeVisibleAsync();
@@ -805,7 +818,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         JsonNode? edited = null;
         var saveStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseSave = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await context.RouteAsync("**/api/longevitymaxxing/discussion/replies", route => FulfillJsonAsync(route, refreshed.ToJsonString()));
+        await context.RouteAsync("**/api/longevitymaxxing/discussion/replies", route => FulfillReplyMutationAsync(route, refreshed.ToJsonString()));
         await context.RouteAsync("**/api/longevitymaxxing/advice/edit", async route =>
         {
             edited = JsonNode.Parse(route.Request.PostData!);
