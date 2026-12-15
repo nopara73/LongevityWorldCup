@@ -2196,7 +2196,7 @@
         --gma-bezel-gap: 7px;
         --gma-dock-height: 2.75rem;
         --gma-thumb: 44px;
-        --gma-track: 2rem;
+        --gma-track: min(2rem, var(--gma-thumb));
         grid-template-columns: auto minmax(0, 540px);
         grid-template-rows: minmax(min-content, 1fr);
         justify-content: center;
@@ -2223,10 +2223,10 @@
 
     #detailsModal .modal-content.guess-mode .gma-card {
         --gma-ruler-room: .75rem;
-        --gma-slider-gap: .55rem;
+        --gma-slider-gap: 9px;
         width: 100%;
         --gma-card-inset: .9rem;
-        padding: .7rem var(--gma-card-inset) .8rem;
+        padding: 11px var(--gma-card-inset) 13px;
     }
 
     /* Wrap the words between the medals before giving each medal its own row. */

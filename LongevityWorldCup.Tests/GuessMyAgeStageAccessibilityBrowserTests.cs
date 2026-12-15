@@ -300,6 +300,7 @@ public sealed class GuessMyAgeStageAccessibilityBrowserTests(
     [Theory]
     [InlineData(24, 31, 200)]
     [InlineData(129, 128, 100)]
+    [InlineData(129, 128, 200)]
     [InlineData(129, 130, 200)]
     public async Task CrowdedRuler_KeepsBothNumbersOnTheirOwnSideOfTheMiss(int guess, int actual, int textPercent)
     {
@@ -329,7 +330,7 @@ public sealed class GuessMyAgeStageAccessibilityBrowserTests(
 
         // Resize a settled result through desktop, a short screen and back to the phone.
         var shortScreen = textPercent == 100 ? (568, 320) : (320, 700);
-        foreach (var (width, height) in new[] { (320, 844), (1440, 900), shortScreen, (320, 844) })
+        foreach (var (width, height) in new[] { (320, 844), (1440, 900), (640, 360), shortScreen, (320, 844) })
         {
             await page.SetViewportSizeAsync(width, height);
             await page.WaitForFunctionAsync(
