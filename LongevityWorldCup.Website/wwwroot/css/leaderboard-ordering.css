@@ -147,7 +147,9 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
         height:auto !important; background:var(--lwc-surface-accent);
     }
 
-    /* Rank and athlete occupy the first two tracks. Let the visible values
+    /* Scope :has() to the heading. Pressing an athlete link should not
+       invalidate the column layout of every row.
+       Rank and athlete occupy the first two tracks. Let the visible values
        flow into the rest in selection order, across or down. Name is already
        present, and the score precedes the extra fields in the source. */
     #athleteLeaderboard.leaderboard--ordered > table > :is(thead,tbody) > tr {
@@ -157,8 +159,10 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
         --order-column-gap:.75rem; --order-value-gap:0; --order-name-gap:.5rem;
     }
     #athleteLeaderboard.leaderboard--ordered[data-order-columns="2"] > table > :is(thead,tbody) > tr,
-    #athleteLeaderboard.leaderboard--ordered[data-order-columns="1"]:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"])) > table > :is(thead,tbody) > tr { --order-value-count:2; }
-    #athleteLeaderboard.leaderboard--ordered[data-order-columns="1"]:has(th[data-order-key="metric"][data-order-level="2"]) > table > :is(thead,tbody) > tr { --order-score-order:1; }
+    #athleteLeaderboard.leaderboard--ordered[data-order-columns="1"] > table > thead:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"])) > tr,
+    #athleteLeaderboard.leaderboard--ordered[data-order-columns="1"] > table > thead:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"])) + tbody > tr { --order-value-count:2; }
+    #athleteLeaderboard.leaderboard--ordered[data-order-columns="1"] > table > thead:has(th[data-order-key="metric"][data-order-level="2"]) > tr,
+    #athleteLeaderboard.leaderboard--ordered[data-order-columns="1"] > table > thead:has(th[data-order-key="metric"][data-order-level="2"]) + tbody > tr { --order-score-order:1; }
     #athleteLeaderboard.leaderboard--ordered > table > thead > tr,
     #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] {
         display:grid; grid-template-columns:var(--order-tracks); grid-template-areas:none;
@@ -197,8 +201,8 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
     }
     .leaderboard--ordered .athlete-td :is(.badge-section,.athlete-name-links) { display:none; }
     #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > .age-reduction-td { order:var(--order-score-order,0); grid-column:var(--order-value-column); grid-row:var(--order-value-row); text-align:right; align-items:flex-end; }
-    #athleteLeaderboard.leaderboard--ordered:not([data-order-columns="0"]):not(:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"]))) > table > thead > tr > th[data-order-key="metric"],
-    #athleteLeaderboard.leaderboard--ordered:not([data-order-columns="0"]):not(:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"]))) > table > tbody > tr[data-athlete-name] > .age-reduction-td { display:none; }
+    #athleteLeaderboard.leaderboard--ordered:not([data-order-columns="0"]) > table > thead:not(:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"]))) > tr > th[data-order-key="metric"],
+    #athleteLeaderboard.leaderboard--ordered:not([data-order-columns="0"]) > table > thead:not(:has(th[data-order-key="metric"]:is([data-order-level="1"],[data-order-level="2"]))) + tbody > tr[data-athlete-name] > .age-reduction-td { display:none; }
     #athleteLeaderboard.leaderboard--ordered .athlete-name { padding-inline:0; font-size:.95rem; line-height:1.25; }
     .leaderboard--ordered .athlete-td .rank-change :is(.new-bubble,.rank-arrow) {
         z-index:2; left:auto; right:-3px; top:auto; bottom:-3px; transform:none; width:14px; height:14px;
@@ -239,8 +243,8 @@ th[data-order-direction="asc"] .order-indicator svg { transform:rotate(180deg); 
     /* Only a second value shares the line. A score paired with the athlete's
        name is the sole result and keeps its normal size. */
     #athleteLeaderboard.leaderboard--ordered > table > tbody > tr[data-athlete-name] > .leaderboard-order-value ~ .leaderboard-order-value,
-    #athleteLeaderboard.leaderboard--ordered:has(th[data-order-key="metric"][data-order-level="1"]) > table > tbody > tr[data-athlete-name] > .leaderboard-order-value { font-size:.8rem; color:var(--lwc-muted); }
-    #athleteLeaderboard.leaderboard--ordered[data-order-columns="1"]:has(th[data-order-key="metric"][data-order-level="2"]) > table > tbody > tr[data-athlete-name] > .age-reduction-td .age-reduction { font-size:.8rem; }
+    #athleteLeaderboard.leaderboard--ordered > table > thead:has(th[data-order-key="metric"][data-order-level="1"]) + tbody > tr[data-athlete-name] > .leaderboard-order-value { font-size:.8rem; color:var(--lwc-muted); }
+    #athleteLeaderboard.leaderboard--ordered[data-order-columns="1"] > table > thead:has(th[data-order-key="metric"][data-order-level="2"]) + tbody > tr[data-athlete-name] > .age-reduction-td .age-reduction { font-size:.8rem; }
 }
 /* Stack before the longest selected heading outgrows its sort button. */
 @container ordered-board (max-width:18.75em) {
