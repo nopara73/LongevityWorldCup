@@ -1922,7 +1922,9 @@ public sealed class AestheticSystemBrowserTests(
                         };
                     }
                     """, new { Width = width, Results = results,
-                        DeepStack = !results && condition.Value == 18.75,
+                        // At 32em the then-by value stacks under the order-by value at the end of the
+                        // athlete's line; at 18.75em the values drop under the athlete.
+                        DeepStack = !results && condition.Value == 32,
                         IdentityStack = !results && condition.Value == 10 });
                 Assert.Equal(width, diagnostics.ContainerWidth, 1);
                 Assert.True(diagnostics.IsCompact == (width <= threshold),
