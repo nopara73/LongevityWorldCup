@@ -672,7 +672,7 @@
 .events-board .event-crowd{
     display:inline-flex;
     min-height:44px;
-    max-width:100%;
+    max-width:calc(100% - 4px);
     align-items:center;
     vertical-align:middle;
     margin-inline-end:4px;
@@ -717,6 +717,7 @@
     flex:none;
     place-items:center;
     min-width:32px;
+    min-height:1.3em;
     height:32px;
     box-sizing:border-box;
     padding:0 min(.45rem,7px);
