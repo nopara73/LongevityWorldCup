@@ -316,8 +316,12 @@ interface Window {
         return clock === 'pheno' ? phenoFields : bortzFields;
     }
 
+    function panelPrefillKeys(clock: BioageClock): string[] {
+        return ['Year', 'Month', 'Day', 'Date', ...Object.keys(panelFields(clock))];
+    }
+
     function hasPanelPrefill(clock: BioageClock, params: URLSearchParams): boolean {
-        return ['Year', 'Month', 'Day', 'Date', ...Object.keys(panelFields(clock))].some(key => params.has(key));
+        return panelPrefillKeys(clock).some(key => params.has(key));
     }
 
     function fillPanelFromUrl(clock: BioageClock, params: URLSearchParams, updateDays: () => void): void {
@@ -994,9 +998,10 @@ interface Window {
         });
     }
 
-    function saveBioageDraft(controller: BioageBiomarkerEntryController): void {
+    function saveBioageDraft(controller: BioageBiomarkerEntryController): boolean {
+        if (controller.saveTimer) window.clearTimeout(controller.saveTimer);
         controller.saveTimer = 0;
-        if (!canPersistBioageDraft(controller) || !controller.draftKey) return;
+        if (!canPersistBioageDraft(controller) || !controller.draftKey) return false;
         const draft: BioageDraft = {
             version: BIOAGE_DRAFT_VERSION,
             clock: controller.clock,
@@ -1007,8 +1012,9 @@ interface Window {
             ...(controller.athleteName ? { athleteName: controller.athleteName } : {})
         };
 
-        setSessionItem(controller.draftKey, JSON.stringify(draft));
-        controller.hasPersistedDraft = getSessionItem(controller.draftKey) !== null;
+        if (!setSessionItem(controller.draftKey, JSON.stringify(draft))) return false;
+        controller.hasPersistedDraft = true;
+        return true;
     }
 
     function scheduleBioageDraftSave(controller: BioageBiomarkerEntryController): void {
@@ -1579,10 +1585,21 @@ interface Window {
         };
         controller.form.addEventListener('input', validateNumber, true);
         controller.form.addEventListener('change', validateNumber, true);
+        const params = new URLSearchParams(location.search);
+        let prefilled = params.get('fake') !== '1' && hasPanelPrefill(controller.clock, params);
         const recordDraftInput = (event: Event) => {
             if (!controller.restoring) clearStoredBiomarkerHandoff();
             captureBioageDraftEdit(controller, event.target);
             syncBiomarkerCompletion(controller);
+            // A fresh link wins over an older draft. Once the first edit is saved,
+            // Back and reload should resume it without replaying the link's values.
+            if (prefilled && saveBioageDraft(controller)) {
+                const url = new URL(location.href);
+                panelPrefillKeys(controller.clock).forEach(key => url.searchParams.delete(key));
+                history.replaceState(history.state, '', url);
+                prefilled = false;
+                return;
+            }
             scheduleBioageDraftSave(controller);
         };
 
