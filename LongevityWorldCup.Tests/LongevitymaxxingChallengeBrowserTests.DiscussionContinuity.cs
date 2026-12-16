@@ -255,7 +255,10 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await owned.Locator("textarea").PressAsync("Control+Enter");
         Assert.Equal("Thanks @Ari Able ", await owned.Locator("textarea").InputValueAsync());
         await Assertions.Expect(owned.Locator("[data-reply-edit-submit]")).ToHaveTextAsync("Save reply");
-        await Assertions.Expect(owned.Locator("[data-reply-count]")).ToHaveTextAsync("17/240");
+        await Assertions.Expect(owned.Locator("[data-reply-count]")).ToHaveTextAsync("16/240");
+        await owned.Locator("textarea").PressSequentiallyAsync("for");
+        await Assertions.Expect(owned.Locator("textarea")).ToHaveValueAsync("Thanks @Ari Able for");
+        await Assertions.Expect(owned.Locator("[data-reply-count]")).ToHaveTextAsync("20/240");
     }
 
     [Theory]
