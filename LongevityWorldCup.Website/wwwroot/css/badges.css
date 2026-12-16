@@ -289,8 +289,7 @@ a.badge-class,.badge-class.badge-clickable,.badge-class[data-clickable="true"],.
     #detailsModal .modal-badge-strip .badge-class.badge-family-domain{width:56px}
     #detailsModal .modal-badge-strip .modal-badge-name{font-size:.68rem}
     #detailsModal .modal-badge-explainer{font-size:.8rem;padding:.65rem .8rem}
-    #detailsModal .modal-badge-strip .badge-class{pointer-events:none}
-    #detailsModal .modal-badge-strip .badge-class.badge-podcast{pointer-events:auto!important;cursor:pointer!important}
+    #detailsModal .modal-badge-toggle .badge-class{pointer-events:none}
 }
 
 /* Name links borrow the badge box but are bare icons: no coin sheen or ring. */
