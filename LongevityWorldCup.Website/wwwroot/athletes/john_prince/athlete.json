@@ -65,7 +65,16 @@
       "McvFL": 90.6,
       "RdwPc": 12.1,
       "AlpUL": 55,
-      "Wbc1000cellsuL": 3.8
+      "Wbc1000cellsuL": 3.8,
+      "NeutrophilPc": 50.3,
+      "MonocytePc": 8.1,
+      "Rbc10e12L": 4.78,
+      "MchPg": 31,
+      "UreaMmolL": 6.069260978222063,
+      "Hba1cMmolMol": 32.24055,
+      "CholesterolMmolL": 5.456426170157744,
+      "AltUL": 13,
+      "ShbgNmolL": 33
     }
   ],
   "Division": "Men's",
