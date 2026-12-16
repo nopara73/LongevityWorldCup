@@ -79,6 +79,20 @@ public sealed class LegacyUrlCompatibilityTests(TestWebApplicationFactory factor
     }
 
     [Theory]
+    [InlineData("alex_bukh/proof_3.bmp", "alex_bukh/proof_3.webp")]
+    [InlineData("healthoptimisers/proof_6.png", "healthoptimisers/proof_6.jpg")]
+    public async Task RenamedProofsKeepVersionedOriginalAndPreviewLinks(string previous, string current)
+    {
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        foreach (var prefix in new[] { "/athletes/", "/api/proof-previews/" })
+        {
+            using var response = await client.GetAsync(prefix + previous + "?v=123");
+            Assert.Equal(HttpStatusCode.MovedPermanently, response.StatusCode);
+            Assert.Equal(prefix + current + "?v=123", response.Headers.Location?.OriginalString);
+        }
+    }
+
+    [Theory]
     [InlineData("GET", 301)]
     [InlineData("HEAD", 301)]
     [InlineData("POST", 308)]
