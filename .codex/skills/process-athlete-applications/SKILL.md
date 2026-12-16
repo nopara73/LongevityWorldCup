@@ -1,13 +1,13 @@
 ---
 name: process-athlete-applications
-description: Review LWC athlete application, result, and profile-update emails; verify existing-athlete requests, inspect proofs, and prepare replies while preserving unread state and exact Gmail threading. Process all unprocessed submissions unless a target or limit is specified. Finalize accepted changes and send replies only after explicit approval.
+description: Review LWC application, result and profile-update emails. Verify athlete requests and proofs, preserve Gmail threads and unread state, and prepare replies for explicit approval.
 ---
 
 # Process Athlete Submissions
 
 ## Operating Invariants
 
-- Read `UBIQUITOUS_LANGUAGE.md`. Use Gmail connector tools for discovery, history, metadata, and draft scaffolds; discover unloaded tools before browser workarounds. Use the Codex in-app Browser for send-as selection and the bundled raw Gmail helper for ZIPs.
+- Use [the glossary](../../../UBIQUITOUS_LANGUAGE.md) for competition terms. Use the Gmail connector for discovery, history, metadata and drafts, the in-app browser for sender selection and the bundled helper for ZIPs.
 - Record the current submission's Gmail `thread_id` as `expectedThreadId`. Saved-draft, send-result, and sent-message thread IDs must each equal it exactly. Recipient, subject, and `SENT` labels are insufficient. Never fall back to Compose, an unthreaded draft, or historical correspondence as the reply destination. Stop on missing/mismatched thread IDs; after a send, report the incident without claiming success or retrying without fresh approval.
 - Keep new or unapproved current submission messages `UNREAD` through review and approval. After an explicitly approved reply is sent and its exact thread is verified, mark only its automated LWC submission notice read if the reply is not answering an athlete-authored message. Actual athlete correspondence, uncertain message types, and failed/unverified sends stay `UNREAD`; verify/restore that state. Preserve previously approved read states of unchanged automated notices, including ledger-only reassessments. These are the only permitted label mutations; never archive, trash, remove other labels, or change related-history unread state.
 - Never send, commit, or push without explicit approval of the prepared summary and draft. Preserve unrelated work and stage only accepted changes.
@@ -72,25 +72,25 @@ Hi {firstName}, for security reasons can you confirm you've submitted {the new r
 
 ## Prepare Files
 
-Enter only after any existing-athlete security gate is satisfied. Review the complete application and every proof before requesting payment, even when the audit says unpaid. Unpaid status does not block private ZIP/file/proof review; it still blocks acceptance unless payment is reasonably supported or explicitly waived. Resolve confirmed evidence/eligibility blockers first and ask the applicant to hold off paying while those remain.
+After any required security confirmation, review the whole application and every proof even if unpaid. Resolve evidence and eligibility issues before requesting payment. Acceptance requires reasonable evidence of any fee due or an explicit waiver.
 
-Download ZIPs only through the bundled helper, never Gmail `read_attachment`, Chrome, Computer Use, web attachment controls/URLs, or browser fetch/XHR/downloads. Unsupported ZIP responses and oversized MIME output are expected connector limitations, not fallback authorization. Diagnose/fix the helper path; if still blocked, report it. Manual download requires the user to choose that fallback.
+Download ZIPs only with the bundled helper. If it fails, diagnose it and report any remaining blocker. Only the user can choose a manual fallback.
 
-Save ZIPs under `LongevityWorldCup.Website/wwwroot/athletes/`. Inspect same-named ZIPs/folders before replacement; never overwrite unrelated work. For a returning new applicant, restore its pending folder only if no tracked or unrelated destination exists.
+ApplicationReviewer extracts or merges **every** ZIP in `LongevityWorldCup.Website/wwwroot/athletes/` and deletes each processed ZIP. Run it only with the intended ZIPs present. Check for name collisions and restore a returning applicant's pending folder only into an absent destination.
 
-Read the parent message with the connector for the message ID and exact filename. Prefer `--filename`; use `--attachment-id` only if filenames are missing/ambiguous because attachment IDs may change between reads. From the solution root:
+Use the parent message ID and exact filename from Gmail. Attachment IDs can change between reads. Duplicate MIME filenames remain ambiguous even with `--attachment-id`. Run from the solution root.
 
 ```powershell
-node .\.codex\skills\process-athlete-applications\scripts\download-gmail-attachment-raw.mjs --message-id {gmail_message_id} --filename "{attachment_filename}" --out .\LongevityWorldCup.Website\wwwroot\athletes\
+node .\.codex\skills\process-athlete-applications\scripts\download-gmail-attachment-raw.mjs --message-id "{gmail_message_id}" --filename "{attachment_filename}" --out .\LongevityWorldCup.Website\wwwroot\athletes\
 ```
 
-Add `--thread-id <codex-thread-id>` if inference fails. The helper starts temporary `codex app-server`, requests Gmail `read_email` with `include_raw_mime=true`, writes attachment bytes locally, and reports `savedPath`, `filename`, `mimeType`, `size`, and `sha256`. Require `application/zip`, plausible size, and a locally readable ZIP.
+Verify the saved filename, `application/zip` type, plausible size and local ZIP readability before running the reviewer.
 
 ```powershell
 dotnet run --project .\LongevityWorldCup.ApplicationReviewer\LongevityWorldCup.ApplicationReviewer.csproj
 ```
 
-The reviewer scans every `*.zip` in the athletes directory, extracts/merges folders, deletes ZIPs, starts `https://localhost:7080` if needed, and opens Chrome incognito and Explorer. Build relevant projects if needed and retry. Identify changed folders against the email key, ZIP name, and `git status`. After review/validation, move unapproved new folders back to the pending path and recheck status.
+The reviewer verifies the checkout and preview before extraction. Match changed folders to the email key, ZIP name and `git status`. Return unapproved new folders to the pending path.
 
 ## JSON and Proofs
 
@@ -98,22 +98,18 @@ Before redacting an existing athlete's new proofs, check their prior privacy req
 
 Parse `athlete.json`; compare email audit fields and visible proofs. Check identity/profile metadata (name/display name, division, flag, personal link, media contact, Why), plausible DOB/test chronology, numeric biomarkers in expected units, profile-image filename matching the folder key, and present `proof_*.ext` evidence for results. Append new records without replacing unrelated history.
 
-Before approval/publication, review `Name` and `DisplayName` casing. Correct accidental all-caps personal names in the canonical JSON fields, using natural casing supported by the application and human correspondence; do not merely hide the problem with CSS or a display-name override. Preserve deliberate handles/acronyms, already-correct casing, diacritics, initials, apostrophes, hyphens, and name particles. Never blindly title-case every name or invent spelling/accents. Keep folder keys, profile slugs, asset filenames, contact addresses, source proofs, and quoted correspondence unchanged. Record the before/after name in the private review and approval summary; after publication verify that the profile, roster, and highlights resolve the corrected name.
+Correct accidental all-caps personal names in `Name` and `DisplayName` using the application and correspondence. Preserve intentional casing, handles, acronyms, diacritics, initials, punctuation and particles. Never guess spelling or apply blanket title case. Leave keys, slugs, filenames, addresses, proofs and quotes unchanged. Record both versions in the private review and approval summary. Verify the corrected name on the published profile, roster and highlights.
 
-A plausible-year December 31 DOB is an allowed privacy placeholder; never replace it with the exact DOB on a proof. Full applications require DOB. Use these sources when uncertain:
+Full applications require DOB. Keep a plausible December 31 privacy placeholder even when a proof shows the exact date.
 
-- `LongevityWorldCup.Website/Business/ApplicantData.cs`: submitted fields.
-- `LongevityWorldCup.Website/Controllers/ApplicationController.cs`: audit/ZIP generation.
-- `LongevityWorldCup.Website/Tools/PhenoStatsCalculator.cs`: clock requirements.
-- `LongevityWorldCup.Documentation/Ruleset.md`: competition rules.
+Check each scored record against [BiomarkerPanelRequirements.cs](../../../LongevityWorldCup.Website/Business/BiomarkerPanelRequirements.cs). Bortz requires all 9 pheno fields plus 13 more. Both require `Wbc1000cellsuL`. Store `MonocytePc` and `NeutrophilPc` as percentages so the site can derive counts from WBC.
 
 Visually inspect every proof image/PDF page; OCR is supplementary. For each record:
 
 - Verify ownership, collection/test date, each value/unit, and required biomarkers against coherent same-day evidence. Required markers may be documented across reports from that day; do not impose a same-blood-draw requirement or combine different test dates or unrelated evidence. Convert units only when the source unit is clear.
 - Correct unambiguous clerical errors locally (collection versus report date, mistyped value); disclose substantive corrections. Keep tiny conversion/rounding adjustments in the private review, not athlete emails. Uncertain values, units, or medical interpretation need human judgment.
-- For limit-qualified results, read and apply the current detection-limit section of `LongevityWorldCup.Documentation/Ruleset.md`. Use the LoD only when the lab confirms the sample's result was below it. For a result reported below the LoQ, use the LoQ unless the lab also confirms the result was below the LoD. Both limits must apply to the assay used for that sample. Accept a numerical result instead only when the lab validates it as quantitatively reliable; an unvalidated raw instrument reading is not sufficient.
-- Do not substitute a lower limit based only on generic instrument specifications, another test, historical results, or a better projected rank. A `<0.1 mg/L` report alone does not justify using an LoD of `0.06 mg/L`. Do not interpret `0` or `<0` as a measured zero or as confirmation that the sample was below a particular LoD. If CRP's applicable limit is unknown, retain the competition default `1 mg/L`. A usable stated limit remains valid (CRP `<0.5 mg/L` becomes `"CrpMgL": 0.5`); do not reject/remove a result solely because of its qualifier.
-- Record the original result/qualifier and units, supporting report or lab confirmation, chosen scoring input, and whether it is a validated numerical result, LoD substitution, LoQ substitution, or CRP default in the private review. Substituted limits are scoring inputs, not measured concentrations. Disclose changed submission values and their basis in the approval summary and substantive correction reply; keep the normal approval gates.
+- For results reported below a limit, apply the [Ruleset's detection limits](../../../LongevityWorldCup.Documentation/Ruleset.md#how-are-lab-detection-limits-handled-in-the-competition) for that sample and assay. Keep usable limits (CRP `<0.5 mg/L` scores as `0.5`). Never infer a lower limit from generic specifications, other results or rank. Neither `0` nor `<0` establishes a measured zero or a specific limit. Use `1 mg/L` for CRP when the applicable limit is unknown.
+- Privately record the original qualifier, value, units, evidence and scoring input (validated value, LoD, LoQ or CRP default). Explain changed values in the approval summary and correction reply. Distinguish substituted limits from measurements.
 - Retain every complete submitted report page and all clinical content, including unused analytes, units/ranges, flags, comments, diagnoses/referrals, and specimen/report dates. Public proof is not a competition-marker excerpt.
 - Crop screenshots to the report-page boundaries before redaction. Remove OS/browser/viewer chrome, filenames, toolbars, external canvas, and duplicated partial adjacent pages while preserving readable report headers/footers, page numbers, provenance, dates, and all clinical rows. Floating controls over blank margins or generic footer boilerplate may be removed with a small opaque cleanup mask. Never reconstruct covered text or let cleanup erase a result, unit, reference range, identity/date evidence, or patient-specific clinical comment.
 - Treat cosmetic screenshot defects as editing work, not missing evidence. Do not block acceptance or request an original PDF solely because of phone UI, floating buttons, imperfect margins, or an obscured generic footer when the coherent report still verifies ownership, collection date, and every required value/unit and all visible clinical content can be preserved. Request replacement proof only for a specific unreadable/missing piece of clinical or verification evidence, or a privacy problem that cannot be safely cleaned; name that actual gap in the review and draft.
@@ -124,23 +120,13 @@ Visually inspect every proof image/PDF page; OCR is supplementary. For each reco
 - With a non-December-31 JSON DOB, leave the full proof DOB visible. With the `12/31` placeholder, redact only proof DOB month/day everywhere, retaining the birth year and all other evidence.
 - Inspect every final page at readable size for remaining viewer UI, partial neighboring pages, and text fragments at redaction edges. For cropped/re-encoded proofs, compare decoded pixels with the corresponding source crop and require zero changes outside the intended privacy-redaction and localized nonclinical viewer-UI cleanup regions.
 
-Pheno age requires one record containing:
-
-`AlbGL`, `CreatUmolL`, `GluMmolL`, `CrpMgL`, `Wbc1000cellsuL`, `LymPc`, `McvFL`, `RdwPc`, `AlpUL`.
-
-Bortz age requires one record containing:
-
-`AlbGL`, `AlpUL`, `UreaMmolL`, `CholesterolMmolL`, `CreatUmolL`, `CystatinCMgL`, `Hba1cMmolMol`, `CrpMgL`, `GgtUL`, `Rbc10e12L`, `McvFL`, `RdwPc`, `MonocytePc`, `NeutrophilPc`, `LymPc`, `AltUL`, `ShbgNmolL`, `VitaminDNmolL`, `GluMmolL`, `MchPg`, `ApoA1GL`.
-
-`MonocytePc` and `NeutrophilPc` are stored percentages; the site derives counts from WBC.
-
-Block and draft a specific reply for missing/irreconcilable evidence, mixed tests, unsafe redaction, wrong/unexpected folders, unverifiable ownership, or unresolved history contradictions. Defer payment requests until the proof/data review otherwise supports acceptance. Missing required history/ledger/security checks must be resolved before continuing; named submissions may bypass ledger skips. If processing occurred before security confirmation, report it and stop. Keep uncertain secondary findings in the human summary.
+Block and draft a specific reply for missing or contradictory evidence, mixed test dates, unsafe redaction, unexpected folders, unverifiable ownership or unresolved history conflicts. Resolve missing history, ledger and security checks before continuing. If processing preceded required security confirmation, stop and report it. Keep uncertain secondary findings in the human summary.
 
 ## Review Payment After Proofs
 
-Only after the proof/data review otherwise supports acceptance, assess payment with reasonable confidence, not certainty: the user accepts occasional unpaid applicants slipping through rather than wrongly blocking honest ones. A credible receipt or payment confirmation, including an applicant's confirmation with consistent supporting context, or a provider payment reasonably matching the applicant and amount/time is sufficient. Exact invoice/order/submission-ID linkage and corroboration from both BTCPay and Stripe are helpful, not mandatory. Missing Gmail confirmation, imperfect metadata, or a different payer email alone must not block acceptance when payment is reasonably supported. Stop checking once reasonably satisfied and continue without a payment-chasing draft. Record evidence and inferred matches honestly. Apply the Payments policy in `UBIQUITOUS_LANGUAGE.md`, including qualifying partial payments.
+After proof review, a credible receipt, an applicant's confirmation with supporting context or a provider payment reasonably matching the applicant, amount and time suffices. [LWC's BTCPay check](../../../LongevityWorldCup.Website/Business/BtcpayInvoiceClient.cs) counts a matched invoice as paid when its status is `Settled` or `paidAmount` is positive, including partial payments. Missing mail, imperfect IDs or a different payer email alone must not block acceptance. Record evidence and inferences. Stop checking once reasonably confident.
 
-When existing evidence is insufficient, make a focused read-only BTCPay check, using Stripe or server records only as needed. If reasonably confident the fee remains unpaid, prepare a contextual payment-support draft after the completed review, not instead of it. If access fails, prominently report the failed check and missing access, but proceed when other credible evidence reasonably supports payment. Seek a concise human decision only for substantive contradictions or when no reasonable basis for accepting payment remains; do not pursue exhaustive fraud checks merely to eliminate residual doubt. Payment review does not authorize notification replay, refunds, provider-state changes, or unapproved replies.
+If needed, make read-only checks in BTCPay, then Stripe or server records. Flag access failures and proceed if other credible evidence suffices. Draft a reply offering help only when reasonably confident the fee remains unpaid. Seek human judgment only for substantive contradictions or insufficient evidence. Never replay notifications, issue refunds, change provider state or send unapproved replies during review.
 
 ## Choose and Save the Draft Sender
 
@@ -169,27 +155,19 @@ When the athlete's message, bio, effort, or result gives you a natural opening, 
 
 Give credit for something real. Cut reflexive agreement, generic flattery, and exaggerated verdicts. A first result is a baseline. The gap between biological and chronological age alone doesn't show improvement or an exceptional placing. Check the same clock across dates before claiming progress and verify any rank you mention. Use the athlete's name only in a natural first greeting.
 
-For simple informational or pre-application questions, answer only the question and relevant eligibility condition. Do not turn them into an application review by adding document requests, missing-attachment commentary, payment instructions, or other next steps unless explicitly requested or necessary for an actual active submission. A general inquiry without an attachment is not a proof-blocked application.
-
-Do not mention successful payment or receipt of an entry fee when there is no payment issue. Include payment details only when they address an actual payment/refund question or problem, or the user explicitly asks.
-
-Do not use em dashes in newly written replies. Use periods or commas instead; preserve original quoted correspondence unchanged.
-
 Follow the operator's current language instruction and carry forward the athlete's latest explicit language preference across related threads. Otherwise default to Hungarian for known Hungarian athletes, including those whose application lists Hungary, even when the form or earlier emails are in English. For other athletes, use a clearly non-English `Why`, then the latest direct exchange, then English. For security confirmations, use the history already available before opening the submission. A name, a lab report's language, or Gmail's quoted-reply header alone does not establish a preference. Localize the whole reply, including headings, while retaining names, URLs, biomarker labels, and exact values.
 
-For new applications blocked by missing evidence, introduce Adam on first contact and ask only about the confirmed blocker. If unpaid, tell them to hold off paying until the evidence can be verified; if already paid and the evidence may not exist, offer a refund. Request only the missing markers, same-day evidence, or safe proof needed, not a premature payment. Use the Ruleset's same-day wording in replies, not a stricter same-blood-draw requirement.
+- For **inquiries**, answer the question and relevant eligibility condition. Ask for documents or give next steps only when requested or needed for an active submission.
+- For **missing evidence**, introduce Adam on first contact with a new applicant. Ask only for the missing markers, same-day evidence or safe proof. Separate reports from the same day are fine. Ask unpaid applicants to hold off paying. If they already paid and the evidence may be unavailable, offer a refund.
+- On **acceptance**, start with a brief, warm confirmation and the new profile link. Invite corrections only when useful. Never repeat the founder introduction or restart the welcome after corrections.
+- For **updates**, a short completion line usually suffices. Skip generic updates, signatures and unnecessary calls to action. Include a profile link only if new, changed, requested or helpful.
+- For **substantive corrections** only, include `Changes I made during the review:` after the confirmation and any link. Give one short bullet per change with the submitted and stored values and units where relevant. Keep tiny rounding or conversion differences in the private ledger. Omit routine processing, redactions, filenames, internal details and normal result additions.
 
-An introduction belongs only on first direct human contact when needed, not automatically at acceptance. Never repeat Adam's name/founder introduction after requested corrections or when prior correspondence has already introduced him. Do not restart a welcome script because the application has become acceptable.
+Mention payment only for a payment or refund question, an actual problem or an explicit user request. Include community invitations only when the user asks or they answer the athlete's question.
 
-Put each visible URL in newly written athlete emails on its own line, with no trailing period or other added punctuation. In HTML, put the link in its own paragraph with the exact URL as both its text and destination. Check the saved draft before sending.
+Do not use em dashes in new text. Keep quoted correspondence unchanged. Put each URL on its own line without added punctuation. In HTML use a separate paragraph with the exact URL as both link text and destination. Verify the saved draft.
 
-For accepted applications, lead with a brief, warm confirmation suited to the preceding exchange, then the new profile link. Follow with substantive review changes when relevant. Invite corrections only when useful; do not pad the reply with branding or generic praise.
-
-When review substantively corrects athlete-submitted information, include `Changes I made during the review:` with one short bullet per substantive change, showing submitted versus stored values/units where relevant. Place it after the warm confirmation and any useful profile link, not as an abrupt standalone opening. Never mention tiny unit-conversion or rounding differences in athlete emails (for example, 71.99 → 72 U/L or 35.39 → 35.4 U/L); record them only in the private review/ledger. Omit the section when no substantive corrections occurred. Exclude routine processing, redaction, filenames, internal details, and normal result additions; never invent changes.
-
-Existing-athlete replies normally omit repeated greeting, generic profile-updated text, unchanged/known URL, founder introduction, Slack invitation, signature, and unnecessary calls to action. Include links only for new/changed profiles, when requested, or when useful to resolve the request. With no correction/action, a brief sender-appropriate completion line is sufficient.
-
-For example, only when these are the actual correction and demonstrated voice:
+Use this example only if the correction and voice match the exchange.
 
 ```text
 🚀🚀🚀
@@ -199,20 +177,16 @@ Changes I made during the review:
 - Your MCV was submitted as 84.7 fL, but the proof shows 86.7 fL, so I stored 86.7 fL.
 ```
 
-Do not automatically append Slack/community invitations or other promotional copy to acceptance replies. Include a community invitation only when the user explicitly asks or it directly answers the athlete's question. Remove sentences adding neither relevant information/action nor demonstrated human voice.
-
 ## Approval Summary
 
-Before sending/committing/pushing, present the decision and exact proposed actions with:
-
-Always include the relevant athlete-authored inbound email verbatim, with sender and date, clearly separated from the proposed reply. Show each relevant new message when several inform the reply; a summary alone is not enough. This applies to follow-ups and security-only handoffs too. If only an automated submission notice exists, label it as automated and quote the submitted request/changed fields instead of inventing personal correspondence.
+Before any send, commit or push, present the decision and exact proposed actions. For every handoff, including follow-ups and security checks, quote each relevant athlete email verbatim with sender and date, separate from the draft. If only an automated notice exists, label it and quote the submitted request or changed fields.
 
 - Athlete/profile and actual folder path (underscore folder keys, hyphenated URL slugs); new applicants stay under `.artifacts/pending-athlete-reviews/`.
-- Always report the projected Ultimate League rank, track, and applicable clock-specific and track ranks, with field sizes, using a fresh published roster and the competition's full-precision scoring and tie-break rules. For an existing athlete, replace their published entry with the proposed complete history rather than adding a duplicate; show current versus projected ranks. For profile-only changes, report the unchanged current rank. Exclude other unpublished submissions. Label blocked or uncertain results as conditional projections and state the assumptions; if a rank cannot be calculated without missing evidence or bypassing the security gate, say why instead of inventing one.
-- Put rank near the start of the summary so the user can prioritize scrutiny of high-ranking contenders. Rank does not relax the baseline proof checks for anyone. Record the roster timestamp, scoring inputs, and projected ranks in the private review after the security gate.
+- Show projected Ultimate League rank, track and applicable clock and track ranks with field sizes near the top. Use a fresh published roster, full precision and official tie-breaks. Replace an existing athlete's entry with their proposed complete history and compare current and projected ranks. For profile edits, show the unchanged rank. Exclude other unpublished submissions.
+- Label blocked or uncertain projections as conditional and state assumptions. Explain when missing evidence or pending verification prevents calculation. Apply the same proof checks at every rank. After security verification, log the roster timestamp, scoring inputs and projections privately.
 - Current message ID, `expectedThreadId`, saved draft thread ID, explicit equality, draft text/ID, verified sender, unread status/restorations.
 - Related-history search/evidence, ledger/new-message status, security confirmation/override, payment evidence, and blockers.
-- Changed files from `git status --short`; identity/DOB, record dates and available clocks; per-record proof/date/value/same-test/privacy checks and missing evidence.
+- Changed files from `git status --short`, identity, DOB, dates, available clocks, per-record proof, value, same-day and privacy checks, and missing evidence.
 
 Open the actual athlete/pending folder in Explorer if not already open before a full summary. Write the full-review ledger entry before stopping.
 
@@ -226,12 +200,12 @@ For approved accepted changes:
 
 1. Restore a new applicant's reviewed pending folder only into an absent destination; verify the restored files match the review.
 2. Recheck `git status`, stage only accepted files/supporting changes, and commit with a short message.
-3. Push `origin master` only from `master` with approval to push; ask before switching/pushing from another branch.
+3. Follow the [workspace publication rules](../../../AGENTS.md#publication) for the approved push. Ask before changing the agreed branch or destination.
 4. Verify the new athlete is on the public roster before sending a congratulations reply that says their profile is live. For a verified Stripe fiat entry fee, the same approval covers the billing attachment. Follow “The congratulations email” in the private Athlete Billing README. Attach the single PDF from `entry.py congratulations` to the approved draft, including a draft saved before admission. Append `congratulations_footer` once when returned. Check the attachment and footer in the saved draft and verify both again in the sent message.
 
 For either email branch:
 
 1. Re-read the current submission anchor and approved draft. Require its thread ID to equal `expectedThreadId`; recheck `From`, recipient, subject, and body before sending.
 2. Send and verify both send-result and sent-message thread IDs against `expectedThreadId`. On mismatch, report the incident and stop without retrying or claiming success.
-3. Apply the Operating Invariants read-state rule: only a verified, explicitly approved send that is not answering athlete-authored mail permits marking its exact automated submission notice read. Otherwise verify/restore current submissions' `UNREAD`. Report all four thread IDs, sender, send status, and verified read/unread state or restorations.
+3. Apply the [read-state rule](#operating-invariants). Report all four thread IDs, sender, send status and verified read/unread states or restorations.
 4. For accepted changes, append the finalized ledger entry and report commit, pushed branch, and profile URL. For security-only sending, confirm no repository/ledger change and that processing remains pending athlete confirmation.

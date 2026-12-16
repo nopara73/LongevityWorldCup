@@ -1,8 +1,5 @@
-0. Download zip
-0. Run ApplicationReviewer
-0. AI verify proofs
-0. Manually verify application 
-0. If top 10 or person of interest post about it on Social Media
-0. Reply to athlete
+# Athlete review
 
-ApplicationReviewer builds/restores the website (including frontend assets) in its own Debug/Release configuration before starting a new preview. It validates the homepage and local CSS/JavaScript before extracting any application. An already-running server is reused only if those checks pass; if it serves stale placeholders or missing assets, stop that local website and rerun the reviewer. The reviewer does not terminate an existing server it did not start.
+Follow the [submission workflow](../.codex/skills/process-athlete-applications/SKILL.md) for verification, proof checks and human approval before publishing or replying. Get separate approval for social posts about top-10 athletes or others of interest.
+
+ApplicationReviewer requires a checkout containing current `origin/master`. It builds the website and checks the preview's checkout, build, homepage and assets before extracting ZIPs. Restart a stale preview only if you own it. Use `--preview-only` to check the site without processing applications.

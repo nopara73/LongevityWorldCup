@@ -1,21 +1,19 @@
 ---
 name: lwc-development
-description: Build, debug, review, and test Longevity World Cup's ASP.NET Core backend and frontend using the repository's existing tools.
+description: Build, debug, review and test the Longevity World Cup ASP.NET Core backend and frontend.
 ---
 
 # Longevity World Cup development
 
-Follow `AGENTS.md`. Read the SDK pin in `global.json` and Node version in `.node-version`; consult source and existing tests before changing behavior. Use Microsoft's documentation for unfamiliar APIs in the pinned SDK.
+Use the SDK in `global.json` and Node version in `.node-version`. Normal .NET builds restore dependencies and compile the frontend. For standalone frontend checks on a fresh checkout, run `npm --prefix LongevityWorldCup.Website ci` first.
 
-From the repository root:
+Choose the relevant command from the repository root.
 
 ```sh
-dotnet restore LongevityWorldCup.sln
-dotnet build LongevityWorldCup.sln --no-restore
+dotnet build LongevityWorldCup.sln
+dotnet test LongevityWorldCup.Tests/LongevityWorldCup.Tests.csproj --filter "FullyQualifiedName~RelevantTestClass"
 npm --prefix LongevityWorldCup.Website run check
-dotnet test LongevityWorldCup.Tests/LongevityWorldCup.Tests.csproj --no-build --filter "FullyQualifiedName~RelevantTestClass"
+npm --prefix LongevityWorldCup.Website run build
 ```
 
-Normal .NET builds compile the frontend; `npm --prefix LongevityWorldCup.Website run build` builds it separately. Use existing Microsoft.Playwright/browser tools for affected UI checks. C# language tools can help navigation when available; builds and tests verify correctness.
-
-Use `.claude/launch.json` for preview. Keep Development, `EnableScheduledJobs=false`, `EnableStartupBadgeRefresh=false`, and `EnableApplicationPaymentReconciliation=false`. Follow the shared Git publication rules in `AGENTS.md`.
+Preview with `.claude/launch.json`, which disables scheduled jobs, startup badge refresh and payment reconciliation in Development. Use the existing Playwright fixtures for UI tests.
