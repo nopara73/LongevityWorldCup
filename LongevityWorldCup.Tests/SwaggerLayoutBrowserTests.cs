@@ -87,6 +87,53 @@ public sealed class SwaggerLayoutBrowserTests(
     }
 
     [Fact]
+    public async Task HistoryReturnsToTheLinkedOperationEvenAfterFilteringItOut()
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(),
+            ViewportSize = new() { Width = 390, Height = 844 }
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/swagger/index.html");
+        var events = page.Locator("#operations-Events-listEvents");
+        var flags = page.Locator("#operations-Data-listFlags");
+        await events.Locator(".opblock-summary-control").ClickAsync();
+        await flags.Locator(".opblock-summary-control").ClickAsync();
+        await page.Locator(".operation-filter-input").FillAsync("data");
+        await Assertions.Expect(events).ToBeHiddenAsync();
+
+        await page.GoBackAsync();
+        await Assertions.Expect(page).ToHaveURLAsync(App.BaseAddress + "swagger/index.html#/Events/listEvents");
+        await Assertions.Expect(events.Locator(".opblock-body")).ToBeVisibleAsync();
+        await Assertions.Expect(events.Locator(".opblock-summary-method")).ToBeInViewportAsync(new() { Ratio = 1 });
+
+        await page.GoForwardAsync();
+        await Assertions.Expect(page).ToHaveURLAsync(App.BaseAddress + "swagger/index.html#/Data/listFlags");
+        await Assertions.Expect(flags.Locator(".opblock-summary-method")).ToBeInViewportAsync(new() { Ratio = 1 });
+    }
+
+    [Fact]
+    public async Task CollapsingASectionTakesOneHistoryEntry()
+    {
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/swagger/index.html");
+        var events = page.Locator("#operations-Events-listEvents");
+        var toggle = page.Locator("#operations-tag-Events .expand-operation");
+        await events.Locator(".opblock-summary-control").ClickAsync();
+        await toggle.PressAsync("Enter");
+        await Assertions.Expect(events).ToBeHiddenAsync();
+
+        await page.GoBackAsync();
+        await Assertions.Expect(events.Locator(".opblock-body")).ToBeVisibleAsync();
+        await page.GoForwardAsync();
+        await Assertions.Expect(toggle).ToHaveAttributeAsync("aria-expanded", "false");
+    }
+
+    [Fact]
     public async Task FilteringAndExpandingDoNotRemeasureUnchangedControlsOnTouch()
     {
         await using var context = await Browser.NewContextAsync(new()
