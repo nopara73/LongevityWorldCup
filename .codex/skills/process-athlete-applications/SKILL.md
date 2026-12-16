@@ -28,6 +28,12 @@ Personal threads may omit every LWC sender/domain. Use ZIP folder-key names, aud
 
 No matching unread messages and no eligible ledger reassessments means no unprocessed athletes; do not otherwise fall back to read messages. Read history only for discovered/ledger candidates or explicitly named historical work. If one candidate requires human direction, continue the other candidates within the requested scope.
 
+## Scheduled Run Output
+
+- In scheduled/heartbeat passes, report new or changed athlete submissions, relevant replies, newly supported payments, prepared approval summaries/drafts, and newly blocking access/check failures. A payment-blocked application or an approval request is an actionable finding even when the processing run completes successfully.
+- After complete discovery and any required payment reassessment, if only unchanged reviewed cases or unchanged pending requests remain, keep skip/check details private and finish without a user-facing no-change report or repeated approval request. This scheduled-only rule overrides the brief skip reporting below; it does not suppress genuine findings or failures.
+- Keep automation notification settings separate from processing. Do not mute the automation, mark the whole chat read, or archive it to hide an unchanged pass.
+
 ## Ledger and Related History
 
 Before heavy work, check `.artifacts/lwc-submission-processing-ledger.jsonl`; never commit it. Use the latest entry per athlete/thread. Skip only general next/all candidates whose thread and latest message ID/date prove unchanged since review. Missing, malformed, or ambiguous entries require inspection. New messages, ZIPs, payment/context emails, or an explicit named request require reprocessing. Report skips briefly and continue.
