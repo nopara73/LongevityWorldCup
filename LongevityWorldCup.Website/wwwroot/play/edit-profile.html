@@ -1378,9 +1378,27 @@
             }
         });
 
+        function profileRequest(accountEmail) {
+            return {
+                name: athlete.Name,
+                accountEmail,
+                profilePic: normalizeEditText(athlete.ProfilePic),
+                division: normalizeEditText(athlete.Division),
+                flag: normalizeEditText(athlete.Flag),
+                personalLink: normalizeOptionalUrl(athlete.PersonalLink) || null,
+                mediaContact: normalizeMediaContact(athlete.MediaContact),
+                why: normalizeEditText(athlete.Why)
+            };
+        }
+
+        function resumeProfileEditing() {
+            isEditProfileSubmitting = false;
+            setSubmitChangeRequestButton();
+            updateSubmitButtonState();
+            document.getElementById('submitButton').focus();
+        }
+
         function finishEditProfileSubmission(submissionContext) {
-            window.LwcInitialView.hold();
-            profileEditorReady = false;
             const reviewContactEmail = normalizeContactEmail(submissionContext.accountEmail);
             setSessionItem('reviewSubmission', JSON.stringify({ kind: 'edit', id: submissionContext.submissionId }));
             if (reviewContactEmail) {
@@ -1390,6 +1408,17 @@
                 setSessionItem('contactEmail', reviewContactEmail);
                 setLocalItem('contactEmail', reviewContactEmail);
             }
+            // The editor stays usable during submission. A receipt only covers the
+            // version sent, including when confirmation arrives after a reload.
+            if ((hasStoredProfileDraft || hasUnsavedProfileDraft) &&
+                window.createApplicationSubmissionPayloadKey(profileRequest(submissionContext.accountEmail)) !== submissionContext.payloadFingerprint) {
+                window.clearPendingApplicationSubmission(submissionContext.submissionId);
+                customAlert('Change request submitted!\n\nYour later edits haven’t been sent.').then(resumeProfileEditing);
+                return false;
+            }
+
+            window.LwcInitialView.hold();
+            profileEditorReady = false;
             const draftCleared = clearProfileDraft(true);
             if (draftCleared) window.clearPendingApplicationSubmission(submissionContext.submissionId);
             // If cleanup is blocked, retain the submission receipt so re-entry
@@ -1399,6 +1428,7 @@
             customAlert('Change request submitted!').then(() => {
                 window.location.href = '/review?from=edit-profile';
             });
+            return true;
         }
 
         setSubmitChangeRequestButton();
@@ -1412,8 +1442,7 @@
                     const recovered = await window.tryRecoverPendingApplicationSubmission('edit-request');
                     if (recovered) {
                         hideLoading();
-                        finishEditProfileSubmission(recovered.pending);
-                        return;
+                        if (finishEditProfileSubmission(recovered.pending)) return;
                     }
                 } catch (error) {
                     console.warn('Could not recover the pending edit request yet.', error);
@@ -1590,26 +1619,18 @@
                 }
 
                 const submissionKind = 'edit-request';
-                const applicantData = {
-                    name: athlete.Name,
-                    accountEmail: readEditProfileContactEmail(),
-                    profilePic: athlete.ProfilePic,
-                    division: athlete.Division,
-                    flag: athlete.Flag,
-                    personalLink: athlete.PersonalLink || null,
-                    mediaContact: athlete.MediaContact,
-                    why: athlete.Why
-                };
+                const applicantData = profileRequest(readEditProfileContactEmail());
                 const submissionPayloadKey = window.createApplicationSubmissionPayloadKey(applicantData);
                 const submissionId = window.createApplicationSubmissionId(submissionPayloadKey);
                 applicantData.submissionId = submissionId;
-                window.rememberPendingApplicationSubmission({
+                const submissionContext = {
                     submissionId: submissionId,
                     payloadFingerprint: submissionPayloadKey,
                     submissionKind: submissionKind,
                     applicantName: applicantData.name,
                     accountEmail: applicantData.accountEmail
-                });
+                };
+                window.rememberPendingApplicationSubmission(submissionContext);
 
                 const submissionWait = window.LwcWait?.start(submitButton, { message: 'Submitting...' });
                 isEditProfileSubmitting = true;
@@ -1624,11 +1645,7 @@
                         if (submissionWait) await submissionWait(attempt.ok && attempt.submitResult ? 'success' : 'error');
                         else hideLoading();
                         if (attempt.ok && attempt.submitResult) {
-                            finishEditProfileSubmission({
-                                submissionId: submissionId,
-                                applicantName: applicantData.name,
-                                accountEmail: applicantData.accountEmail
-                            });
+                            finishEditProfileSubmission(submissionContext);
                         } else {
                             const response = attempt.response;
                             const responseStatus = response && Number.isFinite(response.status) ? response.status : 0;
@@ -1643,13 +1660,7 @@
                                     type: `HTTP ${responseStatus}`,
                                     message: txt
                                 });
-                                customAlert(responseStatus === 413 ? txt : `Failed to submit change request. Please try again later.\n\n${txt}`).then(() => {
-                                    isEditProfileSubmitting = false;
-                                    updateSubmitButtonState();
-                                    submitButton.disabled = false;
-                                    setSubmitChangeRequestButton();
-                                    submitButton.focus();
-                                });
+                                customAlert(responseStatus === 413 ? txt : `Failed to submit change request. Please try again later.\n\n${txt}`).then(resumeProfileEditing);
                             });
                         }
                     })
@@ -1662,13 +1673,7 @@
                             type: error && error.name || 'Error',
                             message: displayError
                         });
-                        customAlert(alertMessage).then(() => {
-                            isEditProfileSubmitting = false;
-                            updateSubmitButtonState();
-                            submitButton.disabled = false;
-                            setSubmitChangeRequestButton();
-                            submitButton.focus();
-                        });
+                        customAlert(alertMessage).then(resumeProfileEditing);
                     });
             });
 
