@@ -6106,7 +6106,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
     function updateAdviceStoryCount(textarea: HTMLTextAreaElement, count: HTMLElement, allowance?: number): boolean {
         const limit = Math.max(2000, allowance ?? discussionCharacterLimit());
-        const length = textarea.value.length;
+        const length = textarea.value.trim().length;
         const over = Math.max(0, length - limit);
         updateControlText(count, over ? `${over} over` : `${length}/${limit}`);
         count.setAttribute("aria-label", over ? `${over} characters over the limit` : `${length} of ${limit} characters`);
@@ -6413,12 +6413,13 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             unanswered?.querySelector<HTMLInputElement>(".lmx-answer-input")?.focus();
             return;
         }
-        if (draft.note.length > checkInCharacterLimit(form)) {
+        const note = draft.note.trim();
+        if (note.length > checkInCharacterLimit(form)) {
             updateCheckInSaveState(form);
             form.querySelector<HTMLTextAreaElement>("textarea")?.focus();
             return;
         }
-        const values = JSON.stringify({ ...draft, note: draft.note.trim() });
+        const values = JSON.stringify({ ...draft, note });
         checkInSaving = { key, day: Number(form.dataset.day) };
         checkInErrors.delete(key);
         // Optimistic: the day reads as saved and lands on the dashboard and board at once.
@@ -6447,7 +6448,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 exercise: draft.exercise,
                 nutrition: draft.nutrition,
                 vices: draft.vices,
-                note: draft.note.trim() || null,
+                note: note || null,
                 submissionId: submission.id,
                 removedPhotoNames: draft.removedPhotoNames
             };
@@ -6472,7 +6473,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             const confirmedImages = saved?.images || historyNote?.images || [];
             if (result.participant.id !== currentParticipantId || !confirmed ||
                 QUESTIONS.some(question => confirmed[question.key] !== draft[question.key]) ||
-                confirmedNote.trim() !== draft.note.trim() || confirmedImages.length < submission.savedPhotoCount + uploadPhotos.length ||
+                confirmedNote.trim() !== note || confirmedImages.length < submission.savedPhotoCount + uploadPhotos.length ||
                 confirmedImages.some(image => draft.removedPhotoNames.includes(photoName(image)))) {
                 throw invalidApiResponse(`${API}/check-in`);
             }
@@ -6715,7 +6716,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const saved = !changed && form.dataset.saved === "true" && !checkInErrors.has(key);
         const savingThisDay = checkInSaving?.key === key;
         const note = form.querySelector<HTMLTextAreaElement>("textarea");
-        const noteLength = draft.note.length;
+        const noteLength = draft.note.trim().length;
         const characterLimit = checkInCharacterLimit(form);
         if (note) {
             const editor = note.parentElement;
@@ -7208,11 +7209,12 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         };
         const update = () => {
             const pending = getPendingNotePhotos(form);
-            const changed = input.value.trim() !== original || removedPhotoNames(form).length > 0 || pending.length > 0;
-            const emptyThread = !input.value.trim() && !pending.length && !note.advice && effectiveDiscussionReplyCount(note) > 0 &&
+            const body = input.value.trim();
+            const changed = body !== original || removedPhotoNames(form).length > 0 || pending.length > 0;
+            const emptyThread = !body && !pending.length && !note.advice && effectiveDiscussionReplyCount(note) > 0 &&
                 !form.querySelector("[data-saved-photo]:not([data-removed])");
-            count.textContent = `${input.value.length}/${limit}`;
-            const over = input.value.length > limit;
+            count.textContent = `${body.length}/${limit}`;
+            const over = body.length > limit;
             input.setAttribute("aria-invalid", String(over));
             const unavailable = unavailableDiscussionThreads.has(key);
             status.textContent = unavailable ? "This discussion is no longer available. Your draft is kept."
@@ -8129,8 +8131,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (discussionDraftArchived(draft, advice)) return false;
         if (draft.isAdvice && !canGiveDiscussionAdvice(advice, draft.postParticipantId)) return false;
         const hasPhotos = !!draft.photos?.length || keptReplyPhotos(draft).length > 0;
-        return !draft.needsPhotos && draft.body.length <= discussionCharacterLimit(draft.originalBody) && (!!draft.body.trim() || hasPhotos) &&
-            (draft.body.trim() !== draft.originalBody || !!draft.photos?.length || !!draft.removedPhotoNames?.length);
+        const body = draft.body.trim();
+        return !draft.needsPhotos && body.length <= discussionCharacterLimit(draft.originalBody) && (!!body || hasPhotos) &&
+            (body !== draft.originalBody || !!draft.photos?.length || !!draft.removedPhotoNames?.length);
     }
 
     function keptReplyPhotos(draft: DiscussionDraft): CheckInImage[] {
@@ -8239,7 +8242,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             else if (!mentioned.has(reply.participantId)) {
                 const prefix = `@${recipient.displayName} `;
                 if (mentioned.size >= MAX_NOTE_MENTIONS) draft.notice = "Five-participant mention limit reached. Your draft is unchanged.";
-                else if (draft.body.length + prefix.length > discussionCharacterLimit(draft.originalBody)) draft.notice = "Make room in your draft to add this @mention.";
+                else if ((prefix + draft.body).trim().length > discussionCharacterLimit(draft.originalBody)) draft.notice = "Make room in your draft to add this @mention.";
                 else {
                     draft.body = prefix + draft.body;
                     draft.selectionStart += prefix.length;
@@ -8602,7 +8605,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             textarea.style.height = `${Math.min(textarea.scrollHeight + 2, parseFloat(getComputedStyle(textarea).maxHeight))}px`;
         }
         const count = composer.querySelector<HTMLElement>("[data-reply-count]")!;
-        const length = draft.body.length;
+        const length = draft.body.trim().length;
         const characterLimit = discussionCharacterLimit(draft.originalBody);
         const over = Math.max(0, length - characterLimit);
         textarea.dataset.characterLimit = String(characterLimit);
@@ -8611,7 +8614,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         count.setAttribute("aria-label", over ? `${over} characters over the limit` : `${length} of ${characterLimit} characters`);
         count.classList.toggle("over-limit", over > 0);
         if (textarea.getAttribute("aria-invalid") !== String(over > 0)) textarea.setAttribute("aria-invalid", String(over > 0));
-        count.classList.toggle("at-limit", draft.body.length >= characterLimit);
+        count.classList.toggle("at-limit", length >= characterLimit);
         const submit = composer.querySelector<HTMLButtonElement>("[data-reply-action='submit']")!;
         const disabled = !!discussionMutation || !discussionDraftCanSubmit(draft);
         if (submit.disabled !== disabled) submit.disabled = disabled;

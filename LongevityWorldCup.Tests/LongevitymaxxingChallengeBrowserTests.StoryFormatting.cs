@@ -83,7 +83,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(editor.Locator(".lmx-advice-story-count")).ToHaveTextAsync("1 over");
         await Assertions.Expect(editor.Locator("button[type=submit]")).ToBeDisabledAsync();
         var longerStory = (story + "\n\nMore context.").PadRight(limit, 'x');
-        await editor.Locator("textarea").FillAsync(longerStory);
+        await editor.Locator("textarea").FillAsync(longerStory + "\n");
         await Assertions.Expect(editor.Locator(".lmx-advice-story-count")).ToHaveTextAsync($"{limit}/{limit}");
         await Assertions.Expect(editor.Locator("button[type=submit]")).ToBeEnabledAsync();
         await editor.Locator("button[type=submit]").ClickAsync();
