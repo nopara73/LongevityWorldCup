@@ -322,6 +322,41 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
     }
 
     [Fact]
+    public async Task Review_ReloadOfFreshTabReturnDoesNotCheckAnotherTabsInvoice()
+    {
+        await using var context = await NewReviewContextAsync(390, 844, "light");
+        var submitter = await context.NewPageAsync();
+        await submitter.GotoAsync("/health");
+        await submitter.EvaluateAsync("invoice => localStorage.setItem('pendingPaymentInvoicePersistent', invoice)", PendingInvoice);
+
+        // A checkout return in a new tab has no session receipt.
+        var review = await context.NewPageAsync();
+        var checks = 0;
+        await review.RouteAsync("**/api/application/payment-status", route =>
+        {
+            Interlocked.Increment(ref checks);
+            return route.FulfillAsync(new()
+            {
+                ContentType = "application/json", Body = """{"checkedInvoice":true,"isPaid":true}"""
+            });
+        });
+        await NavigateAndSettleAsync(review, "/review");
+        await Assertions.Expect(review.Locator("[data-step='payment']")).ToHaveClassAsync("is-done");
+
+        await submitter.EvaluateAsync("""
+            localStorage.setItem('pendingPaymentInvoicePersistent', JSON.stringify({
+                invoiceId:'next-invoice', submissionType:'application', submissionId:'next', accountEmail:'next@example.test'
+            }));
+            localStorage.setItem('contactEmail', 'next@example.test');
+            """);
+        await review.ReloadAsync();
+        await Assertions.Expect(review.Locator("[data-step='payment']")).ToBeHiddenAsync();
+        await Assertions.Expect(review.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("review@example.test");
+        Assert.Equal(1, Volatile.Read(ref checks));
+        Assert.Equal("next-invoice", await submitter.EvaluateAsync<string>("JSON.parse(localStorage.pendingPaymentInvoicePersistent).invoiceId"));
+    }
+
+    [Fact]
     public async Task Review_BackToAnOlderResultDoesNotPickUpTheNextSubmission()
     {
         await using var context = await NewReviewContextAsync(390, 844, "light");

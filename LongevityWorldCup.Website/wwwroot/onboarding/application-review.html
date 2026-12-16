@@ -550,8 +550,14 @@
         }
 
         function readPendingPaymentInvoice() {
-            return readReviewInvoice('sessionStorage', PENDING_PAYMENT_INVOICE_KEY)
-                || readReviewInvoice('localStorage', PENDING_PAYMENT_INVOICE_STORAGE_KEY);
+            const invoice = readReviewInvoice('sessionStorage', PENDING_PAYMENT_INVOICE_KEY);
+            if (invoice || savedReview) return invoice;
+
+            // A checkout can return in a fresh tab. Adopt the shared handoff once.
+            // Reload and Back must stay with this tab even after payment clears it.
+            const sharedInvoice = readReviewInvoice('localStorage', PENDING_PAYMENT_INVOICE_STORAGE_KEY);
+            if (sharedInvoice) setStorageItem('sessionStorage', PENDING_PAYMENT_INVOICE_KEY, JSON.stringify(sharedInvoice));
+            return sharedInvoice;
         }
 
         function readStoredContactEmail() {
@@ -564,11 +570,11 @@
             }
 
             const sessionContactEmail = normalizeContactEmail(getSessionItem('contactEmail'));
-            if (sessionContactEmail) return sessionContactEmail;
+            if (sessionContactEmail || savedReview) return sessionContactEmail;
 
             const localContactEmail = normalizeContactEmail(getLocalItem('contactEmail'));
             if (localContactEmail) {
-                removeSessionItem('contactEmail');
+                setStorageItem('sessionStorage', 'contactEmail', localContactEmail);
                 return localContactEmail;
             }
 
