@@ -149,7 +149,7 @@ For ordinary/full-application replies, prefer requester `Reply-To` or `Account e
 
 Continue the latest direct exchange in a warm, concise human voice. The conversation and user-approved wording take precedence over a generic welcome template. Match demonstrated sender style from actual correspondence (brevity, punctuation, emoji, headings, calls to action). Avoid stacked prose praise; repeated completion emoji may fit established style. Greet only in the first direct human reply in a thread. Acknowledge relevant supplied proof/corrections, not unrelated side topics. Before saving, compare the reply with the latest inbound and prior human replies, including related threads; remove repeated introductions, already-covered requests, and unrelated promotional copy.
 
-**no sicoffency, yes nonchalance**
+**No to sycophancy. Yes to nonchalance.**
 
 When the athlete's message, bio, effort, or result gives you a natural opening, take it. Play along with their joke, crack one of your own, or offer a little encouragement. That goes for a first submission at any rank. Keep it short and specific to them. If there's no opening, skip the extra line.
 
