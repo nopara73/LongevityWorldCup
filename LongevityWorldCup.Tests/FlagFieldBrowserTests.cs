@@ -28,7 +28,9 @@ public sealed class FlagFieldBrowserTests(
         foreach (var (query, flag, code, artwork) in new[]
         {
             ("Liber", "Liberland", "liberland", "/assets/flags/liberland.webp"),
-            ("Belgi", "Belgium", "be", "/vendor/flag-icons/flags/4x3/be.svg")
+            ("Belgi", "Belgium", "be", "/vendor/flag-icons/flags/4x3/be.svg"),
+            ("USA", "United States", "us", "/vendor/flag-icons/flags/4x3/us.svg"),
+            ("Brasil", "Brazil", "br", "/vendor/flag-icons/flags/4x3/br.svg")
         })
         {
             await input.FillAsync(query);
