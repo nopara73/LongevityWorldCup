@@ -13,6 +13,8 @@ project.assets.json
 project.nuget.cache
 
 # Ignore user-specific settings
+/.env
+/config.json
 *.user
 *.userosscache
 *.sln.docstates
@@ -58,6 +60,7 @@ AppData
 /CLAUDE.local.md
 
 # Local review artifacts
+/.worktrees/
 /.artifacts/
 /.codex-remote-attachments/
 /docs/
