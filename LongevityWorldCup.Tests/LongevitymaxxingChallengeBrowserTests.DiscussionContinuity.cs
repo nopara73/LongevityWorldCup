@@ -41,6 +41,35 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     }
 
     [Fact]
+    public async Task DiscussionDrafts_FollowingAnotherDayDoesNotOpenTheWrongReply()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var state = DiscussionWorkspaceState();
+        foreach (var posts in new[] { state["notes"]!.AsArray(), state["public"]!["notes"]!.AsArray() })
+        {
+            var earlier = posts.Single(post => (string?)post!["participantId"] == "p2")!.DeepClone();
+            earlier["challengeDay"] = 2;
+            earlier["date"] = "2026-06-09";
+            earlier["note"] = "My second day.";
+            earlier["replies"] = new JsonArray();
+            earlier["replyCount"] = 0;
+            posts.Insert(0, earlier);
+        }
+        var page = await OpenDiscussionWorkspaceAsync(context, state);
+        var dayTwo = DiscussionThread(page, "p2", 2);
+        await dayTwo.Locator("[data-discussion-reply]").ClickAsync();
+        await dayTwo.Locator("textarea").FillAsync("How was day two?");
+
+        await page.GotoAsync("/longevitymaxxing#discussion/post/p2/22");
+        await page.ReloadAsync();
+        await Assertions.Expect(DiscussionThread(page, "p2", 22)).ToBeFocusedAsync();
+        await Assertions.Expect(dayTwo.Locator("[data-discussion-reply]")).ToHaveTextAsync("Resume reply");
+        await Assertions.Expect(dayTwo.Locator("textarea")).ToHaveCountAsync(0);
+        await dayTwo.Locator("[data-discussion-reply]").ClickAsync();
+        await Assertions.Expect(dayTwo.Locator("textarea")).ToHaveValueAsync("How was day two?");
+    }
+
+    [Fact]
     public async Task DiscussionEditDraft_IsSeparateFromANewReplyAndDiscardRestoresPublishedText()
     {
         await using var context = await NewContextAsync(Browser, App, new());

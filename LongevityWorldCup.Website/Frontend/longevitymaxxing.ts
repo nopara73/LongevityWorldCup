@@ -7848,12 +7848,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             }
             const active = typeof stored.active === "string" ? discussionDrafts.get(stored.active) : null;
             if (active) {
-                const destination = `${discussionPermalink({ participantId: active.postParticipantId, challengeDay: active.challengeDay, systemPostId: active.systemPostId })}${active.editReplyId ? `/reply/${encodeURIComponent(active.editReplyId)}` : ""}`;
-                const hash = new URL(destination, location.origin).hash;
-                if (!location.hash || location.hash.startsWith(new URL(discussionPermalink({ participantId: active.postParticipantId,
-                    challengeDay: active.challengeDay, systemPostId: active.systemPostId }), location.origin).hash)) {
+                const post = discussionPermalink({ participantId: active.postParticipantId, challengeDay: active.challengeDay, systemPostId: active.systemPostId });
+                const postHash = new URL(post, location.origin).hash;
+                if (!location.hash || location.hash === postHash || location.hash.startsWith(`${postHash}/`)) {
                     activeDiscussionDraft = { key: active.key, surface: "notes" };
-                    if (!location.hash) history.replaceState(history.state, "", `${location.pathname}${location.search}${hash}`);
+                    if (!location.hash) {
+                        const hash = active.editReplyId ? `${postHash}/reply/${encodeURIComponent(active.editReplyId)}` : postHash;
+                        history.replaceState(history.state, "", `${location.pathname}${location.search}${hash}`);
+                    }
                 }
             }
         } catch {
