@@ -1,3 +1,6 @@
+using System.Collections.Frozen;
+using System.Text.Json;
+
 namespace LongevityWorldCup.Website.Middleware
 {
     internal static class RouteCanonicalization
@@ -23,38 +26,26 @@ namespace LongevityWorldCup.Website.Middleware
         }
 
         // Only the published names that changed during proof optimization are aliases.
+        private static readonly FrozenDictionary<string, string> ProofExtensions = LoadProofExtensions();
+
+        private static FrozenDictionary<string, string> LoadProofExtensions()
+        {
+            using var stream = typeof(RouteCanonicalization).Assembly.GetManifestResourceStream("proof-image-aliases.json")
+                ?? throw new InvalidOperationException("The embedded proof alias catalog is missing.");
+            var extensions = JsonSerializer.Deserialize<Dictionary<string, string>>(stream)
+                ?? throw new InvalidOperationException("The embedded proof alias catalog is empty.");
+            return extensions.ToFrozenDictionary(StringComparer.Ordinal);
+        }
+
         internal static string? LegacyProofTarget(PathString path)
         {
             if (!path.StartsWithSegments("/athletes", StringComparison.Ordinal, out var proof)
                 && !path.StartsWithSegments("/api/proof-previews", StringComparison.Ordinal, out proof))
                 return null;
 
-            var extension = proof.Value switch
-            {
-                "/agathel/proof_3.bmp" or
-                "/alan_v/proof_6.jpeg" or
-                "/alex_bukh/proof_3.bmp" or
-                "/healthoptimisers/proof_8.jpeg" or
-                "/lyuben/proof_3.jpeg" or
-                "/marcin/proof_8.jpg" or
-                "/marcin/proof_9.jpg" or
-                "/mehmet_sait_gumus/proof_3.bmp" or
-                "/nils/proof_10.jpg" or
-                "/nils/proof_2.jpg" or
-                "/redfloyd/proof_3.bmp" or
-                "/roman_v/proof_3.bmp" or
-                "/victoria_cichero/proof_3.bmp" or
-                "/yan_lin/proof_1.jpg" or
-                "/yan_lin/proof_2.jpg" or
-                "/yan_lin/proof_3.jpg" or
-                "/yan_lin/proof_4.jpg" => ".webp",
-                "/healthoptimisers/proof_6.png" or
-                "/michelle_franz-montan/proof_1.png" or
-                "/michelle_franz-montan/proof_2.png" or
-                "/michelle_franz-montan/proof_3.png" => ".jpg",
-                _ => null
-            };
-            return extension is null ? null : Path.ChangeExtension(path.Value, extension);
+            return proof.Value is { } key && ProofExtensions.TryGetValue(key, out var extension)
+                ? Path.ChangeExtension(path.Value, extension)
+                : null;
         }
 
         // Keep public paths, their templates, and every historical alias together.

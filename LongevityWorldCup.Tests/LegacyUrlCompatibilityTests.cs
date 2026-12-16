@@ -81,6 +81,7 @@ public sealed class LegacyUrlCompatibilityTests(TestWebApplicationFactory factor
     [Theory]
     [InlineData("alex_bukh/proof_3.bmp", "alex_bukh/proof_3.webp")]
     [InlineData("healthoptimisers/proof_6.png", "healthoptimisers/proof_6.jpg")]
+    [InlineData("aaron/proof_1.png", "aaron/proof_1.webp")]
     public async Task RenamedProofsKeepVersionedOriginalAndPreviewLinks(string previous, string current)
     {
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
