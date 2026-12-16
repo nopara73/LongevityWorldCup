@@ -1,73 +1,74 @@
-# Ignore Visual Studio-specific files
-.vs/
-*.suo
-
-# Ignore build output
+# Build and test output
 bin/
 obj/
-node_modules/
-*.tsbuildinfo
-
-# Ignore NuGet-generated files
 project.assets.json
 project.nuget.cache
-
-# Ignore user-specific settings
-/.env
-/config.json
-*.user
-*.userosscache
-*.sln.docstates
-
-# Ignore logs
+node_modules/
+*.tsbuildinfo
+TestResults/
+*.trx
+*.coverage
+__pycache__/
+*.pyc
+.venv/
 *.log
+*.tmp
+.lock
 
-# Ignore any other temporary or lock files
-*.lock
-
-# Ignore Visual Studio user-specific files
-*.csproj.user
-AppData
+# Local configuration and private data
+.env
+.env*.local
+/config.json
 /LongevityWorldCup.Website/config.json
+config.json.bak*
+runtime-config.json
+lwc-telegram
 /LongevityWorldCup.Website/smtp-credentials.json
-/LongevityWorldCup.Website/smtp-token/*
+/LongevityWorldCup.Website/smtp-token/
+AppData/
+LongevityWorldCup.db
+LongevityWorldCup.db-*
+LWC-Recovery-*.zip
+/LongevityWorldCup.Website/wwwroot/athletes/*.zip
+
+# Generated website assets
 /LongevityWorldCup.Website/wwwroot/js/
 /LongevityWorldCup.Website/wwwroot/css/athlete-dialog/
 /LongevityWorldCup.Website/wwwroot/css/documentation-reading.css
 /LongevityWorldCup.Website/wwwroot/generated/
-/LongevityWorldCup.Website/wwwroot/assets/media-kit/
+/LongevityWorldCup.Website/wwwroot/assets/media-kit/MediaKit.zip
 
-# JetBrains / Rider
+# Editors
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
 .idea/
 *.iml
-
-# VS Code
 .vscode/*
 !.vscode/launch.json
 !.vscode/tasks.json
 
-# Codex
+# Local agent files
 .codex/*
 !.codex/environments/
+.codex/environments/*
 !.codex/environments/environment.toml
 !.codex/skills/
-!.codex/skills/**
-.codex-temp-build/
-
-# Claude machine-specific configuration
+/.codex-run/
+/.codex-temp-build/
 /.claude/settings.local.json
 /.claude/worktrees/
 /CLAUDE.local.md
+/.worktrees/
 
 # Local review artifacts
-/.worktrees/
-/.artifacts/
+.artifacts/
 /.codex-remote-attachments/
-/docs/
+/docs/pr/
 /.github/pr-screenshots/
-LongevityWorldCup.Documentation/pr-screenshots/
-LongevityWorldCup.Documentation/screenshots/
-
-# Generated proof quality checks
+/LongevityWorldCup.Documentation/pr-screenshots/
+/LongevityWorldCup.Documentation/screenshots/
 /proof-upload-simulation-output/
 /proof-quality-regression-output/
