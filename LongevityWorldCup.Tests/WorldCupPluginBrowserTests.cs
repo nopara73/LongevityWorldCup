@@ -1,0 +1,324 @@
+using System.Text;
+using System.Text.Json;
+using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.ChatGpt;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Playwright;
+using Xunit;
+using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
+
+namespace LongevityWorldCup.Tests;
+
+[Collection(BrowserTestCollections.WorkloadB)]
+public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserFixture, BrowserTestAppFixture appFixture)
+    : BrowserIntegrationTest(browserFixture, appFixture)
+{
+    [Theory]
+    [InlineData(320, "dark", "pheno")]
+    [InlineData(1280, "light", "bortz")]
+    public async Task PanelToRankAndApplicationKeepsMeasurementsOffMcp(int width, string theme, string clock)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 920 }, ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        var resource = App.Services.GetRequiredService<PluginCard>().Read(PluginTool.Resource);
+        var html = Assert.IsType<ModelContextProtocol.Protocol.TextResourceContents>(resource.Contents.Single()).Text;
+        await page.SetContentAsync("""
+            <style>body{margin:0}iframe{width:100%;height:900px;border:none}</style>
+            <iframe></iframe>
+            <script>
+                const frame = document.querySelector("iframe");
+                window.send = m => frame.contentWindow.postMessage({jsonrpc:"2.0", ...m}, "*");
+                window.show = (data,meta) => send({method:"ui/notifications/tool-result",params:{structuredContent:data,_meta:meta}});
+                window.calls = [];
+                window.onmessage = ({data:m}) => {
+                    if (m.method === "ui/initialize") send({id:m.id,result:{hostContext:{theme:window.theme},hostCapabilities:{message:{text:{}}}}});
+                    if (m.method === "ui/notifications/initialized") frame.dataset.ready = "true";
+                    if (m.method === "ui/message") {
+                        window.promptSent = m.params;
+                        send({id:m.id,result:{}});
+                    }
+                    if (m.method === "tools/call") {
+                        calls.push(m.params);
+                        send({id:m.id,result:{structuredContent:{kind:"rank",first:5,last:6,track:"Amateur",trackFirst:2,trackLast:3,
+                            trackTotal:9,total:12,rows:[],clock:m.params.arguments.clock,difference:m.params.arguments.difference,
+                            source:"https://longevityworldcup.com/leaderboard",calculator:"https://longevityworldcup.com/pheno-age"}}});
+                    }
+                };
+            </script>
+            """);
+        await page.EvaluateAsync("([html,theme])=>{window.theme=theme;frame.srcdoc=html}", new[] { html, theme });
+        await page.Locator("iframe[data-ready]").WaitForAsync();
+        var card = page.Frames.Last();
+        Assert.Equal(theme, await card.EvaluateAsync<string>("document.documentElement.style.colorScheme"));
+        await page.EvaluateAsync("data=>show(data)", new { kind = "censor", source = "https://longevityworldcup.com/plugin/censor",
+            instructions = "Review privately", rules = JsonSerializer.SerializeToElement(ProofPrivacy.Shared, PluginHost.Json) });
+        await card.GetByText("What to hide").WaitForAsync();
+        Assert.Equal("https://longevityworldcup.com/plugin/censor", await card.Locator(".review").GetAttributeAsync("href"));
+        Assert.Equal(0, await card.Locator("input,textarea,form").CountAsync());
+        Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        var markers = BiomarkerPanelRequirements.Pheno.Select(m => m.Id).ToList();
+        var entry = PluginEntry.Check(JsonSerializer.SerializeToElement(new { markers }), DateTime.UtcNow);
+        await page.EvaluateAsync("data=>show(data)", JsonSerializer.SerializeToElement(entry, PluginHost.Json));
+        await card.GetByText("Amateur panel complete").WaitForAsync();
+        Assert.Equal(0, await card.Locator("input,textarea,form").CountAsync());
+        Assert.Equal("https://longevityworldcup.com/pheno-age#import-results", await card.Locator(".review").GetAttributeAsync("href"));
+        Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        await card.GetByText("Ask ChatGPT for my file").ClickAsync();
+        await card.GetByText("Requested in chat").WaitForAsync();
+        Assert.True(await page.EvaluateAsync<bool>("promptSent.role === 'user' && promptSent.content.length===1 && promptSent.content[0].text.includes('Amateur')"));
+        var webRoot = App.Services.GetRequiredService<IWebHostEnvironment>().WebRootPath;
+        var phoenix = await File.ReadAllBytesAsync(Path.Combine(webRoot, "assets", "favicon-128x128.png"));
+        var logo = card.Locator("header img.main-logo-image");
+        Assert.Equal("data:image/png;base64," + Convert.ToBase64String(phoenix), await logo.GetAttributeAsync("src"));
+        Assert.Equal(128, await logo.EvaluateAsync<int>("async img => { await img.decode(); return img.naturalWidth; }"));
+        Assert.Equal(theme == "dark" ? "invert(1)" : "none", await logo.EvaluateAsync<string>("img => getComputedStyle(img).filter"));
+        Assert.Equal(0, await card.Locator("main script").CountAsync());
+        await page.EvaluateAsync("""
+            show({kind:"calculator",source:"https://longevityworldcup.com/pheno-age",pro:"https://longevityworldcup.com/bortz-age"})
+            """);
+        var input = card.Locator("textarea").First;
+        await input.FillAsync("Age 45 years\nAlbumin 44 g/L\nAlbumin 45 g/L");
+        await card.GetByText("Calculate", new() { Exact = true }).ClickAsync();
+        await card.GetByText("Check line 3", new() { Exact = false }).WaitForAsync();
+        await input.FillAsync("""
+            Age 45 years
+            Albumin 5.6 g/dL
+            Creatinine 79.12345 µmol/L
+            Glucose 5.2 mmol/L
+            CRP 0.1 mg/dL
+            Lymphocytes 1800 cells/µL
+            WBC 6000 cells/µL
+            MCV 89 fL
+            RDW 13 %
+            ALP 62 U/L
+            Urea 4.5 mmol/L
+            Total cholesterol 5 mmol/L
+            Cystatin C 0.89 mg/L
+            HbA1c 35 mmol/mol
+            GGT 21 U/L
+            RBC 4.3 10¹²/L
+            Monocytes 6 %
+            Neutrophils 54 %
+            ALT 19 U/L
+            SHBG 45 nmol/L
+            Vitamin D 74 nmol/L
+            MCH 31 pg
+            ApoA1 1.4 g/L
+            """);
+        await card.GetByText("Calculate", new() { Exact = true }).ClickAsync();
+        Assert.Equal(2, await card.Locator("h2").CountAsync());
+        var index = clock == "pheno" ? 0 : 1;
+        var breakdown = card.Locator(".breakdown").Nth(index);
+        await breakdown.Locator("summary").ClickAsync();
+        Assert.Equal(index == 0 ? 6 : 4, await breakdown.Locator("b").CountAsync());
+        Assert.Contains(index == 0 ? "Inflammation" : "0.360", await breakdown.InnerTextAsync());
+        Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        await card.GetByText("Prepare results").Nth(index).ClickAsync();
+        var panel = await card.Locator("textarea[readonly]").InputValueAsync();
+        Assert.StartsWith("LWC/1 " + clock, panel);
+        Assert.DoesNotContain("\nage ", panel);
+        Assert.Contains("albumin 56 g/L", panel);
+        Assert.Contains("lymphocyte 30 %", panel);
+        Assert.Equal(clock == "pheno" ? 10 : 23, panel.Split('\n').Length);
+        Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        Assert.Equal(0, await page.EvaluateAsync<int>("calls.length"));
+        await card.GetByText("Preview rank").Nth(index).ClickAsync();
+        await card.GetByText("#5–6 of 12 · Ultimate").WaitForAsync();
+        Assert.Equal(clock, await page.EvaluateAsync<string>("calls[0].arguments.clock"));
+        Assert.True(await page.EvaluateAsync<bool>("calls.length===1 && calls[0].name==='preview_rank' && Object.keys(calls[0].arguments).length===2 && Number.isFinite(calls[0].arguments.difference)"));
+
+        await card.GetByText("Back to results").ClickAsync();
+        Assert.Equal(panel, await card.Locator("textarea[readonly]").InputValueAsync());
+        using (var scope = App.Services.CreateScope())
+        {
+            var queries = scope.ServiceProvider.GetRequiredService<PluginQueries>();
+            var team = queries.Run("get_flag_team", JsonSerializer.SerializeToElement(new { flag = "USA" }));
+            await page.EvaluateAsync("data=>show(data)", JsonSerializer.SerializeToElement(team, PluginHost.Json));
+            var scorers = card.Locator(".scorers").First;
+            await scorers.Locator("summary").ClickAsync();
+            Assert.Equal(3, await scorers.Locator("div a").CountAsync());
+            Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+            var roster = queries.Run("list_athletes", JsonSerializer.SerializeToElement(new { sort = "tests" }));
+            await page.EvaluateAsync("data=>show(data)", JsonSerializer.SerializeToElement(roster, PluginHost.Json));
+            await card.GetByText("Show 5 more").ClickAsync();
+            Assert.Equal(10, await card.Locator("article").CountAsync());
+            Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        }
+        var requests = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        page.Request += (_, request) => requests.Enqueue(request.Url + request.PostData);
+        await NavigateAndSettleAsync(page, "/" + clock + "-age");
+        Assert.Equal(0, await page.Locator(".result-import").CountAsync());
+        await page.EvaluateAsync("location.hash='import-results'");
+        var box = page.Locator(".result-import");
+        await box.GetByText("Paste", new() { Exact = true }).ClickAsync();
+        var paste = box.Locator("textarea");
+        foreach (var invalid in new[] { panel.Replace("g/L\ncreatinine", "g/dL\ncreatinine"),
+                     panel.Replace("albumin 56", "albumin 400"), panel + "\nbirthDate 2000", panel.Replace("glucose", "albumin"), panel.Replace(clock, "other") })
+        {
+            await paste.FillAsync(invalid);
+            Assert.True(await box.GetByRole(AriaRole.Alert).IsVisibleAsync());
+            Assert.Empty(await page.Locator("#albumin").InputValueAsync());
+        }
+        if (index == 0) await paste.FillAsync(panel);
+        else
+        {
+            var chooser = await page.RunAndWaitForFileChooserAsync(() => box.GetByText("Open file").ClickAsync());
+            await chooser.SetFilesAsync(new FilePayload { Name = "results.txt", MimeType = "text/plain", Buffer = Encoding.UTF8.GetBytes(panel) });
+        }
+        await box.GetByText("results loaded", new() { Exact = false }).WaitForAsync();
+        Assert.Equal("56", await page.Locator("#albumin").InputValueAsync());
+        Assert.Equal("g/L", await page.Locator("#albuminUnit option:checked").InnerTextAsync());
+        Assert.Empty(await page.Locator("#blood-draw-date").InputValueAsync());
+        Assert.DoesNotContain("#", page.Url);
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        await page.Locator("#dob-year").SelectOptionAsync("1981");
+        await page.Locator("#dob-month").SelectOptionAsync("2");
+        await page.Locator("#dob-day").SelectOptionAsync("3");
+        await page.Locator("#blood-draw-date").FillAsync("2026-02-03");
+        await page.Locator("#lwcToStep2Btn").ClickAsync();
+        await page.WaitForSelectorAsync($"#{clock}AgeResult.show");
+        var websiteAge = await page.EvaluateAsync<double>(clock == "pheno" ? "lastCalculatedPhenoAge" : "lastCalculatedBortzAge");
+        Assert.Equal(clock == "pheno" ? 34.0 : 41.4, Math.Round(websiteAge, 1));
+        await page.Locator("#continueButton").ClickAsync();
+        await page.WaitForURLAsync("**/apply*");
+        await page.Locator("html:not([data-initial-view]) #nextButton").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => {
+                const draw = collectApplicantData().biomarkers[0];
+                return draw.AlbGL === 56 && draw.CreatUmolL === 79.12345 && draw.CrpMgL === 1 &&
+                    draw.Wbc1000cellsuL === 6 && draw.LymPc === 30 && draw.Date === "2026-02-03";
+            }
+            """));
+        Assert.DoesNotContain(requests, r => r.Contains("79.12345") || r.Contains("LWC/1") || r.Contains("/mcp"));
+
+        foreach (var path in new[] { "/plugin/support", "/plugin/terms" })
+        {
+            var response = await page.GotoAsync(new Uri(App.BaseAddress, path).AbsoluteUri);
+            Assert.Equal(200, response?.Status);
+            Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+            Assert.NotEmpty(await page.Locator("h1").InnerTextAsync());
+        }
+    }
+
+    [Fact]
+    public async Task LocalProofExportFlattensOnlyTheSelectedAreaAndClearsTheOriginal()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = 375, Height = 812 } });
+        var page = await context.NewPageAsync();
+        var response = await page.GotoAsync(new Uri(App.BaseAddress, "/plugin/censor").AbsoluteUri);
+        Assert.Contains("connect-src 'none'", await response!.HeaderValueAsync("content-security-policy"));
+        await page.EvaluateAsync("document.fonts.ready.then(()=>true)");
+        var requests = new System.Collections.Concurrent.ConcurrentBag<string>();
+        page.Request += (_, r) => { if (r.Url.StartsWith("http")) requests.Add(r.Url); };
+        var png = await page.EvaluateAsync<string>("""
+            () => {
+                const c = document.createElement('canvas');
+                c.width = 420; c.height = 540;
+                const g = c.getContext('2d');
+                g.fillStyle = '#316793'; g.fillRect(0,0,c.width,c.height);
+                return c.toDataURL().split(',')[1];
+            }
+            """);
+        await page.Locator("#file").SetInputFilesAsync(new FilePayload { Name = "private-original.png",
+            MimeType = "image/png", Buffer = Convert.FromBase64String(png) });
+        await page.Locator(".proof-edit-sheet img").WaitForAsync();
+        await page.Locator(".proof-edit-stage").PressAsync("Enter");
+        await page.Locator("#review").ClickAsync();
+        await page.Locator("dialog[open]").WaitForAsync();
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => {
+                const r = document.querySelector('rect[data-area]').getBBox();
+                const img = document.querySelector('dialog img');
+                if (img.naturalWidth !== 420 || img.naturalHeight !== 540 || !r.width || !r.height) return false;
+                const c = document.createElement('canvas');
+                c.width = 420; c.height = 540;
+                const g = c.getContext('2d'); g.drawImage(img,0,0);
+                const pixels = g.getImageData(0,0,420,540).data;
+                for (let y=0; y<540; ++y) for (let x=0; x<420; ++x) {
+                    const i=(y*420+x)*4;
+                    const mask=x>=Math.floor(r.x) && x<Math.ceil(r.x+r.width) && y>=Math.floor(r.y) && y<Math.ceil(r.y+r.height);
+                    if (pixels[i] !== (mask?0:49) || pixels[i+1] !== (mask?0:103) || pixels[i+2] !== (mask?0:147) || pixels[i+3] !== 255) return false;
+                }
+                return document.documentElement.scrollWidth <= innerWidth;
+            }
+            """));
+        var file = await page.RunAndWaitForDownloadAsync(() => page.Locator("#download").ClickAsync());
+        Assert.Equal("proof_1.png", file.SuggestedFilename);
+        await page.Locator("#edit").ClickAsync();
+        await page.Locator("#clear").ClickAsync();
+        Assert.Equal(0, await page.Locator(".proof-edit-sheet, dialog img[src], #download[href]").CountAsync());
+        Assert.Empty(requests);
+    }
+
+    [Fact]
+    public async Task LocalProofPdfKeepsMasksOnTheirOwnPage()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await page.SetContentAsync("<div style='break-after:page'>Patient ID: T123456<p>Albumin 42 g/L</p></div>Second sheet");
+        var pdf = await page.PdfAsync(new() { Width = "4in", Height = "5in" });
+        await page.GotoAsync(new Uri(App.BaseAddress, "/plugin/censor").AbsoluteUri);
+        await page.Locator("#file").SetInputFilesAsync(new FilePayload { Name = "private.pdf", MimeType = "application/pdf", Buffer = pdf });
+        await page.GetByText("1 / 2").WaitForAsync();
+        Assert.Empty(await page.Locator("rect[data-area]").AllAsync());
+        await page.GetByText("Mask 1 possible ID").ClickAsync();
+        Assert.Single(await page.Locator("rect[data-area]").AllAsync());
+        await page.Locator(".proof-edit-undo").ClickAsync();
+        await page.GetByText("Mask 1 possible ID").ClickAsync();
+        await page.Locator("#next").ClickAsync();
+        await page.GetByText("2 / 2").WaitForAsync();
+        Assert.Empty(await page.Locator("rect[data-area]").AllAsync());
+        await page.Locator("#back").ClickAsync();
+        await page.GetByText("1 / 2").WaitForAsync();
+        Assert.Single(await page.Locator("rect[data-area]").AllAsync());
+    }
+
+    [Fact]
+    public async Task ImportDoesNotMergeOrSilentlyOverwriteABrowserDraft()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/pheno-age");
+        await page.Locator("#dob-year").SelectOptionAsync("1980");
+        await page.Locator("#blood-draw-date").FillAsync("2025-05-05");
+        await page.Locator("#lwcToStep2Btn").ClickAsync();
+        await page.Locator("#wbc").FillAsync("4.2");
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator("#wbc")).ToHaveValueAsync("4.2");
+        await page.EvaluateAsync("location.hash='import-results'");
+        var box = page.Locator(".result-import");
+        await box.GetByText("Paste", new() { Exact = true }).ClickAsync();
+        var paste = box.Locator("textarea");
+        const string block = """
+            LWC/1 pheno
+            albumin 44 g/L
+            creatinine 78 µmol/L
+            glucose 5.1 mmol/L
+            crp 0.6 mg/L
+            wbc 6 10⁹/L
+            lymphocyte 35 %
+            mcv 90 fL
+            rdw 13 %
+            alp 70 U/L
+            """;
+        var confirmations = 0;
+        page.Dialog += async (_, dialog) =>
+        {
+            if (++confirmations == 1) await dialog.DismissAsync();
+            else await dialog.AcceptAsync();
+        };
+        await paste.FillAsync(block);
+        Assert.Equal(1, confirmations);
+        Assert.Equal("4.2", await page.Locator("#wbc").InputValueAsync());
+        Assert.Equal("2025-05-05", await page.Locator("#blood-draw-date").InputValueAsync());
+        Assert.Empty(await page.Locator("#albumin").InputValueAsync());
+        await paste.FillAsync(block);
+        Assert.Equal(2, confirmations);
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator("#wbc")).ToHaveValueAsync("6");
+        Assert.Equal("44", await page.Locator("#albumin").InputValueAsync());
+        Assert.Empty(await page.Locator("#blood-draw-date").InputValueAsync());
+        Assert.Equal(0, await page.Locator(".result-import").CountAsync());
+    }
+}

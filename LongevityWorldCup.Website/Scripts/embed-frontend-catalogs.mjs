@@ -12,3 +12,4 @@ function embed(catalogName, scriptName, marker) {
 
 embed("flag-icon-codes", "flags", "EMBEDDED_FLAG_ICON_CODES");
 embed("league-icon-codes", "leagueIcons", "EMBEDDED_LEAGUE_ICON_CODES");
+embed("clock-units", "bioage-flow", "EMBEDDED_CLOCK_UNITS");

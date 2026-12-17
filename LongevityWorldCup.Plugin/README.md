@@ -1,0 +1,60 @@
+# Longevity World Cup for ChatGPT
+
+The [workflow](skills/world-cup/SKILL.md) starts with the user's question. A list of tests is enough to find missing markers. A numerical panel can produce a competition score and, on request, a place among current athletes. The same numbers can be reused on the website. The plugin works without an LWC account.
+
+## What crosses the boundary
+
+| Request | Received by the LWC tool server | Result |
+| --- | --- | --- |
+| Can I enter? | Marker IDs from one draw, optional draw year | Amateur and Pro coverage from the application's panel requirements and the season cutoff |
+| What is my score? | No measurements. The optional calculator card takes no tool arguments. | The packaged Python script runs in the host, or the card scores one pasted block locally. |
+| Where would I rank? | Clock and unrounded signed difference | Hypothetical Ultimate and track placement, current neighbors, the gap to the next competitor and a range for exact ties |
+| Can I use these results to apply? | No measurements or file | On request, a private text file for the free calculator. The user handles proof and the official application on LWC. |
+| Help me censor my proof | No arguments | `censor_proof` shows the [shared review rules](skills/world-cup/references/proof-privacy.json) and opens the [on-device editor](https://longevityworldcup.com/plugin/censor). Mark and review each page manually. Save flattened PNGs without sending a report to chat. |
+| Who is winning? | Public names, slugs, league filters, periods and page offsets | Standings, flag teams, score histories, badges, recorded finishes, guides, highlights and public Challenge standings |
+
+A prepared `LWC/1` file contains just the chosen clock's measurements in website units before scoring caps. The website reads it through **Open file** or **Paste** on [pheno age](https://longevityworldcup.com/pheno-age#import-results) or [bortz age](https://longevityworldcup.com/bortz-age#import-results). The fragment selects an import control. It carries no data. The browser rejects a wrong clock, an incomplete draw, duplicate markers, unknown fields and invalid units before changing anything. It asks before replacing existing results and clears the draw date. The normal website draft, date checks, scoring and review process then apply.
+
+Account linking, writes, discussions and Guess My Age are deferred. The [original implementation and tests](https://github.com/nopara73/LongevityWorldCup/commit/283d5096281a40ec59a006bd6776cccc2c107913) remain in history for a later release. This build has no grant database, OAuth routes, sign-in page, reviewer credentials or mutation tools. The website's existing participation features are independent.
+
+## Public API coverage
+
+The 21 read-only tools use LWC's application services in process. [Public API v1](https://longevityworldcup.com/swagger) has seven operations. The plugin covers the following questions while keeping measurements, proof, birth dates and contact information out of MCP.
+
+| API operation | ChatGPT workflow |
+| --- | --- |
+| `GET /api/data/flags` | `list_flags` returns entry choices in API order. Search by name or alias, or request only represented teams. `get_flag_team` shows each competition's three scorers and whether the team qualifies. |
+| `GET /api/data/divisions` | `list_divisions` returns the selectable divisions, track counts and league links. |
+| `GET /api/data/athletes` | `list_athletes` browses the field, with activity and score sorts that preserve Ultimate ranks. `find_athletes` resolves aliases. `compare_athletes` shows one or two histories, improvements and achievements. `list_badges` and `get_badge_holders` distinguish individual holders from the number of awards. |
+| `GET /api/events` | `list_events` reads published history by UTC year, type or athlete. Only individual timelines include accepted tests. `get_highlights` summarizes shared developments. |
+| `POST /api/data/pheno-age` | Local scoring. Ask for details to see the ratio and five model contributions. |
+| `POST /api/data/bortz-age` | Local scoring. Details include the ratio, acceleration before the age floor and the two derived counts. |
+| `POST /api/data/hypothetical-rank` | `preview_rank` uses the website ordering with a clock and difference. Exact ties return a range because the caller supplies no birth date. |
+
+The remaining tools cover entry and league questions. `check_entry` works from marker names. `open_calculator` runs both clocks in the card when Python is unavailable. `list_leagues`, `get_standings` and `get_field_summary` use the website's cohort and ranking rules. `get_rank_changes` compares today's Ultimate ranks with saved placements, excluding unknowns from the movers list. `get_season`, `get_challenge` and `get_guide` provide recorded finishes, Challenge standings and rules.
+
+Use the local script's `--details` option only for the requested breakdown. It returns the calculation API field names. No scoring tool accepts laboratory values. The public roster deliberately omits raw athlete documents and private fields. Archives are available separately and carry no rank. Pages with an offset return up to ten rows.
+
+## Build and verify
+
+From `LongevityWorldCup.Website` with the repository's Node.js version, .NET SDK and Python 3 available, run
+
+```sh
+npm ci --ignore-scripts
+npm run build
+npm run test:plugin
+dotnet test ../LongevityWorldCup.Tests -c Release --filter FullyQualifiedName~WorldCupPlugin
+```
+
+Set `PYTHON` to the Python executable if needed. The package test builds `.artifacts/longevity-world-cup.zip` at the repository root. The build reads both website clocks, packages their coefficients and the shared unit table, and copies the existing light and dark phoenix assets. It includes only the files selected by `Scripts/package-world-cup-plugin.mjs`. For packaging alone after compiling the frontend, use `npm run package:plugin`.
+
+The [parity tests](../LongevityWorldCup.Tests/WorldCupPluginParityTests.cs) check the OpenAPI operations, compare plugin answers with public API results, and test privacy boundaries. The browser tests use a local MCP Apps host and the real LWC calculators. The [walkthrough](../LongevityWorldCup.Website/wwwroot/assets/world-cup-plugin-preview.mp4) uses example conversation text, synthetic measurements and locally captured tool responses. A deployed ChatGPT run remains a separate verification step.
+
+## Release checklist
+
+1. After an authorized merge, follow [server deployment](../LongevityWorldCup.Documentation/ServerDeployment.md). Verify the deployed revision, `/health`, Streamable HTTP initialization at `https://longevityworldcup.com/mcp`, tool listing, resource reading and a public lookup. Check the proxy preserves streaming responses.
+2. Confirm the publisher identity, current listing category and [submission requirements](https://developers.openai.com/plugins/deploy/submission). Set `WorldCupPlugin__DomainChallenge` through server configuration to serve the exact text provided by the dashboard at `/.well-known/openai-apps-challenge`. Without the setting, the route returns 404. Complete verification without committing the challenge.
+3. Check the [OpenAI package format](https://developers.openai.com/plugins/build/plugins) and [guidelines](https://developers.openai.com/plugins/plugin-guidelines), especially data handling and external links. Use the ZIP with anonymous access. The OpenAI-specific server extension declares `auth.type` as `none`. A generic Agent Plugins 1.0.0 schema alone rejects that extra server property. Verify the package in the OpenAI dashboard.
+4. In ChatGPT, run the five positive and three negative cases in `plugin.json` on desktop and mobile. Also test a synthetic panel, consent, missing markers, same-draw follow-ups, rank ties and a private export through to the website application. Verify an execution-disabled client can use the card and a text-only client receives calculator links. Inspect tool calls for unexpected inputs. No reviewer login is needed.
+5. Replace the local walkthrough with the verified ChatGPT demonstration for submission. Check every listing, support, terms, privacy and recording link. Submit for directory review. Publication and discovery require separate verification after approval.
+6. The website footer and menu link to the API docs and copy the public MCP URL. If copying is unavailable, the support page shows the URL. After publication and [permission to use the OpenAI logo](https://openai.com/brand/), set `WorldCupPlugin__ListingUrl` to the public HTTPS listing on `chatgpt.com` and restart the website. Verify the ChatGPT icon opens that listing in both places. Leave the setting empty until then. The unmodified white Blossom belongs to OpenAI.

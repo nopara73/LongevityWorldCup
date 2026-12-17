@@ -1,0 +1,273 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.ChatGpt;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+using static LongevityWorldCup.Tests.WorldCupPluginTests;
+
+namespace LongevityWorldCup.Tests;
+
+public sealed class WorldCupPluginParityTests
+{
+    private static Task<JsonArray?> Public(HttpClient client, string path) => client.GetFromJsonAsync<JsonArray>(path);
+    private static async Task<JsonNode> Read(HttpClient client, string tool, object args) => Data(await Call(client, tool, args));
+    private static IEnumerable<JsonNode> Rows(JsonNode data) => data["rows"]!.AsArray().OfType<JsonNode>();
+    private static string Slug(JsonNode row) => row["slug"]!.ToString().Replace('-', '_');
+
+    [Fact]
+    public async Task PublicOperationsHaveAnExplicitPluginPathAndNoPersonalInputs()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        var paths = (await client.GetFromJsonAsync<JsonObject>("/swagger/v1/swagger.json"))!["paths"]!.AsObject();
+        // A new public operation needs a coverage decision. The two lab POSTs run
+        // locally through the packaged script or the zero-argument calculator.
+        var map = new Dictionary<string, string>
+        {
+            ["get /api/data/flags"] = "list_flags",
+            ["get /api/data/divisions"] = "list_divisions",
+            ["get /api/data/athletes"] = "list_athletes",
+            ["get /api/events"] = "list_events",
+            ["post /api/data/pheno-age"] = "open_calculator",
+            ["post /api/data/bortz-age"] = "open_calculator",
+            ["post /api/data/hypothetical-rank"] = "preview_rank"
+        };
+        var actual = paths.SelectMany(path => path.Value!.AsObject()
+            .Where(p => p.Key is "get" or "post" or "put" or "patch" or "delete")
+            .Select(p => p.Key + " " + path.Key));
+        Assert.Equal(map.Keys.Order(), actual.Order());
+        var tools = (await Rpc(client, "tools/list", new { }))["tools"]!.AsArray()
+            .ToDictionary(t => t!["name"]!.ToString(), t => t!["inputSchema"]!["properties"]!.AsObject());
+        foreach (var tool in map.Values) Assert.Contains(tool, tools.Keys);
+        Assert.Empty(tools["open_calculator"]);
+        Assert.Empty(tools["censor_proof"]);
+        var privacy = await Read(client, "censor_proof", new { });
+        Assert.Equal("https://longevityworldcup.com/plugin/censor", privacy["source"]!.ToString());
+        Assert.Contains("December 31", privacy["rules"]!["identity"]!.ToString());
+        Assert.Contains("QR codes", privacy["rules"]!["hide"]!.ToString());
+        var rejected = await Call(client, "censor_proof", new { file = "synthetic-private-input" });
+        Assert.True(rejected["isError"]!.GetValue<bool>());
+        Assert.DoesNotContain("synthetic-private-input", rejected.ToString());
+        Assert.Equal(["clock", "difference"], tools["preview_rank"].Select(p => p.Key).Order());
+        Assert.All(PluginDirectory.Sorts, key => Assert.Null(LeaderboardOrdering.Find(key)!.SourceKey));
+        foreach (var input in new[] { "glucose", "age", "birthDate", "MediaContact", "Proofs", "albumin", "email" })
+            Assert.DoesNotContain(input, tools.Values.SelectMany(t => t.Select(p => p.Key)));
+        foreach (var name in tools.Keys)
+            Assert.True((await Call(client, name, new { birthDate = "1972-03-04", albumin = 53.123 }))["isError"]!.GetValue<bool>());
+    }
+
+    [Theory]
+    [InlineData("pheno", 37.25)]
+    [InlineData("bortz", 39.875)]
+    public async Task UniqueRankMatchesApiIncludingProjectedNeighborsWithoutRequestingABirthday(string clock, double age)
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        using var response = await client.PostAsJsonAsync("/api/data/hypothetical-rank", new
+        {
+            calculator = clock, chronologicalAge = 45, biologicalAge = age,
+            birthYear = 1980, birthMonth = 1, birthDay = 1
+        });
+        response.EnsureSuccessStatusCode();
+        var api = await response.Content.ReadFromJsonAsync<HypotheticalRankResult>();
+        var result = await Read(client, "preview_rank", new { clock, difference = age - 45 });
+        var preview = result["projection"]!.Deserialize<HypotheticalRankResult>(JsonSerializerOptions.Web)!;
+        Assert.Equal(api!.Rank, preview.Rank);
+        Assert.Equal(api.Category, preview.Category);
+        Assert.Equal(api.FieldSize, preview.FieldSize);
+        Assert.Equal(api.CurrentFieldSize, preview.CurrentFieldSize);
+        Assert.Equal(api.AgeDifference, preview.AgeDifference);
+        Assert.Equal(api.Nearby.Select(r => (r.Rank, r.Category, r.AgeDifference, r.IsHypothetical)),
+            preview.Nearby.Select(r => (r.Rank, r.Category, r.AgeDifference, r.IsHypothetical)));
+    }
+
+    [Fact]
+    public async Task DirectoryAndTeamScoresMatchSelectableValuesAndWebsiteFields()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        var active = (await Public(client, "/api/data/athletes"))!;
+        var archive = (await Public(client, "/api/data/archived-athletes"))!;
+        var field = new PublicLeaderboardSnapshot(active, DateTime.UtcNow.Date, archive);
+        var directory = new PluginDirectory(field);
+        var flags = (await Public(client, "/api/data/flags"))!.Select(n => n!.ToString()).ToArray();
+        var all = Enumerable.Range(0, (flags.Length + 9) / 10).SelectMany(i =>
+            directory.ListFlags(JsonSerializer.SerializeToElement(new { }), 10 * i).Rows).ToArray();
+        Assert.Equal(flags, all.Select(f => f.Name));
+        Assert.Contains(all, f => f.Athletes == 0 && f.Url == null);
+        var represented = JsonSerializer.SerializeToElement(new { representedOnly = true });
+        for (int offset = 0; ; offset += PluginQueries.Size)
+        {
+            var page = directory.ListFlags(represented, offset);
+            foreach (var flag in page.Rows)
+            {
+                var summary = directory.Summary(JsonSerializer.SerializeToElement(new { filters = flag.Name }));
+                Assert.Equal(flag.Athletes, summary.Total);
+                var uri = new Uri(summary.Source);
+                var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(uri.Query);
+                var linked = field.Select(uri.AbsolutePath, new Microsoft.AspNetCore.Http.QueryCollection(query));
+                Assert.Equal(flag.Name, linked.Flag?.Name);
+                Assert.Equal(flag.Athletes, linked.Snapshot.Rows.Count);
+                if (!flag.Name.Contains(',')) continue;
+                var combined = new { filters = $"Pro,{flag.Name.Replace(", ", ",")}" };
+                Assert.Equal(summary.Pro, directory.Summary(JsonSerializer.SerializeToElement(combined)).Total);
+            }
+            if (offset + PluginQueries.Size >= page.Total) break;
+        }
+        var usa = await Read(client, "list_flags", new { search = "USA", representedOnly = true });
+        Assert.Contains(Rows(usa), f => f["name"]!.ToString() == "United States" && f["athletes"]!.GetValue<int>() > 0);
+        var divisions = await Read(client, "list_divisions", new { });
+        var names = (await Public(client, "/api/data/divisions"))!.Select(n => n!.ToString());
+        var options = divisions["divisions"]!.AsArray();
+        Assert.Equal(names, options.Select(n => n!["name"]!.ToString()));
+        Assert.Equal(field.Athletes.Count, options.Sum(n => n!["athletes"]!.GetValue<int>()));
+        var list = await Read(client, "list_leagues", new { });
+        var leagues = list["leagues"]!.AsArray();
+        Assert.Equal(LeaderboardViewCatalog.Views.Select(v => v.Slug), leagues.Select(l => l!["slug"]!.ToString()));
+        foreach (var league in leagues.OfType<JsonObject>())
+        {
+            var view = LeaderboardViewCatalog.Find(league["slug"]!.ToString())!;
+            var expected = field.Select(view.HtmlPath, Microsoft.AspNetCore.Http.QueryCollection.Empty).Snapshot.Rows;
+            Assert.Equal(expected.Count, league["athletes"]!.GetValue<int>());
+            Assert.Equal(expected.FirstOrDefault()?.RouteSlug, league["leader"]?["slug"]?.ToString());
+        }
+
+        var teams = await Read(client, "get_flag_team", new { flag = "USA" });
+        foreach (var comp in teams["competitions"]!.AsArray().OfType<JsonObject>())
+        {
+            var view = LeaderboardViewCatalog.Find(comp["view"]!.ToString())!;
+            var flagsQuery = new Microsoft.AspNetCore.Http.QueryCollection(
+                new Dictionary<string, Microsoft.Extensions.Primitives.StringValues> { ["group"] = "flags" });
+            var expected = field.Select(view.HtmlPath, flagsQuery).FlagTeams.FirstOrDefault(t => t.Flag.Name == "United States");
+            Assert.Equal(expected?.Rank, comp["rank"]?.GetValue<int>());
+            Assert.Equal(expected?.Score, comp["score"]?.GetValue<double>());
+            Assert.Equal(expected?.Athletes.Select(a => a.RouteSlug) ?? [], comp["members"]!.AsArray().Select(a => a!["slug"]!.ToString()));
+        }
+        var single = all.First(f => f.Athletes == 1);
+        var incomplete = await Read(client, "get_flag_team", new { flag = single.Name });
+        Assert.All(incomplete["competitions"]!.AsArray(), row => Assert.Null(row!["rank"]));
+    }
+
+    [Fact]
+    public async Task BrowseAndSortWithoutRenumberingOrDisclosingTheAthleteDocuments()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        // The lightweight test host skips the site's startup badge hydration.
+        factory.Services.GetRequiredService<BadgeDataService>();
+        var active = (await Public(client, "/api/data/athletes"))!;
+        var field = new PublicLeaderboardSnapshot(active, DateTime.UtcNow.Date);
+        var directory = new PluginDirectory(field);
+        var roster = await Read(client, "list_athletes", new { });
+        Assert.Equal(active.Count, roster["total"]!.GetValue<int>());
+        Assert.Equal(active.Select(a => a!["AthleteSlug"]!.ToString()).Order(),
+            Enumerable.Range(0, (active.Count + 9) / 10).SelectMany(i =>
+                directory.ListAthletes(JsonSerializer.SerializeToElement(new { }), 10 * i).Rows).Select(r => r.Slug.Replace('-', '_')).Order());
+        foreach (var key in new[] { "MediaContact", "DateOfBirth", "Biomarkers", "AlbGL", "Proofs", "PersonalLink", "OrderValues" })
+            Assert.DoesNotContain(key, roster.ToString(), StringComparison.OrdinalIgnoreCase);
+        var newAthletes = await Read(client, "list_athletes", new { status = "new" });
+        Assert.Equal(active.Count(n => n!["IsNew"]?.GetValue<bool>() == true), newAthletes["total"]!.GetValue<int>());
+        var archived = await Read(client, "list_athletes", new { status = "archived" });
+        Assert.NotEmpty(Rows(archived));
+        Assert.All(Rows(archived), r => { Assert.True(r["archived"]!.GetValue<bool>()); Assert.Null(r["rank"]); });
+        var sorted = await Read(client, "list_athletes", new { sort = "badges", direction = "desc", offset = 10 });
+        var expected = LeaderboardOrdering.Apply(field.Athletes.Select(a => a.Row), new("badges", "desc")).Skip(10).Take(10);
+        Assert.Equal(expected.Select(r => (r.Slug, r.Rank, r.OrderValues["badges"].Number)),
+            Rows(sorted).Select(r => (Slug(r), r["rank"]!.GetValue<int>(), r["number"]?.GetValue<double>())));
+        var summary = await Read(client, "get_field_summary", new { filters = "Women's", region = "Europe" });
+        var board = await Read(client, "get_standings", new { filters = "Women's", region = "Europe" });
+        Assert.Equal(board["total"]!.GetValue<int>(), summary["total"]!.GetValue<int>());
+        Assert.Equal(summary["total"]!.GetValue<int>(), summary["pro"]!.GetValue<int>() + summary["amateur"]!.GetValue<int>());
+        var pros = await Read(client, "get_field_summary", new { filters = "Women's,Pro", region = "Europe" });
+        Assert.Equal(summary["pro"]!.GetValue<int>(), pros["total"]!.GetValue<int>());
+        var badges = await Read(client, "list_badges", new { search = "Podcast" });
+        var badge = Rows(badges).Single(r => r["label"]!.ToString() == "Podcast");
+        var holders = await Read(client, "get_badge_holders", new { label = "podcast", league = "Global" });
+        var podcasts = active.Where(a => a!["Badges"]?.AsArray().Any(b => b!["Label"]?.ToString() == "Podcast") == true)
+            .Select(a => a!["AthleteSlug"]!.ToString()).ToHashSet();
+        Assert.Equal(podcasts.Count, badge["holders"]!.GetValue<int>());
+        Assert.Equal(podcasts.Count, holders["total"]!.GetValue<int>());
+        Assert.All(Rows(holders), a => Assert.Contains(Slug(a), podcasts));
+        foreach (var invalid in new object[] { new { sort = "albumin" }, new { status = "archived", sort = "pace" }, new { offset = -1 } })
+            Assert.True((await Call(client, "list_athletes", invalid))["isError"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task ChangesUseTheSameSavedPlacementsAndNeverTreatAnUnknownRankAsZero()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        var source = (await Public(client, "/api/data/athletes"))!;
+        var field = new PublicLeaderboardSnapshot(source, DateTime.UtcNow.Date);
+        var actual = await Read(client, "get_rank_changes", new { period = "month" });
+        var board = (await Public(client, "/api/data/standings"))!;
+        foreach (var top in board.OfType<JsonObject>())
+        {
+            var athlete = field.Athletes.Single(a => a.Row.AthletePath == top["path"]!.ToString());
+            var row = Assert.Single(new PluginDirectory(field).Changes(JsonSerializer.SerializeToElement(new { athlete = athlete.Row.RouteSlug }), 0).Rows);
+            Assert.Equal(top["lastMonthRank"]?.GetValue<int>(), row.PreviousRank);
+        }
+        Assert.Equal(field.Athletes.Count, actual["total"]!.GetValue<int>() + actual["withoutPreviousRank"]!.GetValue<int>());
+        foreach (var a in field.Athletes) a.Source["Placements"] = null;
+        field.Athletes[0].Source["Placements"] = new JsonArray(10, 8, 7, 5);
+        field.Athletes[1].Source["Placements"] = "[1,1,1,1]";
+        field.Athletes[2].Source["Placements"] = new JsonArray(null, 0);
+        var directory = new PluginDirectory(field);
+        foreach (var (period, gain) in new[] { ("day", 9), ("week", 7), ("month", 6), ("year", 4) })
+        {
+            var result = directory.Changes(JsonSerializer.SerializeToElement(new { period }), 0);
+            Assert.Equal([gain, -1], result.Rows.Select(r => r.PlacesGained!.Value));
+            Assert.Equal(field.Athletes.Count - 2, result.WithoutPreviousRank);
+        }
+        var missing = directory.Changes(JsonSerializer.SerializeToElement(new { athlete = field.Athletes[2].Row.RouteSlug }), 0);
+        Assert.Null(Assert.Single(missing.Rows).PlacesGained);
+        var down = directory.Changes(JsonSerializer.SerializeToElement(new { direction = "down" }), 0);
+        Assert.Equal(2, Assert.Single(down.Rows).Rank);
+    }
+
+    [Fact]
+    public async Task PublicHistoryUsesApiVisibilityAndKeepsProfileEventsOnTheirOwnTimeline()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        factory.Services.GetRequiredService<AthleteDataService>().Dispose();
+        var db = factory.Services.GetRequiredService<DatabaseManager>();
+        var events = factory.Services.GetRequiredService<EventDataService>();
+        using var writer = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = db.DbPath, Pooling = false }.ToString());
+        await writer.OpenAsync();
+        using var command = writer.CreateCommand();
+        command.CommandText = """
+            INSERT INTO Events (Id, Type, Text, OccurredAt, VisibleOnWebsite) VALUES
+            ('old-rank', 2, 'slug[michael_lustgarten] rank[26]', '2012-01-21T00:00:00.0000000Z', 1),
+            ('old-accepted', 13, 'slug[michael_lustgarten] date[2011-12-14]', '2012-01-20T00:00:00.0000000Z', 1),
+            ('old-season', 7, 'slug[michael_lustgarten] season[2011] place[1]', '2012-01-19T00:00:00.0000000Z', 1),
+            ('old-article', 6, 'News about [mention](michael_lustgarten)', '2012-01-18T00:00:00.0000000Z', 1),
+            ('old-private', 0, 'canary@example.invalid glucose 47.12345', '2012-01-17T00:00:00.0000000Z', 1),
+            ('old-hidden', 1, 'slug[michael_lustgarten]', '2012-01-16T00:00:00.0000000Z', 0),
+            ('later', 6, 'Scheduled announcement', '2099-01-21T00:00:00.0000000Z', 1);
+            """;
+        await command.ExecuteNonQueryAsync();
+        events.ReloadIntoCache();
+        var query = await Read(client, "list_events", new { year = 2012 });
+        var published = (await Public(client, "/api/events"))!.OfType<JsonObject>()
+            .Where(e => e["OccurredAt"]!.ToString().StartsWith("2012-") && e["Type"]!.GetValue<int>() != (int)EventType.TestResultAccepted);
+        Assert.Equal(published.Select(e => e["Id"]!.ToString()), Rows(query).Select(e => e["id"]!.ToString()));
+        foreach (var key in new[] { "old-hidden", "old-accepted", "canary@", "47.12345", "slug[" })
+            Assert.DoesNotContain(key, query.ToString());
+        var timeline = await Read(client, "list_events", new { year = 2012, athlete = "michael-lustgarten" });
+        Assert.Contains("old-article", timeline.ToString());
+        Assert.Contains("#26", timeline.ToString());
+        Assert.Contains("old-accepted", timeline.ToString());
+        Assert.Equal(2011, Rows(timeline).Single(r => r["type"]!.ToString() == "SeasonFinalResult")["season"]!.GetValue<int>());
+        var tests = await Read(client, "list_events", new { year = 2012, athlete = "michael-lustgarten", type = "TestResultAccepted" });
+        var test = Assert.Single(Rows(tests));
+        Assert.Equal("2011-12-14", test["testDate"]!.ToString());
+        Assert.StartsWith("2012-01-20", test["date"]!.ToString());
+        Assert.True((await Call(client, "list_events", new { type = "TestResultAccepted" }))["isError"]!.GetValue<bool>());
+        Assert.Empty(Rows(await Read(client, "list_events", new { year = 2012, athlete = "siim-land" })));
+        Assert.DoesNotContain("Scheduled announcement", (await Read(client, "list_events", new { })).ToString());
+    }
+}

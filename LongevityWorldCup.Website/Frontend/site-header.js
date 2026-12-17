@@ -1108,7 +1108,7 @@ function fetchWithTimeout(url, options = {}, timeout = 10000) {
     menu.addEventListener('click', event => {
         if (!(event.target instanceof Element)) return;
         if (event.target.closest('[data-site-menu-close]')) close();
-        else if (event.target.closest('a[href]')) close(true, true);
+        else if (!event.defaultPrevented && event.target.closest('a[href]')) close(true, true);
     });
     menu.addEventListener('cancel', event => { event.preventDefault(); close(); });
     menu.addEventListener('keydown', event => {

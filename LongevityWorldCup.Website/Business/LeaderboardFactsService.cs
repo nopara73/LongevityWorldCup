@@ -246,7 +246,7 @@ public sealed class LeaderboardFactsService(
     private static string Link(string text, string url) => $"[{Text(text)}]({url})";
     private static string Value(string? value) => string.IsNullOrWhiteSpace(value) ? "Not available" : Text(value);
     private static string Date(DateTime? value) => value?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "Not available";
-    private static string? ResultDate(JsonObject test) =>
+    internal static string? ResultDate(JsonObject test) =>
         DateOnly.TryParse(test["Date"]?.GetValue<string>(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
             ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null;
     private static string Number(double? value, bool signed = false) => value.HasValue && double.IsFinite(value.Value)

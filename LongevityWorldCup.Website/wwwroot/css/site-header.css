@@ -2735,6 +2735,11 @@ html:has(#site-menu[open][data-page-scrollbar]) { scrollbar-gutter: stable; }
         max-height: calc(100dvh - 8px);
     }
 
+    /* Use the extra landscape width to keep all secondary icons on one line. */
+    .site-menu[data-layout="panel"] .site-menu-panel {
+        width: min(35rem, calc(100vw - 2rem));
+    }
+
     .site-menu-body { gap: 0.75rem; }
     #site-menu .site-menu-pages .footer-link { min-height: max(44px, 2.75rem); }
     #site-menu .site-menu-follow { row-gap: 0.5rem; }

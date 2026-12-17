@@ -293,7 +293,7 @@ public sealed class AestheticSystemBrowserTests(
         var iconCount = diagnostics.Icons.Length + diagnostics.VectorIcons.Length;
         // Signed out, the habit tiles carry the daily questions, so their four icons are not repeated.
         Assert.True(iconCount >= 30, $"Expected at least 30 visible Challenge/footer icons, found {iconCount}.");
-        Assert.Equal(16, diagnostics.FooterIconCount);
+        Assert.Equal(18, diagnostics.FooterIconCount);
         Assert.Equal(["Instagram", "YouTube", "X", "Nostr", "Reddit", "Threads", "Mastodon", "Telegram"], diagnostics.FooterPlatforms);
         Assert.Contains(diagnostics.VectorIcons, icon => icon.Label == "Nostr");
         Assert.All(diagnostics.VectorIcons, icon =>
@@ -2170,7 +2170,7 @@ public sealed class AestheticSystemBrowserTests(
         IPage page,
         ResponsiveContainerCondition[] conditions)
     {
-        Assert.Equal([6d, 9d, 22d], conditions.Select(c => c.Value).Order());
+        Assert.Equal([6d, 9d, 32d], conditions.Select(c => c.Value).Order());
         await NavigateAndSettleAsync(page, "/ruleset");
         var normalFontSize = await page.EvaluateAsync<double>(
             "() => parseFloat(getComputedStyle(document.documentElement).fontSize)");
@@ -2206,7 +2206,7 @@ public sealed class AestheticSystemBrowserTests(
                         }
                         """, width);
                     Assert.Equal(width, diagnostics.ContainerWidth, 1);
-                    Assert.Equal(width <= 22 * fontSize, diagnostics.IsCompact);
+                    Assert.Equal(width <= 32 * fontSize, diagnostics.IsCompact);
                     Assert.Equal(width <= 6 * fontSize ? 3 : width <= 9 * fontSize ? 2 : 1, diagnostics.FeaturedRows);
                     Assert.True(diagnostics.HorizontalOverflow <= 1, $"Footer overflowed at {width}px with {fontSize}px text.");
                 }
