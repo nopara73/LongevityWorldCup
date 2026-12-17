@@ -457,6 +457,24 @@ public sealed class BioageLiveInstrumentBrowserTests(
     }
 
     [Theory]
+    [InlineData("pheno", 1280)]
+    [InlineData("bortz", 390)]
+    public async Task Join_UsesTheFirstClickAfterAFocusedEditHasRecalculated(string clock, int width)
+    {
+        await using var context = await NewContextAsync(width: width);
+        var page = await context.NewPageAsync();
+        await OpenPanelAsync(page, clock);
+        var wbc = page.Locator("#wbc");
+        await wbc.FillAsync("6.2");
+        var join = page.Locator("#continueButton");
+        await Assertions.Expect(join).ToBeEnabledAsync();
+        await Assertions.Expect(wbc).ToBeFocusedAsync();
+        await join.ClickAsync();
+        await Assertions.Expect(page.Locator("#name")).ToBeVisibleAsync();
+        Assert.Equal(6.2, await page.EvaluateAsync<double>("JSON.parse(sessionStorage.biomarkerData).Biomarkers[0].Wbc1000cellsuL"));
+    }
+
+    [Theory]
     [InlineData("pheno", "")]
     [InlineData("bortz", "")]
     [InlineData("pheno", "8")]

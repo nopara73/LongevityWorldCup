@@ -3004,6 +3004,13 @@ interface Window {
             if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) scheduleLiveInstrument(false);
         });
         controller.form.addEventListener('change', event => {
+            // Leaving a field commits it between pointerdown and click on Join.
+            // Recheck a ready result now so the button stays enabled through the click.
+            if (event.target instanceof HTMLInputElement && controller.inputs.includes(event.target)
+                && document.querySelector('#continueButton.show:enabled')) {
+                flushLiveInstrument();
+                return;
+            }
             if (event.target instanceof HTMLSelectElement && /Unit$/.test(event.target.id)) {
                 manuallySelectedUnits.add(event.target);
                 morphUnitSelect(event.target, false);
