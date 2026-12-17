@@ -1,12 +1,19 @@
-"""Score one de-identified blood draw. No network, persistence or third-party imports."""
+"""Score one draw without network access. Only --prepare writes a private results file."""
 import json
 import math
 from pathlib import Path
 import sys
+from tempfile import NamedTemporaryFile
 
 MODEL = json.loads(Path(__file__).with_name("model.json").read_text(encoding="utf-8"))
 DIFFERENTIALS = {"lymphocyte", "monocyte_percentage", "neutrophil_percentage"}
 ALIASES = {"rcdw": "rdw", "ap": "alp", "lymphocyte_percentage": "lymphocyte"}
+
+
+def unique_panel(pairs):
+    if len(dict(pairs)) != len(pairs):
+        raise ValueError("Duplicate result. Use one draw and one value per marker.")
+    return dict(pairs)
 
 
 def normalized(panel):
@@ -14,7 +21,10 @@ def normalized(panel):
     if not isinstance(panel, dict) or panel.keys() - units.keys():
         raise ValueError("Use one draw, numeric marker IDs and units only. Remove identifiers and dates.")
     values = {}
-    for key, pair in panel.items():
+    for key in units:
+        if key not in panel:
+            continue
+        pair = panel[key]
         if not isinstance(pair, list) or len(pair) != 2:
             raise ValueError(f"Expected [value, unit] for {key}")
         value, unit = pair
@@ -29,16 +39,31 @@ def normalized(panel):
                 n = (n * (18.018 if unit == "eAG mmol/L" else 1) + 46.7) / 28.7
             n = 10.929 * (n - 2.15)
         if key in DIFFERENTIALS and unit != "%":
-            if "wbc" not in panel:
+            if "wbc" not in values:
                 continue
-            wbc, wbc_unit = panel["wbc"]
-            if wbc <= 0:
-                raise ValueError("Check WBC")
-            n = 100 * n / (wbc / units["wbc"][3][wbc_unit])
+            n = 100 * n / values["wbc"]
         if not low <= n <= high:
             raise ValueError(f"Check the value and unit for {key}")
         values[key] = n
     return values
+
+
+def clock_keys(clock):
+    return [ALIASES.get(f["id"], f["id"]) for f in MODEL[clock]]
+
+
+def prepare(panel, clock):
+    """Emit only the selected clock's uncapped measurements in website units."""
+    values = normalized(panel)
+    required = set(clock_keys(clock)) | {"wbc"}
+    required.discard("age")
+    if not required.issubset(values):
+        raise ValueError("Complete this clock's panel from one draw before preparing results.")
+    lines = [f"LWC/1 {clock}"]
+    for key, (_, _, _, units) in MODEL["units"].items():
+        if key in required:
+            lines.append(f"{key} {values[key]:.15g} {next(iter(units))}")
+    return "\n".join(lines) + "\n"
 
 
 def score(panel):
@@ -46,7 +71,7 @@ def score(panel):
     results = {}
     for clock in ("pheno", "bortz"):
         features = MODEL[clock]
-        keys = [ALIASES.get(f["id"], f["id"]) for f in features]
+        keys = clock_keys(clock)
         missing = [k for k in dict.fromkeys(keys + ["wbc"]) if k not in values]
         if missing:
             results[clock] = {"missing": missing}
@@ -84,8 +109,28 @@ def score(panel):
 
 if __name__ == "__main__":
     try:
-        output = MODEL["units"] if sys.argv[1:] == ["--units"] else score(json.load(sys.stdin.buffer))
-        print(json.dumps(output, allow_nan=False))
+        args = sys.argv[1:]
+        if args == ["--units"]:
+            print(json.dumps(MODEL["units"]))
+        elif not args:
+            print(json.dumps(score(json.load(sys.stdin.buffer, object_pairs_hook=unique_panel)), allow_nan=False))
+        elif args in (["--prepare", "pheno"], ["--prepare", "bortz"]):
+            panel = json.load(sys.stdin.buffer, object_pairs_hook=unique_panel)
+            text = prepare(panel, args[1])
+            # Only a fresh file in the host's chosen working directory. Never put
+            # the measurements on stdout or reuse an existing download.
+            with NamedTemporaryFile("w", prefix=f"lwc-{args[1]}-", suffix=".txt",
+                                    dir=Path.cwd(), encoding="utf-8", newline="\n", delete=False) as output:
+                output.write(text)
+            print(json.dumps({"file": Path(output.name).name}))
+        else:
+            raise ValueError("Use --units, --prepare pheno, --prepare bortz or no arguments.")
+    except OSError:
+        print(json.dumps({"error": "Could not prepare the file in this environment."}))
+        sys.exit(2)
+    except (json.JSONDecodeError, UnicodeError, RecursionError):
+        print(json.dumps({"error": "Expected one de-identified panel."}))
+        sys.exit(2)
     except (ValueError, KeyError, TypeError, OverflowError) as error:
         print(json.dumps({"error": str(error) if isinstance(error, ValueError) else "Check panel values and units."}))
         sys.exit(2)

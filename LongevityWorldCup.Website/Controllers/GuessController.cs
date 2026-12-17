@@ -28,10 +28,6 @@ namespace LongevityWorldCup.Website.Controllers
             [FromQuery] int ageGuess,
             [FromQuery] string? profileImageId,
             [FromHeader(Name = "Idempotency-Key")] Guid? submissionId = null)
-            => RecordGuess(athleteName, ageGuess, profileImageId, submissionId, ClientIdentifier.From(HttpContext));
-
-        internal IActionResult RecordGuess(string athleteName, int ageGuess, string? profileImageId,
-            Guid? submissionId, string clientIdentifier)
         {
             // normalize incoming name (hyphens → underscores)
             var key = athleteName.Replace('-', '_');
@@ -78,6 +74,7 @@ namespace LongevityWorldCup.Website.Controllers
             // record only realistic guesses
             if (!unrealistic)
             {
+                var clientIdentifier = ClientIdentifier.From(HttpContext);
                 var retryAfter = TimeSpan.Zero;
                 try
                 {

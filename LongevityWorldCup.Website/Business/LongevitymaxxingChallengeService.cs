@@ -191,8 +191,7 @@ public sealed partial class LongevitymaxxingChallengeService
             token => SignupCoreAsync(request, nowUtc, context, token), ct);
 
     private async Task<LongevitymaxxingSignupResult> SignupCoreAsync(
-        LongevitymaxxingSignupRequest request, DateTimeOffset? nowUtc, HttpContext? context, CancellationToken ct,
-        bool verifiedJoin = false)
+        LongevitymaxxingSignupRequest request, DateTimeOffset? nowUtc, HttpContext? context, CancellationToken ct)
     {
         var startedAt = Stopwatch.GetTimestamp();
         try
@@ -238,8 +237,6 @@ public sealed partial class LongevitymaxxingChallengeService
                 }
                 else
                 {
-                    if (verifiedJoin && existing.ConfirmedAtUtc is not null)
-                        throw new InvalidOperationException("Already participating.");
                     participantId = existing.Id;
                     alreadyConfirmed = existing.ConfirmedAtUtc is not null;
                     confirmationToken = existing.ConfirmationToken;
@@ -269,9 +266,7 @@ public sealed partial class LongevitymaxxingChallengeService
                 ? BuildAccessUrl(accessToken)
                 : BuildChallengeUrl(("confirm", confirmationToken));
 
-            if (verifiedJoin)
-                ConfirmParticipant(confirmationToken, now);
-            else if (alreadyConfirmed)
+            if (alreadyConfirmed)
                 await _email.SendAccessLinkAsync(email, displayName, url, ct).ConfigureAwait(false);
             else
                 await _email.SendConfirmationAsync(email, displayName, url, ct).ConfigureAwait(false);
@@ -314,7 +309,7 @@ public sealed partial class LongevitymaxxingChallengeService
         }
     }
 
-    private ParticipantRecord ConfirmParticipant(string confirmationToken, DateTimeOffset? nowUtc)
+    public async Task<LongevitymaxxingAccessResult> ConfirmAsync(string confirmationToken, DateTimeOffset? nowUtc = null, CancellationToken ct = default)
     {
         var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
         var token = NormalizeToken(confirmationToken);
@@ -348,13 +343,6 @@ public sealed partial class LongevitymaxxingChallengeService
             transaction.Commit();
         });
 
-        return participant!;
-    }
-
-    public async Task<LongevitymaxxingAccessResult> ConfirmAsync(string confirmationToken, DateTimeOffset? nowUtc = null, CancellationToken ct = default)
-    {
-        var now = EnsureUtc(nowUtc ?? DateTimeOffset.UtcNow);
-        var participant = ConfirmParticipant(confirmationToken, now);
         try
         {
             var newsletterError = await NewsletterService.SubscribeAsync(participant!.Email, _logger, _environment, ct).ConfigureAwait(false);
@@ -998,8 +986,6 @@ public sealed partial class LongevitymaxxingChallengeService
         {
             using var transaction = sqlite.BeginTransaction(deferred: false);
             var reply = RequireOwnedDiscussionReply(sqlite, transaction, replyId, author.Id, "delete");
-            if (request.ExpectedBody is { } expected && expected != reply.Body)
-                throw new LongevitymaxxingDiscussionReplyChangedException(reply.Body);
             replyPostParticipantId = reply.PostParticipantId;
             replyPostDay = reply.PostChallengeDay;
             var photos = ReadDiscussionPhotos(sqlite, transaction, replyId, reply.SystemPostId);

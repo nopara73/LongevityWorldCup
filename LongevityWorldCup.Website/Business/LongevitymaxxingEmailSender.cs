@@ -233,7 +233,7 @@ public sealed class SmtpLongevitymaxxingEmailSender(Config config, ILogger<SmtpL
             ["utm_content"] = content
         });
 
-    internal async Task SendAsync(
+    private async Task SendAsync(
         string email,
         string displayName,
         LongevitymaxxingEmailContent content,

@@ -28,6 +28,8 @@ public sealed class SeasonFinalizerService
     private const int SeasonIdConst = 2026;
     // Keep the same UTC cutoff after January 15 as the previous season.
     private static readonly DateTime SeasonClosesAtUtcConst = new(SeasonIdConst + 1, 1, 16, 7, 41, 50, DateTimeKind.Utc);
+    internal static int SeasonYear => SeasonIdConst;
+    internal static DateTime ClosesAtUtc => SeasonClosesAtUtcConst;
     private const string ClockIdConst = "BortzAge";
 
     public SeasonFinalizerService(AthleteDataService athletes, EventDataService events, DatabaseManager db)

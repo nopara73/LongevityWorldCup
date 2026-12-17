@@ -6,12 +6,7 @@
       "url": "https://longevityworldcup.com/mcp",
       "extensions": {
         "com.openai": {
-          "auth": {
-            "type": "mixed",
-            "authorizationUrl": "https://longevityworldcup.com/oauth/authorize",
-            "tokenUrl": "https://longevityworldcup.com/oauth/token",
-            "client": {"mode": "provided", "clientId": "lwc-chatgpt", "tokenEndpointAuthMethod": "none"}
-          }
+          "auth": { "type": "none" }
         }
       }
     }

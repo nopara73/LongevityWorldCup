@@ -49,10 +49,7 @@ public sealed class LongevitymaxxingDiscussionReplyChangedException(string curre
 
 public sealed record LongevitymaxxingDiscussionReplyDeleteRequest(
     string AccessToken,
-    string ReplyId)
-{
-    internal string? ExpectedBody { get; init; }
-}
+    string ReplyId);
 
 public sealed record LongevitymaxxingDiscussionReplyPageRequest(
     string? AccessToken,

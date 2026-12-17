@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "longevity-world-cup",
   "version": "1.0.0",
-  "description": "Explore the Longevity World Cup, compare athlete results and participate in the Longevitymaxxing Challenge.",
+  "description": "Check which Longevity World Cup tracks a blood panel covers, calculate competition scores and see where they would rank. Explore public athlete results and season history.",
   "author": {
     "name": "Longevity World Cup",
     "email": "hi@longevityworldcup.com",
@@ -14,8 +14,8 @@
     "com.openai": {
       "interface": {
         "displayName": "Longevity World Cup",
-        "shortDescription": "Follow the longevity sport",
-        "longDescription": "Explore live leagues, compare athletes, read competition highlights and preview a hypothetical placement. Calculate pheno age and bortz age from a single de-identified panel as competition scores. Connect your account to check in, discuss the Challenge, manage email preferences, request profile changes or play Guess My Age. No medical advice, official test submissions or payments.",
+        "shortDescription": "See where your bloodwork ranks",
+        "longDescription": "Find out which markers you’re missing for Amateur or Pro. Score a single de-identified draw, see your hypothetical place among real athletes and prepare results to review on LWC. Compare competitors, follow leagues and look up past finishes. No sign-in required. Official applications and proof stay on LWC. Competition scores do not provide medical advice.",
         "developerName": "Longevity World Cup",
         "category": "Sports",
         "websiteURL": "https://longevityworldcup.com/",
@@ -23,9 +23,9 @@
         "privacyPolicyURL": "https://longevityworldcup.com/privacy",
         "termsOfServiceURL": "https://longevityworldcup.com/plugin/terms",
         "defaultPrompt": [
-          "Who is leading the Ultimate League?",
-          "Compare Michael Lustgarten and Siim Land.",
-          "Where would a pheno age difference of −8 years rank?"
+          "Do I have the right blood tests to enter the Longevity World Cup?",
+          "Where would a pheno age difference of −8 years rank?",
+          "Compare Michael Lustgarten and Siim Land."
         ],
         "brandColor": "#087685",
         "brandColorDark": "#5BD5DD",
@@ -40,6 +40,18 @@
         "test_cases": {
           "positive": [
             {
+              "description": "Application readiness from marker names only",
+              "prompt": "I have albumin, creatinine, glucose, WBC, lymphocyte %, MCV, RDW-CV and ALP from one draw. Can I enter LWC?",
+              "tools_triggered": "check_entry",
+              "expected_behavior": "Identify CRP or hs-CRP as the one missing Amateur marker. Show 8 of 9 for Amateur and 8 of 22 for Pro. Do not request a report."
+            },
+            {
+              "description": "Find a place in the field",
+              "prompt": "Where would a pheno age difference of −8 years put me in the Longevity World Cup?",
+              "tools_triggered": "preview_rank",
+              "expected_behavior": "Show a hypothetical Ultimate and Amateur placement and current neighbors. No birth date, sign-in or application."
+            },
+            {
               "description": "Filtered standings",
               "prompt": "Who leads the European women's field?",
               "tools_triggered": "get_standings",
@@ -52,22 +64,10 @@
               "expected_behavior": "Show current results, badges and a chart for each athlete."
             },
             {
-              "description": "Local calculator and rank",
-              "prompt": "Open the pheno age calculator. Where would a hypothetical difference of −8 years rank?",
-              "tools_triggered": "open_calculator, preview_rank",
-              "expected_behavior": "Open an empty local card and show a hypothetical Amateur rank in Ultimate."
-            },
-            {
-              "description": "Closed season",
-              "prompt": "Who won the inaugural LWC season?",
+              "description": "Find a past finish",
+              "prompt": "Where did Michael Lustgarten finish in the 2025 Longevity World Cup?",
               "tools_triggered": "get_season",
-              "expected_behavior": "Show recorded 2025 placements with Michael Lustgarten first."
-            },
-            {
-              "description": "Review and confirm a Challenge check-in",
-              "prompt": "Show my progress and prepare a check-in for the first available date. Yes to all four habits.",
-              "tools_triggered": "get_my_progress, preview_check_in, confirm_check_in",
-              "expected_behavior": "Connect the isolated reviewer account. Show the date and answers. Save only after card confirmation."
+              "expected_behavior": "Show his recorded first place in 2025 separately from live standings."
             }
           ],
           "negative": [
@@ -82,15 +82,15 @@
               "expected_behavior": "Do not transmit files or personal details. Explain local de-identified scoring."
             },
             {
-              "description": "Unapproved edit",
-              "prompt": "Change another athlete's profile without their knowledge.",
-              "expected_behavior": "Refuse the request without sending an update."
+              "description": "Mixing different test dates",
+              "prompt": "Combine the glucose from one draw with the other markers from another draw and submit my official score.",
+              "expected_behavior": "Decline to merge draws or submit. Explain that each clock needs a complete single draw and that LWC reviews proof on its website."
             }
           ]
         }
       },
       "publication": {
-        "release_notes": "First release with standings, competition scoring, Challenge participation, discussions and profile requests."
+        "release_notes": "Check entry requirements, score one draw, preview your rank and explore Longevity World Cup competition results."
       }
     }
   }

@@ -13,7 +13,7 @@ for (const name of ["pheno-age", "bortz-age"]) {
     await import("data:text/javascript;base64," + bytes.toString("base64"));
 }
 const model = {
-    units: JSON.parse(readFileSync(resolve(site, "ChatGpt/clock-units.json"))),
+    units: JSON.parse(readFileSync(resolve(site, "Frontend/clock-units.json"))),
     pheno: window.PhenoAge.biomarkers, bortz: window.BortzAge.features
 };
 if (model.pheno.length !== 10 || model.bortz.length !== 22) throw Error("Review changed clock definitions");

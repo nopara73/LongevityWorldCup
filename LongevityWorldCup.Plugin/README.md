@@ -1,10 +1,24 @@
 # Longevity World Cup for ChatGPT
 
-This directory contains the source manifest and workflow. Submit the generated ZIP. The website serves the tools, OAuth flow and visual card independently of the ZIP. See [OpenAI’s plugin format](https://developers.openai.com/plugins/build/plugins), [authentication guide](https://developers.openai.com/plugins/build/auth) and [submission checklist](https://developers.openai.com/plugins/deploy/submission).
+The [workflow](skills/world-cup/SKILL.md) starts with the user's question. A list of tests is enough to find missing markers. A numerical panel can produce a competition score and, on request, a place among current athletes. The same numbers can be reused on the website. The plugin works without an LWC account.
 
-## Build and test
+## What crosses the boundary
 
-From `LongevityWorldCup.Website` with the repository’s Node.js version and Python 3 available, run
+| Request | Received by the LWC tool server | Result |
+| --- | --- | --- |
+| Can I enter? | Marker IDs from one draw, optional draw year | Amateur and Pro coverage from the application's panel requirements and the season cutoff |
+| What is my score? | No measurements. The optional calculator card takes no tool arguments. | The packaged Python script runs in the host, or the card scores one pasted block locally. |
+| Where would I rank? | Clock and unrounded signed difference | Hypothetical Ultimate and track placement, current neighbors, the gap to the next competitor and a range for exact ties |
+| Can I use these results to apply? | No measurements or file | On request, a private text file for the free calculator. The user handles proof and the official application on LWC. |
+| Who is winning? | Public names, slugs, league filters, periods and page offsets | Standings, flag teams, score histories, badges, recorded finishes, guides, highlights and public Challenge standings |
+
+A prepared `LWC/1` file contains just the chosen clock's measurements in website units before scoring caps. The website reads it through **Open file** or **Paste** on [pheno age](https://longevityworldcup.com/pheno-age#import-results) or [bortz age](https://longevityworldcup.com/bortz-age#import-results). The fragment selects an import control. It carries no data. The browser rejects a wrong clock, an incomplete draw, duplicate markers, unknown fields and invalid units before changing anything. It asks before replacing existing results and clears the draw date. The normal website draft, date checks, scoring and review process then apply.
+
+Account linking, writes, discussions and Guess My Age are deferred. The [original implementation and tests](https://github.com/nopara73/LongevityWorldCup/commit/283d5096281a40ec59a006bd6776cccc2c107913) remain in history for a later release. This build has no grant database, OAuth routes, sign-in page, reviewer credentials or mutation tools. The website's existing participation features are independent.
+
+## Build and verify
+
+From `LongevityWorldCup.Website` with the repository's Node.js version, .NET SDK and Python 3 available, run
 
 ```sh
 npm ci --ignore-scripts
@@ -13,34 +27,14 @@ npm run test:plugin
 dotnet test ../LongevityWorldCup.Tests -c Release --filter FullyQualifiedName~WorldCupPlugin
 ```
 
-Set `PYTHON` to the Python 3 executable if needed. The parity test also builds `.artifacts/longevity-world-cup.zip` at the repository root. The build reads both website clocks, packages their coefficients and unit table, and copies the existing light and dark icons. It includes exactly the files selected by `Scripts/package-world-cup-plugin.mjs`. No server code or credentials belong in the ZIP. For a package-only build after compiling the frontend, use `npm run package:plugin`.
+Set `PYTHON` to the Python executable if needed. The package test builds `.artifacts/longevity-world-cup.zip` at the repository root. The build reads both website clocks, packages their coefficients and the shared unit table, and copies the existing light and dark phoenix assets. It includes only the files selected by `Scripts/package-world-cup-plugin.mjs`. For packaging alone after compiling the frontend, use `npm run package:plugin`.
 
-The browser tests embed the real MCP resource in a local test host. The [walkthrough](../LongevityWorldCup.Website/wwwroot/assets/world-cup-plugin-preview.mp4) shows captured local MCP results, synthetic calculator inputs and the isolated review participant. Repeat the flows in ChatGPT with the deployed build before submitting. Record the deployed experience if the review requires ChatGPT itself on screen.
+The browser tests use a local MCP Apps host and the real LWC calculators. The [walkthrough](../LongevityWorldCup.Website/wwwroot/assets/world-cup-plugin-preview.mp4) uses example conversation text, synthetic measurements and locally captured tool responses. A deployed ChatGPT run remains a separate verification step.
 
-## Configure the website
+## Release checklist
 
-Use the normal protected server configuration. Never put keys, login details or domain challenges in the package, repository or diagnostic captures.
-
-| Setting | Purpose |
-| --- | --- |
-| `WorldCupPlugin__CertificatePath` | Absolute path to a persistent RSA PKCS#12 certificate with a private key usable for signing and encryption. Restrict access to the service account. Development can use ephemeral keys. Outside Development the authorization endpoints and bearer requests fail closed without this setting. |
-| `WorldCupPlugin__CertificatePassword` | Private key password supplied from protected configuration. |
-| `WorldCupPlugin__Callback` | Exact production redirect URI assigned by OpenAI. The default is `https://chatgpt.com/connector_platform_oauth_redirect`. Verify it against the dashboard before activating. |
-| `WorldCupPlugin__ReviewerPassword` | Strong random password for the isolated reviewer. Unset disables new reviewer logins. Use a unique secret and supply it only through the dashboard’s reviewer access form. |
-| `WorldCupPlugin__DomainChallenge` | Exact plain text provided for domain verification. The challenge URL returns 404 until configured. Remove the value once it is no longer needed. |
-
-Use existing SMTP configuration for one-time codes. A confirmed Challenge session can also link the account. The public OAuth client is `lwc-chatgpt`, uses S256 PKCE, and requires the resource `https://longevityworldcup.com/mcp`. It accepts only its registered callback. Request `offline_access` to refresh the connection. The four permissions are `participation` for progress, `play` for Challenge participation and human guesses, `preferences` for settings and email preferences, and `profile_request` for text-only review requests.
-
-Keep `world-cup-plugin.db` alongside the website database on persistent storage. It contains account links, OpenIddict records and temporary write receipts. The schema is created on first authorization and needs a migration before future schema changes. Protect this file and the ASP.NET Core Data Protection key ring. On disconnect, revoke the grant through `/oauth/revoke` with the token and client ID. Deleting a link on request also requires revoking its grants. Public posts and previously requested preferences have separate lifecycles.
-
-## Reviewer access
-
-Enter `reviewer@world-cup.invalid` on the LWC connection page. Select **Send code** and enter the configured reviewer password on LWC. No email or second factor is required for this account. The first login creates a sample participant with eligible days in `plugin-review.db`. Its check-ins, settings and replies use the isolated store. Use the sample welcome thread from `get_my_progress` for demo replies. Public queries show real public pages. The reviewer’s newsletter toggle stays local. Guess and profile request confirmations are simulated and cannot submit a vote or send mail.
-
-## Release checks
-
-1. Follow [the deployment guide](../LongevityWorldCup.Documentation/ServerDeployment.md) after merge approval. Confirm the deployed revision and `/health`. Test HTTPS discovery at `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server`, then run MCP initialization, tool listing, resource reading and anonymous standings. Confirm the proxy preserves the authorization header and streaming responses.
-2. Verify the website, support, terms, privacy and recording links in the manifest. Check the publisher identity and available category in the dashboard. Check the applicable [plugin guidelines](https://developers.openai.com/plugins/plugin-guidelines) for health-related calculations and disclosures. Do not collect reports or identifying information.
-3. Complete domain verification at `/.well-known/openai-apps-challenge`. Use a verified developer account and the uploaded package’s mixed authentication settings. The generic Agent Plugins 1.0.0 MCP schema disallows additional server properties. The OpenAI upload format specifically requires `extensions["com.openai"].auth` on the server entry. Keep that extension and verify acceptance in the dashboard.
-4. Run the five positive and three negative cases in `plugin.json` on desktop and mobile in ChatGPT. Verify a cancellation produces no change and a repeat confirmation produces a single write. Test disconnect, reconnect, listing refresh and role boundaries. Confirm use of the bundled Python script where supported. With execution disabled test the local card. With both unavailable test the clean calculator URLs. Verify no raw lab inputs are forwarded to MCP.
-5. Submit the whole package for review together. A successful scan or approval does not publish the plugin. Publish the approved version only after the launch decision and check discovery from a separate account.
+1. After an authorized merge, follow [server deployment](../LongevityWorldCup.Documentation/ServerDeployment.md). Verify the deployed revision, `/health`, Streamable HTTP initialization at `https://longevityworldcup.com/mcp`, tool listing, resource reading and a public lookup. Check the proxy preserves streaming responses.
+2. Confirm the publisher identity, current listing category and [submission requirements](https://developers.openai.com/plugins/deploy/submission). Set `WorldCupPlugin__DomainChallenge` through server configuration to serve the exact text provided by the dashboard at `/.well-known/openai-apps-challenge`. Without the setting, the route returns 404. Complete verification without committing the challenge.
+3. Check the [OpenAI package format](https://developers.openai.com/plugins/build/plugins) and [guidelines](https://developers.openai.com/plugins/plugin-guidelines), especially data handling and external links. Use the ZIP with anonymous access. The OpenAI-specific server extension declares `auth.type` as `none`. A generic Agent Plugins 1.0.0 schema alone rejects that extra server property. Verify the package in the OpenAI dashboard.
+4. In ChatGPT, run the five positive and three negative cases in `plugin.json` on desktop and mobile. Also test a synthetic panel, consent, missing markers, same-draw follow-ups, rank ties and a private export through to the website application. Verify an execution-disabled client can use the card and a text-only client receives calculator links. Inspect tool calls for unexpected inputs. No reviewer login is needed.
+5. Replace the local walkthrough with the verified ChatGPT demonstration for submission. Check every listing, support, terms, privacy and recording link. Submit for directory review. Publication and discovery require separate verification after approval.

@@ -2,7 +2,7 @@
     "use strict";
     const main = document.querySelector("main");
     const pending = new Map();
-    let sequence = 0, hostOrigin, args = {};
+    let sequence = 0, hostOrigin, args = {}, canMessage = false;
     const send = message => parent.postMessage({ jsonrpc: "2.0", ...message }, hostOrigin || "*");
     const notify = (method, params) => send({ method, params });
     function request(method, params) {
@@ -60,7 +60,14 @@
         a.href = url;
         a.target = "_blank";
         a.rel = "noreferrer noopener";
-        a.onclick = e => { e.preventDefault(); request("ui/open-link", { url: a.href }).catch(() => {}); };
+        a.onclick = async e => {
+            e.preventDefault();
+            try {
+                if ((await request("ui/open-link", {url:a.href}))?.isError) throw new Error();
+            } catch {
+                a.replaceWith(el("small", a.href));
+            }
+        };
         return a;
     }
     function header(title, detail) {
@@ -70,15 +77,103 @@
         main.replaceChildren(top);
     }
     const signed = (n, precision = 1) => Number.isFinite(n) ? (n > 0 ? "+" : "") + n.toFixed(precision).replace("-", "−") : "—";
-    function standings(data) {
+
+    function reviewLink(text, url) {
+        const review = link(text + " ↗", url);
+        review.className = "review";
+        return review;
+    }
+    function filePrompt(track) {
+        const prompt = "Can you prepare a private " + track + " results file for me to review on LWC? Use only the measurements I agreed to share from this draw.";
+        const ask = button("Ask ChatGPT for my file", async () => {
+            if (window.openai?.sendFollowUpMessage) await window.openai.sendFollowUpMessage({prompt});
+            else {
+                const response = await request("ui/message", {role:"user",content:[{type:"text",text:prompt}]});
+                if (response?.isError) throw new Error("Ask for a results file in chat.");
+            }
+            ask.replaceWith(el("small", "Requested in chat"));
+        });
+        return ask;
+    }
+    function entry(data) {
+        const { amateur, pro } = data;
+        const ready = [pro, amateur].find(t => t.status === "panelReady");
+        const start = pro.matched === 0;
+        const title = start ? "How to enter" :
+            pro.status === "checkDrawYear" ? "Both panels complete" :
+            ready ? ready.track + " panel complete" :
+            amateur.missing.length === 1 ? "One marker to go" : "Your panel";
+        header(title, "One blood draw per clock");
+        for (const track of [amateur, pro]) {
+            const block = el("section", null, "track");
+            const info = div(el("b", track.track), el("small", track.clock === "pheno" ? "Pheno age · All-time" : "Bortz age · " + data.season));
+            const summary = el("div", null, "meter");
+            const meter = el("progress");
+            meter.setAttribute("aria-label", track.track + " markers");
+            meter.max = track.required;
+            meter.value = track.matched;
+            summary.append(info, el("strong", start ? track.required + " markers" : track.matched + " / " + track.required));
+            if (!start) summary.append(meter);
+            block.append(summary);
+            const reason = {
+                outsideSeason: "A " + data.season + " draw is required.",
+                checkDrawYear: "Check that the draw was in " + data.season + ".",
+                seasonClosed: "This season is closed."
+            }[track.status];
+            if (reason) block.append(el("small", reason, "reason"));
+            const missing = track.missing;
+            if (missing.length > 0) {
+                const list = el("div", null, "missing");
+                for (const marker of missing) list.append(el("span", marker));
+                if (missing.length > 4) {
+                    const details = el("details");
+                    details.append(el("summary", (track.matched ? missing.length + " missing" : "Required markers")), list);
+                    block.append(details);
+                } else {
+                    list.prepend(el("small", "Missing"));
+                    block.append(list);
+                }
+            }
+            if (start) block.append(reviewLink("Open " + track.clock + " calculator", track.calculator));
+            else if (track.status === "panelReady" || track.status === "checkDrawYear") {
+                const actions = el("div", null, "actions");
+                if (track.status === "panelReady" && (canMessage || window.openai?.sendFollowUpMessage))
+                    actions.append(filePrompt(track.track));
+                actions.append(reviewLink("Review " + track.clock + " results", track.import));
+                block.append(actions);
+            }
+            main.append(block);
+        }
+        const foot = el("footer");
+        foot.append(el("small", ready ? "To apply, review your measurements on LWC and add your profile and proof." :
+            start ? "Tell ChatGPT which markers you have from one draw." : "LWC reviews each application and its proof."), link("Entry rules ↗", data.source));
+        main.append(foot);
+    }
+    const place = (first, last) => "#" + first + (last !== first ? "–" + last : "");
+    function standings(data, expanded = false) {
         const { rows, total, offset = 0, kind, source } = data;
-        const title = kind === "rank" ? "#" + data.first + (data.last !== data.first ? "–" + data.last : "") + " of " + total : data.title;
+        const insert = kind === "rank" && data.first === data.last;
+        const short = !expanded && kind !== "rank" && !data.around && rows.length > 5;
+        const visible = short ? rows.slice(0, 5) : rows.slice();
+        if (insert) {
+            const index = visible.filter(r => r.rank < data.first).length;
+            visible.splice(index, 0, {projected:true, name:"Your result", track:data.track, score:data.difference});
+        }
+        const title = kind === "rank" ? place(data.first, data.last) + " of " + total + " · Ultimate" :
+            data.region === "Europe" ? data.title.replace(/\b\d+ Flags\b/, "European") : data.title;
         const sub = kind === "rank" ? "Hypothetical · " + data.clock + " · " + signed(data.difference) + " years" :
-            [data.region && "European flags", data.year, data.asOf || (kind === "challenge" ? "Current 14-day window" : ""),
-                total ? (offset + 1) + "–" + (offset + rows.length) + " of " + total : ""].filter(Boolean).join("  /  ");
+            [data.region && "Represented flags", kind === "season" ? "Recorded finishes" :
+                data.year ? data.year + " · Latest vs. worst" : data.asOf || (kind === "challenge" ? "Current 14-day window" : ""),
+                total > 1 ? (offset + 1) + "–" + (offset + visible.length) + " of " + total : ""].filter(Boolean).join("  /  ");
         header(title, sub);
-        if (kind === "rank") main.append(el("small", "Nearby athletes · current places"));
-        if (kind === "standings" && !args.year && ["ultimate", "bortz", "pheno", "crowd"].includes(args.view ?? "ultimate")) {
+        if (kind === "rank") {
+            const track = el("section", null, "track");
+            track.append(el("b", place(data.trackFirst, data.trackLast) + " of " + data.trackTotal + " · " + data.track),
+                el("small", data.first !== data.last ? "A tie depends on the age tiebreaker." : "Pro ranks ahead of Amateur in Ultimate."));
+            main.append(track, el("small", insert ? "Projected order" : "Nearby athletes · current places"));
+        }
+        const { around, ...pageArgs } = args;
+        if (kind === "standings" && !around && !args.year && ["ultimate", "bortz", "pheno", "crowd"].includes(args.view ?? "ultimate")) {
             const views = el("nav");
             for (const [view, label] of [["ultimate", "Ultimate"], ["pheno", "Pheno"], ["bortz", "Bortz"], ["crowd", "Crowd"]]) {
                 const tab = button(label, () => load("get_standings", { ...args, view, offset: 0 }), true);
@@ -87,12 +182,14 @@
             }
             main.append(views);
         }
-        for (const r of rows) {
+        for (const r of visible) {
             const item = el("article");
+            const rank = r.projected ? data.first : insert && r.rank >= data.first ? r.rank + 1 : r.rank;
+            if (r.projected || (data.around && r.slug === data.around)) item.className = "focus-row";
             const meta = [r.flag, r.track, r.view, r.members && r.rank == null ? "Incomplete team" : null,
                 r.currentStreak != null ? r.currentStreak + " day streak" : null,
                 r.date?.slice(0, 10), r.description].filter(Boolean).join(" · ");
-            if (r.rank != null) item.append(el("b", r.rank, "rank" + (r.rank < 4 ? " top" : "")));
+            if (rank != null) item.append(el("b", rank, "rank" + (rank < 4 ? " top" : "")));
             const label = div(link(r.name, r.url), el("small", meta));
             if (r.members?.length) {
                 const team = el("details");
@@ -107,52 +204,22 @@
         if (!rows.length) main.append(el("p", "No results in this selection."));
         const footer = el("footer");
         const tool = { standings: "get_standings", highlights: "get_highlights", challenge: "get_challenge", season: "get_season" }[kind];
-        if (tool && offset > 0) footer.append(button("Previous", () => load(tool, { ...args, offset: Math.max(0, offset - 10) }), true));
-        if (tool && offset + rows.length < total) footer.append(button("Next", () => load(tool, { ...args, offset: offset + 10 })));
+        if (tool && offset > 0) footer.append(button("Previous", () => load(tool, { ...pageArgs, offset: Math.max(0, offset - 10) }), true));
+        if (short) footer.append(button("Show " + (rows.length - visible.length) + " more", () => standings(data, true), true));
+        else if (tool && offset + rows.length < total) footer.append(button("Next", () => load(tool, { ...pageArgs, offset: offset + 10 })));
+        if (kind === "rank") {
+            const apply = el("details");
+            apply.append(el("summary", "How to apply"),
+                el("small", "Check the markers from one draw, then add your profile and proof on LWC."),
+                button("Check entry requirements", () => load("check_entry", {}), true),
+                reviewLink("Open " + data.clock + " calculator", data.calculator + "#import-results"));
+            footer.append(apply);
+        }
         footer.append(link("Open LWC ↗", source));
         main.append(footer);
     }
-    function discussions(data) {
-        const single = data.kind === "thread";
-        header("Challenge discussions", single ? data.date : "");
-        for (const post of single ? [data] : data.rows) {
-            const section = el("section", null, "thread");
-            const welcome = post.text === "participant-joined";
-            section.append(el("b", post.name), el("p", welcome ? "Joined the Challenge" : post.text));
-            if (single) {
-                for (const reply of post.replies) {
-                    const line = el("article");
-                    line.append(div(el("small", reply.displayName), el("p", reply.body)));
-                    section.append(line);
-                }
-                const text = el("textarea");
-                text.maxLength = 500;
-                text.placeholder = "Write a public reply";
-                text.setAttribute("aria-label", text.placeholder);
-                section.append(text, button("Review reply", () => {
-                    if (!text.value.trim()) throw new Error("Write a reply first.");
-                    return load("preview_reply", {participant: post.participant, day: post.day,
-                        systemPost: post.systemPost || undefined, body: text.value.trim()});
-                }));
-            } else {
-                section.append(button(post.replies.length ? "Read replies · " + post.replies.length : "Open thread",
-                    () => load("get_thread", {participant: post.participant, day: post.day, systemPost: post.systemPost || undefined}), true));
-            }
-            main.append(section);
-        }
-        const footer = el("footer");
-        if (single) footer.append(button("All discussions", () => load("get_discussions", {}), true));
-        else {
-            if (!data.total) main.append(el("small", "No recent discussions."));
-            if (data.offset > 0) footer.append(button("Previous", () => load("get_discussions", {offset: data.offset - 10}), true));
-            if (data.offset + data.rows.length < data.total)
-                footer.append(button("Next", () => load("get_discussions", {offset: data.offset + 10})));
-        }
-        footer.append(link("Open LWC ↗", data.source));
-        main.append(footer);
-    }
     function compare(data, clock = "pheno") {
-        header("Head to head", "Clock age by test date · years");
+        header(data.athletes.length > 1 ? "Head to head" : "Athlete results", "Best age difference · Clock age by test date");
         const nav = el("nav");
         for (const key of ["pheno", "bortz"]) {
             const tab = button(key === "pheno" ? "Pheno age" : "Bortz age", () => compare(data, key), true);
@@ -161,7 +228,10 @@
         }
         main.append(nav);
         const grid = el("section", null, "pair");
-        const all = data.athletes.flatMap(a => a.history || []).map(t => t[clock]).filter(Number.isFinite);
+        const history = data.athletes.flatMap(a => a.history || []).filter(t => Number.isFinite(t[clock]));
+        const all = history.map(t => t[clock]);
+        const dates = history.map(t => Date.parse(t.date));
+        const start = Math.min(...dates), end = Math.max(...dates);
         const low = Math.min(...all) - 1, high = Math.max(...all) + 1;
         for (const a of data.athletes) {
             const box = el("section", null, "player");
@@ -171,14 +241,13 @@
                 box.append(el("small", "Archived · unranked"));
             } else {
                 const tests = a.history.filter(t => Number.isFinite(t[clock]));
-                box.append(el("small", "#" + row.rank + " Ultimate · " + row.track), el("h2", signed(row.score) + " y"));
+                box.append(el("small", "#" + row.rank + " Ultimate · " + row.track), el("h2", Number.isFinite(a.bestDifference?.[clock]) ? signed(a.bestDifference[clock]) + " y" : "—"));
                 const last = tests.at(-1);
                 if (last) {
                     const chart = document.createElementNS("http://www.w3.org/2000/svg", "svg");
                     chart.setAttribute("viewBox", "0 0 160 68");
                     chart.setAttribute("role", "img");
                     chart.setAttribute("aria-label", tests.map(t => t.date + " " + t[clock].toFixed(1)).join(", "));
-                    const start = Date.parse(tests[0].date), end = Date.parse(last.date);
                     const points = tests.map(t => [start === end ? 80 : 6 + 148 * (Date.parse(t.date) - start) / (end - start), 62 - 56 * (t[clock] - low) / (high - low)]);
                     const line = document.createElementNS(chart.namespaceURI, "polyline");
                     line.setAttribute("points", points.map(p => p.join(",")).join(" "));
@@ -189,6 +258,7 @@
                         dot.setAttribute("cx", x); dot.setAttribute("cy", y); dot.setAttribute("r", 3.5);
                         const show = () => { reading.textContent = tests[i].date + " · " + tests[i][clock].toFixed(1); };
                         dot.setAttribute("tabindex", "0");
+                        dot.setAttribute("aria-label", tests[i].date + " · " + tests[i][clock].toFixed(1));
                         for (const event of ["pointerenter", "focus", "click"]) dot.addEventListener(event, show);
                         chart.append(dot);
                     });
@@ -198,7 +268,8 @@
                     const ranks = el("details");
                     ranks.append(el("summary", "League ranks"));
                     for (const entry of a.ranks)
-                        ranks.append(el("small", "#" + entry.rank + " · " + (entry.title || entry.league.replaceAll("-", " "))));
+                        ranks.append(button("#" + entry.rank + " · " + entry.title, () =>
+                            load("get_standings", {view:entry.league, around:row.slug}), true));
                     box.append(ranks);
                 }
                 if (a.badges?.length) {
@@ -212,162 +283,122 @@
         }
         main.append(grid);
     }
-    function garden(data) {
-        const plant = el("section", null, "garden");
-        for (const [key, label] of [["sleep", "Sleep"], ["exercise", "Exercise"], ["nutrition", "Nutrition"], ["vices", "Vices"]]) {
-            const vitality = Math.max(0, Math.min(1, data[key].vitality));
-            const sprout = el("div", "", "sprout");
-            sprout.setAttribute("role", "meter");
-            sprout.setAttribute("aria-label", label + " vitality");
-            sprout.setAttribute("aria-valuenow", String(Math.round(vitality * 100)));
-            sprout.style.setProperty("--growth", String(vitality ? .44 + .56 * vitality : 0));
-            sprout.append(el("i"));
-            const labelNode = el("small", label);
-            plant.append(div(sprout, labelNode));
-        }
-        main.append(plant);
-    }
-    function progress(data) {
-        header(data.displayName, [(data.standing?.score ?? 0) + " pts", (data.standing?.currentStreak ?? 0) + " day streak", data.timeZoneId].join(" · "));
-        garden(data.garden);
-        for (const d of data.days) {
-            const editor = el("details");
-            editor.append(el("summary", d.date + (d.countsForScore ? "" : " · Practice") + (d.existing ? " · Edit" : "")));
-            const fields = {};
-            for (const name of ["sleep", "exercise", "nutrition", "vices"]) {
-                const mark = el("label", name[0].toUpperCase() + name.slice(1));
-                const input = el("select");
-                ["Choose", "No", "Somewhat", "Yes"].forEach((label, i) => input.add(new Option(label, i - 1)));
-                input.value = d.existing?.[name] ?? -1;
-                fields[name] = input;
-                mark.append(input);
-                editor.append(mark);
-            }
-            if (d.existing?.note) editor.append(el("small", d.existing.note));
-            editor.append(button("Review check-in", () => {
-                const values = { day: d.day };
-                for (const [key, input] of Object.entries(fields)) {
-                    if (+input.value < 0) throw new Error("Choose all four answers.");
-                    values[key] = +input.value;
-                }
-                return load("preview_check_in", values);
-            }));
-            main.append(editor);
-        }
-        if (!data.days.length) main.append(el("p", "Your first check-in opens after your first day."));
-    }
-    function confirmCard(data, meta) {
-        const titles = { join:"Join the Challenge", check_in:"Save check-in", time_zone:"Change time zone",
-            remarks:"Update public remarks", reply:"Post public reply", edit_reply:"Edit public reply",
-            delete_reply:"Delete reply and attachments", newsletter:"Newsletter", reminders:"Challenge reminders",
-            profile_update:"Send for profile review", guess:"Guess My Age" };
-        const action = data.action;
-        const sub = { join:"Public welcome post and daily reminders", check_in:"Public answers · " + data.date, remarks:data.date,
-            reply:[data.recipient, data.date].filter(Boolean).join(" · "),
-            profile_update:"LWC will review the request before publication", guess:"Enter your own guess" }[action];
-        header(titles[action], [data.reviewer ? "Review sandbox" : "", sub].filter(Boolean).join(" · "));
-        const choices = el("footer");
-        let busy = false;
-        async function save(extra = {}) {
-            if (busy) return;
-            if (!meta?.ticket) throw new Error("Reopen this preview to confirm.");
-            busy = true;
-            choices.inert = true;
-            try { await load("confirm_" + action, { ticket: meta.ticket, ...extra }); }
-            finally { busy = false; choices.inert = false; }
-        }
-        if (action === "guess") {
-            if (!meta?.portrait) throw new Error("Portrait unavailable.");
-            const photo = el("img", null, "portrait");
-            photo.alt = "Athlete portrait"; photo.src = meta.portrait;
-            const age = el("input");
-            Object.assign(age, { type: "number", min: "10", max: "110", placeholder: "Years", required: true });
-            age.setAttribute("aria-label", "Your age guess");
-            main.append(photo, age);
-            choices.append(button("Submit my guess", () => {
-                if (age.reportValidity()) return save({ guess: +age.value });
-            }));
-        } else {
-            for (const [field, val] of Object.entries(data.values)) {
-                if (field === "day" && data.date) continue;
-                if (field === "replyId" || (data.recipient && ["participant", "systemPost", "replyTo"].includes(field))) continue;
-                const key = field.replace(/([A-Z])/g," $1");
-                const value = ["sleep","exercise","nutrition","vices"].includes(field)
-                    ? ["No","Somewhat","Yes"][val] : typeof val === "boolean" ? (val ? "Enable" : "Stop") : val;
-                const line = el("article");
-                line.append(el("small", key), el("b", value || "Remove"));
-                main.append(line);
-            }
-            if (action === "remarks" && data.values.note == null) main.append(el("p", "Remove these remarks."));
-            if (action === "check_in" && data.previous?.note && data.values.note == null)
-                main.append(el("small", "Keep existing remarks"));
-            if (action === "join") choices.append(button("Join + subscribe", () => save({subscribe:true})), button("Join only", () => save({subscribe:false}), true));
-            else choices.append(button(action === "delete_reply" ? "Delete" : "Confirm", () => save()));
-        }
-        choices.append(button("Cancel", () => header("Canceled", "No change was submitted."), true));
-        main.append(choices);
-    }
-    function calculator() {
-        header("Biological age", "Local calculation · one draw · no names or dates");
+
+    // The fallback never sends the pasted text or measurements to the host.
+    // Rank previews share only the clock and the signed, unrounded difference.
+    function calculator(data) {
+        header("Score one draw", "Calculated here · No names, dates or reports");
         const units = JSON.parse(document.getElementById("units").textContent);
-        const fields = {}, nav = el("nav"), form = el("section"), results = el("section", null, "pair");
-        const entries = Object.entries(units);
-        let clock = "pheno";
-        for (const key of ["pheno", "bortz"]) {
-            const tab = button(key === "pheno" ? "Pheno age" : "Bortz age", () => {
-                clock = key;
-                for (const item of nav.children) item.setAttribute("aria-pressed", String(item === tab));
-                for (let i = 10; i < form.children.length; i++) form.children[i].hidden = key === "pheno";
-                results.replaceChildren();
-            }, true);
-            tab.setAttribute("aria-pressed", String(key === clock)); nav.append(tab);
+        const compact = s => s.toLowerCase().replace(/[μµ]/g,"u").replace(/[⁹³⁶¹²]/g, c => "93612"["⁹³⁶¹²".indexOf(c)]).replace(/[\s_^.-]/g,"");
+        const ids = new Map([["age","age"],["hscrp","crp"],["lymphocytes","lymphocyte"],["rdwcv","rdw"],["bun","urea"]]);
+        for (const [id,[label]] of Object.entries(units)) {
+            ids.set(compact(id),id);
+            ids.set(compact(label),id);
         }
-        entries.forEach(([key, [name,,, divisors]], index) => {
-            const row = el("div", null, "marker"), input = el("input"), select = el("select");
-            Object.assign(input,{type:"number", step:"any", autocomplete:"off", inputMode:"decimal"});
-            input.setAttribute("aria-label",name);
-            select.setAttribute("aria-label",name + " unit");
-            for (const unit of Object.keys(divisors)) select.add(new Option(unit,unit));
-            fields[key] = {input, select};
-            row.hidden = index >= 10;
-            row.append(el("span", name), input, select);
-            form.append(row);
-        });
-        form.oninput = () => results.replaceChildren();
-        function compute() {
+        const input = el("textarea");
+        Object.assign(input, { rows: 4, placeholder: "Age 45 years\nAlbumin 4.4 g/dL\nGlucose 89 mg/dL\n…", maxLength: 2048, spellcheck: false, autocomplete: "off" });
+        input.setAttribute("aria-label", "Age at draw and measurements with units, one per line");
+        const results = el("section");
+        const editor = el("details", null, "editor");
+        editor.open = true;
+        const examples = el("details");
+        examples.append(el("summary", "Marker names and units"));
+        for (const [label,,, allowed] of Object.values(units))
+            examples.append(el("small", label + " · " + Object.keys(allowed).join(" / ")));
+        const keys = type => [...new Set([...(type === "pheno" ? window.PhenoAge.biomarkers : window.BortzAge.features)
+            .map(f => ({rcdw:"rdw", ap:"alp", lymphocyte_percentage:"lymphocyte"})[f.id] || f.id), "wbc"])];
+        function parse() {
+            const panel = new Map();
+            for (const [i,line] of input.value.trim().split(/\r?\n/).entries()) {
+                if (!line.trim()) continue;
+                const match = /^(.+?)\s*[:=]?\s+(\d+(?:\.\d+)?|\.\d+)\s*(.+?)\s*$/.exec(line);
+                const label = match && compact(match[1]);
+                const id = ids.get(label);
+                if (!id || panel.has(id)) throw new Error("Check line " + (i+1) + ". Use each marker once, with its unit.");
+                const allowed = units[id][3];
+                const unit = Object.keys(allowed).find(u => compact(u) === (label === "bun" ? "bun" : "") + compact(match[3]));
+                if (!unit) throw new Error("Check the unit for " + units[id][0] + ".");
+                panel.set(id, [+match[2],unit]);
+            }
             const v = {};
-            for (const [key,[name, min, max, divisors]] of entries.slice(0, clock === "pheno" ? 10 : entries.length)) {
-                const {input, select} = fields[key];
-                const unit = select.value;
-                let n = input.valueAsNumber / divisors[unit];
+            for (const [key,[name, min, max, divisors]] of Object.entries(units)) {
+                if (!panel.has(key)) continue;
+                const [amount, unit] = panel.get(key);
+                let n = amount / divisors[unit];
                 if (key === "hba1c" && unit !== "mmol/mol") {
                     if (unit.startsWith("eAG")) n = (n * (unit === "eAG mmol/L" ? 18.018 : 1) + 46.7) / 28.7;
                     n = 10.929 * (n - 2.15);
                 }
-                if (["lymphocyte","monocyte_percentage","neutrophil_percentage"].includes(key) && unit !== "%")
+                if (["lymphocyte","monocyte_percentage","neutrophil_percentage"].includes(key) && unit !== "%") {
+                    if (!v.wbc) throw new Error("Include WBC to convert blood cell counts.");
                     n = 100 * n / v.wbc;
-                if (!Number.isFinite(n) || n < min || n > max) { input.focus(); throw new Error("Check " + name + " and its unit."); }
+                }
+                if (!Number.isFinite(n) || n < min || n > max) throw new Error("Check " + name + " and its unit.");
                 v[key] = n;
             }
-            const age = window.PhenoAge.calculatePhenoAge([v.age,v.albumin,v.creatinine,v.glucose,Math.log(v.crp / 10),v.wbc,v.lymphocyte,v.mcv,v.rdw,v.alp]);
-            function score(label, n, type) {
-                if (!Number.isFinite(n)) throw new Error("Check your units.");
-                const panel = div(el("small", label), el("h2", n.toFixed(1)), el("b", signed(n-v.age) + " years"));
-                panel.append(button("Preview rank", () => load("preview_rank", {clock:type,difference:n-v.age})));
-                return panel;
-            }
-            results.replaceChildren(score("Pheno age", age, "pheno"));
-            if (clock === "bortz") {
-                const values = window.BortzAge.features.map(({id}) => {
-                    if (id === "lymphocyte_percentage") return v.lymphocyte;
-                    if (["monocyte_percentage","neutrophil_percentage"].includes(id)) return v.wbc * v[id] / 100;
-                    return v[id];
-                });
-                results.append(score("Bortz age",window.BortzAge.calculateBortzAge(values),"bortz"));
-            }
-            results.scrollIntoView({block:"nearest"});
+            return v;
         }
-        main.append(nav,form,button("Calculate",compute),results,el("small","Rank preview shares only the clock and age difference with LWC."));
+        function transfer(v, type, box) {
+            const values = Object.keys(units).filter(id => id !== "age" && keys(type).includes(id));
+            const text = ["LWC/1 " + type, ...values.map(id =>
+                id + " " + Number(v[id].toPrecision(15)) + " " + Object.keys(units[id][3])[0])].join("\n");
+            const block = el("textarea");
+            block.readOnly = true;
+            block.value = text;
+            block.setAttribute("aria-label","Results for the LWC calculator");
+            box.append(el("small", "Copy this block, then select Paste on LWC."), block,
+                reviewLink("Review on LWC", (type === "pheno" ? data.source : data.pro) + "#import-results"));
+            block.onclick = () => block.select();
+            block.focus();
+            block.select();
+        }
+        async function preview(type, difference) {
+            const current = Array.from(main.children);
+            await load("preview_rank", {clock:type,difference});
+            main.append(button("Back to results", () => main.replaceChildren(...current), true));
+        }
+        function compute() {
+            const v = parse();
+            if (!Object.keys(v).length) throw new Error("Paste the age and measurements from one draw.");
+            results.replaceChildren();
+            for (const type of ["pheno", "bortz"]) {
+                const row = el("section", null, "track");
+                row.append(el("b", type === "pheno" ? "Amateur · Pheno age" : "Pro · Bortz age"));
+                const missing = keys(type).filter(id => !(id in v)).map(id => units[id][0]);
+                if (missing.length) {
+                    row.append(el("small", "Missing " + missing.join(", ")));
+                } else {
+                    const n = type === "pheno"
+                        ? window.PhenoAge.calculatePhenoAge([v.age,v.albumin,v.creatinine,v.glucose,Math.log(v.crp / 10),v.wbc,v.lymphocyte,v.mcv,v.rdw,v.alp])
+                        : window.BortzAge.calculateBortzAge(window.BortzAge.features.map(({id}) => {
+                            if (id === "lymphocyte_percentage") return v.lymphocyte;
+                            if (["monocyte_percentage","neutrophil_percentage"].includes(id)) return v.wbc * v[id] / 100;
+                            return v[id];
+                        }));
+                    if (!Number.isFinite(n)) throw new Error("Check your values and units.");
+                    row.append(el("h2", n.toFixed(1) + " · " + signed(n - v.age) + " years"));
+                    const footer = el("footer");
+                    const copy = button("Prepare results", () => { copy.remove(); transfer(v, type, row); }, true);
+                    footer.append(button("Preview rank", () => preview(type,n-v.age)), copy);
+                    row.append(footer);
+                }
+                results.append(row);
+            }
+            results.append(el("small", "Preview shares only the clock and age difference. Prepared results contain measurements for you to copy."));
+            editor.open = false;
+            editor.querySelector("summary").hidden = false;
+        }
+        const toggle = el("summary", "Edit numbers");
+        toggle.hidden = true;
+        input.oninput = () => results.replaceChildren();
+        const clear = button("Clear", () => {
+            input.value = "";
+            results.replaceChildren();
+            toggle.hidden = true;
+            input.focus();
+        }, true);
+        editor.append(toggle, input, div(button("Calculate", compute), clear), examples);
+        main.append(editor, results);
     }
     async function load(name, input) {
         const result = await call(name, input);
@@ -378,22 +409,9 @@
         const data = result.structuredContent;
         try {
             if (!data) return header("Longevity World Cup", result.content?.[0]?.text || "Reopen the card.");
-            if (data.kind === "calculator") return calculator();
+            if (data.kind === "entry") return entry(data);
+            if (data.kind === "calculator") return calculator(data);
             if (data.kind === "comparison") return compare(data);
-            if (data.kind === "discussions" || data.kind === "thread") return discussions(data);
-            if (data.kind === "progress") return progress(data);
-            if (data.kind === "confirmation") return confirmCard(data, result._meta);
-            if (data.kind === "saved") {
-                header(data.message, data.reviewer ? "Review sandbox" : "");
-                if (data.garden) {
-                    main.append(el("h2", data.currentStreak + " day streak · " + data.totalPoints + " pts"));
-                    garden(data.garden);
-                }
-                if (data.actualAge) main.append(el("h2", "Age " + data.actualAge), el("small", data.crowdAge ? "Crowd age " + data.crowdAge : ""),
-                    button("Next portrait", () => load("preview_guess", {})));
-                return;
-            }
-            if (data.joined === false) return header("Longevitymaxxing Challenge","Join to see your progress.");
             standings(data);
         } catch { header("Unable to display this result", "Reopen the card."); }
     }
@@ -417,6 +435,7 @@
     });
     request("ui/initialize", {appInfo:{name:"longevity-world-cup",version:"1.0.0"},appCapabilities:{},protocolVersion:"2026-01-26"})
         .then(init => {
+            canMessage = Boolean(init.hostCapabilities?.message?.text);
             context(init.hostContext);
             notify("ui/notifications/initialized", {});
             new ResizeObserver(() => notify("ui/notifications/size-changed", {height:document.body.offsetHeight})).observe(main);
