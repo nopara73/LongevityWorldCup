@@ -72,6 +72,9 @@ public sealed class FrontendTypeScriptBuildTests
     {
         var sourceRoot = Path.Combine(FindRepoRoot(), "LongevityWorldCup.Website", "Frontend");
         var outputRoot = Path.Combine(FindRepoRoot(), "LongevityWorldCup.Website", "wwwroot", "js");
+        // TypeScript omits the empty export marker when a file already has
+        // runtime imports or exports. Dynamic import() also works in classic scripts.
+        var moduleSyntax = new Regex(@"(?m)^[\t ]*(?:export\b|import\b[\t ]*(?:[\w$*{""']|\.meta\b))");
         foreach (var sourcePath in Directory.GetFiles(sourceRoot, "*.ts"))
         {
             var scriptName = Path.GetFileNameWithoutExtension(sourcePath);
@@ -81,15 +84,13 @@ public sealed class FrontendTypeScriptBuildTests
 
             if (isClassic)
             {
-                Assert.DoesNotContain("export {};", source, StringComparison.Ordinal);
-                Assert.DoesNotMatch(
-                    new Regex(@"(?m)^[\t ]*(?:export(?:[\t ]|\{|\*)|import[\t ]+|import\.meta\b)"),
-                    output);
+                Assert.DoesNotMatch(moduleSyntax, source);
+                Assert.DoesNotMatch(moduleSyntax, output);
             }
             else
             {
-                Assert.Contains("export {};", source, StringComparison.Ordinal);
-                Assert.Contains("export {};", output, StringComparison.Ordinal);
+                Assert.Matches(moduleSyntax, source);
+                Assert.Matches(moduleSyntax, output);
             }
         }
     }
