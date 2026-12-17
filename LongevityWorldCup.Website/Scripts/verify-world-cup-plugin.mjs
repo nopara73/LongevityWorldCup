@@ -44,20 +44,33 @@ function run(data, expected = 0) {
 }
 function check(values, input = panel(values)) {
     const output = run(input);
+    const details = JSON.parse(invoke(JSON.stringify(input),["--details"]));
     const v = values;
-    const pheno = window.PhenoAge.calculatePhenoAge([v.age,v.albumin,v.creatinine,v.glucose,Math.log(v.crp/10),
-        v.wbc,v.lymphocyte,v.mcv,v.rdw,v.alp]);
-    const bortz = window.BortzAge.calculateBortzAge([v.age,v.albumin,v.alp,v.urea,v.cholesterol,v.creatinine,
+    const p = [v.age,v.albumin,v.creatinine,v.glucose,Math.log(v.crp/10),v.wbc,v.lymphocyte,v.mcv,v.rdw,v.alp];
+    const b = [v.age,v.albumin,v.alp,v.urea,v.cholesterol,v.creatinine,
         v.cystatin_c,v.hba1c,v.crp,v.ggt,v.rbc,v.mcv,v.rdw,v.wbc*v.monocyte_percentage/100,
-        v.wbc*v.neutrophil_percentage/100,v.lymphocyte,v.alt,v.shbg,v.vitamin_d,v.glucose,v.mch,v.apoa1]);
+        v.wbc*v.neutrophil_percentage/100,v.lymphocyte,v.alt,v.shbg,v.vitamin_d,v.glucose,v.mch,v.apoa1];
+    const pheno = window.PhenoAge.calculatePhenoAge(p);
+    const bortz = window.BortzAge.calculateBortzAge(b);
+    const near = (a,b) => assert(Math.abs(a-b)<1e-9);
     for (const [key,score] of Object.entries({pheno,bortz})) {
-        assert(Math.abs(output[key].biologicalAge-score)<1e-9,JSON.stringify({key,score,output}));
-        assert(Math.abs(output[key].difference-(score-v.age))<1e-9);
+        assert.deepEqual(Object.keys(output[key]),["biologicalAge","difference"]);
+        near(output[key].biologicalAge,score);
+        near(output[key].difference,score-v.age);
+        near(details[key].biologicalAge,score);
+        near(details[key].biologicalAgeDifference,score-v.age);
+        near(details[key].paceOfAging,score/v.age);
     }
+    for (const domain of ["Liver","Kidney","Metabolic","Inflammation","Immune"])
+        near(details.pheno.domainContributions[domain.toLowerCase()],window.PhenoAge["calculate"+domain+"PhenoAgeContributor"](p));
+    near(details.bortz.biologicalAgeAcceleration,window.BortzAge.calculateBAA(b));
+    near(details.bortz.derivedMonocyteCount10e9L,b[13]);
+    near(details.bortz.derivedNeutrophilCount10e9L,b[14]);
 }
 check(base);
 for (const albumin of [53.999,54,54.001,62]) check({...base,albumin});
 check({...base,age:20,creatinine:39,glucose:4,crp:0.01,rdw:10,wbc:3,lymphocyte:63,alt:40,vitamin_d:135});
+check({...base,age:1,creatinine:160,albumin:60,glucose:4,crp:.001,rdw:10,alt:40,vitamin_d:135});
 check({...base,age:80,creatinine:123,glucose:8,crp:12,albumin:38,ggt:130,apoa1:2,urea:10});
 const converted = panel(base);
 Object.assign(converted, {

@@ -16,6 +16,24 @@ A prepared `LWC/1` file contains just the chosen clock's measurements in website
 
 Account linking, writes, discussions and Guess My Age are deferred. The [original implementation and tests](https://github.com/nopara73/LongevityWorldCup/commit/283d5096281a40ec59a006bd6776cccc2c107913) remain in history for a later release. This build has no grant database, OAuth routes, sign-in page, reviewer credentials or mutation tools. The website's existing participation features are independent.
 
+## Public API coverage
+
+The 20 read-only tools use LWC's application services in process. [Public API v1](https://longevityworldcup.com/swagger) has seven operations. The plugin covers the following questions while keeping measurements, proof, birth dates and contact information out of MCP.
+
+| API operation | ChatGPT workflow |
+| --- | --- |
+| `GET /api/data/flags` | `list_flags` returns entry choices in API order. Search by name or alias, or request only represented teams. `get_flag_team` shows each competition's three scorers and whether the team qualifies. |
+| `GET /api/data/divisions` | `list_divisions` returns the selectable divisions, track counts and league links. |
+| `GET /api/data/athletes` | `list_athletes` browses the field, with activity and score sorts that preserve Ultimate ranks. `find_athletes` resolves aliases. `compare_athletes` shows one or two histories, improvements and achievements. `list_badges` and `get_badge_holders` distinguish individual holders from the number of awards. |
+| `GET /api/events` | `list_events` reads published history by UTC year, type or athlete. Only individual timelines include accepted tests. `get_highlights` summarizes shared developments. |
+| `POST /api/data/pheno-age` | Local scoring. Ask for details to see the ratio and five model contributions. |
+| `POST /api/data/bortz-age` | Local scoring. Details include the ratio, acceleration before the age floor and the two derived counts. |
+| `POST /api/data/hypothetical-rank` | `preview_rank` uses the website ordering with a clock and difference. Exact ties return a range because the caller supplies no birth date. |
+
+The remaining tools cover entry and league questions. `check_entry` works from marker names. `open_calculator` runs both clocks in the card when Python is unavailable. `list_leagues`, `get_standings` and `get_field_summary` use the website's cohort and ranking rules. `get_rank_changes` compares today's Ultimate ranks with saved placements, excluding unknowns from the movers list. `get_season`, `get_challenge` and `get_guide` provide recorded finishes, Challenge standings and rules.
+
+Use the local script's `--details` option only for the requested breakdown. It returns the calculation API field names. No scoring tool accepts laboratory values. The public roster deliberately omits raw athlete documents and private fields. Archives are available separately and carry no rank. Pages with an offset return up to ten rows.
+
 ## Build and verify
 
 From `LongevityWorldCup.Website` with the repository's Node.js version, .NET SDK and Python 3 available, run
@@ -29,7 +47,7 @@ dotnet test ../LongevityWorldCup.Tests -c Release --filter FullyQualifiedName~Wo
 
 Set `PYTHON` to the Python executable if needed. The package test builds `.artifacts/longevity-world-cup.zip` at the repository root. The build reads both website clocks, packages their coefficients and the shared unit table, and copies the existing light and dark phoenix assets. It includes only the files selected by `Scripts/package-world-cup-plugin.mjs`. For packaging alone after compiling the frontend, use `npm run package:plugin`.
 
-The browser tests use a local MCP Apps host and the real LWC calculators. The [walkthrough](../LongevityWorldCup.Website/wwwroot/assets/world-cup-plugin-preview.mp4) uses example conversation text, synthetic measurements and locally captured tool responses. A deployed ChatGPT run remains a separate verification step.
+The [parity tests](../LongevityWorldCup.Tests/WorldCupPluginParityTests.cs) check the OpenAPI operations, compare plugin answers with public API results, and test privacy boundaries. The browser tests use a local MCP Apps host and the real LWC calculators. The [walkthrough](../LongevityWorldCup.Website/wwwroot/assets/world-cup-plugin-preview.mp4) uses example conversation text, synthetic measurements and locally captured tool responses. A deployed ChatGPT run remains a separate verification step.
 
 ## Release checklist
 

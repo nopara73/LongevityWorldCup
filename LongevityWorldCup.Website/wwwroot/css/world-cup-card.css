@@ -64,6 +64,19 @@ circle { fill: currentColor; stroke: var(--paper); cursor: pointer; }
 circle:is(:focus,:hover) { r: 5px; }
 details { margin: 6px 0; }
 summary { padding: 9px 0; color: var(--accent); cursor: pointer; font-weight: 600; }
+.team-score { align-items: flex-start; }
+.team-score > strong { line-height: 2rem; }
+.scorers { flex: 1; min-width: 0; margin: 0; }
+.scorers summary { padding: 5px 0; min-height: 32px; }
+.scorers[open] > div { background: var(--paper); padding: 0 10px; }
+.scorers[open] > div:first-of-type { margin-top: 6px; border-radius: 9px 9px 0 0; }
+.scorers[open] > div:last-of-type { border-radius: 0 0 9px 9px; }
+.scorers summary small { margin-left: 1rem; }
+.scorers > a { display: inline-block; color: var(--accent); padding: 9px 0; font-size: .88rem; }
+.scorers > div, .breakdown > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .87rem; }
+.scorers > div a { padding: 9px 0; }
+.breakdown > div { padding: 5px 0; }
+.breakdown b { white-space: nowrap; }
 .editor > div { display: flex; gap: 8px; }
 textarea { display: block; width: 100%; margin: 10px 0; font-size: 16px; resize: vertical; }
 .track, .focus-row { margin: 6px 0 10px; background: var(--paper); padding: 14px; border-radius: 14px; }

@@ -13,12 +13,12 @@ namespace LongevityWorldCup.Tests;
 
 public sealed class WorldCupPluginTests
 {
-    private static HttpClient Client(TestWebApplicationFactory factory) => factory.CreateClient(new()
+    internal static HttpClient Client(TestWebApplicationFactory factory) => factory.CreateClient(new()
     {
         BaseAddress = new Uri(PluginHost.Site), AllowAutoRedirect = false, HandleCookies = true
     });
 
-    private static async Task<JsonNode> Rpc(HttpClient client, string method, object input)
+    internal static async Task<JsonNode> Rpc(HttpClient client, string method, object input)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
         {
@@ -38,7 +38,7 @@ public sealed class WorldCupPluginTests
     internal static Task<JsonNode> Call(HttpClient c, string name, object args) =>
         Rpc(c, "tools/call", new { name, arguments = args });
 
-    private static JsonNode Data(JsonNode result)
+    internal static JsonNode Data(JsonNode result)
     {
         Assert.False(result["isError"]?.GetValue<bool>() == true, result["content"]?[0]?["text"]?.ToString());
         return result["structuredContent"]!;
@@ -128,6 +128,7 @@ public sealed class WorldCupPluginTests
         var tie = Data(await Call(client, "preview_rank", new { clock = "bortz", difference = score }));
         Assert.Equal(1, tie["first"]!.GetValue<int>());
         Assert.True(tie["last"]!.GetValue<int>() > 1);
+        Assert.Null(tie["projection"]);
         var amateur = field.Athletes.First(a => !a.IsPro);
         var pheno = Data(await Call(client, "preview_rank", new { clock = "pheno", difference = amateur.Metric("ultimate") ?? 0 }));
         Assert.Equal(amateur.Row.Rank, pheno["first"]!.GetValue<int>());

@@ -51,6 +51,15 @@ public sealed record HypotheticalRankNeighbor(
 
 public static class CompetitionRanking
 {
+    // The API, website and rank previews all enter Ultimate with the same
+    // full-precision score. A missing pheno result retains the site's zero fallback.
+    internal static CompetitionRankCandidate UltimateCandidate(string slug, Tools.PhenoStatsCalculator.Result result)
+    {
+        var pro = result.BortzAgeReduction is double value && double.IsFinite(value);
+        return new(slug, result.Name ?? "", pro, pro ? result.BortzAgeReduction!.Value : result.AgeReduction ?? 0,
+            result.DobUtc!.Value);
+    }
+
     public const string HypotheticalSlug = "__hypothetical__";
     public const string HypotheticalName = "Your result";
 

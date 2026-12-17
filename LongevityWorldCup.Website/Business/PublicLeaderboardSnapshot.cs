@@ -32,8 +32,7 @@ public sealed class PublicLeaderboardSnapshot
         var stats = PhenoStatsCalculator.BuildAll(athletes, asOf);
         var order = CompetitionRanking.SortByCompetitionRules(stats.Values
             .Where(s => s.DobUtc.HasValue)
-            .Select(s => new CompetitionRankCandidate(s.Slug, s.Name, IsFinite(s.BortzAgeReduction),
-                s.BortzAgeReduction ?? s.AgeReduction ?? 0, s.DobUtc!.Value))).ToList();
+            .Select(s => CompetitionRanking.UltimateCandidate(s.Slug, s))).ToList();
         // Reuse the public snapshot's asset URLs, name selection and contact privacy policy.
         var rankedJson = new JsonArray(order.Select(candidate => (JsonNode)new JsonObject
         {

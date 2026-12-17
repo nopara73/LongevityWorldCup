@@ -12,7 +12,8 @@ internal sealed record CalculatorResult(string Kind, string Source, string Pro, 
 internal sealed record Placement(int Rank, string? Name, string Slug, string Flag, string Track, double? Score, int Decimals, string Url);
 internal sealed record RankPreview(string Kind, string Title, string Source, string Clock, double Difference,
     int First, int Last, int Total, string Track, int TrackFirst, int TrackLast, int TrackTotal, Placement? NextAhead,
-    double? YearsToTie, string TieRule, string Calculator, IEnumerable<Placement> Rows, string NearbyRanks);
+    double? YearsToTie, string TieRule, string Calculator, IEnumerable<Placement> Rows, string NearbyRanks,
+    HypotheticalRankResult? Projection);
 internal sealed record StandingsResult(string Kind, string Title, string Source, string? Around, string AsOf, int? Year,
     string? Region, string Basis, string Rules, int Offset, int Total, IEnumerable<object> Rows);
 internal sealed record SearchResult(string Source, int Total, IEnumerable<object> Rows);

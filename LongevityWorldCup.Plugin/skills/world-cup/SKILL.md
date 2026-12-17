@@ -23,6 +23,8 @@ Use `scripts/calculate.py` with Python 3 in the host execution environment. Read
 
 Use the returned missing lists. Report available clock ages and signed differences in years, rounding only for display. Negative means younger on that clock. These are competition scores. They do not establish health status, treatment benefit or years of life gained. Avoid medical advice.
 
+For an explicit question about the calculation, run the same local script with `--details` and the same input. This returns the public API's result fields, including `biologicalAgeDifference`, the clock age divided by age at draw, pheno model contributions, and bortz acceleration and derived cell counts. Answer only the requested part. The ratio describes one draw. It cannot establish a trend. Keep the details local. Never put them in a tool call. The fallback card has **Score details**.
+
 If execution is unavailable or the person prefers local entry, use `open_calculator` without arguments. The fallback takes one pasted block of de-identified numbers with units, one per line. If neither capability works, link to the [pheno age](https://longevityworldcup.com/pheno-age) or [bortz age](https://longevityworldcup.com/bortz-age) calculator.
 
 ## Where would I rank?
@@ -38,6 +40,10 @@ Give the person their file and the matching free calculator's `import` link from
 ## Competition questions
 
 - Search uncertain names with `find_athletes` and use canonical slugs. Archived athletes remain searchable and unranked. Use `compare_athletes` for dated clock ages, best signed differences, league ranks and badges. Distinguish the lowest age from the best age difference.
+- Use `list_athletes` to browse the roster, new entrants or archives. Use its sort options for most tests, most badges or lowest clock age. Sorting preserves the athlete's current Ultimate rank. For counts and breakdowns, ask `get_field_summary` with the same filters instead of counting a page of results.
+- Use `list_divisions` and `list_flags` for entry choices. A flag can be selectable without any current athletes. Use `list_leagues` to discover league slugs, rules and leaders. Use `get_flag_team` for one team's scoring athletes across competitions. An incomplete team has no rank.
 - Use `get_standings` for current leagues, categories, flag teams and neighbors around one athlete. Europe groups represented flags. Never infer citizenship. For improvement within a calendar year, use `improvement` or `bortz-improvement` with that year. The website compares the latest eligible clock age to the worst eligible age, with at least two results.
+- Use `get_rank_changes` for movement in Ultimate compared with the saved day, week, month or year placement. Positive places gained means a climb. Missing history is unknown. Use `list_badges` to resolve an award label and `get_badge_holders` for current holders, optionally scoped to a league or place.
+- For older Events, one Event type or an individual timeline use `list_events`. The year filters the UTC Event timestamp. Keep the test date separate from its first recorded announcement. Accepted tests belong only in the corresponding athlete's own timeline. Never add them to shared highlights.
 - Use `get_season` for recorded finishes, optionally by athlete. Distinguish an unpublished season from an athlete absent from its published list. Never substitute a live leader for a winner.
 - Use `get_highlights` for published developments, `get_guide` for rules or history, and `get_challenge` for public Challenge standings. Use offsets for later pages. Account changes, check-ins, discussions and games are unavailable here.

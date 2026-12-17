@@ -158,6 +158,8 @@ public sealed partial class EventDataService : IDisposable
     internal sealed class PublicFeedSnapshot(JsonArray events, Dictionary<string, EventItem> highlights, DateTime? nextPublicationUtc = null)
     {
         public JsonArray Events { get; } = events;
+        // Preserve the typed view of the same public snapshot for in-process readers.
+        public IReadOnlyList<EventItem> Items { get; init; } = [];
         public DateTime? NextPublicationUtc { get; } = nextPublicationUtc;
         public IReadOnlyDictionary<string, EventItem> Highlights { get; } = highlights;
         public IReadOnlyDictionary<string, string> SlugsById { get; } = highlights.ToDictionary(pair => pair.Value.Id, pair => pair.Key, StringComparer.Ordinal);
@@ -2127,7 +2129,7 @@ public sealed partial class EventDataService : IDisposable
                 }
                 arr.Add(json);
             }
-            Volatile.Write(ref _publicFeed, new PublicFeedSnapshot(arr, highlights, nextPublication));
+            Volatile.Write(ref _publicFeed, new PublicFeedSnapshot(arr, highlights, nextPublication) { Items = items });
             _cachedPublicRevision = revision;
         });
     }

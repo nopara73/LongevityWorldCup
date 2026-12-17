@@ -103,6 +103,11 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         await card.GetByText("Calculate", new() { Exact = true }).ClickAsync();
         Assert.Equal(2, await card.Locator("h2").CountAsync());
         var index = clock == "pheno" ? 0 : 1;
+        var breakdown = card.Locator(".breakdown").Nth(index);
+        await breakdown.Locator("summary").ClickAsync();
+        Assert.Equal(index == 0 ? 6 : 4, await breakdown.Locator("b").CountAsync());
+        Assert.Contains(index == 0 ? "Inflammation" : "0.360", await breakdown.InnerTextAsync());
+        Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
         await card.GetByText("Prepare results").Nth(index).ClickAsync();
         var panel = await card.Locator("textarea[readonly]").InputValueAsync();
         Assert.StartsWith("LWC/1 " + clock, panel);
@@ -119,6 +124,21 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
 
         await card.GetByText("Back to results").ClickAsync();
         Assert.Equal(panel, await card.Locator("textarea[readonly]").InputValueAsync());
+        using (var scope = App.Services.CreateScope())
+        {
+            var queries = scope.ServiceProvider.GetRequiredService<PluginQueries>();
+            var team = queries.Run("get_flag_team", JsonSerializer.SerializeToElement(new { flag = "USA" }));
+            await page.EvaluateAsync("data=>show(data)", JsonSerializer.SerializeToElement(team, PluginHost.Json));
+            var scorers = card.Locator(".scorers").First;
+            await scorers.Locator("summary").ClickAsync();
+            Assert.Equal(3, await scorers.Locator("div a").CountAsync());
+            Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+            var roster = queries.Run("list_athletes", JsonSerializer.SerializeToElement(new { sort = "tests" }));
+            await page.EvaluateAsync("data=>show(data)", JsonSerializer.SerializeToElement(roster, PluginHost.Json));
+            await card.GetByText("Show 5 more").ClickAsync();
+            Assert.Equal(10, await card.Locator("article").CountAsync());
+            Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        }
         var requests = new System.Collections.Concurrent.ConcurrentQueue<string>();
         page.Request += (_, request) => requests.Enqueue(request.Url + request.PostData);
         await NavigateAndSettleAsync(page, "/" + clock + "-age");

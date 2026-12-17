@@ -15,7 +15,7 @@
       "interface": {
         "displayName": "Longevity World Cup",
         "shortDescription": "See where your bloodwork ranks",
-        "longDescription": "Find out which markers you’re missing for Amateur or Pro. Score a single de-identified draw, see your hypothetical place among real athletes and prepare results to review on LWC. Compare competitors, follow leagues and look up past finishes. No sign-in required. Official applications and proof stay on LWC. Competition scores do not provide medical advice.",
+        "longDescription": "Find out which markers you’re missing for Amateur or Pro. Score a single de-identified draw, see your hypothetical place among real athletes and prepare results to review on LWC. Explore flag teams, see who climbed in the rankings, look up badge holders and compare athletes. Look up previous seasons. No sign-in required. Official applications and proof stay on LWC. Competition scores do not provide medical advice.",
         "developerName": "Longevity World Cup",
         "category": "Sports",
         "websiteURL": "https://longevityworldcup.com/",
@@ -90,7 +90,7 @@
         }
       },
       "publication": {
-        "release_notes": "Check entry requirements, score one draw, preview your rank and explore Longevity World Cup competition results."
+        "release_notes": "Check entry requirements, score one draw and preview your rank. Look up teams, badge holders, changes in Ultimate rank, competition Events and past finishes."
       }
     }
   }

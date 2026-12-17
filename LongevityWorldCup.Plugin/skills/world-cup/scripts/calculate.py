@@ -66,7 +66,7 @@ def prepare(panel, clock):
     return "\n".join(lines) + "\n"
 
 
-def score(panel):
+def score(panel, details=False):
     values = normalized(panel)
     results = {}
     for clock in ("pheno", "bortz"):
@@ -91,7 +91,11 @@ def score(panel):
         if clock == "pheno":
             # Match the site's ordering by domain, including the original final transformation.
             age, alb, creat, glu, crp, wbc, lymph, mcv, rdw, alp = terms
-            total = age + (alb + alp) + creat + glu + crp + (wbc + lymph + mcv + rdw)
+            domains = dict(liver=alb + alp, kidney=creat, metabolic=glu, inflammation=crp,
+                           immune=wbc + lymph + mcv + rdw)
+            total = age
+            for contribution in domains.values():
+                total += contribution
             gamma = 0.0076927
             mortality = 1 - math.exp(-math.exp(total - 19.9067) * (math.exp(gamma * 120) - 1) / gamma)
             if mortality in (0, 1):
@@ -103,7 +107,21 @@ def score(panel):
                 total += term
             result = values["age"] + 10 * total
         result = max(0, result)
-        results[clock] = {"biologicalAge": result, "difference": result - values["age"]}
+        difference = result - values["age"]
+        if not details:
+            results[clock] = {"biologicalAge": result, "difference": difference}
+            continue
+        # Match the public calculation responses only on explicit request. The
+        # derived counts and domain scores stay in the host, never in a rank query.
+        record = {"biologicalAge": result, "biologicalAgeDifference": difference,
+                  "paceOfAging": result / values["age"]}
+        if clock == "pheno":
+            record["domainContributions"] = {k: v * (1 / 0.090165) for k, v in domains.items()}
+        else:
+            record.update(biologicalAgeAcceleration=10 * total,
+                          derivedMonocyteCount10e9L=values["wbc"] * values["monocyte_percentage"] / 100,
+                          derivedNeutrophilCount10e9L=values["wbc"] * values["neutrophil_percentage"] / 100)
+        results[clock] = record
     return results
 
 
@@ -112,8 +130,9 @@ if __name__ == "__main__":
         args = sys.argv[1:]
         if args == ["--units"]:
             print(json.dumps(MODEL["units"]))
-        elif not args:
-            print(json.dumps(score(json.load(sys.stdin.buffer, object_pairs_hook=unique_panel)), allow_nan=False))
+        elif not args or args == ["--details"]:
+            print(json.dumps(score(json.load(sys.stdin.buffer, object_pairs_hook=unique_panel),
+                                   details=bool(args)), allow_nan=False))
         elif args in (["--prepare", "pheno"], ["--prepare", "bortz"]):
             panel = json.load(sys.stdin.buffer, object_pairs_hook=unique_panel)
             text = prepare(panel, args[1])
@@ -124,7 +143,7 @@ if __name__ == "__main__":
                 output.write(text)
             print(json.dumps({"file": Path(output.name).name}))
         else:
-            raise ValueError("Use --units, --prepare pheno, --prepare bortz or no arguments.")
+            raise ValueError("Use --units, --details, --prepare pheno, --prepare bortz or no arguments.")
     except OSError:
         print(json.dumps({"error": "Could not prepare the file in this environment."}))
         sys.exit(2)

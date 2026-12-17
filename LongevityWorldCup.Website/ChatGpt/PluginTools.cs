@@ -42,7 +42,7 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
         };
     }
 
-    public const string Resource = "ui://longevity-world-cup/card-v2.html";
+    public const string Resource = "ui://longevity-world-cup/card-v3.html";
     public const string Mime = "text/html;profile=mcp-app";
 
     private static Field Text(string name, string help, bool required = true, int size = 120, params string[] choices)
@@ -50,6 +50,9 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
     private static Field Int(string name, string help, bool required = true) => new(name, "integer", help, required);
     private static Field Toggle(string name, string help, bool required = true) => new(name, "boolean", help, required);
     private static readonly Field Page = Int("offset", "Zero-based offset, 10 results per page.", false);
+    private static readonly Field Filters = Text("filters", "Comma-separated flag names, Women's, Men's, Open, Amateur, Professional, generation names or Prosperan.", false, 500);
+    private static readonly Field Region = Text("region", "Geographic group of represented flags.", false, 10, "Europe");
+    private static readonly Field Athlete = Text("athlete", "Optional public athlete slug from find_athletes.", false);
 
     public static readonly IReadOnlyDictionary<string, PluginTool> All = Define().ToDictionary(t => t.Name);
 
@@ -63,19 +66,42 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
             Int("drawYear", "Optional four-digit year of that draw only. Omit if unknown.", false)], Card: true);
         yield return new("get_standings", typeof(StandingsResult), "Current LWC ranks by league, division, generation, flag or flag team. Excludes archives.", [
             Text("view", "League slug. Defaults to ultimate.", false, 40, Business.LeaderboardViewCatalog.Views.Select(v => v.Slug).ToArray()),
-            Text("filters", "Comma-separated flag names, Women's, Men's, Open, Amateur, Professional, generation names or Prosperan.", false, 500),
-            Text("region", "Optional geographic group of represented flags.", false, 10, "Europe"),
+            Filters, Region,
             Int("year", "For improvement views, compare only tests in this calendar year.", false),
             Text("around", "Center this leaderboard on a public athlete slug. Omit offset and byFlag.", false),
             Toggle("byFlag", "Compare top-three flag teams.", false), Page], Card: true);
         yield return new("find_athletes", typeof(SearchResult), "Search public athlete names and aliases, including unranked archives.",
             [Text("name", "Athlete name or part of it."), Page]);
+        yield return new("list_flags", typeof(FlagList), "Which flags can I represent? Browse LWC's selectable flags and check field sizes. A selectable flag may have no athletes.",
+            [Text("search", "All or part of a flag name or alias.", false, 70),
+             Toggle("representedOnly", "Only flags with active competitors, including legacy teams.", false), Page]);
+        yield return new("list_divisions", typeof(DivisionList), "List the entry divisions, their field sizes and league links.", []);
+        yield return new("list_leagues", typeof(LeagueList), "Discover league slugs, scoring rules, current leaders and field sizes for all public leagues.", []);
+        yield return new("get_flag_team", typeof(TeamResult), "How does one flag perform across the six competitions? Show the official scoring athletes and incomplete teams.",
+            [Text("flag", "Flag name or alias.")], Card: true);
+        yield return new("list_athletes", typeof(Roster), "Browse athletes without a name. Find new entrants or sort by activity, badges, clock results or pace. Preserves Ultimate ranks.",
+            [Text("status", "Defaults to active. Archived profiles have no rank and use name order only.", false, 10, "active", "new", "archived"),
+             Filters, Region, Text("sort", "Website sort key. Default name. Use pace for bortz pace.", false, 30,
+                 PluginDirectory.Sorts), Text("direction", "Override the website's default for this column.", false, 4, "asc", "desc"), Page], Card: true);
+        yield return new("get_field_summary", typeof(FieldSummary), "How many competitors are in a cohort? Counts by track, division, generation and flag for the active field.", [Filters, Region]);
+        yield return new("get_rank_changes", typeof(MovementResult), "Who moved up or down in Ultimate? Compare a saved placement with today's rank. Positive places gained means a climb. For clock improvement use get_standings.",
+            [Text("period", "Saved Ultimate placement to compare. Defaults to month.", false, 5, "day", "week", "month", "year"),
+             Text("direction", "All known changes or only climbs or falls. Omit for a specific athlete.", false, 5, "all", "up", "down"),
+             Athlete, Page], Card: true);
+        yield return new("list_badges", typeof(BadgeList), "Discover awarded badge labels and the number of current athletes holding each.",
+            [Text("search", "Optional part of a badge label.", false, 80), Page]);
+        yield return new("get_badge_holders", typeof(HolderList), "Which active athletes hold this badge? Filter by the badge's league or place.",
+            [Text("label", "Exact badge label from list_badges."), Text("league", "League category or value.", false),
+             Int("place", "Positive placement on this badge.", false), Page], Card: true);
         yield return new("compare_athletes", typeof(ComparisonResult), "Compare ranks, achievements, competition scores and dated clock history for one or two public athletes.",
             [Text("athlete", "Canonical athlete slug."), Text("opponent", "Second athlete slug.", false)], Card: true);
         yield return new("get_season", typeof(SeasonResult), "Read recorded final placements only. Live leaders are available in get_standings.",
             [Int("year", "Competition season year."), Text("athlete", "Optional canonical athlete slug to look up a finish.", false), Page], Card: true);
         yield return new("get_highlights", typeof(HighlightsResult), "Website-visible competition news and records, newest first. Excludes profile-only results.",
             [Int("days", "Look back 1 to 365 days. Default 7.", false), Page], Card: true);
+        yield return new("list_events", typeof(EventList), "Browse historical public Events by year, type or athlete. Only a named athlete's timeline may include TestResultAccepted. Use get_highlights for recent news.",
+            [Int("year", "UTC Event year, which may differ from the test year.", false),
+             Text("type", "Optional LWC Event type.", false, 48, Enum.GetNames<EventType>()), Athlete, Page], Card: true);
         yield return new("get_guide", typeof(GuideResult), "Read World Cup rules, history, Rejuvenation Olympics transition or Challenge scoring.",
             [Text("topic", "Guide", true, 30, "rules", "history", "rejuvenation-olympics", "challenge"), Page]);
         yield return new("open_calculator", typeof(CalculatorResult), "Fallback only when local script execution is unavailable or requested. Score one de-identified draw privately in the card. No arguments.", [], Card: true);

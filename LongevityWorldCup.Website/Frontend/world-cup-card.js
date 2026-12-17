@@ -152,25 +152,30 @@
     const place = (first, last) => "#" + first + (last !== first ? "–" + last : "");
     function standings(data, expanded = false) {
         const { rows, total, offset = 0, kind, source } = data;
-        const insert = kind === "rank" && data.first === data.last;
+        const projection = kind === "rank" && data.projection;
         const short = !expanded && kind !== "rank" && !data.around && rows.length > 5;
-        const visible = short ? rows.slice(0, 5) : rows.slice();
-        if (insert) {
-            const index = visible.filter(r => r.rank < data.first).length;
-            visible.splice(index, 0, {projected:true, name:"Your result", track:data.track, score:data.difference});
-        }
+        const visible = projection ? projection.nearby.map(p => {
+            // Preserve the API's projected positions and join the profile links
+            // from the current (pre-insertion) standings.
+            const profile = p.isHypothetical ? null : rows.find(r => r.rank === (p.rank < projection.rank ? p.rank : p.rank - 1));
+            return { ...profile, name:p.name, rank:p.rank, projected:p.isHypothetical, track:p.category, score:p.ageDifference };
+        }) : short ? rows.slice(0, 5) : rows;
         const title = kind === "rank" ? place(data.first, data.last) + " of " + total + " · Ultimate" :
             data.region === "Europe" ? data.title.replace(/\b\d+ Flags\b/, "European") : data.title;
+        const basis = {
+            season: "Recorded finishes", challenge: "Current 14-day window", holders: "Current badge holders",
+            events: "Event dates · UTC", movement: "Compared with last " + data.period,
+            roster: data.status === "archived" ? "Unranked" : "Ultimate rank · " + data.label + (data.direction === "asc" ? " ↑" : " ↓")
+        }[kind] || (data.year ? data.year + " · Latest vs. worst" : data.asOf);
         const sub = kind === "rank" ? "Hypothetical · " + data.clock + " · " + signed(data.difference) + " years" :
-            [data.region && "Represented flags", kind === "season" ? "Recorded finishes" :
-                data.year ? data.year + " · Latest vs. worst" : data.asOf || (kind === "challenge" ? "Current 14-day window" : ""),
-                total > 1 ? (offset + 1) + "–" + (offset + visible.length) + " of " + total : ""].filter(Boolean).join("  /  ");
+            [data.region && "Represented flags", basis, total > 1 && visible.length ?
+                (offset + 1) + "–" + (offset + visible.length) + " of " + total : ""].filter(Boolean).join("  /  ");
         header(title, sub);
         if (kind === "rank") {
             const track = el("section", null, "track");
             track.append(el("b", place(data.trackFirst, data.trackLast) + " of " + data.trackTotal + " · " + data.track),
                 el("small", data.first !== data.last ? "A tie depends on the age tiebreaker." : "Pro ranks ahead of Amateur in Ultimate."));
-            main.append(track, el("small", insert ? "Projected order" : "Nearby athletes · current places"));
+            main.append(track, el("small", projection ? "Projected order" : "Nearby athletes · current places"));
         }
         const { around, ...pageArgs } = args;
         if (kind === "standings" && !around && !args.year && ["ultimate", "bortz", "pheno", "crowd"].includes(args.view ?? "ultimate")) {
@@ -184,13 +189,19 @@
         }
         for (const r of visible) {
             const item = el("article");
-            const rank = r.projected ? data.first : insert && r.rank >= data.first ? r.rank + 1 : r.rank;
+            const awardPlace = r.awards?.length === 1 ? r.awards[0].place : null;
+            const rank = r.rank ?? awardPlace;
             if (r.projected || (data.around && r.slug === data.around)) item.className = "focus-row";
-            const meta = [r.flag, r.track, r.view, r.members && r.rank == null ? "Incomplete team" : null,
+            const meta = [r.flag, r.track, r.division, r.generation, r.view, r.members && r.rank == null ? "Incomplete team" : null,
+                kind === "movement" && (r.previousRank ? "Previously #" + r.previousRank : "No previous placement"),
                 r.currentStreak != null ? r.currentStreak + " day streak" : null,
                 r.date?.slice(0, 10), r.description].filter(Boolean).join(" · ");
             if (rank != null) item.append(el("b", rank, "rank" + (rank < 4 ? " top" : "")));
             const label = div(link(r.name, r.url), el("small", meta));
+            for (const award of r.awards || [])
+                label.append(el("small", [award.league || award.category, !awardPlace && award.place && "#" + award.place].filter(Boolean).join(" · ")));
+            if (kind === "roster" && r.text && ["lastTest", "firstTest"].includes(data.sort))
+                label.append(el("small", r.text));
             if (r.members?.length) {
                 const team = el("details");
                 team.append(el("summary", r.totalAthletes + " athletes"));
@@ -198,12 +209,22 @@
                 label.append(team);
             }
             item.append(label);
+            if (kind === "movement" && r.placesGained != null) {
+                const gain = r.placesGained;
+                const move = el("strong", (gain > 0 ? "↑ " : gain < 0 ? "↓ " : "") + Math.abs(gain));
+                move.setAttribute("aria-label", gain ? Math.abs(gain) + (gain > 0 ? " places up" : " places down") : "No change");
+                item.append(move);
+            }
+            if (kind === "roster" && r.number != null)
+                item.append(el("strong", r.number.toFixed(data.decimals) + (data.unit ? " " + data.unit : "")));
             if (r.score !== undefined) item.append(el("strong", kind === "challenge" ? r.score + " pts" : signed(r.score, r.decimals)));
             main.append(item);
         }
-        if (!rows.length) main.append(el("p", "No results in this selection."));
+        if (!rows.length) main.append(el("p", kind === "movement" && data.withoutPreviousRank && !total && !args.direction
+            ? "No saved placements for this period." : "No results in this selection."));
         const footer = el("footer");
-        const tool = { standings: "get_standings", highlights: "get_highlights", challenge: "get_challenge", season: "get_season" }[kind];
+        const tool = { standings: "get_standings", highlights: "get_highlights", challenge: "get_challenge", season: "get_season",
+            roster: "list_athletes", holders: "get_badge_holders", events: "list_events", movement: "get_rank_changes" }[kind];
         if (tool && offset > 0) footer.append(button("Previous", () => load(tool, { ...pageArgs, offset: Math.max(0, offset - 10) }), true));
         if (short) footer.append(button("Show " + (rows.length - visible.length) + " more", () => standings(data, true), true));
         else if (tool && offset + rows.length < total) footer.append(button("Next", () => load(tool, { ...pageArgs, offset: offset + 10 })));
@@ -217,6 +238,26 @@
         }
         footer.append(link("Open LWC ↗", source));
         main.append(footer);
+    }
+    function flagTeam(data) {
+        header(data.flag, data.athletes + (data.athletes === 1 ? " athlete" : " athletes") + " · Flag standings");
+        for (const view of data.competitions) {
+            const row = el("article", null, "team-score");
+            const members = el("details", null, "scorers");
+            const title = el("summary", view.name);
+            if (!view.rank) title.append(el("small", view.members.length + " / 3 scorers"));
+            else if (view.view === "ultimate") title.append(el("small", view.clock + " age"));
+            members.append(title);
+            for (const athlete of view.members) {
+                const item = div(link(athlete.name, athlete.url), el("b", signed(athlete.score)));
+                members.append(item);
+            }
+            members.append(link("Flag standings ↗", view.url));
+            row.append(el("b", view.rank ?? "—", "rank" + (view.rank && view.rank < 4 ? " top" : "")), members,
+                el("strong", view.rank ? signed(view.score) : "—"));
+            main.append(row);
+        }
+        main.append(link("Open " + data.flag + " ↗", data.source));
     }
     function compare(data, clock = "pheno") {
         header(data.athletes.length > 1 ? "Head to head" : "Athlete results", "Best age difference · Clock age by test date");
@@ -368,15 +409,31 @@
                 if (missing.length) {
                     row.append(el("small", "Missing " + missing.join(", ")));
                 } else {
-                    const n = type === "pheno"
-                        ? window.PhenoAge.calculatePhenoAge([v.age,v.albumin,v.creatinine,v.glucose,Math.log(v.crp / 10),v.wbc,v.lymphocyte,v.mcv,v.rdw,v.alp])
-                        : window.BortzAge.calculateBortzAge(window.BortzAge.features.map(({id}) => {
+                    const markers = type === "pheno"
+                        ? [v.age,v.albumin,v.creatinine,v.glucose,Math.log(v.crp / 10),v.wbc,v.lymphocyte,v.mcv,v.rdw,v.alp]
+                        : window.BortzAge.features.map(({id}) => {
                             if (id === "lymphocyte_percentage") return v.lymphocyte;
                             if (["monocyte_percentage","neutrophil_percentage"].includes(id)) return v.wbc * v[id] / 100;
                             return v[id];
-                        }));
+                        });
+                    const n = type === "pheno" ? window.PhenoAge.calculatePhenoAge(markers) : window.BortzAge.calculateBortzAge(markers);
                     if (!Number.isFinite(n)) throw new Error("Check your values and units.");
                     row.append(el("h2", n.toFixed(1) + " · " + signed(n - v.age) + " years"));
+                    const details = el("details", null, "breakdown");
+                    const add = (label, value) => details.append(div(el("span", label), el("b", value)));
+                    details.append(el("summary", "Score details"));
+                    add("Clock age ÷ age at draw", (n / v.age).toFixed(3) + "×");
+                    if (type === "pheno") {
+                        details.append(el("small", "Model contributions · years"));
+                        for (const domain of ["Liver", "Kidney", "Metabolic", "Inflammation", "Immune"])
+                            add(domain, signed(window.PhenoAge["calculate" + domain + "PhenoAgeContributor"](markers), 2));
+                    } else {
+                        add("Acceleration", signed(window.BortzAge.calculateBAA(markers), 2) + " years");
+                        details.append(el("small", "Derived counts · 10⁹/L"));
+                        for (const id of ["monocyte_percentage","neutrophil_percentage"])
+                            add(units[id][0], markers[window.BortzAge.features.findIndex(f => f.id === id)].toFixed(3));
+                    }
+                    row.append(details);
                     const footer = el("footer");
                     const copy = button("Prepare results", () => { copy.remove(); transfer(v, type, row); }, true);
                     footer.append(button("Preview rank", () => preview(type,n-v.age)), copy);
@@ -411,6 +468,7 @@
             if (!data) return header("Longevity World Cup", result.content?.[0]?.text || "Reopen the card.");
             if (data.kind === "entry") return entry(data);
             if (data.kind === "calculator") return calculator(data);
+            if (data.kind === "team") return flagTeam(data);
             if (data.kind === "comparison") return compare(data);
             standings(data);
         } catch { header("Unable to display this result", "Reopen the card."); }
