@@ -155,17 +155,21 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         }
 
         Assert.False(await ReceivedAsync());
+        // A line break at the text area's 146-character limit takes two bytes on the wire.
+        var note = "Walk.\n" + new string('x', 140);
         for (var attempt = 0; attempt < 2; attempt++)
         {
             using var form = new MultipartFormDataContent {
                 { new StringContent(access), "accessToken" }, { new StringContent(submissionId), "submissionId" },
-                { new StringContent(day.ToString()), "challengeDay" }, { new StringContent("Controller upload."), "note" },
+                { new StringContent(day.ToString()), "challengeDay" }, { new StringContent(note.Replace("\n", "\r\n")), "note" },
                 { new StreamContent(CreatePngStream()), "notePhotos", "walk.png" },
                 { new StreamContent(CreatePngStream(8, 8)), "notePhotos", "lunch.png" }
             };
             foreach (var habit in new[] { "sleep", "exercise", "nutrition", "vices" }) form.Add(new StringContent("2"), habit);
             using var response = await client.PostAsync("/api/longevitymaxxing/check-in", form);
-            response.EnsureSuccessStatusCode();
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+            var saved = await response.Content.ReadFromJsonAsync<LongevitymaxxingParticipantState>();
+            Assert.Equal(note, Assert.Single(saved!.Notes).Note);
             Assert.True(await ReceivedAsync());
         }
         var images = Assert.Single(fixture.Service.GetParticipantState(access).Notes).Images;

@@ -10,6 +10,35 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class LongevitymaxxingChallengeServiceTests
 {
+    [Fact]
+    public async Task DiscussionPhotos_MultilineCaptionsMatchTextOnlyEditsAndLimits()
+    {
+        using var fixture = TestChallengeFixture.Create();
+        var access = await fixture.ConfirmParticipantAsync("captions@example.com", "Photo Author");
+        var now = DateTimeOffset.Parse("2026-06-20T08:00:00Z");
+        const string original = "After lunch.\nOut walking.";
+        var state = fixture.Service.SubmitCheckIn(new(access, 12, 2, 2, 2, 2, original), now);
+        var replyId = Guid.NewGuid().ToString("N");
+        fixture.Service.SubmitDiscussionReply(new(access, state.Participant.Id, 12, original, replyId), now);
+
+        var formOriginal = original.Replace("\n", "\r\n");
+        using var walk = CreatePngStream();
+        var updated = await fixture.Service.EditDiscussionPostWithPhotosAsync(
+            new(access, 12, formOriginal, "After lunch.\r\nWalked home."),
+            [CreatePngFormFile(walk)], [Guid.NewGuid().ToString()], now);
+        Assert.Equal("After lunch.\nWalked home.", updated.UpdatedDiscussionThread!.Note);
+
+        var caption = "Walk.\n" + new string('x', 140);
+        using var lunch = CreatePngStream();
+        var reply = await fixture.Service.EditDiscussionReplyWithPhotosAsync(
+            new(access, replyId, caption.Replace("\n", "\r\n"), OriginalBody: formOriginal),
+            [CreatePngFormFile(lunch)], [Guid.NewGuid().ToString()], now);
+        Assert.Equal(caption, reply.Body);
+        Assert.Single(reply.Images);
+        Assert.Throws<LongevitymaxxingDiscussionReplyChangedException>(() =>
+            fixture.Service.EditDiscussionReply(new(access, replyId, "A stale edit.", OriginalBody: original), now));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

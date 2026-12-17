@@ -4018,6 +4018,11 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         </svg>`;
     }
 
+    // Older multipart captions can still contain CRLF, even after a receipt refresh.
+    function textareaText(text: string | null | undefined): string {
+        return (text ?? "").replace(/\r\n?/g, "\n");
+    }
+
     function discussionCharacterLimit(originalBody = ""): number {
         const row = publicState?.leaderboard.find(candidate => candidate.participantId === participantState?.participant.id);
         const limit = row?.characterAllowance?.limit ?? 146 + Math.min(154, Math.max(0, row?.totalPoints || 0));
@@ -4050,7 +4055,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const draft = checkInDrafts.get(checkInDraftKey(day));
         const practice = day.countsForScore === false;
         const hasExisting = !!day.existing;
-        const note = (existing.note || "").trim();
+        const note = textareaText(existing.note).trim();
         const savedImages = Array.isArray(existing.images) ? existing.images : [];
         const savedImageHtml = editableSavedPhotosHtml(savedImages, String(day.challengeDay), draft?.removedPhotoNames);
         const photoSlotsLeft = Math.max(0, MAX_NOTE_PHOTOS - savedImages.length);
@@ -6469,11 +6474,11 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 ?.cells.find(cell => cell.challengeDay === payload.challengeDay && cell.checkedIn) : null;
             const historyNote = closedDay ? result.notes.find(note => note.participantId === currentParticipantId && note.challengeDay === payload.challengeDay) : null;
             const confirmed = saved || history;
-            const confirmedNote = saved?.note || historyNote?.note || "";
+            const confirmedNote = textareaText(saved?.note ?? historyNote?.note).trim();
             const confirmedImages = saved?.images || historyNote?.images || [];
             if (result.participant.id !== currentParticipantId || !confirmed ||
                 QUESTIONS.some(question => confirmed[question.key] !== draft[question.key]) ||
-                confirmedNote.trim() !== note || confirmedImages.length < submission.savedPhotoCount + uploadPhotos.length ||
+                confirmedNote !== note || confirmedImages.length < submission.savedPhotoCount + uploadPhotos.length ||
                 confirmedImages.some(image => draft.removedPhotoNames.includes(photoName(image)))) {
                 throw invalidApiResponse(`${API}/check-in`);
             }
@@ -6497,7 +6502,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             const ownPost = result.notes.find(note => note.participantId === currentParticipantId && note.challengeDay === payload.challengeDay);
             if (ownPost) result.updatedDiscussionThread = ownPost;
             acceptParticipantState(result);
-            if (!confirmedNote.trim() && !confirmedImages.length &&
+            if (!confirmedNote && !confirmedImages.length &&
                 !result.notes.some(note => note.participantId === result.participant.id && note.challengeDay === payload.challengeDay && note.advice)) {
                 const postKey = discussionPermalink({ participantId: result.participant.id, challengeDay: payload.challengeDay, systemPostId: null });
                 forgetDiscussionPost(postKey);
@@ -7175,7 +7180,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const open = discussionPostEditors.get(key);
         if (open) { open.querySelector("textarea")?.focus(); return; }
 
-        const original = note.note || "";
+        const original = textareaText(note.note);
         const limit = discussionCharacterLimit(original);
         const id = `lmx-post-edit-${note.challengeDay}`;
         const form = document.createElement("form");
@@ -7259,7 +7264,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 const retained = note.images.filter(image => !removed.includes(photoName(image)));
                 if (result.participant.id !== note.participantId ||
                     (updated && (updated.participantId !== note.participantId || updated.challengeDay !== note.challengeDay)) ||
-                    (updated?.note || "").replace(/\r\n/g, "\n") !== body ||
+                    textareaText(updated?.note) !== body ||
                     !confirmsDiscussionPhotos(updated?.images, retained.length + files.length, removed)) {
                     throw new Error("Couldn’t confirm the changes. Your draft is kept.");
                 }
@@ -7267,7 +7272,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 if (token !== accessToken || result.participant.id !== note.participantId) return;
                 const day = result.eligibleDays.find(day => day.challengeDay === note.challengeDay);
                 const draft = day && checkInDrafts.get(checkInDraftKey(day, result.participant.id));
-                if (draft && draft.note.trim() === original) draft.note = result.updatedDiscussionThread?.note || "";
+                if (draft && draft.note.trim() === original) draft.note = textareaText(result.updatedDiscussionThread?.note);
                 const restoreFocus = form.contains(document.activeElement) || document.activeElement === document.body;
                 close();
                 acceptParticipantState(result);
@@ -7838,7 +7843,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 const draft = readStoredDiscussionDraft(value, owner);
                 if (!draft) continue;
                 const saved = findDiscussionReply(draft.editReplyId || draft.replyId);
-                if (saved?.body === draft.body.trim()) {
+                if (saved && textareaText(saved.body) === draft.body.trim()) {
                     if (draft.editReplyId) {
                         const removalPending = saved.images?.some(image => draft.removedPhotoNames?.includes(photoName(image)));
                         if (!draft.needsPhotos && !removalPending) continue;
@@ -8282,7 +8287,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         let draft = discussionDrafts.get(key);
         if (!draft) {
             const thread = button.closest<HTMLElement>("article[data-discussion-post-participant-id]");
-            const body = reply?.body || "";
+            const body = textareaText(reply?.body);
             draft = {
                 key, participantId: participantState.participant.id,
                 postParticipantId: String(thread?.dataset.discussionPostParticipantId || ""),
@@ -8837,7 +8842,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 } else updated = await postJson(`${API}/discussion/replies/edit`, payload);
                 if (accessToken !== currentAccessToken || participantState?.participant.id !== draft.participantId) return;
                 if (updated.id !== draft.editReplyId || updated.participantId !== draft.participantId || updated.isDeleted ||
-                    updated.body.replace(/\r\n/g, "\n") !== body ||
+                    textareaText(updated.body) !== body ||
                     !confirmsDiscussionPhotos(updated.images, keptReplyPhotos(draft).length + (draft.photos?.length || 0), draft.removedPhotoNames)) {
                     throw invalidApiResponse(`${API}/discussion/replies/edit`);
                 }
@@ -8899,7 +8904,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 const replyChanged = hasProperties(err, "status") && err.status === 409 && hasStringProperty(err, "currentBody");
                 if (draft.editReplyId && replyChanged) {
                     const reply = findDiscussionReply(draft.editReplyId);
-                    if (reply?.body === draft.originalBody) replaceDiscussionReplyEverywhere({ ...reply, body: err.currentBody });
+                    if (reply && textareaText(reply.body) === draft.originalBody) replaceDiscussionReplyEverywhere({ ...reply, body: err.currentBody });
                     if (participantState) renderParticipantDiscussion(participantState);
                 } else if (hasProperties(err, "status") && err.status === 409) {
                     try { await refreshDiscussionState(); } catch { /* Preserve the draft even if recovery is offline. */ }

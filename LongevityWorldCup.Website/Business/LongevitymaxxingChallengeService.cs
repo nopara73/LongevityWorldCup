@@ -894,11 +894,12 @@ public sealed partial class LongevitymaxxingChallengeService
             if (retained.Count + added.Count > MaxCheckInPhotoCount)
                 throw new InvalidOperationException($"Each reply can have up to {MaxCheckInPhotoCount} photos.");
             retained.AddRange(added.Select(image => new DiscussionPhotoRecord(image.FileName, image.Width, image.Height)));
-            var body = request.Body?.Trim() ?? "";
-            if (request.OriginalBody is { } original && body != reply.Body && original.Trim() != reply.Body)
+            var body = DiscussionText(request.Body);
+            if (request.OriginalBody is not null && body != reply.Body)
             {
-                if (body != original.Trim()) throw new LongevitymaxxingDiscussionReplyChangedException(reply.Body);
-                body = reply.Body;
+                var original = DiscussionText(request.OriginalBody);
+                if (body == original) body = reply.Body;
+                else if (original != reply.Body) throw new LongevitymaxxingDiscussionReplyChangedException(reply.Body);
             }
             body = NormalizeDiscussionReply(body, Math.Max(characterLimit, reply.Body.Length), retained.Count > 0);
             if (string.Equals(reply.Body, body, StringComparison.Ordinal) && removed.Count == 0 && added.Count == 0)
@@ -1250,12 +1251,11 @@ public sealed partial class LongevitymaxxingChallengeService
         cmd.Transaction = transaction;
         cmd.CommandText =
             $"""
-            SELECT 1
+            SELECT Body
             FROM {replyTable}
             WHERE Id = @id
               AND {targetPredicate}
               AND AuthorParticipantId = @authorParticipantId
-              AND Body = @body
               AND ReplyToId IS @replyToId
               AND PhotoHash = @photoHash
               {(systemPostId is null ? "AND IsAdvice = @isAdvice AND AdviceRootId IS @adviceRoot" : "")}
@@ -1272,12 +1272,11 @@ public sealed partial class LongevitymaxxingChallengeService
             Add(cmd, "@systemPostId", systemPostId);
         }
         Add(cmd, "@authorParticipantId", authorParticipantId);
-        Add(cmd, "@body", body);
         Add(cmd, "@replyToId", replyToId);
         Add(cmd, "@photoHash", photoHash);
         Add(cmd, "@isAdvice", isAdvice ? 1 : 0);
         Add(cmd, "@adviceRoot", isAdvice ? replyId : adviceRootId);
-        if (cmd.ExecuteScalar() is null)
+        if (cmd.ExecuteScalar() is not string savedBody || DiscussionText(savedBody) != body)
             throw new InvalidOperationException("That reply request conflicts with an earlier reply. Please try again.");
     }
 
@@ -1385,7 +1384,7 @@ public sealed partial class LongevitymaxxingChallengeService
             reader.IsDBNull(3) ? null : reader.GetString(3),
             reader.GetString(4),
             reader.GetString(5),
-            reader.GetString(6),
+            DiscussionText(reader.GetString(6)),
             reader.GetString(7),
             reader.IsDBNull(8) ? null : reader.GetString(8),
             reader.IsDBNull(9) ? null : reader.GetString(9));
@@ -1677,7 +1676,7 @@ public sealed partial class LongevitymaxxingChallengeService
             throw new InvalidOperationException("That challenge day is not open for check-in.");
 
         var characterLimit = GetCharacterAllowance(settings, participant, byDay, now).Limit;
-        var existingLength = byDay.GetValueOrDefault(request.ChallengeDay)?.Note?.Length ?? 0;
+        var existingLength = DiscussionText(byDay.GetValueOrDefault(request.ChallengeDay)?.Note).Length;
         var note = NormalizeNote(request.Note, Math.Max(characterLimit, existingLength));
         var confirmedParticipants = GetConfirmedParticipants();
         var mentionedParticipants = ResolveMentionedParticipants(note, participant.Id, confirmedParticipants);
@@ -1763,7 +1762,8 @@ public sealed partial class LongevitymaxxingChallengeService
     {
         var content = JsonSerializer.Serialize(new {
             request.ChallengeDay, request.Sleep, request.Exercise, request.Nutrition, request.Vices,
-            Note = NormalizeNote(request.Note, int.MaxValue), Photos = photoHashes
+            // Receipts include the original wire line breaks, even for older multipart uploads.
+            Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(), Photos = photoHashes
         });
         // Keep existing receipts valid. A removal is identified by its immutable filename, never its grid position.
         var removed = PhotoNamesToRemove(request.RemovedPhotoNames);
@@ -2036,7 +2036,7 @@ public sealed partial class LongevitymaxxingChallengeService
         Add(cmd, "@day", challengeDay);
         using var reader = cmd.ExecuteReader();
         return reader.Read()
-            ? (reader.IsDBNull(0) ? null : reader.GetString(0), reader.GetInt32(1), reader.GetInt32(2))
+            ? (reader.IsDBNull(0) ? null : DiscussionText(reader.GetString(0)), reader.GetInt32(1), reader.GetInt32(2))
             : null;
     }
 
@@ -4510,9 +4510,12 @@ public sealed partial class LongevitymaxxingChallengeService
         return string.IsNullOrWhiteSpace(cleaned) ? null : cleaned;
     }
 
+    // Multipart forms send CRLF where text areas and JSON use LF. Older photos can have CRLF captions.
+    private static string DiscussionText(string? text) => (text ?? "").Trim().Replace("\r\n", "\n").Replace('\r', '\n');
+
     private static string? NormalizeNote(string? note, int characterLimit)
     {
-        var normalized = (note ?? "").Trim();
+        var normalized = DiscussionText(note);
         if (string.IsNullOrWhiteSpace(normalized))
             return null;
         if (normalized.Length > characterLimit)
@@ -4522,7 +4525,7 @@ public sealed partial class LongevitymaxxingChallengeService
 
     private static string NormalizeDiscussionReply(string? body, int characterLimit, bool hasPhotos = false)
     {
-        var normalized = (body ?? "").Trim();
+        var normalized = DiscussionText(body);
         if (string.IsNullOrWhiteSpace(normalized) && !hasPhotos)
             throw new InvalidOperationException("Write a reply before posting.");
         if (normalized.Length > characterLimit)
