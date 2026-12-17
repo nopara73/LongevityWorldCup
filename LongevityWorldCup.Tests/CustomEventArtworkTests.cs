@@ -16,11 +16,13 @@ public sealed class CustomEventArtworkTests(TestWebApplicationFactory factory)
     private const string Raw = "[Coming from the Rejuvenation Olympics?](" + Url + ")\n\n" + Body;
     private const string StoryUrl = "https://nopara73.medium.com/crossfit-vs-hyrox-4d151061c611";
     private const string StoryRaw = "CrossFit vs HYROX\n\nWhat can Longevity World Cup learn from their growth?\n\n[Read the story](" + StoryUrl + ")";
+    private const string OrsoniInterview = "https://lepetitjournal.com/san-francisco/communaute/valerie-orsoni-la-francaise-de-san-francisco-devenue-une-reference-mondiale-de-la-longevite-462110";
 
     [Theory]
     [InlineData("https://longevityclinic.guide/athletes/zhivko-gichev/", "clinic-guide-zhivko-qa-20261207")]
     [InlineData("https://longevityclinic.guide/how-to-lower-biological-age/", "clinic-guide-athlete-comparison-20261208")]
-    public void ClinicGuideAnnouncement_UsesBothApprovedArtworkFormatsAndKeepsItsSource(string source, string file)
+    [InlineData(OrsoniInterview, "valerie-orsoni-lepetitjournal-20261216")]
+    public void CoverageAnnouncement_UsesBothApprovedArtworkFormatsAndKeepsItsSource(string source, string file)
     {
         var raw = $"[Original article]({source})";
         var artwork = CustomEventArtwork.ForLinkedPage(raw);
@@ -34,6 +36,18 @@ public sealed class CustomEventArtworkTests(TestWebApplicationFactory factory)
     }
 
     [Fact]
+    public void HiddenInterview_TagsThePublisherAndAthleteWithoutChangingTheSource()
+    {
+        var raw = $"[mention](valerie_orsoni) in [Le Petit Journal]({OrsoniInterview})";
+        var threads = CustomEventSocialComposer.BuildThreadsPlan("event", raw, _ => "@valerieorsoni", includeEventUrl: false);
+        Assert.Equal(CustomEventPostMode.Artwork, threads.Mode);
+        Assert.Equal($"@valerieorsoni in @lepetitjournalcom\n\n{OrsoniInterview}", threads.PostText);
+        Assert.Equal(threads.PostText, InstagramPost.BuildPlan("event", raw, _ => "@valerieorsoni", visibleOnWebsite: false).PostText);
+        Assert.Equal($"@valerieorsoni in @lepetitjournal\n\n{OrsoniInterview}",
+            XCustomEventPost.BuildPlan("event", raw, _ => "@valerieorsoni", includeEventUrl: false).PostText);
+    }
+
+    [Fact]
     public void ClinicGuideInterview_UsesVerifiedCreditsOnlyOnTheirSocialPlatforms()
     {
         const string source = "https://longevityclinic.guide/athletes/zhivko-gichev/";
@@ -44,7 +58,7 @@ public sealed class CustomEventArtworkTests(TestWebApplicationFactory factory)
         Assert.Equal($"@zhivkogichev talks with @tomprommer about his training week.\n\n{source}",
             InstagramPost.BuildPlan("event", raw, _ => "@zhivkogichev", visibleOnWebsite: true).PostText);
         Assert.Equal($"Zhivko Gichev talks with Thomas Prommer about his training week.\n\n{source}",
-            CustomEventSocialComposer.BuildPlan("event", raw, 500, _ => "Zhivko Gichev").PostText);
+            CustomEventSocialComposer.BuildThreadsPlan("event", raw, _ => "Zhivko Gichev", includeEventUrl: true).PostText);
         Assert.Equal("A different story with Thomas Prommer",
             XCustomEventPost.BuildPlan("event", "A different story with Thomas Prommer").PostText);
     }
