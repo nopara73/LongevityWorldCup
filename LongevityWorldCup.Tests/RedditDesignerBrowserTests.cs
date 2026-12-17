@@ -91,6 +91,48 @@ public sealed class RedditDesignerBrowserTests(PlaywrightBrowserFixture browserF
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Queue_CleanupOnlyAppliesToTheSubmittedDraft(bool editWhileQueueing)
+    {
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        await context.RouteAsync("**/api/custom-event-preview/**", route => route.FulfillAsync(new() { Status = 503 }));
+        var request = new TaskCompletionSource<IRoute>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/api/custom-events", route =>
+        {
+            request.TrySetResult(route);
+            return Task.CompletedTask;
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/internal/custom-event-designer.html");
+        await page.Locator("#titleInput").FillAsync("Standings");
+        var content = page.Locator("#contentInput");
+        await content.FillAsync("First post");
+        await page.Locator("#postEventBtn").ClickAsync();
+        var pending = await request.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        if (editWhileQueueing) await content.FillAsync("Next post");
+        var eventId = new string('a', 32);
+        await pending.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = JsonSerializer.Serialize(new { success = true, eventId, queuedTargets = new[] { "webpage" } })
+        });
+        await Assertions.Expect(page.Locator("#directPostStatus.is-success")).ToContainTextAsync(eventId);
+        var command = page.Locator("#cleanupCommandOutput");
+        if (!editWhileQueueing)
+        {
+            await Assertions.Expect(command).ToBeVisibleAsync();
+            await content.SelectTextAsync();
+            await page.Locator("#insertBoldBtn").ClickAsync();
+        }
+        await Assertions.Expect(content).ToHaveValueAsync(editWhileQueueing ? "Next post" : "[bold](First post)");
+        await Assertions.Expect(command).ToBeHiddenAsync();
+        await Assertions.Expect(command).ToHaveValueAsync("");
+        await Assertions.Expect(page.Locator("#copyCleanupCommandBtn")).ToBeDisabledAsync();
+    }
+
+    [Theory]
     [InlineData("text/html", "<h1>Unavailable</h1>")]
     [InlineData("application/json", "{\"success\":true,\"queuedTargets\":[\"webpage\"]}")]
     [InlineData("application/json", "{\"success\":false,\"eventId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"queuedTargets\":[\"webpage\"]}")]
