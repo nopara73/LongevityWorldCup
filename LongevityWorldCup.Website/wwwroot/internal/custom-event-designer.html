@@ -2858,7 +2858,10 @@
                     setActiveEditor(el);
                 }
             });
-            el.addEventListener("select", () => setActiveEditor(el));
+            el.addEventListener("select", () => {
+                // The toolbar's selection event can arrive after Escape dismissed the list.
+                if (activeMentionContext?.target === el) updateMentionSuggestions(el);
+            });
             el.addEventListener("keydown", event => {
                 if (mentionSuggestions.hidden || !activeMentionContext || activeMentionContext.target !== el) {
                     return;
@@ -2907,7 +2910,9 @@
             }
         }
 
-        document.addEventListener("click", event => closeMentionSuggestionsIfOutside(event.target));
+        document.addEventListener("click", event => {
+            if (!insertMentionBtn.contains(event.target)) closeMentionSuggestionsIfOutside(event.target);
+        });
 
         document.addEventListener("click", event => {
             const button = event.target instanceof Element ? event.target.closest("[data-copy-key], [data-copy-source]") : null;

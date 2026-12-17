@@ -151,7 +151,7 @@ public sealed class BioageRankPreviewBrowserTests(
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var page = await context.NewPageAsync();
-        await page.GotoAsync(path);
+        await BioageFlowBrowserTests.OpenCalculatorForResultRevealAsync(page, path);
         await page.WaitForFunctionAsync("() => Boolean(window.LwcBioAgeRankPreview)");
         var observed = await page.EvaluateAsync<JsonElement>(
             """
