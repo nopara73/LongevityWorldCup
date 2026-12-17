@@ -29,11 +29,30 @@ internal sealed partial class PluginDirectory(PublicLeaderboardSnapshot snapshot
         "San Marino|Scotland|Serbia|Slovakia|Slovenia|Spain|Sweden|Switzerland|Ukraine|United Kingdom|Vatican City|Wales").Split('|'),
         StringComparer.OrdinalIgnoreCase);
 
+    // A name returned by list_flags can itself contain commas. Match the longest
+    // known label before treating the remaining tokens as independent filters.
+    private static List<string> ParseFilters(string? input, IEnumerable<string> flags)
+    {
+        var tokens = (input ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var labels = flags.Where(f => f.Contains(','))
+            .Select(f => new { Name = f, Parts = f.Split(',', StringSplitOptions.TrimEntries) })
+            .OrderByDescending(f => f.Parts.Length).ToArray();
+        var filters = new List<string>();
+        for (int i = 0; i < tokens.Length;)
+        {
+            var match = labels.FirstOrDefault(f =>
+                tokens.Skip(i).Take(f.Parts.Length).SequenceEqual(f.Parts, StringComparer.OrdinalIgnoreCase));
+            filters.Add(match?.Name ?? tokens[i]);
+            i += match?.Parts.Length ?? 1;
+        }
+        return filters;
+    }
+
     internal (PublicLeaderboardSelection Group, string Url) Select(JsonElement args, LeaderboardViewDefinition view)
     {
         var flags = FlagRouteCatalog.BuildRoutes(snapshot.DistinctFlagNames()).Select(f => f.Name)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var filters = (args.Optional("filters") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        var filters = ParseFilters(args.Optional("filters"), flags);
         for (int i = 0; i < filters.Count; i++)
         {
             if (filters[i].Equals("Pro", StringComparison.OrdinalIgnoreCase))

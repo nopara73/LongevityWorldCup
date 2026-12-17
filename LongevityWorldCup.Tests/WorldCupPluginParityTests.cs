@@ -90,6 +90,25 @@ public sealed class WorldCupPluginParityTests
             directory.ListFlags(JsonSerializer.SerializeToElement(new { }), 10 * i).Rows).ToArray();
         Assert.Equal(flags, all.Select(f => f.Name));
         Assert.Contains(all, f => f.Athletes == 0 && f.Url == null);
+        var represented = JsonSerializer.SerializeToElement(new { representedOnly = true });
+        for (int offset = 0; ; offset += PluginQueries.Size)
+        {
+            var page = directory.ListFlags(represented, offset);
+            foreach (var flag in page.Rows)
+            {
+                var summary = directory.Summary(JsonSerializer.SerializeToElement(new { filters = flag.Name }));
+                Assert.Equal(flag.Athletes, summary.Total);
+                var uri = new Uri(summary.Source);
+                var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(uri.Query);
+                var linked = field.Select(uri.AbsolutePath, new Microsoft.AspNetCore.Http.QueryCollection(query));
+                Assert.Equal(flag.Name, linked.Flag?.Name);
+                Assert.Equal(flag.Athletes, linked.Snapshot.Rows.Count);
+                if (!flag.Name.Contains(',')) continue;
+                var combined = new { filters = $"Pro,{flag.Name.Replace(", ", ",")}" };
+                Assert.Equal(summary.Pro, directory.Summary(JsonSerializer.SerializeToElement(combined)).Total);
+            }
+            if (offset + PluginQueries.Size >= page.Total) break;
+        }
         var usa = await Read(client, "list_flags", new { search = "USA", representedOnly = true });
         Assert.Contains(Rows(usa), f => f["name"]!.ToString() == "United States" && f["athletes"]!.GetValue<int>() > 0);
         var divisions = await Read(client, "list_divisions", new { });
