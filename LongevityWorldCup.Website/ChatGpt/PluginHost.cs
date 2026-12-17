@@ -8,6 +8,8 @@ namespace LongevityWorldCup.Website.ChatGpt;
 internal static class PluginHost
 {
     internal const string Site = SitemapService.SiteBaseUrl;
+    internal const string McpPath = "/mcp";
+    internal const string McpUrl = Site + McpPath;
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly Tool[] Tools = PluginTool.All.Values.Select(t => t.Describe()).ToArray();
 
@@ -37,7 +39,7 @@ internal static class PluginHost
     {
         app.Use(async (ctx, next) =>
         {
-            if (ctx.Request.Path.StartsWithSegments("/mcp"))
+            if (ctx.Request.Path.StartsWithSegments(McpPath))
             {
                 ctx.Response.Headers.CacheControl = "no-store";
                 var size = ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
@@ -52,7 +54,7 @@ internal static class PluginHost
             }
             await next();
         });
-        app.MapMcp("/mcp");
+        app.MapMcp(McpPath);
         app.MapGet("/.well-known/openai-apps-challenge", () =>
             app.Configuration["WorldCupPlugin:DomainChallenge"] is { Length: > 0 } token
                 ? Results.Text(token, "text/plain") : Results.NotFound());

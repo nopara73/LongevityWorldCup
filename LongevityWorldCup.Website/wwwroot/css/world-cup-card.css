@@ -110,6 +110,7 @@ footer > details small { margin-bottom: 8px; }
 .plugin-info main { width: min(100%,420px); padding: 24px; box-shadow: 0 14px 60px #162e3c10; }
 .plugin-info .mark { color: var(--accent); font-weight: 650; margin-bottom: 6px; }
 .plugin-info h1 { font-size: 1.6rem; }
+.plugin-info code { display: block; overflow-wrap: anywhere; user-select: all; margin-bottom: 1rem; }
 .plugin-info ul { padding-left: 18px; color: var(--muted); }
 .plugin-info li { margin: 8px 0; }
 .plugin-info footer { margin-top: 12px; justify-content: center; }

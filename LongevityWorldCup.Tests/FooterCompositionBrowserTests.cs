@@ -11,7 +11,7 @@ public sealed class FooterCompositionBrowserTests(
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     private static readonly string[] Labels =
-        ["Merch", "GitHub", "History", "Ruleset", "Contact", "Podcast", "Instagram", "YouTube", "X", "Nostr", "Reddit", "Threads", "Mastodon", "Telegram", "RSS", "Browser notifications"];
+        ["Merch", "GitHub", "History", "Ruleset", "Contact", "Podcast", "Instagram", "YouTube", "X", "Nostr", "Reddit", "Threads", "Mastodon", "Telegram", "RSS", "Browser notifications", "Copy MCP URL", "API docs"];
 
     private static readonly string[] Destinations =
     [
@@ -21,7 +21,8 @@ public sealed class FooterCompositionBrowserTests(
         "https://www.instagram.com/LongevityWorldCup/", "https://www.youtube.com/@longevityworldcup",
         "https://x.com/LongevityWorldC", "https://primal.net/p/npub1dgxhzvhhca4hrpzmakc2n8hpvmawtvlacdy80r4wsaghf4h5486sg8tqtl",
         "https://www.reddit.com/r/LongevityWorldCup/", "https://www.threads.com/@longevityworldcup",
-        "https://mastodon.social/@longevityworldcup", "https://t.me/longevityworldcup", "/feeds/events.rss", "/events#eventBoardTitle"
+        "https://mastodon.social/@longevityworldcup", "https://t.me/longevityworldcup", "/feeds/events.rss", "/events#eventBoardTitle",
+        "/plugin/support#mcp", "/swagger/index.html"
     ];
 
     [Theory]
@@ -166,7 +167,7 @@ public sealed class FooterCompositionBrowserTests(
     [InlineData(768, false, false)]
     [InlineData(1440, true, false)]
     [InlineData(1440, false, true)]
-    public async Task Platforms_FeaturedRailSharesThePagesEdgesAndTheRestFormOneLine(int width, bool dark, bool menu)
+    public async Task Platforms_FeaturedRailSharesThePagesEdgesAndUtilitiesWrapTogether(int width, bool dark, bool menu)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -196,16 +197,47 @@ public sealed class FooterCompositionBrowserTests(
                 if (cells.some(c => Math.abs(c.top - cells[0].top) > 1 || Math.abs(c.width - cells[0].width) > 1)) problems.push('featured cells are not one row of equal cells');
                 const span = cells.at(-1).right - cells[0].left;
                 if (span < edges.width - 3) problems.push(`featured cells span ${Math.round(span)} of ${Math.round(edges.width)}`);
-                const marks = [...root.querySelectorAll('.footer-follow-links:not(.footer-follow-links--primary) .footer-link, .footer-subscriptions .footer-link')]
+                const marks = [...root.querySelectorAll('.footer-follow-links:not(.footer-follow-links--primary) .footer-link, .footer-utilities .footer-link')]
                     .map(l => l.getBoundingClientRect());
-                if (marks.length !== 7) problems.push(`${marks.length} other platforms and subscriptions`);
-                if (new Set(marks.map(m => Math.round(m.top))).size !== 1) problems.push('other platforms and subscriptions wrap');
+                if (marks.length !== 9) problems.push(`${marks.length} other platforms and utilities`);
+                const rows = Object.values(Object.groupBy(marks, m => Math.round(m.top))).map(row => row.length);
+                if (rows.join() !== (pages.width > 512 ? '9' : '5,4')) problems.push('unexpected icon rows ' + rows);
                 if (marks.some(m => m.top < edges.bottom)) problems.push('marks are not below the featured rail');
                 if (marks.some(m => m.left < pages.left - 1 || m.right > pages.right + 1)) problems.push('marks leave the column');
                 return problems;
             }
             """, scope);
         Assert.True(problems.Length == 0, $"{width}px {(menu ? "menu" : "footer")}: {string.Join("; ", problems)}");
+    }
+
+    [Theory]
+    [InlineData(1440, false)]
+    [InlineData(390, true)]
+    public async Task Integrations_CopyThePublicEndpointAndOfferManualCopyOnDenial(int width, bool useMenu)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }, IsMobile = useMenu, HasTouch = useMenu
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/ruleset");
+        await page.EvaluateAsync("""
+            Object.defineProperty(navigator, 'clipboard', { value: {
+                writeText: async value => { window.copied = value; }
+            }})
+            """);
+        if (useMenu) await page.Locator("header .site-menu-toggle").TapAsync();
+        var tools = page.Locator((useMenu ? "#site-menu" : ".footer") + " .footer-integrations");
+        var copy = tools.GetByRole(AriaRole.Link, new() { Name = "Copy MCP server URL" });
+        if (useMenu) await copy.TapAsync();
+        else await copy.PressAsync("Enter");
+        await Assertions.Expect(tools.GetByRole(AriaRole.Status)).ToHaveTextAsync("MCP URL copied");
+        Assert.Equal("https://longevityworldcup.com/mcp", await page.EvaluateAsync<string>("window.copied"));
+        Assert.EndsWith("/ruleset", page.Url);
+        await page.EvaluateAsync("() => { navigator.clipboard.writeText = async () => { throw new Error('denied'); }; }");
+        await copy.ClickAsync();
+        await page.WaitForURLAsync("**/plugin/support#mcp");
+        await Assertions.Expect(page.Locator("code")).ToHaveTextAsync("https://longevityworldcup.com/mcp");
     }
 
     [Theory]

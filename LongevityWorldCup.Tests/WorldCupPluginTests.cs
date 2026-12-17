@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.ChatGpt;
+using LongevityWorldCup.Website.Middleware;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -42,6 +43,28 @@ public sealed class WorldCupPluginTests
     {
         Assert.False(result["isError"]?.GetValue<bool>() == true, result["content"]?[0]?["text"]?.ToString());
         return result["structuredContent"]!;
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("https://chatgpt.com/")]
+    [InlineData("http://chatgpt.com/plugins/example")]
+    [InlineData("https://chatgpt.com.example.org/plugins/example")]
+    [InlineData("https://name@chatgpt.com/plugins/example")]
+    public void MissingOrInvalidListingOmitsTheChatGptIcon(string? url)
+        => Assert.Empty(HtmlInjectionMiddleware.PluginDirectoryLink(url));
+
+    [Fact]
+    public async Task ConfiguredPluginLinkUsesTheDirectoryAndTheLocalMark()
+    {
+        const string listing = "https://chatgpt.com/plugins/lwc-test";
+        await using var factory = new TestWebApplicationFactory(builder => builder.UseSetting("WorldCupPlugin:ListingUrl", listing));
+        using var client = Client(factory);
+        var html = await client.GetStringAsync("/ruleset");
+        Assert.Contains($"href=\"{listing}\"", html);
+        Assert.Contains("/assets/openai-blossom-white.svg?v=", html);
+        Assert.Contains($"data-mcp-url=\"{PluginHost.McpUrl}\"", html);
+        Assert.DoesNotContain("{{ASSET_", html);
     }
 
     [Fact]

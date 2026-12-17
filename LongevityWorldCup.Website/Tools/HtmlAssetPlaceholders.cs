@@ -131,6 +131,8 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_SITE_HEADER_JS}}"] = "/js/site-header.js",
         ["{{ASSET_SITE_FOOTER_CSS}}"] = "/css/site-footer.css",
         ["{{ASSET_SITE_FOOTER_JS}}"] = "/js/site-footer.js",
+        ["{{ASSET_OPENAI_BLOSSOM}}"] = "/assets/openai-blossom-white.svg",
+        ["{{ASSET_INTEGRATION_ICONS}}"] = "/assets/integration-icons.svg",
         ["{{ASSET_LEADERBOARD_CONTENT_CSS}}"] = "/css/leaderboard-content.css",
         ["{{ASSET_LEADERBOARD_PAGE_JS}}"] = "/js/leaderboard-page.js",
         ["{{ASSET_ATHLETE_BROWSE_MOTION_JS}}"] = "/js/athlete-browse-motion.js",

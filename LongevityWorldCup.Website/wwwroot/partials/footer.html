@@ -57,13 +57,25 @@
                     <i class="fab fa-telegram" aria-hidden="true"></i> <span class="footer-link-label">Telegram</span>
                 </a>
             </div>
-            <div class="footer-subscriptions" role="group" aria-label="Subscribe to Longevity World Cup updates">
-                <a href="/feeds/events.rss" class="footer-link footer-icon-link" type="application/rss+xml" title="RSS" aria-label="Subscribe to Longevity World Cup via RSS">
-                    <i class="fas fa-rss" aria-hidden="true"></i>
-                </a>
-                <a href="/events#eventBoardTitle" class="footer-link footer-icon-link" title="Browser notifications" aria-label="Get browser notifications on Highlights">
-                    <i class="fas fa-bell" aria-hidden="true"></i>
-                </a>
+            <div class="footer-utilities">
+                <div class="footer-subscriptions" role="group" aria-label="Subscribe to Longevity World Cup updates">
+                    <a href="/feeds/events.rss" class="footer-link footer-icon-link" type="application/rss+xml" title="RSS" aria-label="Subscribe to Longevity World Cup via RSS">
+                        <i class="fas fa-rss" aria-hidden="true"></i>
+                    </a>
+                    <a href="/events#eventBoardTitle" class="footer-link footer-icon-link" title="Browser notifications" aria-label="Get browser notifications on Highlights">
+                        <i class="fas fa-bell" aria-hidden="true"></i>
+                    </a>
+                </div>
+                <div class="footer-integrations" role="group" aria-label="Longevity World Cup integrations">
+                    <!--CHATGPT-PLUGIN-->
+                    <a href="/plugin/support#mcp" class="footer-link" data-mcp-url="{{MCP_URL}}" title="Copy MCP URL" aria-label="Copy MCP server URL">
+                        <svg aria-hidden="true" focusable="false"><use href="{{ASSET_INTEGRATION_ICONS}}#mcp"/></svg>
+                    </a>
+                    <a href="/swagger/index.html" class="footer-link" title="API docs" aria-label="Explore the Longevity World Cup API docs">
+                        <svg aria-hidden="true" focusable="false"><use href="{{ASSET_INTEGRATION_ICONS}}#api"/></svg>
+                    </a>
+                    <span class="footer-column-title" role="status"></span>
+                </div>
             </div>
         </div>
     </div>

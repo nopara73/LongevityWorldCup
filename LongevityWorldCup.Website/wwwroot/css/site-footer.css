@@ -179,9 +179,7 @@
     box-shadow: inset 0 -2px 0 var(--footer-accent);
 }
 
-/* Platforms: the three featured ones are a second ruled rail, as wide as the
-   pages above it. The rest and the subscriptions close the footer as one
-   quiet line of marks. */
+/* The three featured platforms share the edges of the pages rail. */
 .footer-column--follow {
     --footer-icon-size: 44px;
     --footer-icon-gap: min(0.25rem, 4px);
@@ -212,9 +210,14 @@
     background: rgba(255, 255, 255, 0.025);
 }
 
-.footer-subscriptions {
+.footer-utilities, .footer-subscriptions, .footer-integrations {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     gap: var(--footer-icon-gap);
+}
+
+.footer-utilities, .footer-integrations {
     margin-left: var(--footer-icon-gap);
     padding-left: 0.5rem;
     border-left: 1px solid var(--footer-line-strong);
@@ -317,6 +320,18 @@
     height: 1.15rem;
 }
 
+.footer-integrations .footer-link svg { width: 32px; height: 32px; }
+.footer-integrations .footer-link[data-mcp-url] svg { width: 24px; height: 24px; }
+.footer-integrations .footer-link.is-copied svg { display: none; }
+.footer-integrations .footer-link.is-copied::after {
+    content: "";
+    width: 8px;
+    height: 16px;
+    border: solid var(--footer-accent);
+    border-width: 0 3px 3px 0;
+    transform: translateY(-2px) rotate(45deg);
+}
+
 .footer-follow-links--primary .footer-link :is(i, svg) {
     width: 1.6rem;
     font-size: 1.5rem;
@@ -401,14 +416,24 @@
     translate: var(--label-x, -50%) 0;
 }
 
-/* Give subscriptions their own row when the line of marks cannot hold them. */
-@container (max-width: 22rem) {
-    .footer-subscriptions {
-        flex-basis: 100%;
-        justify-content: center;
+/* Keep subscriptions and integrations together below the five smaller networks. */
+@container (max-width: 32rem) {
+    .footer-utilities, .footer-integrations {
         margin-left: 0;
         padding-left: 0;
         border-left: 0;
+    }
+
+    .footer-utilities { flex-basis: 100%; }
+    .footer-integrations { position: relative; }
+
+    .footer-integrations::before {
+        content: "";
+        position: absolute;
+        left: calc(-0.5 * var(--footer-icon-gap));
+        top: 9px;
+        height: 26px;
+        border-left: 1px solid var(--footer-line-strong);
     }
 }
 
@@ -504,6 +529,12 @@
 }
 
 @media (forced-colors: active) {
+    .footer-integrations img {
+        forced-color-adjust: none;
+        background: black;
+        border-radius: inherit;
+    }
+
     .footer-column--explore,
     .footer-follow-links--primary,
     .footer-follow-links--primary .footer-link,
@@ -513,6 +544,8 @@
 }
 
 @media (max-width: 280px) {
+    .footer-integrations::before { display: none; }
+
     .footer-container {
         padding-inline: min(1rem, 5vw);
     }
