@@ -33,7 +33,7 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
                 window.calls = [];
                 window.onmessage = ({data:m}) => {
                     if (m.method === "ui/initialize") send({id:m.id,result:{hostContext:{theme:window.theme},hostCapabilities:{message:{text:{}}}}});
-                    if (m.method === "ui/notifications/initialized") window.ready = true;
+                    if (m.method === "ui/notifications/initialized") frame.dataset.ready = "true";
                     if (m.method === "ui/message") {
                         window.promptSent = m.params;
                         send({id:m.id,result:{}});
@@ -48,7 +48,7 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
             </script>
             """);
         await page.EvaluateAsync("([html,theme])=>{window.theme=theme;frame.srcdoc=html}", new[] { html, theme });
-        await page.WaitForFunctionAsync("window.ready");
+        await page.Locator("iframe[data-ready]").WaitForAsync();
         var card = page.Frames.Last();
         Assert.Equal(theme, await card.EvaluateAsync<string>("document.documentElement.style.colorScheme"));
         var markers = BiomarkerPanelRequirements.Pheno.Select(m => m.Id).ToList();
@@ -156,7 +156,7 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         Assert.Equal(clock == "pheno" ? 34.0 : 41.4, Math.Round(websiteAge, 1));
         await page.Locator("#continueButton").ClickAsync();
         await page.WaitForURLAsync("**/apply*");
-        await page.WaitForFunctionAsync("() => typeof collectApplicantData === 'function'");
+        await page.Locator("html:not([data-initial-view]) #nextButton").WaitForAsync(new() { State = WaitForSelectorState.Attached });
         Assert.True(await page.EvaluateAsync<bool>("""
             () => {
                 const draw = collectApplicantData().biomarkers[0];
@@ -174,6 +174,7 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
             Assert.NotEmpty(await page.Locator("h1").InnerTextAsync());
         }
     }
+
     [Fact]
     public async Task ImportDoesNotMergeOrSilentlyOverwriteABrowserDraft()
     {
@@ -185,7 +186,7 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         await page.Locator("#lwcToStep2Btn").ClickAsync();
         await page.Locator("#wbc").FillAsync("4.2");
         await page.ReloadAsync();
-        await page.WaitForFunctionAsync("document.getElementById('wbc')?.value === '4.2'");
+        await Assertions.Expect(page.Locator("#wbc")).ToHaveValueAsync("4.2");
         await page.EvaluateAsync("location.hash='import-results'");
         var box = page.Locator(".result-import");
         await box.GetByText("Paste", new() { Exact = true }).ClickAsync();
@@ -216,7 +217,7 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         await paste.FillAsync(block);
         Assert.Equal(2, confirmations);
         await page.ReloadAsync();
-        await page.WaitForFunctionAsync("document.getElementById('wbc')?.value === '6'");
+        await Assertions.Expect(page.Locator("#wbc")).ToHaveValueAsync("6");
         Assert.Equal("44", await page.Locator("#albumin").InputValueAsync());
         Assert.Empty(await page.Locator("#blood-draw-date").InputValueAsync());
         Assert.Equal(0, await page.Locator(".result-import").CountAsync());
