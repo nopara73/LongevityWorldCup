@@ -9,6 +9,17 @@ internal sealed record EntryResult(string Kind, string Source, int Season, bool 
 internal sealed record EntryTrack(string Track, string Clock, int Required, int Matched, string[] Missing, string Status,
     string Calculator, string Import);
 internal sealed record CalculatorResult(string Kind, string Source, string Pro, string Instructions);
+internal sealed record ProofPrivacy(string[] Hide, string[] Identity, string[] Keep, string[] Review)
+{
+    internal static readonly ProofPrivacy Shared = Load();
+
+    private static ProofPrivacy Load()
+    {
+        using var stream = typeof(ProofPrivacy).Assembly.GetManifestResourceStream("proof-privacy.json")!;
+        return System.Text.Json.JsonSerializer.Deserialize<ProofPrivacy>(stream, PluginHost.Json)!;
+    }
+}
+internal sealed record CensorResult(string Kind, string Source, string Instructions, ProofPrivacy Rules);
 internal sealed record Placement(int Rank, string? Name, string Slug, string Flag, string Track, double? Score, int Decimals, string Url);
 internal sealed record RankPreview(string Kind, string Title, string Source, string Clock, double Difference,
     int First, int Last, int Total, string Track, int TrackFirst, int TrackLast, int TrackTotal, Placement? NextAhead,

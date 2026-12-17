@@ -18,6 +18,8 @@ For the Threads integration, the application uses the Threads app ID, Threads ap
 
 We use plugin inputs to answer the requested lookup, check panel completeness or calculate a hypothetical placement. The plugin cannot enter you in the competition or change an account. We do not sell plugin data or use it for advertising.
 
+The [proof editor](https://longevityworldcup.com/plugin/censor) opens images and PDFs on your device. It does not upload them or save a browser draft. You choose what to hide and download a flattened image for each page. Check the results carefully. Names, medical information and other identifying details may remain visible. Keep both originals and downloads private.
+
 The Threads and Facebook integrations are used to:
 
 - authenticate with the relevant Meta APIs,

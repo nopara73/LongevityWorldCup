@@ -15,6 +15,7 @@
   <ItemGroup>
     <EmbeddedResource Include="DataCorrections/BiomarkerAudit20261018.json" />
     <EmbeddedResource Include="Frontend/clock-units.json" LogicalName="clock-units.json" />
+    <EmbeddedResource Include="../LongevityWorldCup.Plugin/skills/world-cup/references/proof-privacy.json" LogicalName="proof-privacy.json" />
     <EmbeddedResource Include="DataCorrections/ProofImageAliases.json" LogicalName="proof-image-aliases.json" />
     <EmbeddedResource Include="Frontend/flag-icon-codes.json" LogicalName="flag-icon-codes.json" />
     <EmbeddedResource Include="Frontend/league-icon-codes.json" LogicalName="league-icon-codes.json" />
@@ -131,7 +132,7 @@
           BeforeTargets="BeforeBuild"
           Condition="'$(BuildFrontend)' != 'true'">
     <ItemGroup>
-      <FrontendVendorScriptName Include="chart.umd.js;cropper.min.js;heic-to.js;jszip.min.js;validator.min.js" />
+      <FrontendVendorScriptName Include="chart.umd.js;cropper.min.js;heic-to.js;jszip.min.js;pdf.min.js;pdf.worker.min.js;validator.min.js" />
       <ExpectedFrontendAsset Include="@(FrontendVendorScriptName->'$(MSBuildProjectDirectory)/wwwroot/js/%(Identity)')" />
       <ExpectedFrontendAsset Include="@(TypeScriptSource->'$(MSBuildProjectDirectory)/wwwroot/js/%(Filename).js')" />
       <ExpectedFrontendAsset Include="@(ClassicScriptSource->'$(MSBuildProjectDirectory)/wwwroot/js/%(Filename).js')" />

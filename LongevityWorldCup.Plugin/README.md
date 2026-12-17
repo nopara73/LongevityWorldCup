@@ -10,6 +10,7 @@ The [workflow](skills/world-cup/SKILL.md) starts with the user's question. A lis
 | What is my score? | No measurements. The optional calculator card takes no tool arguments. | The packaged Python script runs in the host, or the card scores one pasted block locally. |
 | Where would I rank? | Clock and unrounded signed difference | Hypothetical Ultimate and track placement, current neighbors, the gap to the next competitor and a range for exact ties |
 | Can I use these results to apply? | No measurements or file | On request, a private text file for the free calculator. The user handles proof and the official application on LWC. |
+| Help me censor my proof | No arguments | `censor_proof` shows the [shared review rules](skills/world-cup/references/proof-privacy.json) and opens the [on-device editor](https://longevityworldcup.com/plugin/censor). Mark and review each page manually. Save flattened PNGs without sending a report to chat. |
 | Who is winning? | Public names, slugs, league filters, periods and page offsets | Standings, flag teams, score histories, badges, recorded finishes, guides, highlights and public Challenge standings |
 
 A prepared `LWC/1` file contains just the chosen clock's measurements in website units before scoring caps. The website reads it through **Open file** or **Paste** on [pheno age](https://longevityworldcup.com/pheno-age#import-results) or [bortz age](https://longevityworldcup.com/bortz-age#import-results). The fragment selects an import control. It carries no data. The browser rejects a wrong clock, an incomplete draw, duplicate markers, unknown fields and invalid units before changing anything. It asks before replacing existing results and clears the draw date. The normal website draft, date checks, scoring and review process then apply.
@@ -18,7 +19,7 @@ Account linking, writes, discussions and Guess My Age are deferred. The [origina
 
 ## Public API coverage
 
-The 20 read-only tools use LWC's application services in process. [Public API v1](https://longevityworldcup.com/swagger) has seven operations. The plugin covers the following questions while keeping measurements, proof, birth dates and contact information out of MCP.
+The 21 read-only tools use LWC's application services in process. [Public API v1](https://longevityworldcup.com/swagger) has seven operations. The plugin covers the following questions while keeping measurements, proof, birth dates and contact information out of MCP.
 
 | API operation | ChatGPT workflow |
 | --- | --- |

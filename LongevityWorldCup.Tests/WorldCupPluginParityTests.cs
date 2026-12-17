@@ -43,6 +43,14 @@ public sealed class WorldCupPluginParityTests
             .ToDictionary(t => t!["name"]!.ToString(), t => t!["inputSchema"]!["properties"]!.AsObject());
         foreach (var tool in map.Values) Assert.Contains(tool, tools.Keys);
         Assert.Empty(tools["open_calculator"]);
+        Assert.Empty(tools["censor_proof"]);
+        var privacy = await Read(client, "censor_proof", new { });
+        Assert.Equal("https://longevityworldcup.com/plugin/censor", privacy["source"]!.ToString());
+        Assert.Contains("December 31", privacy["rules"]!["identity"]!.ToString());
+        Assert.Contains("QR codes", privacy["rules"]!["hide"]!.ToString());
+        var rejected = await Call(client, "censor_proof", new { file = "synthetic-private-input" });
+        Assert.True(rejected["isError"]!.GetValue<bool>());
+        Assert.DoesNotContain("synthetic-private-input", rejected.ToString());
         Assert.Equal(["clock", "difference"], tools["preview_rank"].Select(p => p.Key).Order());
         Assert.All(PluginDirectory.Sorts, key => Assert.Null(LeaderboardOrdering.Find(key)!.SourceKey));
         foreach (var input in new[] { "glucose", "age", "birthDate", "MediaContact", "Proofs", "albumin", "email" })

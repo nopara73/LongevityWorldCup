@@ -327,6 +327,16 @@
 
     // The fallback never sends the pasted text or measurements to the host.
     // Rank previews share only the clock and the signed, unrounded difference.
+    function censor(data) {
+        header("Censor proof", "On your device · No upload");
+        main.append(el("p", data.instructions), reviewLink("Open proof editor", data.source));
+        for (const [key, title] of [["hide","What to hide"],["identity","Name and birth date"],["keep","What to keep"],["review","Final checks"]]) {
+            const section = el("details");
+            section.open = key === "hide";
+            section.append(el("summary", title), ...data.rules[key].map(line => el("p", line)));
+            main.append(section);
+        }
+    }
     function calculator(data) {
         header("Score one draw", "Calculated here · No names, dates or reports");
         const units = JSON.parse(document.getElementById("units").textContent);
@@ -468,6 +478,7 @@
             if (!data) return header("Longevity World Cup", result.content?.[0]?.text || "Reopen the card.");
             if (data.kind === "entry") return entry(data);
             if (data.kind === "calculator") return calculator(data);
+            if (data.kind === "censor") return censor(data);
             if (data.kind === "team") return flagTeam(data);
             if (data.kind === "comparison") return compare(data);
             standings(data);

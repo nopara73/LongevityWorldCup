@@ -23,6 +23,9 @@ assert.equal(extension.review.test_cases.negative.length, 3);
 const server = JSON.parse(await zip.file("mcp.json").async("string")).mcpServers["world-cup"];
 assert.equal(server.url, "https://longevityworldcup.com/mcp");
 assert.deepEqual(server.extensions["com.openai"].auth, {type:"none"});
+const policy = "skills/world-cup/references/proof-privacy.json";
+assert.equal(await zip.file(policy).async("string"), readFileSync(resolve("../LongevityWorldCup.Plugin", policy), "utf8"));
+assert(!Object.keys(zip.files).some(path => path.includes("process-athlete-applications")));
 
 const work = resolve(out, "plugin-test");
 mkdirSync(work, {recursive:true});

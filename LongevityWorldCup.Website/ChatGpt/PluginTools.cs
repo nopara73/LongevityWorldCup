@@ -42,7 +42,7 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
         };
     }
 
-    public const string Resource = "ui://longevity-world-cup/card-v3.html";
+    public const string Resource = "ui://longevity-world-cup/card-v4.html";
     public const string Mime = "text/html;profile=mcp-app";
 
     private static Field Text(string name, string help, bool required = true, int size = 120, params string[] choices)
@@ -105,6 +105,7 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
         yield return new("get_guide", typeof(GuideResult), "Read World Cup rules, history, Rejuvenation Olympics transition or Challenge scoring.",
             [Text("topic", "Guide", true, 30, "rules", "history", "rejuvenation-olympics", "challenge"), Page]);
         yield return new("open_calculator", typeof(CalculatorResult), "Fallback only when local script execution is unavailable or requested. Score one de-identified draw privately in the card. No arguments.", [], Card: true);
+        yield return new("censor_proof", typeof(CensorResult), "Help censor or redact proof for LWC. Show what to hide and link to the on-device editor. Never request reports, files, links, dates of birth or identifiers in chat. Takes no arguments and submits nothing.", [], Card: true);
         yield return new("preview_rank", typeof(RankPreview), "Preview Ultimate rank for a hypothetical result. Only send clock and signed difference, never a lab panel or birth date.",
             [Text("clock", "Competition clock.", true, 6, "pheno", "bortz"),
              new("difference", "number", "Biological minus chronological age in years, unrounded. Negative is younger.", true)], Card: true);

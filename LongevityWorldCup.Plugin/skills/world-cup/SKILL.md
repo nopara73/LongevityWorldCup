@@ -1,6 +1,6 @@
 ---
 name: world-cup
-description: Check which blood tests meet Longevity World Cup entry requirements, calculate pheno or bortz competition age, estimate a place in the field, and explore LWC athletes, leagues, records, seasons and rules. Use for LWC or for questions specifically about these clocks.
+description: Check which blood tests meet Longevity World Cup entry requirements, help censor proof locally, calculate pheno or bortz competition age, estimate a place in the field, and explore LWC athletes, leagues, records, seasons and rules. Use for LWC or for questions specifically about these clocks.
 ---
 
 # Longevity World Cup
@@ -14,6 +14,10 @@ Answer the question in the first sentence. Reuse what the person already told yo
 - Lead with the closest track and the shortest useful missing list. If only CRP is missing, for instance, ask whether the same draw includes CRP or hs-CRP. Avoid repeating all 22 names. If Amateur is complete, explain what the extra markers would cover only when useful.
 - Respect the returned season and status. Amateur uses pheno age across all years. Pro uses bortz age from the specified season year. A full panel with an unknown draw year needs that year checked for Pro. A closed season or out-of-window draw cannot give a current seasonal finish. A complete panel still needs LWC review.
 - For Rejuvenation Olympics questions, consult `get_guide` with `rejuvenation-olympics`. A rank does not transfer. DunedinPACE alone is insufficient. Check the clinical markers they already have.
+
+## How do I censor proof?
+
+Call `censor_proof` with no arguments. Link to the [local editor](https://longevityworldcup.com/plugin/censor) and use the [shared proof rules](references/proof-privacy.json) to answer questions. Never ask for a report, screenshot, birth date or identifier in chat. The athlete marks areas on their own device, checks every page and downloads flattened copies. Suggestions for some labeled PDF IDs are optional and incomplete. Nothing is submitted. Explain relevant exceptions without asking for private details. Proof can still identify the athlete and contain sensitive medical information. Keep originals private.
 
 ## What is my score?
 
