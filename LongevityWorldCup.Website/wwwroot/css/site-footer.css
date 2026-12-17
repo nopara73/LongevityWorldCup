@@ -322,15 +322,14 @@
 
 .footer-integrations .footer-link svg { width: 32px; height: 32px; }
 .footer-integrations .footer-link[data-mcp-url] svg { width: 24px; height: 24px; }
-.footer-integrations .footer-link.is-copied svg { display: none; }
-.footer-integrations .footer-link.is-copied::after {
-    content: "";
-    width: 8px;
-    height: 16px;
-    border: solid var(--footer-accent);
-    border-width: 0 3px 3px 0;
-    transform: translateY(-2px) rotate(45deg);
+.footer-integrations .footer-link[aria-current="page"] {
+    color: var(--footer-accent);
+    background: rgba(25, 195, 209, 0.1);
+    box-shadow: none;
 }
+.footer-integrations .footer-link:not(.is-copied) .footer-copy-check,
+.footer-integrations .footer-link.is-copied use { display: none; }
+.footer-copy-check { color: var(--footer-accent); }
 
 .footer-follow-links--primary .footer-link :is(i, svg) {
     width: 1.6rem;

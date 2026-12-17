@@ -74,7 +74,8 @@ interface Window {
         "button:not(.event-pulse-cell, .search-reason, .leaderboard-selection-chip, .lb-rail-tick)",
         "[role='button']", "summary", "label.view-badge", "a.modal-link",
         ".athlete-step", ".close", ".sticky-close-btn", ".clear-icon", ".image-nav",
-        ".footer-link", ".event-feed-link", ".view-all a", "a.view-all",
+        // Follow icons already have 44px targets. Their menu entrance briefly scales them down.
+        ".footer-link:not(.footer-column--follow *)", ".event-feed-link", ".view-all a", "a.view-all",
     ].join(", ");
     const scrollerSelectors = [
         ".proof-review-filmstrip", ".lwc-merch-mobile-track", ".archive-table-wrapper",

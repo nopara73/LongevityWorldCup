@@ -212,15 +212,17 @@ public sealed class FooterCompositionBrowserTests(
 
     [Theory]
     [InlineData(1440, false)]
+    [InlineData(1440, true)]
     [InlineData(390, true)]
     public async Task Integrations_CopyThePublicEndpointAndOfferManualCopyOnDenial(int width, bool useMenu)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = width, Height = 844 }, IsMobile = useMenu, HasTouch = useMenu
+            ViewportSize = new() { Width = width, Height = 844 }, IsMobile = width < 600, HasTouch = useMenu
         });
         var page = await context.NewPageAsync();
-        await NavigateAndSettleAsync(page, "/ruleset");
+        var path = useMenu ? "/swagger/index.html" : "/ruleset";
+        await NavigateAndSettleAsync(page, path);
         await page.EvaluateAsync("""
             Object.defineProperty(navigator, 'clipboard', { value: {
                 writeText: async value => { window.copied = value; }
@@ -229,11 +231,32 @@ public sealed class FooterCompositionBrowserTests(
         if (useMenu) await page.Locator("header .site-menu-toggle").TapAsync();
         var tools = page.Locator((useMenu ? "#site-menu" : ".footer") + " .footer-integrations");
         var copy = tools.GetByRole(AriaRole.Link, new() { Name = "Copy MCP server URL" });
+        var check = copy.Locator(".footer-copy-check");
+        await Assertions.Expect(check).ToBeHiddenAsync();
         if (useMenu) await copy.TapAsync();
         else await copy.PressAsync("Enter");
         await Assertions.Expect(tools.GetByRole(AriaRole.Status)).ToHaveTextAsync("MCP URL copied");
         Assert.Equal("https://longevityworldcup.com/mcp", await page.EvaluateAsync<string>("window.copied"));
-        Assert.EndsWith("/ruleset", page.Url);
+        Assert.EndsWith(path, page.Url);
+        await Assertions.Expect(check).ToBeVisibleAsync();
+        var metrics = await check.EvaluateAsync<double[]>("""
+            mark => {
+                const link = mark.closest('a');
+                const target = link.getBoundingClientRect();
+                const icon = mark.getBoundingClientRect();
+                // The press animation scales both rectangles, but the layout target stays full size.
+                return [link.offsetWidth, link.offsetHeight,
+                    icon.left + icon.width / 2 - target.left - target.width / 2,
+                    icon.top + icon.height / 2 - target.top - target.height / 2];
+            }
+            """);
+        Assert.True(metrics[0] >= 44 && metrics[1] >= 44);
+        Assert.InRange(metrics[2], -1, 1);
+        Assert.InRange(metrics[3], -1, 1);
+        Assert.Empty(await tools.Locator("[data-lwc-hit]").AllAsync());
+        await Assertions.Expect(copy.Locator("use")).ToBeHiddenAsync();
+        await Assertions.Expect(copy.Locator("use")).ToBeVisibleAsync();
+        await Assertions.Expect(check).ToBeHiddenAsync();
         await page.EvaluateAsync("() => { navigator.clipboard.writeText = async () => { throw new Error('denied'); }; }");
         await copy.ClickAsync();
         await page.WaitForURLAsync("**/plugin/support#mcp");
