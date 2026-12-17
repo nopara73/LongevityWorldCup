@@ -17,6 +17,7 @@ using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using LongevityWorldCup.Website.Business.IndexNow;
+using LongevityWorldCup.Website.ChatGpt;
 
 namespace LongevityWorldCup.Website
 {
@@ -58,6 +59,7 @@ namespace LongevityWorldCup.Website
 
             // Add services to the container.
             builder.Services.AddControllersWithViews();
+            builder.AddWorldCupPlugin();
             builder.Services.AddEndpointsApiExplorer();
             builder.Services.AddSwaggerGen(options =>
             {
@@ -441,6 +443,7 @@ namespace LongevityWorldCup.Website
             // Keep limiter rejections outside status-code re-execution so a
             // deliberate 429 cannot be transformed into the static 404 flow.
             app.UseRateLimiter();
+            app.UseWorldCupPlugin();
 
             app.UseStatusCodePagesWithReExecute("/error/{0}.html");
 

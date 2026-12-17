@@ -1,0 +1,67 @@
+import "./package-world-cup-plugin.mjs";
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import JSZip from "jszip";
+
+const out = resolve("../.artifacts");
+const zip = await JSZip.loadAsync(readFileSync(resolve(out, "longevity-world-cup.zip")), {checkCRC32: true});
+const manifest = JSON.parse(await zip.file("plugin.json").async("string"));
+const extension = manifest.extensions["com.openai"];
+for (const name of ["logo", "logoDark", "composerIcon", "composerIconDark"])
+    assert(zip.file(extension.interface[name].slice(2)));
+assert.equal(extension.review.test_cases.positive.length, 5);
+assert.equal(extension.review.test_cases.negative.length, 3);
+const server = JSON.parse(await zip.file("mcp.json").async("string")).mcpServers["world-cup"];
+assert.equal(server.url, "https://longevityworldcup.com/mcp");
+assert.equal(server.extensions["com.openai"].auth.type, "mixed");
+
+const work = resolve(out, "plugin-test");
+mkdirSync(work, {recursive:true});
+for (const name of ["calculate.py","model.json"])
+    writeFileSync(resolve(work,name), await zip.file("skills/world-cup/scripts/"+name).async("nodebuffer"));
+const units = JSON.parse(readFileSync(resolve(work,"model.json"))).units;
+const example = [45.5,44,79,5.2,1,6,30,89,13,62,4.5,5,0.89,35,21,4.3,6,54,19,45,74,31,1.4];
+const base = Object.fromEntries(Object.keys(units).map((key,i) => [key, example[i]]));
+const panel = v => Object.fromEntries(Object.entries(v).map(([id,n])=>[id,[n,Object.keys(units[id][3])[0]]]));
+function run(data, expected = 0) {
+    const proc = spawnSync(process.env.PYTHON || "python", ["-I","calculate.py"],
+        {cwd:work, input:JSON.stringify(data), encoding:"utf8", timeout:10000});
+    if (proc.error) throw proc.error;
+    assert.equal(proc.status, expected, proc.stderr || proc.stdout);
+    return JSON.parse(proc.stdout);
+}
+function check(values, input = panel(values)) {
+    const output = run(input);
+    const v = values;
+    const pheno = window.PhenoAge.calculatePhenoAge([v.age,v.albumin,v.creatinine,v.glucose,Math.log(v.crp/10),
+        v.wbc,v.lymphocyte,v.mcv,v.rdw,v.alp]);
+    const bortz = window.BortzAge.calculateBortzAge([v.age,v.albumin,v.alp,v.urea,v.cholesterol,v.creatinine,
+        v.cystatin_c,v.hba1c,v.crp,v.ggt,v.rbc,v.mcv,v.rdw,v.wbc*v.monocyte_percentage/100,
+        v.wbc*v.neutrophil_percentage/100,v.lymphocyte,v.alt,v.shbg,v.vitamin_d,v.glucose,v.mch,v.apoa1]);
+    for (const [key,score] of Object.entries({pheno,bortz})) {
+        assert(Math.abs(output[key].biologicalAge-score)<1e-9,JSON.stringify({key,score,output}));
+        assert(Math.abs(output[key].difference-(score-v.age))<1e-9);
+    }
+}
+check(base);
+for (const albumin of [53.999,54,54.001,62]) check({...base,albumin});
+check({...base,age:20,creatinine:39,glucose:4,crp:0.01,rdw:10,wbc:3,lymphocyte:63,alt:40,vitamin_d:135});
+check({...base,age:80,creatinine:123,glucose:8,crp:12,albumin:38,ggt:130,apoa1:2,urea:10});
+const converted = panel(base);
+Object.assign(converted, {
+    wbc:[6000,"cells/µL"],lymphocyte:[1800,"cells/µL"],monocyte_percentage:[0.36,"10⁹/L"],
+    neutrophil_percentage:[3.24,"10³/µL"],albumin:[4.4,"g/dL"], glucose:[5.2*18.016,"mg/dL"],
+    creatinine:[79*.0113,"mg/dL"], crp:[.1,"mg/dL"], urea:[4.5*2.801,"BUN mg/dL"],
+    hba1c:[35/10.929+2.15,"%"], vitamin_d:[74*.4,"ng/mL"], apoa1:[140,"mg/dL"]
+});
+check(base,converted);
+for (const [scale,unit] of [[1,"eAG mg/dL"],[18.018,"eAG mmol/L"]])
+    check(base,{...converted,hba1c:[((35/10.929+2.15)*28.7-46.7)/scale,unit]});
+const {urea, ...short} = converted;
+assert.deepEqual(run(short).bortz.missing,["urea"]);
+assert(Number.isFinite(run(short).pheno.biologicalAge));
+for (const invalid of [[],[short,short],{birthDate:"invalid"},{wbc:[0,"10⁹/L"]},{albumin:[4.2,"?"]},{age:[true,"years"]}])
+    assert(run(invalid,2).error);
+console.log("Verified ZIP, clock parity, score caps, alternate units, incomplete panels and rejected inputs.");

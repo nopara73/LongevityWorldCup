@@ -84,11 +84,17 @@ public static class CompetitionRanking
         if (!double.IsFinite(biologicalAge))
             throw new ArgumentOutOfRangeException(nameof(biologicalAge));
 
+        return CalculateHypotheticalDifference(currentField, biologicalAge - chronologicalAge, dobUtc, hasBortz);
+    }
+
+    internal static HypotheticalRankResult CalculateHypotheticalDifference(
+        IEnumerable<CompetitionRankCandidate> currentField, double difference, DateTime dobUtc, bool hasBortz)
+    {
         var hypothetical = new CompetitionRankCandidate(
             HypotheticalSlug,
             HypotheticalName,
             hasBortz,
-            biologicalAge - chronologicalAge,
+            difference,
             dobUtc.Date);
 
         var sorted = SortByCompetitionRules(currentField.Append(hypothetical)).ToArray();

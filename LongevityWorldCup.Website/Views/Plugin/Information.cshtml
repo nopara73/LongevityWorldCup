@@ -1,0 +1,47 @@
+@model string
+@{
+    Layout = null;
+}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>@Model · Longevity World Cup</title>
+    <link rel="stylesheet" href="/css/world-cup-card.css">
+</head>
+<body class="link-account">
+<main>
+    <a href="/"><img class="main-logo-image" width="48" height="48" src="/assets/favicon-128x128.png" alt="Longevity World Cup home"></a>
+    <div class="mark">Longevity World Cup for ChatGPT</div>
+    <h1>@Model</h1>
+    @if (Model == "Plugin support")
+    {
+        <p>Send questions, corrections and data requests to <a href="mailto:hi@@longevityworldcup.com">hi@@longevityworldcup.com</a>. Include the feature and what went wrong. Leave out test reports, sign-in codes and personal links.</p>
+        <details>
+            <summary>Can’t connect?</summary>
+            <p>Use your confirmed Challenge session or the email associated with your account. Enter the latest code on longevityworldcup.com within ten minutes. A profile request needs a matching athlete contact.</p>
+        </details>
+        <details>
+            <summary>Calculator unavailable?</summary>
+            <p>Use the <a href="/pheno-age">pheno age</a> or <a href="/bortz-age">bortz age</a> calculator. For either clock, use values from one draw.</p>
+        </details>
+        <details>
+            <summary>Need to undo a change?</summary>
+            <p>Review the latest <a href="/longevitymaxxing">Challenge</a> before retrying. Correct eligible days, edit your posts or change email preferences from your account. Disconnect in ChatGPT to stop future access. Contact us for deletion.</p>
+        </details>
+    }
+    else
+    {
+        <p>By using the plugin you agree to these terms and the <a href="/ruleset">competition rules</a>. You can explore public results without an account.</p>
+        <h2>Competition scores</h2>
+        <p>Scores and rank previews are estimates for sport. They cannot diagnose illness or guide treatment. Official entries and verified results follow the website review process.</p>
+        <h2>Your account</h2>
+        <p>Use only your own account and make your own guesses. Review each change before confirming. Your Challenge name, answers and posts are public. Do not submit personal reports, sensitive information, abuse or material you lack permission to share.</p>
+        <h2>Access</h2>
+        <p>LWC may correct results, moderate posts and suspend abusive access. You can disconnect in ChatGPT. Contact LWC about a previous submission or a change to these terms.</p>
+    }
+    <footer><a href="/plugin/support">Support</a> · <a href="/privacy">Privacy</a> · <a href="/plugin/terms">Terms</a></footer>
+</main>
+</body>
+</html>

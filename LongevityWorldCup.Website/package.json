@@ -7,6 +7,8 @@
     "npm": ">=11 <12"
   },
   "scripts": {
+    "package:plugin": "node Scripts/package-world-cup-plugin.mjs",
+    "test:plugin": "node Scripts/verify-world-cup-plugin.mjs",
     "build": "node -e \"require('node:fs').rmSync('wwwroot/js',{recursive:true,force:true})\" && tsc --project tsconfig.json && node Scripts/embed-icon-catalogs.mjs && node Scripts/copy-classic-scripts.mjs && npm run verify:outputs",
     "check": "tsc --project tsconfig.json --noEmit",
     "verify:outputs": "node Scripts/verify-frontend-outputs.mjs"
