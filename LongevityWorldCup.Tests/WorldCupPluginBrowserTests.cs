@@ -208,6 +208,8 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         var page = await context.NewPageAsync();
         var response = await page.GotoAsync(new Uri(App.BaseAddress, "/plugin/censor").AbsoluteUri);
         Assert.Contains("connect-src 'none'", await response!.HeaderValueAsync("content-security-policy"));
+        Assert.StartsWith("/js/proof-censor.js?v=", await page.Locator("script[type=module]").GetAttributeAsync("src"));
+        Assert.StartsWith("/css/proof-censor.css?v=", await page.Locator("link[href^='/css/proof-censor.css']").GetAttributeAsync("href"));
         await page.EvaluateAsync("document.fonts.ready.then(()=>true)");
         var requests = new System.Collections.Concurrent.ConcurrentBag<string>();
         page.Request += (_, r) => { if (r.Url.StartsWith("http")) requests.Add(r.Url); };
