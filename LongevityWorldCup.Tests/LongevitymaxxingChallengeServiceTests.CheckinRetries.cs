@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using LongevityWorldCup.Website.Business;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
@@ -25,6 +26,8 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         fixture.Service.SubmitCheckIn(request with { Note = "A later edit.", SubmissionId = Guid.NewGuid().ToString() }, now.AddMinutes(1));
         var restarted = new LongevitymaxxingChallengeService(fixture.Db, fixture.Config, fixture.Http, fixture.Environment, fixture.Email, NullLogger<LongevitymaxxingChallengeService>.Instance, fixture.Athletes, fixture.Statistics);
         Assert.True(restarted.HasSubmittedCheckIn(access, request.SubmissionId!));
+        Assert.Equal(initialUrls.Select(url => Path.GetFileName(new Uri($"https://example.test{url}").AbsolutePath)),
+            restarted.GetSubmittedCheckInPhotoNames(access, request.SubmissionId!));
         using var retryFirst = CreatePngStream();
         using var retrySecond = CreatePngStream(8, 8);
         var replay = await restarted.SubmitCheckInAsync(request, [CreatePngFormFile(retryFirst), CreatePngFormFile(retrySecond)], now.AddMinutes(2));
@@ -174,6 +177,12 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         }
         var images = Assert.Single(fixture.Service.GetParticipantState(access).Notes).Images;
         Assert.Equal(2, images.Count);
+        using var receipt = await client.PostAsJsonAsync("/api/longevitymaxxing/check-in/receipt",
+            new { accessToken = access, submissionId, includePhotoNames = true });
+        var details = await receipt.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(details.GetProperty("received").GetBoolean());
+        Assert.Equal(images.Select(image => Path.GetFileName(new Uri($"https://example.test{image.Url}").AbsolutePath)),
+            details.GetProperty("photoNames").EnumerateArray().Select(name => name.GetString()));
         var removed = Path.GetFileName(new Uri($"https://example.test{images[0].Url}").AbsolutePath);
         using var replacement = new MultipartFormDataContent {
             { new StringContent(access), "accessToken" }, { new StringContent(day.ToString()), "challengeDay" },

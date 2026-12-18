@@ -560,9 +560,14 @@ public sealed partial class LongevitymaxxingChallengeService
     }
 
     public bool HasSubmittedCheckIn(string accessToken, string submissionId)
+        => GetSubmittedCheckInPhotoNames(accessToken, submissionId) is not null;
+
+    public string[]? GetSubmittedCheckInPhotoNames(string accessToken, string submissionId)
     {
         var participant = RequireParticipantByAccessToken(accessToken);
-        return _db.Run(sqlite => GetCheckInReceiptHash(sqlite, null, participant.Id, submissionId) is not null);
+        var receipt = _db.Run(sqlite => GetCheckInReceipt(sqlite, null, participant.Id, submissionId));
+        if (receipt is null) return null;
+        return receipt.Value.PhotoNamesJson is string json ? JsonSerializer.Deserialize<string[]>(json) : [];
     }
 
     public LongevitymaxxingParticipantState SubmitCheckIn(
@@ -1781,21 +1786,22 @@ public sealed partial class LongevitymaxxingChallengeService
     private static bool HasCheckInReceipt(SqliteConnection sqlite, SqliteTransaction? transaction, string participantId, string? submissionId, string requestHash)
     {
         if (submissionId is null) return false;
-        var storedHash = GetCheckInReceiptHash(sqlite, transaction, participantId, submissionId);
+        var storedHash = GetCheckInReceipt(sqlite, transaction, participantId, submissionId)?.Hash;
         if (storedHash is null) return false;
         if (storedHash != requestHash) throw new InvalidOperationException("This check-in submission ID was already used for different content.");
         return true;
     }
 
-    private static string? GetCheckInReceiptHash(SqliteConnection sqlite, SqliteTransaction? transaction, string participantId, string submissionId)
+    private static (string Hash, string? PhotoNamesJson)? GetCheckInReceipt(SqliteConnection sqlite, SqliteTransaction? transaction, string participantId, string submissionId)
     {
         if (!Guid.TryParseExact(submissionId, "D", out _)) throw new InvalidOperationException("Invalid check-in submission ID.");
         using var receipt = sqlite.CreateCommand();
         receipt.Transaction = transaction;
-        receipt.CommandText = "SELECT RequestHash FROM LongevitymaxxingCheckInSubmissions WHERE ParticipantId = @participantId AND SubmissionId = @submissionId;";
+        receipt.CommandText = "SELECT RequestHash, PhotoNamesJson FROM LongevitymaxxingCheckInSubmissions WHERE ParticipantId = @participantId AND SubmissionId = @submissionId;";
         Add(receipt, "@participantId", participantId);
         Add(receipt, "@submissionId", submissionId.ToLowerInvariant());
-        return receipt.ExecuteScalar() as string;
+        using var reader = receipt.ExecuteReader();
+        return reader.Read() ? (reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1)) : null;
     }
 
     private (LongevitymaxxingParticipantState State, bool Applied) SaveCheckIn(ValidatedCheckIn checkIn, IReadOnlyList<PendingCheckInImage> newImages, string requestHash)
@@ -1836,7 +1842,7 @@ public sealed partial class LongevitymaxxingChallengeService
 
             if (checkIn.Request.SubmissionId is not null)
             {
-                RecordCheckInReceipt(sqlite, transaction, checkIn.Participant.Id, checkIn.Request.SubmissionId, requestHash);
+                RecordCheckInReceipt(sqlite, transaction, checkIn.Participant.Id, checkIn.Request.SubmissionId, requestHash, newImages);
             }
             transaction.Commit();
             foreach (var image in newImages) image.Committed = true;
@@ -1851,14 +1857,17 @@ public sealed partial class LongevitymaxxingChallengeService
         return (GetParticipantState(checkIn.Request.AccessToken, checkIn.NowUtc), applied);
     }
 
-    private static void RecordCheckInReceipt(SqliteConnection sqlite, SqliteTransaction transaction, string participantId, string id, string hash)
+    private static void RecordCheckInReceipt(SqliteConnection sqlite, SqliteTransaction transaction, string participantId, string id, string hash,
+        IReadOnlyList<PendingCheckInImage>? uploads = null)
     {
         using var receipt = sqlite.CreateCommand();
         receipt.Transaction = transaction;
-        receipt.CommandText = "INSERT INTO LongevitymaxxingCheckInSubmissions (ParticipantId, SubmissionId, RequestHash) VALUES (@participantId, @submissionId, @requestHash);";
+        receipt.CommandText = "INSERT INTO LongevitymaxxingCheckInSubmissions (ParticipantId, SubmissionId, RequestHash, PhotoNamesJson) VALUES (@participantId, @submissionId, @requestHash, @photos);";
         Add(receipt, "@participantId", participantId);
         Add(receipt, "@submissionId", id.ToLowerInvariant());
         Add(receipt, "@requestHash", hash);
+        // Keep upload order even if an intervening edit changes the post's photo grid.
+        Add(receipt, "@photos", uploads is { Count: > 0 } ? JsonSerializer.Serialize(uploads.Select(image => image.FileName)) : null);
         receipt.ExecuteNonQuery();
     }
 
@@ -2891,7 +2900,8 @@ public sealed partial class LongevitymaxxingChallengeService
 
             TryAddLongevitymaxxingParticipantsColumn(sqlite, "ChallengeInactiveAtUtc TEXT NULL");
             TryAddLongevitymaxxingParticipantsColumn(sqlite, "ChallengeInactiveReason TEXT NULL");
-            TryAddLongevitymaxxingCheckInsColumn(sqlite, "DiscussionUpdatedAtUtc TEXT NULL");
+            TryAddCheckInColumn(sqlite, "LongevitymaxxingCheckIns", "DiscussionUpdatedAtUtc TEXT NULL");
+            TryAddCheckInColumn(sqlite, "LongevitymaxxingCheckInSubmissions", "PhotoNamesJson TEXT NULL");
             TryAddLongevitymaxxingDiscussionRepliesColumn(sqlite, "EditedAtUtc TEXT NULL");
             TryAddLongevitymaxxingDiscussionRepliesColumn(sqlite, "ReplyToId TEXT NULL");
             TryAddLongevitymaxxingDiscussionRepliesColumn(sqlite, "ReplyToId TEXT NULL", systemPosts: true);
@@ -2974,10 +2984,10 @@ public sealed partial class LongevitymaxxingChallengeService
         }
     }
 
-    private static void TryAddLongevitymaxxingCheckInsColumn(SqliteConnection sqlite, string columnDefinition)
+    private static void TryAddCheckInColumn(SqliteConnection sqlite, string table, string columnDefinition)
     {
         using var cmd = sqlite.CreateCommand();
-        cmd.CommandText = $"ALTER TABLE LongevitymaxxingCheckIns ADD COLUMN {columnDefinition};";
+        cmd.CommandText = $"ALTER TABLE {table} ADD COLUMN {columnDefinition};";
         try
         {
             cmd.ExecuteNonQuery();

@@ -859,14 +859,16 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     const renderedCheckInDays = new WeakMap<HTMLFormElement, string>();
     const checkInResetUndo = new Map<string, { values: CheckInFormDraft; photos: File[] }>();
     const checkInErrors = new Map<string, { label: "Not saved" | "Save unconfirmed" | "Saved"; message: string }>();
+    interface CheckInReceipt { received: boolean; photoNames: string[] }
     interface CheckInSubmission {
         id: string;
         values: string;
         photos: File[];
         savedPhotoCount: number;
-        previouslySavedPhotos: Set<File>;
+        previouslySavedPhotos: Map<File, string | undefined>;
+        confirmedRemovals: Set<string>;
         removedPhotoNames: string[];
-        receipt: "unchecked" | "unknown" | "received";
+        receipt: "unchecked" | "unknown" | CheckInReceipt;
     }
     const checkInSubmissions = new Map<string, CheckInSubmission>();
     let checkInSaving: { key: string; day: number } | null = null;
@@ -6442,8 +6444,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             const habitsChanged = QUESTIONS.some(question => submittedDay.existing?.[question.key] !== draft[question.key]);
             const quoteBucket = habitsChanged ? selectQuoteBucket(draft) : null;
             const notePhotos = getPendingNotePhotos(form);
-            const retained = (submittedDay.existing?.images || []).filter(image => !draft.removedPhotoNames.includes(photoName(image)));
-            const submission = await prepareCheckInSubmission(key, currentAccessToken, values, notePhotos, retained.length, draft.removedPhotoNames);
+            const savedNames = (submittedDay.existing?.images || []).map(photoName);
+            const submission = await prepareCheckInSubmission(key, currentAccessToken, values, notePhotos, savedNames, draft.removedPhotoNames);
             if (accessToken !== currentAccessToken) return;
             const uploadPhotos = submission.photos.filter(photo => !submission.previouslySavedPhotos.has(photo));
             const payload: CheckInPayload = {
@@ -6455,7 +6457,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 vices: draft.vices,
                 note: note || null,
                 submissionId: submission.id,
-                removedPhotoNames: draft.removedPhotoNames
+                removedPhotoNames: submission.removedPhotoNames
             };
             let result = await saveCheckInWithRecovery(payload, uploadPhotos, submission);
             // Whole snapshots can arrive after a newer timezone or discussion response.
@@ -6479,7 +6481,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             if (result.participant.id !== currentParticipantId || !confirmed ||
                 QUESTIONS.some(question => confirmed[question.key] !== draft[question.key]) ||
                 confirmedNote !== note || confirmedImages.length < submission.savedPhotoCount + uploadPhotos.length ||
-                confirmedImages.some(image => draft.removedPhotoNames.includes(photoName(image)))) {
+                confirmedImages.some(image => payload.removedPhotoNames.includes(photoName(image)) || submission.confirmedRemovals.has(photoName(image)))) {
                 throw invalidApiResponse(`${API}/check-in`);
             }
             clearPendingNotePhotos(key);
@@ -6522,7 +6524,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                     (err instanceof ApiTransportError && err.httpStatus >= 200 && err.httpStatus < 300))) {
                     attempt.receipt = "unknown";
                 }
-                if (attempt?.receipt === "received") checkInErrors.set(key, { label: "Saved", message: "Retry to refresh this day." });
+                if (typeof attempt?.receipt === "object") checkInErrors.set(key, { label: "Saved", message: "Retry to refresh this day." });
                 else if (attempt?.receipt === "unknown" || err instanceof UnconfirmedCheckInError || isTemporaryCheckInFailure(err)) {
                     checkInErrors.set(key, { label: "Save unconfirmed", message: err instanceof UnconfirmedCheckInError ? err.message : "Your draft is here. Retry to check." });
                 } else checkInErrors.set(key, { label: "Not saved", message: messageOf(err) });
@@ -6552,20 +6554,20 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return typeof status === "number" && [0, 408, 500, 502, 503, 504].includes(status);
     }
 
-    async function checkInReceipt(token: string, submissionId: string): Promise<boolean> {
-        try { return await postJson(`${API}/check-in/receipt`, { accessToken: token, submissionId }); }
+    async function checkInReceipt(token: string, submissionId: string): Promise<CheckInReceipt> {
+        try { return await postJson(`${API}/check-in/receipt`, { accessToken: token, submissionId, includePhotoNames: true }); }
         catch (error) {
             if (isTemporaryCheckInFailure(error)) throw error;
             throw new UnconfirmedCheckInError(messageOf(error));
         }
     }
 
-    async function prepareCheckInSubmission(key: string, token: string, values: string, photos: File[], savedPhotoCount: number, removedNames: string[]): Promise<CheckInSubmission> {
+    async function prepareCheckInSubmission(key: string, token: string, values: string, photos: File[], savedNames: string[], removedNames: string[]): Promise<CheckInSubmission> {
         const previous = checkInSubmissions.get(key);
         if (previous && photos.length) {
             // A picker creates a new File when the same picture is reattached. Compare
             // upload bytes only for replacements, never on first submit or while typing.
-            const candidates = [...new Set([...previous.photos, ...previous.previouslySavedPhotos])]
+            const candidates = [...new Set([...previous.photos, ...previous.previouslySavedPhotos.keys()])]
                 .filter(file => !photos.includes(file));
             if (candidates.length && photos.some(file => !previous.photos.includes(file))) {
                 const hash = async (file: File) => discussionPhotoHash(await prepareNotePhotoFile(file));
@@ -6582,18 +6584,37 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         }
         if (previous && previous.values === values && previous.photos.length === photos.length && previous.photos.every((photo, i) => photo === photos[i])) return previous;
 
-        const previouslySavedPhotos = new Set(previous?.previouslySavedPhotos);
-        if (previous) {
-            const additionalRemovals = removedNames.filter(name => !previous.removedPhotoNames.includes(name)).length;
-            const retainedCount = previous.savedPhotoCount - additionalRemovals;
-            // An edit needs a new ID, but photos from an accepted earlier attempt are already attached.
-            if (previous.receipt === "received" || (previous.receipt === "unknown" && await checkInReceipt(token, previous.id))) {
+        const previouslySavedPhotos = new Map(previous?.previouslySavedPhotos);
+        const confirmedRemovals = new Set(previous?.confirmedRemovals);
+        if (previous && previous.receipt !== "unchecked") {
+            const receipt = previous.receipt === "unknown" ? await checkInReceipt(token, previous.id) : previous.receipt;
+            if (receipt.received) {
+                // Match the receipt to the files sent in that request, never to positions in a later post.
+                previous.removedPhotoNames.forEach(name => confirmedRemovals.add(name));
+                for (const file of previouslySavedPhotos.keys()) {
+                    if (!previous.photos.includes(file)) previouslySavedPhotos.delete(file);
+                }
                 const uploaded = previous.photos.filter(photo => !previouslySavedPhotos.has(photo));
-                savedPhotoCount = Math.max(savedPhotoCount, retainedCount + uploaded.length);
-                uploaded.forEach(photo => previouslySavedPhotos.add(photo));
+                uploaded.forEach((photo, i) => previouslySavedPhotos.set(photo, receipt.photoNames[i]));
             }
         }
-        const submission: CheckInSubmission = { id: window.crypto.randomUUID(), values, photos: [...photos], savedPhotoCount, previouslySavedPhotos, removedPhotoNames: removedNames, receipt: "unchecked" };
+        const removals = new Set(removedNames.filter(name => !confirmedRemovals.has(name)));
+        const retained = new Set(savedNames.filter(name => !removals.has(name) && !confirmedRemovals.has(name)));
+        let unnamedPhotos = 0;
+        for (const [file, name] of previouslySavedPhotos) {
+            if (photos.includes(file)) {
+                if (name) retained.add(name);
+                else unnamedPhotos++; // Older receipts only confirm that the submission was saved.
+            } else {
+                if (!name) throw new UnconfirmedCheckInError("Refresh this day to remove the saved photo.");
+                removals.add(name);
+                retained.delete(name);
+            }
+        }
+        const submission: CheckInSubmission = {
+            id: window.crypto.randomUUID(), values, photos: [...photos], savedPhotoCount: retained.size + unnamedPhotos,
+            previouslySavedPhotos, confirmedRemovals, removedPhotoNames: [...removals], receipt: "unchecked"
+        };
         if (accessToken === token) checkInSubmissions.set(key, submission);
         return submission;
     }
@@ -6607,9 +6628,12 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             try {
                 if (recoveryDeadline !== undefined) {
                     // A dropped response can hide a committed upload. Only send the photos again after a receipt miss.
-                    if (submission.receipt !== "received" && await checkInReceipt(payload.accessToken, payload.submissionId)) submission.receipt = "received";
+                    if (typeof submission.receipt !== "object") {
+                        const receipt = await checkInReceipt(payload.accessToken, payload.submissionId);
+                        if (receipt.received) submission.receipt = receipt;
+                    }
                     if (accessToken !== payload.accessToken) break;
-                    if (submission.receipt === "received") return await postJson(`${API}/participant`, { token: payload.accessToken });
+                    if (typeof submission.receipt === "object") return await postJson(`${API}/participant`, { token: payload.accessToken });
                 }
                 submission.receipt = "unchecked";
                 return photos.length ? await postCheckInWithPhotos(payload, photos) : await postJson(`${API}/check-in`, payload);
@@ -10428,7 +10452,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
     async function postJson(url: `${typeof API}/signup` | `${typeof API}/resend` | `${typeof API}/stop-emails`, payload: object): Promise<EmailActionResult>;
     async function postJson(url: `${typeof API}/confirm`, payload: object): Promise<AccessResult>;
-    async function postJson(url: `${typeof API}/check-in/receipt`, payload: object): Promise<boolean>;
+    async function postJson(url: `${typeof API}/check-in/receipt`, payload: object): Promise<CheckInReceipt>;
     async function postJson(url: `${typeof API}/discussion/replies/page`, payload: object): Promise<DiscussionReplyPage>;
     async function postJson(url: `${typeof API}/discussion/feed`, payload: object): Promise<DiscussionFeedPage>;
     async function postJson(url: `${typeof API}/discussion/thread`, payload: object): Promise<DiscussionThreadResult>;
@@ -10451,7 +10475,11 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             },
             body: JSON.stringify(payload)
         }, url === `${API}/check-in/receipt` ? 5000 : REQUEST_TIMEOUT_MS);
-        if (url === `${API}/check-in/receipt` && typeof data !== "boolean") throw invalidApiResponse(url);
+        if (url === `${API}/check-in/receipt`) {
+            if (typeof data === "boolean") return { received: data, photoNames: [] };
+            if (!hasProperties(data, "received", "photoNames") || typeof data.received !== "boolean" ||
+                !Array.isArray(data.photoNames) || !data.photoNames.every(name => typeof name === "string")) throw invalidApiResponse(url);
+        }
         if ((url === `${API}/signup` || url === `${API}/resend` || url === `${API}/stop-emails`) && !isEmailActionResult(data)) {
             throw new ApiTransportError("Couldn’t confirm the email was sent. Try again.");
         }
