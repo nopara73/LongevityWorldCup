@@ -552,6 +552,7 @@
             ? filter === eventName
             : typeof filter !== "string" && filter.key === metric);
         state.selectedFilter = tile?.[1] ?? eventName;
+        if (state.tab !== trafficOverviewTab && !state.selectedFilter) selectedDecision = params.get("decision");
         state.selectedSession = params.get("session");
         if (tile) state.selectedLabel = tile[0];
         else if (eventName) state.selectedLabel = primaryFunnelDefinitions().find(([name]) => name === eventName)?.[1] ?? eventName;
@@ -568,6 +569,7 @@
             ["selectedFlow", state.selectedFlow, "pheno"],
             ["event", typeof state.selectedFilter === "string" ? state.selectedFilter : "", ""],
             ["metric", typeof state.selectedFilter === "object" ? state.selectedFilter?.key ?? "" : "", ""],
+            ["decision", selectedDecision ?? "", ""],
             ["session", state.selectedSession || "", ""]
         ];
         values.forEach(([key, value, defaultValue]) => {
@@ -1647,7 +1649,6 @@
             selectedDecision = key;
             state.selectedFilter = null;
             state.selectedSession = null;
-            state.selectedLabel = label;
             renderDrilldown();
             el("drilldownTitle").focus({ preventScroll: true });
             el("drilldownTitle").scrollIntoView({ block: "nearest" });
@@ -2144,7 +2145,8 @@
 
     function renderDrilldown(explicitEvents?: DashboardEvent[]): void {
         const action = selectedDecision ? decisionEvidence.get(selectedDecision) : undefined;
-        if (selectedDecision && !action) {
+        if (action) state.selectedLabel = action.label;
+        else if (selectedDecision && dashboardLoadState === "ready") {
             selectedDecision = null;
             state.selectedSession = null;
             state.selectedLabel = "all events";
@@ -2261,8 +2263,16 @@
         return scopeEventsFor(defaultEvents(), state.tab, state.selectedFlow);
     }
 
-    function rawScopedEvents(): DashboardEvent[] {
-        return scopeEventsFor(state.events, state.tab, state.selectedFlow);
+    function exportEvents(): DashboardEvent[] {
+        const action = selectedDecision ? decisionEvidence.get(selectedDecision) : undefined;
+        if (!action) return selectedEvents(scopeEventsFor(state.events, state.tab, state.selectedFlow));
+
+        // An investigation can span flows and its page views represent entire bursts.
+        // Expand those groups back to the original rows in the dashboard's export order.
+        const evidence = selectedEvents(action.events);
+        const selected = new Set(evidence);
+        const pageViews = new Set(evidence.filter(isPageViewEvent).map(pageViewKey));
+        return state.events.filter(event => selected.has(event) || (isPageViewEvent(event) && pageViews.has(pageViewKey(event))));
     }
 
     function filterEvents(events: DashboardEvent[], filter: EventFilter): DashboardEvent[] {
@@ -2358,6 +2368,10 @@
         return ["site_page_viewed", "onboarding_entry_viewed", "onboarding_page_viewed", "challenge_page_viewed"].includes(event.eventName);
     }
 
+    function pageViewKey(event: DashboardEvent): string {
+        return [event.sessionHash, event.route || ""].join("|");
+    }
+
     function collapseRepeatedPageViewBursts(events: DashboardEvent[]): DashboardEvent[] {
         const collapsed: DashboardEvent[] = [];
         const pageViewsByRoute = new Map<string, CollapsedPageViewEvent>();
@@ -2367,7 +2381,7 @@
                 return;
             }
 
-            const key = [event.sessionHash, event.route || ""].join("|");
+            const key = pageViewKey(event);
             const existing = pageViewsByRoute.get(key);
             if (!existing) {
                 const copy: CollapsedPageViewEvent = Object.assign({}, event, {
@@ -3282,7 +3296,7 @@
             }
         }
 
-        const events = selectedEvents(rawScopedEvents());
+        const events = exportEvents();
         const headers: (keyof RawDashboardEvent)[] = ["occurredAtUtc", "sessionHash", "actorHash", "eventName", "flow", "route", "component", "step", "outcome", "errorCode", "durationMs", "deviceClass", "browserFamily", "referrerDomain", "source", "landingRoute", "firstReferrerDomain", "firstSource", "firstCampaign", "firstUtmSource", "firstUtmMedium", "firstUtmCampaign", "firstUtmTerm", "firstUtmContent", "aiProvider", "aiAttributionBasis"];
         const lines = [headers.join(",")].concat(events.map(e => headers.map(h => csv(e[h])).join(",")));
         const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
