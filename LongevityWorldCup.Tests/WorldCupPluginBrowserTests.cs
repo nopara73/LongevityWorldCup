@@ -348,9 +348,21 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         Assert.Empty(await page.Locator("#albumin").InputValueAsync());
         await paste.FillAsync(block);
         Assert.Equal(2, confirmations);
+        Assert.Equal("44", await page.Locator("#albumin").InputValueAsync());
+
+        // Opening the import link in this tab again must replace the receipt with fresh controls.
+        await page.EvaluateAsync("location.hash='import-results'");
+        await Assertions.Expect(box.GetByText("Paste", new() { Exact = true })).ToBeVisibleAsync();
+        await page.GoBackAsync();
+        await Assertions.Expect(box).ToHaveCountAsync(0);
+        await page.GoForwardAsync();
+        await box.GetByText("Paste", new() { Exact = true }).ClickAsync();
+        await paste.FillAsync(block.Replace("albumin 44", "albumin 45"));
+        Assert.Equal(3, confirmations);
+        Assert.Single(await page.Locator(".result-import.is-loaded").AllAsync());
         await page.ReloadAsync();
         await Assertions.Expect(page.Locator("#wbc")).ToHaveValueAsync("6");
-        Assert.Equal("44", await page.Locator("#albumin").InputValueAsync());
+        Assert.Equal("45", await page.Locator("#albumin").InputValueAsync());
         Assert.Empty(await page.Locator("#blood-draw-date").InputValueAsync());
         Assert.Equal(0, await page.Locator(".result-import").CountAsync());
     }

@@ -358,8 +358,10 @@ interface Window {
     function offerResultImport(controller: BioageBiomarkerEntryController): void {
         if (controller.isUpdate) return;
         const { form, clock } = controller;
-        const show = () => {
-            if (location.hash !== '#import-results' || form.querySelector('.result-import')) return;
+        const syncImport = () => {
+            // A same-tab link can reopen the importer after its controls became a receipt.
+            form.querySelector('.result-import')?.remove();
+            if (location.hash !== '#import-results') return;
             const box = document.createElement('section');
             box.className = 'result-import';
             box.setAttribute('aria-label', 'Load LWC results');
@@ -439,7 +441,7 @@ interface Window {
                 if (selected.size > 2048) return invalid();
                 try {
                     const text = await selected.text();
-                    if (box.contains(open)) load(text);
+                    if (open.isConnected) load(text);
                 } catch { invalid(); }
             };
             paste.onclick = () => {
@@ -453,8 +455,8 @@ interface Window {
                 if (text.trim()) load(text);
             };
         };
-        show();
-        window.addEventListener('hashchange', show);
+        syncImport();
+        window.addEventListener('hashchange', syncImport);
     }
 
     // Scoring and submission use the same draw. Historical values are comparison hints only.
