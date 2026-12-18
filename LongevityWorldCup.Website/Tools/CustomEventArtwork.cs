@@ -71,6 +71,11 @@ public sealed record CustomEventArtwork(string AssetPath, string AltText, string
                 "Valérie Orsoni against the Golden Gate Bridge in the fog at sunset. The cover reads “Longevity World Cup”, “Valérie Orsoni” and “Le Petit Journal”.",
                 InstagramAssetPath: "assets/social/valerie-orsoni-lepetitjournal-20261216-instagram.png",
                 Credit: new("Le Petit Journal", XHandle: "@lepetitjournal", InstagramHandle: "@lepetitjournalcom", ThreadsHandle: "@lepetitjournalcom")),
+            ("www.youtube.com", "/watch") when link.Query == "?v=MOn4UzMVJkk" => new("assets/social/valerie-orsoni-raadfest-20261217-v2.png",
+                "Valérie Orsoni with frost on her eyelashes and white earmuffs beside the headline “How I became #1 on The Longevity World Cup”. The #1 is in gold.",
+                PreviewTitle: "How I became #1 on The Longevity World Cup",
+                InstagramAssetPath: "assets/social/valerie-orsoni-raadfest-20261217-v2-instagram.png",
+                Credit: new("RAADfest", XHandle: "@raadfest (@rlecoalition)", InstagramHandle: "RAADfest (@rlecoalition)", ThreadsHandle: "RAADfest (@rlecoalition)")),
             _ => null
         };
     }

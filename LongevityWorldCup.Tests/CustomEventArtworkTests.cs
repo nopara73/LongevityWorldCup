@@ -17,11 +17,13 @@ public sealed class CustomEventArtworkTests(TestWebApplicationFactory factory)
     private const string StoryUrl = "https://nopara73.medium.com/crossfit-vs-hyrox-4d151061c611";
     private const string StoryRaw = "CrossFit vs HYROX\n\nWhat can Longevity World Cup learn from their growth?\n\n[Read the story](" + StoryUrl + ")";
     private const string OrsoniInterview = "https://lepetitjournal.com/san-francisco/communaute/valerie-orsoni-la-francaise-de-san-francisco-devenue-une-reference-mondiale-de-la-longevite-462110";
+    private const string OrsoniTalk = "https://www.youtube.com/watch?v=MOn4UzMVJkk";
 
     [Theory]
     [InlineData("https://longevityclinic.guide/athletes/zhivko-gichev/", "clinic-guide-zhivko-qa-20261207")]
     [InlineData("https://longevityclinic.guide/how-to-lower-biological-age/", "clinic-guide-athlete-comparison-20261208")]
     [InlineData(OrsoniInterview, "valerie-orsoni-lepetitjournal-20261216")]
+    [InlineData(OrsoniTalk, "valerie-orsoni-raadfest-20261217-v2")]
     public void CoverageAnnouncement_UsesBothApprovedArtworkFormatsAndKeepsItsSource(string source, string file)
     {
         var raw = $"[Original article]({source})";
@@ -33,6 +35,20 @@ public sealed class CustomEventArtworkTests(TestWebApplicationFactory factory)
         Assert.Equal(CustomEventPostMode.Artwork, plan.Mode);
         Assert.Equal(source, plan.EventUrl);
         Assert.Equal($"Original article\n\n{source}", plan.PostText);
+    }
+
+    [Fact]
+    public void TalkArtworkAndCredits_AreSpecificToTheLinkedVideo()
+    {
+        var raw = $"[Talk]({OrsoniTalk}) — [mention](valerie_orsoni) at RAADfest";
+        var other = raw.Replace("MOn4UzMVJkk", "MOn4UzMVJkK");
+        Assert.Null(CustomEventArtwork.ForLinkedPage(other));
+        Assert.DoesNotContain("@raadfest", XCustomEventPost.BuildPlan("event", other).PostText);
+        Assert.Equal($"Talk — @valerieorsoni at @raadfest (@rlecoalition)\n\n{OrsoniTalk}",
+            XCustomEventPost.BuildPlan("event", raw, _ => "@valerieorsoni").PostText);
+        var caption = $"Talk — @valerieorsoni at RAADfest (@rlecoalition)\n\n{OrsoniTalk}";
+        Assert.Equal(caption, CustomEventSocialComposer.BuildThreadsPlan("event", raw, _ => "@valerieorsoni", includeEventUrl: true).PostText);
+        Assert.Equal(caption, InstagramPost.BuildPlan("event", raw, _ => "@valerieorsoni", visibleOnWebsite: true).PostText);
     }
 
     [Fact]
