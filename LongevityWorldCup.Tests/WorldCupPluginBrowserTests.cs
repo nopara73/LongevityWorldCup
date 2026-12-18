@@ -275,6 +275,39 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
     }
 
     [Fact]
+    public async Task LocalProofPdfKeepsEditedPageWhenTheNextPageCannotRender()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await page.SetContentAsync("""
+            <style>
+                @page { size: 5in 6in; }
+                @page large { size: 16in 24in; }
+                .large { page: large; break-before: page; }
+            </style>
+            <div>Patient ID: T123456</div>
+            <div class="large">Oversized scan</div>
+            """);
+        var pdf = await page.PdfAsync(new() { PreferCSSPageSize = true });
+        await page.GotoAsync(new Uri(App.BaseAddress, "/plugin/censor").AbsoluteUri);
+        await page.Locator("#file").SetInputFilesAsync(new FilePayload { Name = "mixed.pdf", MimeType = "application/pdf", Buffer = pdf });
+        await page.GetByText("Mask 1 possible ID").ClickAsync();
+        await page.Locator("#next").ClickAsync();
+        await page.GetByText("Unable to prepare this page", new() { Exact = false }).WaitForAsync();
+
+        Assert.True(await page.Locator("#work").IsVisibleAsync());
+        Assert.Equal("1 / 2", await page.Locator("#counter").InnerTextAsync());
+        Assert.Single(await page.Locator("rect[data-area]").AllAsync());
+        await page.Locator("#review").ClickAsync();
+        await page.Locator("dialog[open]").WaitForAsync();
+        Assert.Equal("proof_1.png", await page.Locator("#download").GetAttributeAsync("download"));
+        Assert.DoesNotContain("No details hidden", await page.Locator("#notice").InnerTextAsync());
+        await page.Locator("#edit").ClickAsync();
+        await page.Locator(".proof-edit-undo").ClickAsync();
+        await page.GetByText("Mask 1 possible ID").WaitForAsync();
+    }
+
+    [Fact]
     public async Task ImportDoesNotMergeOrSilentlyOverwriteABrowserDraft()
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });

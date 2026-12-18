@@ -29,6 +29,7 @@ function reset(): void {
     dialog.close();
     releasePreview();
     editor?.dispose();
+    surface.replaceChildren();
     editor = page = undefined;
     image?.close();
     image = undefined;
@@ -104,49 +105,59 @@ async function findIds(sheet: Awaited<ReturnType<PdfDocument['getPage']>>, bound
     return result;
 }
 
-async function raster(bounds?: Area): Promise<HTMLCanvasElement> {
-    suggestions = [];
+async function raster(number: number, cropMode: boolean, bounds?: Area): Promise<{ canvas: HTMLCanvasElement; suggestions: Area[] }> {
+    let suggestions: Area[] = [];
     if (pdf) {
-        const sheet = await pdf.getPage(index);
+        const sheet = await pdf.getPage(number);
         const viewport = sheet.getViewport({ scale: 3 });
         const context = canvasFor(Math.ceil(viewport.width), Math.ceil(viewport.height));
         await sheet.render({ canvasContext: context, viewport }).promise;
-        if (!cropping) suggestions = await findIds(sheet, bounds ?? {
+        if (!cropMode) suggestions = await findIds(sheet, bounds ?? {
             x: 0, y: 0, width: context.canvas.width, height: context.canvas.height
         }).catch(() => []);
-        if (!bounds) return context.canvas;
+        if (!bounds) return { canvas: context.canvas, suggestions };
         const cropped = canvasFor(bounds.width, bounds.height);
         cropped.drawImage(context.canvas, -bounds.x, -bounds.y);
         context.canvas.width = 0;
-        return cropped.canvas;
+        return { canvas: cropped.canvas, suggestions };
     }
     const context = canvasFor(bounds?.width ?? image!.width, bounds?.height ?? image!.height);
     context.drawImage(image!, -(bounds?.x ?? 0), -(bounds?.y ?? 0));
-    return context.canvas;
+    return { canvas: context.canvas, suggestions };
 }
 
-async function show(number: number, cropMode = false): Promise<void> {
-    editor?.dispose();
-    index = number;
-    cropping = cropMode;
-    const saved = marks.get(index) ?? { masks: [] };
-    marks.set(index, saved);
-    const canvas = await raster(saved.crop);
+async function show(number: number, cropMode = false, saved: Marks = marks.get(number) ?? { masks: [] }): Promise<void> {
+    // Keep the current page and its undo history until the replacement renders and decodes.
+    const { canvas, suggestions: nextSuggestions } = await raster(number, cropMode, saved.crop);
+    if (!pdf && !image) return;
     const source = canvas.toDataURL('image/png');
     canvas.width = 0;
     if (!source.startsWith('data:image/png')) throw new Error('Cannot render page');
-    page = newProofEditPage(source);
-    if (!cropping) page.areas = saved.masks.map(area => ({ ...area }));
-    editor = new ProofRedaction(changed => {
-        if (!cropping) saved.masks = changed.areas.map(area => ({ ...area }));
+    const nextPage = newProofEditPage(source);
+    if (!cropMode) nextPage.areas = saved.masks.map(area => ({ ...area }));
+    const nextEditor = new ProofRedaction(changed => {
+        if (!cropMode) saved.masks = changed.areas.map(area => ({ ...area }));
         update();
     }, () => {});
-    surface.classList.toggle('cropping', cropping);
-    surface.append(editor.element, editor.controls);
+    surface.replaceChildren(nextEditor.element, nextEditor.controls);
     picker.hidden = true;
     work.hidden = clear.hidden = false;
-    await editor.show(number, page);
-    if (!editor.ready) throw new Error('Cannot open page');
+    try {
+        await nextEditor.show(number, nextPage);
+        if (!nextEditor.ready) throw new Error('Cannot open page');
+    } catch (error) {
+        nextEditor.dispose();
+        if (editor) surface.replaceChildren(editor.element, editor.controls);
+        throw error;
+    }
+    editor?.dispose();
+    editor = nextEditor;
+    page = nextPage;
+    index = number;
+    cropping = cropMode;
+    suggestions = nextSuggestions;
+    marks.set(index, saved);
+    surface.classList.toggle('cropping', cropping);
     update();
 }
 
@@ -174,8 +185,8 @@ async function check(): Promise<void> {
         const area = page.areas[0];
         if (!area || page.areas.length !== 1) return;
         const x = Math.floor(area.x), y = Math.floor(area.y);
-        marks.get(index)!.crop = { x, y, width: Math.ceil(area.x + area.width) - x, height: Math.ceil(area.y + area.height) - y };
-        await show(index);
+        const crop = { x, y, width: Math.ceil(area.x + area.width) - x, height: Math.ceil(area.y + area.height) - y };
+        await show(index, false, { crop, masks: [] });
         return;
     }
     // Render the exact displayed pixels, including for pages with no masks.
@@ -209,7 +220,7 @@ back.onclick = () => run(() => show(index - 1));
 next.onclick = () => run(() => show(index + 1));
 crop.onclick = () => run(async () => {
     const saved = marks.get(index)!;
-    if (saved.crop) { delete saved.crop; await show(index); }
+    if (saved.crop) await show(index, false, { masks: [] });
     else await show(index, !cropping);
 });
 review.onclick = () => run(check);
