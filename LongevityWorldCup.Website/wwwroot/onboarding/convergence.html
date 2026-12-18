@@ -314,12 +314,33 @@
             aspect-ratio: 1;
         }
 
+        /* Until it is saved, the photo stage keeps that seat empty, so the
+           portrait has one place to land and nothing below moves when it does. */
+        body[data-convergence-stage="4"]:not(.convergence-has-portrait) .convergence-visual::before {
+            content: "\f007" / "";
+            position: absolute;
+            left: var(--convergence-card-pad);
+            bottom: -48px;
+            z-index: 1;
+            display: grid;
+            place-items: center;
+            width: 112px;
+            height: 112px;
+            border: 4px solid var(--lwc-surface, #fff);
+            border-radius: 50%;
+            background: var(--lwc-surface-muted, #eef2f5);
+            box-shadow: var(--lwc-shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.08));
+            box-sizing: border-box;
+            color: var(--lwc-subtle, var(--lwc-muted, #64748b));
+            font: 900 2.75rem/1 "Font Awesome 6 Free", "Font Awesome 5 Free";
+        }
+
         /* Step meter and title */
         .convergence-stage-head {
             padding: min(var(--convergence-card-pad), 22px) var(--convergence-card-pad) 0;
         }
 
-        body.convergence-has-portrait[data-convergence-stage="4"] .convergence-stage-head {
+        body[data-convergence-stage="4"] .convergence-stage-head {
             padding-top: calc(48px + var(--convergence-card-pad));
         }
 
@@ -447,6 +468,27 @@
 
         .convergence-upload-guidance li + li {
             margin-top: 0.2rem;
+        }
+
+        /* A card with room reads the three headshot rules as one line, so the
+           photo stage's empty seat costs no screen space and the choice of
+           photo stays in the first screen. */
+        #uploadPart {
+            container: headshot / inline-size;
+        }
+
+        @container headshot (min-width: 32rem) {
+            .convergence-upload-guidance {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.2rem 1.4rem;
+                padding-inline-start: 1rem;
+                list-style-position: inside;
+            }
+
+            .convergence-upload-guidance li + li {
+                margin-top: 0;
+            }
         }
 
         #uploadPart > p {

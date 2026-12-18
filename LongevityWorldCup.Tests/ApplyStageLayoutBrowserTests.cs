@@ -1,4 +1,6 @@
 using Microsoft.Playwright;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
 using static LongevityWorldCup.Tests.FlowActionDockBrowserTests;
@@ -141,4 +143,97 @@ public sealed class ApplyStageLayoutBrowserTests(
             await ExpectNoHorizontalOverflowAsync(page);
         }
     }
+
+    [Theory]
+    [InlineData(1440, 900, false)]
+    [InlineData(390, 844, true)]
+    [InlineData(320, 640, false)]
+    public async Task PhotoStage_GivesThePortraitOneSeatThatTheSavedPhotoFills(int width, int height, bool dark)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height },
+            ReducedMotion = ReducedMotion.Reduce,
+            ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
+            IsMobile = width < 600,
+            HasTouch = width < 600
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/apply?fake=1");
+        await page.WaitForFunctionAsync("() => !document.getElementById('nextButton').disabled");
+        await page.EvaluateAsync("() => { profilePic = null; currentStage = 4; goToStage(4); }");
+        await page.WaitForFunctionAsync("() => document.body.dataset.convergenceStage === '4'");
+
+        var empty = await MeasurePhotoStageAsync(page);
+        Assert.True(empty.Seat.Length == 4, $"{width}px: before a photo, the banner should already hold the portrait's empty seat.");
+        Assert.Equal(0, empty.Photos);
+        Assert.False(empty.CardPortrait, "On the photo stage the card should not keep a second portrait seat.");
+
+        var webRoot = App.Services.GetRequiredService<IWebHostEnvironment>().WebRootPath;
+        await page.Locator("#profilePicInput").SetInputFilesAsync(
+            Path.Combine(webRoot, "assets", "content-images", "play-athlete-placeholder.jpg"));
+        await page.WaitForFunctionAsync("() => document.getElementById('cropperImage').cropper?.ready && !document.getElementById('cropButton').disabled");
+        await page.Locator("#cropButton").ClickAsync();
+        await page.WaitForFunctionAsync("() => document.body.classList.contains('convergence-has-portrait') && !applicationProfilePending");
+        await Assertions.Expect(page.Locator("#croppingPart")).ToBeHiddenAsync();
+
+        var saved = await MeasurePhotoStageAsync(page);
+        Assert.Empty(saved.Seat);
+        Assert.True(saved.Photos == 1, $"{width}px: the saved photo should show once on the photo stage, not {saved.Photos} times.");
+        Assert.False(saved.CardPortrait);
+        for (var i = 0; i < 4; i++)
+            Assert.True(Math.Abs(saved.Portrait[i] - empty.Seat[i]) <= 1,
+                $"{width}px: the photo should land in the seat ({string.Join(", ", empty.Seat)} vs {string.Join(", ", saved.Portrait)}).");
+        Assert.True(Math.Abs(saved.TitleTop - empty.TitleTop) <= 0.5,
+            $"{width}px: the title moved {saved.TitleTop - empty.TitleTop}px when the photo landed.");
+        Assert.True(Math.Abs(saved.ChoiceTop - empty.ChoiceTop) <= 0.5,
+            $"{width}px: the photo choice moved {saved.ChoiceTop - empty.ChoiceTop}px when the photo landed.");
+        await ExpectNoHorizontalOverflowAsync(page);
+
+        // From the next step on, the card carries the portrait again.
+        await page.Locator("#nextButton").ClickAsync();
+        await page.WaitForFunctionAsync("() => document.body.dataset.convergenceStage === '5'");
+        var portrait = page.Locator(".apply-card-portrait img");
+        await Assertions.Expect(portrait).ToBeVisibleAsync();
+        Assert.Equal(await page.EvaluateAsync<string>("() => profilePic"), await portrait.GetAttributeAsync("src"));
+    }
+
+    public sealed class PhotoStage
+    {
+        public double[] Seat { get; set; } = [];
+        public double[] Portrait { get; set; } = [];
+        public int Photos { get; set; }
+        public bool CardPortrait { get; set; }
+        public double TitleTop { get; set; }
+        public double ChoiceTop { get; set; }
+    }
+
+    private static Task<PhotoStage> MeasurePhotoStageAsync(IPage page) => page.EvaluateAsync<PhotoStage>(
+        """
+        () => {
+            const shown = element => {
+                const box = element.getBoundingClientRect();
+                return box.width > 0 && box.height > 0 && getComputedStyle(element).visibility !== 'hidden';
+            };
+            const visual = document.querySelector('.convergence-visual');
+            const seat = getComputedStyle(visual, '::before');
+            let seatBox = [];
+            if (seat.content !== 'none' && seat.display !== 'none') {
+                const box = visual.getBoundingClientRect(), size = parseFloat(seat.height);
+                const bottom = box.bottom - parseFloat(seat.bottom);
+                seatBox = [box.left + parseFloat(seat.left), bottom - size, parseFloat(seat.width), size];
+            }
+            const image = document.getElementById('profileImage');
+            const imageBox = image.getBoundingClientRect();
+            const photo = profilePic;
+            return {
+                Seat: seatBox,
+                Portrait: shown(image) ? [imageBox.left, imageBox.top, imageBox.width, imageBox.height] : [],
+                Photos: photo ? [...document.images].filter(img => img.getAttribute('src') === photo && shown(img)).length : 0,
+                CardPortrait: shown(document.querySelector('.apply-card-portrait')),
+                TitleTop: document.getElementById('applicationStageTitle').getBoundingClientRect().top + scrollY,
+                ChoiceTop: document.getElementById('uploadButton').getBoundingClientRect().top + scrollY
+            };
+        }
+        """);
 }
