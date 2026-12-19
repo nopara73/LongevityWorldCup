@@ -6,6 +6,7 @@
  * - Fields answer focus with a ring that closes in and a label that lights up;
  *   a field that is done earns a quiet check.
  * - The photo and proof stages light up when files are dragged over the card.
+ * - The proof stage's pages and tracker form one sheet, the tracker in columns.
  * - A saved portrait opens in the banner like an iris.
  * - The review page settles in order: the links between visible steps,
  *   then the contact address. A confirmed payment crosses its line.
@@ -283,6 +284,43 @@ body[data-convergence-stage="7"] .convergence-stage-layout .sub-progress-contain
 @keyframes apply-drop-bob {
     from { translate: 0 3px; }
     to { translate: 0 -5px; }
+}
+
+/* ---------- Proof stage: pages and tracker as one sheet ---------- */
+
+/* Once pages arrive, the tracker continues the pages panel: one border, one
+   radius, its band as the seam, instead of a second box stacked below. */
+body[data-convergence-stage] #proofImageContainer:has(.proof-page-grid > *):has(+ #biomarker-checklist:not(:empty)) {
+    border-bottom: 0;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+    box-shadow: none;
+}
+
+body[data-convergence-stage] #proofImageContainer:has(.proof-page-grid > *) + #biomarker-checklist:not(:empty) {
+    margin-top: 0;
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+}
+
+/* On /proofs the tracker is a side column. Here it spans the whole card, so
+   its items share that width in as many readable columns as fit: two on a
+   tablet or desktop card, one on a phone or at large text. Each item stays a
+   44px row with a square box, and a confirmed item keeps its wash. */
+body[data-convergence-stage] #biomarker-checklist .proof-tracker-group {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr));
+    column-gap: var(--lwc-space-2);
+}
+
+body[data-convergence-stage] #biomarker-checklist .proof-tracker-group > div {
+    display: grid;
+    min-width: 0;
+}
+
+body[data-convergence-stage] #biomarker-checklist .biomarker-item > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 /* ---------- The portrait opens in the banner ---------- */

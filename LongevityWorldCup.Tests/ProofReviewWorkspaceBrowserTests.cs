@@ -293,11 +293,171 @@ public sealed class ProofReviewWorkspaceBrowserTests(PlaywrightBrowserFixture br
         await boxes.Nth(3).UncheckAsync();
         await Assertions.Expect(tracker).Not.ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-complete"));
 
+        // Normal motion should still confirm a keyboard toggle without measuring
+        // the checkbox for a second effect or replacing the focused input.
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+        await boxes.Last.FocusAsync();
+        await boxes.Last.EvaluateAsync("""
+            box => {
+                const measure = box.getBoundingClientRect.bind(box);
+                box.geometryReads = 0;
+                box.getBoundingClientRect = () => { box.geometryReads++; return measure(); };
+            }
+            """);
+        await page.Keyboard.PressAsync("Space");
+        Assert.True(await page.EvaluateAsync<bool>("window.LwcMotion.enabled()"));
+        await Assertions.Expect(boxes.Last).ToBeCheckedAsync();
+        await Assertions.Expect(boxes.Last).ToBeFocusedAsync();
+        Assert.Equal(0, await boxes.Last.EvaluateAsync<int>("box => box.geometryReads"));
+
+        // On /apply the tracker continues the pages panel, so its rounded corners are at the bottom.
         var shape = await tracker.EvaluateAsync<double[]>(
-            "e => { const s = getComputedStyle(e); return [parseFloat(s.borderTopLeftRadius), parseFloat(s.borderTopWidth), parseFloat(s.borderLeftWidth)]; }");
+            "e => { const s = getComputedStyle(e); return [parseFloat(s.borderBottomLeftRadius), parseFloat(s.borderTopWidth), parseFloat(s.borderLeftWidth)]; }");
         Assert.True(shape[0] >= 8 && shape[1] >= 1 && Math.Abs(shape[1] - shape[2]) < 0.5,
             "The tracker should be the same evenly bordered card as the proof pages, not a railed note.");
         await ExpectNoHorizontalOverflowAsync(page);
+    }
+
+    // On /apply the tracker spans the stage card. Once pages arrive it continues their panel
+    // as one sheet, and its items share the card's width in as many columns as stay readable.
+    // Every box is a square and every row a 44px target.
+    [Theory]
+    [InlineData(1440, 900, false, 2)]
+    [InlineData(768, 1024, true, 2)]
+    [InlineData(390, 844, false, 1)]
+    [InlineData(320, 640, true, 1)]
+    public async Task Apply_PagesAndTrackerFormOneSheetWithTheTrackerAcrossTheCard(int width, int height, bool dark, int columns)
+    {
+        await using var context = await CreateContextAsync(width, dark, height);
+        var page = await ProofReviewBrowserTests.PrepareAsync(context, onboarding: true, fullTracker: true);
+        await ClearSampleAsync(page);
+        var scenario = $"{width}x{height}";
+
+        var alone = await MeasureProofSheetAsync(page);
+        Assert.False(alone.PagesShown);
+        Assert.True(alone.TrackerTopRadius >= 8, $"{scenario}: without pages the tracker should keep its own rounded top.");
+
+        await UploadAsync(page, CreatePages(2));
+        var sheet = await MeasureProofSheetAsync(page);
+        Assert.True(sheet.PagesShown);
+        Assert.True(Math.Abs(sheet.Seam) <= 0.5, $"{scenario}: the tracker should continue the pages panel, not sit {sheet.Seam}px below it.");
+        Assert.Equal(0, sheet.PagesBottomRadius);
+        Assert.Equal(0, sheet.PagesBottomBorder);
+        Assert.Equal(0, sheet.TrackerTopRadius);
+        Assert.True(sheet.TrackerBottomRadius >= 8, $"{scenario}: the sheet should close with rounded corners.");
+        Assert.True(sheet.EdgeDelta < 1, $"{scenario}: pages and tracker should share both edges ({sheet.EdgeDelta}px apart).");
+
+        Assert.Equal(22, sheet.Markers);
+        Assert.Equal(columns, sheet.Columns);
+        Assert.Equal((sheet.Markers + columns - 1) / columns, sheet.MarkerRows);
+        Assert.True(sheet.LargestBoxSide <= 24 && sheet.BoxSkew < 1,
+            $"{scenario}: every tracker box should be a small square, not a {sheet.LargestBoxSide}px bar.");
+        Assert.True(sheet.ShortestRow >= 44, $"{scenario}: every tracker row should stay a 44px target ({sheet.ShortestRow}px).");
+        Assert.Equal(0, sheet.Clipped);
+
+        while (await page.Locator(".proof-page-remove").CountAsync() > 0)
+            await page.Locator(".proof-page-remove").First.ClickAsync();
+        var emptied = await MeasureProofSheetAsync(page);
+        Assert.False(emptied.PagesShown);
+        Assert.True(emptied.TrackerTopRadius >= 8, $"{scenario}: removing every page should give the tracker its rounded top back.");
+        await ExpectNoHorizontalOverflowAsync(page);
+    }
+
+    public sealed class ProofSheet
+    {
+        public bool PagesShown { get; set; }
+        public double Seam { get; set; }
+        public double PagesBottomRadius { get; set; }
+        public double PagesBottomBorder { get; set; }
+        public double TrackerTopRadius { get; set; }
+        public double TrackerBottomRadius { get; set; }
+        public double EdgeDelta { get; set; }
+        public int Markers { get; set; }
+        public int Columns { get; set; }
+        public int MarkerRows { get; set; }
+        public double LargestBoxSide { get; set; }
+        public double BoxSkew { get; set; }
+        public double ShortestRow { get; set; }
+        public int Clipped { get; set; }
+    }
+
+    private static Task<ProofSheet> MeasureProofSheetAsync(IPage page) => page.EvaluateAsync<ProofSheet>(
+        """
+        () => {
+            const pages = document.getElementById('proofImageContainer');
+            const tracker = document.getElementById('biomarker-checklist');
+            const p = pages.getBoundingClientRect(), t = tracker.getBoundingClientRect();
+            const ps = getComputedStyle(pages), ts = getComputedStyle(tracker);
+            const items = [...tracker.querySelectorAll('.biomarker-item')];
+            const markers = [...tracker.querySelectorAll('.proof-tracker-group:not(.proof-tracker-group--context) .biomarker-item')]
+                .map(item => item.getBoundingClientRect());
+            const boxes = [...tracker.querySelectorAll('.biomarker-checkbox')].map(box => box.getBoundingClientRect());
+            return {
+                PagesShown: ps.display !== 'none' && p.height > 0,
+                Seam: t.top - p.bottom,
+                PagesBottomRadius: parseFloat(ps.borderBottomLeftRadius),
+                PagesBottomBorder: parseFloat(ps.borderBottomWidth),
+                TrackerTopRadius: parseFloat(ts.borderTopLeftRadius),
+                TrackerBottomRadius: parseFloat(ts.borderBottomLeftRadius),
+                EdgeDelta: Math.abs(p.left - t.left) + Math.abs(p.right - t.right),
+                Markers: markers.length,
+                Columns: new Set(markers.map(rect => Math.round(rect.left))).size,
+                MarkerRows: new Set(markers.map(rect => Math.round(rect.top))).size,
+                LargestBoxSide: Math.max(...boxes.flatMap(rect => [rect.width, rect.height])),
+                BoxSkew: Math.max(...boxes.map(rect => Math.abs(rect.width - rect.height))),
+                ShortestRow: Math.min(...items.map(item => item.getBoundingClientRect().height)),
+                Clipped: items.filter(item => {
+                    const label = item.querySelector('span');
+                    return label.scrollWidth > label.clientWidth + 1 || item.getBoundingClientRect().right > t.right + 0.5;
+                }).length
+            };
+        }
+        """);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Viewer_KeepsTheSelectedPageInViewAcrossLongTitlesAndRemoval(bool onboarding)
+    {
+        await using var context = await CreateContextAsync(320, dark: true, height: 640);
+        var page = await ProofReviewBrowserTests.PrepareAsync(context, onboarding);
+        await ClearSampleAsync(page);
+        var files = CreatePages(6);
+        files[^1].Name = "Laboratory report, chemistry and full blood count, collection June 19, 2026, supplemental values and reference ranges, specimen 06.png";
+        await UploadAsync(page, files);
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await page.Locator(".proof-page-preview").First.PressAsync("Enter");
+        await ProofReviewBrowserTests.EditorReadyAsync(page);
+        Assert.True(await page.Locator(".proof-review-dialog").EvaluateAsync<bool>(
+            "d => d.scrollHeight <= d.clientHeight + 1 && d.scrollWidth <= d.clientWidth + 1"),
+            "A short filename should leave room for the whole editor.");
+        var thumbs = page.Locator(".proof-review-thumb");
+        await thumbs.First.PressAsync("End");
+        await Assertions.Expect(page.Locator(".proof-review-toolbar h2")).ToHaveTextAsync(files[^1].Name);
+        await ProofReviewBrowserTests.EditorReadyAsync(page);
+        var report = (await page.Locator(".proof-edit-sheet img").BoundingBoxAsync())!;
+        Assert.True(report.Height > (await thumbs.Last.BoundingBoxAsync())!.Height,
+            "A wrapped filename should not shrink the report below thumbnail size.");
+        await ExpectVisibleFocusAsync(thumbs.Last);
+
+        await page.Keyboard.PressAsync("Escape");
+        await ExpectVisibleFocusAsync(page.Locator(".proof-page-preview").Last);
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.PressAsync("Enter");
+        var remove = page.Locator(".proof-page-remove");
+        await Assertions.Expect(remove).ToHaveCountAsync(5);
+        await ExpectVisibleFocusAsync(remove.Last);
+
+        static async Task ExpectVisibleFocusAsync(ILocator control)
+        {
+            await Assertions.Expect(control).ToBeFocusedAsync();
+            Assert.True(await control.EvaluateAsync<bool>("""
+                e => {
+                    const r = e.getBoundingClientRect();
+                    return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+                }
+                """), "The selected proof control must be visible, clear of the header and action dock.");
+        }
     }
 
     [Theory]
