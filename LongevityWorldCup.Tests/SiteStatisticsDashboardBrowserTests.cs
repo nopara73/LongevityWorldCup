@@ -304,6 +304,72 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         Assert.Contains("range=7d", page.Url);
     }
 
+    [Theory]
+    [InlineData("Page views")]
+    [InlineData("Friction")]
+    [InlineData("Error rate")]
+    public async Task Dashboard_GroupedMetricsKeepTheirEventsAcrossExportFiltersAndReload(string metric)
+    {
+        using var client = new HttpClient { BaseAddress = App.BaseAddress };
+        await PostEventAsync(client, "onboarding_page_viewed", "pheno", "first-session", "/pheno-age", "calculator", "viewed");
+        await PostEventAsync(client, "onboarding_entry_viewed", "onboarding", "other-session", "/join", "join_game", "viewed");
+        await PostEventAsync(client, "calculator_started", "pheno", "first-session", "/pheno-age", "calculator", "started");
+        await PostEventAsync(client, "client_error_observed", "site", "other-session", "/join", "client", "failed", errorCode: "test-error");
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString(), AcceptDownloads = true });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/internal/site-statistics.html?tab=Source+Quality");
+        await page.Locator("#outcomeStrip").GetByText(metric, new() { Exact = true }).ClickAsync();
+        string[] expected = metric == "Page views" ? ["onboarding_entry_viewed", "onboarding_page_viewed"] : ["client_error_observed"];
+        var samples = page.Locator("#eventSamples .sample-main strong");
+        await Assertions.Expect(samples).ToHaveCountAsync(expected.Length);
+        var download = await page.RunAndWaitForDownloadAsync(() => page.Locator("#statsExport").ClickAsync());
+        var rows = await File.ReadAllLinesAsync((await download.PathAsync())!);
+        Assert.Equal(expected, rows.Skip(1).Select(row => row.Split(',')[3]).Order());
+
+        await page.Locator("#statsDevice").SelectOptionAsync("desktop");
+        await Assertions.Expect(page.Locator("#statsExport")).ToBeEnabledAsync();
+        Assert.Equal(expected, (await samples.AllTextContentsAsync()).Order());
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator("#drilldownTitle")).ToHaveTextAsync(metric);
+        Assert.Equal(expected, (await samples.AllTextContentsAsync()).Order());
+        await page.Locator("#resetDrilldown").ClickAsync();
+        await Assertions.Expect(samples).ToContainTextAsync(["calculator_started"]);
+    }
+
+    [Fact]
+    public async Task Dashboard_InvestigationLinkAndExportKeepOnlyItsEvidenceIncludingRepeatedViews()
+    {
+        using var client = new HttpClient { BaseAddress = App.BaseAddress };
+        await SeedNoisyJoinEventsAsync(client);
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString(), AcceptDownloads = true });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/internal/site-statistics.html?tab=Onboarding+Diagnostics");
+        const string title = "Join track selection bottleneck";
+        await page.Locator("#decisionBrief").GetByText(title).ClickAsync();
+        await Assertions.Expect(page.Locator("#drilldownTitle")).ToHaveTextAsync(title);
+
+        async Task<string[]> ExportAsync()
+        {
+            var download = await page.RunAndWaitForDownloadAsync(() => page.Locator("#statsExport").ClickAsync());
+            var rows = await File.ReadAllLinesAsync((await download.PathAsync())!);
+            return rows.Skip(1).Select(row => row.Split(',')[3]).ToArray();
+        }
+
+        // The evidence excludes the successful session's entry and an unrelated track selection.
+        var events = await ExportAsync();
+        Assert.Equal(32, events.Count(name => name == "onboarding_entry_viewed"));
+        Assert.Single(events, name => name == "onboarding_clock_selected");
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator("#drilldownTitle")).ToHaveTextAsync(title);
+        await page.Locator("#eventSamples").GetByText("burst x30").ClickAsync();
+        Assert.Equal(30, (await ExportAsync()).Length);
+        await page.Locator("#resetDrilldown").ClickAsync();
+        Assert.Equal(35, (await ExportAsync()).Length);
+        Assert.DoesNotContain("decision=", page.Url);
+    }
+
     [Fact]
     public async Task Dashboard_RendersRedactedOnboardingAndChallengeDrilldowns()
     {

@@ -28,7 +28,7 @@ public sealed class PublicStandingsService(IAthleteSnapshotProvider athletes, Ti
             var rows = board.Select("/leaderboard", QueryCollection.Empty).Snapshot.Rows.Take(8)
                 .Select(row => new PublicStanding(row.Rank, row.DisplayName, row.AthletePath,
                     row.LeaderboardThumbnailUrl, row.EffectiveAgeReductionYears, row.MetricDecimals,
-                    LastMonthPlacement(bySlug[row.Slug].Source))).ToArray();
+                    PreviousPlacement(bySlug[row.Slug].Source, PlacementPeriod.Monthly))).ToArray();
             _cached = new PublicStandings(Array.AsReadOnly(rows),
                 PublicGetCacheHeaders.BuildWeakJsonETag(rows));
             _sourceKey = key;
@@ -36,8 +36,8 @@ public sealed class PublicStandingsService(IAthleteSnapshotProvider athletes, Ti
         }
     }
 
-    // Placements are [yesterday, last week, last month, last year]. Unknown is not zero.
-    private static int? LastMonthPlacement(JsonObject athlete)
+    // The same saved periods drive the home board and queries about movement.
+    internal static int? PreviousPlacement(JsonObject athlete, PlacementPeriod period)
     {
         var node = athlete["Placements"];
         if (node is JsonValue text && text.TryGetValue<string>(out var raw))
@@ -45,8 +45,8 @@ public sealed class PublicStandingsService(IAthleteSnapshotProvider athletes, Ti
             try { node = JsonNode.Parse(raw); }
             catch (JsonException) { return null; }
         }
-        return node is JsonArray placements && placements.Count > 2
-            && placements[2] is JsonValue month && month.TryGetValue<int>(out var rank) && rank > 0
+        return node is JsonArray placements && (uint)period < placements.Count
+            && placements[(int)period] is JsonValue value && value.TryGetValue<int>(out var rank) && rank > 0
                 ? rank : null;
     }
 }

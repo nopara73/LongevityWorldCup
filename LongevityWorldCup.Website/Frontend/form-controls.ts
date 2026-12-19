@@ -463,10 +463,13 @@ interface Window {
     function start(): void {
         refresh();
         watchFeedback();
+        // Swagger renders its own fields. Its incremental updates don't change
+        // site labels and shouldn't force layout while an operation opens.
+        const apiDocs = document.querySelector(".api-docs-document");
         // Pages render some groups later (tabs after sign-in, dialogs on open).
         let pending = 0;
         new MutationObserver(records => {
-            if (pending || !records.some(affectsControls)) return;
+            if (pending || !records.some(record => !apiDocs?.contains(record.target) && affectsControls(record))) return;
             pending = requestAnimationFrame(() => {
                 pending = 0;
                 enhanceSegments(document);

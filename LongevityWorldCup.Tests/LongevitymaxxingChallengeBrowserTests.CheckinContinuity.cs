@@ -182,7 +182,8 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             if (requests.Count == 1)
                 await route.FulfillAsync(new() { Status = 502, ContentType = "text/html", Body = "<html>Bad Gateway</html>" });
             else {
-                state["eligibleDays"]![0]!["existing"] = SavedCheckIn("Keep this note.", 2);
+                // A previously accepted multipart upload can return the browser's CRLF framing.
+                state["eligibleDays"]![0]!["existing"] = SavedCheckIn("Keep this note.\r\nTwo photos.", 2);
                 state["eligibleDays"]![0]!["existing"]!["images"] = JsonSerializer.SerializeToNode(new[]
                 {
                     CheckInImage("/generated/longevitymaxxing/check-in-photos/walk.webp"),
@@ -194,7 +195,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         });
         var form = page.Locator(".lmx-checkin-card");
         await AnswerAllHabitsAsync(form);
-        await form.Locator("textarea").First.FillAsync("Keep this note.");
+        await form.Locator("textarea").First.FillAsync("Keep this note.\nTwo photos.");
         await AddCheckInPhotosAsync(form, "walk.png", "lunch.png");
         var save = form.Locator("button[type='submit']");
         if (mobile) await save.TapAsync();
@@ -211,12 +212,13 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         Assert.Equal(3, receiptIds.Count);
         Assert.All(receiptIds, id => Assert.Equal(submissionIds[0], id));
         foreach (var request in requests) {
-            Assert.Contains("Keep this note.", request);
+            Assert.Contains("Keep this note.\r\nTwo photos.", request);
             Assert.Contains("walk.webp", request);
             Assert.Contains("lunch.webp", request);
         }
         await page.Locator("#lmxCheckinDialogClose").ClickAsync();
         await page.Locator(".lmx-checkin-switcher button[data-day='17']").ClickAsync();
+        await Assertions.Expect(form.Locator("textarea")).ToHaveValueAsync("Keep this note.\nTwo photos.");
         Assert.Equal(0, await form.Locator("[data-photo-previews] img").CountAsync());
         Assert.Equal(2, await form.Locator(".lmx-note-photo-grid.saved img").CountAsync());
         await Assertions.Expect(form.Locator("button[type='submit']")).ToBeDisabledAsync();

@@ -60,7 +60,7 @@ public sealed class GuessMyAgeCelebrationBrowserTests(
                     && modalContent.classList.contains('guess-mode')
                     && !modalContent.classList.contains('gma-result-ready')
                     && range?.disabled === false
-                    && range.value === '33'
+                    && range.value === '0'
                     && range === document.activeElement
                     && !document.getElementById('gmaRealBubble');
             }
@@ -285,7 +285,7 @@ public sealed class GuessMyAgeCelebrationBrowserTests(
                     && modalContent.classList.contains('guess-mode')
                     && !modalContent.classList.contains('gma-result-ready')
                     && range?.disabled === false
-                    && range.value === '33'
+                    && range.value === '0'
                     && range === document.activeElement
                     && !document.getElementById('gmaRealBubble');
             }

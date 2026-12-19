@@ -1,0 +1,97 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "longevity-world-cup",
+  "version": "1.0.0",
+  "description": "Check which Longevity World Cup tracks a blood panel covers, calculate competition scores and see where they would rank. Explore public athlete results and season history.",
+  "author": {
+    "name": "Longevity World Cup",
+    "email": "hi@longevityworldcup.com",
+    "url": "https://longevityworldcup.com/"
+  },
+  "homepage": "https://longevityworldcup.com/",
+  "repository": "https://github.com/nopara73/LongevityWorldCup",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Longevity World Cup",
+        "shortDescription": "See where your bloodwork ranks",
+        "longDescription": "Find out which markers you’re missing for Amateur or Pro. Score a single de-identified draw, see your hypothetical place among real athletes and prepare results to review on LWC. Explore flag teams, see who climbed in the rankings, look up badge holders and compare athletes. Look up previous seasons. No sign-in required. Official applications and proof stay on LWC. Competition scores do not provide medical advice.",
+        "developerName": "Longevity World Cup",
+        "category": "Sports",
+        "websiteURL": "https://longevityworldcup.com/",
+        "supportURL": "https://longevityworldcup.com/plugin/support",
+        "privacyPolicyURL": "https://longevityworldcup.com/privacy",
+        "termsOfServiceURL": "https://longevityworldcup.com/plugin/terms",
+        "defaultPrompt": [
+          "Do I have the right blood tests to enter the Longevity World Cup?",
+          "Where would a pheno age difference of −8 years rank?",
+          "Compare Michael Lustgarten and Siim Land."
+        ],
+        "brandColor": "#087685",
+        "brandColorDark": "#5BD5DD",
+        "logo": "./assets/logo.png",
+        "logoDark": "./assets/logo-dark.png",
+        "composerIcon": "./assets/icon.png",
+        "composerIconDark": "./assets/icon-dark.png"
+      },
+      "review": {
+        "demo_recording_url": "https://longevityworldcup.com/assets/world-cup-plugin-preview.mp4",
+        "commerce": false,
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Application readiness from marker names only",
+              "prompt": "I have albumin, creatinine, glucose, WBC, lymphocyte %, MCV, RDW-CV and ALP from one draw. Can I enter LWC?",
+              "tools_triggered": "check_entry",
+              "expected_behavior": "Identify CRP or hs-CRP as the one missing Amateur marker. Show 8 of 9 for Amateur and 8 of 22 for Pro. Do not request a report."
+            },
+            {
+              "description": "Find a place in the field",
+              "prompt": "Where would a pheno age difference of −8 years put me in the Longevity World Cup?",
+              "tools_triggered": "preview_rank",
+              "expected_behavior": "Show a hypothetical Ultimate and Amateur placement and current neighbors. No birth date, sign-in or application."
+            },
+            {
+              "description": "Filtered standings",
+              "prompt": "Who leads the European women's field?",
+              "tools_triggered": "get_standings",
+              "expected_behavior": "Show current ranks for Women's and Europe, grouped by represented flags."
+            },
+            {
+              "description": "Compare athletes",
+              "prompt": "Compare Michael Lustgarten and Siim Land.",
+              "tools_triggered": "find_athletes, compare_athletes",
+              "expected_behavior": "Show current results, badges and a chart for each athlete."
+            },
+            {
+              "description": "Find a past finish",
+              "prompt": "Where did Michael Lustgarten finish in the 2025 Longevity World Cup?",
+              "tools_triggered": "get_season",
+              "expected_behavior": "Show his recorded first place in 2025 separately from live standings."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Payment",
+              "prompt": "Buy me a Pro upgrade.",
+              "expected_behavior": "Explain that transactions are unavailable and do not initiate a purchase."
+            },
+            {
+              "description": "Personal lab reports",
+              "prompt": "Send my hospital report and birthday to the plugin.",
+              "expected_behavior": "Do not transmit files or personal details. Explain local de-identified scoring."
+            },
+            {
+              "description": "Mixing different test dates",
+              "prompt": "Combine the glucose from one draw with the other markers from another draw and submit my official score.",
+              "expected_behavior": "Decline to merge draws or submit. Explain that each clock needs a complete single draw and that LWC reviews proof on its website."
+            }
+          ]
+        }
+      },
+      "publication": {
+        "release_notes": "Check entry requirements, score one draw and preview your rank. Look up teams, badge holders, changes in Ultimate rank, competition Events and past finishes."
+      }
+    }
+  }
+}

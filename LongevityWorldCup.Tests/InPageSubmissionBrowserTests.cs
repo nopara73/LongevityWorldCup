@@ -159,6 +159,56 @@ public sealed class InPageSubmissionBrowserTests(
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StalledReceipt_ReleasesTheFormAndKeepsTheRetryKey(bool guess)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        await context.RouteAsync("**/api/**", route => route.Request.Method == "GET" ? route.FallbackAsync()
+            : route.FulfillAsync(new() { Status = 503 }));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(guess ? "/athlete/patrick-ruff?guessmyage=1" : "/internal/custom-event-designer.html");
+        var submit = page.Locator(guess ? "#guessAgeContainer .gma-btn--primary" : "#postEventBtn");
+        var field = page.Locator(guess ? "#gmaRange" : "#titleInput");
+        if (guess) await page.Locator("#gmaEntry").FillAsync("33");
+        else await field.FillAsync("Season standings");
+        var value = await field.InputValueAsync();
+        await page.Clock.InstallAsync();
+        await page.EvaluateAsync("""
+            path => {
+                const original = window.fetch;
+                window.attemptKeys = [];
+                window.fetch = async (url, init) => {
+                    if (new URL(url, location.href).pathname !== path) return original(url, init);
+                    attemptKeys.push(new Headers(init.headers).get('Idempotency-Key'));
+                    if (attemptKeys.length > 1) return new Response(null, {status: 503});
+                    const body = new ReadableStream({start(controller) {
+                        controller.enqueue(new TextEncoder().encode('{'));
+                        init.signal?.addEventListener('abort', () => {
+                            window.receiptAborted = true;
+                            controller.error(new DOMException('Aborted', 'AbortError'));
+                        }, {once: true});
+                    }});
+                    return new Response(body, {headers: {'Content-Type': 'application/json'}});
+                };
+            }
+            """, guess ? "/api/Guess/athlete-age" : "/api/custom-events");
+        await submit.ClickAsync();
+        await page.WaitForFunctionAsync("() => attemptKeys.length === 1");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+        await page.Clock.FastForwardAsync(66000);
+        await Assertions.Expect(submit).ToBeEnabledAsync();
+        await Assertions.Expect(field).ToHaveValueAsync(value);
+        Assert.True(await page.EvaluateAsync<bool>("() => window.receiptAborted === true && attemptKeys.length === 1"));
+        await submit.ClickAsync();
+        await Assertions.Expect(submit).ToBeEnabledAsync();
+        var keys = await page.EvaluateAsync<string[]>("() => attemptKeys");
+        Assert.Equal(2, keys.Length);
+        Assert.True(Guid.TryParse(keys[0], out _));
+        Assert.Equal(keys[0], keys[1]);
+    }
+
+    [Theory]
     [InlineData("submit")]
     [InlineData("recovery")]
     [InlineData("error")]

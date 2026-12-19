@@ -4,15 +4,26 @@
     <h3 class="gma-heading">Guess my age!</h3>
     <h3 class="chrono-age-heading" style="display: none;"><template data-gma-result-heading>My real age is:</template></h3>
     <p id="gmaStatus" class="smaller-text" role="status" aria-atomic="true" tabindex="-1" hidden></p>
-    <div class="gma-slider-wrap">
+    <div class="gma-slider-wrap gma-empty">
         <input type="range"
-               min="1"
+               min="0"
                max="130"
-               value="33"
+               value="0"
                id="gmaRange"
+               aria-valuetext="No age selected"
                aria-label="Guess athlete’s age — 1 to 130 years" />
-
-        <output for="gmaRange" id="gmaBubble">33</output>
+        <span class="gma-track-hint" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 12h16m-7-7 7 7-7 7" />
+            </svg>
+            Tap or drag
+        </span>
+        <span id="gmaBubble">
+            <output for="gmaRange" aria-hidden="true">?</output>
+            <input id="gmaEntry" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off"
+                   maxlength="3" placeholder="?" aria-label="Type your guess in years" aria-describedby="gmaEntryError" />
+        </span>
+        <span id="gmaEntryError" role="alert" hidden>Enter 1–130</span>
     </div>
 
     <div id="gmaPayoffRegion" class="gma-payoff-region" aria-hidden="true"></div>
@@ -20,7 +31,7 @@
     <div class="gma-actions">
         <button id="gmaSkipAll" class="gma-btn gma-btn--ghost" style="display: none;" title="The Guess my age game will no longer appear for any athlete">Skip all</button>
         <button class="gma-btn gma-btn--ghost">Skip</button>
-        <button class="gma-btn gma-btn--primary">Submit</button>
+        <button class="gma-btn gma-btn--primary" disabled>Submit</button>
     </div>
 </div>
 

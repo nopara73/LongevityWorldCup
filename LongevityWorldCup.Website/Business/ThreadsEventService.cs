@@ -104,7 +104,7 @@ public class ThreadsEventService
             if (string.IsNullOrWhiteSpace(eventId))
                 return null;
 
-            return CustomEventSocialComposer.BuildPlan(eventId, rawText, 500, resolveAthlete ?? ResolveMention, includeEventUrl: visibleOnWebsite).PostText;
+            return CustomEventSocialComposer.BuildThreadsPlan(eventId, rawText, resolveAthlete ?? ResolveMention, includeEventUrl: visibleOnWebsite).PostText;
         }
 
         var message = ThreadsMessageBuilder.ForEventText(
@@ -167,7 +167,7 @@ public class ThreadsEventService
             return false;
         }
 
-        var plan = CustomEventSocialComposer.BuildPlan(eventId, rawText, 500, ResolveMention, includeEventUrl: visibleOnWebsite);
+        var plan = CustomEventSocialComposer.BuildThreadsPlan(eventId, rawText, ResolveMention, includeEventUrl: visibleOnWebsite);
         _log.LogInformation(
             "Threads custom event plan for event {EventId}: mode {Mode}, visibleOnWebsite {VisibleOnWebsite}, captionLength {CaptionLength}, titleLength {TitleLength}, bodyLength {BodyLength}",
             eventId,

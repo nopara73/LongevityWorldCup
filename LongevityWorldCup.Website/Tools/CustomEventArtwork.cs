@@ -19,6 +19,7 @@ public sealed record CustomEventArtwork(string AssetPath, string AltText, string
         var handle = platform switch
         {
             SocialPlatform.X => credit.XHandle,
+            SocialPlatform.Threads => credit.ThreadsHandle,
             SocialPlatform.Instagram => credit.InstagramHandle,
             _ => null
         };
@@ -66,9 +67,18 @@ public sealed record CustomEventArtwork(string AssetPath, string AltText, string
                 "Benjamin Garden and Zhivko Gichev beside the headline Two Athletes, Six Questions.",
                 PreviewTitle: "How to Lower Your Biological Age: 10 Habits the Top Longevity Athletes Share",
                 InstagramAssetPath: "assets/social/clinic-guide-athlete-comparison-20261208-instagram.png"),
+            ("lepetitjournal.com", "/san-francisco/communaute/valerie-orsoni-la-francaise-de-san-francisco-devenue-une-reference-mondiale-de-la-longevite-462110") => new("assets/social/valerie-orsoni-lepetitjournal-20261216.png",
+                "Valérie Orsoni against the Golden Gate Bridge in the fog at sunset. The cover reads “Longevity World Cup”, “Valérie Orsoni” and “Le Petit Journal”.",
+                InstagramAssetPath: "assets/social/valerie-orsoni-lepetitjournal-20261216-instagram.png",
+                Credit: new("Le Petit Journal", XHandle: "@lepetitjournal", InstagramHandle: "@lepetitjournalcom", ThreadsHandle: "@lepetitjournalcom")),
+            ("www.youtube.com", "/watch") when link.Query == "?v=MOn4UzMVJkk" => new("assets/social/valerie-orsoni-raadfest-20261217-v2.png",
+                "Valérie Orsoni with frost on her eyelashes and white earmuffs beside the headline “How I became #1 on The Longevity World Cup”. The #1 is in gold.",
+                PreviewTitle: "How I became #1 on The Longevity World Cup",
+                InstagramAssetPath: "assets/social/valerie-orsoni-raadfest-20261217-v2-instagram.png",
+                Credit: new("RAADfest", XHandle: "@raadfest (@rlecoalition)", InstagramHandle: "RAADfest (@rlecoalition)", ThreadsHandle: "RAADfest (@rlecoalition)")),
             _ => null
         };
     }
 }
 
-public sealed record CustomEventCredit(string Name, string? XHandle = null, string? InstagramHandle = null);
+public sealed record CustomEventCredit(string Name, string? XHandle = null, string? InstagramHandle = null, string? ThreadsHandle = null);

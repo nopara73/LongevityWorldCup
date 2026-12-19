@@ -19,6 +19,7 @@ public sealed class TelegramAnnouncementService(
     internal const int MaxLength = 4096;
     internal const int CaptionLength = 1024;
     private const string Platform = SocialDeliveryStore.Telegram;
+    private static readonly TimeSpan QuietPeriod = TimeSpan.FromDays(3);
     private readonly SemaphoreSlim _dispatchGate = new(1, 1);
 
     internal async Task DispatchAsync(bool customOnly, CancellationToken ct = default)
@@ -38,6 +39,9 @@ public sealed class TelegramAnnouncementService(
         var candidates = athletes.ReadPublishedEvents(() => deliveries.GetPending(Platform, customOnly, now));
         if (candidates.Count == 0) return;
 
+        var customDue = candidates.Any(c => c.Event.Type == EventType.CustomEvent && c.FirstAttemptAtUtc is null);
+        var cutoff = now - QuietPeriod;
+        bool? onCooldown = null;
         var directory = athletes.GetAthletesForX();
         messageComposer.SetAthletesForThreads(directory);
         var names = directory.ToDictionary(athlete => athlete.Slug, athlete => athlete.Name, StringComparer.OrdinalIgnoreCase);
@@ -59,17 +63,26 @@ public sealed class TelegramAnnouncementService(
             }
             if (candidate.HiddenForMissingAthlete || (item.Type != EventType.CustomEvent && !item.VisibleOnWebsite))
             {
-                deliveries.Skip(Platform, item.Id, candidate.HiddenForMissingAthlete ? "MissingAthlete" : "HiddenEvent", now);
+                deliveries.SkipUnattempted(Platform, item.Id, candidate.HiddenForMissingAthlete ? "MissingAthlete" : "HiddenEvent", now);
                 continue;
             }
 
-            // Apply the conversation policy to saved requests too, including safe retries
-            // prepared before this policy was introduced.
-            if (SocialEventSkipPolicy.ConversationSkipReason(item.Type, item.Text, item.OccurredAtUtc,
-                    now.UtcDateTime.AddDays(-7)) is { } conversationReason)
+            // Give deliberately queued posts priority over the daily pick and prepared retries.
+            // Retire automatic updates during the quiet period so they cannot pile up.
+            if (item.Type != EventType.CustomEvent)
             {
-                deliveries.Skip(Platform, item.Id, conversationReason.ToString(), now);
-                continue;
+                var reason = SocialEventSkipPolicy.TelegramSkipReason(item, candidate.Headline, cutoff.UtcDateTime);
+                if (reason is null)
+                {
+                    if (customDue) continue;
+                    if (onCooldown ??= deliveries.TelegramOnCooldown(cutoff))
+                        reason = SocialEventSkipReason.TelegramQuietPeriod;
+                }
+                if (reason is not null)
+                {
+                    deliveries.SkipUnattempted(Platform, item.Id, reason.Value.ToString(), now);
+                    continue;
+                }
             }
 
             var postStarted = false;
@@ -78,23 +91,13 @@ public sealed class TelegramAnnouncementService(
                 var json = candidate.RecordJson;
                 if (json is null)
                 {
-                    if (SocialEventSkipPolicy.TryGetBroadcastSkipReason(item.Type, item.Text, item.OccurredAtUtc,
-                            candidate.Headline, now.UtcDateTime.AddDays(-7), athletes.HasSingleGlobalPlaceOneBadgeHolder, out var reason))
-                    {
-                        deliveries.Skip(Platform, item.Id, reason.ToString(), now);
-                        continue;
-                    }
-
-                    var subject = candidate.Headline.Subject;
-                    if (subject is not null && deliveries.IsSubjectOnCooldown(Platform, subject, now)) continue;
-
                     var post = await BuildRequestAsync(item, ResolveName, ct);
                     if (string.IsNullOrWhiteSpace(post.Text))
                     {
                         deliveries.Skip(Platform, item.Id, SocialEventSkipReason.EmptyMessage.ToString(), now);
                         continue;
                     }
-                    (_, json) = deliveries.Prepare(Platform, item.Id, JsonSerializer.Serialize(post), subject, now);
+                    (_, json) = deliveries.Prepare(Platform, item.Id, JsonSerializer.Serialize(post), candidate.Headline.Subject, now);
                 }
 
                 // Preserve text requests prepared before media support was deployed.

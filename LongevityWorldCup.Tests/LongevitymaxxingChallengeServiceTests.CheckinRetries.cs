@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using LongevityWorldCup.Website.Business;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
@@ -25,6 +26,8 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         fixture.Service.SubmitCheckIn(request with { Note = "A later edit.", SubmissionId = Guid.NewGuid().ToString() }, now.AddMinutes(1));
         var restarted = new LongevitymaxxingChallengeService(fixture.Db, fixture.Config, fixture.Http, fixture.Environment, fixture.Email, NullLogger<LongevitymaxxingChallengeService>.Instance, fixture.Athletes, fixture.Statistics);
         Assert.True(restarted.HasSubmittedCheckIn(access, request.SubmissionId!));
+        Assert.Equal(initialUrls.Select(url => Path.GetFileName(new Uri($"https://example.test{url}").AbsolutePath)),
+            restarted.GetSubmittedCheckInPhotoNames(access, request.SubmissionId!));
         using var retryFirst = CreatePngStream();
         using var retrySecond = CreatePngStream(8, 8);
         var replay = await restarted.SubmitCheckInAsync(request, [CreatePngFormFile(retryFirst), CreatePngFormFile(retrySecond)], now.AddMinutes(2));
@@ -155,21 +158,31 @@ public sealed partial class LongevitymaxxingChallengeServiceTests
         }
 
         Assert.False(await ReceivedAsync());
+        // A line break at the text area's 146-character limit takes two bytes on the wire.
+        var note = "Walk.\n" + new string('x', 140);
         for (var attempt = 0; attempt < 2; attempt++)
         {
             using var form = new MultipartFormDataContent {
                 { new StringContent(access), "accessToken" }, { new StringContent(submissionId), "submissionId" },
-                { new StringContent(day.ToString()), "challengeDay" }, { new StringContent("Controller upload."), "note" },
+                { new StringContent(day.ToString()), "challengeDay" }, { new StringContent(note.Replace("\n", "\r\n")), "note" },
                 { new StreamContent(CreatePngStream()), "notePhotos", "walk.png" },
                 { new StreamContent(CreatePngStream(8, 8)), "notePhotos", "lunch.png" }
             };
             foreach (var habit in new[] { "sleep", "exercise", "nutrition", "vices" }) form.Add(new StringContent("2"), habit);
             using var response = await client.PostAsync("/api/longevitymaxxing/check-in", form);
-            response.EnsureSuccessStatusCode();
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+            var saved = await response.Content.ReadFromJsonAsync<LongevitymaxxingParticipantState>();
+            Assert.Equal(note, Assert.Single(saved!.Notes).Note);
             Assert.True(await ReceivedAsync());
         }
         var images = Assert.Single(fixture.Service.GetParticipantState(access).Notes).Images;
         Assert.Equal(2, images.Count);
+        using var receipt = await client.PostAsJsonAsync("/api/longevitymaxxing/check-in/receipt",
+            new { accessToken = access, submissionId, includePhotoNames = true });
+        var details = await receipt.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(details.GetProperty("received").GetBoolean());
+        Assert.Equal(images.Select(image => Path.GetFileName(new Uri($"https://example.test{image.Url}").AbsolutePath)),
+            details.GetProperty("photoNames").EnumerateArray().Select(name => name.GetString()));
         var removed = Path.GetFileName(new Uri($"https://example.test{images[0].Url}").AbsolutePath);
         using var replacement = new MultipartFormDataContent {
             { new StringContent(access), "accessToken" }, { new StringContent(day.ToString()), "challengeDay" },

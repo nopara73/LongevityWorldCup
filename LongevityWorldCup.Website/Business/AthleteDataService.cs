@@ -1455,24 +1455,18 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             if (!statsMap.TryGetValue(slug, out var r)) continue;
             if (!r.DobUtc.HasValue) continue;
 
-            var name = r.Name ?? "";
-            var dobUtc = r.DobUtc.Value;
+            var candidate = CompetitionRanking.UltimateCandidate(slug, r);
 
             var chronoToday = r.ChronoAge.HasValue ? Math.Round(r.ChronoAge.Value, 2) : 0;
             var lowestPheno = r.LowestPhenoAge.HasValue ? Math.Round(r.LowestPhenoAge.Value, 2) : chronoToday;
-            var phenoDiff = r.AgeReduction ?? 0;
-            var hasBortz = r.BortzAgeReduction.HasValue &&
-                           !double.IsNaN(r.BortzAgeReduction.Value) &&
-                           !double.IsInfinity(r.BortzAgeReduction.Value);
-            var effectiveDiff = hasBortz ? r.BortzAgeReduction!.Value : phenoDiff;
 
             var obj = new JsonObject
             {
                 ["AthleteSlug"] = slug,
-                ["Name"] = name,
+                ["Name"] = candidate.Name,
                 ["ChronologicalAge"] = chronoToday,
                 ["LowestPhenoAge"] = lowestPheno,
-                ["AgeDifference"] = Math.Round(effectiveDiff, 2)
+                ["AgeDifference"] = Math.Round(candidate.EffectiveReduction, 2)
             };
             if (r.LowestBortzAge.HasValue)
                 obj["LowestBortzAge"] = Math.Round(r.LowestBortzAge.Value, 2);
@@ -1485,7 +1479,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             if (r.BortzAgeImprovementFromWorst.HasValue)
                 obj["BortzAgeImprovementFromWorst"] = Math.Round(r.BortzAgeImprovementFromWorst.Value, 2);
 
-            results.Add((new CompetitionRankCandidate(slug, name, hasBortz, effectiveDiff, dobUtc), obj));
+            results.Add((candidate, obj));
         }
 
         var arr = new JsonArray();
@@ -1513,17 +1507,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             if (!statsMap.TryGetValue(slug, out var r)) continue;
             if (!r.DobUtc.HasValue) continue;
 
-            var rowHasBortz = r.BortzAgeReduction.HasValue &&
-                              !double.IsNaN(r.BortzAgeReduction.Value) &&
-                              !double.IsInfinity(r.BortzAgeReduction.Value);
-            var effectiveDiff = rowHasBortz ? r.BortzAgeReduction!.Value : (r.AgeReduction ?? 0);
-
-            candidates.Add(new CompetitionRankCandidate(
-                slug,
-                r.Name ?? "",
-                rowHasBortz,
-                effectiveDiff,
-                r.DobUtc.Value));
+            candidates.Add(CompetitionRanking.UltimateCandidate(slug, r));
         }
 
         return CompetitionRanking.CalculateHypothetical(candidates, chronologicalAge, biologicalAge, dobUtc, hasBortz);

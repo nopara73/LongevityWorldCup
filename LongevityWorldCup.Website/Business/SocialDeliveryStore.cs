@@ -94,6 +94,9 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
             WHERE (d.Status IS NULL OR d.Status = 'pending')
               AND (d.NextAttemptAtUtc IS NULL OR d.NextAttemptAtUtc <= @now)
             """;
+        // A custom announcement needs an explicit Telegram target, even for imported events.
+        if (platform == Telegram)
+            cmd.CommandText += " AND (e.Type <> @custom OR d.Status = 'pending')";
         if (customOnly)
         {
             // Minute polls also pick up prepared retries from the daily queue.
@@ -106,8 +109,9 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
                       WHERE Platform = @platform AND Status = 'pending' AND RecordJson IS NOT NULL
                   )
                 """;
-            cmd.Parameters.AddWithValue("@custom", (int)EventType.CustomEvent);
         }
+        if (customOnly || platform == Telegram)
+            cmd.Parameters.AddWithValue("@custom", (int)EventType.CustomEvent);
         cmd.Parameters.AddWithValue("@platform", platform);
         cmd.Parameters.AddWithValue("@now", Timestamp(now));
         using var reader = cmd.ExecuteReader();
@@ -251,6 +255,20 @@ public sealed partial class SocialDeliveryStore(DatabaseManager db)
         cmd.Parameters.AddWithValue("@clear", clearFirstAttempt ? 1 : 0);
         cmd.Parameters.AddWithValue("@now", Timestamp(now));
         cmd.ExecuteNonQuery();
+    });
+
+    internal bool TelegramOnCooldown(DateTimeOffset since) => db.Run(sqlite =>
+    {
+        using var cmd = sqlite.CreateCommand();
+        // An interrupted request may have reached Telegram even without a receipt.
+        cmd.CommandText = """
+            SELECT EXISTS(
+                SELECT 1 FROM SocialDeliveries WHERE Platform = 'telegram'
+                  AND ((Status = 'sent' AND UpdatedAtUtc > @since)
+                    OR (Status IN ('pending', 'review') AND FirstAttemptAtUtc > @since)));
+            """;
+        cmd.Parameters.AddWithValue("@since", Timestamp(since));
+        return Convert.ToInt32(cmd.ExecuteScalar()) != 0;
     });
 
     internal bool IsSubjectOnCooldown(string platform, string subject, DateTimeOffset now) => db.Run(sqlite =>

@@ -389,6 +389,19 @@
 
         #postEventBtn { min-width: 132px; }
 
+        #manualCopyDialog {
+            width: min(34rem, 92vw);
+            padding: var(--pad);
+            border: 1px solid var(--line-strong);
+            border-radius: var(--radius);
+            color: var(--text);
+            background: #111;
+        }
+
+        #manualCopyDialog::backdrop { background: rgba(0,0,0,0.65); }
+        #manualCopyDialog form { display: grid; gap: 12px; }
+        #manualCopyDialog button { justify-self: end; }
+
         /* Generated hash / SQL / command: code wells. */
         .token {
             width: 100%;
@@ -1164,6 +1177,14 @@
         </div>
     </div>
 
+    <dialog id="manualCopyDialog" aria-labelledby="manualCopyLabel">
+        <form method="dialog">
+            <label id="manualCopyLabel" for="manualCopyText">Copy manually</label>
+            <textarea id="manualCopyText" readonly autofocus></textarea>
+            <button type="submit" class="secondary">Close</button>
+        </form>
+    </dialog>
+
     <script src="{{ASSET_SUBMISSION_RETRY_JS}}"></script>
     <script src="{{ASSET_CUSTOM_EVENT_MARKUP_JS}}"></script>
     <script>
@@ -1917,7 +1938,7 @@
             target.setRangeText(item.slug + ")", start, afterMention, "end");
             target.focus();
             closeMentionSuggestions();
-            update();
+            target.dispatchEvent(new Event("input", { bubbles: true }));
         }
 
         function renderMentionSuggestions(matches) {
@@ -2305,7 +2326,7 @@
                 return;
             }
 
-            await navigator.clipboard.writeText(secretHashOutput.value);
+            if (!await copyOrSelect(secretHashOutput.value)) return;
             setSecretHashStatus("Hash copied.", "success");
         }
 
@@ -2432,7 +2453,7 @@
             const nextSelectionStart = start + selectionStartOffset(prefix, innerText);
             const nextSelectionEnd = start + selectionEndOffset(prefix, innerText);
             target.setSelectionRange(nextSelectionStart, nextSelectionEnd);
-            update();
+            target.dispatchEvent(new Event("input", { bubbles: true }));
         }
 
         function insertBold() {
@@ -2456,7 +2477,7 @@
             const urlStart = start + selectedText.length + 3;
             const urlEnd = urlStart + "https://example.com/".length;
             target.setSelectionRange(urlStart, urlEnd);
-            update();
+            target.dispatchEvent(new Event("input", { bubbles: true }));
         }
 
         function insertMention() {
@@ -2774,24 +2795,8 @@
             try {
                 const secret = designerSecretInput.value;
                 const attempt = await window.beginFormSubmission("custom-event", payload);
-                const response = await fetch("/api/custom-events", {
-                    method: "POST",
-                    redirect: "error",
-                    headers: {
-                        "Content-Type": "application/json",
-                        "Accept": "application/json",
-                        "Idempotency-Key": attempt.id
-                    },
-                    body: JSON.stringify({
-                        secret,
-                        ...payload
-                    })
-                });
-
-                const contentType = response.headers.get("content-type") || "";
-                const body = contentType.includes("application/json")
-                    ? await response.json()
-                    : await response.text();
+                const { response, body } = await attempt.post("/api/custom-events", { secret, ...payload },
+                    reply => reply.headers.get("content-type")?.includes("application/json") ? reply.json() : reply.text());
 
                 if (typeof body?.blockedRedditLink === "string") {
                     redditLinkNotice.textContent = "Reddit blocked by link " + body.blockedRedditLink;
@@ -2815,7 +2820,10 @@
                     return;
                 }
                 attempt.confirmed();
-                setCleanupCommand(body.eventId);
+                // The receipt still matters if the operator has moved on to another draft.
+                if (JSON.stringify(buildEventPayload()) === JSON.stringify(payload)) {
+                    setCleanupCommand(body.eventId);
+                }
                 setDirectPostStatus(`Queued event ${body.eventId} for ${targets.join(", ")}.`, "success");
             } catch {
                 clearCleanupCommand();
@@ -2826,16 +2834,25 @@
             }
         }
 
-        async function copyText(value, message) {
-            await navigator.clipboard.writeText(value);
-            copyState.textContent = message;
-            setTimeout(() => {
-                if (copyState.textContent === message) copyState.textContent = "";
-            }, 2000);
+        const manualCopyDialog = document.getElementById("manualCopyDialog");
+        const manualCopyText = document.getElementById("manualCopyText");
+        manualCopyDialog.addEventListener("close", () => { manualCopyText.value = ""; });
+
+        async function copyOrSelect(value) {
+            try {
+                await navigator.clipboard.writeText(value);
+                return true;
+            } catch {
+                // The rendered preview can differ from the platform's actual copy text.
+                manualCopyText.value = value;
+                manualCopyDialog.showModal();
+                manualCopyText.select();
+                return false;
+            }
         }
 
         async function copyPreviewText(button, value) {
-            await navigator.clipboard.writeText(value);
+            if (!await copyOrSelect(value)) return;
             const original = button.dataset.copyLabel || button.textContent || "Copy Text";
             button.dataset.copyLabel = original;
             button.textContent = "Copied";
@@ -2855,7 +2872,10 @@
                     setActiveEditor(el);
                 }
             });
-            el.addEventListener("select", () => setActiveEditor(el));
+            el.addEventListener("select", () => {
+                // The toolbar's selection event can arrive after Escape dismissed the list.
+                if (activeMentionContext?.target === el) updateMentionSuggestions(el);
+            });
             el.addEventListener("keydown", event => {
                 if (mentionSuggestions.hidden || !activeMentionContext || activeMentionContext.target !== el) {
                     return;
@@ -2904,7 +2924,9 @@
             }
         }
 
-        document.addEventListener("click", event => closeMentionSuggestionsIfOutside(event.target));
+        document.addEventListener("click", event => {
+            if (!insertMentionBtn.contains(event.target)) closeMentionSuggestionsIfOutside(event.target);
+        });
 
         document.addEventListener("click", event => {
             const button = event.target instanceof Element ? event.target.closest("[data-copy-key], [data-copy-source]") : null;
@@ -2956,13 +2978,15 @@
             if (!commandOutput.value) {
                 return;
             }
-            await copyText(commandOutput.value, "Command copied.");
+            if (!await copyOrSelect(commandOutput.value)) return;
+            copyState.textContent = "Command copied.";
+            setTimeout(() => { copyState.textContent = ""; }, 2000);
         });
         copyCleanupCommandBtn.addEventListener("click", async () => {
             if (!cleanupCommandOutput.value) {
                 return;
             }
-            await navigator.clipboard.writeText(cleanupCommandOutput.value);
+            if (!await copyOrSelect(cleanupCommandOutput.value)) return;
             setDirectPostStatus("Cleanup SQL copied.", "success");
         });
         generateSecretHashBtn.addEventListener("click", generateSecretHash);

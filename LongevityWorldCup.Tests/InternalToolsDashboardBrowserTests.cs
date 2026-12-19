@@ -37,9 +37,13 @@ public sealed class InternalToolsDashboardBrowserTests(
         var suggestions = page.Locator("#mentionSuggestions");
         await editor.FillAsync("Welcome ");
         await page.Locator("#insertMentionBtn").ClickAsync();
+        await Assertions.Expect(suggestions).ToBeVisibleAsync();
         await page.Keyboard.TypeAsync("team");
         await Assertions.Expect(suggestions).ToBeVisibleAsync();
         await editor.PressAsync("Escape");
+        await Assertions.Expect(suggestions).ToBeHiddenAsync();
+        // A queued selection from the toolbar can arrive after dismissal.
+        await editor.DispatchEventAsync("select");
         await Assertions.Expect(suggestions).ToBeHiddenAsync();
 
         await editor.PressAsync("-");

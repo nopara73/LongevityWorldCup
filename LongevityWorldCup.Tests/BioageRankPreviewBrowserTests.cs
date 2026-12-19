@@ -101,6 +101,10 @@ public sealed class BioageRankPreviewBrowserTests(
         var preview = page.Locator($".bioage-rank-preview .flag-impact-row[data-clock='{clock}']");
         await Assertions.Expect(preview).ToBeVisibleAsync();
         var projected = await preview.GetAttributeAsync("data-rank");
+        // A navigation that leaves the calculator open must still carry the invitation on retry.
+        await page.RouteAsync("**/apply?team=*", route => route.FulfillAsync(new() { Status = 204 }), new() { Times = 1 });
+        await page.RunAndWaitForResponseAsync(() => page.Locator("#continueButton").ClickAsync(),
+            response => response.Request.IsNavigationRequest && response.Status == 204);
         await page.Locator("#continueButton").ClickAsync();
         var flag = page.Locator("#flag");
         await Assertions.Expect(flag).ToHaveValueAsync("Test Pair");
@@ -122,6 +126,14 @@ public sealed class BioageRankPreviewBrowserTests(
         await page.ReloadAsync();
         await Assertions.Expect(flag).ToHaveValueAsync("Open Country");
         await Assertions.Expect(page.Locator("#flagImpact .flag-impact-row")).ToHaveCountAsync(1);
+
+        // Revisiting the calculator to correct a reading must not reapply the original invitation.
+        await page.GoBackAsync();
+        await page.Locator("#wbc").FillAsync("6.2");
+        await page.Locator("#wbc").PressAsync("Tab");
+        await page.Locator("#continueButton").ClickAsync();
+        await Assertions.Expect(flag).ToHaveValueAsync("Open Country");
+        await Assertions.Expect(page.Locator("#flagImpact")).ToContainTextAsync("1/3");
     }
 
     [Theory]
@@ -139,7 +151,7 @@ public sealed class BioageRankPreviewBrowserTests(
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var page = await context.NewPageAsync();
-        await page.GotoAsync(path);
+        await BioageFlowBrowserTests.OpenCalculatorForResultRevealAsync(page, path);
         await page.WaitForFunctionAsync("() => Boolean(window.LwcBioAgeRankPreview)");
         var observed = await page.EvaluateAsync<JsonElement>(
             """

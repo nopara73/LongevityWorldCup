@@ -90,7 +90,7 @@ public sealed class BioageRankFieldBrowserTests(
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         var page = await context.NewPageAsync();
-        await page.GotoAsync($"/{clock}-age");
+        await BioageFlowBrowserTests.OpenCalculatorForResultRevealAsync(page, $"/{clock}-age");
         await page.WaitForFunctionAsync("() => window.LwcBioAgeRankPreview && window.PhenoAge && window.BortzAge");
         await page.EvaluateAsync("""
             async ({clock, athlete, reduction}) => {

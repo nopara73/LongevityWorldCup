@@ -374,6 +374,44 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
     }
 
     [Theory]
+    [InlineData("pheno", true, 390)]
+    [InlineData("bortz", true, 1280)]
+    [InlineData("pheno", false, 1280)]
+    [InlineData("bortz", false, 390)]
+    public async Task PrefilledCalculator_KeepsEditsOnReturnButHonorsANewLink(string clock, bool update, int width)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        if (update) await SelectAthleteAsync(page);
+        var mode = update ? "update=1" : "Year=1980&Month=5&Day=20";
+        var link = $"/{clock}-age?{mode}&Wbc1000cellsuL=7.3&Date=2026-09-02";
+        await page.GotoAsync(link);
+        await WaitForEntryAsync(page);
+        await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-09-01");
+        if (!update) await page.Locator("#lwcToStep2Btn").ClickAsync();
+        await FillMarkerAsync(page, "wbc", "5.2");
+        await FillMarkerAsync(page, "glucose", "90.08", "18.016");
+        if (update)
+        {
+            await page.Locator("#calculateBioageButton").ClickAsync();
+            await Assertions.Expect(page.Locator($"#{clock}AgeResult.show")).ToBeVisibleAsync();
+            await ContinueToProofsAsync(page);
+            await page.GoBackAsync();
+        }
+        else await page.ReloadAsync();
+
+        await WaitForEntryAsync(page);
+        await Assertions.Expect(page.Locator("#lwc-step-2")).ToBeVisibleAsync();
+        await AssertRawDraftValuesAsync(page);
+
+        await page.GotoAsync(link);
+        await WaitForEntryAsync(page);
+        await Assertions.Expect(page.Locator("#blood-draw-date")).ToHaveValueAsync("2026-09-02");
+        await Assertions.Expect(page.Locator("#wbc")).ToHaveValueAsync("7.3");
+        await Assertions.Expect(page.Locator("#glucose")).ToHaveValueAsync("");
+    }
+
+    [Theory]
     [InlineData("pheno")]
     [InlineData("bortz")]
     public async Task UpdateDraft_KeepsTheDrawDateBeforeItsChangeEvent(string clock)
@@ -578,12 +616,17 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         }
     }
 
-    private static async Task AssertRawDraftAsync(IPage page)
+    private static async Task AssertRawDraftValuesAsync(IPage page)
     {
         await Assertions.Expect(page.Locator("#blood-draw-date")).ToHaveValueAsync("2026-09-01");
         await Assertions.Expect(page.Locator("#wbc")).ToHaveValueAsync("5.2");
         await Assertions.Expect(page.Locator("#glucose")).ToHaveValueAsync("90.08");
         await Assertions.Expect(page.Locator("#glucoseUnit")).ToHaveValueAsync("18.016");
+    }
+
+    private static async Task AssertRawDraftAsync(IPage page)
+    {
+        await AssertRawDraftValuesAsync(page);
         await Assertions.Expect(page.Locator("#glucose").Locator("xpath=ancestor::*[contains(concat(' ',normalize-space(@class),' '),' biomarker-card ')]"))
             .ToHaveClassAsync(new System.Text.RegularExpressions.Regex(@"\bactive\b"));
     }

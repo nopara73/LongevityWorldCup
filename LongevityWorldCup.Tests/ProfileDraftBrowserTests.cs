@@ -312,6 +312,44 @@ public sealed class ProfileDraftBrowserTests(
         await Assertions.Expect(page.Locator("#submitButton")).ToBeEnabledAsync();
     }
 
+    [Theory]
+    [InlineData(390, false)]
+    [InlineData(1440, true)]
+    public async Task AcceptedSubmission_KeepsEditsMadeWhileWaiting(int width, bool recoverAfterReload)
+    {
+        await using var context = await CreateContextAsync(width);
+        await context.RouteAsync("**/api/application/submission-status", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """{"success":true,"paymentRequired":false}"""
+        }));
+        var page = await OpenEditorAsync(context);
+        await page.EvaluateAsync("""
+            () => {
+                window.submitApplicationWithRecovery = data => new Promise(resolve => {
+                    window.submittedContact = data.mediaContact;
+                    window.acceptProfile = () => resolve({ok:true,submitResult:{success:true,paymentRequired:false}});
+                });
+            }
+            """);
+        await page.Locator("#personalLinkInput").FillAsync("example.org/new");
+        await page.Locator("#submitButton").ClickAsync();
+        await page.WaitForFunctionAsync("() => !!window.acceptProfile");
+        var contact = page.Locator("#mediaContactInput");
+        await contact.FillAsync("@newcontact");
+        Assert.Equal("press@example.com", await page.EvaluateAsync<string>("() => window.submittedContact"));
+
+        if (recoverAfterReload) await page.ReloadAsync();
+        else await page.EvaluateAsync("() => window.acceptProfile()");
+
+        await Assertions.Expect(page.Locator("#custom-alert")).ToContainTextAsync("Change request submitted!");
+        await page.Locator("#custom-alert-close").ClickAsync();
+        await Assertions.Expect(page.Locator("#submitButton")).ToBeEnabledAsync();
+        await page.ReloadAsync();
+        await Assertions.Expect(contact).ToHaveValueAsync("@newcontact");
+        await Assertions.Expect(page.Locator("#personalLinkInput")).ToHaveValueAsync("https://example.org/new");
+        Assert.False(await page.EvaluateAsync<bool>("Boolean(window.getPendingApplicationSubmission('edit-request'))"));
+    }
+
     [Fact]
     public async Task AcceptedSubmission_ClearsTheDraftWithoutChangingThePublishedProfile()
     {

@@ -568,16 +568,25 @@ declare global {
         });
     }
 
+    // Keep the invitation for retries until navigation actually leaves this page.
+    let invitationParams = new URLSearchParams(location.search);
+
     function invitedFlag(): string {
-        const params = new URLSearchParams(location.search);
-        const flag = params.get('team')?.trim();
-        if (!flag || params.get('update') === '1' || !window.LwcFlags?.canEnter(flag)) return '';
+        const flag = invitationParams.get('team')?.trim();
+        if (!flag || invitationParams.get('update') === '1' || !window.LwcFlags?.canEnter(flag)) return '';
         return window.LwcFlags.getCanonicalFlagName(flag);
     }
 
     function applicationUrl(): string {
         const flag = invitedFlag();
-        return flag ? '/apply?team=' + encodeURIComponent(flag) : '/apply';
+        if (!flag) return '/apply';
+
+        // Hand off the invitation once. Returning to this calculator must not
+        // overwrite the flag the applicant has since chosen on the form.
+        const url = new URL(location.href);
+        url.searchParams.delete('team');
+        history.replaceState(history.state, '', url);
+        return '/apply?team=' + encodeURIComponent(flag);
     }
 
     function showInvitation(): void {
@@ -589,6 +598,11 @@ declare global {
         team.innerHTML = window.LwcFlags.renderFlagIcon(flag);
         team.append('Represent ' + flag);
         title.after(team);
+        window.addEventListener('pageshow', event => {
+            if (!event.persisted) return;
+            invitationParams = new URLSearchParams(location.search);
+            if (!invitedFlag()) team.remove();
+        });
     }
     // These modules load in parallel. A fast preview import may precede flags.js.
     void Promise.resolve(window.modulesReady).then(() => {

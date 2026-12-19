@@ -55,6 +55,7 @@ public sealed class CustomEventPreviewController(
             SocialPlatform.Telegram => TelegramAnnouncementService.BuildCustomPlan(
                 new EventItem("preview", EventType.CustomEvent, rawText, DateTime.UtcNow, 15, true), slug => ResolveMention(slug, platform)),
             SocialPlatform.X => XCustomEventPost.BuildPlan("preview", rawText, slug => ResolveMention(slug, platform)),
+            SocialPlatform.Threads => CustomEventSocialComposer.BuildThreadsPlan("preview", rawText, slug => ResolveMention(slug, platform), includeEventUrl: true),
             _ => CustomEventSocialComposer.BuildPlan("preview", rawText, platform switch
             {
                 SocialPlatform.Bluesky => 300,

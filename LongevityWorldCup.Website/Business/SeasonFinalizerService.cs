@@ -28,6 +28,8 @@ public sealed class SeasonFinalizerService
     private const int SeasonIdConst = 2026;
     // Keep the same UTC cutoff after January 15 as the previous season.
     private static readonly DateTime SeasonClosesAtUtcConst = new(SeasonIdConst + 1, 1, 16, 7, 41, 50, DateTimeKind.Utc);
+    internal static int SeasonYear => SeasonIdConst;
+    internal static DateTime ClosesAtUtc => SeasonClosesAtUtcConst;
     private const string ClockIdConst = "BortzAge";
 
     public SeasonFinalizerService(AthleteDataService athletes, EventDataService events, DatabaseManager db)
@@ -53,7 +55,7 @@ public sealed class SeasonFinalizerService
 
         // Freeze the whole Ultimate League before publishing any part of it.
         // A restart between these writes must never rank a later roster.
-        var rows = ReadFinalResults();
+        var rows = ReadFinalResults(SeasonIdConst);
         var computed = 0;
         if (rows.Count == 0)
         {
@@ -105,7 +107,7 @@ CREATE TABLE IF NOT EXISTS SeasonFinalResults(
         });
     }
 
-    private List<SeasonFinalResultRow> ReadFinalResults() =>
+    internal List<SeasonFinalResultRow> ReadFinalResults(int seasonId) =>
         _db.Run(sqlite =>
         {
             using var cmd = sqlite.CreateCommand();
@@ -113,11 +115,11 @@ CREATE TABLE IF NOT EXISTS SeasonFinalResults(
                 SELECT AthleteSlug, Place, ClockId, AgeDiff FROM SeasonFinalResults
                 WHERE SeasonId = $seasonId ORDER BY Place;
                 """;
-            cmd.Parameters.AddWithValue("$seasonId", SeasonIdConst);
+            cmd.Parameters.AddWithValue("$seasonId", seasonId);
             using var reader = cmd.ExecuteReader();
             var rows = new List<SeasonFinalResultRow>();
             while (reader.Read())
-                rows.Add(new(reader.GetString(0), SeasonIdConst, reader.GetInt32(1), reader.GetString(2), reader.GetDouble(3)));
+                rows.Add(new(reader.GetString(0), seasonId, reader.GetInt32(1), reader.GetString(2), reader.GetDouble(3)));
             return rows;
         });
 

@@ -517,6 +517,39 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
             .ToHaveTextAsync("…I lift weights twice a week to stay strong for my grandchildren and their kids.");
     }
 
+    [Theory]
+    [InlineData(390, "USA")]
+    [InlineData(1440, "U.S.A.")]
+    public async Task FlagAliases_FindTheWholeTeamAndCombineWithMemberNames(int width, string alias)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.Reduce });
+        await RouteAthleteFixtureAsync(context, athletes =>
+        {
+            foreach (var athlete in athletes)
+            {
+                var keith = athlete!["Name"]!.GetValue<string>() == "Keith Blondin";
+                athlete["Flag"] = keith ? "United States" : "Hungary";
+                athlete["Why"] = keith ? "Marathon training" : $"Visiting the {alias}";
+            }
+        });
+        var page = await OpenAsync(context, alias);
+        var row = page.Locator(Rows + "[data-athlete-name='Keith Blondin']");
+        var flag = row.Locator(".search-reason--flag");
+        await Assertions.Expect(flag.Locator(".fi-us")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(Rows + ":visible .search-reason--why").First).ToBeVisibleAsync();
+        await flag.ClickAsync();
+        await Assertions.Expect(page.Locator(".search-reason-popover")).ToHaveTextAsync("United States");
+        await page.Locator("#athleteSearch").FillAsync(alias + " Blondin");
+        await Assertions.Expect(page.Locator(Rows + ":visible")).ToHaveCountAsync(1);
+        await Assertions.Expect(row).ToBeVisibleAsync();
+
+        await page.GotoAsync("/leaderboard?group=flags&search=" + alias);
+        await LoadedAsync(page);
+        var team = page.Locator("#flag-team-united-states");
+        await Assertions.Expect(team.Locator(".flag-team-name .highlight")).ToHaveTextAsync("United States");
+        await Assertions.Expect(team.Locator(".search-reason--member")).ToHaveCountAsync(0);
+    }
+
     [Fact]
     public async Task FlagTeams_ShowTheMatchingMembersFace_AndNameThemOnce()
     {

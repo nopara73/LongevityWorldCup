@@ -56,10 +56,10 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         var page = await OpenDiscussionWorkspaceAsync(context, state);
         var form = page.Locator("#lmxCheckinList form");
         var note = form.Locator("textarea[id^='lmx-note-']");
-        await note.FillAsync(new string('n', limit));
+        await note.FillAsync(new string('n', limit) + "\n");
         await Assertions.Expect(form.Locator("[data-note-character-count]")).ToHaveTextAsync($"{limit}/{limit}");
         await Assertions.Expect(form.Locator("button[type='submit']")).ToBeEnabledAsync();
-        await note.FillAsync(new string('n', limit + 1));
+        await note.FillAsync(new string('n', limit - 1) + "\nx\n");
         await Assertions.Expect(form.Locator("[data-note-character-count]")).ToHaveTextAsync("1 over");
         await Assertions.Expect(form.Locator("button[type='submit']")).ToBeDisabledAsync();
         await note.FillAsync(new string('n', limit));
@@ -78,8 +78,9 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(thread.Locator("[data-reply-count]")).ToHaveTextAsync("1 over");
         await Assertions.Expect(thread.Locator("[data-reply-submit]")).ToBeDisabledAsync();
         const string prefix = "A little more room for the conversation. ";
-        await reply.FillAsync(prefix + new string('r', limit - prefix.Length));
+        await reply.FillAsync("  " + prefix + new string('r', limit - prefix.Length) + "\n");
         await Assertions.Expect(thread.Locator("[data-reply-count]")).ToHaveTextAsync($"{limit}/{limit}");
+        await Assertions.Expect(thread.Locator("[data-reply-submit]")).ToBeEnabledAsync();
         Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
         if (Environment.GetEnvironmentVariable("LWC_CHARACTER_ARTIFACTS") is { Length: > 0 } directory)
         {

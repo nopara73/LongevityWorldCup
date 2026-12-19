@@ -28,6 +28,9 @@ public static class CustomEventSocialComposer
     internal static string GetPostUrl(string eventId, string rawText, bool includeEventUrl) =>
         CustomEventMarkup.GetSingleHyperlink(rawText) ?? (includeEventUrl ? BuildEventUrl(eventId) : string.Empty);
 
+    internal static CustomEventSocialPlan BuildThreadsPlan(string eventId, string rawText, Func<string, string> resolveMention, bool includeEventUrl) =>
+        BuildPlan(eventId, CustomEventArtwork.ApplyCreditMention(rawText, SocialPlatform.Threads), 500, resolveMention, includeEventUrl);
+
     public static CustomEventSocialPlan BuildPlan(string eventId, string rawText, int maxTextLength)
     {
         return BuildPlan(eventId, rawText, maxTextLength, mentionResolver: null, includeEventUrl: true);

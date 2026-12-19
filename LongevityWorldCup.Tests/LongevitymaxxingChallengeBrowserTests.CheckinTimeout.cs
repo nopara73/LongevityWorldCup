@@ -7,6 +7,57 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
+    [Fact]
+    public async Task CheckInRetry_RemovingAnUnconfirmedUploadRemovesOnlyThatPhoto()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var state = CheckInWorkspaceState();
+        var page = await OpenCheckInWorkspaceAsync(context, state);
+        var submissions = new List<IRequest>();
+        await page.RouteAsync("**/api/longevitymaxxing/check-in/receipt", async route =>
+        {
+            using var request = JsonDocument.Parse(route.Request.PostData!);
+            await FulfillJsonAsync(route, request.RootElement.TryGetProperty("includePhotoNames", out var include) && include.GetBoolean()
+                ? JsonSerializer.Serialize(new { received = true, photoNames = new[] { "first.webp", "second.webp" } })
+                : "true");
+        });
+        await page.RouteAsync("**/api/longevitymaxxing/check-in", async route =>
+        {
+            submissions.Add(route.Request);
+            if (submissions.Count == 1)
+            {
+                await FulfillJsonAsync(route, "{");
+                return;
+            }
+
+            // A different edit added a photo after the original upload.
+            var saved = SavedCheckIn("Walk.", 0);
+            saved["images"] = JsonSerializer.SerializeToNode(new[] {
+                CheckInImage("/generated/longevitymaxxing/check-in-photos/second.webp"),
+                CheckInImage("/generated/longevitymaxxing/check-in-photos/another-edit.webp")
+            });
+            state["eligibleDays"]![0]!["existing"] = saved;
+            await FulfillJsonAsync(route, state.ToJsonString());
+        });
+
+        var form = page.Locator(".lmx-checkin-card");
+        foreach (var habit in new[] { "sleep", "exercise", "nutrition", "vices" }) await AnswerHabitAsync(form, habit, "no");
+        await form.Locator("textarea").FillAsync("Walk.");
+        await AddCheckInPhotosAsync(form, "one.png", "two.png");
+        var save = form.Locator("button[type='submit']");
+        await save.ClickAsync();
+        await Assertions.Expect(save).ToHaveTextAsync("Retry");
+        await form.Locator("[data-remove-photo]").First.ClickAsync();
+        await Assertions.Expect(form.Locator("[data-photo-previews] img")).ToHaveCountAsync(1);
+        await save.ClickAsync();
+        await Assertions.Expect(page.Locator(".lmx-checkin-switcher button[data-day='17'] em")).ToHaveTextAsync("Saved");
+        Assert.Equal(2, submissions.Count);
+        var retry = submissions[1];
+        Assert.StartsWith("application/json", retry.Headers["content-type"]);
+        using var body = JsonDocument.Parse(retry.PostData!);
+        Assert.Equal("first.webp", Assert.Single(body.RootElement.GetProperty("removedPhotoNames").EnumerateArray()).GetString());
+    }
+
     [Theory]
     [InlineData(false, false, false)]
     [InlineData(true, false, false)]
