@@ -150,7 +150,7 @@
         main.append(foot);
     }
     const place = (first, last) => "#" + first + (last !== first ? "–" + last : "");
-    function standings(data, expanded = false) {
+    function standings(data, expanded = false, backToResults) {
         const { rows, total, offset = 0, kind, source } = data;
         const projection = kind === "rank" && data.projection;
         const short = !expanded && kind !== "rank" && !data.around && rows.length > 5;
@@ -232,7 +232,7 @@
             const apply = el("details");
             apply.append(el("summary", "How to apply"),
                 el("small", "Check the markers from one draw, then add your profile and proof on LWC."),
-                button("Check entry requirements", () => load("check_entry", {}), true),
+                button("Check entry requirements", () => load("check_entry", {}, {backToResults}), true),
                 reviewLink("Open " + data.clock + " calculator", data.calculator + "#import-results"));
             footer.append(apply);
         }
@@ -403,10 +403,11 @@
             block.focus();
             block.select();
         }
-        async function preview(type, difference) {
+        function preview(type, difference, row) {
             const current = Array.from(main.children);
-            await load("preview_rank", {clock:type,difference});
-            main.append(button("Back to results", () => main.replaceChildren(...current), true));
+            return load("preview_rank", {clock:type,difference}, {
+                from: row, backToResults: () => main.replaceChildren(...current)
+            });
         }
         function compute() {
             const v = parse();
@@ -446,7 +447,7 @@
                     row.append(details);
                     const footer = el("footer");
                     const copy = button("Prepare results", () => { copy.remove(); transfer(v, type, row); }, true);
-                    footer.append(button("Preview rank", () => preview(type,n-v.age)), copy);
+                    footer.append(button("Preview rank", () => preview(type,n-v.age,row)), copy);
                     row.append(footer);
                 }
                 results.append(row);
@@ -467,12 +468,24 @@
         editor.append(toggle, input, div(button("Calculate", compute), clear), examples);
         main.append(editor, results);
     }
-    async function load(name, input) {
-        const result = await call(name, input);
+    let navigation = 0;
+    async function load(name, input, {from = main.firstElementChild, backToResults} = {}) {
+        // A newer request supersedes this one. Editing or clearing a draw
+        // also removes its result row without replacing the card header.
+        const turn = ++navigation;
+        const current = () => turn === navigation && from.isConnected;
+        let result;
+        try { result = await call(name, input); }
+        catch (error) {
+            if (current()) throw error;
+            return;
+        }
+        if (!current()) return;
         args = input;
-        render(result);
+        render(result, backToResults);
+        if (backToResults) main.append(button("Back to results", backToResults, true));
     }
-    function render(result) {
+    function render(result, backToResults) {
         const data = result.structuredContent;
         try {
             if (!data) return header("Longevity World Cup", result.content?.[0]?.text || "Reopen the card.");
@@ -481,7 +494,7 @@
             if (data.kind === "censor") return censor(data);
             if (data.kind === "team") return flagTeam(data);
             if (data.kind === "comparison") return compare(data);
-            standings(data);
+            standings(data, false, backToResults);
         } catch { header("Unable to display this result", "Reopen the card."); }
     }
     function context(info) {

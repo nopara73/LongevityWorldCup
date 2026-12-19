@@ -40,9 +40,12 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
                     }
                     if (m.method === "tools/call") {
                         calls.push(m.params);
-                        send({id:m.id,result:{structuredContent:{kind:"rank",first:5,last:6,track:"Amateur",trackFirst:2,trackLast:3,
+                        if (m.params.name === "check_entry") return send({id:m.id,result:{structuredContent:window.requirements}});
+                        const reply = () => send({id:m.id,result:{structuredContent:{kind:"rank",first:5,last:6,track:"Amateur",trackFirst:2,trackLast:3,
                             trackTotal:9,total:12,rows:[],clock:m.params.arguments.clock,difference:m.params.arguments.difference,
                             source:"https://longevityworldcup.com/leaderboard",calculator:"https://longevityworldcup.com/pheno-age"}}});
+                        if (window.delayRank) window.releaseRank = reply;
+                        else reply();
                     }
                 };
             </script>
@@ -130,6 +133,33 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
 
         await card.GetByText("Back to results").ClickAsync();
         Assert.Equal(panel, await card.Locator("textarea[readonly]").InputValueAsync());
+
+        var requirements = PluginEntry.Check(JsonSerializer.SerializeToElement(new { }), DateTime.UtcNow);
+        await page.EvaluateAsync("data => { window.requirements = data; }", JsonSerializer.SerializeToElement(requirements, PluginHost.Json));
+        var preview = card.GetByText("Preview rank").Nth(index);
+        await preview.ClickAsync();
+        await card.GetByText("How to apply").ClickAsync();
+        await card.GetByText("Check entry requirements").ClickAsync();
+        await card.GetByText("How to enter").WaitForAsync();
+        Assert.True(await page.EvaluateAsync<bool>("calls[2].name === 'check_entry' && !Object.keys(calls[2].arguments).length"));
+        Assert.True(await card.GetByText("Back to results").IsVisibleAsync());
+        await card.GetByText("Back to results").ClickAsync();
+        Assert.Equal(panel, await card.Locator("textarea[readonly]").InputValueAsync());
+
+        // Editing a draw supersedes even a successful preview for the old numbers.
+        await page.EvaluateAsync("window.delayRank = true");
+        var pendingPreview = await preview.ElementHandleAsync();
+        await preview.ClickAsync();
+        await page.WaitForFunctionAsync("() => !!window.releaseRank");
+        await card.GetByText("Edit numbers").ClickAsync();
+        await input.FillAsync((await input.InputValueAsync()).Replace("Age 45 years", "Age 51 years"));
+        await card.GetByText("Calculate", new() { Exact = true }).ClickAsync();
+        var updated = await card.Locator("h2").AllTextContentsAsync();
+        Assert.Equal(2, updated.Count);
+        await page.EvaluateAsync("releaseRank()");
+        await card.WaitForFunctionAsync("button => !button.disabled", pendingPreview);
+        Assert.Equal(updated, await card.Locator("h2").AllTextContentsAsync());
+
         using (var scope = App.Services.CreateScope())
         {
             var queries = scope.ServiceProvider.GetRequiredService<PluginQueries>();

@@ -87,7 +87,9 @@ internal sealed class PluginCard(IWebHostEnvironment environment)
 {
     public ReadResourceResult Read(string uri)
     {
-        if (uri != PluginTool.Resource) throw new ModelContextProtocol.McpException("Unknown resource.");
+        // Hosts with cached tool descriptions can still request the previous card URI.
+        if (uri is not (PluginTool.Resource or PluginTool.PreviousResource))
+            throw new ModelContextProtocol.McpException("Unknown resource.");
         string Asset(string path) => File.ReadAllText(Path.Combine(environment.WebRootPath, path));
         string Script(string name) => "<script type=\"module\">" + Asset($"js/{name}.js") + "</script>";
         // Embed the website header's phoenix so it renders without a network request from the card.

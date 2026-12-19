@@ -42,7 +42,8 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
         };
     }
 
-    public const string Resource = "ui://longevity-world-cup/card-v4.html";
+    public const string Resource = "ui://longevity-world-cup/card-v5.html";
+    public const string PreviousResource = "ui://longevity-world-cup/card-v4.html";
     public const string Mime = "text/html;profile=mcp-app";
 
     private static Field Text(string name, string help, bool required = true, int size = 120, params string[] choices)
