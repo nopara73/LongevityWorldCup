@@ -2774,24 +2774,8 @@
             try {
                 const secret = designerSecretInput.value;
                 const attempt = await window.beginFormSubmission("custom-event", payload);
-                const response = await fetch("/api/custom-events", {
-                    method: "POST",
-                    redirect: "error",
-                    headers: {
-                        "Content-Type": "application/json",
-                        "Accept": "application/json",
-                        "Idempotency-Key": attempt.id
-                    },
-                    body: JSON.stringify({
-                        secret,
-                        ...payload
-                    })
-                });
-
-                const contentType = response.headers.get("content-type") || "";
-                const body = contentType.includes("application/json")
-                    ? await response.json()
-                    : await response.text();
+                const { response, body } = await attempt.post("/api/custom-events", { secret, ...payload },
+                    reply => reply.headers.get("content-type")?.includes("application/json") ? reply.json() : reply.text());
 
                 if (typeof body?.blockedRedditLink === "string") {
                     redditLinkNotice.textContent = "Reddit blocked by link " + body.blockedRedditLink;

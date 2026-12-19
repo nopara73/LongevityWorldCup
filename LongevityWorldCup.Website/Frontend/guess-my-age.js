@@ -1631,9 +1631,8 @@ gmaSubmitBtn.addEventListener('click', async function () {
             ageGuess: String(userGuess)
         });
         const attempt = await window.beginFormSubmission('age-guess', query.toString());
-        const response = await fetch(`/api/Guess/athlete-age?${query}`, {
-            method: 'POST', redirect: 'error', headers: { 'Idempotency-Key': attempt.id }
-        });
+        const { response, body: result } = await attempt.post(`/api/Guess/athlete-age?${query}`, null,
+            reply => reply.status === 200 ? reply.json() : null);
 
         if (response.status === 409) {
             // The server must not disclose actual age for a portrait that is
@@ -1657,7 +1656,6 @@ gmaSubmitBtn.addEventListener('click', async function () {
             throw new Error(`Guess submission failed with status ${response.status}`);
         }
 
-        const result = await response.json();
         const realAge = result?.actualAge;
         if (!Number.isInteger(realAge) || realAge <= 0 || typeof result.guessAccepted !== 'boolean' || result.success === false ||
             ('profileImageId' in result && result.profileImageId !== submittedProfileImageId.toLowerCase())) {
