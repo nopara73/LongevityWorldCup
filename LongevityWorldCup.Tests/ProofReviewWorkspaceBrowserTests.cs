@@ -293,6 +293,23 @@ public sealed class ProofReviewWorkspaceBrowserTests(PlaywrightBrowserFixture br
         await boxes.Nth(3).UncheckAsync();
         await Assertions.Expect(tracker).Not.ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-complete"));
 
+        // Normal motion should still confirm a keyboard toggle without measuring
+        // the checkbox for a second effect or replacing the focused input.
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+        await boxes.Last.FocusAsync();
+        await boxes.Last.EvaluateAsync("""
+            box => {
+                const measure = box.getBoundingClientRect.bind(box);
+                box.geometryReads = 0;
+                box.getBoundingClientRect = () => { box.geometryReads++; return measure(); };
+            }
+            """);
+        await page.Keyboard.PressAsync("Space");
+        Assert.True(await page.EvaluateAsync<bool>("window.LwcMotion.enabled()"));
+        await Assertions.Expect(boxes.Last).ToBeCheckedAsync();
+        await Assertions.Expect(boxes.Last).ToBeFocusedAsync();
+        Assert.Equal(0, await boxes.Last.EvaluateAsync<int>("box => box.geometryReads"));
+
         // On /apply the tracker continues the pages panel, so its rounded corners are at the bottom.
         var shape = await tracker.EvaluateAsync<double[]>(
             "e => { const s = getComputedStyle(e); return [parseFloat(s.borderBottomLeftRadius), parseFloat(s.borderTopWidth), parseFloat(s.borderLeftWidth)]; }");

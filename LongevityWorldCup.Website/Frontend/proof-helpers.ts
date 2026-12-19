@@ -2656,6 +2656,8 @@ function generateBiomarkerChecklist(
         const input = document.createElement('input');
         input.type = 'checkbox';
         input.className = 'biomarker-checkbox';
+        // The checkmark, row and meter already confirm selection without measuring the box.
+        input.setAttribute('data-lwc-pop-skip', '');
         // generate an ID like "biomarker-Albumin" or "biomarker-CReactiveProtein"
         input.id = 'biomarker-' + name.replace(/[^a-z0-9]/gi, '');
         input.addEventListener('change', function () {
