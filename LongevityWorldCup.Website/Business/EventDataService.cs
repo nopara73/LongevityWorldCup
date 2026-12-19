@@ -144,7 +144,6 @@ public sealed partial class EventDataService : IDisposable
     private readonly ILogger<EventDataService> _log;
     private readonly bool _dispatchConfigured;
     private volatile bool _enableEventDispatch;
-    private readonly bool _telegramConfigured;
     private readonly AthleteDataCorrections _corrections;
     private readonly AssetVersionProvider? _assetVersions;
     private readonly TimeProvider _clock;
@@ -191,7 +190,6 @@ public sealed partial class EventDataService : IDisposable
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _log = log;
         _dispatchConfigured = configuration.GetValue("EnableEventDispatch", !env.IsDevelopment());
-        _telegramConfigured = config?.Telegram is not null;
         _corrections = corrections ?? new AthleteDataCorrections();
 
         var dataDir = EnvironmentHelpers.GetDataDir();
@@ -206,7 +204,7 @@ public sealed partial class EventDataService : IDisposable
         SocialDeliveryStore.InitializeChannel(_db, SocialDeliveryStore.Bluesky);
         SocialDeliveryStore.InitializeChannel(_db, SocialDeliveryStore.WebPush);
         SocialDeliveryStore.InitializeChannel(_db, SocialDeliveryStore.Instagram);
-        if (_telegramConfigured)
+        if (config?.Telegram is not null)
             SocialDeliveryStore.InitializeChannel(_db, SocialDeliveryStore.Telegram, baselineSelectedTargets: true);
 
         ReloadIntoCache();
@@ -1725,7 +1723,7 @@ public sealed partial class EventDataService : IDisposable
             SocialDeliveryStore.SelectCustomEventTarget(sqlite, tx, eventId,
                 deliveryTargets?.SendToInstagram ?? true, SocialDeliveryStore.Instagram);
             SocialDeliveryStore.SelectCustomEventTarget(sqlite, tx, eventId,
-                deliveryTargets?.SendToTelegram ?? _telegramConfigured, SocialDeliveryStore.Telegram);
+                deliveryTargets?.SendToTelegram == true, SocialDeliveryStore.Telegram);
 
             submission?.Complete(sqlite, tx, eventId);
             tx.Commit();

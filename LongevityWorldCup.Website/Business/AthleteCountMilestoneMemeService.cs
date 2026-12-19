@@ -22,6 +22,8 @@ public sealed class AthleteCountMilestoneMemeService
         _env = env;
     }
 
+    internal static bool IsMemeMilestone(int athleteCount) => MemeFiles.ContainsKey(athleteCount);
+
     public bool TryGetMeme(int athleteCount, out AthleteCountMilestoneMeme meme)
     {
         meme = default;

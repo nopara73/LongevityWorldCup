@@ -21,7 +21,8 @@ public enum SocialEventSkipReason
     RoutineConversationUpdate,
     SupersededBadgeAward,
     SupersededUltimateRank,
-    RoutineInstagramUpdate
+    RoutineInstagramUpdate,
+    TelegramQuietPeriod
 }
 
 public static class SocialEventSkipPolicy
@@ -37,6 +38,20 @@ public static class SocialEventSkipPolicy
         if (spotlight is null && (headline.Tier != SocialHeadlineTier.Ultimate || headline.Place is < 1 or > 3))
             return SocialEventSkipReason.RoutineInstagramUpdate;
         return item.OccurredAtUtc < now.UtcDateTime.AddDays(-7) ? SocialEventSkipReason.StalePrimaryEvent : null;
+    }
+
+    internal static SocialEventSkipReason? TelegramSkipReason(EventItem item, SocialHeadline headline, DateTime freshCutoffUtc)
+    {
+        if (item.Type == EventType.NewRank && headline is not { Tier: SocialHeadlineTier.Ultimate, Place: 1 })
+            return SocialEventSkipReason.RoutineConversationUpdate;
+        if (item.Type == EventType.AthleteCountMilestone)
+        {
+            if (!EventHelpers.TryExtractAthleteCount(item.Text, out var count) || count <= 0)
+                return SocialEventSkipReason.UnsupportedEventPayload;
+            if (count % 100 != 0 && !AthleteCountMilestoneMemeService.IsMemeMilestone(count))
+                return SocialEventSkipReason.RoutineConversationUpdate;
+        }
+        return ConversationSkipReason(item.Type, item.Text, item.OccurredAtUtc, freshCutoffUtc);
     }
 
     internal static SocialEventSkipReason? ConversationSkipReason(EventType type, string text, DateTime occurredAtUtc, DateTime freshCutoffUtc)
