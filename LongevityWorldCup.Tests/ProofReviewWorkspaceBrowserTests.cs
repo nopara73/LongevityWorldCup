@@ -398,6 +398,52 @@ public sealed class ProofReviewWorkspaceBrowserTests(PlaywrightBrowserFixture br
         """);
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Viewer_KeepsTheSelectedPageInViewAcrossLongTitlesAndRemoval(bool onboarding)
+    {
+        await using var context = await CreateContextAsync(320, dark: true, height: 640);
+        var page = await ProofReviewBrowserTests.PrepareAsync(context, onboarding);
+        await ClearSampleAsync(page);
+        var files = CreatePages(6);
+        files[^1].Name = "Laboratory report, chemistry and full blood count, collection June 19, 2026, supplemental values and reference ranges, specimen 06.png";
+        await UploadAsync(page, files);
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await page.Locator(".proof-page-preview").First.PressAsync("Enter");
+        await ProofReviewBrowserTests.EditorReadyAsync(page);
+        Assert.True(await page.Locator(".proof-review-dialog").EvaluateAsync<bool>(
+            "d => d.scrollHeight <= d.clientHeight + 1 && d.scrollWidth <= d.clientWidth + 1"),
+            "A short filename should leave room for the whole editor.");
+        var thumbs = page.Locator(".proof-review-thumb");
+        await thumbs.First.PressAsync("End");
+        await Assertions.Expect(page.Locator(".proof-review-toolbar h2")).ToHaveTextAsync(files[^1].Name);
+        await ProofReviewBrowserTests.EditorReadyAsync(page);
+        var report = (await page.Locator(".proof-edit-sheet img").BoundingBoxAsync())!;
+        Assert.True(report.Height > (await thumbs.Last.BoundingBoxAsync())!.Height,
+            "A wrapped filename should not shrink the report below thumbnail size.");
+        await ExpectVisibleFocusAsync(thumbs.Last);
+
+        await page.Keyboard.PressAsync("Escape");
+        await ExpectVisibleFocusAsync(page.Locator(".proof-page-preview").Last);
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.PressAsync("Enter");
+        var remove = page.Locator(".proof-page-remove");
+        await Assertions.Expect(remove).ToHaveCountAsync(5);
+        await ExpectVisibleFocusAsync(remove.Last);
+
+        static async Task ExpectVisibleFocusAsync(ILocator control)
+        {
+            await Assertions.Expect(control).ToBeFocusedAsync();
+            Assert.True(await control.EvaluateAsync<bool>("""
+                e => {
+                    const r = e.getBoundingClientRect();
+                    return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+                }
+                """), "The selected proof control must be visible, clear of the header and action dock.");
+        }
+    }
+
+    [Theory]
     [InlineData(1440, false)]
     [InlineData(390, true)]
     [InlineData(320, false)]

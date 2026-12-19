@@ -1464,7 +1464,9 @@ body.proof-review-open { overflow: hidden; }
 .proof-review-dialog button { touch-action: manipulation; }
 /* Editing keeps the page central, with selection actions beside the chosen area. */
 .proof-review-dialog.is-editing[open] { display: flex; }
-.proof-edit-stage { position: relative; flex: 1 1 0; min-height: 64px; overflow: hidden; background: var(--lwc-canvas); touch-action: none; user-select: none; cursor: crosshair; }
+/* Reserve room for the controls at enlarged text. On taller screens let a
+   long filename scroll with the dialog before it squeezes out the report. */
+.proof-edit-stage { position: relative; flex: 1 1 0; min-height: clamp(64px, 100dvh - 440px, 192px); overflow: hidden; background: var(--lwc-canvas); touch-action: none; user-select: none; cursor: crosshair; }
 .proof-edit-stage[data-tool="move"] { cursor: grab; }
 .proof-edit-stage[data-tool="move"]:active { cursor: grabbing; }
 .proof-edit-stage:focus-visible { outline: 3px solid var(--lwc-accent); outline-offset: -3px; }

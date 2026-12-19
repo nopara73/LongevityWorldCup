@@ -1568,7 +1568,8 @@ class ProofReview {
         const next = this.tiles[Math.min(index, this.tiles.length - 1)];
         const target = next?.remove || this.container.querySelector<HTMLElement>('.proof-save-retry')
             || this.container.querySelector<HTMLElement>('.proof-review-feedback') || this.uploadButton;
-        target.focus({ preventScroll: Boolean(next) });
+        // Removing the last tile can move focus a whole row up.
+        target.focus();
     }
 
     private renderFeedback(pending: ProofEditPage[]): void {
@@ -1636,7 +1637,7 @@ class ProofReview {
                 document.body.classList.remove('proof-review-open');
                 const active = document.activeElement;
                 if (!active || active === document.body || active === this.opener || dialog.contains(active)) {
-                    this.container.querySelectorAll<HTMLButtonElement>('.proof-page-preview')[this.viewerIndex]?.focus({ preventScroll: true });
+                    this.container.querySelectorAll<HTMLButtonElement>('.proof-page-preview')[this.viewerIndex]?.focus();
                 }
             });
             this.dialog = dialog;
@@ -1655,7 +1656,7 @@ class ProofReview {
         this.opener = document.activeElement;
         this.dialog.showModal();
         this.updateViewer();
-        this.editor.element.focus({ preventScroll: true });
+        this.editor.element.focus();
     }
 
     private buildFilmstrip(): void {
@@ -1685,11 +1686,8 @@ class ProofReview {
         dialog.classList.toggle('is-compact-title', title.clientWidth < parseFloat(getComputedStyle(title).fontSize) * 3);
         const strip = dialog.querySelector<HTMLElement>('.proof-review-filmstrip')!;
         const current = strip.querySelector<HTMLElement>('[aria-current="true"]');
-        if (current && strip.scrollWidth > strip.clientWidth) {
-            const left = strip.scrollLeft + current.getBoundingClientRect().left
-                - strip.getBoundingClientRect().left - (strip.clientWidth - current.offsetWidth) / 2;
-            strip.scrollTo({ left: Math.max(0, left), behavior: 'instant' });
-        }
+        // A wrapping filename can also push the selected thumbnail below the dialog.
+        current?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     }
 
     private updateViewer(): void {
