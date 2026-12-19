@@ -389,6 +389,19 @@
 
         #postEventBtn { min-width: 132px; }
 
+        #manualCopyDialog {
+            width: min(34rem, 92vw);
+            padding: var(--pad);
+            border: 1px solid var(--line-strong);
+            border-radius: var(--radius);
+            color: var(--text);
+            background: #111;
+        }
+
+        #manualCopyDialog::backdrop { background: rgba(0,0,0,0.65); }
+        #manualCopyDialog form { display: grid; gap: 12px; }
+        #manualCopyDialog button { justify-self: end; }
+
         /* Generated hash / SQL / command: code wells. */
         .token {
             width: 100%;
@@ -1163,6 +1176,14 @@
             <div id="socialPreviewList" class="preview-stack"></div>
         </div>
     </div>
+
+    <dialog id="manualCopyDialog" aria-labelledby="manualCopyLabel">
+        <form method="dialog">
+            <label id="manualCopyLabel" for="manualCopyText">Copy manually</label>
+            <textarea id="manualCopyText" readonly autofocus></textarea>
+            <button type="submit" class="secondary">Close</button>
+        </form>
+    </dialog>
 
     <script src="{{ASSET_SUBMISSION_RETRY_JS}}"></script>
     <script src="{{ASSET_CUSTOM_EVENT_MARKUP_JS}}"></script>
@@ -2305,7 +2326,7 @@
                 return;
             }
 
-            await navigator.clipboard.writeText(secretHashOutput.value);
+            if (!await copyOrSelect(secretHashOutput.value)) return;
             setSecretHashStatus("Hash copied.", "success");
         }
 
@@ -2813,16 +2834,25 @@
             }
         }
 
-        async function copyText(value, message) {
-            await navigator.clipboard.writeText(value);
-            copyState.textContent = message;
-            setTimeout(() => {
-                if (copyState.textContent === message) copyState.textContent = "";
-            }, 2000);
+        const manualCopyDialog = document.getElementById("manualCopyDialog");
+        const manualCopyText = document.getElementById("manualCopyText");
+        manualCopyDialog.addEventListener("close", () => { manualCopyText.value = ""; });
+
+        async function copyOrSelect(value) {
+            try {
+                await navigator.clipboard.writeText(value);
+                return true;
+            } catch {
+                // The rendered preview can differ from the platform's actual copy text.
+                manualCopyText.value = value;
+                manualCopyDialog.showModal();
+                manualCopyText.select();
+                return false;
+            }
         }
 
         async function copyPreviewText(button, value) {
-            await navigator.clipboard.writeText(value);
+            if (!await copyOrSelect(value)) return;
             const original = button.dataset.copyLabel || button.textContent || "Copy Text";
             button.dataset.copyLabel = original;
             button.textContent = "Copied";
@@ -2948,13 +2978,15 @@
             if (!commandOutput.value) {
                 return;
             }
-            await copyText(commandOutput.value, "Command copied.");
+            if (!await copyOrSelect(commandOutput.value)) return;
+            copyState.textContent = "Command copied.";
+            setTimeout(() => { copyState.textContent = ""; }, 2000);
         });
         copyCleanupCommandBtn.addEventListener("click", async () => {
             if (!cleanupCommandOutput.value) {
                 return;
             }
-            await navigator.clipboard.writeText(cleanupCommandOutput.value);
+            if (!await copyOrSelect(cleanupCommandOutput.value)) return;
             setDirectPostStatus("Cleanup SQL copied.", "success");
         });
         generateSecretHashBtn.addEventListener("click", generateSecretHash);

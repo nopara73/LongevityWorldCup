@@ -9,6 +9,40 @@ public sealed class RedditDesignerBrowserTests(PlaywrightBrowserFixture browserF
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Fact]
+    public async Task CopyPreview_BlockedClipboardSelectsTheExactTextAndAllowsRetry()
+    {
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        await context.RouteAsync("**/api/custom-event-preview/**", route => route.FulfillAsync(new() { Status = 503 }));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/internal/custom-event-designer.html");
+        await page.EvaluateAsync("""
+            () => Object.defineProperty(navigator, 'clipboard', { value: {
+                async writeText(text) {
+                    if (window.blockedText) { window.copiedText = text; return; }
+                    window.blockedText = text;
+                    throw new DOMException('Denied', 'NotAllowedError');
+                }
+            }})
+            """);
+        await page.Locator("#titleInput").FillAsync("Season standings");
+        await page.Locator("#contentInput").FillAsync("Week one\n**New results**");
+        var copy = page.Locator("[data-copy-source=webpage]");
+        await copy.ClickAsync();
+        var manual = page.GetByRole(AriaRole.Textbox, new() { Name = "Copy manually" });
+        await Assertions.Expect(manual).ToBeFocusedAsync();
+        var selected = await manual.EvaluateAsync<string>("el => el.value.slice(el.selectionStart, el.selectionEnd)");
+        Assert.Contains("Week one\n**New results**", selected);
+        Assert.Equal(await page.EvaluateAsync<string>("() => window.blockedText"), selected);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(copy).ToBeFocusedAsync();
+        await copy.ClickAsync();
+        await Assertions.Expect(copy).ToHaveTextAsync("Copied");
+        Assert.Equal(selected, await page.EvaluateAsync<string>("() => window.copiedText"));
+        await Assertions.Expect(manual).ToBeHiddenAsync();
+    }
+
+    [Fact]
     public async Task Queue_LostResponseKeepsTheSameKeyOnlyForTheSameEvent()
     {
         await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
