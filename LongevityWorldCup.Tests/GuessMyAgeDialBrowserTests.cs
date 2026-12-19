@@ -19,6 +19,7 @@ public sealed class GuessMyAgeDialBrowserTests(
         {
             BaseURL = App.BaseAddress.ToString(),
             Locale = "en-US",
+            HasTouch = width < 800,
             ViewportSize = new() { Width = width, Height = 844 },
             ReducedMotion = reduced ? ReducedMotion.Reduce : ReducedMotion.NoPreference
         });
@@ -27,11 +28,40 @@ public sealed class GuessMyAgeDialBrowserTests(
         await page.GotoAsync("/athlete/patrick-ruff?guessmyage=1", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         var slider = page.Locator("#gmaRange");
         await Assertions.Expect(slider).ToBeFocusedAsync();
-        await AssertDialAsync(page, 33);
+        var submit = page.Locator("#guessAgeContainer .gma-btn--primary");
+        var entry = page.Locator("#gmaEntry");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+        await Assertions.Expect(slider).ToHaveAttributeAsync("aria-valuetext", "No age selected");
+        await Assertions.Expect(page.Locator(".gma-dial-hand")).ToBeHiddenAsync();
         Assert.Equal(0, await page.Locator(".gma-dial").EvaluateAsync<int>(
             "dial => dial.getAnimations({subtree:true}).filter(a => a.playState === 'running').length"));
+        if (width < 800)
+        {
+            var point = await slider.EvaluateAsync<float[]>(
+                """
+                range => {
+                    const r = range.getBoundingClientRect();
+                    const thumb = parseFloat(getComputedStyle(range).getPropertyValue('--gma-thumb-size'));
+                    return [r.left + thumb / 2 + (r.width - thumb) * 33 / 130, r.top + r.height / 2];
+                }
+                """);
+            await page.Touchscreen.TapAsync(point[0], point[1]);
+        }
+        else
+        {
+            await page.Keyboard.TypeAsync("33");
+        }
+        await Assertions.Expect(submit).ToBeEnabledAsync();
+        await Assertions.Expect(entry).ToHaveValueAsync("33");
+        await AssertDialAsync(page, 33);
         await slider.PressAsync("ArrowRight");
         await AssertDialAsync(page, 34);
+        if (width < 800)
+        {
+            await entry.TapAsync();
+            await page.Keyboard.TypeAsync("33");
+            await AssertDialAsync(page, 33);
+        }
 
         var reads = await slider.EvaluateAsync<int>(
             """
@@ -62,7 +92,14 @@ public sealed class GuessMyAgeDialBrowserTests(
         // Cached hydration can leave and restore guess mode in the same task, even for the same athlete.
         await page.Locator("#detailsModal .modal-content").EvaluateAsync(
             "modal => { modal.classList.remove('guess-mode'); modal.classList.add('guess-mode'); }");
-        await Assertions.Expect(slider).ToHaveValueAsync("33");
+        await Assertions.Expect(slider).ToHaveValueAsync("0");
+        await Assertions.Expect(entry).ToHaveValueAsync("");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+        await entry.FillAsync("131");
+        await Assertions.Expect(entry).ToHaveAttributeAsync("aria-invalid", "true");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+        await entry.FillAsync("33");
+        await Assertions.Expect(submit).ToBeEnabledAsync();
         await AssertDialAsync(page, 33);
 
         await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
@@ -90,6 +127,6 @@ public sealed class GuessMyAgeDialBrowserTests(
         Assert.Equal(age, state.GetProperty("years").GetInt32());
         Assert.Equal(age * 6, state.GetProperty("angle").GetInt32());
         Assert.True(state.GetProperty("rulerVisible").GetBoolean());
-        Assert.Equal((age - 1) / 129d, state.GetProperty("fraction").GetDouble(), precision: 4);
+        Assert.Equal(age / 130d, state.GetProperty("fraction").GetDouble(), precision: 4);
     }
 }

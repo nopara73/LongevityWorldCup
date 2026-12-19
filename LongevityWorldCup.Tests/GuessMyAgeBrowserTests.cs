@@ -272,8 +272,8 @@ public sealed class GuessMyAgeBrowserTests(
     }
 
     [Theory]
-    [InlineData("min")]
-    [InlineData("max")]
+    [InlineData("1")]
+    [InlineData("130")]
     public async Task GuessSubmission_EndpointRestoresTheOriginalTrollfaceAndForcedRickroll(string endpoint)
     {
         var app = App;
@@ -333,9 +333,7 @@ public sealed class GuessMyAgeBrowserTests(
         await page.WaitForFunctionAsync("() => document.getElementById('gmaRange')?.disabled === false");
         await PauseClockAsync(page);
 
-        await page.Locator("#gmaRange").EvaluateAsync(
-            "(range, endpoint) => { range.value = range[endpoint]; range.dispatchEvent(new Event('input', { bubbles: true })); }",
-            endpoint);
+        await page.Locator("#gmaRange").FillAsync(endpoint);
         await page.Locator("#guessAgeContainer .gma-btn--primary").EvaluateAsync("button => button.click()");
 
         var takeover = page.Locator("#gmaTrollfaceContainer.gma-trollface-container");
@@ -508,7 +506,7 @@ public sealed class GuessMyAgeBrowserTests(
         var range = page.Locator("#gmaRange");
         var submit = page.Locator("#guessAgeContainer .gma-btn--primary");
         await range.EvaluateAsync(
-            "range => { range.value = range.min; range.dispatchEvent(new Event('input', { bubbles: true })); }");
+            "range => { range.value = '1'; range.dispatchEvent(new Event('input', { bubbles: true })); }");
         await submit.EvaluateAsync("button => button.click()");
         await page.Locator("#gmaTrollfaceContainer").WaitForAsync();
 

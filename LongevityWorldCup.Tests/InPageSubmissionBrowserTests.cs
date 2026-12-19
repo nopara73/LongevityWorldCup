@@ -170,7 +170,7 @@ public sealed class InPageSubmissionBrowserTests(
         await page.GotoAsync(guess ? "/athlete/patrick-ruff?guessmyage=1" : "/internal/custom-event-designer.html");
         var submit = page.Locator(guess ? "#guessAgeContainer .gma-btn--primary" : "#postEventBtn");
         var field = page.Locator(guess ? "#gmaRange" : "#titleInput");
-        if (guess) await field.PressAsync("ArrowRight");
+        if (guess) await page.Locator("#gmaEntry").FillAsync("33");
         else await field.FillAsync("Season standings");
         var value = await field.InputValueAsync();
         await page.Clock.InstallAsync();
