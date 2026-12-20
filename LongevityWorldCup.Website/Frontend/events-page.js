@@ -1110,7 +1110,10 @@ const eventsPageAssets = document.currentScript.dataset;
         const heading=document.createElement('tr');
         heading.className='events-month-row';
         heading.dataset.month=month;
-        heading.innerHTML=`<th colspan="3" scope="rowgroup"><span class="events-month-label">${esc(date.toLocaleDateString(undefined,{calendar:'gregory',month:'long',year:'numeric'}))}</span><span class="events-day-chip" aria-hidden="true"></span></th>`;
+        // On the Highlights page a pinned band also opens the day calendar from wherever the reader is.
+        const calendarName=table.closest('.event-board-page')?document.querySelector('.event-pulse')?.getAttribute('aria-label'):null;
+        const calendarButton=calendarName?`<button type="button" class="events-month-calendar" aria-expanded="false" aria-controls="eventPulseDrop" aria-label="${esc(calendarName)}"></button>`:'';
+        heading.innerHTML=`<th colspan="3" scope="rowgroup"><span class="events-month-label">${esc(date.toLocaleDateString(undefined,{calendar:'gregory',month:'long',year:'numeric'}))}</span><span class="events-day-chip" aria-hidden="true"></span>${calendarButton}</th>`;
         group._readingRows = [];
         group.appendChild(heading);
         monthHeadingObserver?.observe(heading);
@@ -1412,6 +1415,7 @@ const eventsPageAssets = document.currentScript.dataset;
             }
             const readingDay = current?.dataset.day || (!heading && group === table.tBodies[0] ? group?._readingRows?.[0]?.dataset.day : null);
             window.highlightsCalendar?.setReadingDay(readingDay, !!current);
+            window.highlightsCalendar?.followBand?.(heading);
             if (lastRow !== current) {
                 lastRow?.classList.remove('is-current-day');
                 lastRow = current;
