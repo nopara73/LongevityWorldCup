@@ -28,7 +28,7 @@ public sealed class HomepageVisitLayoutTests(
                     .find(candidate => candidate.getClientRects().length);
                 if (!section) return;
                 window.highlightsOpenedFirst = section.matches('.lwc-highlights-countdown-wrapper');
-                window.storeOpenedWithHighlights = !!section.querySelector('#lwc-countdown-box .lwc-merch-mobile-slide');
+                window.storeOpenedWithHighlights = !!section.querySelector('#lwc-countdown-box .lwc-merch-item');
                 firstSection.disconnect();
             });
             firstSection.observe(document, { childList: true, subtree: true });

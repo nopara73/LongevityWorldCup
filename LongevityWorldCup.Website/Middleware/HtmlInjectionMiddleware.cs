@@ -163,9 +163,8 @@ namespace LongevityWorldCup.Website.Middleware
                         // Parse both sections before running their classic scripts, in their original order.
                         var events = eventBoardContent.Split("<!--EVENT-BOARD-RUNTIME-->", 2, StringSplitOptions.None);
                         var shelf = CompactStaticMarkup(homepageMerch);
-                        var carousel = CompactStaticMarkup(await ReadPartialAsync("homepage-merch-carousel.html", true));
-                        bodyContent = bodyContent.Replace("<!--HOMEPAGE-MERCH-->", shelf.Replace("<!--HOMEPAGE-MERCH-CAROUSEL-->", carousel), StringComparison.Ordinal)
-                            .Replace("<!--HOMEPAGE-STATIC-MERCH-->", shelf.Replace("<!--HOMEPAGE-MERCH-CAROUSEL-->", string.Empty), StringComparison.Ordinal)
+                        bodyContent = bodyContent.Replace("<!--HOMEPAGE-MERCH-->", shelf, StringComparison.Ordinal)
+                            .Replace("<!--HOMEPAGE-STATIC-MERCH-->", shelf, StringComparison.Ordinal)
                             .Replace("<!--HOMEPAGE-EVENT-RUNTIME-->", events[1], StringComparison.Ordinal);
                         eventBoardContent = CompactStaticMarkup(events[0]);
                     }

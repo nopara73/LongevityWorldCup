@@ -78,7 +78,7 @@ interface Window {
         ".footer-link:not(.footer-column--follow *)", ".event-feed-link", ".view-all a", "a.view-all",
     ].join(", ");
     const scrollerSelectors = [
-        ".proof-review-filmstrip", ".lwc-merch-mobile-track", ".archive-table-wrapper",
+        ".proof-review-filmstrip", ".archive-table-wrapper",
         "#detailsModal .clock-history-scroll", "#detailsModal #biomarkerResultList",
         ".modal-badge-strip", ".lmx-dashboard-scroll", ".lmx-board-scroll",
         ".view-switcher-chips", ".leaderboard-selection-chips", "[data-lwc-scroller]",

@@ -1011,11 +1011,6 @@ button:hover {
     font-size: inherit;
 }
 
-.lwc-countdown-title:hover,
-.lwc-countdown-title:focus-visible {
-    text-decoration: underline;
-}
-
 .lwc-merch-header-link {
     display: inline-flex;
     align-items: center;
@@ -1109,177 +1104,6 @@ button:hover {
     text-decoration: underline;
 }
 
-.lwc-merch-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.55rem;
-}
-
-.lwc-merch-mobile-carousel {
-    display: none;
-}
-
-.lwc-merch-item {
-    display: flex;
-    flex-direction: column;
-    gap: 0.42rem;
-    align-items: stretch;
-    color: inherit;
-    text-decoration: none;
-    padding: 0.38rem;
-    border-radius: 14px;
-    background: var(--lwc-surface-muted, rgba(248, 250, 252, 0.92));
-    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
-    transition: transform var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), box-shadow var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
-}
-
-.lwc-merch-item:hover,
-.lwc-merch-item:focus-visible {
-    transform: translateY(-2px);
-    box-shadow: 0 10px 22px rgba(15, 23, 42, 0.12);
-    background: var(--lwc-surface, #ffffff);
-}
-
-.lwc-merch-item:focus-visible {
-    outline: 3px solid rgba(0, 188, 212, 0.28);
-    outline-offset: 2px;
-}
-
-.lwc-merch-thumb {
-    width: 100%;
-    height: auto;
-    aspect-ratio: 428 / 418;
-    object-fit: cover;
-    object-position: top;
-    border-radius: 10px;
-    display: block;
-}
-
-.lwc-merch-item-copy {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 0.08rem;
-    text-align: center;
-    align-items: center;
-}
-
-.lwc-merch-item-title {
-    font-size: 0.77rem;
-    line-height: 1.14;
-    font-weight: 700;
-    color: var(--lwc-ink, #243446);
-}
-
-.lwc-merch-item-price {
-    font-size: 0.72rem;
-    line-height: 1.15;
-    color: var(--lwc-muted, #506176);
-}
-
-.lwc-merch-mobile-track {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 428 / 487;
-    border-radius: 14px;
-    overflow: hidden;
-}
-
-.lwc-merch-mobile-slide {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 0.42rem;
-    align-items: stretch;
-    color: inherit;
-    text-decoration: none;
-    padding: 0.38rem;
-    border-radius: 14px;
-    background: var(--lwc-surface-muted, rgba(248, 250, 252, 0.92));
-    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
-}
-
-.lwc-merch-mobile-slide.is-active {
-    opacity: 1;
-    pointer-events: auto;
-}
-
-.lwc-merch-mobile-slide:focus-visible {
-    outline: 3px solid var(--lwc-accent, #007b89);
-    outline-offset: -3px;
-}
-
-@media (forced-colors: active) {
-    .lwc-merch-mobile-slide:focus-visible {
-        outline-offset: -3px !important;
-    }
-}
-
-
-.lwc-merch-mobile-dots {
-    display: flex;
-    justify-content: center;
-    gap: 0.2rem;
-    margin-top: 0.1rem;
-}
-
-.lwc-merch-mobile-dot {
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition: transform var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
-}
-
-.lwc-merch-mobile-dot::before {
-    content: "";
-    width: 0.6rem;
-    height: 0.6rem;
-    border-radius: inherit;
-    background: rgba(0, 188, 212, 0.22);
-    transition: width var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), transform var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), box-shadow var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
-}
-
-.lwc-merch-mobile-dot.is-active::before {
-    width: 1.55rem;
-    background: rgba(0, 188, 212, 0.92);
-    box-shadow: 0 4px 10px rgba(0, 188, 212, 0.22);
-}
-
-@media (forced-colors: active) {
-    .lwc-merch-mobile-dot::before {
-        forced-color-adjust: none;
-        background: Canvas;
-        border: 1px solid ButtonText;
-    }
-
-    .lwc-merch-mobile-dot.is-active::before {
-        background: Highlight;
-        border-color: Highlight;
-        box-shadow: none;
-    }
-}
-
-.lwc-merch-mobile-dot:hover {
-    background: rgba(0, 188, 212, 0.08);
-}
-
-.lwc-merch-mobile-dot:focus-visible {
-    background: rgba(0, 188, 212, 0.1);
-    outline: 3px solid rgba(0, 188, 212, 0.32);
-    outline-offset: 0;
-}
-
 /* mobile: stack the cards */
 @media (max-width: 991px) {
     .lwc-highlights-countdown-wrapper {
@@ -1331,73 +1155,6 @@ button:hover {
         line-height: 1.32;
     }
 
-    .lwc-merch-grid {
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 4rem), 1fr));
-        gap: 0.45rem;
-    }
-
-    .lwc-merch-body:has(> .lwc-merch-mobile-carousel) > .lwc-merch-grid {
-        display: none;
-    }
-
-    .lwc-merch-body > .lwc-merch-mobile-carousel {
-        display: flex;
-        flex-direction: column;
-        gap: 0.44rem;
-    }
-
-    /* A swipeable strip: the next product peeks in from the edge, so the
-       carousel shows it can be swiped instead of relying on the dots alone. */
-    .lwc-merch-mobile-track {
-        display: flex;
-        gap: 0.6rem;
-        aspect-ratio: auto;
-        min-height: 0;
-        overflow-x: auto;
-        overflow-y: hidden;
-        overscroll-behavior-x: contain;
-        scroll-snap-type: x mandatory;
-        scrollbar-width: none;
-        border-radius: 0;
-    }
-
-    .lwc-merch-mobile-track::-webkit-scrollbar {
-        display: none;
-    }
-
-    .lwc-merch-mobile-slide {
-        position: relative;
-        inset: auto;
-        flex: 0 0 82%;
-        min-width: 0;
-        min-height: calc(min(8rem, 40vw) + var(--lwc-merch-caption-space, 0px));
-        aspect-ratio: 1 / 0.98;
-        display: grid;
-        grid-template-rows: minmax(0, 1fr) auto;
-        gap: 0.38rem;
-        padding: 0.32rem;
-        box-shadow: none;
-        opacity: 1;
-        pointer-events: auto;
-        scroll-snap-align: start;
-        scroll-snap-stop: always;
-        transition: none;
-    }
-
-    .lwc-merch-mobile-slide .lwc-merch-thumb {
-        height: 100%;
-        aspect-ratio: auto;
-        object-position: center 34%;
-    }
-
-    .lwc-merch-mobile-slide .lwc-merch-item-title {
-        font-size: 0.72rem;
-    }
-
-    .lwc-merch-mobile-slide .lwc-merch-item-price {
-        font-size: 0.68rem;
-    }
-
     .full-rankings-action {
         margin-top: 1.25rem;
     }
@@ -1423,18 +1180,6 @@ main > .main-container .leaderboard {
     .lwc-merch-copy {
         font-size: 0.8rem;
         line-height: 1.34;
-    }
-
-    .lwc-merch-mobile-slide {
-        padding: 0.45rem;
-    }
-
-    .lwc-merch-mobile-slide .lwc-merch-item-title {
-        font-size: 0.88rem;
-    }
-
-    .lwc-merch-mobile-slide .lwc-merch-item-price {
-        font-size: 0.82rem;
     }
 }
 
@@ -2069,8 +1814,11 @@ html body main.homepage-main #lwc-countdown-box {
     box-shadow: var(--lwc-shadow-sm);
 }
 
-/* Swag reads like the other cards: copy on the card's inset, products as
-   bordered tiles rather than floating shadows. */
+/* Swag reads like the other cards: copy on the card's inset. Below it the
+   three products stand on one shelf at every width, each square photo whole.
+   The products share their rows, so titles start together and every price
+   sits on one line however a title wraps. Very large text gives each product
+   more room instead of squeezing its words. */
 html body main.homepage-main .lwc-merch-body {
     gap: var(--lwc-space-4);
     padding: var(--home-card-inset);
@@ -2081,47 +1829,107 @@ html body main.homepage-main .lwc-merch-copy {
     font-size: var(--lwc-type-sm);
     line-height: 1.5;
     text-align: left;
+    text-wrap: pretty;
 }
 
-html body main.homepage-main .lwc-merch-grid {
-    gap: var(--lwc-space-3);
+html body main.homepage-main .lwc-merch-copy-link {
+    white-space: nowrap;
 }
 
-html body main.homepage-main :is(.lwc-merch-item, .lwc-merch-mobile-slide) {
-    gap: var(--lwc-space-2);
-    padding: 0 0 var(--lwc-space-3);
-    overflow: hidden;
+html body main.homepage-main .lwc-merch-body .lwc-merch-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.75rem), 1fr));
+    column-gap: var(--lwc-space-3);
+    row-gap: var(--lwc-space-5);
+    align-items: start;
+}
+
+html body main.homepage-main .lwc-merch-body .lwc-merch-item {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    row-gap: var(--lwc-space-2);
+    justify-items: center;
+    min-width: 0;
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    border-radius: var(--lwc-radius-md);
+    background: none;
+    box-shadow: none;
+    color: inherit;
+    text-decoration: none;
+}
+
+html body main.homepage-main .lwc-merch-body .lwc-merch-item-copy {
+    display: contents;
+}
+
+html body main.homepage-main .lwc-merch-body .lwc-merch-thumb {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+    object-fit: cover;
     border: 1px solid var(--lwc-border);
     border-radius: var(--lwc-radius-md);
-    background: var(--lwc-surface);
-    box-shadow: none;
+    transition: border-color var(--lwc-motion-fast) var(--lwc-ease-standard),
+        box-shadow var(--lwc-motion-fast) var(--lwc-ease-standard);
 }
 
-html body main.homepage-main .lwc-merch-item:hover,
-html body main.homepage-main .lwc-merch-item:focus-visible {
-    transform: none;
-    border-color: var(--lwc-accent);
-    box-shadow: none;
-}
-
-html body main.homepage-main :is(.lwc-merch-item, .lwc-merch-mobile-slide) .lwc-merch-thumb {
-    border-radius: 0;
-}
-
-html body main.homepage-main .lwc-merch-item-copy {
-    gap: 0.15rem;
-    padding: 0 var(--lwc-space-2);
-}
-
-html body main.homepage-main .lwc-merch-item-title {
+html body main.homepage-main .lwc-merch-body .lwc-merch-item-title {
+    align-self: start;
+    max-width: 100%;
+    color: var(--lwc-ink);
     font-size: var(--lwc-type-sm);
+    font-weight: 700;
     line-height: 1.25;
+    text-align: center;
+    text-wrap: balance;
 }
 
-html body main.homepage-main .lwc-merch-item-price {
+html body main.homepage-main .lwc-merch-body .lwc-merch-item-price {
+    align-self: start;
+    max-width: 100%;
     color: var(--lwc-muted);
     font-size: var(--lwc-type-xs);
+    line-height: 1.3;
     font-variant-numeric: tabular-nums;
+    text-align: center;
+    text-wrap: balance;
+}
+
+/* The whole product is the link; the photo answers the pointer. */
+html body main.homepage-main .lwc-merch-body .lwc-merch-item:is(:hover, :focus-visible, :active) {
+    border: 0;
+    background: none;
+    box-shadow: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    html body main.homepage-main .lwc-merch-body .lwc-merch-item:hover .lwc-merch-thumb {
+        border-color: var(--lwc-accent);
+        box-shadow: var(--lwc-elevation-2);
+    }
+}
+
+@media (max-width: 576px) {
+    html body main.homepage-main .lwc-merch-body .lwc-merch-grid {
+        column-gap: var(--lwc-space-2);
+    }
+
+    html body main.homepage-main .lwc-merch-body .lwc-merch-item {
+        row-gap: 0.375rem;
+    }
+
+    html body main.homepage-main .lwc-merch-body .lwc-merch-item-title {
+        font-size: var(--lwc-type-eyebrow);
+    }
+
+    html body main.homepage-main .lwc-merch-body .lwc-merch-item-price {
+        font-size: 0.6875rem;
+    }
 }
 
 @media (max-width: 768px), (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {
@@ -2361,14 +2169,6 @@ html body main.homepage-main .btc-status-value {
 
         html body main.homepage-main .homepage-section-footer a:hover .fa-arrow-right {
             translate: 4px 0;
-        }
-
-        html body main.homepage-main .lwc-merch-item .lwc-merch-thumb {
-            transition: scale var(--lwc-motion-move) var(--lwc-ease-standard);
-        }
-
-        html body main.homepage-main .lwc-merch-item:hover .lwc-merch-thumb {
-            scale: 1.04;
         }
 
         html body main.homepage-main .archive-table tbody td {
