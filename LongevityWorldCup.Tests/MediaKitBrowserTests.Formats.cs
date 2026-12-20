@@ -72,7 +72,7 @@ public sealed partial class MediaKitBrowserTests
             """);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/media");
-        var root = page.Locator(".media-kit-root .media-file-tile");
+        var root = page.Locator("#kitFiles .media-file-tile");
         var team = page.Locator(".media-kit-group:not(.media-kit-root)");
         await Assertions.Expect(root).ToHaveCountAsync(1);
         await Assertions.Expect(team.Locator(".media-file-tile")).ToHaveCountAsync(1);

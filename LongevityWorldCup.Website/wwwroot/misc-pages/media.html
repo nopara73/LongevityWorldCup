@@ -701,7 +701,8 @@
                so every caption gets a column's width instead of a sliver. */
             .media-kit-tiles:not(.media-kit-docs, .media-kit-featured, .media-kit-logos) {
                 display: block;
-                columns: 2;
+                /* Two columns, or one when enlarged text needs the width. */
+                columns: 8.25rem 2;
                 column-gap: var(--lwc-space-2);
             }
 
@@ -812,6 +813,9 @@
         if (previousLayout?.width === previewEl.offsetWidth && previousLayout.archive === ZIP_URL
             && Number.isFinite(previousLayout.height) && previousLayout.height > 0) {
             previewEl.style.minHeight = previousLayout.height + 'px';
+            // The cover's documents open above the sheet's body; hold their room too.
+            if (Number.isFinite(previousLayout.kitFiles) && previousLayout.kitFiles > 0)
+                kitFilesEl.style.minHeight = previousLayout.kitFiles + 'px';
         }
         // Previews need their URL for as long as the page is visible.
         // Keep them across bfcache restores; release them on an actual departure.
@@ -829,7 +833,8 @@
             // Give native history restoration the same scroll range while the ZIP reopens.
             if (listEl.childElementCount) {
                 history.replaceState({ ...history.state, mediaKitLayout: {
-                    archive: ZIP_URL, width: previewEl.offsetWidth, height: previewEl.offsetHeight
+                    archive: ZIP_URL, width: previewEl.offsetWidth, height: previewEl.offsetHeight,
+                    kitFiles: kitFilesEl.offsetHeight
                 } }, '');
             }
             if (event.persisted) return;
@@ -848,7 +853,8 @@
         // gives way first, so the end that tells similar files apart stays.
         function appendCaptionName(target, filename) {
             const parts = filename.split(/(?<=[/_-])|(?=\.)|(?<=[a-z])(?=[A-Z])/);
-            const tailLength = parts.slice(-2).join('').length;
+            // A name without separators keeps only its extension whole.
+            const tailLength = parts.slice(parts.length > 2 ? -2 : -1).join('').length;
             const stem = document.createElement('span');
             stem.className = 'media-file-stem';
             stem.textContent = filename.slice(0, filename.length - tailLength);
@@ -1421,6 +1427,7 @@
                     // The rows are sized before releasing the restored scroll range.
                     previewEl.style.removeProperty('min-height');
                 }
+                kitFilesEl.style.removeProperty('min-height');
             }
         }
 

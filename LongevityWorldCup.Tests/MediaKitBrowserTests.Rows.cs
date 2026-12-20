@@ -20,13 +20,16 @@ public sealed partial class MediaKitBrowserTests
         """;
 
     // Each well against its file's shape, and each folder's rows: one picture height per row,
-    // and every row but the last spanning the folder.
+    // and every row but the last spanning the folder. On phones, photo folders are even
+    // columns of whole pictures, and each logo sits whole in a wide 2:1 well of its own.
     private const string SheetProblems = """
         shapes => {
             const issues = [];
             for (const image of document.querySelectorAll('#fileList .media-file-thumb img')) {
                 const well = image.parentElement.getBoundingClientRect();
-                const expected = shapes[image.dataset.path];
+                const phoneLogo = innerWidth <= 600 && image.closest('.media-kit-logos');
+                if (phoneLogo && getComputedStyle(image).objectFit !== 'contain') issues.push(`${image.dataset.path}: a logo cropped by its well`);
+                const expected = phoneLogo ? 2 : shapes[image.dataset.path];
                 // A very wide mark alone on a narrow row keeps the well deep enough for its download control.
                 const floored = well.height <= parseFloat(getComputedStyle(image.parentElement).minHeight) + 0.5 && well.width / well.height < expected;
                 if (!floored && !(Math.abs(well.width / well.height / expected - 1) < 0.015))
@@ -36,6 +39,15 @@ public sealed partial class MediaKitBrowserTests
             }
             for (const list of document.querySelectorAll('#fileList .media-kit-tiles:not(.media-kit-docs)')) {
                 const box = list.getBoundingClientRect();
+                if (getComputedStyle(list).columnCount !== 'auto') {
+                    const widths = [...list.children].map(tile => tile.getBoundingClientRect().width);
+                    if (Math.max(...widths) - Math.min(...widths) > 1) issues.push(`${list.parentElement.querySelector('.media-kit-group-title')?.textContent}: uneven columns`);
+                    for (const tile of list.children) {
+                        const t = tile.getBoundingClientRect();
+                        if (t.left < box.left - 1 || t.right > box.right + 1) issues.push(`${tile.querySelector('.media-file-name').textContent}: outside the folder`);
+                    }
+                    continue;
+                }
                 const rows = new Map();
                 for (const tile of list.children) {
                     const top = Math.round(tile.getBoundingClientRect().top);
@@ -103,6 +115,8 @@ public sealed partial class MediaKitBrowserTests
         Assert.Equal(wells, await page.EvaluateAsync<string[]>(WellPositions));
         var shown = await page.EvaluateAsync<string[]>("""
             () => [...document.querySelectorAll('#fileList .media-file-thumb img')]
+                // Phone logos sit whole in their 2:1 wells; SheetProblems checks they are contained.
+                .filter(image => !(innerWidth <= 600 && image.closest('.media-kit-logos')))
                 .filter(image => Math.abs(image.naturalWidth / image.naturalHeight / (image.clientWidth / image.clientHeight) - 1) > 0.02)
                 .map(image => image.dataset.path)
             """);

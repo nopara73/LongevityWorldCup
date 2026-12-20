@@ -344,8 +344,17 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
                 const broken = [];
                 const texts = document.querySelectorAll('.media-kit-primary-download, .media-kit-main .media-file-row :is(.media-file-name, .media-file-button)');
                 for (const element of texts) {
+                    // A picture caption keeps one line: its start may give way to an ellipsis,
+                    // while the end that tells files apart stays whole and the full name is its title.
+                    const caption = element.closest('.media-kit-tiles:not(.media-kit-docs) .media-file-name');
+                    if (caption) {
+                        const tail = caption.querySelector('.media-file-tail');
+                        if (!tail || tail.scrollWidth > tail.clientWidth + 1) broken.push(`"${caption.textContent}" cuts its end`);
+                        if (caption.title !== caption.textContent) broken.push(`"${caption.textContent}" has no full-name title`);
+                    }
                     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
                     for (let node; (node = walker.nextNode());) {
+                        if (node.parentElement.closest('.media-file-stem')) continue;
                         for (const word of node.textContent.matchAll(/[^\s ]+/g)) {
                             const range = document.createRange();
                             range.setStart(node, word.index);
@@ -417,7 +426,20 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
         var button = page.GetByRole(AriaRole.Button, new() { Name = $"Download {filename}", Exact = true });
         var name = button.Locator("..").Locator(".media-file-name");
         await Assertions.Expect(name).ToHaveTextAsync(filename);
-        Assert.True(await name.EvaluateAsync<bool>(
+        if (extension == "png")
+        {
+            // A picture's caption keeps one line: the name gives way first, the extension stays whole,
+            // and the full name stays in its title and in the download's label.
+            Assert.True(await name.EvaluateAsync<bool>(
+                """
+                name => {
+                    const stem = name.querySelector('.media-file-stem'), tail = name.querySelector('.media-file-tail');
+                    return name.title === name.textContent && tail?.textContent === '.png'
+                        && tail.scrollWidth <= tail.clientWidth + 1 && getComputedStyle(stem).textOverflow === 'ellipsis';
+                }
+                """), "The overlong picture name must keep its extension whole and its full name in the title.");
+        }
+        else Assert.True(await name.EvaluateAsync<bool>(
             """
             name => {
                 const word = name.firstChild, range = document.createRange();
@@ -516,8 +538,11 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
                 const zip = head.querySelector('.media-kit-primary-download');
                 if (zip.compareDocumentPosition(docs) !== Node.DOCUMENT_POSITION_FOLLOWING) issues.push('the full-kit download does not lead the cover downloads');
                 const hero = featured.querySelector('.media-file-tile').getBoundingClientRect();
-                const folderTile = document.querySelector('.media-kit-group:not(.media-kit-root) .media-file-tile:not(.media-file-doc)').getBoundingClientRect();
-                if (hero.width < folderTile.width * 1.4) issues.push(`a featured picture (${Math.round(hero.width)}px) is not larger than a folder tile (${Math.round(folderTile.width)}px)`);
+                const folderPicture = document.querySelector('.media-kit-group:not(.media-kit-root) .media-file-tile:not(.media-file-doc)');
+                const folderTile = folderPicture.getBoundingClientRect();
+                // The narrowest phones give folder pictures one full-width column.
+                const oneColumn = folderTile.width > folderPicture.parentElement.getBoundingClientRect().width * 0.9;
+                if (!oneColumn && hero.width < folderTile.width * 1.4) issues.push(`a featured picture (${Math.round(hero.width)}px) is not larger than a folder tile (${Math.round(folderTile.width)}px)`);
                 const docTile = docs.querySelector('.media-file-tile').getBoundingClientRect();
                 if (docTile.height > hero.height * 0.75) issues.push('the document strip is as tall as the featured pictures');
                 return issues;
@@ -627,10 +652,12 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
                 for (const group of document.querySelectorAll('.media-kit-group:not(.media-kit-root)')) {
                     const name = group.querySelector('.media-kit-group-title').textContent;
                     const style = getComputedStyle(group);
-                    // Folders are open sections on the sheet: a hairline above, no boxed card.
-                    if (parseFloat(style.borderTopWidth) < 1 || style.borderTopStyle === 'none') issues.push(`${name}: no hairline above the section`);
-                    if (parseFloat(style.borderLeftWidth) > 0 && style.borderLeftStyle !== 'none') issues.push(`${name}: boxed as a card`);
+                    // Folders are cards on the sheet: a bordered, rounded box under a header band.
+                    for (const side of ['Top', 'Right', 'Bottom', 'Left'])
+                        if (parseFloat(style[`border${side}Width`]) < 1 || style[`border${side}Style`] === 'none') issues.push(`${name}: no card border (${side.toLowerCase()})`);
+                    if (parseFloat(style.borderTopLeftRadius) < 4) issues.push(`${name}: square corners`);
                     const head = group.querySelector('.media-kit-group-head');
+                    if (head && getComputedStyle(head).backgroundColor === style.backgroundColor) issues.push(`${name}: no header band`);
                     const index = head && getComputedStyle(head, '::before');
                     if (!head || !index.content.includes('counter(')) issues.push(`${name}: no section number`);
                 }
