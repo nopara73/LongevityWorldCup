@@ -21,14 +21,17 @@
     let quietTimer;
     let hideTimer;
     const refused = 'Announcement notifications were not enabled.';
+    const turnedOff = 'Announcement notifications off.';
     // The footer and menu bell leads here. Back and reload return to the
     // reader's place instead of calling again.
     let called = location.hash === '#' + button.id && performance.getEntriesByType('navigation')[0]?.type === 'navigate';
     // A returning reader's switch stands as it was left while the first check confirms it.
     let remembered = null;
     try { remembered = localStorage.getItem('lwcPush'); } catch { /* Storage can be unavailable. */ }
+    if (remembered !== 'on' && remembered !== 'off') remembered = null;
+    if (remembered === 'on' && Notification.permission === 'default') remembered = null;
     let checked = false;
-    let pressedEarly = false;
+    let earlyOptOut;
     const reduceMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
     function render(message) {
@@ -37,8 +40,8 @@
             && preference.current && preference.synced === push.identity(preference.current) && !failure;
         const recovery = !!failure || preference.pending.length > 0 || (preference.enabled && !enabled);
         if (checked || !remembered) button.setAttribute('aria-pressed', enabled ? 'true' : 'false');
-        const label = busy ? 'Updating announcement notifications'
-            : blocked ? 'Notifications blocked — allow them in browser settings'
+        const label = blocked ? 'Notifications blocked — allow them in browser settings'
+            : busy ? 'Updating announcement notifications'
             : preference.enabled ? (recovery ? 'Turn off announcement notifications — sync pending' : 'Turn off announcement notifications')
             : recovery ? 'Retry notification preferences' : 'Get announcement notifications';
         button.setAttribute('aria-label', label);
@@ -94,10 +97,14 @@
         if (!called || button.hidden || button.hasAttribute('data-pending')) return;
         called = false;
         // A slow first check must not take focus back from someone already using the page.
-        if (!pressed && document.activeElement !== document.body && document.activeElement !== button) return;
+        if (location.hash !== '#' + button.id || document.hidden) return;
+        if (!pressed && document.activeElement !== document.body && document.activeElement !== button
+            && !document.activeElement?.matches('.footer-push-link')) return;
         button.focus({ preventScroll: true });
         cue('is-calling');
     }
+
+    window.addEventListener('pagehide', () => { called = false; });
 
     // Pressed on Highlights itself, the bell still leads to the switch, even a second time.
     document.addEventListener('click', event => {
@@ -118,6 +125,13 @@
     async function finish(error, message) {
         failure = error ? (error instanceof Error ? error.message : 'Notifications could not be updated. Try again.') : '';
         try { preference = await push.state(); } catch { failure ||= 'Notification preferences are unavailable. Try again.'; }
+        // An early opt-out owns the final state, even if the initial read
+        // found that another tab had already turned notifications off.
+        if (earlyOptOut) {
+            const result = await earlyOptOut;
+            earlyOptOut = null;
+            return finish(result, turnedOff);
+        }
         busy = false;
         checked = true;
         clearTimeout(quietTimer);
@@ -128,15 +142,14 @@
             if (show) localStorage.setItem('lwcPush', button.dataset.state === 'on' ? 'on' : 'off');
             else localStorage.removeItem('lwcPush');
         } catch { /* Storage can be unavailable. */ }
-        window.lwcMarkPushLinks?.();
         button.hidden = !show;
+        window.lwcMarkPushLinks?.();
         if (button.hasAttribute('data-pending')) {
             // The first state lands in place; only later changes slide.
             if (show) void button.offsetWidth;
             delete button.dataset.pending;
         }
         answerCall();
-        if (pressedEarly) { pressedEarly = false; button.click(); }
         clearTimeout(retryTimer);
         // Also recover on reload, reconnect and returning to the page. This bounded
         // foreground retry works in browsers without Background Sync.
@@ -167,29 +180,40 @@
         }
     }
 
+    function turnOff() {
+        // disable saves the intent before waiting for the worker or network.
+        // Clear the preview too in case the reader leaves before sync finishes.
+        try { localStorage.setItem('lwcPush', 'off'); } catch { /* Storage can be unavailable. */ }
+        return push.disable(worker || registration()).then(() => null, error => error);
+    }
+
     button.addEventListener('click', async () => {
-        if (busy) {
-            // Turning off needs no browser prompt, so it can wait for the first check.
-            pressedEarly = !checked && remembered === 'on';
-            return;
-        }
         if (Notification.permission === 'denied') {
             if (status) { say('', 'info'); say(refused, 'info'); }
             return;
         }
+        if (busy) {
+            if (!checked && button.dataset.state === 'on' && !earlyOptOut) {
+                earlyOptOut = turnOff();
+                clearTimeout(quietTimer);
+                quietTimer = undefined;
+                button.setAttribute('aria-pressed', 'false');
+                render();
+                window.lwcMarkPushLinks?.();
+            }
+            return;
+        }
         busy = true;
         if (status) say('', 'info');
+        render();
+        if (preference.enabled) return finish(await turnOff(), turnedOff);
         let message;
         let optedIn = false;
         try {
             // Safari requires the permission request directly in the explicit click.
-            const permission = !preference.enabled && !failure && publicKey && Notification.permission === 'default'
+            const permission = !failure && publicKey && Notification.permission === 'default'
                 ? Notification.requestPermission() : Promise.resolve(Notification.permission);
-            render();
-            if (preference.enabled) {
-                await push.disable(worker || registration());
-                message = 'Announcement notifications off.';
-            } else if (failure || preference.pending.length) {
+            if (failure || preference.pending.length) {
                 publicKey = (await push.request('configuration')).publicKey;
                 await push.sync(worker || await registration());
             } else if (await permission === 'granted') {
@@ -226,7 +250,7 @@
     if (remembered) {
         const blocked = Notification.permission === 'denied';
         button.dataset.state = blocked ? 'blocked' : remembered;
-        button.dataset.intent = remembered;
+        button.dataset.intent = button.dataset.state === 'on' ? 'on' : 'off';
         button.setAttribute('aria-pressed', String(!blocked && remembered === 'on'));
         if (blocked) button.querySelector('i').className = 'fas fa-bell-slash';
         void button.offsetWidth;

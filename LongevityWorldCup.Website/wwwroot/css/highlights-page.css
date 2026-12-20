@@ -49,13 +49,13 @@ main.event-board-page {
     margin: 0;
     color: var(--events-header-ink);
     font-size: clamp(1.6rem, 3.2vw, 2.15rem);
-    line-height: 1.1;
+    line-height: 1.2;
     text-align: left;
 }
 
 /* A link to the switch lands on the whole band, never with its top under the header. */
 .event-board-heading h1,
-.event-push-toggle { scroll-margin-top: 8rem; }
+.event-push-toggle { scroll-margin-top: min(8rem, 32svh); }
 
 .event-board-actions {
     display: flex;
@@ -326,6 +326,14 @@ main.event-board-page {
         transition: height var(--lwc-motion-move, 260ms) var(--lwc-ease-standard, ease);
     }
     .event-push-feedback:has([data-shown]) { height: auto; }
+    /* Let the calendar move clear before the words appear, and fade them
+       out before closing the gap. Instant layouts need no delay. */
+    @supports (interpolate-size: allow-keywords) {
+        .event-push-feedback:not(:has([data-shown])),
+        .event-push-status[data-shown]:not(:empty) {
+            transition-delay: var(--lwc-motion-fast, 140ms);
+        }
+    }
     .event-push-status {
         position: relative;
         inset: auto;
@@ -819,9 +827,14 @@ main.event-board-page {
         padding-inline: min(1rem, 4vw);
     }
 
-    .event-board-heading {
-        padding-inline: var(--lwc-space-4, 16px);
+    /* Keep room for both actions and the words beside the status icon at large text sizes. */
+    .event-board-heading,
+    .event-feed-link {
+        padding-inline: min(var(--lwc-space-4, 16px), 5vw);
     }
+
+    .event-push-status { padding-left: calc(1.25rem + min(1.125rem, 4vw)); }
+    .event-push-status:not(:empty)::before { left: min(.625rem, 2vw); }
 
     .event-board-heading h1 { font-size: clamp(1.5rem, 7vw, 2rem); }
 
