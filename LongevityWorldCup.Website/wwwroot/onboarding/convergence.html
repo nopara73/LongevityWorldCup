@@ -294,11 +294,13 @@
             }
         }
 
-        /* The saved portrait sits on the banner's lower edge, like a profile header. */
-        #descriptionForm #profileImage.illustration {
+        /* The placeholder and the saved portrait share one frame on the banner. */
+        #descriptionForm #profileImage.illustration,
+        body[data-convergence-stage="4"]:not(.convergence-has-portrait) .convergence-visual::before {
             position: absolute;
             left: var(--convergence-card-pad);
             bottom: -48px;
+            cursor: pointer;
             display: block;
             width: 112px;
             height: 112px;
@@ -314,12 +316,21 @@
             aspect-ratio: 1;
         }
 
+        body[data-convergence-stage="4"]:not(.convergence-has-portrait) .convergence-visual::before {
+            content: "\f007" / "";
+            z-index: 1;
+            display: grid;
+            place-items: center;
+            color: var(--lwc-subtle, var(--lwc-muted, #64748b));
+            font: 900 2.75rem/1 "Font Awesome 6 Free", "Font Awesome 5 Free";
+        }
+
         /* Step meter and title */
         .convergence-stage-head {
             padding: min(var(--convergence-card-pad), 22px) var(--convergence-card-pad) 0;
         }
 
-        body.convergence-has-portrait[data-convergence-stage="4"] .convergence-stage-head {
+        body[data-convergence-stage="4"] .convergence-stage-head {
             padding-top: calc(48px + var(--convergence-card-pad));
         }
 
@@ -449,8 +460,32 @@
             margin-top: 0.2rem;
         }
 
+        /* Keep the rules stacked until all three fit on one line. */
+        #uploadPart {
+            container: headshot / inline-size;
+        }
+
+        @container headshot (min-width: 35rem) {
+            .convergence-upload-guidance {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.2rem 1.4rem;
+                padding-inline-start: 1rem;
+                list-style-position: inside;
+            }
+
+            .convergence-upload-guidance li + li {
+                margin-top: 0;
+            }
+        }
+
         #uploadPart > p {
             margin: 0.35rem 0 0;
+        }
+
+        /* Reserve the Change button's border even when Upload wraps. */
+        #uploadButton.green {
+            border: 1px solid transparent;
         }
 
         /* Field hints read as plain text under their field. */
@@ -1349,25 +1384,16 @@
         }
 
         function updateProfileUploadButtons(nextButton, uploadProfileButton, cropAndSaveButton) {
-            if (uploadProfileButton) {
-                const label = profilePic ? 'Change profile picture' : 'Upload profile picture';
-                uploadProfileButton.innerHTML = `<span class="flow-action__label">${label}</span><i class="fa fa-image" aria-hidden="true"></i>`;
-            }
+            const label = uploadProfileButton.querySelector('.flow-action__label');
+            const text = profilePic ? 'Change profile picture' : 'Upload profile picture';
+            if (label.textContent !== text) label.textContent = text;
 
             // Toggle primary styling for the required profile picture action.
-            if (nextButton && nextButton.disabled) {
-                if (uploadProfileButton) {
-                    uploadProfileButton.classList.remove('grey', 'flow-action--secondary');
-                    uploadProfileButton.classList.add('green');
-                }
-                if (cropAndSaveButton) cropAndSaveButton.classList.add('green');
-            } else {
-                if (uploadProfileButton) {
-                    uploadProfileButton.classList.remove('green');
-                    uploadProfileButton.classList.add('grey', 'flow-action--secondary');
-                }
-                if (cropAndSaveButton) cropAndSaveButton.classList.remove('green');
-            }
+            const required = nextButton.disabled;
+            uploadProfileButton.classList.toggle('green', required);
+            uploadProfileButton.classList.toggle('grey', !required);
+            uploadProfileButton.classList.toggle('flow-action--secondary', !required);
+            cropAndSaveButton.classList.toggle('green', required);
         }
 
         function recoverApplicationProfilePicture() {
@@ -2189,7 +2215,6 @@
                         // Enable Next button if profile picture exists
                         nextButton.disabled = applicationProfilePending;
                     }
-                    updateUploadButtons();
 
                     // Attach event listeners for upload
                     attachUploadEventListeners();
@@ -2289,6 +2314,9 @@
                     target = cropButton.disabled ? document.querySelector('#croppingPart [role="dialog"]') : cropButton;
                 }
                 target?.focus({ preventScroll: true });
+                if (stage === 4 && target?.id === 'uploadButton') {
+                    window.LwcFlowActionDock?.ensureClear(target, { behavior: 'instant' });
+                }
             }
         }
 
@@ -2640,14 +2668,14 @@
                 takeProfileSelfieButton.setAttribute('data-listener', 'true');
             }
 
-            // Add click event to the image to trigger file selection
-            const illustrationImage = document.getElementById('illustrationImage');
-            if (illustrationImage && !illustrationImage.hasAttribute('data-listener')) {
-                illustrationImage.addEventListener('click', function () {
+            // The banner, empty frame and saved photo all open the same chooser.
+            const banner = document.querySelector('.convergence-visual');
+            if (!banner.hasAttribute('data-listener')) {
+                banner.addEventListener('click', function () {
                     if (currentStage !== 4) return;
                     document.getElementById('profilePicInput').click();
                 });
-                illustrationImage.setAttribute('data-listener', 'true');
+                banner.setAttribute('data-listener', 'true');
             }
 
             // Handle the image upload and initialize Cropper.js
@@ -2706,6 +2734,14 @@
                 syncProfileCropDialog();
             }
 
+            function restoreCropFocus(click) {
+                cropReturnFocus.focus({ preventScroll: true });
+                // Pointer clicks keep the banner in place. Keyboard activation and Escape
+                // have a zero click count and need the focused button above the dock.
+                if (click?.detail > 0) return;
+                window.LwcFlowActionDock?.ensureClear(cropReturnFocus, { behavior: 'instant' });
+            }
+
             croppingPart.addEventListener('mousedown', event => {
                 // Pressing the backdrop should leave keyboard control in the dialog.
                 if (event.target === croppingPart) event.preventDefault();
@@ -2758,7 +2794,7 @@
                 if (currentStage === 4) document.getElementById('nextButton').disabled = !profilePic;
                 updateUploadButtons();
                 customAlert(message)
-                    .then(() => { if (failedVersion === profileReadVersion && currentStage === 4) cropReturnFocus.focus({ preventScroll: true }); });
+                    .then(() => { if (failedVersion === profileReadVersion && currentStage === 4) restoreCropFocus(); });
             }
 
             function showProfileCrop(source) {
@@ -2802,7 +2838,7 @@
                     cropReturnFocus = input === profileCameraInput ? takeProfileSelfieButton : uploadButton;
                     if (!isSupportedProfilePictureFile(file)) {
                         customAlert('Profile picture must be an image file.')
-                            .then(() => cropReturnFocus.focus({ preventScroll: true }));
+                            .then(() => restoreCropFocus());
                         return;
                     }
 
@@ -2827,7 +2863,7 @@
                 const cropButton = document.getElementById('cropButton');
                 const cancelProfileCropButton = document.getElementById('cancelProfileCropButton');
                 // Add the crop button event listener once
-                cropButton.addEventListener('click', async function () {
+                cropButton.addEventListener('click', async function (event) {
                     const activeCropper = cropper;
                     if (encodingCropper || !activeCropper?.ready) return;
                     const version = profileReadVersion;
@@ -2883,7 +2919,7 @@
                         if (currentStage === 4) nextButton.disabled = false;
                         updateUploadButtons();
                         if (currentStage === 4) {
-                            cropReturnFocus.focus({ preventScroll: true });
+                            restoreCropFocus(event);
                             LwcPortraitCropper.land(cropWindow, croppedImageDataURL, document.getElementById('profileImage'));
                         }
                     } catch (_) {
@@ -2896,7 +2932,7 @@
                     }
                 });
 
-                cancelProfileCropButton.addEventListener('click', function () {
+                cancelProfileCropButton.addEventListener('click', function (event) {
                     if (encodingCropper) return;
                     applicationProfilePending = false;
                     pendingProfileSource = null;
@@ -2908,7 +2944,7 @@
                     const nextButton = document.getElementById('nextButton');
                     nextButton.disabled = !profilePic;
                     updateUploadButtons();
-                    if (currentStage === 4) cropReturnFocus.focus({ preventScroll: true });
+                    if (currentStage === 4) restoreCropFocus(event);
                 });
 
                 profilePicInput.setAttribute('data-listener', 'true');

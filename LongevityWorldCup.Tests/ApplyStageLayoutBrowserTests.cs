@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using Xunit;
 using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
@@ -141,4 +143,179 @@ public sealed class ApplyStageLayoutBrowserTests(
             await ExpectNoHorizontalOverflowAsync(page);
         }
     }
+
+    internal static async Task AssertHeadshotBoundaryAsync(IPage page, ResponsiveContainerCondition condition)
+    {
+        Assert.Equal("min", condition.Bound);
+        Assert.Equal("rem", condition.Unit);
+        await NavigateAndSettleAsync(page, "/apply?fake=1");
+        await page.EvaluateAsync("() => { currentStage = 4; goToStage(4); }");
+        await WaitForFiniteAnimationsAsync(page);
+        var upload = page.Locator("#uploadPart");
+        foreach (var font in new[] { 16, 32 })
+        {
+            await page.EvaluateAsync("font => document.documentElement.style.fontSize = font + 'px'", font);
+            foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+            {
+                var width = condition.Value * font + delta;
+                var layout = await upload.EvaluateAsync<double[]>("""
+                    async (upload, width) => {
+                        upload.style.width = width + 'px';
+                        await document.fonts.ready;
+                        const rules = upload.querySelector('ol');
+                        const [a, b, c] = [...rules.children].map(li => li.getBoundingClientRect());
+                        return [upload.getBoundingClientRect().width, rules.scrollWidth - rules.clientWidth,
+                            Math.max(a.top, b.top, c.top) - Math.min(a.top, b.top, c.top),
+                            Math.min(b.top - a.bottom, c.top - b.bottom)];
+                    }
+                    """, width);
+                Assert.Equal(width, layout[0], 1);
+                Assert.True(layout[1] <= 1, $"Headshot rules overflow at {width}px with {font}px text.");
+                if (delta >= 0)
+                    Assert.True(layout[2] <= 1, $"Headshot rules must share a row at {width}px with {font}px text.");
+                else
+                    Assert.True(layout[3] >= 0, $"Headshot rules must stack at {width}px with {font}px text.");
+            }
+        }
+        await page.EvaluateAsync("() => document.documentElement.style.removeProperty('font-size')");
+    }
+
+    [Theory]
+    [InlineData(1440, 900, false)]
+    [InlineData(1366, 768, false)]
+    [InlineData(390, 844, true)]
+    [InlineData(320, 640, false)]
+    [InlineData(320, 640, true, 200)]
+    public async Task PhotoStage_GivesThePortraitOneSeatThatTheSavedPhotoFills(int width, int height, bool dark, int textPercent = 100)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height },
+            ReducedMotion = ReducedMotion.Reduce,
+            ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
+            IsMobile = width < 600,
+            HasTouch = width < 600
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/apply?fake=1");
+        await page.WaitForFunctionAsync("() => !document.getElementById('nextButton').disabled");
+        await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + '%'", textPercent);
+        await page.EvaluateAsync("() => { profilePic = null; currentStage = 3; goToStage(3); }");
+        await page.Locator("#nextButton").PressAsync("Enter");
+        await page.WaitForFunctionAsync("() => document.body.dataset.convergenceStage === '4'");
+        var upload = page.Locator("#uploadButton");
+        async Task AssertPhotoFocusAsync()
+        {
+            await Assertions.Expect(upload).ToBeFocusedAsync();
+            await WaitForFiniteAnimationsAsync(page);
+            Assert.True(await upload.EvaluateAsync<bool>("""
+                button => {
+                    const box = button.getBoundingClientRect();
+                    const dock = document.querySelector('.convergence-actions').getBoundingClientRect();
+                    return box.top >= 0 && box.bottom <= Math.min(innerHeight, dock.top);
+                }
+                """), $"{width}px: the focused photo choice must clear Back and Next.");
+        }
+        await AssertPhotoFocusAsync();
+        var banner = page.Locator(".convergence-visual");
+        await banner.EvaluateAsync(
+            "banner => banner.scrollIntoView({ block: 'center', behavior: 'instant' })");
+
+        var empty = await MeasurePhotoStageAsync(page);
+        Assert.True(empty.Seat.Length == 4, $"{width}px: before a photo, the banner should already hold the portrait's empty seat.");
+        Assert.Equal(0, empty.Photos);
+        Assert.False(empty.CardPortrait, "On the photo stage the card should not keep a second portrait seat.");
+
+        var label = await upload.Locator(".flow-action__label").ElementHandleAsync();
+        var box = await banner.BoundingBoxAsync();
+        Assert.NotNull(box);
+        // Use a locator action so the click waits for the banner to be stable
+        // and cannot race Playwright's file chooser interception.
+        var chooser = await page.RunAndWaitForFileChooserAsync(() => banner.ClickAsync(new()
+        {
+            Position = new()
+            {
+                X = (float)(empty.Seat[0] + empty.Seat[2] / 2) - box.X,
+                Y = (float)(empty.Seat[1] + empty.Seat[3] / 2) - box.Y
+            }
+        }));
+        var webRoot = App.Services.GetRequiredService<IWebHostEnvironment>().WebRootPath;
+        var file = Path.Combine(webRoot, "assets", "content-images", "play-athlete-placeholder.jpg");
+        await chooser.SetFilesAsync(file);
+        await page.WaitForFunctionAsync("() => document.getElementById('cropperImage').cropper?.ready && !document.getElementById('cropButton').disabled");
+        await page.Locator("#cropButton").ClickAsync();
+        await page.WaitForFunctionAsync("() => document.body.classList.contains('convergence-has-portrait') && !applicationProfilePending");
+        await Assertions.Expect(page.Locator("#croppingPart")).ToBeHiddenAsync();
+        await Assertions.Expect(upload).ToHaveTextAsync("Change profile picture");
+        Assert.True(await label!.EvaluateAsync<bool>("node => node.isConnected"), "Keep the original upload label in place.");
+
+        var saved = await MeasurePhotoStageAsync(page);
+        Assert.Empty(saved.Seat);
+        Assert.True(saved.Photos == 1, $"{width}px: the saved photo should show once on the photo stage, not {saved.Photos} times.");
+        Assert.False(saved.CardPortrait);
+        for (var i = 0; i < 4; i++)
+            Assert.True(Math.Abs(saved.Portrait[i] - empty.Seat[i]) <= 1,
+                $"{width}px: the photo should land in the seat ({string.Join(", ", empty.Seat)} vs {string.Join(", ", saved.Portrait)}).");
+        Assert.True(Math.Abs(saved.TitleTop - empty.TitleTop) <= 0.5,
+            $"{width}px: the title moved {saved.TitleTop - empty.TitleTop}px when the photo landed.");
+        Assert.True(Math.Abs(saved.ChoiceTop - empty.ChoiceTop) <= 0.5,
+            $"{width}px: the photo choice moved {saved.ChoiceTop - empty.ChoiceTop}px when the photo landed.");
+        Assert.Equal(empty.ChoiceHeight, saved.ChoiceHeight, 1);
+        await ExpectNoHorizontalOverflowAsync(page);
+
+        // Opening from the banner can leave Upload offscreen when the keyboard takes over.
+        var replacement = await page.RunAndWaitForFileChooserAsync(() => page.Locator("#profileImage").ClickAsync());
+        await replacement.SetFilesAsync(file);
+        await Assertions.Expect(page.Locator("#cropButton")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await AssertPhotoFocusAsync();
+
+        // From the next step on, the card carries the portrait again.
+        await page.Locator("#nextButton").ClickAsync();
+        await page.WaitForFunctionAsync("() => document.body.dataset.convergenceStage === '5'");
+        var portrait = page.Locator(".apply-card-portrait img");
+        await Assertions.Expect(portrait).ToBeVisibleAsync();
+        Assert.Equal(await page.EvaluateAsync<string>("() => profilePic"), await portrait.GetAttributeAsync("src"));
+    }
+
+    public sealed class PhotoStage
+    {
+        public double[] Seat { get; set; } = [];
+        public double[] Portrait { get; set; } = [];
+        public int Photos { get; set; }
+        public bool CardPortrait { get; set; }
+        public double TitleTop { get; set; }
+        public double ChoiceTop { get; set; }
+        public double ChoiceHeight { get; set; }
+    }
+
+    private static Task<PhotoStage> MeasurePhotoStageAsync(IPage page) => page.EvaluateAsync<PhotoStage>(
+        """
+        () => {
+            const shown = element => {
+                const box = element.getBoundingClientRect();
+                return box.width > 0 && box.height > 0 && getComputedStyle(element).visibility !== 'hidden';
+            };
+            const visual = document.querySelector('.convergence-visual');
+            const seat = getComputedStyle(visual, '::before');
+            let seatBox = [];
+            if (seat.content !== 'none' && seat.display !== 'none') {
+                const box = visual.getBoundingClientRect(), size = parseFloat(seat.height);
+                const bottom = box.bottom - parseFloat(seat.bottom);
+                seatBox = [box.left + parseFloat(seat.left), bottom - size, parseFloat(seat.width), size];
+            }
+            const image = document.getElementById('profileImage');
+            const imageBox = image.getBoundingClientRect();
+            const photo = profilePic;
+            return {
+                Seat: seatBox,
+                Portrait: shown(image) ? [imageBox.left, imageBox.top, imageBox.width, imageBox.height] : [],
+                Photos: photo ? [...document.images].filter(img => img.getAttribute('src') === photo && shown(img)).length : 0,
+                CardPortrait: shown(document.querySelector('.apply-card-portrait')),
+                TitleTop: document.getElementById('applicationStageTitle').getBoundingClientRect().top + scrollY,
+                ChoiceTop: document.getElementById('uploadButton').getBoundingClientRect().top + scrollY,
+                ChoiceHeight: document.getElementById('uploadButton').getBoundingClientRect().height
+            };
+        }
+        """);
 }

@@ -254,18 +254,25 @@
 
 /* ===== Application step: the crop dialog, the same card as Edit profile's ===== */
 #croppingPart {
+    --crop-padding: min(0.75rem, 12px);
     position: fixed;
     inset: 0;
     /* The site alert can report a failed crop above this dialog. */
     z-index: 10000;
     display: grid;
     place-items: center;
-    padding: min(0.75rem, 12px);
+    /* Leave room for three 44px zoom controls, 4px of inset and the panel border. */
+    padding: var(--crop-padding) clamp(0px, (100% - 138px) / 2, var(--crop-padding));
     box-sizing: border-box;
     background: rgba(15, 23, 42, 0.58);
     -webkit-backdrop-filter: blur(4px);
     backdrop-filter: blur(4px);
     overscroll-behavior: contain;
+}
+
+/* Locking the page must not rewrap the card underneath the crop. */
+html:has(> body.convergence-cropping) {
+    scrollbar-gutter: stable;
 }
 
 html:has(> body.convergence-cropping),
@@ -351,7 +358,7 @@ body.convergence-cropping {
 /* Keep room to frame the subject when zoom leaves very little height. */
 @media (max-height: 360px) {
     #croppingPart {
-        padding: 6px;
+        --crop-padding: 6px;
     }
 
     .convergence-crop-panel {
@@ -387,7 +394,13 @@ body.convergence-cropping {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    #croppingPart:not([style*="none"]) .convergence-crop-preview,
+    /* Zoom is usable as soon as the crop is ready. Keep its targets still. */
+    #croppingPart:not([style*="none"]) .convergence-crop-preview {
+        transition: opacity 260ms var(--lwc-ease-enter, ease-out);
+
+        @starting-style { opacity: 0; }
+    }
+
     #uploadPart:not([style*="none"]) > * {
         transition:
             opacity 260ms var(--lwc-ease-enter, ease-out),

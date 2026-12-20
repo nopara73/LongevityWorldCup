@@ -48,6 +48,15 @@
     font: 900 1.2rem/1 "Font Awesome 6 Free", "Font Awesome 5 Free";
 }
 
+/* On the photo stage the banner holds the portrait, so the card carries the
+   name and why alone; it takes the portrait back from the next step on. */
+body[data-convergence-stage="4"] .apply-card {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline-start: .8rem;
+    border-radius: var(--lwc-radius-lg, 12px);
+}
+body[data-convergence-stage="4"] .apply-card-portrait { display: none; }
+
 .apply-card-id { display: grid; gap: .1rem; min-width: 0; }
 .apply-card-name-row { display: flex; align-items: center; gap: .4rem; min-width: 0; }
 .apply-card-flag:not(.fi) { display: none; }
