@@ -56,7 +56,7 @@ public sealed class AboutPageBrowserTests(
     [InlineData(390, 844, 100)]
     [InlineData(390, 844, 200)]
     [InlineData(320, 640, 100)]
-    public async Task AboutPage_OpensOnAFullWidthSilhouetteAndEndsOnWholeTileLinks(int width, int height, int textPercent)
+    public async Task AboutPage_OpensOnItsPosterRunsPicturesEdgeToEdgeAndEndsOnWholeTileLinks(int width, int height, int textPercent)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -67,7 +67,7 @@ public sealed class AboutPageBrowserTests(
         await NavigateAndSettleAsync(page, "/about");
         if (textPercent != 100)
             await page.AddStyleTagAsync(new() { Content = $"html {{ font-size: {textPercent}% !important; }}" });
-        await page.Locator(".documentation-document img").EvaluateAsync("image => image.decode()");
+        await page.EvaluateAsync("() => Promise.all([...document.querySelectorAll('.documentation-document img')].map(image => { image.loading = 'eager'; return image.decode(); }))");
         await page.EvaluateAsync("async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }");
 
         var scenario = $"{width}x{height} at {textPercent}% text";
@@ -76,9 +76,21 @@ public sealed class AboutPageBrowserTests(
             () => {
                 const issues = [];
                 const article = document.querySelector('.documentation-document').getBoundingClientRect();
-                const image = document.querySelector('.documentation-document img').getBoundingClientRect();
-                if (Math.abs(image.left - article.left) > 2 || Math.abs(image.right - article.right) > 2)
-                    issues.push(`silhouette spans ${image.left}-${image.right}, article ${article.left}-${article.right}`);
+                const pictures = [...document.querySelectorAll('.documentation-document img')];
+                if (pictures.length !== 3) issues.push(`expected the poster and two scenes, found ${pictures.length} pictures`);
+                for (const picture of pictures) {
+                    const image = picture.getBoundingClientRect();
+                    if (Math.abs(image.left - article.left) > 2 || Math.abs(image.right - article.right) > 2)
+                        issues.push(`${picture.alt} spans ${image.left}-${image.right}, article ${article.left}-${article.right}`);
+                }
+                const cover = document.querySelector('.documentation-cover');
+                const poster = cover.querySelector(':scope > p:has(> img)').getBoundingClientRect();
+                const title = cover.querySelector('h1').getBoundingClientRect();
+                const credit = cover.querySelector(':scope > p:has(> img) + p').getBoundingClientRect();
+                const story = cover.querySelector(':scope > p:has(> img) + p + p').getBoundingClientRect();
+                if (title.top - poster.top < 110) issues.push('the title covers the figure');
+                if (title.bottom > credit.top || credit.bottom > poster.bottom) issues.push('the title and credit leave the poster');
+                if (story.top < poster.bottom) issues.push('the story starts on the poster');
                 const tiles = [...document.querySelectorAll('#where-to-go-next + ul > li')];
                 if (tiles.length !== 5) issues.push(`expected 5 destination tiles, found ${tiles.length}`);
                 for (const tile of tiles) {

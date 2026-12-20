@@ -1,16 +1,18 @@
 # About Longevity World Cup
 
+![The silhouette of Michael Lustgarten, PhD, inaugural Longevity World Cup champion](../LongevityWorldCup.Website/wwwroot/assets/content-images/play-athlete-placeholder.webp)
+
+*The silhouette of [Michael Lustgarten, PhD](/athlete/michael-lustgarten), the inaugural Longevity World Cup champion.*
+
 I grew up wanting to play football at the highest level. Like most sports, football gives you a brutal bargain: if you are lucky, you get a few good years, and then age starts pushing you out.
 
 Longevity World Cup exists for the opposite reason. Instead of asking how fast you can run at twenty, it asks how much biological age you can take back at forty, fifty, sixty, or beyond.
 
-![The silhouette of Michael Lustgarten, PhD, inaugural Longevity World Cup champion](../LongevityWorldCup.Website/wwwroot/assets/content-images/headshot.jpg)
-
-*The silhouette of [Michael Lustgarten, PhD](/athlete/michael-lustgarten), the inaugural Longevity World Cup champion.*
-
 ## What it is
 
 Longevity World Cup is an open competition where longevity athletes rank by improving biological age measures.
+
+![Hooded applicant enters a sunlit stadium with longevity athletes](../LongevityWorldCup.Website/wwwroot/assets/content-images/apply-arena-1280.webp)
 
 The scoreboard is built around biomarker data and biological aging clocks. Athletes submit result data, the competition calculates biological age, and the leaderboard ranks athletes by Age reduction: how far their biological age is below their chronological age.
 
@@ -27,6 +29,8 @@ Before starting the competition, I spent more than a year interviewing longevity
 ## How it works
 
 Longevity athletes compete through biological aging clocks such as [pheno age](https://pmc.ncbi.nlm.nih.gov/articles/PMC5940111/pdf/aging-10-101414.pdf) and [bortz age](https://www.nature.com/articles/s42003-023-05456-z). Each clock uses a defined set of biomarkers and converts them into a biological age.
+
+![Hooded applicant hands a thick stack of bloodwork to a startled reviewer in the stadium](../LongevityWorldCup.Website/wwwroot/assets/content-images/apply-bloodwork-1280.webp)
 
 The competition has tracks, seasons, leagues, and a public leaderboard. Some clocks are all-time competitions; others are seasonal. The exact submission requirements, tracks, ranking rules, and prize mechanics live in the [Ruleset](/ruleset).
 
