@@ -144,6 +144,7 @@ interface LwcBioageFlowApi {
     readMeasuredPanel: (clock: BioageClock, age: number) => BioageMeasuredPanel | null;
     showPartialReview: (clock: BioageClock, panel: BioageMeasuredPanel) => void;
     hasValidDates: (form: HTMLFormElement) => boolean;
+    showDateError: (control: HTMLInputElement | HTMLSelectElement, message: string) => void;
     announceBioageResult: (
         resultElement: HTMLElement | null,
         announcement: string
@@ -1655,6 +1656,11 @@ interface Window {
             || getFollowingBiomarkerInput(controller, input);
         if (!nextInput) {
             input.blur();
+            // Done on the last value asks for the answer, as Enter does on desktop.
+            // Wait out this key press: the reveal yields to any later one.
+            if (isLiveInstrumentBound() && flushLiveInstrument()) {
+                window.setTimeout(() => revealBioageResult(getShownBioageResultElement(), { userInitiated: true }), 0);
+            }
             return;
         }
 
@@ -2893,10 +2899,10 @@ interface Window {
         label.textContent = `${liveInstrumentOptions?.clock} age`;
         const value = document.createElement('span');
         value.className = 'bioage-live-readout__value';
-        const completion = document.createElement('span');
-        completion.className = 'bioage-live-readout__completion';
-        completion.setAttribute('aria-hidden', 'true');
-        button.append(label, value, completion);
+        const way = document.createElement('span');
+        way.className = 'bioage-live-readout__way';
+        way.setAttribute('aria-hidden', 'true');
+        button.append(label, value, way);
         button.addEventListener('click', () => {
             const resultElement = getShownBioageResultElement();
             if (button.getAttribute('aria-disabled') !== 'true' && resultElement) {
@@ -2905,6 +2911,27 @@ interface Window {
         });
         liveReadout = button;
         return button;
+    }
+
+    // The dock's number points at the full result while its figure is off screen
+    // and rests while it is in view. Each observer covers one side of the page,
+    // so a jump past the figure still reports where it went.
+    function watchLiveResultPlace(resultElement: HTMLElement): void {
+        const figure = getBioageResultValueContainer(resultElement);
+        if (!figure || !('IntersectionObserver' in window)) return;
+        let reachedFromAbove = false;
+        let reachedFromBelow = true;
+        const watch = (rootMargin: string, update: (reached: boolean) => void): void => {
+            new IntersectionObserver(entries => {
+                const entry = entries[entries.length - 1];
+                if (!entry) return;
+                update(entry.isIntersecting);
+                setAttributeIfChanged(ensureLiveReadout(), 'data-result-place',
+                    !reachedFromAbove ? 'below' : !reachedFromBelow ? 'above' : 'here');
+            }, { rootMargin, threshold: 0.5 }).observe(figure);
+        };
+        watch('1000000px 0px -96px 0px', reached => { reachedFromAbove = reached; });
+        watch('-56px 0px 1000000px 0px', reached => { reachedFromBelow = reached; });
     }
 
     function syncLiveReadout(direction: number): void {
@@ -2943,8 +2970,6 @@ interface Window {
             setTextIfChanged(valueElement, valueText);
             if (direction && !prefersReducedBioageResultMotion()) pulseClass(valueElement, 'bioage-live-readout__value--changed', 230);
         }
-        const completion = readout.querySelector<HTMLElement>('.bioage-live-readout__completion');
-        if (completion) setTextIfChanged(completion, complete ? `✓ ${completed} / ${total}` : '\u00a0');
         if (liveProgress) {
             liveProgress.style.setProperty('--bioage-entry-progress', `${completed / total * 100}%`);
             liveProgress.style.setProperty('--bioage-marker-count', String(total));
@@ -2995,6 +3020,51 @@ interface Window {
 
     function hasValidDates(form: HTMLFormElement): boolean {
         return readBioageDates(form) !== null;
+    }
+
+    // A date that stops Continue is marked in its own card, the way step 2 marks
+    // a biomarker. Where that card is out of sight, the dialog still says it.
+    function showDateError(control: HTMLInputElement | HTMLSelectElement, message: string): void {
+        const card = control.closest<HTMLElement>('form[data-bioage-dates] #lwc-step-1.lwc-step--active > fieldset');
+        const step = card?.parentElement;
+        if (!card || !step) {
+            void window.customAlert(message).then(() => control.focus());
+            return;
+        }
+
+        clearDateErrors(step);
+        const error = document.createElement('p');
+        error.id = `${control.id}-error`;
+        error.className = 'bioage-biomarker-error bioage-date-error';
+        error.setAttribute('role', 'alert');
+        error.textContent = message;
+        // Directly after the control, so it stays under it when the strip stacks.
+        if (control.parentElement === card) control.after(error);
+        else card.append(error);
+        card.classList.add('has-date-error');
+        control.setAttribute('aria-invalid', 'true');
+        control.setAttribute('aria-describedby', error.id);
+        control.focus();
+        getFlowActionDock()?.ensureClear?.(error, { margin: 16, behavior: 'auto' });
+        pulseClass(card, 'bioage-date--nudge', 460);
+        // Either date can settle the pair, so any new answer clears the mark.
+        const clear = (): void => {
+            step.removeEventListener('input', clear);
+            step.removeEventListener('change', clear);
+            clearDateErrors(step);
+        };
+        step.addEventListener('input', clear);
+        step.addEventListener('change', clear);
+    }
+
+    function clearDateErrors(step: HTMLElement): void {
+        step.querySelectorAll('.bioage-date-error').forEach(error => {
+            const control = step.querySelector(`[aria-describedby="${error.id}"]`);
+            control?.removeAttribute('aria-invalid');
+            control?.removeAttribute('aria-describedby');
+            error.closest('fieldset')?.classList.remove('has-date-error');
+            error.remove();
+        });
     }
 
     function readChronologicalAge(form: HTMLFormElement): number {
@@ -3114,6 +3184,7 @@ interface Window {
         entryActions?.append(liveProgress);
         ensureAgeLane(resultElement);
         syncLiveReadout(0);
+        watchLiveResultPlace(resultElement);
         controller.form.addEventListener('input', event => {
             if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) scheduleLiveInstrument(false);
         });
@@ -3173,6 +3244,7 @@ interface Window {
         readCrpEntry,
         restoreReportedCrp,
         hasValidDates,
+        showDateError,
         announceBioageResult,
         animateBioageResult,
         bindBiomarkerComparison,

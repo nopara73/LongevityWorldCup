@@ -1474,10 +1474,7 @@
 
             const rawValue = bloodDrawDateInput.value;
             if (!rawValue) {
-                if (!silent) {
-                    customAlert('Please enter the date when your blood was drawn.')
-                        .then(() => bloodDrawDateInput.focus());
-                }
+                if (!silent) bioageFlow.showDateError(bloodDrawDateInput, 'Please enter the date when your blood was drawn.');
                 return null;
             }
 
@@ -1485,10 +1482,7 @@
             const maxDate = bloodDrawDateInput.max ? new Date(`${bloodDrawDateInput.max}T00:00:00`) : null;
 
             if (maxDate && selectedDate > maxDate) {
-                if (!silent) {
-                    customAlert('Blood draw date cannot be in the future.')
-                        .then(() => bloodDrawDateInput.focus());
-                }
+                if (!silent) bioageFlow.showDateError(bloodDrawDateInput, 'Blood draw date cannot be in the future.');
                 return null;
             }
 
@@ -1896,17 +1890,13 @@
             const yearSelect = document.getElementById('dob-year');
             const yearVal = yearSelect.value;
             if (!yearVal) {
-                if (!silent) {
-                    customAlert('Please select your birth year.')
-                        .then(() => yearSelect.focus());
-                }
+                if (!silent) bioageFlow.showDateError(yearSelect, 'Please select your birth year.');
                 return false;
             }
             const bd = getValidatedBloodDrawDate(silent);
             if (!bd) return false;
             if (!bioageFlow.hasValidDates(document.getElementById('phenoAgeForm'))) {
-                if (!silent) customAlert('Your birth date must be on or before your blood draw date.')
-                    .then(() => yearSelect.focus());
+                if (!silent) bioageFlow.showDateError(yearSelect, 'Your birth date must be on or before your blood draw date.');
                 return false;
             }
             return true;

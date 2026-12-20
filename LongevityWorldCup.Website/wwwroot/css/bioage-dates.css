@@ -189,6 +189,55 @@ html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 .is-t
 @keyframes bioage-arm { 35% { scale: 1.035; } }
 @keyframes bioage-arrow { 40% { translate: 6px 0; } 70% { translate: -1px 0; } }
 
+/* A date that stops Continue: its card takes step 2's error row, with the
+   sentence under the field it is about. */
+html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 > fieldset.has-date-error {
+    background: var(--lwc-danger-soft, #fdecef);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lwc-danger, #b4233b) 45%, var(--bioage-hairline));
+}
+html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 > fieldset.has-date-error::after {
+    background: var(--lwc-danger, #b4233b);
+    transform: none;
+}
+html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 > fieldset.has-date-error > legend::after {
+    border-color: var(--lwc-danger, #b4233b);
+    background: var(--lwc-danger, #b4233b);
+    opacity: 1;
+}
+html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 > fieldset.has-date-error :is(select, input)[aria-invalid="true"] {
+    z-index: 1;
+    border-color: var(--lwc-danger, #b4233b);
+    background-color: var(--lwc-surface, #fff);
+    color: var(--lwc-danger, #b4233b);
+}
+html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #dobFieldset.has-date-error > #dob-year[aria-invalid="true"] {
+    background-color: var(--lwc-surface, #fff);
+    color: var(--lwc-danger, #b4233b);
+}
+/* The arrival ring has made its point once the year is asked for outright. */
+html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 > #dobFieldset.has-date-error:not(.bioage-date--nudge) > #dob-year { animation: none; }
+html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 > fieldset.has-date-error :is(select, input)[aria-invalid="true"]:focus {
+    z-index: 2;
+    outline: none;
+    box-shadow: inset 0 0 0 1px var(--lwc-danger, #b4233b);
+}
+html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 > fieldset.has-date-error > .bioage-date-glide { opacity: 0; }
+html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 > fieldset > .bioage-date-error {
+    grid-column: 1 / -1;
+    justify-self: start;
+    margin: 0;
+    text-align: start;
+}
+html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #dobFieldset > .bioage-date-error { grid-row: 4; }
+html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #dobFieldset.has-date-error > #privacyNote {
+    grid-row: 5;
+    background: var(--lwc-surface, #fff);
+}
+@media (prefers-reduced-motion: no-preference) {
+    html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 > #dobFieldset.bioage-date--nudge > select,
+    html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 > fieldset.bioage-date--nudge > .blood-draw-date-control { animation: bioage-field-nudge 460ms var(--lwc-ease, ease); }
+}
+
 /* ------------------------------------------------------------ desktop */
 @media (min-width: 960px) and (min-height: 640px) {
     @container bioage-form (min-width: 38em) {
@@ -244,6 +293,7 @@ html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 > .lw
         grid-row: auto;
         margin: .5rem 0 0;
     }
+    html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #dobFieldset > .bioage-date-error { margin-top: .35rem; }
     html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #dobFieldset > :is(#dob-year, #dob-month, #dob-day) {
         border-radius: var(--lwc-radius-md, 10px);
         padding-inline: 4px 16px;
