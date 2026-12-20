@@ -11,11 +11,17 @@ The [workflow](skills/world-cup/SKILL.md) starts with the user's question. A lis
 | Where would I rank? | Clock and unrounded signed difference | Hypothetical Ultimate and track placement, current neighbors, the gap to the next competitor and a range for exact ties |
 | Can I use these results to apply? | No measurements or file | On request, a private text file for the free calculator. The user handles proof and the official application on LWC. |
 | Help me censor my proof | No arguments | `censor_proof` shows the [shared review rules](skills/world-cup/references/proof-privacy.json) and opens the [on-device editor](https://longevityworldcup.com/plugin/censor). Mark and review each page manually. Save flattened PNGs without sending a report to chat. |
-| Who is winning? | Public names, slugs, league filters, periods and page offsets | Standings, flag teams, score histories, badges, recorded finishes, guides, highlights and public Challenge standings |
+| Who is winning? | Public names, slugs, league filters, periods and page offsets | Standings, head-to-head comparisons, flag teams, score histories, badges, recorded finishes, guides, highlights and public Challenge standings |
 
 A prepared `LWC/1` file contains just the chosen clock's measurements in website units before scoring caps. The website reads it through **Open file** or **Paste** on [pheno age](https://longevityworldcup.com/pheno-age#import-results) or [bortz age](https://longevityworldcup.com/bortz-age#import-results). The fragment selects an import control. It carries no data. The browser rejects a wrong clock, an incomplete draw, duplicate markers, unknown fields and invalid units before changing anything. It asks before replacing existing results and clears the draw date. The normal website draft, date checks, scoring and review process then apply.
 
 Account linking, writes, discussions and Guess My Age are deferred. The [original implementation and tests](https://github.com/nopara73/LongevityWorldCup/commit/283d5096281a40ec59a006bd6776cccc2c107913) remain in history for a later release. This build has no grant database, OAuth routes, sign-in page, reviewer credentials or mutation tools. The website's existing participation features are independent.
+
+## Looking up athletes
+
+Use a full public name or slug in `compare_athletes`, `get_standings` (`around`), `get_rank_changes` and `list_events`. For `get_season`, use the slug or name in the recorded results. For partial names and aliases, `find_athletes` accepts words in any order and ignores accents. Exact matches appear first. If a name matches multiple profiles, choose a returned slug.
+
+For example, call `compare_athletes` with `{"athlete":"Michael Lustgarten","opponent":"Siim Land"}`. Each athlete's `rankedTestDate` identifies the draw behind each clock's `bestDifference`. The lowest clock age and the most recent draw can both be different. For each shared league, `headToHead` identifies who is ahead and by how many places. `yearsToTie` is the gap between unrounded scores. It is zero for equal scores and null when track order decides the result or a score is unavailable. Tiebreakers still determine rank.
 
 ## Public API coverage
 

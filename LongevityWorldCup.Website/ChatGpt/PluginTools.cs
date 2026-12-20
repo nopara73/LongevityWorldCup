@@ -10,12 +10,18 @@ namespace LongevityWorldCup.Website.ChatGpt;
 internal sealed record PluginTool(string Name, Type Output, string Description, PluginTool.Field[] Fields, bool Card = false)
 {
     internal sealed record Field(string Name, string Type, string Description, bool Required,
-        int Limit = 200, string[]? Options = null)
+        int Limit = 200, string[]? Options = null, int? Min = null, int? Max = null)
     {
         public JsonObject Schema()
         {
             var schema = new JsonObject { ["type"] = Type, ["description"] = Description };
-            if (Type == "string") schema["maxLength"] = Limit;
+            if (Type == "string")
+            {
+                schema["maxLength"] = Limit;
+                if (Required) schema["minLength"] = 1;
+            }
+            if (Min.HasValue) schema["minimum"] = Min.Value;
+            if (Max.HasValue) schema["maximum"] = Max.Value;
             if (Type == "array")
             {
                 schema["items"] = new JsonObject { ["type"] = "string", ["enum"] = JsonSerializer.SerializeToNode(Options) };
@@ -35,11 +41,17 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
             "array" => v.ValueKind == JsonValueKind.Array && v.GetArrayLength() <= Options!.Length &&
                 v.EnumerateArray().All(i => i.ValueKind == JsonValueKind.String && Options.Contains(i.GetString())) &&
                 v.EnumerateArray().Select(i => i.GetString()).Distinct().Count() == v.GetArrayLength(),
-            "integer" => v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out _),
-            "number" => v.ValueKind == JsonValueKind.Number && double.IsFinite(v.GetDouble()),
+            "integer" => v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) && InRange(i),
+            "number" => v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) && double.IsFinite(d) && InRange(d),
             "boolean" => v.ValueKind is JsonValueKind.True or JsonValueKind.False,
             _ => false
         };
+
+        private bool InRange(double value) => (!Min.HasValue || value >= Min) && (!Max.HasValue || value <= Max);
+
+        public string Hint => Options is { Length: <= 8 } ? $"Choose from {string.Join(", ", Options)}."
+            : Min.HasValue && Max.HasValue ? $"Use {(Type == "integer" ? "an integer" : "a number")} from {Min} to {Max} inclusive."
+            : Description;
     }
 
     public const string Resource = "ui://longevity-world-cup/card-v5.html";
@@ -48,12 +60,14 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
 
     private static Field Text(string name, string help, bool required = true, int size = 120, params string[] choices)
         => new(name, "string", help, required, size, choices.Length > 0 ? choices : null);
-    private static Field Int(string name, string help, bool required = true) => new(name, "integer", help, required);
+    private static Field Int(string name, string help, bool required = true, int? min = null, int? max = null)
+        => new(name, "integer", help, required, Min: min, Max: max);
     private static Field Toggle(string name, string help, bool required = true) => new(name, "boolean", help, required);
-    private static readonly Field Page = Int("offset", "Zero-based offset, 10 results per page.", false);
+    private static readonly Field Page = Int("offset", $"Zero-based offset, {PluginQueries.Size} results per page.", false, 0, 100000);
     private static readonly Field Filters = Text("filters", "Comma-separated flag names, Women's, Men's, Open, Amateur, Professional, generation names or Prosperan.", false, 500);
     private static readonly Field Region = Text("region", "Geographic group of represented flags.", false, 10, "Europe");
-    private static readonly Field Athlete = Text("athlete", "Optional public athlete slug from find_athletes.", false);
+    private const string AthleteName = "Public athlete slug or unique full name. Use find_athletes for partial or ambiguous names.";
+    private static readonly Field Athlete = Text("athlete", AthleteName, false);
 
     public static readonly IReadOnlyDictionary<string, PluginTool> All = Define().ToDictionary(t => t.Name);
 
@@ -64,15 +78,15 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
             new("markers", "array", "Distinct marker IDs from ONE draw. RDW means RDW-CV. CRP includes hs-CRP. " +
                 "Use the same differential IDs for percentages or counts with WBC. Do not infer results from a panel name.",
                 false, Options: BiomarkerPanelRequirements.Bortz.Select(m => m.Id).ToArray()),
-            Int("drawYear", "Optional four-digit year of that draw only. Omit if unknown.", false)], Card: true);
+            Int("drawYear", "Year of that draw from 1900 through the current year. Omit if unknown.", false, 1900)], Card: true);
         yield return new("get_standings", typeof(StandingsResult), "Current LWC ranks by league, division, generation, flag or flag team. Excludes archives.", [
             Text("view", "League slug. Defaults to ultimate.", false, 40, Business.LeaderboardViewCatalog.Views.Select(v => v.Slug).ToArray()),
             Filters, Region,
-            Int("year", "For improvement views, compare only tests in this calendar year.", false),
-            Text("around", "Center this leaderboard on a public athlete slug. Omit offset and byFlag.", false),
+            Int("year", "Only for improvement views. Restrict tests to one calendar year from 1900 through the current year.", false, 1900),
+            Text("around", "Center on a public athlete slug or unique full name. Omit offset and byFlag.", false),
             Toggle("byFlag", "Compare top-three flag teams.", false), Page], Card: true);
-        yield return new("find_athletes", typeof(SearchResult), "Search public athlete names and aliases, including unranked archives.",
-            [Text("name", "Athlete name or part of it."), Page]);
+        yield return new("find_athletes", typeof(SearchResult), "Find public athlete slugs by name or alias. Exact matches first. Active athletes keep their Ultimate rank. Archives are unranked.",
+            [Text("name", "Full or partial name, in any word order. Accents are optional."), Page]);
         yield return new("list_flags", typeof(FlagList), "Which flags can I represent? Browse LWC's selectable flags and check field sizes. A selectable flag may have no athletes.",
             [Text("search", "All or part of a flag name or alias.", false, 70),
              Toggle("representedOnly", "Only flags with active competitors, including legacy teams.", false), Page]);
@@ -93,15 +107,15 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
             [Text("search", "Optional part of a badge label.", false, 80), Page]);
         yield return new("get_badge_holders", typeof(HolderList), "Which active athletes hold this badge? Filter by the badge's league or place.",
             [Text("label", "Exact badge label from list_badges."), Text("league", "League category or value.", false),
-             Int("place", "Positive placement on this badge.", false), Page], Card: true);
-        yield return new("compare_athletes", typeof(ComparisonResult), "Compare ranks, achievements, competition scores and dated clock history for one or two public athletes.",
-            [Text("athlete", "Canonical athlete slug."), Text("opponent", "Second athlete slug.", false)], Card: true);
+             Int("place", "Positive placement on this badge.", false, 1), Page], Card: true);
+        yield return new("compare_athletes", typeof(ComparisonResult), "Look up one athlete or compare two by name or slug. Includes league ranks, badges, dated clock history and the tests behind best signed differences. Head-to-head gaps cover shared leagues. A track advantage has no gap in years.",
+            [Text("athlete", AthleteName), Text("opponent", "Second athlete's slug or unique full name.", false)], Card: true);
         yield return new("get_season", typeof(SeasonResult), "Read recorded final placements only. Live leaders are available in get_standings.",
-            [Int("year", "Competition season year."), Text("athlete", "Optional canonical athlete slug to look up a finish.", false), Page], Card: true);
+            [Int("year", "Competition season year."), Text("athlete", "Athlete slug or full name as recorded in the season.", false), Page], Card: true);
         yield return new("get_highlights", typeof(HighlightsResult), "Website-visible competition news and records, newest first. Excludes profile-only results.",
-            [Int("days", "Look back 1 to 365 days. Default 7.", false), Page], Card: true);
+            [Int("days", "Look back 1 to 365 days. Default 7.", false, 1, 365), Page], Card: true);
         yield return new("list_events", typeof(EventList), "Browse historical public Events by year, type or athlete. Only a named athlete's timeline may include TestResultAccepted. Use get_highlights for recent news.",
-            [Int("year", "UTC Event year, which may differ from the test year.", false),
+            [Int("year", "UTC Event year through the current year, which may differ from the test year.", false, 1900),
              Text("type", "Optional LWC Event type.", false, 48, Enum.GetNames<EventType>()), Athlete, Page], Card: true);
         yield return new("get_guide", typeof(GuideResult), "Read World Cup rules, history, Rejuvenation Olympics transition or Challenge scoring.",
             [Text("topic", "Guide", true, 30, "rules", "history", "rejuvenation-olympics", "challenge"), Page]);
@@ -109,13 +123,28 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
         yield return new("censor_proof", typeof(CensorResult), "Help censor or redact proof for LWC. Show what to hide and link to the on-device editor. Never request reports, files, links, dates of birth or identifiers in chat. Takes no arguments and submits nothing.", [], Card: true);
         yield return new("preview_rank", typeof(RankPreview), "Preview Ultimate rank for a hypothetical result. Only send clock and signed difference, never a lab panel or birth date.",
             [Text("clock", "Competition clock.", true, 6, "pheno", "bortz"),
-             new("difference", "number", "Biological minus chronological age in years, unrounded. Negative is younger.", true)], Card: true);
+             new("difference", "number", "Biological minus chronological age in years, unrounded. Negative is younger.", true, Min: -300, Max: 300)], Card: true);
         yield return new("get_challenge", typeof(ChallengeResult), "Public Longevitymaxxing leaderboard and scoring window.", [Page], Card: true);
     }
 
-    public bool Valid(JsonElement args) =>
-        args.EnumerateObject().All(p => Fields.Any(f => f.Name == p.Name && f.Accepts(p.Value))) &&
-        Fields.All(f => !f.Required || args.TryGetProperty(f.Name, out _));
+    public string? ValidationError(JsonElement args)
+    {
+        // Echo only trusted schema fields. Even an unknown argument name can contain private data.
+        if (args.EnumerateObject().Any(p => !Fields.Any(f => f.Name == p.Name)))
+            return Fields.Length == 0 ? $"{Name} takes no arguments."
+                : $"Use only {string.Join(", ", Fields.Select(f => f.Name))}. Leave out contact details, private links and lab values.";
+        foreach (var field in Fields)
+        {
+            if (!args.TryGetProperty(field.Name, out var value))
+            {
+                if (field.Required) return $"Missing {field.Name}. {field.Description}";
+                continue;
+            }
+            if (field.Accepts(value)) continue;
+            return $"Invalid {field.Name}. {field.Hint}";
+        }
+        return null;
+    }
 
     public Tool Describe()
     {

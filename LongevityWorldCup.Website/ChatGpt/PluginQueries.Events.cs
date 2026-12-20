@@ -20,11 +20,12 @@ internal sealed partial class PluginQueries
         if (args.TryGetProperty("year", out _) && (year < 1900 || year > now.Year))
             throw new PluginInputException("Choose an Event year through the current year.");
         var filter = args.Optional("type");
-        var athlete = AthleteSlug.Normalize(args.Optional("athlete"));
+        var requested = args.Optional("athlete");
+        var athlete = AthleteSlug.Normalize(requested);
+        if (requested != null && !athletes.HasPublicProfile(athlete))
+            athlete = new PluginAthleteQuery(requested).Resolve(Snapshot());
         if (athlete.Length == 0 && filter == nameof(EventType.TestResultAccepted))
             throw new PluginInputException("Choose an athlete for accepted results. They appear only on individual profiles.");
-        if (athlete.Length > 0 && athletes.GetAthleteSnapshot(athlete) == null && athletes.GetArchivedProfile(athlete) == null)
-            throw new PluginInputException("Unknown athlete. Use find_athletes for the public slug.");
         var feed = events.PublicFeed;
         var names = athletes.GetEventFeedAthleteNames();
         var source = Site + (athlete.Length == 0 ? "/events" : "/athlete/" + athlete.Replace('_', '-'));

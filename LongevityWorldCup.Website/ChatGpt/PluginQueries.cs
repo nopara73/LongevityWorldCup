@@ -20,7 +20,6 @@ internal sealed partial class PluginQueries(AthleteDataService athletes, SeasonF
     internal object Run(string name, JsonElement args)
     {
         int offset = args.Number("offset");
-        if (offset is < 0 or > 100000) throw new PluginInputException("Invalid offset.");
         PluginDirectory Directory() => new(Snapshot());
         return name switch
         {
@@ -76,7 +75,7 @@ internal sealed partial class PluginQueries(AthleteDataService athletes, SeasonF
         {
             if (teams || args.TryGetProperty("offset", out _))
                 throw new PluginInputException("Look up an athlete without byFlag or offset.");
-            var slug = AthleteSlug.Normalize(around);
+            var slug = new PluginAthleteQuery(around).Resolve(snapshot);
             var index = rows.TakeWhile(row => row.Slug != slug).Count();
             if (index == rows.Count)
                 throw new PluginInputException("No current placement in this selection. Check the athlete, eligibility and filters.");
@@ -88,80 +87,17 @@ internal sealed partial class PluginQueries(AthleteDataService athletes, SeasonF
             year.HasValue ? "Calendar-year comparison, latest versus worst eligible result" : "Current standings",
             teams ? FlagLeaderboard.Explanation(selection.View) : view.Rules,
             offset, teams ? selection.FlagTeams.Count : rows.Count,
-            teams ? selection.FlagTeams.Skip(offset).Take(Size).Select(t => (object)new
-            {
-                t.Rank, t.Flag.Name, t.TotalAthletes, t.View, score = t.Score, url = Site + t.Flag.Path,
-                members = t.Athletes.Select(Row)
-            }) : rows.Skip(offset).Take(Size).Select(Row));
+            teams ? selection.FlagTeams.Skip(offset).Take(Size).Select(t => new FlagPlacement(
+                t.Rank, t.Flag.Name, t.TotalAthletes, t.View, t.Score, Site + t.Flag.Path, t.Athletes.Select(Row)))
+                : rows.Skip(offset).Take(Size).Select(Row));
     }
 
     internal static Placement Row(LeaderboardSnapshotRow row) =>
         new(row.Rank, PluginPrivacy.ForDisplay(row.DisplayName), row.RouteSlug, row.Flag, row.Track,
             row.EffectiveAgeReductionYears, row.MetricDecimals, Site + row.AthletePath);
 
-    private SearchResult Find(string search, int offset)
-    {
-        var snapshot = Snapshot();
-        bool Match(string s) => CultureInfo.InvariantCulture.CompareInfo.IndexOf(s.Replace('_',' ').Replace('-',' '),
-            search.Trim().Replace('_',' ').Replace('-',' '), CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
-        var results = snapshot.Athletes.Where(a => Match(a.Row.DisplayName) || Match(a.Row.Slug) || Match(a.Stats.Name))
-            .Select(a => Row(a.Row))
-            .Concat(snapshot.Archives.Where(a => Match(a.DisplayName) || Match(a.Slug) || Match(a.SearchAliases)).Select(Archive)).ToList();
-        return new(Board, results.Count, results.Skip(offset).Take(Size));
-    }
-
-    private static object Archive(ArchivedProfile a) => new
-    {
-        name = PluginPrivacy.ForDisplay(a.DisplayName), slug = a.Slug.Replace('_','-'), archived = true, ruling = PluginPrivacy.ForDisplay(a.Ruling),
-        url = Site + "/athlete/" + a.Slug.Replace('_','-')
-    };
-
-    private ComparisonResult Compare(string first, string? second)
-    {
-        var snapshot = Snapshot();
-        object Detail(string slug)
-        {
-            slug = AthleteSlug.Normalize(slug);
-            if (snapshot.Archives.FirstOrDefault(a => a.Slug == slug) is { } archive) return Archive(archive);
-            var athlete = snapshot.Athletes.FirstOrDefault(a => a.Row.Slug == slug)
-                ?? throw new PluginInputException("Unknown athlete. Use find_athletes and select a matching slug.");
-            var tests = (athlete.Source["Biomarkers"] as JsonArray ?? []).OfType<JsonObject>()
-                .Select(panel => (Panel: panel, Date: LeaderboardFactsService.ResultDate(panel)))
-                .Where(t => t.Date != null).OrderBy(t => t.Date).ToList();
-            var announcements = events.GetPublicResultAnnouncements(slug, tests.Select(t => t.Date!), clock.GetUtcNow().UtcDateTime);
-            static double? DisplayAge(double? value) => value is double n ? Math.Round(n, 1) : null;
-            var history = tests.Select(t =>
-            {
-                var stats = PhenoStatsCalculator.Compute(new JsonObject
-                {
-                    ["DateOfBirth"] = athlete.Source["DateOfBirth"]?.DeepClone(),
-                    ["Biomarkers"] = new JsonArray(t.Panel.DeepClone())
-                }, Today);
-                return new { t.Date, announced = announcements.TryGetValue(t.Date!, out var when) ? (DateTime?)when : null,
-                    pheno = DisplayAge(stats.PhenoRankResult?.BiologicalAge), bortz = DisplayAge(stats.BortzRankResult?.BiologicalAge) };
-            });
-            return new
-            {
-                current = Row(athlete.Row), athlete.Row.Division, athlete.Row.Generation, athlete.Row.ExclusiveLeague,
-                isNew = PluginDirectory.IsNew(athlete), history,
-                bestDifference = new { pheno = athlete.Stats.PhenoRankResult?.AgeReduction, bortz = athlete.Stats.BortzRankResult?.AgeReduction },
-                improvementFromWorst = new { pheno = athlete.Metric("improvement"), bortz = athlete.Metric("bortz-improvement") },
-                pace = new { pheno = athlete.Stats.PhenoPaceOfAging, bortz = athlete.Stats.BortzPaceOfAging },
-                athlete.Stats.CrowdAge, athlete.Stats.CrowdCount,
-                ranks = LeaderboardViewCatalog.Views.Select(v =>
-                {
-                    var result = snapshot.Select(v.HtmlPath, QueryCollection.Empty).Snapshot.Rows;
-                    return new { league = v.Slug, title = v.Name, rank = result.FirstOrDefault(r => r.Slug == slug)?.Rank, total = result.Count };
-                }).Where(v => v.rank.HasValue),
-                badges = PluginDirectory.Badges(athlete)
-            };
-        }
-        return new("comparison", Board, second == null ? [Detail(first)] : [Detail(first), Detail(second)]);
-    }
-
     internal static RankPreview PreviewRank(PublicLeaderboardSnapshot field, string clock, double difference)
     {
-        if (Math.Abs(difference) > 300) throw new PluginInputException("Check the age difference in years.");
         var pro = clock == "bortz";
         var candidates = field.Athletes.Select(a => CompetitionRanking.UltimateCandidate(a.Row.Slug, a.Stats)).ToArray();
         // Bracket every possible birthday using the website's own ordering.
@@ -192,7 +128,6 @@ internal sealed partial class PluginQueries(AthleteDataService athletes, SeasonF
 
     private HighlightsResult Highlights(int days, int offset)
     {
-        if (days is < 1 or > 365) throw new PluginInputException("Choose a window of 1 to 365 days.");
         var now = clock.GetUtcNow().UtcDateTime;
         var names = athletes.GetEventFeedAthleteNames();
         var items = events.PublicFeed.Items
@@ -226,9 +161,9 @@ internal sealed partial class PluginQueries(AthleteDataService athletes, SeasonF
         if (year == 2025)
         {
             foreach (Match match in Regex.Matches(Read("LongevitySportHistory.md"),
-                @"\| (\d+) \| \[([^\]]+)\]\(https://(?:www\.)?longevityworldcup.com(/athlete/[^)]+)\) \| ([-.\d]+) years \|"))
+                @"\| (\d+) \| \[([^\]]+)\]\(https://(?:www\.)?longevityworldcup\.com/athlete/([^)]+)\) \| ([-.\d]+) years \|"))
                 rows.Add(new(int.Parse(match.Groups[1].Value), PluginPrivacy.ForDisplay(match.Groups[2].Value),
-                    Site + match.Groups[3].Value, double.Parse(match.Groups[4].Value, CultureInfo.InvariantCulture), "PhenoAge"));
+                    match.Groups[3].Value, double.Parse(match.Groups[4].Value, CultureInfo.InvariantCulture), "PhenoAge"));
         }
         else if (year > 2025 && events.HasAnySeasonFinalResults(year))
         {
@@ -237,14 +172,15 @@ internal sealed partial class PluginQueries(AthleteDataService athletes, SeasonF
                 var slug = result.AthleteSlug;
                 var profile = athletes.GetAthleteSnapshot(slug) ?? athletes.GetArchivedProfile(slug);
                 var display = (profile?["DisplayName"] ?? profile?["Name"])?.ToString() ?? slug;
-                rows.Add(new(result.Place, PluginPrivacy.ForDisplay(display), Site + "/athlete/" + slug.Replace('_','-'), result.AgeDiff, result.ClockId));
+                rows.Add(new(result.Place, PluginPrivacy.ForDisplay(display), slug.Replace('_','-'), result.AgeDiff, result.ClockId));
             }
         }
         var published = rows.Count > 0;
         if (athlete != null)
         {
-            var slug = AthleteSlug.Normalize(athlete);
-            rows.RemoveAll(row => AthleteSlug.Normalize(row.Url.Split('/').Last()) != slug);
+            var slug = new PluginAthleteQuery(athlete).Resolve(rows.Select(row =>
+                new PluginAthleteQuery.Identity(AthleteSlug.Normalize(row.Slug), row.Name)));
+            rows.RemoveAll(row => AthleteSlug.Normalize(row.Slug) != slug);
         }
         return new("season", !published ? "No published final results" : $"{year} final placements",
             Site + "/history", year, published, offset, rows.Count, rows.Skip(offset).Take(Size));
@@ -265,8 +201,8 @@ internal sealed partial class PluginQueries(AthleteDataService athletes, SeasonF
         return new(Site + url, sections.Length, sections.Skip(offset).Take(Size).Select(PluginPrivacy.ForDisplay));
     }
 
-    private static object ChallengeRow(LongevitymaxxingLeaderboardRow r) =>
-        new { r.Rank, name = PluginPrivacy.ForDisplay(r.DisplayName), score = r.TotalPoints, r.CurrentStreak, r.CheckedInDays, r.Badges, resting = r.ChallengeInactive };
+    private static ChallengeEntry ChallengeRow(LongevitymaxxingLeaderboardRow r) =>
+        new(r.Rank, PluginPrivacy.ForDisplay(r.DisplayName), r.TotalPoints, r.CurrentStreak, r.CheckedInDays, r.Badges, r.ChallengeInactive);
 
     private ChallengeResult ChallengeBoard(int offset)
     {

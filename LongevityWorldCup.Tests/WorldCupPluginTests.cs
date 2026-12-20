@@ -84,6 +84,25 @@ public sealed class WorldCupPluginTests
             Assert.Equal("object", tool["outputSchema"]!["type"]!.ToString());
             Assert.NotNull(tool["outputSchema"]!["properties"]!["source"]);
         }
+        JsonNode Tool(string name) => tools.Single(t => t!["name"]!.ToString() == name)!;
+        foreach (var (name, list, expected) in new[]
+        {
+            ("find_athletes", "rows", "archived"), ("get_standings", "rows", "members"),
+            ("compare_athletes", "athletes", "rankedTestDate"), ("get_challenge", "rows", "checkedInDays")
+        })
+        {
+            var items = Tool(name)["outputSchema"]!["properties"]![list]!["items"];
+            Assert.Contains(expected, items!.ToString());
+        }
+        var days = Tool("get_highlights")["inputSchema"]!["properties"]!["days"]!;
+        Assert.Equal(1, days["minimum"]!.GetValue<int>());
+        Assert.Equal(365, days["maximum"]!.GetValue<int>());
+        var badDays = await Call(client, "get_highlights", new { days = 366 });
+        Assert.True(badDays["isError"]!.GetValue<bool>());
+        Assert.Contains("days", badDays["content"]![0]!["text"]!.ToString());
+        var badClock = await Call(client, "preview_rank", new { clock = "oops", difference = -5 });
+        Assert.Contains("pheno", badClock.ToString());
+        Assert.DoesNotContain("oops", badClock.ToString());
         foreach (var name in new[] { "get_my_progress", "preview_join", "get_discussions", "confirm_check_in", "preview_guess" })
             Assert.True((await Call(client, name, new { }))["isError"]!.GetValue<bool>());
         var invalid = await Call(client, "preview_rank", new { clock = "pheno", difference = -5, birthDay = 12 });
@@ -117,6 +136,81 @@ public sealed class WorldCupPluginTests
         Assert.DoesNotContain("Private competition news", news.ToString());
         Assert.DoesNotContain("TestResultAccepted", news.ToString());
         Assert.NotNull(Data(await Call(client, "get_challenge", new { }))["scoringWindow"]);
+    }
+
+    [Fact]
+    public async Task SearchAndAthleteToolsAgreeOnPublicNamesAndRouteSlugs()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        async Task<JsonNode> Read(string tool, object input) => Data(await Call(client, tool, input));
+
+        var search = await Read("find_athletes", new { name = "Lustgarten,   Michael" });
+        var slug = Assert.Single(search["rows"]!.AsArray())!["slug"]!.ToString();
+        Assert.Equal("michael-lustgarten", slug);
+        var exact = await Read("find_athletes", new { name = "David" });
+        Assert.Equal("david", exact["rows"]![0]!["slug"]!.ToString());
+        var alias = await Read("find_athletes", new { name = "Duncan McLeod" });
+        var archived = Assert.Single(alias["rows"]!.AsArray())!;
+        Assert.Equal("duncan-macleod", archived["slug"]!.ToString());
+        Assert.True(archived["archived"]!.GetValue<bool>());
+        Assert.Null(archived["rank"]);
+
+        var comparison = await Read("compare_athletes", new { athlete = "Michael Lustgarten", opponent = "Siim Land" });
+        var bySlug = await Read("compare_athletes", new { athlete = slug, opponent = "siim_land" });
+        Assert.True(JsonNode.DeepEquals(bySlug, comparison));
+        Assert.Equal(slug, (await Read("get_standings", new { around = "Michael Lustgarten, PhD" }))["around"]!.ToString());
+        Assert.Equal(slug, (await Read("get_rank_changes", new { athlete = "Lustgarten, Michael" }))["rows"]![0]!["slug"]!.ToString());
+        Assert.EndsWith("/athlete/" + slug, (await Read("list_events", new { athlete = "Michael Lustgarten" }))["source"]!.ToString());
+        var finish = await Read("get_season", new { year = 2025, athlete = "Michael Lustgarten" });
+        var winner = Assert.Single(finish["rows"]!.AsArray())!;
+        Assert.Equal(1, winner["rank"]!.GetValue<int>());
+        Assert.Equal(slug, winner["slug"]!.ToString());
+        Assert.Equal(PluginHost.Site + "/athlete/" + slug, winner["url"]!.ToString());
+        var archive = await Read("compare_athletes", new { athlete = "Duncan MacLeod" });
+        Assert.True(JsonNode.DeepEquals(archived, archive["athletes"]![0]));
+        Assert.Empty(archive["headToHead"]!.AsArray());
+        var partial = await Call(client, "compare_athletes", new { athlete = "Michael" });
+        Assert.True(partial["isError"]!.GetValue<bool>());
+        Assert.Contains("find_athletes", partial["content"]![0]!["text"]!.ToString());
+        var duplicate = await Call(client, "compare_athletes", new { athlete = "Michael Lustgarten", opponent = slug });
+        Assert.True(duplicate["isError"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public void AmbiguousFoldedNamesRequireAChoiceButSlugsRemainDefinitive()
+    {
+        PluginAthleteQuery.Identity[] people = [new("rene_one", "René García"), new("rene_two", "Rene Garcia")];
+        Assert.Throws<PluginInputException>(() => new PluginAthleteQuery("Garcia, Rene").Resolve(people));
+        Assert.Equal("rene_two", new PluginAthleteQuery("rene-two").Resolve(people));
+        Assert.Equal("rene_one", new PluginAthleteQuery("Rene Garcia").Resolve(people.Take(1)));
+    }
+
+    [Fact]
+    public async Task ComparisonUsesRankedTestsAndOnlyReportsGapsBetweenComparableScores()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        var provider = factory.Services.GetRequiredService<IAthleteSnapshotProvider>();
+        var field = new PublicLeaderboardSnapshot(provider.GetAthletesSnapshot(), DateTime.UtcNow.Date);
+        var pro = field.Athletes.First(a => a.IsPro && a.Stats.PhenoRankResult != null);
+        var amateur = field.Athletes.First(a => !a.IsPro && a.Stats.PhenoRankResult != null);
+        var pair = Data(await Call(client, "compare_athletes", new { athlete = amateur.Row.RouteSlug, opponent = pro.Row.RouteSlug }));
+        var first = pair["athletes"]![0]!;
+        Assert.Equal(amateur.Stats.PhenoRankResult!.DateUtc.ToString("yyyy-MM-dd"), first["rankedTestDate"]!["pheno"]!.ToString());
+        Assert.Null(first["rankedTestDate"]!["bortz"]);
+        Assert.Equal(pro.Stats.BortzRankResult!.DateUtc.ToString("yyyy-MM-dd"), pair["athletes"]![1]!["rankedTestDate"]!["bortz"]!.ToString());
+        var gaps = pair["headToHead"]!.AsArray().OfType<JsonObject>().ToDictionary(g => g["league"]!.ToString());
+        Assert.DoesNotContain("bortz", gaps.Keys);
+        var ultimate = gaps["ultimate"];
+        Assert.Equal(pro.Row.RouteSlug, ultimate["aheadSlug"]!.ToString());
+        Assert.Equal(amateur.Row.Rank - pro.Row.Rank, ultimate["placesApart"]!.GetValue<int>());
+        Assert.True(ultimate["decidedByTrack"]!.GetValue<bool>());
+        Assert.Null(ultimate["yearsToTie"]);
+        var pheno = gaps["pheno"];
+        Assert.False(pheno["decidedByTrack"]!.GetValue<bool>());
+        Assert.Equal(Math.Abs(pro.Stats.PhenoRankResult!.AgeReduction - amateur.Stats.PhenoRankResult.AgeReduction),
+            pheno["yearsToTie"]!.GetValue<double>());
     }
 
     [Fact]
