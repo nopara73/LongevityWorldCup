@@ -9,6 +9,50 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class HighlightsTimelineBrowserTests
 {
     [Theory]
+    [InlineData(390)]
+    [InlineData(1024)]
+    public async Task MonthCalendarReopensAfterRepeatedEscapeDuringTheFold(int width)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.NoPreference
+        });
+        var events = Enumerable.Range(1, 24).Select(i => new
+        {
+            Id = $"day-{i}", Type = 6, Text = $"Story {i}", OccurredAt = $"2026-10-{i:00}T12:00:00Z"
+        });
+        await context.RouteAsync("**/api/events", r => r.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = JsonSerializer.Serialize(events)
+        }));
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/events");
+        await page.Locator("tr.main-row[data-event-id='day-12']").ScrollIntoViewIfNeededAsync();
+        var button = page.Locator(".events-month-row.is-pinned .events-month-calendar");
+        var sheet = page.Locator("#eventPulseDrop");
+        await button.ClickAsync();
+        await Assertions.Expect(sheet).ToBeVisibleAsync();
+
+        // Start a repeat mid-fold, then finish the first animation before the second can finish.
+        await sheet.EvaluateAsync("""
+            el => {
+                const escape = repeat => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', repeat, cancelable: true }));
+                escape(false);
+                const fold = el.getAnimations().at(-1);
+                fold.currentTime = fold.effect.getComputedTiming().duration / 2;
+                escape(true);
+                fold.finish();
+            }
+            """);
+        await Assertions.Expect(sheet).ToBeHiddenAsync();
+        await Assertions.Expect(button).ToBeFocusedAsync();
+        await button.PressAsync("Enter");
+        await Assertions.Expect(sheet).ToBeVisibleAsync();
+        await sheet.EvaluateAsync("el => Promise.all(el.getAnimations().map(a => a.finished)).then(() => true)");
+        await Assertions.Expect(sheet).ToHaveCSSAsync("clip-path", "none");
+    }
+
+    [Theory]
     [InlineData(1440)]
     [InlineData(390)]
     public async Task CalendarWeekdayArrowsStayInTheirWeek(int width)

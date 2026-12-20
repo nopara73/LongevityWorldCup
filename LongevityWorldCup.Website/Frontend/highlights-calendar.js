@@ -267,7 +267,9 @@
     // A chosen day closes the sheet at once; the jump is the motion. Other
     // closings fold it back into the band.
     function closeDrop(fold = false) {
-        if (!dropBand) return;
+        if (!dropBand || (fold && folding)) return;
+        // An immediate close (resize or navigation) supersedes any fold in progress.
+        folding?.cancel();
         const band = dropBand;
         const button = bandButton(band);
         const hadFocus = calendar.contains(document.activeElement);
@@ -282,9 +284,10 @@
             if (hadFocus && fold && button?.isConnected) button.focus({ preventScroll: true });
         };
         if (fold && band.isConnected && drop.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            folding = drop.animate([{ clipPath: 'inset(0 0 -40px 0)' }, { clipPath: 'inset(0 0 100% 0)' }],
+            const animation = drop.animate([{ clipPath: 'inset(0 0 -40px 0)' }, { clipPath: 'inset(0 0 100% 0)' }],
                 { duration: 160, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' });
-            folding.finished.then(() => { folding?.cancel(); finish(); }, finish);
+            folding = animation;
+            animation.finished.then(() => { animation.cancel(); finish(); }, finish);
         } else finish();
     }
 
