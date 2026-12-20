@@ -268,6 +268,51 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         }
     }
 
+    [Theory]
+    [InlineData(320, 100)]
+    [InlineData(320, 200)]
+    [InlineData(390, 200)]
+    [InlineData(720, 200)]
+    [InlineData(1280, 100)]
+    public async Task LocalProofCropControlsStayInsideTheEditor(int width, int textSize)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 812 } });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(new Uri(App.BaseAddress, "/plugin/censor").AbsoluteUri);
+        var png = await page.EvaluateAsync<string>("""
+            percent => {
+                document.documentElement.style.fontSize = percent + '%';
+                const canvas = document.createElement('canvas');
+                canvas.width = 420;
+                canvas.height = 540;
+                return canvas.toDataURL().split(',')[1];
+            }
+            """, textSize);
+        await page.Locator("#file").SetInputFilesAsync(new FilePayload
+        {
+            Name = "report.png", MimeType = "image/png", Buffer = Convert.FromBase64String(png)
+        });
+        await page.Locator("#crop").ClickAsync();
+        await Assertions.Expect(page.Locator("#review")).ToHaveTextAsync("Apply crop");
+        await page.EvaluateAsync("document.fonts.ready.then(() => true)");
+        var fits = await page.Locator("#work").EvaluateAsync<bool>("""
+            (work, normalText) => {
+                const box = work.getBoundingClientRect();
+                const pager = work.querySelector('.censor-pager').getBoundingClientRect();
+                return [...work.querySelectorAll('.censor-pager button, #crop, #review')].every(control => {
+                    const r = control.getBoundingClientRect();
+                    return r.left >= box.left && r.right <= box.right && r.width >= 44 && r.height >= 44
+                        && control.scrollWidth <= control.clientWidth + 1
+                        && (!normalText || (r.top < pager.bottom && r.bottom > pager.top));
+                });
+            }
+            """, textSize == 100);
+        Assert.True(fits, "The page controls and both crop actions must fit without clipping.");
+        await page.Locator(".proof-edit-stage").PressAsync("Enter");
+        await page.Locator("#review").ClickAsync();
+        await Assertions.Expect(page.Locator("#crop")).ToHaveTextAsync("Uncrop");
+    }
+
     [Fact]
     public async Task LocalProofExportFlattensOnlyTheSelectedAreaAndClearsTheOriginal()
     {

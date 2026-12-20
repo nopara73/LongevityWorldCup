@@ -92,50 +92,39 @@ body.censor-dragging .censor-symbol svg { animation: censor-bob 700ms var(--lwc-
 
 /* ===== Workspace ===== */
 #work {
-    position: relative; isolation: isolate; overflow: hidden;
-    display: grid; column-gap: 8px; align-items: center;
-    grid-template-columns: auto auto auto minmax(0, 1fr) auto auto;
-    grid-template-areas:
-        "pager tools crop . zoom review"
-        "suggest suggest suggest suggest suggest suggest"
-        "stage stage stage stage stage stage"
-        "caption caption caption caption caption caption";
+    overflow: hidden; background: var(--lwc-surface-muted);
+    display: flex; flex-wrap: wrap; column-gap: 8px; align-items: center;
 }
-/* The toolbar band sits behind the controls of its row. */
-#work::before {
-    content: ""; grid-area: 1 / 1 / 2 / -1; align-self: stretch; z-index: -1;
-    background: var(--lwc-surface-muted); border-bottom: 1px solid var(--lwc-border);
-}
+/* Each toolbar control keeps its label and touch target when the row wraps. */
+#work > :is(#suggest, #surface, #caption) { flex-basis: 100%; }
 #work nav, #tools, #tools .proof-edit-controls, #tools .proof-edit-actions { display: contents; }
 .censor-pager, .proof-edit-tools, #crop, .proof-edit-zoom, .proof-edit-retry, #review { margin-block: 10px; }
 .censor-pager {
-    grid-area: pager; display: flex; align-items: center; margin-left: 10px;
+    display: flex; align-items: center; margin-left: 10px;
     border: 1px solid var(--lwc-border); border-radius: var(--lwc-radius-sm); background: var(--lwc-surface);
 }
 .censor-pager button { width: 44px; padding: 0; border: 0; border-radius: 0; font-size: 24px; background: transparent; }
 .censor-pager button:hover { background: var(--lwc-surface-muted); }
 #counter { min-width: 4.2em; text-align: center; font-size: .9rem; font-variant-numeric: tabular-nums; }
-.proof-edit-tools { grid-area: tools; padding-left: 8px; border-left: 1px solid var(--lwc-border); }
+.proof-edit-tools { padding-left: 8px; border-left: 1px solid var(--lwc-border); }
 #tools .proof-edit-tools button { border-color: transparent; background: transparent; }
 #tools .proof-edit-tools button:hover:not(:disabled) { background: var(--lwc-surface); border-color: var(--lwc-border); }
-#crop { grid-area: crop; }
 #crop, #review { white-space: nowrap; }
-.proof-edit-zoom { grid-area: zoom; }
-.proof-edit-retry { grid-area: 1 / 4; justify-self: end; }
-#review { grid-area: review; margin-right: 10px; min-width: 7rem; }
+.proof-edit-zoom { margin-left: auto; }
+#review { margin-right: 10px; min-width: 7rem; }
 .proof-edit-move[aria-pressed="true"] { border-color: var(--lwc-accent); background: var(--lwc-accent-soft); }
 
 #suggest {
-    grid-area: suggest; width: 100%; border: 0; border-bottom: 1px solid var(--lwc-border); border-radius: 0;
+    width: 100%; border: 0; border-bottom: 1px solid var(--lwc-border); border-radius: 0;
     color: var(--lwc-accent); background: var(--lwc-accent-soft);
 }
 #surface {
-    grid-area: stage; display: flex; flex-direction: column; min-width: 0;
+    border-top: 1px solid var(--lwc-border); display: flex; flex-direction: column; min-width: 0;
     height: clamp(420px, 100dvh - 12.75rem, 1400px);
 }
 #surface.cropping rect[data-area] { fill: var(--lwc-accent); fill-opacity: .22; }
 #caption {
-    grid-area: caption; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px;
+    background: var(--lwc-surface); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px;
     min-height: 40px; padding: 9px 14px; border-top: 1px solid var(--lwc-border); font-size: .85rem;
 }
 #caption:empty { display: none; }
@@ -177,30 +166,21 @@ dialog footer { display: flex; justify-content: space-between; gap: 8px; padding
     .censor-masthead-title { padding-left: 10px; }
     .censor-masthead h1 { font-size: 1.05rem; }
     .censor-masthead p { font-size: .8rem; }
-    #work {
-        column-gap: 6px;
-        grid-template-columns: auto minmax(0, 1fr) auto auto;
-        grid-template-areas:
-            "pager . crop review"
-            "suggest suggest suggest suggest"
-            "stage stage stage stage"
-            "tools . zoom zoom"
-            "caption caption caption caption";
-    }
-    /* Edit and view tools get their own band under the page, within thumb reach. */
-    #work::after {
-        content: ""; grid-area: 4 / 1 / 5 / -1; align-self: stretch; z-index: -1;
+    #work { column-gap: 6px; }
+    /* Keep edit and view tools together under the page, within thumb reach. */
+    #tools {
+        order: 1; flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center;
         border-top: 1px solid var(--lwc-border); background: var(--lwc-surface);
     }
+    #caption { order: 2; }
     .censor-pager, #crop, #review, .proof-edit-tools, .proof-edit-zoom, .proof-edit-retry { margin-block: 8px; }
     .censor-pager { margin-left: 8px; }
-    .censor-pager button { width: 40px; }
-    #counter { min-width: 3.4em; }
+    #counter { min-width: 2.6em; }
+    #crop { margin-left: auto; }
     #crop, #review { padding-inline: 12px; }
-    #review { margin-right: 8px; min-width: 0; }
+    #review { margin-right: 8px; min-width: auto; }
     .proof-edit-tools { margin-left: 8px; padding-left: 0; border-left: 0; }
-    .proof-edit-zoom { justify-self: end; margin-right: 8px; }
-    .proof-edit-retry { grid-area: 4 / 2; }
+    .proof-edit-zoom { margin-right: 8px; flex-grow: 0; }
     #surface { height: clamp(300px, 100dvh - 15.5rem, 1000px); }
     #caption { padding: 8px 12px; }
     aside summary { padding-inline: 14px; }
@@ -217,9 +197,11 @@ dialog footer { display: flex; justify-content: space-between; gap: 8px; padding
     dialog footer { padding-inline: 16px; }
 }
 @media (max-width: 360px) {
-    #counter { min-width: 3em; }
-    .censor-pager button { width: 36px; }
-    #crop, #review { padding-inline: 9px; }
+    #work { column-gap: 4px; }
+    .censor-pager { margin-left: 4px; }
+    #counter { min-width: 2.2em; }
+    #crop, #review { padding-inline: 4px; }
+    #review { margin-right: 4px; }
 }
 
 @keyframes censor-march { to { background-position: 22px 0, -22px 100%, 0 -22px, 100% 22px; } }
