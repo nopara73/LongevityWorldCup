@@ -204,15 +204,19 @@ public sealed class ApplyStageLayoutBrowserTests(
         await page.Locator("#nextButton").PressAsync("Enter");
         await page.WaitForFunctionAsync("() => document.body.dataset.convergenceStage === '4'");
         var upload = page.Locator("#uploadButton");
-        await Assertions.Expect(upload).ToBeFocusedAsync();
-        await WaitForFiniteAnimationsAsync(page);
-        Assert.True(await upload.EvaluateAsync<bool>("""
-            button => {
-                const box = button.getBoundingClientRect();
-                const dock = document.querySelector('.convergence-actions').getBoundingClientRect();
-                return box.top >= 0 && box.bottom <= Math.min(innerHeight, dock.top);
-            }
-            """), $"{width}px: the focused photo choice must clear Back and Next.");
+        async Task AssertPhotoFocusAsync()
+        {
+            await Assertions.Expect(upload).ToBeFocusedAsync();
+            await WaitForFiniteAnimationsAsync(page);
+            Assert.True(await upload.EvaluateAsync<bool>("""
+                button => {
+                    const box = button.getBoundingClientRect();
+                    const dock = document.querySelector('.convergence-actions').getBoundingClientRect();
+                    return box.top >= 0 && box.bottom <= Math.min(innerHeight, dock.top);
+                }
+                """), $"{width}px: the focused photo choice must clear Back and Next.");
+        }
+        await AssertPhotoFocusAsync();
         var banner = page.Locator(".convergence-visual");
         await banner.EvaluateAsync(
             "banner => banner.scrollIntoView({ block: 'center', behavior: 'instant' })");
@@ -236,8 +240,8 @@ public sealed class ApplyStageLayoutBrowserTests(
             }
         }));
         var webRoot = App.Services.GetRequiredService<IWebHostEnvironment>().WebRootPath;
-        await chooser.SetFilesAsync(
-            Path.Combine(webRoot, "assets", "content-images", "play-athlete-placeholder.jpg"));
+        var file = Path.Combine(webRoot, "assets", "content-images", "play-athlete-placeholder.jpg");
+        await chooser.SetFilesAsync(file);
         await page.WaitForFunctionAsync("() => document.getElementById('cropperImage').cropper?.ready && !document.getElementById('cropButton').disabled");
         await page.Locator("#cropButton").ClickAsync();
         await page.WaitForFunctionAsync("() => document.body.classList.contains('convergence-has-portrait') && !applicationProfilePending");
@@ -258,6 +262,13 @@ public sealed class ApplyStageLayoutBrowserTests(
             $"{width}px: the photo choice moved {saved.ChoiceTop - empty.ChoiceTop}px when the photo landed.");
         Assert.Equal(empty.ChoiceHeight, saved.ChoiceHeight, 1);
         await ExpectNoHorizontalOverflowAsync(page);
+
+        // Opening from the banner can leave Upload offscreen when the keyboard takes over.
+        var replacement = await page.RunAndWaitForFileChooserAsync(() => page.Locator("#profileImage").ClickAsync());
+        await replacement.SetFilesAsync(file);
+        await Assertions.Expect(page.Locator("#cropButton")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await AssertPhotoFocusAsync();
 
         // From the next step on, the card carries the portrait again.
         await page.Locator("#nextButton").ClickAsync();
