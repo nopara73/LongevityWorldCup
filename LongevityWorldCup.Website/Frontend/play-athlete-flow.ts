@@ -1425,10 +1425,18 @@ function renderDashboardActions(
             }
         );
 
-        dynamicActions.append(challengeButton, submitButton, goProButton);
+        dynamicActions.append(challengeButton, submitButton);
         const goProDiscountSummary = goProDiscountResult ? createGoProDiscountSummary(goProDiscountResult) : null;
-        if (goProDiscountSummary && discountElement) {
-            discountElement.append(goProDiscountSummary);
+        if (goProDiscountSummary) {
+            // Go pro heads the discounts that set its price, as one offer under
+            // the athlete's own commands, so a long list grows below them.
+            goProDiscountSummary.prepend(goProButton);
+            const offer = document.createElement("div");
+            offer.className = "play-dashboard-discounts play-dashboard-offer";
+            offer.append(goProDiscountSummary);
+            dynamicActions.append(offer);
+        } else {
+            dynamicActions.append(goProButton);
         }
         refreshFlowActionDock();
     });
@@ -1680,7 +1688,15 @@ function bindPlayerStageFit(): void {
         const pageBottom = documentTop(panel) + panel.offsetHeight + parseFloat(getComputedStyle(panel).marginBottom);
         const clearance = Number(deck.dataset.flowDockGap || 12) + 4;
         const commandsBottom = commands ? documentTop(commands) + commands.offsetHeight + clearance : 0;
-        const room = visibleHeight - Math.max(pageBottom, commandsBottom);
+        let room = visibleHeight - Math.max(pageBottom, commandsBottom);
+        // Go pro heads its discounts, which may continue below the first
+        // screen. The portrait makes room for every command, not the list.
+        const commandBottoms = inPlace && deck.querySelector(".play-dashboard-offer")
+            ? Array.from(deck.querySelectorAll<HTMLElement>(".flow-action:not(.back-button)"))
+                .filter(command => command.offsetParent)
+                .map(command => documentTop(command) + command.offsetHeight + clearance)
+            : [];
+        if (commandBottoms.length) room = visibleHeight - Math.max(...commandBottoms);
         const height = Math.floor(natural + Math.min(0, room));
         let fits = natural > 0 && height >= Math.min(natural, STAGE_FLOOR_PX);
 

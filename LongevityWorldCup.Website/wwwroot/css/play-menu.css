@@ -3711,3 +3711,48 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
         margin-top: 0;
     }
 }
+
+/* ===== Dashboard: the Pro offer under the commands =====
+   Go pro heads the discounts that set its price, as one green offer under the
+   athlete's own commands. A long list of discounts now grows below every
+   command instead of pushing them into a docked bar over the list. */
+#athleteDashboardActions .play-dashboard-offer {
+    grid-column: 1 / -1;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+}
+
+/* The command before the offer takes the row it would leave half empty. */
+#athleteDashboardActions #athleteDashboardDynamicActions > .flow-action:has(+ .play-dashboard-offer) {
+    grid-column: 1 / -1;
+}
+
+#athleteDashboardActions .play-dashboard-offer .pro-discount-box {
+    display: grid;
+    gap: 0.3rem;
+    padding: 0.45rem 0.45rem 0.3rem;
+    border-radius: var(--lwc-radius-md, 8px);
+}
+
+#athleteDashboardActions .play-dashboard-offer .pro-discount-breakdown {
+    padding-inline: 0.4rem;
+}
+
+@media (max-width: 760px) {
+    /* Full-row commands keep the icon beside the label. */
+    #athleteDashboardPanel #athleteDashboardActions #athleteDashboardDynamicActions > .flow-action:has(+ .play-dashboard-offer),
+    #athleteDashboardPanel #athleteDashboardActions .play-dashboard-offer .pro-discount-box > .flow-action {
+        flex-direction: row;
+        align-items: center;
+        justify-content: flex-start;
+        min-height: 3.25rem;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    #athleteDashboardPanel[data-dashboard-deal] .play-dashboard-offer .flow-action > i {
+        animation-delay: 165ms;
+    }
+}
