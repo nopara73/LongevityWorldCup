@@ -523,6 +523,8 @@ interface Window {
     readApplicationError(response: Response | null | undefined): Promise<{ message: string; field: 'profilePic' | null }>;
     isProfileImageDataUrl(value: unknown): value is string;
     focusProfileImageRecovery(control: HTMLElement, feedback: HTMLElement): Promise<void>;
+    showUploadProblem(control: HTMLElement, feedback: HTMLElement, message: string): void;
+    clearUploadProblem(feedback: HTMLElement): void;
     extractApplicationErrorMessage(text: unknown, fallback?: string): string;
     buildApplicationSubmissionReport(
         applicantData: unknown,

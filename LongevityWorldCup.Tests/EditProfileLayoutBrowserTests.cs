@@ -35,10 +35,14 @@ public sealed class EditProfileLayoutBrowserTests(
             }
             """, encodingFailure);
         await page.Locator("#changeProfileCropButton").ClickAsync();
-        await Assertions.Expect(page.Locator("#custom-alert-message")).ToContainTextAsync("Profile picture crop failed.");
+        await Assertions.Expect(page.Locator("#changeProfileCropError")).ToContainTextAsync("Profile picture crop failed.");
+        await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#changeProfileCropButton")).ToBeFocusedAsync();
         Assert.Equal(before, await page.EvaluateAsync<string>("() => JSON.stringify(athlete)"));
-        await page.Locator("#custom-alert-close").ClickAsync();
+        await page.Locator("#changeProfileCancelButton").ClickAsync();
+        await Assertions.Expect(page.Locator("#changeProfileCropperModal")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#changeProfilePicButton")).ToBeFocusedAsync();
+        Assert.Equal(before, await page.EvaluateAsync<string>("() => JSON.stringify(athlete)"));
     }
 
     [Fact]
@@ -84,8 +88,8 @@ public sealed class EditProfileLayoutBrowserTests(
         {
             Name = "unreadable.png", MimeType = "image/png", Buffer = "not image bytes"u8.ToArray()
         });
-        await Assertions.Expect(page.Locator("#custom-alert-message")).ToContainTextAsync("Profile picture upload failed.");
-        await page.Locator("#custom-alert-close").ClickAsync();
+        await Assertions.Expect(page.Locator("#changeProfilePicButtonError")).ToContainTextAsync("Profile picture upload failed.");
+        await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#changeProfileCropperModal")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#changeProfilePicButton")).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator("#whyDisplayInput")).ToHaveValueAsync("Keep this unsent motivation.");

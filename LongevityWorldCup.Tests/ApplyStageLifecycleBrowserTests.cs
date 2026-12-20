@@ -89,10 +89,10 @@ public sealed class ApplyStageLifecycleBrowserTests(
             }
             """, encodingFailure);
         await page.Locator("#cropButton").ClickAsync();
-        await Assertions.Expect(page.Locator("#custom-alert-message")).ToContainTextAsync("Profile picture crop failed.");
+        await Assertions.Expect(page.Locator("#profileCropError")).ToContainTextAsync("Profile picture crop failed.");
+        await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
         Assert.Equal(before, await page.EvaluateAsync<string?>("() => profilePic"));
         Assert.True(await page.EvaluateAsync<bool>("() => applicationProfilePending"));
-        await page.Locator("#custom-alert-close").ClickAsync();
         await Assertions.Expect(page.Locator("#cropButton")).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator("#nextButton")).ToBeDisabledAsync();
         await page.Locator("#cropButton").ClickAsync();
@@ -114,8 +114,8 @@ public sealed class ApplyStageLifecycleBrowserTests(
         {
             Name = "unreadable.png", MimeType = "image/png", Buffer = "not image bytes"u8.ToArray()
         });
-        await Assertions.Expect(page.Locator("#custom-alert-message")).ToContainTextAsync("Profile picture upload failed.");
-        await page.Locator("#custom-alert-close").ClickAsync();
+        await Assertions.Expect(page.Locator("#profilePictureError")).ToContainTextAsync("Profile picture upload failed.");
+        await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#croppingPart")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#uploadButton")).ToBeFocusedAsync();
         Assert.Equal(before, await page.EvaluateAsync<string>(draft));
@@ -125,7 +125,37 @@ public sealed class ApplyStageLifecycleBrowserTests(
         await page.WaitForFunctionAsync("() => document.getElementById('cropperImage').cropper?.ready && !document.getElementById('cropButton').disabled");
         await page.Locator("#cancelProfileCropButton").ClickAsync();
         await Assertions.Expect(page.Locator("#uploadButton")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#profilePictureError")).ToBeHiddenAsync();
         Assert.Equal(before, await page.EvaluateAsync<string>(draft));
+    }
+
+    [Fact]
+    public async Task FinalStep_MarksEveryFieldThatNeedsAFixAndOpensTheFirst()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/apply?fake=1");
+        await ReadyAsync(page);
+        await page.EvaluateAsync("""
+            () => {
+                currentStage = 7; goToStage(7);
+                document.getElementById('name').value = 'A';
+                document.getElementById('flag').value = '1';
+                document.getElementById('personalLink').value = 'not a link';
+                window.submitApplicationWithRecovery = () => { window.applicationSent = true; return new Promise(() => {}); };
+            }
+            """);
+        await page.Locator("#nextButton").ClickAsync();
+        await Assertions.Expect(page.Locator("#name")).ToBeFocusedAsync();
+        foreach (var id in new[] { "name", "flag", "personalLink" })
+        {
+            await Assertions.Expect(page.Locator("#" + id)).ToHaveAttributeAsync("aria-invalid", "true");
+            await Assertions.Expect(page.Locator($"#{id}Error")).Not.ToBeEmptyAsync();
+        }
+        await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
+        await page.Locator("#name").FillAsync("Alex Example");
+        await Assertions.Expect(page.Locator("#nameError")).ToBeEmptyAsync();
+        Assert.False(await page.EvaluateAsync<bool>("() => !!window.applicationSent"));
     }
 
     [Theory]

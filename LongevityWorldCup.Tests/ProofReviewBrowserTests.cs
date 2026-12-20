@@ -494,8 +494,8 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
             }
             """);
         await UploadAsync(page, [new() { Name = "notes.txt", MimeType = "text/plain", Buffer = [1, 2, 3] }]);
-        await Assertions.Expect(page.Locator("#custom-alert-message")).ToHaveTextAsync("Proof files must be images or PDFs.");
-        await page.Locator("#custom-alert-close").ClickAsync();
+        await Assertions.Expect(page.Locator("#proofUploadError")).ToHaveTextAsync("Proof files must be images or PDFs.");
+        await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
         Assert.False(await page.EvaluateAsync<bool>("window.__unexpectedProofPreparation"));
         Assert.Equal(original, await ReadSourcesAsync(page));
@@ -615,8 +615,8 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
             window.pdfjsLib = { getDocument: () => ({ promise: Promise.reject(new Error('Unreadable PDF')) }) };
             """);
         await UploadAsync(page, [new() { Name = "broken.pdf", MimeType = "application/pdf", Buffer = [1, 2, 3] }, files[1]]);
-        await Assertions.Expect(page.Locator("#custom-alert-message")).ToHaveTextAsync("Some proof files could not be processed. Please try them again as images or PDFs.");
-        await page.Locator("#custom-alert-close").ClickAsync();
+        await Assertions.Expect(page.Locator("#proofUploadError")).ToHaveTextAsync("Some proof files could not be processed. Please try them again as images or PDFs.");
+        await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
         var sources = await ReadSourcesAsync(page);
         Assert.Equal(2, sources.Length);
         Assert.Equal(original[0], sources[0]);

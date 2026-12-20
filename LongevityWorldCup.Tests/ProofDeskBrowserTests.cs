@@ -158,12 +158,13 @@ public sealed class ProofDeskBrowserTests(PlaywrightBrowserFixture browserFixtur
 
         var original = await page.EvaluateAsync<string[]>("proofPics");
         await DropAsync(page, new() { Name = "not-a-proof.txt", MimeType = "text/plain", Buffer = "not an image"u8.ToArray() });
-        await Assertions.Expect(page.Locator("#custom-alert-message")).ToHaveTextAsync("Proof files must be images or PDFs.");
+        await Assertions.Expect(page.Locator("#proofUploadError")).ToHaveTextAsync("Proof files must be images or PDFs.");
+        await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
         Assert.Equal(original, await page.EvaluateAsync<string[]>("proofPics"));
-        await page.Locator("#custom-alert-close").ClickAsync();
         await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
         await DropAsync(page, files[0]);
         await Assertions.Expect(page.Locator(".proof-upload-notice")).ToContainTextAsync("Duplicate proof images were skipped.");
+        await Assertions.Expect(page.Locator("#proofUploadError")).ToBeHiddenAsync();
         Assert.Equal(original, await page.EvaluateAsync<string[]>("proofPics"));
     }
 

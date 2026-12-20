@@ -1393,6 +1393,50 @@ window.focusProfileImageRecovery = async function (control, feedback) {
     }
 };
 
+// A picture or proof file that cannot be used is marked on the control that
+// picked it, with the reason beside it, as an invalid field is.
+window.showUploadProblem = function (control, feedback, message) {
+    window.clearUploadProblem(feedback);
+    // Making the same mistake again marks the control again.
+    control.setAttribute('aria-invalid', 'true');
+    feedback.hidden = false;
+    feedback.textContent = message;
+    control.focus({ preventScroll: true });
+    void revealUploadProblem(control, feedback);
+};
+
+window.clearUploadProblem = function (feedback) {
+    document.querySelectorAll(`[aria-describedby~="${feedback.id}"]`)
+        .forEach(control => control.setAttribute('aria-invalid', 'false'));
+    feedback.textContent = '';
+    feedback.hidden = true;
+};
+
+async function revealUploadProblem(control: HTMLElement, feedback: HTMLElement): Promise<void> {
+    if (control.closest('[role="dialog"]')) {
+        // A short crop dialog scrolls by itself; the page behind it stays put.
+        feedback.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+        control.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+        return;
+    }
+    const startedAt = window.scrollY;
+    // The sentence opens its own space, which can also move the action dock.
+    await Promise.allSettled([control, feedback].flatMap(element => element.getAnimations())
+        .map(animation => animation.finished));
+    if (document.activeElement !== control || feedback.hidden || Math.abs(window.scrollY - startedAt) > 1) return;
+    const root = getComputedStyle(document.documentElement);
+    const inset = (name: string): number => (parseFloat(root.getPropertyValue(name)) || 0) + 16;
+    const above = control.getBoundingClientRect().top - inset('--site-sticky-height');
+    const below = feedback.getBoundingClientRect().bottom
+        - ((window.visualViewport?.height ?? window.innerHeight) - inset('--flow-action-dock-height'));
+    const distance = below > 0 ? Math.min(below, Math.max(above, 0)) : Math.min(above, 0);
+    if (!distance) return;
+    window.scrollBy({
+        top: distance,
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+    });
+}
+
 window.readApplicationError = async function (response) {
     // Proxies can return an HTML 413 instead of the application's JSON response.
     if (response?.status === 413) return { message: applicationSizeError, field: null };
