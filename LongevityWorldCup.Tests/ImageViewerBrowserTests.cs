@@ -51,7 +51,8 @@ public sealed class ImageViewerBrowserTests(
         await Assertions.Expect(viewer).ToHaveAttributeAsync("data-zoomed", "");
         // A double tap counts as one.
         await viewer.Locator(".lwc-viewer-picture").DblClickAsync();
-        await page.WaitForTimeoutAsync(400);
+        // Each tap sets where the picture ends up, then glides there. Once the glides are over, nothing is left to change it.
+        await viewer.Locator(".lwc-viewer-picture").EvaluateAsync("picture => Promise.all(picture.getAnimations().map(animation => animation.finished.catch(() => {})))");
         await Assertions.Expect(viewer).Not.ToHaveAttributeAsync("data-zoomed", "");
     }
 
