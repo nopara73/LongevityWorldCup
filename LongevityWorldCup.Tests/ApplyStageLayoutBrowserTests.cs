@@ -213,7 +213,8 @@ public sealed class ApplyStageLayoutBrowserTests(
                 return box.top >= 0 && box.bottom <= Math.min(innerHeight, dock.top);
             }
             """), $"{width}px: the focused photo choice must clear Back and Next.");
-        await page.Locator(".convergence-visual").EvaluateAsync(
+        var banner = page.Locator(".convergence-visual");
+        await banner.EvaluateAsync(
             "banner => banner.scrollIntoView({ block: 'center', behavior: 'instant' })");
 
         var empty = await MeasurePhotoStageAsync(page);
@@ -222,8 +223,18 @@ public sealed class ApplyStageLayoutBrowserTests(
         Assert.False(empty.CardPortrait, "On the photo stage the card should not keep a second portrait seat.");
 
         var label = await upload.Locator(".flow-action__label").ElementHandleAsync();
-        var chooser = await page.RunAndWaitForFileChooserAsync(() => page.Mouse.ClickAsync(
-            (float)(empty.Seat[0] + empty.Seat[2] / 2), (float)(empty.Seat[1] + empty.Seat[3] / 2)));
+        var box = await banner.BoundingBoxAsync();
+        Assert.NotNull(box);
+        // Use a locator action so the click waits for the banner to be stable
+        // and cannot race Playwright's file chooser interception.
+        var chooser = await page.RunAndWaitForFileChooserAsync(() => banner.ClickAsync(new()
+        {
+            Position = new()
+            {
+                X = (float)(empty.Seat[0] + empty.Seat[2] / 2) - box.X,
+                Y = (float)(empty.Seat[1] + empty.Seat[3] / 2) - box.Y
+            }
+        }));
         var webRoot = App.Services.GetRequiredService<IWebHostEnvironment>().WebRootPath;
         await chooser.SetFilesAsync(
             Path.Combine(webRoot, "assets", "content-images", "play-athlete-placeholder.jpg"));
