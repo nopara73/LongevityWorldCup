@@ -321,14 +321,19 @@
 }
 
 .footer-integrations .footer-link svg { width: 32px; height: 32px; }
-.footer-integrations .footer-link[data-mcp-url] {
+.footer-integrations .footer-link:is(.footer-plugin, [data-mcp-url]) {
     flex-direction: column;
     gap: 2px;
     font-size: 11px;
     font-weight: 700;
     line-height: 1;
-    letter-spacing: 0.06em;
 }
+.footer-integrations .footer-plugin {
+    width: max-content;
+    min-width: var(--footer-icon-size);
+    padding-inline: 4px;
+}
+.footer-integrations .footer-link[data-mcp-url] { letter-spacing: 0.06em; }
 .footer-integrations .footer-link[data-mcp-url] svg { width: 22px; height: 22px; }
 .footer-integrations .footer-link[aria-current="page"] {
     color: var(--footer-accent);
