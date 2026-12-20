@@ -1,6 +1,6 @@
 {
   "name": "longevity-world-cup",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Check which Longevity World Cup tracks a blood panel covers, calculate competition scores and see where they would rank. Explore public athlete results and season history.",
   "author": {
     "name": "Longevity World Cup",
@@ -98,7 +98,7 @@
         }
       },
       "publication": {
-        "release_notes": "Check entry requirements, score one draw and preview your rank. Look up teams, badge holders, changes in Ultimate rank, competition Events and past finishes."
+        "release_notes": "Calculate and preview your rank in one request. The plugin uses the values you already shared and asks only for missing details."
       }
     }
   }

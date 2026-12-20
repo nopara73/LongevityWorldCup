@@ -103,6 +103,13 @@ for (const [scale,unit] of [[1,"eAG mg/dL"],[18.018,"eAG mmol/L"]])
 const {urea, ...short} = converted;
 assert.deepEqual(run(short).bortz.missing,["urea"]);
 assert(Number.isFinite(run(short).pheno.biologicalAge));
+// A complete Amateur draw can be scored and ranked before any Pro-only values arrive.
+const amateur = Object.fromEntries(Object.entries(panel(base)).slice(0,10));
+const amateurScore = run(amateur);
+assert.deepEqual(amateurScore.pheno, run(panel(base)).pheno);
+assert.equal(amateurScore.bortz.missing.length, 13);
+assert.deepEqual(run({...amateur,age:undefined}).pheno.missing, ["age"]);
+assert.deepEqual(run({...amateur,crp:undefined}).pheno.missing, ["crp"]);
 for (const invalid of [[],[short,short],{birthDate:"invalid"},{wbc:[0,"10⁹/L"]},{albumin:[4.2,"?"]},{age:[true,"years"]}])
     assert(run(invalid,2).error);
 // Test the actual ZIP to catch stale coefficients, stray fields and unit drift.
