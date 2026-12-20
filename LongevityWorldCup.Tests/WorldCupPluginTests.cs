@@ -55,14 +55,17 @@ public sealed class WorldCupPluginTests
         => Assert.Empty(HtmlInjectionMiddleware.PluginDirectoryLink(url));
 
     [Fact]
-    public async Task ConfiguredPluginLinkUsesTheDirectoryAndTheLocalMark()
+    public async Task ConfiguredPluginLinkUsesTheDirectoryAndTheWorldCupPhoenix()
     {
         const string listing = "https://chatgpt.com/plugins/lwc-test";
         await using var factory = new TestWebApplicationFactory(builder => builder.UseSetting("WorldCupPlugin:ListingUrl", listing));
         using var client = Client(factory);
         var html = await client.GetStringAsync("/ruleset");
-        Assert.Contains($"href=\"{listing}\"", html);
-        Assert.Contains("/assets/openai-blossom-white.svg?v=", html);
+        var start = html.IndexOf($"href=\"{listing}\"", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var link = html[start..html.IndexOf("</a>", start, StringComparison.Ordinal)];
+        Assert.Contains("/assets/favicon-dark-192x192.png?v=", link);
+        Assert.Contains(">ChatGPT</span>", link);
         Assert.Contains($"data-mcp-url=\"{PluginHost.McpUrl}\"", html);
         Assert.DoesNotContain("{{ASSET_", html);
     }

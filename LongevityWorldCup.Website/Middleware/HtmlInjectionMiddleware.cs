@@ -100,8 +100,9 @@ namespace LongevityWorldCup.Website.Middleware
                 return string.Empty;
 
             return $$$"""
-                <a href="{{{System.Net.WebUtility.HtmlEncode(listing.AbsoluteUri)}}}" class="footer-link" target="_blank" rel="noopener" title="ChatGPT plugin" aria-label="Open the Longevity World Cup plugin in ChatGPT">
-                    <img src="{{ASSET_OPENAI_BLOSSOM}}" width="44" height="44" alt="">
+                <a href="{{{System.Net.WebUtility.HtmlEncode(listing.AbsoluteUri)}}}" class="footer-link footer-plugin" target="_blank" rel="noopener" title="ChatGPT plugin" aria-label="Open the Longevity World Cup plugin in ChatGPT">
+                    <img src="{{ASSET_FAVICON_DARK_192}}" width="24" height="24" alt="">
+                    <span>ChatGPT</span>
                 </a>
                 """;
         }
