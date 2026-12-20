@@ -46,13 +46,7 @@ internal sealed partial class PluginQueries
                 foreach (var row in pair)
                     ranks[row.Slug].Add(new(view.Slug, view.Name, row.Rank, rows.Count, Site + view.HtmlPath));
                 if (pair is not [var ahead, var behind]) continue;
-                var byTrack = selection.View == "ultimate" && ahead.Track != behind.Track;
-                // An absent pheno result can have a fallback ranking score of zero.
-                // It cannot establish a measurable difference between two results.
-                var usesPheno = selection.View == "pheno" || (selection.View == "ultimate" && ahead.Track == "Amateur");
-                var unavailable = usesPheno && active.Values.Any(a => a.Stats.PhenoRankResult == null);
-                gaps.Add(new(view.Slug, ahead.RouteSlug, behind.Rank - ahead.Rank, byTrack,
-                    byTrack || unavailable ? null : behind.EffectiveAgeReductionYears - ahead.EffectiveAgeReductionYears));
+                gaps.Add(Gap(view.Slug, selection.View, ScoredRow(ahead, selection.View), ScoredRow(behind, selection.View)));
             }
         }
         IComparisonEntry Detail(string slug) => active.TryGetValue(slug, out var athlete)

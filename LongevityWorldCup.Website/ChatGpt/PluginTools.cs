@@ -64,8 +64,13 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
         => new(name, "integer", help, required, Min: min, Max: max);
     private static Field Toggle(string name, string help, bool required = true) => new(name, "boolean", help, required);
     private static readonly Field Page = Int("offset", $"Zero-based offset, {PluginQueries.Size} results per page.", false, 0, 100000);
-    private static readonly Field Filters = Text("filters", "Comma-separated flag names, Women's, Men's, Open, Amateur, Professional, generation names or Prosperan.", false, 500);
+    private static readonly Field Filters = Text("filters", "Comma-separated represented flags, divisions, generations, Pro, Amateur or Prosperan. Choices within a category combine. Different categories narrow the field.", false, 500);
     private static readonly Field Region = Text("region", "Geographic group of represented flags.", false, 10, "Europe");
+    private static readonly Field[] LeagueSelection = [
+        Text("view", "League slug. Defaults to ultimate. Filters must respect the chosen league.", false, 40,
+            LeaderboardViewCatalog.Views.Select(v => v.Slug).ToArray()),
+        Filters, Region,
+        Int("year", "Only for improvement views. Restrict tests to one calendar year from 1900 through the current year.", false, 1900)];
     private const string AthleteName = "Public athlete slug or unique full name. Use find_athletes for partial or ambiguous names.";
     private static readonly Field Athlete = Text("athlete", AthleteName, false);
 
@@ -80,11 +85,12 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
                 false, Options: BiomarkerPanelRequirements.Bortz.Select(m => m.Id).ToArray()),
             Int("drawYear", "Year of that draw from 1900 through the current year. Omit if unknown.", false, 1900)], Card: true);
         yield return new("get_standings", typeof(StandingsResult), "Current LWC ranks by league, division, generation, flag or flag team. Excludes archives.", [
-            Text("view", "League slug. Defaults to ultimate.", false, 40, Business.LeaderboardViewCatalog.Views.Select(v => v.Slug).ToArray()),
-            Filters, Region,
-            Int("year", "Only for improvement views. Restrict tests to one calendar year from 1900 through the current year.", false, 1900),
+            .. LeagueSelection,
             Text("around", "Center on a public athlete slug or unique full name. Omit offset and byFlag.", false),
-            Toggle("byFlag", "Compare top-three flag teams.", false), Page], Card: true);
+            Toggle("byFlag", "Compare top-three flag teams. Omit region and individual flags.", false), Page], Card: true);
+        yield return new("get_rank_target", typeof(RankTarget), "What score holds a top-N place today? Get the current cutoff and optionally an athlete's gap in places and years. Equal scores still use league tiebreakers. For a hypothetical score use preview_rank.", [
+            Int("place", "Last place in the target group. Use 1 for the lead, 3 for the podium or 10 for the top ten.", min: 1),
+            Athlete, .. LeagueSelection]);
         yield return new("find_athletes", typeof(SearchResult), "Find public athlete slugs by name or alias. Exact matches first. Active athletes keep their Ultimate rank. Archives are unranked.",
             [Text("name", "Full or partial name, in any word order. Accents are optional."), Page]);
         yield return new("list_flags", typeof(FlagList), "Which flags can I represent? Browse LWC's selectable flags and check field sizes. A selectable flag may have no athletes.",
@@ -121,7 +127,7 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
             [Text("topic", "Guide", true, 30, "rules", "history", "rejuvenation-olympics", "challenge"), Page]);
         yield return new("open_calculator", typeof(CalculatorResult), "Fallback only when local script execution is unavailable or requested. Score one de-identified draw privately in the card. No arguments.", [], Card: true);
         yield return new("censor_proof", typeof(CensorResult), "Help censor or redact proof for LWC. Show what to hide and link to the on-device editor. Never request reports, files, links, dates of birth or identifiers in chat. Takes no arguments and submits nothing.", [], Card: true);
-        yield return new("preview_rank", typeof(RankPreview), "Preview Ultimate rank for a hypothetical result. Only send clock and signed difference, never a lab panel or birth date.",
+        yield return new("preview_rank", typeof(RankPreview), "Preview a hypothetical result in Ultimate, its track and the clock league. Pheno Age League includes both tracks. Only send clock and signed difference, never a lab panel or birth date.",
             [Text("clock", "Competition clock.", true, 6, "pheno", "bortz"),
              new("difference", "number", "Biological minus chronological age in years, unrounded. Negative is younger.", true, Min: -300, Max: 300)], Card: true);
         yield return new("get_challenge", typeof(ChallengeResult), "Public Longevitymaxxing leaderboard and scoring window.", [Page], Card: true);

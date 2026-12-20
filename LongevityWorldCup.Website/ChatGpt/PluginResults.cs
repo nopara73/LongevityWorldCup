@@ -41,9 +41,15 @@ internal sealed record ArchiveEntry(string? Name, string Slug, string? Ruling, s
 internal sealed record RankPreview(string Kind, string Title, string Source, string Clock, double Difference,
     int First, int Last, int Total, string Track, int TrackFirst, int TrackLast, int TrackTotal, Placement? NextAhead,
     double? YearsToTie, string TieRule, string Calculator, IEnumerable<Placement> Rows, string NearbyRanks,
-    HypotheticalRankResult? Projection);
+    HypotheticalRankResult? Projection, ClockLeaguePreview ClockLeague);
+internal sealed record ClockLeaguePreview(string Title, string Source, int First, int Last, int Total,
+    Placement? NextAhead, double? YearsToTie);
 internal sealed record StandingsResult(string Kind, string Title, string Source, string? Around, string AsOf, int? Year,
-    string? Region, string Basis, string Rules, int Offset, int Total, IEnumerable<IStanding> Rows);
+    string? Region, string Basis, string Rules, int Offset, int Total, IEnumerable<IStanding> Rows,
+    string View, string Metric, bool ByFlag);
+internal sealed record RankTarget(string Title, string Source, string View, string Metric, string Rules, string AsOf,
+    int? Year, string? Region, int Place, int Total, Placement? Cutoff, Placement? Current,
+    string Status, int? PlacesToGain, double? YearsToTie);
 internal sealed record SearchResult(string Source, int Offset, int Total, IEnumerable<ISearchHit> Rows);
 internal sealed record ClockPair<T>(T Pheno, T Bortz);
 internal sealed record TestResult(string Date, DateTime? Announced, double? Pheno, double? Bortz);

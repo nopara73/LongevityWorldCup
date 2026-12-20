@@ -23,9 +23,17 @@ Use a full public name or slug in `compare_athletes`, `get_standings` (`around`)
 
 For example, call `compare_athletes` with `{"athlete":"Michael Lustgarten","opponent":"Siim Land"}`. Each athlete's `rankedTestDate` identifies the draw behind each clock's `bestDifference`. The lowest clock age and the most recent draw can both be different. For each shared league, `headToHead` identifies who is ahead and by how many places. `yearsToTie` is the gap between unrounded scores. It is zero for equal scores and null when track order decides the result or a score is unavailable. Tiebreakers still determine rank.
 
+## Rank targets and previews
+
+Call `get_rank_target` with `{"place":10,"view":"pheno","filters":"Women,USA"}` to see the current tenth-place score among women representing the United States in the pheno age league. Add `athlete` to see a competitor's place and the gap to that cutoff. The tool uses the same field as `get_standings`, including the optional calendar year for improvement leagues.
+
+- `placesToGain` is zero for an athlete already inside the target. An unfilled place has no cutoff.
+- `yearsToTie` measures the gap to the unrounded score. Zero means the scores tie and league tiebreakers decide the order. When the Pro track takes precedence over Amateur, changing the Amateur score alone cannot reach the target.
+- Use `preview_rank` for a hypothetical signed difference. Its `clockLeague` result includes the possible rank range and the closest athlete ahead in that clock's league. The pheno age league includes both tracks. The Amateur rank counts only Amateurs.
+
 ## Public API coverage
 
-The 21 read-only tools use LWC's application services in process. [Public API v1](https://longevityworldcup.com/swagger) has seven operations. The plugin covers the following questions while keeping measurements, proof, birth dates and contact information out of MCP.
+The 22 read-only tools use LWC's application services in process. [Public API v1](https://longevityworldcup.com/swagger) has seven operations. The plugin covers the following questions while keeping measurements, proof, birth dates and contact information out of MCP.
 
 | API operation | ChatGPT workflow |
 | --- | --- |

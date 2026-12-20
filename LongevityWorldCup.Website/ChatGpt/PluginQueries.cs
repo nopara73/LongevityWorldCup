@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
@@ -25,6 +24,7 @@ internal sealed partial class PluginQueries(AthleteDataService athletes, SeasonF
         {
             "check_entry" => PluginEntry.Check(args, clock.GetUtcNow().UtcDateTime),
             "get_standings" => Standings(args, offset),
+            "get_rank_target" => Target(args),
             "list_flags" => Directory().ListFlags(args, offset),
             "list_divisions" => Directory().ListDivisions(),
             "list_leagues" => Directory().ListLeagues(),
@@ -48,82 +48,6 @@ internal sealed partial class PluginQueries(AthleteDataService athletes, SeasonF
             "get_challenge" => ChallengeBoard(offset),
             _ => throw new PluginInputException("Unknown lookup.")
         };
-    }
-
-    private StandingsResult Standings(JsonElement args, int offset)
-    {
-        var view = LeaderboardViewCatalog.Find(args.Optional("view") ?? "ultimate")!;
-        var snapshot = Snapshot();
-        int? year = args.TryGetProperty("year", out var y) ? y.GetInt32() : null;
-        if (year is not null)
-        {
-            if (view.Slug is not ("improvement" or "bortz-improvement") || year < 1900 || year > Today.Year)
-                throw new PluginInputException("Year is available only for improvement views through the current year.");
-            var copy = snapshot.Source.DeepClone().AsArray();
-            foreach (var a in copy.OfType<JsonObject>())
-                if (a["Biomarkers"] is JsonArray tests)
-                    for (var i = tests.Count - 1; i >= 0; i--)
-                        if (tests[i] is not JsonObject panel || LeaderboardFactsService.ResultDate(panel)?[..4] != year.ToString())
-                            tests.RemoveAt(i);
-            snapshot = new(copy, Today);
-        }
-        var (selection, source) = new PluginDirectory(snapshot).Select(args, view);
-        var teams = selection.ByFlag;
-        var rows = selection.Snapshot.Rows;
-        var around = args.Optional("around");
-        if (around != null)
-        {
-            if (teams || args.TryGetProperty("offset", out _))
-                throw new PluginInputException("Look up an athlete without byFlag or offset.");
-            var slug = new PluginAthleteQuery(around).Resolve(snapshot);
-            var index = rows.TakeWhile(row => row.Slug != slug).Count();
-            if (index == rows.Count)
-                throw new PluginInputException("No current placement in this selection. Check the athlete, eligibility and filters.");
-            offset = Math.Clamp(index - Size / 2, 0, Math.Max(0, rows.Count - Size));
-            around = rows[index].RouteSlug;
-        }
-        return new("standings", selection.RailTitle, source,
-            around, Today.ToString("yyyy-MM-dd"), year, args.Optional("region"),
-            year.HasValue ? "Calendar-year comparison, latest versus worst eligible result" : "Current standings",
-            teams ? FlagLeaderboard.Explanation(selection.View) : view.Rules,
-            offset, teams ? selection.FlagTeams.Count : rows.Count,
-            teams ? selection.FlagTeams.Skip(offset).Take(Size).Select(t => new FlagPlacement(
-                t.Rank, t.Flag.Name, t.TotalAthletes, t.View, t.Score, Site + t.Flag.Path, t.Athletes.Select(Row)))
-                : rows.Skip(offset).Take(Size).Select(Row));
-    }
-
-    internal static Placement Row(LeaderboardSnapshotRow row) =>
-        new(row.Rank, PluginPrivacy.ForDisplay(row.DisplayName), row.RouteSlug, row.Flag, row.Track,
-            row.EffectiveAgeReductionYears, row.MetricDecimals, Site + row.AthletePath);
-
-    internal static RankPreview PreviewRank(PublicLeaderboardSnapshot field, string clock, double difference)
-    {
-        var pro = clock == "bortz";
-        var candidates = field.Athletes.Select(a => CompetitionRanking.UltimateCandidate(a.Row.Slug, a.Stats)).ToArray();
-        // Bracket every possible birthday using the website's own ordering.
-        var preview = CompetitionRanking.CalculateHypotheticalDifference(candidates, difference, DateTime.MinValue, pro);
-        var first = preview.Rank;
-        var last = CompetitionRanking.CalculateHypotheticalDifference(candidates, difference, DateTime.MaxValue, pro).Rank;
-        // Only a unique place has a single projected field. Prefer the website's
-        // display names over the underlying names used to break ties.
-        var projection = first != last ? null : preview with
-        {
-            Nearby = preview.Nearby.Select(r => r.IsHypothetical ? r : r with
-            {
-                Name = PluginPrivacy.ForDisplay(field.Athletes[r.Rank < first ? r.Rank - 1 : r.Rank - 2].Row.DisplayName) ?? ""
-            }).ToArray()
-        };
-        var proCount = candidates.Count(c => c.HasBortz);
-        var preceding = pro ? 0 : proCount;
-        var ahead = first > preceding + 1 ? field.Athletes[first - 2] : null;
-        return new("rank", "Hypothetical Ultimate rank", Board, clock, difference,
-            first, last, field.Athletes.Count + 1, pro ? "Pro" : "Amateur",
-            first - preceding, last - preceding, (pro ? proCount : candidates.Length - proCount) + 1,
-            ahead == null ? null : Row(ahead.Row), ahead == null ? null : difference - ahead.Metric("ultimate"),
-            "Pro precedes Amateur. Equal differences are ordered by age, then name.",
-            pro ? PluginEntry.Pro : PluginEntry.Amateur,
-            field.Athletes.Skip(Math.Clamp(first - 3, 0, Math.Max(0, field.Athletes.Count - 5))).Take(5).Select(a => Row(a.Row)),
-            "Current places before insertion", projection);
     }
 
     private HighlightsResult Highlights(int days, int offset)

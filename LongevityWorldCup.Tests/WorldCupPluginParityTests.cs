@@ -85,6 +85,73 @@ public sealed class WorldCupPluginParityTests
     }
 
     [Fact]
+    public async Task ExplicitLeaguesCannotBeWidenedByFiltersAndCategoryAliasesMatchTheWebsite()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        foreach (var (view, filters) in new[] { ("amateur", "Pro"), ("womens", "Men's"), ("gen-x", "millennials") })
+        {
+            var error = await Call(client, "get_standings", new { view, filters });
+            Assert.True(error["isError"]!.GetValue<bool>());
+            Assert.Contains("conflict", error["content"]![0]!["text"]!.ToString());
+        }
+        var canonical = await Read(client, "get_standings", new { filters = "Women's,United States" });
+        Assert.NotEmpty(Rows(canonical));
+        foreach (var filters in new[] { "women,usa", "Women’s,United-States", "womens,United States" })
+        {
+            var board = await Read(client, "get_standings", new { filters });
+            Assert.True(JsonNode.DeepEquals(canonical, board));
+            var summary = await Read(client, "get_field_summary", new { filters });
+            var roster = await Read(client, "list_athletes", new { filters });
+            Assert.Equal(canonical["total"]!.GetValue<int>(), summary["total"]!.GetValue<int>());
+            Assert.Equal(canonical["total"]!.GetValue<int>(), roster["total"]!.GetValue<int>());
+        }
+        var genX = await Read(client, "get_standings", new { view = "gen-x" });
+        var alias = await Read(client, "get_standings", new { filters = "gen-x" });
+        Assert.True(JsonNode.DeepEquals(genX["rows"], alias["rows"]));
+        var mixed = await Read(client, "get_standings", new { filters = "women,men" });
+        var men = await Read(client, "get_standings", new { view = "mens" });
+        var women = await Read(client, "get_standings", new { view = "womens", filters = "women" });
+        Assert.Equal(women["total"]!.GetValue<int>() + men["total"]!.GetValue<int>(), mixed["total"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task TargetsUseTheSelectedLeagueAndFullPrecisionEvenOutsideTheFirstPage()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        var board = await Read(client, "get_standings", new { view = "pheno", filters = "USA", offset = 10 });
+        var cutoff = board["rows"]![0]!;
+        var current = board["rows"]![5]!;
+        var target = await Read(client, "get_rank_target", new { view = "pheno", filters = "USA", place = 11, athlete = current["slug"]!.ToString() });
+        Assert.True(JsonNode.DeepEquals(cutoff, target["cutoff"]));
+        Assert.True(JsonNode.DeepEquals(current, target["current"]));
+        Assert.Equal(board["source"]!.ToString(), target["source"]!.ToString());
+        Assert.Equal(5, target["placesToGain"]!.GetValue<int>());
+        Assert.Equal(current["score"]!.GetValue<double>() - cutoff["score"]!.GetValue<double>(), target["yearsToTie"]!.GetValue<double>());
+        var leader = await Read(client, "get_rank_target", new { place = 1 });
+        var inside = await Read(client, "get_rank_target", new { place = 10, athlete = leader["cutoff"]!["name"]!.ToString() });
+        Assert.Equal("alreadyInside", inside["status"]!.ToString());
+        Assert.Equal(0, inside["placesToGain"]!.GetValue<int>());
+        Assert.Null(inside["yearsToTie"]);
+        var amateur = (await Read(client, "get_standings", new { view = "amateur" }))["rows"]![0]!;
+        var blocked = await Read(client, "get_rank_target", new { place = 1, athlete = amateur["slug"]!.ToString() });
+        Assert.Equal("trackChangeRequired", blocked["status"]!.ToString());
+        Assert.Null(blocked["yearsToTie"]);
+        var improvement = await Read(client, "get_standings", new { view = "improvement", year = 2025 });
+        var podium = await Read(client, "get_rank_target", new { place = 3, view = "improvement", year = 2025 });
+        Assert.Equal(improvement["total"]!.GetValue<int>(), podium["total"]!.GetValue<int>());
+        Assert.True(JsonNode.DeepEquals(improvement["rows"]!.AsArray().ElementAtOrDefault(2), podium["cutoff"]));
+        var empty = await Read(client, "get_rank_target", new { place = 1, view = "16th-century" });
+        Assert.Equal("unfilled", empty["status"]!.ToString());
+        Assert.Null(empty["cutoff"]);
+        foreach (var args in new object[] { new { place = 0 }, new { place = 1, byFlag = true },
+            new { place = 1, athlete = "duncan-macleod" }, new { place = 1, view = "amateur", filters = "Pro" },
+            new { place = 1, year = 2025 }, new { place = 1, difference = -8 } })
+            Assert.True((await Call(client, "get_rank_target", args))["isError"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public async Task DirectoryAndTeamScoresMatchSelectableValuesAndWebsiteFields()
     {
         await using var factory = new TestWebApplicationFactory();

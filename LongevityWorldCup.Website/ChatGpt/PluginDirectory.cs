@@ -48,35 +48,62 @@ internal sealed partial class PluginDirectory(PublicLeaderboardSnapshot snapshot
         return filters;
     }
 
+    private static readonly IReadOnlyDictionary<string, string> LeagueLabels = BuildLeagueLabels();
+
+    private static string FilterKey(string text) => FlagCanonicalizer.NormalizeKey(text).Replace(" ", "");
+
+    private static Dictionary<string, string> BuildLeagueLabels()
+    {
+        var labels = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (slug, label) in PublicLeaderboardSnapshot.LeagueFilters)
+        {
+            labels[FilterKey(slug)] = label;
+            labels[FilterKey(label)] = label;
+        }
+        labels["men"] = labels["mens"];
+        labels["women"] = labels["womens"];
+        labels["pro"] = labels["professional"];
+        return labels;
+    }
+
     internal (PublicLeaderboardSelection Group, string Url) Select(JsonElement args, LeaderboardViewDefinition view)
     {
-        var flags = FlagRouteCatalog.BuildRoutes(snapshot.DistinctFlagNames()).Select(f => f.Name)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var filters = ParseFilters(args.Optional("filters"), flags);
-        for (int i = 0; i < filters.Count; i++)
+        var flags = FlagRouteCatalog.BuildRoutes(snapshot.DistinctFlagNames()).ToDictionary(f => f.Slug, f => f.Name);
+        var filters = new List<string>();
+        var teams = args.Flag("byFlag");
+        var europe = args.Optional("region") == "Europe";
+        foreach (var value in ParseFilters(args.Optional("filters"), flags.Values))
         {
-            if (filters[i].Equals("Pro", StringComparison.OrdinalIgnoreCase))
-                filters[i] = PublicLeaderboardSnapshot.LeagueFilters["professional"];
-            else if (!PublicLeaderboardSnapshot.LeagueFilters.Values.Contains(filters[i], StringComparer.OrdinalIgnoreCase) &&
-                FlagRouteCatalog.TryCreate(filters[i], out var route) && flags.Contains(route.Name))
-                filters[i] = route.Name;
+            if (LeagueLabels.TryGetValue(FilterKey(value), out var label))
+                filters.Add(label);
+            else if (FlagRouteCatalog.TryCreate(value, out var route) && flags.TryGetValue(route.Slug, out var flag))
+            {
+                if (europe) throw new PluginInputException("Choose Europe or individual flags.");
+                if (teams) throw new PluginInputException("Use get_flag_team for one flag. Omit flag filters to compare teams.");
+                filters.Add(flag);
+            }
+            else throw new PluginInputException("Unknown filter. Use list_leagues for categories or list_flags with representedOnly for flag names.");
         }
-        if (PublicLeaderboardSnapshot.LeagueFilters.TryGetValue(view.Slug, out var filter)) filters.Add(filter);
-        if (args.Optional("region") == "Europe")
+        if (PublicLeaderboardSnapshot.LeagueFilters.TryGetValue(view.Slug, out var required)) filters.Add(required);
+        if (europe)
         {
-            if (filters.Any(flags.Contains)) throw new PluginInputException("Choose Europe or individual flags.");
-            var included = flags.Where(Europe.Contains).ToList();
+            if (teams) throw new PluginInputException("Omit region to compare flag teams, or omit byFlag for individual European standings.");
+            var included = flags.Values.Where(Europe.Contains).ToList();
             if (included.Count == 0) throw new PluginInputException("No European flags in this field.");
             filters.AddRange(included);
         }
-        bool teams = args.Flag("byFlag");
-        if (filters.Any(f => !flags.Contains(f) && !PublicLeaderboardSnapshot.LeagueFilters.Values.Contains(f, StringComparer.OrdinalIgnoreCase))
-            || (teams && filters.Any(flags.Contains)))
-            throw new PluginInputException("Check the filter names. Flag teams compare the whole selected cohort.");
         var query = new Dictionary<string, StringValues>();
-        if (filters.Count > 0) query["filters"] = string.Join(',', filters.Select(Uri.EscapeDataString));
+        if (filters.Count > 0) query["filters"] = string.Join(',', filters.Distinct().Select(Uri.EscapeDataString));
         if (teams) query["group"] = "flags";
         var selection = snapshot.Select(view.HtmlPath, new QueryCollection(query));
+        // The website unions choices within a category and drops a track filter when both
+        // tracks are selected. An explicit league must never silently widen that way.
+        if (required != null)
+        {
+            var group = selection.ActiveFilters.FirstOrDefault(f => f.Value == required).Group;
+            if (group == null || selection.ActiveFilters.Count(f => f.Group == group) != 1)
+                throw new PluginInputException($"Filters conflict with {view.Name}. Use the ultimate view to combine categories in filters.");
+        }
         return (selection, Site + view.HtmlPath + QueryString.Create(query));
     }
 

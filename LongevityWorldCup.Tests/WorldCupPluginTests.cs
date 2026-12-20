@@ -256,6 +256,22 @@ public sealed class WorldCupPluginTests
         Assert.True(last["yearsToTie"]!.GetValue<double>() > 0);
         Assert.Equal(field.Athletes.Last().Row.RouteSlug, last["nextAhead"]!["slug"]!.ToString());
         Assert.True(pheno["last"]!.GetValue<int>() > amateur.Row.Rank);
+        foreach (var clock in new[] { "pheno", "bortz" })
+        {
+            var rows = field.Select(LeaderboardViewCatalog.Find(clock)!.HtmlPath, Microsoft.AspNetCore.Http.QueryCollection.Empty).Snapshot.Rows;
+            var difference = rows[rows.Count / 2].EffectiveAgeReductionYears!.Value;
+            var projected = Data(await Call(client, "preview_rank", new { clock, difference }));
+            var league = projected["clockLeague"]!;
+            var first = rows.First(r => r.EffectiveAgeReductionYears == difference).Rank;
+            var lastEqual = rows.Last(r => r.EffectiveAgeReductionYears == difference).Rank;
+            Assert.Equal(first, league["first"]!.GetValue<int>());
+            Assert.Equal(lastEqual + 1, league["last"]!.GetValue<int>());
+            Assert.Equal(rows.Count + 1, league["total"]!.GetValue<int>());
+            Assert.Equal(rows[first - 2].RouteSlug, league["nextAhead"]!["slug"]!.ToString());
+            Assert.Equal(difference - rows[first - 2].EffectiveAgeReductionYears, league["yearsToTie"]!.GetValue<double>());
+            if (clock == "pheno") Assert.True(league["total"]!.GetValue<int>() > projected["trackTotal"]!.GetValue<int>());
+            else Assert.Equal(projected["trackFirst"]!.GetValue<int>(), first);
+        }
         var women = Data(await Call(client, "get_standings", new { filters = "Women's", region = "Europe" }));
         Assert.InRange(women["total"]!.GetValue<int>(), 1, field.Athletes.Count - 1);
         foreach (var view in new[] { "improvement", "bortz-improvement" })
