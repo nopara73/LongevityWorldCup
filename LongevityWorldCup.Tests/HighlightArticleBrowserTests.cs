@@ -16,6 +16,24 @@ public sealed class HighlightArticleBrowserTests(
     // Each case publishes its own announcements, so it gets a server of its own.
     protected override bool UseIsolatedApplicationPerTest => true;
 
+    [Fact]
+    public async Task ComparisonInHeadline_KeepsTheFeedAndArticleReadable()
+    {
+        const string title = "Team results > 100 points & < 200 points";
+        var events = App.Services.GetRequiredService<EventDataService>();
+        var other = events.CreateCustomEvent("Season review", "");
+        var story = events.CreateCustomEvent(title, "Read the full results.");
+
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/events");
+        var headline = page.Locator($"tr[data-event-id='{story}'] .custom-event-headline");
+        await Assertions.Expect(headline).ToHaveTextAsync(title);
+        await Assertions.Expect(page.Locator($"tr[data-event-id='{other}'] .custom-event-headline")).ToBeVisibleAsync();
+        await headline.ClickAsync();
+        await Assertions.Expect(page.Locator("#highlight-title")).ToHaveTextAsync(title);
+    }
+
     [Theory]
     [InlineData(1440, 900, "light")]
     [InlineData(1024, 768, "dark")]
