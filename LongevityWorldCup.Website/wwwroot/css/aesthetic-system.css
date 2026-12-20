@@ -1464,7 +1464,9 @@ body.proof-review-open { overflow: hidden; }
 .proof-review-dialog button { touch-action: manipulation; }
 /* Editing keeps the page central, with selection actions beside the chosen area. */
 .proof-review-dialog.is-editing[open] { display: flex; }
-.proof-edit-stage { position: relative; flex: 1 1 0; min-height: 64px; overflow: hidden; background: var(--lwc-canvas); touch-action: none; user-select: none; cursor: crosshair; }
+/* Reserve room for the controls at enlarged text. On taller screens let a
+   long filename scroll with the dialog before it squeezes out the report. */
+.proof-edit-stage { position: relative; flex: 1 1 0; min-height: clamp(64px, 100dvh - 440px, 192px); overflow: hidden; background: var(--lwc-canvas); touch-action: none; user-select: none; cursor: crosshair; }
 .proof-edit-stage[data-tool="move"] { cursor: grab; }
 .proof-edit-stage[data-tool="move"]:active { cursor: grabbing; }
 .proof-edit-stage:focus-visible { outline: 3px solid var(--lwc-accent); outline-offset: -3px; }
@@ -1492,7 +1494,7 @@ body.proof-review-open { overflow: hidden; }
 .proof-edit-controls button:focus-visible { position: relative; z-index: 2; }
 .proof-edit-fit { white-space: nowrap; }
 .proof-edit-status { display: block; min-height: 1.5em; margin: 6px 0 0; color: var(--lwc-muted); font-size: var(--lwc-type-xs); line-height: 1.5; }
-.proof-review-dialog .proof-edit-delete { position: absolute; z-index: 1; width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 10px; background: var(--lwc-surface); box-shadow: 0 2px 8px #0003; }
+.proof-edit-stage .proof-edit-delete { position: absolute; z-index: 1; width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 10px; background: var(--lwc-surface); box-shadow: 0 2px 8px #0003; }
 .proof-edit-delete[hidden], .proof-edit-move[hidden], .proof-edit-retry[hidden] { display: none; }
 .proof-edit-retry { margin-left: auto !important; }
 @media (min-width: 540px) and (max-height: 550px) {

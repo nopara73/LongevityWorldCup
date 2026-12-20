@@ -10,6 +10,13 @@ public static class EventHelpers
 
     public static bool TryExtractSlug(string raw, out string slug) => TryExtractField(raw, "slug", out slug);
 
+    internal static bool TryExtractSeason(string raw, out int season)
+    {
+        season = 0;
+        return TryExtractFieldSpan(raw, "season", out var value)
+            && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out season);
+    }
+
     internal static bool TryExtractResultDate(string raw, out DateTime date)
     {
         date = default;

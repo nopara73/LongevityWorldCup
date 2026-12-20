@@ -165,7 +165,12 @@ public sealed class LongevitymaxxingController(LongevitymaxxingChallengeService 
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public IActionResult CheckInReceipt([FromBody] LongevitymaxxingCheckInReceiptRequest request)
     {
-        try { return Ok(_challenge.HasSubmittedCheckIn(request.AccessToken, request.SubmissionId)); }
+        try
+        {
+            if (!request.IncludePhotoNames) return Ok(_challenge.HasSubmittedCheckIn(request.AccessToken, request.SubmissionId));
+            var names = _challenge.GetSubmittedCheckInPhotoNames(request.AccessToken, request.SubmissionId);
+            return Ok(new { received = names is not null, photoNames = names ?? [] });
+        }
         catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
         catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
     }
@@ -400,7 +405,7 @@ public sealed class LongevitymaxxingController(LongevitymaxxingChallengeService 
 
 public sealed record LongevitymaxxingTokenRequest(string Token);
 
-public sealed record LongevitymaxxingCheckInReceiptRequest(string AccessToken, string SubmissionId);
+public sealed record LongevitymaxxingCheckInReceiptRequest(string AccessToken, string SubmissionId, bool IncludePhotoNames = false);
 
 public sealed record LongevitymaxxingEmailRequest(string Email);
 

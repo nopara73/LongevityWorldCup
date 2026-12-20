@@ -1,0 +1,54 @@
+@model string
+@{
+    Layout = null;
+}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>@Model · Longevity World Cup</title>
+    <link rel="stylesheet" href="/css/world-cup-card.css">
+</head>
+<body class="plugin-info">
+<main>
+    <a href="/"><img class="main-logo-image" width="48" height="48" src="/assets/favicon-128x128.png" alt="Longevity World Cup home"></a>
+    <div class="mark">Longevity World Cup for ChatGPT</div>
+    <h1>@Model</h1>
+    @if (Model == "Plugin support")
+    {
+        <p>Send questions, corrections and data requests to <a href="mailto:hi@@longevityworldcup.com">hi@@longevityworldcup.com</a>. Include the feature and what went wrong. Leave out test reports, sign-in codes and personal links.</p>
+        <h2 id="mcp">MCP server</h2>
+        <p>Use this URL in an MCP client that supports Streamable HTTP. No sign-in is required.</p>
+        <code>@LongevityWorldCup.Website.ChatGpt.PluginHost.McpUrl</code>
+        <details>
+            <summary>How do I apply?</summary>
+            <p>Ask which track your marker names cover. Use one draw. If you’ve calculated a complete panel, you can ask for a results file. Open the <a href="/pheno-age#import-results">pheno age</a> or <a href="/bortz-age#import-results">bortz age</a> calculator, load the file and check the numbers against your report. Enter the dates on LWC. Continue to your profile and proof if you decide to apply.</p>
+        </details>
+        <details>
+            <summary>How do I censor proof?</summary>
+            <p>Use the <a href="/plugin/censor">proof editor</a> on your device. Mark private details and check each page before saving. Keep reports out of chat.</p>
+        </details>
+        <details>
+            <summary>Calculator unavailable?</summary>
+            <p>Use the <a href="/pheno-age">pheno age</a> or <a href="/bortz-age">bortz age</a> calculator. For either clock, use values from one draw.</p>
+        </details>
+        <details>
+            <summary>Where did my results go?</summary>
+            <p>The file contains measurements. Keep it private and delete it after use. The calculator saves your draft in this browser. A panel check or projected rank does not submit anything. You can use the plugin without an account.</p>
+        </details>
+    }
+    else
+    {
+        <p>By using the plugin you agree to these terms and the <a href="/ruleset">competition rules</a>. You can explore public results without an account.</p>
+        <h2>Competition scores</h2>
+        <p>Scores and rank previews are estimates for sport. They cannot diagnose illness or guide treatment. Official entries and verified results follow the website review process.</p>
+        <h2>Preparing results</h2>
+        <p>Use only de-identified numbers and units from one draw. Keep test reports, birth dates and private links out of ChatGPT. Check all imported values on LWC before using them in an application.</p>
+        <h2>Access</h2>
+        <p>LWC may correct results and suspend abusive access. Contact LWC about a previous submission or a change to these terms.</p>
+    }
+    <footer><a href="/plugin/support">Support</a> · <a href="/privacy">Privacy</a> · <a href="/plugin/terms">Terms</a></footer>
+</main>
+</body>
+</html>

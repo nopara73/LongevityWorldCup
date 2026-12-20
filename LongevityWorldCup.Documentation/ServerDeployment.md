@@ -7,7 +7,7 @@ Use the **Auto Deploy on Master** GitHub Actions workflow. It builds the fronten
 
 ### Prepare a Manual Frontend Artifact
 
-Run this from a trusted workstation with the repository's pinned Node and npm versions. Build the exact commit that will be deployed:
+Use a clean, isolated checkout on a trusted workstation with the pinned Node and npm versions.
 
 ```sh
 git fetch origin master

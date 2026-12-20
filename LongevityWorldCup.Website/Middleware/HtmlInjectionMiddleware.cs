@@ -1,13 +1,14 @@
 using System.Text.Json;
 using System.Globalization;
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.ChatGpt;
 using LongevityWorldCup.Website.Tools;
 using System.Text;
 using System.Text.RegularExpressions;
 
 namespace LongevityWorldCup.Website.Middleware
 {
-    public class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, SitemapService sitemap, PageStructuredData pageStructuredData, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots, HighlightOgImageService highlightImages)
+    public class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, SitemapService sitemap, PageStructuredData pageStructuredData, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots, HighlightOgImageService highlightImages, IConfiguration configuration)
     {
         private readonly RequestDelegate _next = next;
         private readonly AthleteOgImageService _athleteOgImages = athleteOgImages;
@@ -17,6 +18,7 @@ namespace LongevityWorldCup.Website.Middleware
         private readonly SitemapService _sitemap = sitemap;
         private readonly ILogger<HtmlInjectionMiddleware> _logger = logger;
         private readonly string _webRootPath = ResolveWebRootPath(environment);
+        private readonly string _pluginLink = PluginDirectoryLink(configuration["WorldCupPlugin:ListingUrl"]);
         private const string SiteBaseUrl = "https://longevityworldcup.com";
         private const string DefaultOgImagePath = "/assets/og-image.png";
         private const string LeaderboardRowsStartMarker = "<!--LEADERBOARD-TBODY-ROWS-START-->";
@@ -89,6 +91,21 @@ namespace LongevityWorldCup.Website.Middleware
                 ["/unsubscribe"] = "Unsubscribe | Longevity World Cup"
             };
 
+        // Configure only after publication and permission to use the OpenAI mark.
+        internal static string PluginDirectoryLink(string? url)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var listing) ||
+                listing.Scheme != Uri.UriSchemeHttps || listing.Host != "chatgpt.com" ||
+                !listing.IsDefaultPort || listing.UserInfo.Length != 0 || listing.AbsolutePath == "/")
+                return string.Empty;
+
+            return $$$"""
+                <a href="{{{System.Net.WebUtility.HtmlEncode(listing.AbsoluteUri)}}}" class="footer-link" target="_blank" rel="noopener" title="ChatGPT plugin" aria-label="Open the Longevity World Cup plugin in ChatGPT">
+                    <img src="{{ASSET_OPENAI_BLOSSOM}}" width="44" height="44" alt="">
+                </a>
+                """;
+        }
+
         public async Task Invoke(HttpContext context)
         {
             var path = context.Request.Path.Value;
@@ -119,7 +136,9 @@ namespace LongevityWorldCup.Website.Middleware
                     // Read only the fragments this page uses, including nested dialog content.
                     var head = await ReadPartialAsync("head.html", usesSharedHead);
                     var header = await ReadPartialAsync("header.html", bodyContent.Contains("<!--HEADER-->", StringComparison.Ordinal));
-                    var footer = await ReadPartialAsync("footer.html", bodyContent.Contains("<!--FOOTER-->", StringComparison.Ordinal));
+                    var footer = (await ReadPartialAsync("footer.html", bodyContent.Contains("<!--FOOTER-->", StringComparison.Ordinal)))
+                        .Replace("<!--CHATGPT-PLUGIN-->", _pluginLink)
+                        .Replace("{{MCP_URL}}", PluginHost.McpUrl);
                     var progressBar = await ReadPartialAsync("main-progress-bar.html", bodyContent.Contains("<!--MAIN-PROGRESS-BAR-->", StringComparison.Ordinal));
                     var subProgressBar = await ReadPartialAsync("sub-progress-bar.html", bodyContent.Contains("<!--SUB-PROGRESS-BAR-->", StringComparison.Ordinal));
                     var needsAthleteDialogRuntime = !containsLeaderboardContent && ShouldInjectAthleteDialogRuntime(path);
@@ -585,9 +604,11 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         html = html.Replace("class=\"podium\" aria-busy=\"true\" style=\"display:none;\"", $"class=\"podium\" data-server-rendered=\"true\" aria-busy=\"false\" style=\"display:{podiumDisplay};\"", StringComparison.Ordinal);
                         table = new LeaderboardSnapshot(selection.IsDefault ? visible.Skip(3).ToList() : visible);
                     }
-                    html = ReplaceLeaderboardRows(html, table.Rows.Count == 0 && selection.Archives.Count > 0
-                        ? "" : LeaderboardHtmlRenderer.RenderRows(table, selection.MetricLabel,
-                        selection.View == "ultimate", selection.DisplayOrdering, includeLane: !isPreview && !selection.ByFlag));
+                    var archivesOnly = table.Rows.Count == 0 && selection.Archives.Count > 0;
+                    if (archivesOnly)
+                        html = html.Replace("id=\"leaderboardColumns\"", "id=\"leaderboardColumns\" hidden", StringComparison.Ordinal);
+                    html = ReplaceLeaderboardRows(html, archivesOnly ? "" : LeaderboardHtmlRenderer.RenderRows(
+                        table, selection.MetricLabel, selection.View == "ultimate", selection.DisplayOrdering, includeLane: !isPreview && !selection.ByFlag));
                     // Keep the existing "loaded" signal reserved for the fully
                     // initialized controls, even though the rows are readable now.
                     html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardStatus", "Leaderboard available.");
@@ -1176,6 +1197,16 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     canonicalUrl,
                     "Privacy Policy | Longevity World Cup",
                     "Privacy Policy",
+                    noCardDescription,
+                    defaultOgImage
+                ),
+                "/swagger/index.html" => new SeoMeta(
+                    canonicalPath,
+                    "Public no-auth JSON endpoints for Longevity World Cup athlete, Event, field, biological aging clock calculation, and rank-preview data.",
+                    "index, follow",
+                    canonicalUrl,
+                    "Longevity World Cup Public API",
+                    "Longevity World Cup Public API",
                     noCardDescription,
                     defaultOgImage
                 ),

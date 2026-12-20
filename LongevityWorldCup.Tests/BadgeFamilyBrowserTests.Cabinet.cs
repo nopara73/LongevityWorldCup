@@ -8,6 +8,21 @@ namespace LongevityWorldCup.Tests;
 public sealed partial class BadgeFamilyBrowserTests
 {
     [Fact]
+    public async Task ProfileShelf_OnPhoneTheLabelExplainsTheBadgeAndTheMedalOpensItsLeague()
+    {
+        var badges = new JsonArray(
+            new JsonObject { ["BadgeLabel"] = "Age reduction", ["LeagueCategory"] = "Division", ["LeagueValue"] = "Open", ["Place"] = 1 });
+        await using var context = await NewBadgeContextAsync(390, 844, dark: false, badges);
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, $"/athlete/{Slug}");
+        var shelf = page.Locator("#modalBadgeStrip");
+        await shelf.Locator(".modal-badge-toggle").TapAsync();
+        await Assertions.Expect(shelf.Locator(".modal-badge-explainer")).ToContainTextAsync("Open League");
+        await shelf.Locator("a.badge-class").TapAsync();
+        await Assertions.Expect(page.Locator("#leaderboardLeagueTitle")).ToHaveTextAsync("Open League");
+    }
+
+    [Fact]
     public async Task ShortShelf_CentersThreeMedalsTogetherAboveTheStoryOnPhone()
     {
         var badges = new JsonArray(

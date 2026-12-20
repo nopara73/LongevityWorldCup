@@ -293,7 +293,7 @@ public sealed class AestheticSystemBrowserTests(
         var iconCount = diagnostics.Icons.Length + diagnostics.VectorIcons.Length;
         // Signed out, the habit tiles carry the daily questions, so their four icons are not repeated.
         Assert.True(iconCount >= 30, $"Expected at least 30 visible Challenge/footer icons, found {iconCount}.");
-        Assert.Equal(16, diagnostics.FooterIconCount);
+        Assert.Equal(18, diagnostics.FooterIconCount);
         Assert.Equal(["Instagram", "YouTube", "X", "Nostr", "Reddit", "Threads", "Mastodon", "Telegram"], diagnostics.FooterPlatforms);
         Assert.Contains(diagnostics.VectorIcons, icon => icon.Label == "Nostr");
         Assert.All(diagnostics.VectorIcons, icon =>
@@ -1317,6 +1317,9 @@ public sealed class AestheticSystemBrowserTests(
                 case "play/edit-profile.html":
                     await AssertEditProfileContainerBoundariesAsync(page, source.ToArray());
                     break;
+                case "onboarding/application-review.html":
+                    await AssertReviewContainerBoundariesAsync(page, source.ToArray());
+                    break;
                 case "misc-pages/media.html":
                     await AssertMediaKitDocsContainerBoundariesAsync(page, source.ToArray());
                     break;
@@ -1450,7 +1453,6 @@ public sealed class AestheticSystemBrowserTests(
                     Assert.Equal("max", condition.Bound);
                     Assert.Equal("rem", condition.Unit);
                     if (condition.Name == "ro-timeline") Assert.Equal(36, condition.Value);
-                    else if (condition.Name == "ro-body") Assert.Equal(13, condition.Value);
                     else
                     {
                         Assert.Null(condition.Name);
@@ -1467,14 +1469,7 @@ public sealed class AestheticSystemBrowserTests(
                                 await document.fonts.ready;
                                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                                 let compact, companion;
-                                if (Name === 'ro-body') {
-                                    const cards = [...container.querySelectorAll('p')];
-                                    compact = cards.every(card => getComputedStyle(card, '::before').position === 'static');
-                                    companion = cards.every(card => {
-                                        const style = getComputedStyle(card);
-                                        return style.paddingInlineStart === style.paddingInlineEnd;
-                                    });
-                                } else if (Name === 'ro-timeline') {
+                                if (Name === 'ro-timeline') {
                                     const [first, second] = [...container.querySelectorAll('.ro-milestones li')].map(e => e.getBoundingClientRect());
                                     compact = second.top >= first.bottom - 1;
                                     companion = getComputedStyle(container.querySelector('.ro-milestones')).gridTemplateColumns.split(' ').length === 1;
@@ -1658,6 +1653,57 @@ public sealed class AestheticSystemBrowserTests(
                     });
                 }
                 """, savedSelection);
+        }
+    }
+
+    private static async Task AssertReviewContainerBoundariesAsync(
+        IPage page,
+        ResponsiveContainerCondition[] conditions)
+    {
+        await page.SetViewportSizeAsync(1920, 900);
+        await NavigateAndSettleAsync(page, "/review");
+        // The seal scales from 30%. Its bounding box only marks the layout edge after arrival.
+        await WaitForFiniteAnimationsAsync(page, ".application-review-seal");
+        try
+        {
+            foreach (var fontSize in new[] { 16, 32 })
+            {
+                await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", fontSize);
+                foreach (var condition in conditions)
+                {
+                    Assert.Equal("application-review", condition.Name);
+                    Assert.Equal("max", condition.Bound);
+                    Assert.Equal("rem", condition.Unit);
+                    Assert.Equal(34, condition.Value);
+                    var threshold = condition.Value * fontSize;
+                    foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                    {
+                        var width = threshold + delta;
+                        var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>("""
+                            async width => {
+                                const panel = document.querySelector('.application-review-panel');
+                                Object.assign(panel.style, { boxSizing: 'content-box', width: `${width}px`, maxWidth: 'none' });
+                                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                                // Narrow cards move the title from beside the seal to under it.
+                                const title = panel.querySelector('.application-review-title').getBoundingClientRect();
+                                const seal = panel.querySelector('.application-review-seal').getBoundingClientRect();
+                                return {
+                                    ContainerWidth: parseFloat(getComputedStyle(panel).width),
+                                    IsCompact: title.top >= seal.bottom - 1,
+                                    HorizontalOverflow: Math.max(0, panel.scrollWidth - panel.clientWidth)
+                                };
+                            }
+                            """, width);
+                        Assert.Equal(width, diagnostics.ContainerWidth, 1);
+                        Assert.Equal(width <= threshold, diagnostics.IsCompact);
+                        Assert.True(diagnostics.HorizontalOverflow <= 1, $"Review card overflowed at {width}px.");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            await page.EvaluateAsync("() => document.documentElement.style.fontSize = ''");
         }
     }
 
@@ -2124,7 +2170,7 @@ public sealed class AestheticSystemBrowserTests(
         IPage page,
         ResponsiveContainerCondition[] conditions)
     {
-        Assert.Equal([6d, 9d, 22d], conditions.Select(c => c.Value).Order());
+        Assert.Equal([6d, 9d, 32d], conditions.Select(c => c.Value).Order());
         await NavigateAndSettleAsync(page, "/ruleset");
         var normalFontSize = await page.EvaluateAsync<double>(
             "() => parseFloat(getComputedStyle(document.documentElement).fontSize)");
@@ -2160,7 +2206,7 @@ public sealed class AestheticSystemBrowserTests(
                         }
                         """, width);
                     Assert.Equal(width, diagnostics.ContainerWidth, 1);
-                    Assert.Equal(width <= 22 * fontSize, diagnostics.IsCompact);
+                    Assert.Equal(width <= 32 * fontSize, diagnostics.IsCompact);
                     Assert.Equal(width <= 6 * fontSize ? 3 : width <= 9 * fontSize ? 2 : 1, diagnostics.FeaturedRows);
                     Assert.True(diagnostics.HorizontalOverflow <= 1, $"Footer overflowed at {width}px with {fontSize}px text.");
                 }

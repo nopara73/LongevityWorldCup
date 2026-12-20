@@ -69,7 +69,8 @@ public sealed class GuessMyAgeStageAccessibilityBrowserTests(
             }
             """));
 
-        foreach (var selector in new[] { "#gmaRange", "#gmaSkipAll", ".gma-actions button:not([id]):not(.gma-btn--primary)", ".gma-actions .gma-btn--primary" })
+        await page.Locator("#gmaRange").FillAsync("33");
+        foreach (var selector in new[] { "#gmaRange", "#gmaEntry", "#gmaSkipAll", ".gma-actions button:not([id]):not(.gma-btn--primary)", ".gma-actions .gma-btn--primary" })
         {
             var control = page.Locator(selector);
             await control.FocusAsync();
@@ -226,6 +227,7 @@ public sealed class GuessMyAgeStageAccessibilityBrowserTests(
         await page.Clock.InstallAsync();
         await OpenRoundAsync(page);
         await page.EvaluateAsync("percent => { document.documentElement.style.fontSize = percent + '%'; document.getElementById('gmaSkipAll').style.display = 'inline-block'; }", textPercent);
+        await page.Locator("#gmaRange").FillAsync("33");
         await page.Locator(".gma-btn--primary").ScrollIntoViewIfNeededAsync();
         Assert.True(await page.EvaluateAsync<bool>("() => document.querySelector('#detailsModal .modal-content').scrollTop > 0"));
         await GuessMyAgeBrowserTests.PauseClockAsync(page);
@@ -507,6 +509,7 @@ public sealed class GuessMyAgeStageAccessibilityBrowserTests(
                 };
             }
             """);
+        await page.Locator("#gmaRange").FillAsync("33");
         await page.Locator(".gma-btn--primary").ClickAsync();
         var pending = await request.Task.WaitAsync(TimeSpan.FromSeconds(15));
         await page.EvaluateAsync("() => window.openAthleteModalBySlug('aaron')");

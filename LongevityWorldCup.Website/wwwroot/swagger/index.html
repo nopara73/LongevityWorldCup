@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>Longevity World Cup Public API</title>
+    <!--HEAD-->
+    <script>
+        // Swagger UI reads the system theme once; follow it like the rest of the site.
+        (() => {
+            const scheme = matchMedia("(prefers-color-scheme: dark)");
+            const sync = () => document.documentElement.classList.toggle("dark-mode", scheme.matches);
+            scheme.addEventListener("change", sync);
+            sync();
+        })();
+    </script>
+    <link rel="stylesheet" href="./swagger-ui.css">
+    <link rel="stylesheet" href="{{ASSET_SWAGGER_UI_MOBILE_CSS}}">
+</head>
+<body class="api-docs-route">
+    <!--HEADER-->
+    <div class="api-docs-page">
+        <div id="swagger-ui" class="api-docs-document"></div>
+    </div>
+    <!--FOOTER-->
+    <script src="./swagger-ui-bundle.js" charset="utf-8"></script>
+    <script src="./swagger-ui-standalone-preset.js" charset="utf-8"></script>
+    <script src="./index.js" charset="utf-8"></script>
+    <script>
+        // Swagger pushes deep links when a panel opens, but only reads them on load.
+
+        // Both the arrow and its heading handle the same click. Toggle once so
+        // one press of Back returns to the operation inside the section.
+        document.getElementById("swagger-ui").addEventListener("click", event => {
+            const button = event.target.closest(".opblock-tag .expand-operation");
+            if (!button || !window.ui) return;
+            event.stopPropagation();
+            const tag = button.closest(".opblock-tag").dataset.tag;
+            const closing = button.getAttribute("aria-expanded") === "true";
+            window.ui.layoutActions.show(["operations-tag", tag], !closing);
+            if (closing) history.replaceState({ ...history.state, collapsedTag: tag }, "");
+        }, true);
+
+        window.addEventListener("hashchange", event => {
+            const ui = window.ui;
+            if (!ui || event.newURL !== location.href) return;
+
+            const keyFor = hash => {
+                const match = /^#\/([\w-]+)(?:\/([\w-]+))?$/.exec(hash);
+                return match && ui.layoutSelectors.isShownKeyFromUrlHashArray(match.slice(1));
+            };
+            // The deep-link wrapper around show() would push another history entry
+            // and discard Forward. Use the layout plugin's original action instead.
+            const { show } = SwaggerUIBundle.plugins.Layout().statePlugins.layout.actions;
+            const store = ui.getStore();
+            const hash = location.hash;
+            if (!hash || hash === "#/") {
+                const tag = history.state?.collapsedTag;
+                const previous = tag ? ["operations-tag", tag] : keyFor(new URL(event.oldURL).hash);
+                if (previous) store.dispatch(show(previous, false));
+                return;
+            }
+
+            const key = keyFor(hash);
+            if (!key) return;
+            const id = key.join("-");
+            if (ui.layoutSelectors.currentFilter() && !document.getElementById(id)) {
+                ui.layoutActions.updateFilter("");
+            }
+            if (key[0] === "operations") store.dispatch(show(["operations-tag", key[1]], true));
+            store.dispatch(show(key, true));
+
+            requestAnimationFrame(() => {
+                if (location.hash === hash) document.getElementById(id)?.scrollIntoView({ behavior: "instant" });
+            });
+        });
+    </script>
+</body>
+</html>

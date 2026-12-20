@@ -560,9 +560,14 @@ public sealed partial class LongevitymaxxingChallengeService
     }
 
     public bool HasSubmittedCheckIn(string accessToken, string submissionId)
+        => GetSubmittedCheckInPhotoNames(accessToken, submissionId) is not null;
+
+    public string[]? GetSubmittedCheckInPhotoNames(string accessToken, string submissionId)
     {
         var participant = RequireParticipantByAccessToken(accessToken);
-        return _db.Run(sqlite => GetCheckInReceiptHash(sqlite, null, participant.Id, submissionId) is not null);
+        var receipt = _db.Run(sqlite => GetCheckInReceipt(sqlite, null, participant.Id, submissionId));
+        if (receipt is null) return null;
+        return receipt.Value.PhotoNamesJson is string json ? JsonSerializer.Deserialize<string[]>(json) : [];
     }
 
     public LongevitymaxxingParticipantState SubmitCheckIn(
@@ -894,11 +899,12 @@ public sealed partial class LongevitymaxxingChallengeService
             if (retained.Count + added.Count > MaxCheckInPhotoCount)
                 throw new InvalidOperationException($"Each reply can have up to {MaxCheckInPhotoCount} photos.");
             retained.AddRange(added.Select(image => new DiscussionPhotoRecord(image.FileName, image.Width, image.Height)));
-            var body = request.Body?.Trim() ?? "";
-            if (request.OriginalBody is { } original && body != reply.Body && original.Trim() != reply.Body)
+            var body = DiscussionText(request.Body);
+            if (request.OriginalBody is not null && body != reply.Body)
             {
-                if (body != original.Trim()) throw new LongevitymaxxingDiscussionReplyChangedException(reply.Body);
-                body = reply.Body;
+                var original = DiscussionText(request.OriginalBody);
+                if (body == original) body = reply.Body;
+                else if (original != reply.Body) throw new LongevitymaxxingDiscussionReplyChangedException(reply.Body);
             }
             body = NormalizeDiscussionReply(body, Math.Max(characterLimit, reply.Body.Length), retained.Count > 0);
             if (string.Equals(reply.Body, body, StringComparison.Ordinal) && removed.Count == 0 && added.Count == 0)
@@ -1250,12 +1256,11 @@ public sealed partial class LongevitymaxxingChallengeService
         cmd.Transaction = transaction;
         cmd.CommandText =
             $"""
-            SELECT 1
+            SELECT Body
             FROM {replyTable}
             WHERE Id = @id
               AND {targetPredicate}
               AND AuthorParticipantId = @authorParticipantId
-              AND Body = @body
               AND ReplyToId IS @replyToId
               AND PhotoHash = @photoHash
               {(systemPostId is null ? "AND IsAdvice = @isAdvice AND AdviceRootId IS @adviceRoot" : "")}
@@ -1272,12 +1277,11 @@ public sealed partial class LongevitymaxxingChallengeService
             Add(cmd, "@systemPostId", systemPostId);
         }
         Add(cmd, "@authorParticipantId", authorParticipantId);
-        Add(cmd, "@body", body);
         Add(cmd, "@replyToId", replyToId);
         Add(cmd, "@photoHash", photoHash);
         Add(cmd, "@isAdvice", isAdvice ? 1 : 0);
         Add(cmd, "@adviceRoot", isAdvice ? replyId : adviceRootId);
-        if (cmd.ExecuteScalar() is null)
+        if (cmd.ExecuteScalar() is not string savedBody || DiscussionText(savedBody) != body)
             throw new InvalidOperationException("That reply request conflicts with an earlier reply. Please try again.");
     }
 
@@ -1385,7 +1389,7 @@ public sealed partial class LongevitymaxxingChallengeService
             reader.IsDBNull(3) ? null : reader.GetString(3),
             reader.GetString(4),
             reader.GetString(5),
-            reader.GetString(6),
+            DiscussionText(reader.GetString(6)),
             reader.GetString(7),
             reader.IsDBNull(8) ? null : reader.GetString(8),
             reader.IsDBNull(9) ? null : reader.GetString(9));
@@ -1677,7 +1681,7 @@ public sealed partial class LongevitymaxxingChallengeService
             throw new InvalidOperationException("That challenge day is not open for check-in.");
 
         var characterLimit = GetCharacterAllowance(settings, participant, byDay, now).Limit;
-        var existingLength = byDay.GetValueOrDefault(request.ChallengeDay)?.Note?.Length ?? 0;
+        var existingLength = DiscussionText(byDay.GetValueOrDefault(request.ChallengeDay)?.Note).Length;
         var note = NormalizeNote(request.Note, Math.Max(characterLimit, existingLength));
         var confirmedParticipants = GetConfirmedParticipants();
         var mentionedParticipants = ResolveMentionedParticipants(note, participant.Id, confirmedParticipants);
@@ -1763,7 +1767,8 @@ public sealed partial class LongevitymaxxingChallengeService
     {
         var content = JsonSerializer.Serialize(new {
             request.ChallengeDay, request.Sleep, request.Exercise, request.Nutrition, request.Vices,
-            Note = NormalizeNote(request.Note, int.MaxValue), Photos = photoHashes
+            // Receipts include the original wire line breaks, even for older multipart uploads.
+            Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(), Photos = photoHashes
         });
         // Keep existing receipts valid. A removal is identified by its immutable filename, never its grid position.
         var removed = PhotoNamesToRemove(request.RemovedPhotoNames);
@@ -1781,21 +1786,22 @@ public sealed partial class LongevitymaxxingChallengeService
     private static bool HasCheckInReceipt(SqliteConnection sqlite, SqliteTransaction? transaction, string participantId, string? submissionId, string requestHash)
     {
         if (submissionId is null) return false;
-        var storedHash = GetCheckInReceiptHash(sqlite, transaction, participantId, submissionId);
+        var storedHash = GetCheckInReceipt(sqlite, transaction, participantId, submissionId)?.Hash;
         if (storedHash is null) return false;
         if (storedHash != requestHash) throw new InvalidOperationException("This check-in submission ID was already used for different content.");
         return true;
     }
 
-    private static string? GetCheckInReceiptHash(SqliteConnection sqlite, SqliteTransaction? transaction, string participantId, string submissionId)
+    private static (string Hash, string? PhotoNamesJson)? GetCheckInReceipt(SqliteConnection sqlite, SqliteTransaction? transaction, string participantId, string submissionId)
     {
         if (!Guid.TryParseExact(submissionId, "D", out _)) throw new InvalidOperationException("Invalid check-in submission ID.");
         using var receipt = sqlite.CreateCommand();
         receipt.Transaction = transaction;
-        receipt.CommandText = "SELECT RequestHash FROM LongevitymaxxingCheckInSubmissions WHERE ParticipantId = @participantId AND SubmissionId = @submissionId;";
+        receipt.CommandText = "SELECT RequestHash, PhotoNamesJson FROM LongevitymaxxingCheckInSubmissions WHERE ParticipantId = @participantId AND SubmissionId = @submissionId;";
         Add(receipt, "@participantId", participantId);
         Add(receipt, "@submissionId", submissionId.ToLowerInvariant());
-        return receipt.ExecuteScalar() as string;
+        using var reader = receipt.ExecuteReader();
+        return reader.Read() ? (reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1)) : null;
     }
 
     private (LongevitymaxxingParticipantState State, bool Applied) SaveCheckIn(ValidatedCheckIn checkIn, IReadOnlyList<PendingCheckInImage> newImages, string requestHash)
@@ -1836,7 +1842,7 @@ public sealed partial class LongevitymaxxingChallengeService
 
             if (checkIn.Request.SubmissionId is not null)
             {
-                RecordCheckInReceipt(sqlite, transaction, checkIn.Participant.Id, checkIn.Request.SubmissionId, requestHash);
+                RecordCheckInReceipt(sqlite, transaction, checkIn.Participant.Id, checkIn.Request.SubmissionId, requestHash, newImages);
             }
             transaction.Commit();
             foreach (var image in newImages) image.Committed = true;
@@ -1851,14 +1857,17 @@ public sealed partial class LongevitymaxxingChallengeService
         return (GetParticipantState(checkIn.Request.AccessToken, checkIn.NowUtc), applied);
     }
 
-    private static void RecordCheckInReceipt(SqliteConnection sqlite, SqliteTransaction transaction, string participantId, string id, string hash)
+    private static void RecordCheckInReceipt(SqliteConnection sqlite, SqliteTransaction transaction, string participantId, string id, string hash,
+        IReadOnlyList<PendingCheckInImage>? uploads = null)
     {
         using var receipt = sqlite.CreateCommand();
         receipt.Transaction = transaction;
-        receipt.CommandText = "INSERT INTO LongevitymaxxingCheckInSubmissions (ParticipantId, SubmissionId, RequestHash) VALUES (@participantId, @submissionId, @requestHash);";
+        receipt.CommandText = "INSERT INTO LongevitymaxxingCheckInSubmissions (ParticipantId, SubmissionId, RequestHash, PhotoNamesJson) VALUES (@participantId, @submissionId, @requestHash, @photos);";
         Add(receipt, "@participantId", participantId);
         Add(receipt, "@submissionId", id.ToLowerInvariant());
         Add(receipt, "@requestHash", hash);
+        // Keep upload order even if an intervening edit changes the post's photo grid.
+        Add(receipt, "@photos", uploads is { Count: > 0 } ? JsonSerializer.Serialize(uploads.Select(image => image.FileName)) : null);
         receipt.ExecuteNonQuery();
     }
 
@@ -2036,7 +2045,7 @@ public sealed partial class LongevitymaxxingChallengeService
         Add(cmd, "@day", challengeDay);
         using var reader = cmd.ExecuteReader();
         return reader.Read()
-            ? (reader.IsDBNull(0) ? null : reader.GetString(0), reader.GetInt32(1), reader.GetInt32(2))
+            ? (reader.IsDBNull(0) ? null : DiscussionText(reader.GetString(0)), reader.GetInt32(1), reader.GetInt32(2))
             : null;
     }
 
@@ -2891,7 +2900,8 @@ public sealed partial class LongevitymaxxingChallengeService
 
             TryAddLongevitymaxxingParticipantsColumn(sqlite, "ChallengeInactiveAtUtc TEXT NULL");
             TryAddLongevitymaxxingParticipantsColumn(sqlite, "ChallengeInactiveReason TEXT NULL");
-            TryAddLongevitymaxxingCheckInsColumn(sqlite, "DiscussionUpdatedAtUtc TEXT NULL");
+            TryAddCheckInColumn(sqlite, "LongevitymaxxingCheckIns", "DiscussionUpdatedAtUtc TEXT NULL");
+            TryAddCheckInColumn(sqlite, "LongevitymaxxingCheckInSubmissions", "PhotoNamesJson TEXT NULL");
             TryAddLongevitymaxxingDiscussionRepliesColumn(sqlite, "EditedAtUtc TEXT NULL");
             TryAddLongevitymaxxingDiscussionRepliesColumn(sqlite, "ReplyToId TEXT NULL");
             TryAddLongevitymaxxingDiscussionRepliesColumn(sqlite, "ReplyToId TEXT NULL", systemPosts: true);
@@ -2974,10 +2984,10 @@ public sealed partial class LongevitymaxxingChallengeService
         }
     }
 
-    private static void TryAddLongevitymaxxingCheckInsColumn(SqliteConnection sqlite, string columnDefinition)
+    private static void TryAddCheckInColumn(SqliteConnection sqlite, string table, string columnDefinition)
     {
         using var cmd = sqlite.CreateCommand();
-        cmd.CommandText = $"ALTER TABLE LongevitymaxxingCheckIns ADD COLUMN {columnDefinition};";
+        cmd.CommandText = $"ALTER TABLE {table} ADD COLUMN {columnDefinition};";
         try
         {
             cmd.ExecuteNonQuery();
@@ -4510,9 +4520,12 @@ public sealed partial class LongevitymaxxingChallengeService
         return string.IsNullOrWhiteSpace(cleaned) ? null : cleaned;
     }
 
+    // Multipart forms send CRLF where text areas and JSON use LF. Older photos can have CRLF captions.
+    private static string DiscussionText(string? text) => (text ?? "").Trim().Replace("\r\n", "\n").Replace('\r', '\n');
+
     private static string? NormalizeNote(string? note, int characterLimit)
     {
-        var normalized = (note ?? "").Trim();
+        var normalized = DiscussionText(note);
         if (string.IsNullOrWhiteSpace(normalized))
             return null;
         if (normalized.Length > characterLimit)
@@ -4522,7 +4535,7 @@ public sealed partial class LongevitymaxxingChallengeService
 
     private static string NormalizeDiscussionReply(string? body, int characterLimit, bool hasPhotos = false)
     {
-        var normalized = (body ?? "").Trim();
+        var normalized = DiscussionText(body);
         if (string.IsNullOrWhiteSpace(normalized) && !hasPhotos)
             throw new InvalidOperationException("Write a reply before posting.");
         if (normalized.Length > characterLimit)

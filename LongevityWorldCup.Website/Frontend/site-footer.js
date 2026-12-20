@@ -14,6 +14,32 @@
     }
 
     const footer = document.querySelector('.footer');
+    // The dialog clones the footer on first open. Handle both before the menu
+    // closes on navigation, and leave the support link usable without clipboard access.
+    let copyTimer;
+    document.addEventListener('click', async event => {
+        const link = event.target instanceof Element && event.target.closest('.footer-integrations a[data-mcp-url]');
+        if (!link || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
+            event.shiftKey || event.altKey || !navigator.clipboard?.writeText) return;
+
+        event.preventDefault();
+        try {
+            await navigator.clipboard.writeText(link.dataset.mcpUrl);
+        } catch {
+            location.assign(link.href);
+            return;
+        }
+        link.classList.add('is-copied');
+        link.parentElement.querySelector('[role="status"]').textContent = 'MCP URL copied';
+        clearTimeout(copyTimer);
+        copyTimer = setTimeout(() => {
+            document.querySelectorAll('.footer-integrations .is-copied').forEach(item => {
+                item.classList.remove('is-copied');
+                item.parentElement.querySelector('[role="status"]').textContent = '';
+            });
+        }, 1800);
+    }, true);
+
     document.addEventListener('keydown', event => {
         if (event.key !== 'Escape') return;
         footer?.querySelectorAll('.footer-column--follow .footer-link:is(:hover, :focus-visible)').forEach(link => {

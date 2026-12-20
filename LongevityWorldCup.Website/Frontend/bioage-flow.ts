@@ -2,6 +2,7 @@ type BioageBrowserStorageName = 'localStorage' | 'sessionStorage';
 type BioageStorageGetter = (key: string) => string | null;
 type BioageStorageRemover = (key: string) => void;
 type BioageClock = 'pheno' | 'bortz';
+declare const EMBEDDED_CLOCK_UNITS: Readonly<Record<string, readonly [string, number, number, Readonly<Record<string, number>>]>>;
 
 interface BioageMeasuredPanel {
     values: Record<string, number>;
@@ -316,8 +317,12 @@ interface Window {
         return clock === 'pheno' ? phenoFields : bortzFields;
     }
 
+    function panelPrefillKeys(clock: BioageClock): string[] {
+        return ['Year', 'Month', 'Day', 'Date', ...Object.keys(panelFields(clock))];
+    }
+
     function hasPanelPrefill(clock: BioageClock, params: URLSearchParams): boolean {
-        return ['Year', 'Month', 'Day', 'Date', ...Object.keys(panelFields(clock))].some(key => params.has(key));
+        return panelPrefillKeys(clock).some(key => params.has(key));
     }
 
     function fillPanelFromUrl(clock: BioageClock, params: URLSearchParams, updateDays: () => void): void {
@@ -346,6 +351,112 @@ interface Window {
             input.value = String(value);
             unit.value = clock === 'pheno' && id === 'crp' ? '10' : '1';
         }
+    }
+
+    // This fragment selects a local import control only. Never parse measurements
+    // from the fragment, persist the text, or put the selected file in a form.
+    function offerResultImport(controller: BioageBiomarkerEntryController): void {
+        if (controller.isUpdate) return;
+        const { form, clock } = controller;
+        const syncImport = () => {
+            // A same-tab link can reopen the importer after its controls became a receipt.
+            form.querySelector('.result-import')?.remove();
+            if (location.hash !== '#import-results') return;
+            const box = document.createElement('section');
+            box.className = 'result-import';
+            box.setAttribute('aria-label', 'Load LWC results');
+            box.innerHTML = '<div><strong>Use saved results</strong><small role="status">LWC text file · Opens on this device</small></div>' +
+                '<button type="button"><i class="fa-solid fa-file-import" aria-hidden="true"></i> Open file</button>' +
+                '<button type="button" aria-expanded="false">Paste</button>';
+            const note = box.querySelector('small')!;
+            const open = box.querySelector('button')!;
+            const paste = box.querySelector('button:last-child') as HTMLButtonElement;
+            const input = document.createElement('textarea');
+            input.setAttribute('aria-label', 'Paste one LWC results block');
+            input.placeholder = 'Paste one LWC results block';
+            input.rows = 2;
+            input.autocomplete = 'off';
+            input.spellcheck = false;
+            input.hidden = true;
+            box.append(input);
+            form.querySelector('.lwc-wizard-nav')!.after(box);
+
+            function invalid(): void {
+                note.textContent = 'Use a complete LWC ' + clock + ' age file from one draw.';
+                note.setAttribute('role', 'alert');
+            }
+            function load(text: string): void {
+                if (text.length > 2048) return invalid();
+                const lines = text.trim().split(/\r?\n/);
+                const fields = Object.entries(panelFields(clock));
+                if (lines.shift() !== 'LWC/1 ' + clock || lines.length !== fields.length) return invalid();
+                const values = new Map<string, number>();
+                const aliases: Record<string, string> = { rcdw: 'rdw', ap: 'alp', lymphocyte_percentage: 'lymphocyte' };
+                for (const line of lines) {
+                    const match = /^([a-z0-9_]+)\s+(\d+(?:\.\d+)?(?:e[+-]?\d+)?)\s+(\S+)$/.exec(line);
+                    const field = match && fields.find(([, id]) => (aliases[id] ?? id) === match[1]);
+                    if (!match || !field || values.has(field[0])) return invalid();
+                    const [key, id] = field;
+                    const definition = EMBEDDED_CLOCK_UNITS[match[1]!];
+                    if (!definition) return invalid();
+                    const [, low, high, units] = definition;
+                    const value = Number(match[2]);
+                    if (match[3] !== Object.keys(units)[0] || !Number.isFinite(value) || value < low || value > high ||
+                        !form.querySelector('#' + id + 'Unit')) return invalid();
+                    values.set(key, value);
+                }
+
+                // Replace an entire draw atomically, never merge it with a previous draft.
+                if (controller.inputs.some(field => field.value.trim()) &&
+                    !window.confirm('Replace the current results and draw date with this panel?')) return;
+                if (controller.step === 2) form.querySelector<HTMLElement>('#lwcDot1')?.click();
+                const draw = form.querySelector<HTMLInputElement>('#blood-draw-date')!;
+                draw.value = '';
+                draw.dispatchEvent(new Event('input', { bubbles: true }));
+                fillPanelValues(clock, key => values.get(key));
+                for (const field of controller.inputs) {
+                    const select = form.querySelector<HTMLSelectElement>('#' + field.id + 'Unit')!;
+                    manuallySelectedUnits.add(select);
+                    field.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+                syncBiomarkerExamplePlaceholders(form);
+                syncBiomarkerCompletion(controller);
+                saveBioageDraft(controller);
+                box.replaceChildren(note);
+                note.setAttribute('role', 'status');
+                note.textContent = values.size + ' results loaded. Check the dates and values against your report.';
+                box.classList.add('is-loaded');
+                history.replaceState(history.state, '', location.pathname + location.search);
+                const year = form.querySelector<HTMLSelectElement>('#dob-year')!;
+                (year.value ? draw : year).focus({ preventScroll: true });
+            }
+            const file = document.createElement('input');
+            file.type = 'file';
+            file.accept = '.txt,text/plain';
+            open.onclick = () => file.click();
+            file.onchange = async () => {
+                const selected = file.files?.[0];
+                file.value = '';
+                if (!selected) return;
+                if (selected.size > 2048) return invalid();
+                try {
+                    const text = await selected.text();
+                    if (open.isConnected) load(text);
+                } catch { invalid(); }
+            };
+            paste.onclick = () => {
+                input.hidden = !input.hidden;
+                paste.setAttribute('aria-expanded', String(!input.hidden));
+                if (!input.hidden) input.focus();
+            };
+            input.oninput = () => {
+                const text = input.value;
+                input.value = '';
+                if (text.trim()) load(text);
+            };
+        };
+        syncImport();
+        window.addEventListener('hashchange', syncImport);
     }
 
     // Scoring and submission use the same draw. Historical values are comparison hints only.
@@ -994,9 +1105,10 @@ interface Window {
         });
     }
 
-    function saveBioageDraft(controller: BioageBiomarkerEntryController): void {
+    function saveBioageDraft(controller: BioageBiomarkerEntryController): boolean {
+        if (controller.saveTimer) window.clearTimeout(controller.saveTimer);
         controller.saveTimer = 0;
-        if (!canPersistBioageDraft(controller) || !controller.draftKey) return;
+        if (!canPersistBioageDraft(controller) || !controller.draftKey) return false;
         const draft: BioageDraft = {
             version: BIOAGE_DRAFT_VERSION,
             clock: controller.clock,
@@ -1007,8 +1119,9 @@ interface Window {
             ...(controller.athleteName ? { athleteName: controller.athleteName } : {})
         };
 
-        setSessionItem(controller.draftKey, JSON.stringify(draft));
-        controller.hasPersistedDraft = getSessionItem(controller.draftKey) !== null;
+        if (!setSessionItem(controller.draftKey, JSON.stringify(draft))) return false;
+        controller.hasPersistedDraft = true;
+        return true;
     }
 
     function scheduleBioageDraftSave(controller: BioageBiomarkerEntryController): void {
@@ -1579,10 +1692,21 @@ interface Window {
         };
         controller.form.addEventListener('input', validateNumber, true);
         controller.form.addEventListener('change', validateNumber, true);
+        const params = new URLSearchParams(location.search);
+        let prefilled = params.get('fake') !== '1' && hasPanelPrefill(controller.clock, params);
         const recordDraftInput = (event: Event) => {
             if (!controller.restoring) clearStoredBiomarkerHandoff();
             captureBioageDraftEdit(controller, event.target);
             syncBiomarkerCompletion(controller);
+            // A fresh link wins over an older draft. Once the first edit is saved,
+            // Back and reload should resume it without replaying the link's values.
+            if (prefilled && saveBioageDraft(controller)) {
+                const url = new URL(location.href);
+                panelPrefillKeys(controller.clock).forEach(key => url.searchParams.delete(key));
+                history.replaceState(history.state, '', url);
+                prefilled = false;
+                return;
+            }
             scheduleBioageDraftSave(controller);
         };
 
@@ -1818,6 +1942,7 @@ interface Window {
         watchSectionBandOffset();
 
         const restoredDraft = options.restoreDraft !== false && restoreBioageDraft(controller);
+        offerResultImport(controller);
         initializeBloodDrawDate(controller.form, !restoredDraft || controller.draftFields['blood-draw-date']?.customDate !== true);
         controller.draftFields = serializeDraftFields(controller.form, controller.isUpdate);
         syncBiomarkerExamplePlaceholders(options.form);
@@ -2987,6 +3112,13 @@ interface Window {
             if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) scheduleLiveInstrument(false);
         });
         controller.form.addEventListener('change', event => {
+            // Leaving a field commits it between pointerdown and click on Join.
+            // Recheck a ready result now so the button stays enabled through the click.
+            if (event.target instanceof HTMLInputElement && controller.inputs.includes(event.target)
+                && document.querySelector('#continueButton.show:enabled')) {
+                flushLiveInstrument();
+                return;
+            }
             if (event.target instanceof HTMLSelectElement && /Unit$/.test(event.target.id)) {
                 manuallySelectedUnits.add(event.target);
                 morphUnitSelect(event.target, false);

@@ -10,6 +10,11 @@ namespace LongevityWorldCup.Website.Middleware
 
             if (!RouteCanonicalization.TryGetPage(originalPath, out var page))
             {
+                if ((HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
+                    && RouteCanonicalization.LegacyProofTarget(originalPath) is { } target
+                    && RouteCanonicalization.RedirectToCanonical(context, target))
+                    return;
+
                 await next(context);
                 return;
             }

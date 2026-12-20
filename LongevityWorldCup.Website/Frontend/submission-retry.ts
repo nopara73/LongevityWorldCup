@@ -1,7 +1,12 @@
 // Keep an attempt until the caller validates the endpoint's success response.
-// Only fingerprints and random IDs go into storage. Never pass a credential here.
+// Only fingerprints and random IDs go into storage. Never include a credential in the fingerprint.
 interface Window {
-    beginFormSubmission(action: string, input: object | string): Promise<{ id: string; confirmed(): void }>;
+    beginFormSubmission(action: string, input: object | string): Promise<{
+        id: string;
+        post(url: string, payload: object | null, readBody: (response: Response) => Promise<unknown> | null):
+            Promise<{ response: Response; body: unknown }>;
+        confirmed(): void;
+    }>;
 }
 
 (() => {
@@ -40,6 +45,34 @@ interface Window {
         const existing = attempts.find(item => item.fingerprint === fingerprint);
         const id = existing?.id ?? hex(crypto.getRandomValues(new Uint8Array(16)));
         if (!existing) save([...attempts.slice(-63), { fingerprint, id, expires: Date.now() + 86_400_000 }]);
-        return { id, confirmed: () => save(load().filter(item => item.id !== id)) };
+        return {
+            id,
+            async post(url, payload, readBody) {
+                // Allow the server's 60-second public work limit, plus time for the receipt.
+                // A stalled body is just as uncertain as a lost connection before the headers.
+                const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+                let timer: number | undefined;
+                try {
+                    const request = fetch(url, {
+                        method: "POST", redirect: "error", signal: controller?.signal ?? null,
+                        headers: {
+                            "Idempotency-Key": id,
+                            ...(payload && { "Content-Type": "application/json", "Accept": "application/json" })
+                        },
+                        body: payload ? JSON.stringify(payload) : null
+                    }).then(async response => ({ response, body: await readBody(response) }));
+                    const deadline = new Promise<never>((_, reject) => {
+                        timer = window.setTimeout(() => {
+                            controller?.abort();
+                            reject(new Error("Request timed out"));
+                        }, 65000);
+                    });
+                    return await Promise.race([request, deadline]);
+                } finally {
+                    window.clearTimeout(timer);
+                }
+            },
+            confirmed: () => save(load().filter(item => item.id !== id))
+        };
     };
 })();

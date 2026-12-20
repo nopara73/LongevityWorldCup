@@ -91,6 +91,11 @@ jobs:
     - name: Type-check and build frontend
       working-directory: LongevityWorldCup.Website
       run: npm run build
+    - name: Verify the ChatGPT plugin package and calculator parity
+      working-directory: LongevityWorldCup.Website
+      env:
+        PYTHON: python3
+      run: npm run test:plugin
     - name: Verify generated frontend assets stay untracked
       shell: bash
       run: |

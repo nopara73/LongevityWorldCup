@@ -18,6 +18,48 @@ public sealed class InternalToolsDashboardBrowserTests(
     private const string Statistics = "/internal/site-statistics.html";
     private const string Designer = "/internal/custom-event-designer.html";
 
+    [Fact]
+    public async Task Designer_MentionKeyboardSelectionLetsYouContinueWritingAndTabAway()
+    {
+        await using var context = await NewContextAsync(1440, ColorScheme.Light);
+        var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
+        await page.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """[{"AthleteSlug":"team-ada","Name":"Ada"},{"AthleteSlug":"team-ben","Name":"Ben"}]"""
+        }));
+        await page.GotoAsync(Designer);
+        await page.WaitForFunctionAsync("() => athleteMentionIndex.has('team-ben')");
+        await PauseBrowserClockAsync(page);
+
+        var editor = page.Locator("#contentInput");
+        var suggestions = page.Locator("#mentionSuggestions");
+        await editor.FillAsync("Welcome ");
+        await page.Locator("#insertMentionBtn").ClickAsync();
+        await Assertions.Expect(suggestions).ToBeVisibleAsync();
+        await page.Keyboard.TypeAsync("team");
+        await Assertions.Expect(suggestions).ToBeVisibleAsync();
+        await editor.PressAsync("Escape");
+        await Assertions.Expect(suggestions).ToBeHiddenAsync();
+        // A queued selection from the toolbar can arrive after dismissal.
+        await editor.DispatchEventAsync("select");
+        await Assertions.Expect(suggestions).ToBeHiddenAsync();
+
+        await editor.PressAsync("-");
+        // Deliver the toolbar's deferred blur after the editor has regained focus.
+        await page.Clock.RunForAsync(1);
+        await Assertions.Expect(suggestions).ToBeVisibleAsync();
+        await editor.PressAsync("ArrowDown");
+        await editor.PressAsync("Enter");
+        await Assertions.Expect(suggestions).ToBeHiddenAsync();
+        await page.Keyboard.TypeAsync("!");
+        await editor.PressAsync("Tab");
+        await Assertions.Expect(editor).Not.ToBeFocusedAsync();
+        await Assertions.Expect(editor).ToHaveValueAsync("Welcome [mention](team-ben)!");
+        await Assertions.Expect(page.Locator("#eventContentPreview")).ToHaveTextAsync("Welcome Ben!");
+    }
+
     [Theory]
     [InlineData(1440, ColorScheme.Light)]
     [InlineData(1440, ColorScheme.Dark)]

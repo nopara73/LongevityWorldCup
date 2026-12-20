@@ -859,14 +859,16 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     const renderedCheckInDays = new WeakMap<HTMLFormElement, string>();
     const checkInResetUndo = new Map<string, { values: CheckInFormDraft; photos: File[] }>();
     const checkInErrors = new Map<string, { label: "Not saved" | "Save unconfirmed" | "Saved"; message: string }>();
+    interface CheckInReceipt { received: boolean; photoNames: string[] }
     interface CheckInSubmission {
         id: string;
         values: string;
         photos: File[];
         savedPhotoCount: number;
-        previouslySavedPhotos: Set<File>;
+        previouslySavedPhotos: Map<File, string | undefined>;
+        confirmedRemovals: Set<string>;
         removedPhotoNames: string[];
-        receipt: "unchecked" | "unknown" | "received";
+        receipt: "unchecked" | "unknown" | CheckInReceipt;
     }
     const checkInSubmissions = new Map<string, CheckInSubmission>();
     let checkInSaving: { key: string; day: number } | null = null;
@@ -4018,6 +4020,11 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         </svg>`;
     }
 
+    // Older multipart captions can still contain CRLF, even after a receipt refresh.
+    function textareaText(text: string | null | undefined): string {
+        return (text ?? "").replace(/\r\n?/g, "\n");
+    }
+
     function discussionCharacterLimit(originalBody = ""): number {
         const row = publicState?.leaderboard.find(candidate => candidate.participantId === participantState?.participant.id);
         const limit = row?.characterAllowance?.limit ?? 146 + Math.min(154, Math.max(0, row?.totalPoints || 0));
@@ -4050,7 +4057,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const draft = checkInDrafts.get(checkInDraftKey(day));
         const practice = day.countsForScore === false;
         const hasExisting = !!day.existing;
-        const note = (existing.note || "").trim();
+        const note = textareaText(existing.note).trim();
         const savedImages = Array.isArray(existing.images) ? existing.images : [];
         const savedImageHtml = editableSavedPhotosHtml(savedImages, String(day.challengeDay), draft?.removedPhotoNames);
         const photoSlotsLeft = Math.max(0, MAX_NOTE_PHOTOS - savedImages.length);
@@ -6106,7 +6113,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
     function updateAdviceStoryCount(textarea: HTMLTextAreaElement, count: HTMLElement, allowance?: number): boolean {
         const limit = Math.max(2000, allowance ?? discussionCharacterLimit());
-        const length = textarea.value.length;
+        const length = textarea.value.trim().length;
         const over = Math.max(0, length - limit);
         updateControlText(count, over ? `${over} over` : `${length}/${limit}`);
         count.setAttribute("aria-label", over ? `${over} characters over the limit` : `${length} of ${limit} characters`);
@@ -6413,12 +6420,13 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             unanswered?.querySelector<HTMLInputElement>(".lmx-answer-input")?.focus();
             return;
         }
-        if (draft.note.length > checkInCharacterLimit(form)) {
+        const note = draft.note.trim();
+        if (note.length > checkInCharacterLimit(form)) {
             updateCheckInSaveState(form);
             form.querySelector<HTMLTextAreaElement>("textarea")?.focus();
             return;
         }
-        const values = JSON.stringify({ ...draft, note: draft.note.trim() });
+        const values = JSON.stringify({ ...draft, note });
         checkInSaving = { key, day: Number(form.dataset.day) };
         checkInErrors.delete(key);
         // Optimistic: the day reads as saved and lands on the dashboard and board at once.
@@ -6436,9 +6444,22 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             const habitsChanged = QUESTIONS.some(question => submittedDay.existing?.[question.key] !== draft[question.key]);
             const quoteBucket = habitsChanged ? selectQuoteBucket(draft) : null;
             const notePhotos = getPendingNotePhotos(form);
-            const retained = (submittedDay.existing?.images || []).filter(image => !draft.removedPhotoNames.includes(photoName(image)));
-            const submission = await prepareCheckInSubmission(key, currentAccessToken, values, notePhotos, retained.length, draft.removedPhotoNames);
+            const savedNames = (submittedDay.existing?.images || []).map(photoName);
+            const submission = await prepareCheckInSubmission(key, currentAccessToken, values, notePhotos, savedNames, draft.removedPhotoNames);
             if (accessToken !== currentAccessToken) return;
+            // Undo can race a lost reply. A receipt proves the original was deleted,
+            // and the old thumbnail cannot supply the file for a new upload.
+            const missing = savedNames.filter(name => submission.confirmedRemovals.has(name) && !draft.removedPhotoNames.includes(name));
+            if (missing.length) {
+                const existing = participantState.eligibleDays.find(day => checkInDraftKey(day) === key)?.existing;
+                if (existing) {
+                    existing.images = existing.images.filter(image => !submission.confirmedRemovals.has(photoName(image)));
+                    renderParticipant(participantState);
+                }
+                throw new Error(missing.length === 1
+                    ? "The previous save removed a photo. Add it again to restore it."
+                    : `The previous save removed ${missing.length} photos. Add them again to restore them.`);
+            }
             const uploadPhotos = submission.photos.filter(photo => !submission.previouslySavedPhotos.has(photo));
             const payload: CheckInPayload = {
                 accessToken: currentAccessToken,
@@ -6447,9 +6468,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 exercise: draft.exercise,
                 nutrition: draft.nutrition,
                 vices: draft.vices,
-                note: draft.note.trim() || null,
+                note: note || null,
                 submissionId: submission.id,
-                removedPhotoNames: draft.removedPhotoNames
+                removedPhotoNames: submission.removedPhotoNames
             };
             let result = await saveCheckInWithRecovery(payload, uploadPhotos, submission);
             // Whole snapshots can arrive after a newer timezone or discussion response.
@@ -6468,12 +6489,12 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 ?.cells.find(cell => cell.challengeDay === payload.challengeDay && cell.checkedIn) : null;
             const historyNote = closedDay ? result.notes.find(note => note.participantId === currentParticipantId && note.challengeDay === payload.challengeDay) : null;
             const confirmed = saved || history;
-            const confirmedNote = saved?.note || historyNote?.note || "";
+            const confirmedNote = textareaText(saved?.note ?? historyNote?.note).trim();
             const confirmedImages = saved?.images || historyNote?.images || [];
             if (result.participant.id !== currentParticipantId || !confirmed ||
                 QUESTIONS.some(question => confirmed[question.key] !== draft[question.key]) ||
-                confirmedNote.trim() !== draft.note.trim() || confirmedImages.length < submission.savedPhotoCount + uploadPhotos.length ||
-                confirmedImages.some(image => draft.removedPhotoNames.includes(photoName(image)))) {
+                confirmedNote !== note || confirmedImages.length < submission.savedPhotoCount + uploadPhotos.length ||
+                confirmedImages.some(image => payload.removedPhotoNames.includes(photoName(image)) || submission.confirmedRemovals.has(photoName(image)))) {
                 throw invalidApiResponse(`${API}/check-in`);
             }
             clearPendingNotePhotos(key);
@@ -6496,7 +6517,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             const ownPost = result.notes.find(note => note.participantId === currentParticipantId && note.challengeDay === payload.challengeDay);
             if (ownPost) result.updatedDiscussionThread = ownPost;
             acceptParticipantState(result);
-            if (!confirmedNote.trim() && !confirmedImages.length &&
+            if (!confirmedNote && !confirmedImages.length &&
                 !result.notes.some(note => note.participantId === result.participant.id && note.challengeDay === payload.challengeDay && note.advice)) {
                 const postKey = discussionPermalink({ participantId: result.participant.id, challengeDay: payload.challengeDay, systemPostId: null });
                 forgetDiscussionPost(postKey);
@@ -6516,7 +6537,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                     (err instanceof ApiTransportError && err.httpStatus >= 200 && err.httpStatus < 300))) {
                     attempt.receipt = "unknown";
                 }
-                if (attempt?.receipt === "received") checkInErrors.set(key, { label: "Saved", message: "Retry to refresh this day." });
+                if (typeof attempt?.receipt === "object") checkInErrors.set(key, { label: "Saved", message: "Retry to refresh this day." });
                 else if (attempt?.receipt === "unknown" || err instanceof UnconfirmedCheckInError || isTemporaryCheckInFailure(err)) {
                     checkInErrors.set(key, { label: "Save unconfirmed", message: err instanceof UnconfirmedCheckInError ? err.message : "Your draft is here. Retry to check." });
                 } else checkInErrors.set(key, { label: "Not saved", message: messageOf(err) });
@@ -6546,20 +6567,20 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return typeof status === "number" && [0, 408, 500, 502, 503, 504].includes(status);
     }
 
-    async function checkInReceipt(token: string, submissionId: string): Promise<boolean> {
-        try { return await postJson(`${API}/check-in/receipt`, { accessToken: token, submissionId }); }
+    async function checkInReceipt(token: string, submissionId: string): Promise<CheckInReceipt> {
+        try { return await postJson(`${API}/check-in/receipt`, { accessToken: token, submissionId, includePhotoNames: true }); }
         catch (error) {
             if (isTemporaryCheckInFailure(error)) throw error;
             throw new UnconfirmedCheckInError(messageOf(error));
         }
     }
 
-    async function prepareCheckInSubmission(key: string, token: string, values: string, photos: File[], savedPhotoCount: number, removedNames: string[]): Promise<CheckInSubmission> {
+    async function prepareCheckInSubmission(key: string, token: string, values: string, photos: File[], savedNames: string[], removedNames: string[]): Promise<CheckInSubmission> {
         const previous = checkInSubmissions.get(key);
         if (previous && photos.length) {
             // A picker creates a new File when the same picture is reattached. Compare
             // upload bytes only for replacements, never on first submit or while typing.
-            const candidates = [...new Set([...previous.photos, ...previous.previouslySavedPhotos])]
+            const candidates = [...new Set([...previous.photos, ...previous.previouslySavedPhotos.keys()])]
                 .filter(file => !photos.includes(file));
             if (candidates.length && photos.some(file => !previous.photos.includes(file))) {
                 const hash = async (file: File) => discussionPhotoHash(await prepareNotePhotoFile(file));
@@ -6576,18 +6597,37 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         }
         if (previous && previous.values === values && previous.photos.length === photos.length && previous.photos.every((photo, i) => photo === photos[i])) return previous;
 
-        const previouslySavedPhotos = new Set(previous?.previouslySavedPhotos);
-        if (previous) {
-            const additionalRemovals = removedNames.filter(name => !previous.removedPhotoNames.includes(name)).length;
-            const retainedCount = previous.savedPhotoCount - additionalRemovals;
-            // An edit needs a new ID, but photos from an accepted earlier attempt are already attached.
-            if (previous.receipt === "received" || (previous.receipt === "unknown" && await checkInReceipt(token, previous.id))) {
+        const previouslySavedPhotos = new Map(previous?.previouslySavedPhotos);
+        const confirmedRemovals = new Set(previous?.confirmedRemovals);
+        if (previous && previous.receipt !== "unchecked") {
+            const receipt = previous.receipt === "unknown" ? await checkInReceipt(token, previous.id) : previous.receipt;
+            if (receipt.received) {
+                // Match the receipt to the files sent in that request, never to positions in a later post.
+                previous.removedPhotoNames.forEach(name => confirmedRemovals.add(name));
+                for (const file of previouslySavedPhotos.keys()) {
+                    if (!previous.photos.includes(file)) previouslySavedPhotos.delete(file);
+                }
                 const uploaded = previous.photos.filter(photo => !previouslySavedPhotos.has(photo));
-                savedPhotoCount = Math.max(savedPhotoCount, retainedCount + uploaded.length);
-                uploaded.forEach(photo => previouslySavedPhotos.add(photo));
+                uploaded.forEach((photo, i) => previouslySavedPhotos.set(photo, receipt.photoNames[i]));
             }
         }
-        const submission: CheckInSubmission = { id: window.crypto.randomUUID(), values, photos: [...photos], savedPhotoCount, previouslySavedPhotos, removedPhotoNames: removedNames, receipt: "unchecked" };
+        const removals = new Set(removedNames.filter(name => !confirmedRemovals.has(name)));
+        const retained = new Set(savedNames.filter(name => !removals.has(name) && !confirmedRemovals.has(name)));
+        let unnamedPhotos = 0;
+        for (const [file, name] of previouslySavedPhotos) {
+            if (photos.includes(file)) {
+                if (name) retained.add(name);
+                else unnamedPhotos++; // Older receipts only confirm that the submission was saved.
+            } else {
+                if (!name) throw new UnconfirmedCheckInError("Refresh this day to remove the saved photo.");
+                removals.add(name);
+                retained.delete(name);
+            }
+        }
+        const submission: CheckInSubmission = {
+            id: window.crypto.randomUUID(), values, photos: [...photos], savedPhotoCount: retained.size + unnamedPhotos,
+            previouslySavedPhotos, confirmedRemovals, removedPhotoNames: [...removals], receipt: "unchecked"
+        };
         if (accessToken === token) checkInSubmissions.set(key, submission);
         return submission;
     }
@@ -6601,9 +6641,12 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             try {
                 if (recoveryDeadline !== undefined) {
                     // A dropped response can hide a committed upload. Only send the photos again after a receipt miss.
-                    if (submission.receipt !== "received" && await checkInReceipt(payload.accessToken, payload.submissionId)) submission.receipt = "received";
+                    if (typeof submission.receipt !== "object") {
+                        const receipt = await checkInReceipt(payload.accessToken, payload.submissionId);
+                        if (receipt.received) submission.receipt = receipt;
+                    }
                     if (accessToken !== payload.accessToken) break;
-                    if (submission.receipt === "received") return await postJson(`${API}/participant`, { token: payload.accessToken });
+                    if (typeof submission.receipt === "object") return await postJson(`${API}/participant`, { token: payload.accessToken });
                 }
                 submission.receipt = "unchecked";
                 return photos.length ? await postCheckInWithPhotos(payload, photos) : await postJson(`${API}/check-in`, payload);
@@ -6683,7 +6726,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             if (undo.photos.length) pendingNotePhotos.set(key, undo.photos);
             checkInResetUndo.delete(key);
         } else return;
-        checkInErrors.delete(key);
+        // Reset restores the last local snapshot. An interrupted edit may have
+        // changed the saved day, so keep Retry available to check its receipt.
+        const attempt = checkInSubmissions.get(key);
+        if (form.dataset.saved !== "true" || !attempt || attempt.receipt === "unchecked") checkInErrors.delete(key);
         const feedback = form.querySelector<HTMLElement>("[data-photo-feedback]");
         if (feedback) feedback.textContent = "";
         const note = form.querySelector<HTMLTextAreaElement>("textarea");
@@ -6715,7 +6761,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const saved = !changed && form.dataset.saved === "true" && !checkInErrors.has(key);
         const savingThisDay = checkInSaving?.key === key;
         const note = form.querySelector<HTMLTextAreaElement>("textarea");
-        const noteLength = draft.note.length;
+        const noteLength = draft.note.trim().length;
         const characterLimit = checkInCharacterLimit(form);
         if (note) {
             const editor = note.parentElement;
@@ -7174,7 +7220,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const open = discussionPostEditors.get(key);
         if (open) { open.querySelector("textarea")?.focus(); return; }
 
-        const original = note.note || "";
+        const original = textareaText(note.note);
         const limit = discussionCharacterLimit(original);
         const id = `lmx-post-edit-${note.challengeDay}`;
         const form = document.createElement("form");
@@ -7208,11 +7254,12 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         };
         const update = () => {
             const pending = getPendingNotePhotos(form);
-            const changed = input.value.trim() !== original || removedPhotoNames(form).length > 0 || pending.length > 0;
-            const emptyThread = !input.value.trim() && !pending.length && !note.advice && effectiveDiscussionReplyCount(note) > 0 &&
+            const body = input.value.trim();
+            const changed = body !== original || removedPhotoNames(form).length > 0 || pending.length > 0;
+            const emptyThread = !body && !pending.length && !note.advice && effectiveDiscussionReplyCount(note) > 0 &&
                 !form.querySelector("[data-saved-photo]:not([data-removed])");
-            count.textContent = `${input.value.length}/${limit}`;
-            const over = input.value.length > limit;
+            count.textContent = `${body.length}/${limit}`;
+            const over = body.length > limit;
             input.setAttribute("aria-invalid", String(over));
             const unavailable = unavailableDiscussionThreads.has(key);
             status.textContent = unavailable ? "This discussion is no longer available. Your draft is kept."
@@ -7257,7 +7304,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 const retained = note.images.filter(image => !removed.includes(photoName(image)));
                 if (result.participant.id !== note.participantId ||
                     (updated && (updated.participantId !== note.participantId || updated.challengeDay !== note.challengeDay)) ||
-                    (updated?.note || "").replace(/\r\n/g, "\n") !== body ||
+                    textareaText(updated?.note) !== body ||
                     !confirmsDiscussionPhotos(updated?.images, retained.length + files.length, removed)) {
                     throw new Error("Couldn’t confirm the changes. Your draft is kept.");
                 }
@@ -7265,7 +7312,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 if (token !== accessToken || result.participant.id !== note.participantId) return;
                 const day = result.eligibleDays.find(day => day.challengeDay === note.challengeDay);
                 const draft = day && checkInDrafts.get(checkInDraftKey(day, result.participant.id));
-                if (draft && draft.note.trim() === original) draft.note = result.updatedDiscussionThread?.note || "";
+                if (draft && draft.note.trim() === original) draft.note = textareaText(result.updatedDiscussionThread?.note);
                 const restoreFocus = form.contains(document.activeElement) || document.activeElement === document.body;
                 close();
                 acceptParticipantState(result);
@@ -7836,7 +7883,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 const draft = readStoredDiscussionDraft(value, owner);
                 if (!draft) continue;
                 const saved = findDiscussionReply(draft.editReplyId || draft.replyId);
-                if (saved?.body === draft.body.trim()) {
+                if (saved && textareaText(saved.body) === draft.body.trim()) {
                     if (draft.editReplyId) {
                         const removalPending = saved.images?.some(image => draft.removedPhotoNames?.includes(photoName(image)));
                         if (!draft.needsPhotos && !removalPending) continue;
@@ -7846,12 +7893,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             }
             const active = typeof stored.active === "string" ? discussionDrafts.get(stored.active) : null;
             if (active) {
-                const destination = `${discussionPermalink({ participantId: active.postParticipantId, challengeDay: active.challengeDay, systemPostId: active.systemPostId })}${active.editReplyId ? `/reply/${encodeURIComponent(active.editReplyId)}` : ""}`;
-                const hash = new URL(destination, location.origin).hash;
-                if (!location.hash || location.hash.startsWith(new URL(discussionPermalink({ participantId: active.postParticipantId,
-                    challengeDay: active.challengeDay, systemPostId: active.systemPostId }), location.origin).hash)) {
+                const post = discussionPermalink({ participantId: active.postParticipantId, challengeDay: active.challengeDay, systemPostId: active.systemPostId });
+                const postHash = new URL(post, location.origin).hash;
+                if (!location.hash || location.hash === postHash || location.hash.startsWith(`${postHash}/`)) {
                     activeDiscussionDraft = { key: active.key, surface: "notes" };
-                    if (!location.hash) history.replaceState(history.state, "", `${location.pathname}${location.search}${hash}`);
+                    if (!location.hash) {
+                        const hash = active.editReplyId ? `${postHash}/reply/${encodeURIComponent(active.editReplyId)}` : postHash;
+                        history.replaceState(history.state, "", `${location.pathname}${location.search}${hash}`);
+                    }
                 }
             }
         } catch {
@@ -8129,8 +8178,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (discussionDraftArchived(draft, advice)) return false;
         if (draft.isAdvice && !canGiveDiscussionAdvice(advice, draft.postParticipantId)) return false;
         const hasPhotos = !!draft.photos?.length || keptReplyPhotos(draft).length > 0;
-        return !draft.needsPhotos && draft.body.length <= discussionCharacterLimit(draft.originalBody) && (!!draft.body.trim() || hasPhotos) &&
-            (draft.body.trim() !== draft.originalBody || !!draft.photos?.length || !!draft.removedPhotoNames?.length);
+        const body = draft.body.trim();
+        return !draft.needsPhotos && body.length <= discussionCharacterLimit(draft.originalBody) && (!!body || hasPhotos) &&
+            (body !== draft.originalBody || !!draft.photos?.length || !!draft.removedPhotoNames?.length);
     }
 
     function keptReplyPhotos(draft: DiscussionDraft): CheckInImage[] {
@@ -8239,7 +8289,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             else if (!mentioned.has(reply.participantId)) {
                 const prefix = `@${recipient.displayName} `;
                 if (mentioned.size >= MAX_NOTE_MENTIONS) draft.notice = "Five-participant mention limit reached. Your draft is unchanged.";
-                else if (draft.body.length + prefix.length > discussionCharacterLimit(draft.originalBody)) draft.notice = "Make room in your draft to add this @mention.";
+                else if ((prefix + draft.body).trim().length > discussionCharacterLimit(draft.originalBody)) draft.notice = "Make room in your draft to add this @mention.";
                 else {
                     draft.body = prefix + draft.body;
                     draft.selectionStart += prefix.length;
@@ -8277,7 +8327,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         let draft = discussionDrafts.get(key);
         if (!draft) {
             const thread = button.closest<HTMLElement>("article[data-discussion-post-participant-id]");
-            const body = reply?.body || "";
+            const body = textareaText(reply?.body);
             draft = {
                 key, participantId: participantState.participant.id,
                 postParticipantId: String(thread?.dataset.discussionPostParticipantId || ""),
@@ -8602,7 +8652,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             textarea.style.height = `${Math.min(textarea.scrollHeight + 2, parseFloat(getComputedStyle(textarea).maxHeight))}px`;
         }
         const count = composer.querySelector<HTMLElement>("[data-reply-count]")!;
-        const length = draft.body.length;
+        const length = draft.body.trim().length;
         const characterLimit = discussionCharacterLimit(draft.originalBody);
         const over = Math.max(0, length - characterLimit);
         textarea.dataset.characterLimit = String(characterLimit);
@@ -8611,7 +8661,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         count.setAttribute("aria-label", over ? `${over} characters over the limit` : `${length} of ${characterLimit} characters`);
         count.classList.toggle("over-limit", over > 0);
         if (textarea.getAttribute("aria-invalid") !== String(over > 0)) textarea.setAttribute("aria-invalid", String(over > 0));
-        count.classList.toggle("at-limit", draft.body.length >= characterLimit);
+        count.classList.toggle("at-limit", length >= characterLimit);
         const submit = composer.querySelector<HTMLButtonElement>("[data-reply-action='submit']")!;
         const disabled = !!discussionMutation || !discussionDraftCanSubmit(draft);
         if (submit.disabled !== disabled) submit.disabled = disabled;
@@ -8832,7 +8882,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 } else updated = await postJson(`${API}/discussion/replies/edit`, payload);
                 if (accessToken !== currentAccessToken || participantState?.participant.id !== draft.participantId) return;
                 if (updated.id !== draft.editReplyId || updated.participantId !== draft.participantId || updated.isDeleted ||
-                    updated.body.replace(/\r\n/g, "\n") !== body ||
+                    textareaText(updated.body) !== body ||
                     !confirmsDiscussionPhotos(updated.images, keptReplyPhotos(draft).length + (draft.photos?.length || 0), draft.removedPhotoNames)) {
                     throw invalidApiResponse(`${API}/discussion/replies/edit`);
                 }
@@ -8894,7 +8944,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 const replyChanged = hasProperties(err, "status") && err.status === 409 && hasStringProperty(err, "currentBody");
                 if (draft.editReplyId && replyChanged) {
                     const reply = findDiscussionReply(draft.editReplyId);
-                    if (reply?.body === draft.originalBody) replaceDiscussionReplyEverywhere({ ...reply, body: err.currentBody });
+                    if (reply && textareaText(reply.body) === draft.originalBody) replaceDiscussionReplyEverywhere({ ...reply, body: err.currentBody });
                     if (participantState) renderParticipantDiscussion(participantState);
                 } else if (hasProperties(err, "status") && err.status === 409) {
                     try { await refreshDiscussionState(); } catch { /* Preserve the draft even if recovery is offline. */ }
@@ -10418,7 +10468,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
     async function postJson(url: `${typeof API}/signup` | `${typeof API}/resend` | `${typeof API}/stop-emails`, payload: object): Promise<EmailActionResult>;
     async function postJson(url: `${typeof API}/confirm`, payload: object): Promise<AccessResult>;
-    async function postJson(url: `${typeof API}/check-in/receipt`, payload: object): Promise<boolean>;
+    async function postJson(url: `${typeof API}/check-in/receipt`, payload: object): Promise<CheckInReceipt>;
     async function postJson(url: `${typeof API}/discussion/replies/page`, payload: object): Promise<DiscussionReplyPage>;
     async function postJson(url: `${typeof API}/discussion/feed`, payload: object): Promise<DiscussionFeedPage>;
     async function postJson(url: `${typeof API}/discussion/thread`, payload: object): Promise<DiscussionThreadResult>;
@@ -10441,7 +10491,11 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             },
             body: JSON.stringify(payload)
         }, url === `${API}/check-in/receipt` ? 5000 : REQUEST_TIMEOUT_MS);
-        if (url === `${API}/check-in/receipt` && typeof data !== "boolean") throw invalidApiResponse(url);
+        if (url === `${API}/check-in/receipt`) {
+            if (typeof data === "boolean") return { received: data, photoNames: [] };
+            if (!hasProperties(data, "received", "photoNames") || typeof data.received !== "boolean" ||
+                !Array.isArray(data.photoNames) || !data.photoNames.every(name => typeof name === "string")) throw invalidApiResponse(url);
+        }
         if ((url === `${API}/signup` || url === `${API}/resend` || url === `${API}/stop-emails`) && !isEmailActionResult(data)) {
             throw new ApiTransportError("Couldn’t confirm the email was sent. Try again.");
         }

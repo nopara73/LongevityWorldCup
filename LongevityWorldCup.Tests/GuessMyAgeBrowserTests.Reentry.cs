@@ -239,7 +239,7 @@ public sealed class GuessMyAgeReentryBrowserTests(
             """,
             ProfileImageB);
         await page.WaitForFunctionAsync(
-            "() => document.getElementById('gmaRange')?.disabled === false && document.getElementById('gmaRange').value === '33'");
+            "() => document.getElementById('gmaRange')?.disabled === false && document.getElementById('gmaRange').value === '0'");
         Assert.True(await page.Locator("#gmaRange").EvaluateAsync<bool>(
             "element => element === document.activeElement"));
 
@@ -259,7 +259,7 @@ public sealed class GuessMyAgeReentryBrowserTests(
                     && modalContent.dataset.profileImageId === args.imageB
                     && modalContent.classList.contains('guess-mode')
                     && !modalContent.classList.contains('gma-result-ready')
-                    && document.getElementById('gmaRange').value === '33'
+                    && document.getElementById('gmaRange').value === '0'
                     && document.getElementById('gmaRange').disabled === false
                     && !document.getElementById('gmaRealBubble')
                     && document.getElementById('gmaStatus').hidden;
@@ -334,7 +334,7 @@ public sealed class GuessMyAgeReentryBrowserTests(
             }
             """);
         await page.WaitForFunctionAsync(
-            "() => document.getElementById('gmaRange')?.disabled === false && document.getElementById('gmaRange').value === '33' && !document.getElementById('gmaRealBubble')");
+            "() => document.getElementById('gmaRange')?.disabled === false && document.getElementById('gmaRange').value === '0' && !document.getElementById('gmaRealBubble')");
         Assert.Equal(
             0,
             await page.Locator(".gma-exact-jackpot, .gma-exact-confetti-canvas, .gma-exact-time-icon, .gma-exact-target").CountAsync());

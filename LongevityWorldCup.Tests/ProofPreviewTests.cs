@@ -141,6 +141,7 @@ public sealed class ProofPreviewTests : IDisposable
             Assert.InRange(file.Length, 1, 32 * 1024 * 1024);
             using var stream = file.OpenRead();
             var info = ImageInput.Identify(stream);
+            Assert.Contains(file.Extension[1..], info.Metadata.DecodedImageFormat!.FileExtensions, StringComparer.OrdinalIgnoreCase);
             Assert.InRange((long)info.Width * info.Height, 1, 40_000_000);
         }
 

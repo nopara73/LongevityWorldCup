@@ -1,3 +1,6 @@
+using System.Collections.Frozen;
+using System.Text.Json;
+
 namespace LongevityWorldCup.Website.Middleware
 {
     internal static class RouteCanonicalization
@@ -20,6 +23,29 @@ namespace LongevityWorldCup.Website.Middleware
             context.Response.Redirect(location, permanent: true,
                 preserveMethod: !HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method));
             return true;
+        }
+
+        // Only the published names that changed during proof optimization are aliases.
+        private static readonly FrozenDictionary<string, string> ProofExtensions = LoadProofExtensions();
+
+        private static FrozenDictionary<string, string> LoadProofExtensions()
+        {
+            using var stream = typeof(RouteCanonicalization).Assembly.GetManifestResourceStream("proof-image-aliases.json")
+                ?? throw new InvalidOperationException("The embedded proof alias catalog is missing.");
+            var extensions = JsonSerializer.Deserialize<Dictionary<string, string>>(stream)
+                ?? throw new InvalidOperationException("The embedded proof alias catalog is empty.");
+            return extensions.ToFrozenDictionary(StringComparer.Ordinal);
+        }
+
+        internal static string? LegacyProofTarget(PathString path)
+        {
+            if (!path.StartsWithSegments("/athletes", StringComparison.Ordinal, out var proof)
+                && !path.StartsWithSegments("/api/proof-previews", StringComparison.Ordinal, out proof))
+                return null;
+
+            return proof.Value is { } key && ProofExtensions.TryGetValue(key, out var extension)
+                ? Path.ChangeExtension(path.Value, extension)
+                : null;
         }
 
         // Keep public paths, their templates, and every historical alias together.

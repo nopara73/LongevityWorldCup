@@ -135,7 +135,7 @@
  }
  .fade-out{ opacity:0; transition:opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease); }
  /* The footer is a directory of forfeited entries, outside the ranked body. */
- #athleteLeaderboard > table:has(> .leaderboard-archives tr:not([hidden])):not(:has(> tbody tr:not([hidden]))) > thead{ display:none; }
+ #athleteLeaderboard > table > thead[hidden]{ display:none; }
  #athleteLeaderboard .leaderboard-archives td{ padding:0; border:0; }
  .archive-entry{
      display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--lwc-space-3);

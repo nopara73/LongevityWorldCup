@@ -26,7 +26,7 @@ public sealed class TelegramIntegrationTests
         var clock = new TestClock(DateTimeOffset.UtcNow);
         SocialDeliveryStore.InitializeChannel(fixture.Database, SocialDeliveryStore.Telegram);
         var id = fixture.InsertEvent(EventType.DonationReceived, "tx[recent] sats[8455]", clock.Now.UtcDateTime);
-        var oldId = fixture.InsertEvent(EventType.DonationReceived, "tx[older] sats[20000]", clock.Now.UtcDateTime.AddDays(-8));
+        var oldId = fixture.InsertEvent(EventType.DonationReceived, "tx[older] sats[20000]", clock.Now.UtcDateTime.AddDays(-4));
         var requests = 0;
         var service = CreateService(fixture, clock, async request =>
         {
@@ -50,21 +50,24 @@ public sealed class TelegramIntegrationTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task RoutineAwardsAreSkippedIncludingPreviouslyPreparedPosts(bool prepared)
+    [InlineData(EventType.BadgeAward, "slug[majoros_gabor] badge[Pheno Age best improvement] cat[Global] val[] place[1]")]
+    [InlineData(EventType.NewRank, "slug[alice] rank[2]")]
+    [InlineData(EventType.NewRank, "slug[alice] rank[3]")]
+    [InlineData(EventType.AthleteCountMilestone, "athletes[256]")]
+    public async Task RoutineUpdatesAreSkippedIncludingPreviouslyPreparedPosts(EventType type, string text)
     {
         using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
         var clock = new TestClock(DateTimeOffset.UtcNow);
         SocialDeliveryStore.InitializeChannel(fixture.Database, SocialDeliveryStore.Telegram);
-        var id = fixture.InsertEvent(EventType.BadgeAward,
-            "slug[majoros_gabor] badge[Pheno Age best improvement] cat[Global] val[] place[1]", clock.Now.UtcDateTime);
+        var id = fixture.InsertEvent(type, text, clock.Now.UtcDateTime);
+        var prepared = fixture.InsertEvent(type, text, clock.Now.UtcDateTime);
         var store = new SocialDeliveryStore(fixture.Database);
-        if (prepared) store.Prepare(SocialDeliveryStore.Telegram, id, JsonSerializer.Serialize("An old spotlight"), "majoros_gabor", clock.Now);
+        store.Prepare(SocialDeliveryStore.Telegram, prepared, JsonSerializer.Serialize("An old spotlight"), null, clock.Now);
         var requests = 0;
         var service = CreateService(fixture, clock, _ => { requests++; throw new InvalidOperationException("Unexpected Telegram send"); });
 
-        await service.DispatchAsync(customOnly: prepared);
+        await service.DispatchAsync(customOnly: true);
+        Assert.Equal("skipped", Delivery(fixture, prepared).Status);
         await service.DispatchAsync(customOnly: false);
 
         Assert.Equal(0, requests);
@@ -76,6 +79,66 @@ public sealed class TelegramIntegrationTests
             cmd.Parameters.AddWithValue("@id", id);
             Assert.Equal(nameof(SocialEventSkipReason.RoutineConversationUpdate), cmd.ExecuteScalar());
         });
+    }
+
+    [Fact]
+    public async Task ALeaderGetsThreeDaysBeforeTheNextAutomaticPostEvenAcrossRestarts()
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create(seedLeaderboardAssets: true);
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        SocialDeliveryStore.InitializeChannel(fixture.Database, SocialDeliveryStore.Telegram);
+        var leader = fixture.Athletes.GetLeagueSlugsInRankOrder("ultimate").First();
+        var id = fixture.InsertEvent(EventType.NewRank, $"slug[{leader}] rank[1]", clock.Now.UtcDateTime);
+        var requests = 0;
+        Task<HttpResponseMessage> Send(HttpRequestMessage request)
+        {
+            requests++;
+            return Task.FromResult(Json(HttpStatusCode.OK, """{"ok":true,"result":{"message_id":42,"chat":{"id":-1001234567890,"type":"channel"}}}"""));
+        }
+
+        await CreateService(fixture, clock, Send).DispatchAsync(customOnly: false);
+        Assert.Equal("sent", Delivery(fixture, id).Status);
+        clock.Now = clock.Now.AddHours(72).AddSeconds(-1);
+        var service = CreateService(fixture, clock, Send);
+        var quiet = fixture.InsertEvent(EventType.DonationReceived, "tx[quiet] sats[8455]", clock.Now.UtcDateTime);
+        await service.DispatchAsync(customOnly: false);
+        Assert.Equal("skipped", Delivery(fixture, quiet).Status);
+        clock.Now = clock.Now.AddSeconds(1);
+        await service.DispatchAsync(customOnly: false);
+        Assert.Equal(1, requests);
+
+        var fresh = fixture.InsertEvent(EventType.AthleteCountMilestone, "athletes[500]", clock.Now.UtcDateTime);
+        await service.DispatchAsync(customOnly: false);
+        Assert.Equal(2, requests);
+        Assert.Equal("sent", Delivery(fixture, fresh).Status);
+    }
+
+    [Fact]
+    public async Task ExplicitCustomPostTakesPriorityAndPreventsAnAutomaticRetryFromFollowingIt()
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        SocialDeliveryStore.InitializeChannel(fixture.Database, SocialDeliveryStore.Telegram);
+        var retry = fixture.InsertEvent(EventType.DonationReceived, "tx[recent] sats[8455]", clock.Now.UtcDateTime);
+        var requests = 0;
+        var service = CreateService(fixture, clock, _ => Task.FromResult(++requests == 1
+            ? Json(HttpStatusCode.TooManyRequests, """{"ok":false,"error_code":429,"parameters":{"retry_after":120}}""")
+            : Json(HttpStatusCode.OK, """{"ok":true,"result":{"message_id":42,"chat":{"id":-1001234567890,"type":"channel"}}}""")));
+        await service.DispatchAsync(customOnly: false);
+        Assert.Equal("pending", Delivery(fixture, retry).Status);
+        clock.Now = clock.Now.AddMinutes(2);
+        var manual = Queue(fixture, Title);
+        await service.DispatchAsync(customOnly: false);
+        Assert.Equal(1, requests);
+        await service.DispatchAsync(customOnly: true);
+        Assert.Equal("sent", Delivery(fixture, manual).Status);
+        await service.DispatchAsync(customOnly: true);
+        Assert.Equal("skipped", Delivery(fixture, retry).Status);
+        Assert.Equal(2, requests);
+
+        var followUp = Queue(fixture, "An explicit follow-up");
+        await service.DispatchAsync(customOnly: true);
+        Assert.Equal("sent", Delivery(fixture, followUp).Status);
     }
 
     [Fact]
@@ -96,10 +159,11 @@ public sealed class TelegramIntegrationTests
         Assert.Equal("telegram", Assert.Single(result.RootElement.GetProperty("queuedTargets").EnumerateArray()).GetString());
         var store = factory.Services.GetRequiredService<SocialDeliveryStore>();
         var now = DateTimeOffset.UtcNow.AddMinutes(1);
+        Assert.Empty(store.GetPending(SocialDeliveryStore.Mastodon, true, now));
+        factory.Services.GetRequiredService<EventDataService>().CreateCustomEvent("No destinations specified", "");
         var queued = Assert.Single(store.GetPending(SocialDeliveryStore.Telegram, true, now));
         Assert.False(queued.Event.VisibleOnWebsite);
         Assert.Equal(result.RootElement.GetProperty("eventId").GetString(), queued.Event.Id);
-        Assert.Empty(store.GetPending(SocialDeliveryStore.Mastodon, true, now));
 
         config.Telegram = null;
         using var inactive = await client.PostAsJsonAsync("/api/custom-events", request);
@@ -114,6 +178,8 @@ public sealed class TelegramIntegrationTests
         var clock = new TestClock(DateTimeOffset.UtcNow);
         var old = Queue(fixture, "Pre-activation announcement");
         SocialDeliveryStore.InitializeChannel(fixture.Database, SocialDeliveryStore.Telegram, baselineSelectedTargets: true);
+        fixture.InsertEvent(EventType.CustomEvent, "Imported without a Telegram target", clock.Now.UtcDateTime);
+        Assert.Empty(new SocialDeliveryStore(fixture.Database).GetPending(SocialDeliveryStore.Telegram, true, clock.Now));
         var id = Queue(fixture, Title);
         var requests = 0;
         var service = CreateService(fixture, clock, async request =>

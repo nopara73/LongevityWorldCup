@@ -1758,7 +1758,7 @@
     border-radius: var(--lwc-radius-lg, 12px);
     box-shadow: 0 1.15rem 2.65rem rgba(0,0,0,.38), 0 0 0 1px rgba(255,255,255,.08) inset;
     padding:
-        calc(var(--gma-overlap, 0px) + var(--gma-bezel-gap, 0px) + clamp(0.6rem, 1.6vh, 1rem))
+        calc(var(--gma-overlap, 0px) + var(--gma-bezel-gap, 0px) + clamp(0.6rem, 2.8vh, 1.6rem))
         var(--gma-card-inset)
         clamp(16px, 2.6vh, 26px);
 }
@@ -1807,11 +1807,13 @@
 }
 #detailsModal .gma-slider-wrap {
     --gma-travel: calc(100% - var(--gma-thumb, 64px));
+    /* Scale the number and padding with text, but keep the pin and thumb clearance fixed. */
+    --gma-bubble-room: max(64px, calc(1.5 * var(--gma-bubble-font, 2.6rem) + 29px));
     grid-area: slider;
     justify-self: stretch;
     width: auto;
     margin: var(--gma-stack-room, 0px) var(--gma-slider-inset, 0.25rem) var(--gma-slider-gap);
-    padding-top: var(--gma-bubble-room, 5rem);
+    padding-top: var(--gma-bubble-room);
     padding-bottom: var(--gma-ruler-room);
 }
 /* Decade ticks under the track turn the slider into an age ruler. */
@@ -1884,6 +1886,7 @@
     display: block;
     height: var(--gma-track, 3rem);
     margin: 0;
+    touch-action: pan-y;
     background: linear-gradient(90deg, rgba(246,244,237,.88) 0%, rgba(246,244,237,.88) var(--percent, 50%), rgba(255,255,255,.24) var(--percent, 50%), rgba(255,255,255,.24) 100%);
     box-shadow: inset 0 1px 3px rgba(0,0,0,.35);
 }
@@ -1892,8 +1895,40 @@
     height: var(--gma-thumb, 64px);
 }
 #detailsModal #gmaRange::-moz-range-thumb {
+    box-sizing: border-box;
     width: var(--gma-thumb, 64px);
     height: var(--gma-thumb, 64px);
+}
+#detailsModal .gma-track-hint {
+    display: none;
+    position: absolute;
+    inset: var(--gma-bubble-room) 0 var(--gma-ruler-room);
+    padding-left: var(--gma-thumb, 64px);
+    place-items: center;
+    pointer-events: none;
+    font-size: clamp(14px, 1rem, 20px);
+    font-weight: 600;
+    color: var(--athlete-modal-cream, #f6f4ed);
+}
+#detailsModal .gma-track-hint svg {
+    position: absolute;
+    left: calc(var(--gma-thumb, 64px) / 2);
+    transform: translateX(-50%);
+    width: 22px;
+    height: 22px;
+    color: #213442;
+}
+#detailsModal .gma-empty .gma-track-hint {
+    display: grid;
+}
+#detailsModal .guess-mode .gma-slider-wrap.gma-empty::before {
+    display: none;
+}
+#detailsModal .gma-empty #gmaRange {
+    background: rgba(255,255,255,.24);
+}
+#detailsModal .gma-empty #gmaRange::-moz-range-track {
+    background: transparent;
 }
 #detailsModal #gmaBubble,
 #detailsModal #gmaRealBubble {
@@ -1904,9 +1939,14 @@
     box-sizing: border-box;
     max-inline-size: calc(var(--gma-thumb, 64px) + 2 * (var(--gma-card-inset) + var(--gma-slider-inset, 0.25rem)));
 }
+/* Draw the ring behind the oversized thumb. Keep an outline in forced colors. */
+#detailsModal .gma-slider-wrap:focus-within #gmaRange {
+    box-shadow: inset 0 1px 3px rgba(0,0,0,.35), 0 0 0 3px rgba(10,12,12,.96),
+        0 0 0 5px var(--lwc-accent-bright, #19c3d1);
+}
 #detailsModal #gmaRange:focus-visible {
-    outline: 3px solid var(--lwc-accent-bright, #19c3d1);
-    outline-offset: 5px;
+    outline: 3px solid transparent;
+    outline-offset: 3px;
 }
 #detailsModal #gmaRange::-moz-range-track {
     background: linear-gradient(90deg, rgba(246,244,237,.88) 0%, rgba(246,244,237,.88) var(--percent, 50%), rgba(255,255,255,.24) var(--percent, 50%), rgba(255,255,255,.24) 100%);
@@ -1921,10 +1961,10 @@
     border-color: rgba(255,255,255,.95);
     box-shadow: 0 0.5rem 1.25rem rgba(0,0,0,.35), 0 0 0 1px rgba(10,12,12,.16);
 }
-#detailsModal #gmaRange:focus-visible::-webkit-slider-thumb {
+#detailsModal .gma-slider-wrap:focus-within #gmaRange::-webkit-slider-thumb {
     box-shadow: 0 0 0 3px rgba(10,12,12,.96), 0 0 0 7px var(--lwc-accent-bright, #19c3d1);
 }
-#detailsModal #gmaRange:focus-visible::-moz-range-thumb {
+#detailsModal .gma-slider-wrap:focus-within #gmaRange::-moz-range-thumb {
     box-shadow: 0 0 0 3px rgba(10,12,12,.96), 0 0 0 7px var(--lwc-accent-bright, #19c3d1);
 }
 #detailsModal #gmaBubble,
@@ -1936,6 +1976,8 @@
 }
 #detailsModal #gmaBubble::after,
 #detailsModal #gmaRealBubble::after {
+    transform: translateX(-50%) rotate(-45deg);
+    pointer-events: none;
     bottom: -8px;
     width: 14px;
     height: 14px;
@@ -1944,6 +1986,59 @@
     background: rgb(10,12,12);
     border-left-color: var(--athlete-modal-cream-border, rgba(246,244,237,.52));
     border-bottom-color: var(--athlete-modal-cream-border, rgba(246,244,237,.52));
+}
+/* The output sizes the bubble and stays behind for the original reveal. */
+#detailsModal #gmaBubble:not(.gma-bubble-settled) {
+    min-width: clamp(64px, 2.4em, var(--gma-thumb, 64px) + 20px);
+    min-height: 44px;
+    padding-inline: 0.5rem;
+}
+#detailsModal #gmaEntry {
+    position: absolute;
+    inset: 0;
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: inherit;
+    box-shadow: none;
+    appearance: none;
+    font: inherit;
+    text-align: center;
+    background: transparent;
+    color: inherit;
+    caret-color: var(--lwc-accent-bright, #19c3d1);
+    pointer-events: auto;
+    opacity: 0;
+}
+#detailsModal #gmaEntry:focus {
+    opacity: 1;
+    outline: 2px solid var(--lwc-accent-bright, #19c3d1);
+}
+#detailsModal #gmaEntry::placeholder {
+    color: inherit;
+    opacity: 1;
+}
+#detailsModal #gmaBubble:focus-within output {
+    visibility: hidden;
+}
+#detailsModal #gmaEntry:disabled {
+    display: none;
+}
+#detailsModal #gmaEntry[aria-invalid="true"] {
+    outline-color: #ffd18c;
+}
+#detailsModal #gmaEntryError {
+    position: absolute;
+    left: calc(var(--gma-thumb, 64px) + 1rem);
+    top: calc(var(--gma-bubble-room) / 2 - 12px);
+    transform: translateY(-50%);
+    color: #ffd18c;
+    font-weight: 600;
+    font-size: clamp(14px, 1rem, 20px);
 }
 /* Only a guess still pointing directly at its tick gets a pin. */
 #detailsModal #gmaBubble.gma-bubble-settled {
@@ -2019,6 +2114,14 @@
     background: var(--athlete-modal-cream, rgba(246,244,237,.92));
     color: rgba(12,16,16,.94);
     box-shadow: 0 0.65rem 1.55rem rgba(0,0,0,.32), 0 1px 0 rgba(255,255,255,.68) inset;
+}
+#detailsModal .gma-card:not(.is-submitting) .gma-btn--primary:disabled {
+    background: #34404c;
+    color: #b5bfca;
+    box-shadow: none;
+    cursor: default;
+    transform: none;
+    filter: none;
 }
 /* A plain miss reuses the empty button row for a stacked guess. Don't reserve
    multiple rows of invisible buttons when text is enlarged. */
@@ -2101,7 +2204,6 @@
         --gma-track: 2.6rem;
         --gma-bubble-font: 2.1rem;
         --gma-bubble-pad: 0.55rem 1.1rem;
-        --gma-bubble-room: 4.1rem;
     }
     #detailsModal .modal-content.guess-mode .gma-heading,
     #detailsModal .modal-content.guess-mode .chrono-age-heading {
@@ -2125,7 +2227,6 @@
         --gma-track: 2.4rem;
         --gma-bubble-font: 1.75rem;
         --gma-bubble-pad: 0.45rem 0.9rem;
-        --gma-bubble-room: 3.6rem;
         --gma-button-font: 0.95rem;
     }
 }
@@ -2153,7 +2254,6 @@
         --gma-track: 2.5rem;
         --gma-bubble-font: 2.1rem;
         --gma-bubble-pad: 0.55rem 1.1rem;
-        --gma-bubble-room: 4.1rem;
     }
 }
 
@@ -2168,7 +2268,6 @@
         --gma-track: 2.2rem;
         --gma-bubble-font: 1.6rem;
         --gma-bubble-pad: 0.4rem 0.85rem;
-        --gma-bubble-room: 3.35rem;
     }
     #detailsModal .modal-content.guess-mode .gma-card {
         --gma-ruler-room: 0.85rem;
@@ -2256,7 +2355,6 @@
     #detailsModal .modal-content.guess-mode #athlete-profile {
         --gma-bubble-font: 1.45rem;
         --gma-bubble-pad: .35rem .75rem;
-        --gma-bubble-room: 3.1rem;
         --gma-button-font: .9rem;
     }
     #detailsModal .modal-content.guess-mode .gma-heading,

@@ -1,0 +1,19 @@
+{
+  "hide": [
+    "Personal addresses, phone numbers and emails wherever they appear.",
+    "Client, patient, medical record, health, insurance and member IDs. Order, accession, specimen, report, account and payment numbers.",
+    "Unique administrative tokens, including license, registry, provider, facility, organization and staff codes for clinicians, labs, insurers and other organizations. Cover entire barcodes and QR codes."
+  ],
+  "identity": [
+    "By default, leave the athlete’s name as printed. Respect existing masks, any promise to hide the name and stricter agreed privacy requests. Never reconstruct hidden information.",
+    "If the entry uses December 31 as a privacy placeholder, hide the birth month and day everywhere and leave the year. Otherwise keep the full date of birth unless an agreed exception applies."
+  ],
+  "keep": [
+    "Every complete report page, including unused tests, units, ranges, flags, comments, diagnoses, referrals, age, sex and specimen, collection and report dates. Preserve all competition evidence.",
+    "Readable lab and provider names, logos, facility addresses and contacts, doctor phone numbers, clinician, referrer, validator, technician and signer names and titles. Keep non-identifying renderer and footer details."
+  ],
+  "review": [
+    "Crop screenshots to the report boundaries. Remove filenames, viewer controls, toolbars, outside margins and partial adjacent pages. Preserve report headers, footers, page numbers and provenance. Use small opaque cleanup masks only over blank space or generic boilerplate. Never recreate covered text.",
+    "Inspect each flattened page at readable size, including repeated headers, footers, codes and mask edges. Check filenames, hidden text and metadata. Compare decoded pixels with the source crop. Only intended privacy and cleanup regions may differ."
+  ]
+}

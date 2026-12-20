@@ -163,7 +163,7 @@ public sealed class AthletePortraitMotionBrowserTests(
     {
         await using var context = await NewContextAsync(width);
         var fileSlug = surface == "table" ? "anna_buky" : "benjamin_garden";
-        await context.UnrouteAsync($"**/generated/thumbs/athletes/{fileSlug}_thumb_md_*.webp*");
+        await context.UnrouteAsync(ThumbnailPattern(fileSlug));
         await context.AddInitScriptAsync("""
             localStorage.setItem('gmaSkipAll', 'true');
             window.holdGestureMotion = true;
@@ -584,6 +584,9 @@ public sealed class AthletePortraitMotionBrowserTests(
             // A profile update invalidates the active clip immediately, even in a row.
             await image.EvaluateAsync("img => img.src = img.src.replace(/[a-f0-9]{64}/g, '0'.repeat(64))");
             await Assertions.Expect(overlay).ToHaveCountAsync(0);
+            var loadedPhoto = await image.EvaluateAsync<string>("async img => { await img.decode(); return new URL(img.currentSrc).pathname; }");
+            Assert.EndsWith($"_{new string('0', 64)}.webp", loadedPhoto);
+            await Assertions.Expect(overlay).ToHaveCountAsync(0);
         }
         Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
     }
@@ -753,6 +756,11 @@ public sealed class AthletePortraitMotionBrowserTests(
         await Assertions.Expect(overlay).ToHaveClassAsync("athlete-portrait-motion is-playing");
     }
 
+    // The portrait's src is medium, but Chromium can select the small thumbnail
+    // from srcset. A missing candidate would fall back to the original photo.
+    private static string ThumbnailPattern(string fileSlug)
+        => $"**/generated/thumbs/athletes/{fileSlug}_thumb_{{sm,md}}_*.webp*";
+
     private async Task<IBrowserContext> NewContextAsync(int width = 1440)
     {
         var context = await Browser.NewContextAsync(new()
@@ -774,7 +782,7 @@ public sealed class AthletePortraitMotionBrowserTests(
                 ".jpg" or ".jpeg" => "image/jpeg",
                 _ => "image/webp"
             };
-            await context.RouteAsync($"**/generated/thumbs/athletes/{fileSlug}_thumb_md_*.webp*", route =>
+            await context.RouteAsync(ThumbnailPattern(fileSlug), route =>
                 route.FulfillAsync(new() { ContentType = type, BodyBytes = photo }));
         }
         await context.AddInitScriptAsync("""

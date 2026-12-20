@@ -4058,6 +4058,11 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
 
     const searchTerms = query.split(/\s+/).filter(term => term.length > 0);
     const uniqueSearchTerms = [...new Set(searchTerms)];
+    // Use the same flag identities as the league filters. Match a whole alias
+    // ("United States of America") or one term beside a name ("USA Blondin").
+    const queryFlag = getFlagFilterKey(query);
+    const termFlags = new Map(uniqueSearchTerms.map(term => [term, getFlagFilterKey(term)]));
+    const matchesFlag = (key, term) => !!key && (key === queryFlag || key === termFlags.get(term));
 
     const showAll = uniqueSearchTerms.length === 0;
 
@@ -4102,7 +4107,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     const searchEntries = (entries, state) => showAll ? entries : entries.filter(entry => {
         const { athlete, rank } = entry;
         const text = searchTextByAthlete.get(athlete);
-        return uniqueSearchTerms.every(term => text.includes(term) || String(rank).includes(term)
+        return uniqueSearchTerms.every(term => text.includes(term) || matchesFlag(athlete.flagFilterKey, term) || String(rank).includes(term)
             || (entry.metricSearchText ??= normalizeSearchText(getMetricSearchParts(entry, state.view).map(part => part.value).join(' '))).includes(term));
     });
     // Only explicit searches and generation/flag selections surface the archive.
@@ -4113,7 +4118,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         const matches = cohortFilter(state);
         return archiveEntries.filter(({ athlete, text }) => matches(athlete)
             && (state.view !== 'bortz' || athlete.track === 'Professional')
-            && uniqueSearchTerms.every(term => text.includes(term)));
+            && uniqueSearchTerms.every(term => text.includes(term) || matchesFlag(athlete.flagFilterKey, term)));
     };
     const getMatchingEntries = state => {
         const ranked = searchEntries(getFieldEntries(state), state);
@@ -4134,7 +4139,8 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
                 const teams = flagTeamsByField.get(field);
                 const matching = showAll ? teams : teams.flatMap(team => {
                     const flag = normalizeSearchText(team.flag);
-                    const athleteTerms = uniqueSearchTerms.filter(term => !flag.includes(term));
+                    const flagKey = getFlagFilterKey(team.flag);
+                    const athleteTerms = uniqueSearchTerms.filter(term => !flag.includes(term) && !matchesFlag(flagKey, term));
                     if (!athleteTerms.length) return [team];
 
                     // A flag can cover some terms. The rest must describe one athlete.
@@ -4162,7 +4168,11 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     const field = orderingSnapshot?.field ?? getFieldEntries(selectedState);
     const cohortEntries = orderingSnapshot?.entries ?? searchEntries(field, selectedState);
     const archived = matchingArchive(selectedState);
-    const columns = archived.length && runtimeRoot.querySelectorAll('.leaderboard table thead th').length;
+    // Derive header visibility here. A table-wide :has() selector makes a
+    // press on one athlete invalidate styles across the ordered standings.
+    const header = getRuntimeElementById('leaderboardColumns');
+    header.hidden = !cohortEntries.length && archived.length > 0;
+    const columns = archived.length && header.rows[0].cells.length;
     for (const entry of archiveEntries) {
         const { row } = entry;
         const visible = archived.includes(entry);
@@ -4327,7 +4337,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         } else if (runtimeRoot.querySelector('.athlete-name .highlight')) {
             window.removeAllHighlights();
         }
-        markSearchReasons(uniqueSearchTerms, matchingEntries, currentLeaderboardView);
+        markSearchReasons(uniqueSearchTerms, matchingEntries, currentLeaderboardView, matchesFlag);
         updateFilterCounts(selectedState, getMatchingEntries, archived.length ? matchingEntries.concat(archived) : matchingEntries);
     }
 
@@ -8289,7 +8299,7 @@ function clearSearchReasons(scope) {
     scope.querySelectorAll('.is-search-hit, .is-search-value').forEach(element => element.classList.remove('is-search-hit', 'is-search-value'));
 }
 
-function markSearchReasons(terms, entries, view) {
+function markSearchReasons(terms, entries, view, matchesFlag) {
     const board = runtimeRoot.querySelector('.leaderboard table tbody');
     if (!board) return;
     if (!terms.length) { clearSearchReasons(runtimeRoot); return; }
@@ -8354,11 +8364,13 @@ function markSearchReasons(terms, entries, view) {
         SEARCH_REASON_SOURCES.forEach(source => {
             const text = source.read(athlete);
             const normalized = normalizeSearchText(text);
-            const hits = pending.filter(term => normalized.includes(term));
+            const hits = pending.filter(term => normalized.includes(term)
+                || (source.kind === 'flag' && matchesFlag(athlete.flagFilterKey, term)));
             if (!hits.length) return;
             pending = pending.filter(term => !hits.includes(term));
             const code = source.kind === 'flag' ? getFlagIconCode(athlete.flag) || getFlagIconCode(athlete.canonicalFlag) : null;
-            reportReason(identity, source, [...new Set(hits.map(term => getSearchSnippet(text, term)))].join('\n'), hits, code);
+            const highlights = hits.map(term => normalized.includes(term) ? term : normalizeSearchText(athlete.canonicalFlag));
+            reportReason(identity, source, [...new Set(hits.map(term => getSearchSnippet(text, term)))].join('\n'), highlights, code);
         });
         const metricParts = getMetricSearchParts(entry, view);
         const metricHits = pending.filter(term => metricParts.some(part => normalizeSearchText(part.value).includes(term)));
@@ -8383,7 +8395,9 @@ function markFlagSearchReasons(terms, teams) {
         const team = teams[index];
         const name = row.querySelector('.flag-team-name > span:last-child');
         const normalized = normalizeSearchText(team.flag);
-        const matches = terms.filter(term => normalized.includes(term));
+        // An alias is evidence for the displayed country, not for one member.
+        const flagTerms = terms.filter(term => !team.searchMatch?.terms.includes(term));
+        const matches = flagTerms.every(term => normalized.includes(term)) ? flagTerms : [normalized];
         const key = matches.join(' ');
         if ((name._flagHighlights || '') !== key) {
             let label = name.querySelector(':scope > .flag-name-label');

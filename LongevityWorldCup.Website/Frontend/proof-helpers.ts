@@ -19,23 +19,24 @@ interface ProofFileRejectedTrackOptions {
 interface PdfViewport {
     width: number;
     height: number;
+    convertToViewportPoint?: (x: number, y: number) => [number, number];
 }
 
 interface PdfPage {
     getViewport: (options: { scale: number }) => PdfViewport;
     render: (options: { canvasContext: CanvasRenderingContext2D; viewport: PdfViewport }) => { promise: Promise<void> };
-    getTextContent?: () => Promise<{ items: { str?: string }[] }>;
+    getTextContent?: () => Promise<{ items: { str?: string; transform?: number[]; width?: number; height?: number }[] }>;
     getOperatorList?: () => Promise<{ fnArray: number[]; argsArray: (unknown[] | null)[] }>;
 }
 
-interface PdfDocument {
+export interface PdfDocument {
     numPages: number;
     fingerprints?: (string | null)[];
     getPage: (pageNumber: number) => Promise<PdfPage>;
     destroy?: () => Promise<void>;
 }
 
-interface PdfJsLibrary {
+export interface PdfJsLibrary {
     OPS?: Record<string, number>;
     getDocument: (options: { data: ArrayBuffer }) => {
         promise: Promise<PdfDocument>;
@@ -752,7 +753,7 @@ function projectPdfRedaction(area: ProofArea, previous: { content: ProofArea }, 
     return { x, y, width: right - x, height: bottom - y };
 }
 
-interface ProofEditPage {
+export interface ProofEditPage {
     draftPage?: ProofMaskPage;
     original: string;
     current: string;
@@ -774,7 +775,12 @@ interface ProofEditPage {
 // arrays and duplicate caches contain the flattened current images.
 const proofEdits = new WeakMap<string[], Map<string, ProofEditPage>>();
 
-class ProofRedaction {
+export function newProofEditPage(source: string): ProofEditPage {
+    return { original: source, current: source, areas: [], committedAreas: [], undo: [], revision: 0, savedRevision: 0,
+        failed: false, selected: -1, scale: 1, x: 0, y: 0 };
+}
+
+export class ProofRedaction {
     readonly element = document.createElement('div');
     readonly controls = document.createElement('div');
     private image = document.createElement('img');
@@ -946,6 +952,17 @@ class ProofRedaction {
         } catch (_) {
             if (this.index === index) this.status.textContent = 'This page could not be opened. Close and try again.';
         }
+    }
+
+    get ready(): boolean { return !!this.page && !this.gesture && !this.pinch; }
+
+    addAreas(areas: readonly ProofArea[]): void {
+        if (!this.ready || !this.page || !areas.length) return;
+        this.page.undo.push(this.copyAreas());
+        this.page.areas.push(...areas.map(area => ({ ...area })));
+        this.page.selected = -1;
+        this.changed(this.page);
+        this.render();
     }
 
     private fitScale(): number {
@@ -1264,6 +1281,14 @@ class ProofRedaction {
     }
 }
 
+export function paintProofAreas(context: CanvasRenderingContext2D, areas: readonly ProofArea[]): void {
+    context.fillStyle = '#000';
+    for (const area of areas) {
+        const x = Math.floor(area.x), y = Math.floor(area.y);
+        context.fillRect(x, y, Math.ceil(area.x + area.width) - x, Math.ceil(area.y + area.height) - y);
+    }
+}
+
 async function flattenProofAreas(original: string, areas: readonly ProofArea[]): Promise<string> {
     // Restoring the original requires the athlete to explicitly remove/undo all
     // areas. Reopening, navigation and duplicate uploads never clear geometry.
@@ -1278,11 +1303,7 @@ async function flattenProofAreas(original: string, areas: readonly ProofArea[]):
         const context = canvas.getContext('2d');
         if (!context) throw new Error('Canvas unavailable.');
         context.drawImage(image, 0, 0);
-        context.fillStyle = '#000';
-        for (const area of areas) {
-            const x = Math.floor(area.x), y = Math.floor(area.y);
-            context.fillRect(x, y, Math.ceil(area.x + area.width) - x, Math.ceil(area.y + area.height) - y);
-        }
+        paintProofAreas(context, areas);
         return (await encodeProofCanvas(canvas)).source;
     } finally { canvas.width = canvas.height = 0; image.src = ''; }
 }
@@ -1547,7 +1568,8 @@ class ProofReview {
         const next = this.tiles[Math.min(index, this.tiles.length - 1)];
         const target = next?.remove || this.container.querySelector<HTMLElement>('.proof-save-retry')
             || this.container.querySelector<HTMLElement>('.proof-review-feedback') || this.uploadButton;
-        target.focus({ preventScroll: Boolean(next) });
+        // Removing the last tile can move focus a whole row up.
+        target.focus();
     }
 
     private renderFeedback(pending: ProofEditPage[]): void {
@@ -1615,7 +1637,7 @@ class ProofReview {
                 document.body.classList.remove('proof-review-open');
                 const active = document.activeElement;
                 if (!active || active === document.body || active === this.opener || dialog.contains(active)) {
-                    this.container.querySelectorAll<HTMLButtonElement>('.proof-page-preview')[this.viewerIndex]?.focus({ preventScroll: true });
+                    this.container.querySelectorAll<HTMLButtonElement>('.proof-page-preview')[this.viewerIndex]?.focus();
                 }
             });
             this.dialog = dialog;
@@ -1634,7 +1656,7 @@ class ProofReview {
         this.opener = document.activeElement;
         this.dialog.showModal();
         this.updateViewer();
-        this.editor.element.focus({ preventScroll: true });
+        this.editor.element.focus();
     }
 
     private buildFilmstrip(): void {
@@ -1664,11 +1686,8 @@ class ProofReview {
         dialog.classList.toggle('is-compact-title', title.clientWidth < parseFloat(getComputedStyle(title).fontSize) * 3);
         const strip = dialog.querySelector<HTMLElement>('.proof-review-filmstrip')!;
         const current = strip.querySelector<HTMLElement>('[aria-current="true"]');
-        if (current && strip.scrollWidth > strip.clientWidth) {
-            const left = strip.scrollLeft + current.getBoundingClientRect().left
-                - strip.getBoundingClientRect().left - (strip.clientWidth - current.offsetWidth) / 2;
-            strip.scrollTo({ left: Math.max(0, left), behavior: 'instant' });
-        }
+        // A wrapping filename can also push the selected thumbnail below the dialog.
+        current?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     }
 
     private updateViewer(): void {
@@ -1692,8 +1711,7 @@ class ProofReview {
     private editPage(source: string): ProofEditPage {
         let page = this.editPages.get(source);
         if (!page) {
-            page = { original: source, current: source, areas: [], committedAreas: [], undo: [], revision: 0, savedRevision: 0,
-                failed: false, selected: -1, scale: 1, x: 0, y: 0 };
+            page = newProofEditPage(source);
             this.editPages.set(source, page);
         }
         return page;
@@ -2638,6 +2656,8 @@ function generateBiomarkerChecklist(
         const input = document.createElement('input');
         input.type = 'checkbox';
         input.className = 'biomarker-checkbox';
+        // The checkmark, row and meter already confirm selection without measuring the box.
+        input.setAttribute('data-lwc-pop-skip', '');
         // generate an ID like "biomarker-Albumin" or "biomarker-CReactiveProtein"
         input.id = 'biomarker-' + name.replace(/[^a-z0-9]/gi, '');
         input.addEventListener('change', function () {

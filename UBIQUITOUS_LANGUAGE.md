@@ -1,7 +1,5 @@
 # Ubiquitous Language
 
-Key terms and competition rules. Consult source and tests for detailed behavior.
-
 ## Terms
 
 - **Longevity athlete**: an approved participant with biological age data. **Applicant**: a participant awaiting approval.
@@ -16,7 +14,7 @@ Key terms and competition rules. Consult source and tests for detailed behavior.
 
 ## Competition
 
-- Calculate age reduction from unrounded ages; round only for display. Pheno and bortz rankings compare age reduction, not raw biological age. Search and filtering preserve ranks within the selected view.
+- Rank pheno and bortz by age reduction calculated from unrounded ages. Round only for display. League filters define the ranked group. Search and custom sorting preserve those ranks.
 - Entry requires a complete same-date panel: 9 markers for Amateur; 22 for the Pro form (21 bortz model markers plus WBC). DunedinPACE alone does not qualify. Rejuvenation Olympics participants submit a fresh LWC application.
 - Cap scoring albumin at 54 g/L after unit conversion in both biological-age calculations. Preserve original stored/displayed lab values.
 - **Crowd Count**: accepted realistic guesses for the current image. Qualification requires 100 guesses. Rank by crowd age minus chronological age, then higher Crowd Count, earlier date of birth, and name.

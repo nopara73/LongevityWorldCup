@@ -486,9 +486,10 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             const query = input.value.trim();
             const available = options.getOptions();
             const terms = query.split(/\s+/).filter(Boolean);
+            const flagKey = getFlagFilterKey(query);
             const matches = options.hideExactMatch && available.some(option => option.name === query)
                 ? []
-                : available.filter(option => terms.every(term => matchesFlagOption(option, term))).slice(0, options.limit);
+                : available.filter(option => option.key === flagKey || terms.every(term => matchesFlagOption(option, term))).slice(0, options.limit);
             if (!matches.length || !input.parentElement) {
                 close();
                 return;

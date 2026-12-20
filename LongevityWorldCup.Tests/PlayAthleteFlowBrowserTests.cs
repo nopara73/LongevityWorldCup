@@ -64,6 +64,42 @@ public sealed class PlayAthleteFlowBrowserTests(
     }
 
     [Fact]
+    public async Task AthleteLookup_StalledResponseOffersRetryForTheTypedName()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
+        await page.AddInitScriptAsync("""
+            const fetchNormally = window.fetch;
+            window.lookups = 0;
+            window.fetch = async (url, options) => {
+                if (url !== '/api/data/athletes') return fetchNormally(url, options);
+                if (++lookups > 1) return Response.json([{Name:'Avery West', Biomarkers:[]}]);
+                window.lookupSignal = options.signal;
+                return new Response(new ReadableStream({start(stream) {
+                    stream.enqueue(new TextEncoder().encode('[{"Name":'));
+                    lookupSignal.addEventListener('abort', () => stream.error(lookupSignal.reason));
+                }}));
+            };
+            """);
+        await page.GotoAsync("/select-athlete");
+        var field = page.Locator("#playAthleteInput");
+        await field.FillAsync("Avery");
+        await page.Clock.FastForwardAsync(31000);
+        var retry = page.GetByRole(AriaRole.Button, new() { Name = "Retry", Exact = true });
+        await Assertions.Expect(retry).ToBeVisibleAsync();
+        Assert.True(await page.EvaluateAsync<bool>("lookupSignal.aborted && lookups === 1"));
+        await retry.ClickAsync();
+        await Assertions.Expect(field).ToHaveValueAsync("Avery");
+        await page.GetByRole(AriaRole.Option, new() { Name = "Avery West" }).ClickAsync();
+        await Assertions.Expect(page.Locator("#playConfirmAthleteBtn")).ToBeEnabledAsync();
+        Assert.Equal(2, await page.EvaluateAsync<int>("lookups"));
+    }
+
+    [Fact]
     public async Task PlayForwardActions_KeepTheirGreenNavigationCue()
     {
         var app = App;

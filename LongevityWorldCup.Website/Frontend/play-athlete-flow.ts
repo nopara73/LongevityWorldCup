@@ -999,6 +999,12 @@ function createAthleteSelectionController(
         errorElement.setAttribute("role", "status");
         const controller = new AbortController();
         athleteLoadController = controller;
+        // Keep the deadline through the snapshot body, including a partial JSON response.
+        let timedOut = false;
+        const deadline = window.setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+        }, 30_000);
         const request = fetch(athleteApiPath, { signal: controller.signal })
             .then(response => response.ok ? response.json() : Promise.reject(new Error("Athlete list request failed")))
             .then((data: unknown) => {
@@ -1032,12 +1038,13 @@ function createAthleteSelectionController(
             .catch((error: unknown) => {
                 // Only our own page-lifecycle cancellation is quiet. Transport
                 // and data errors on the active page still expose Retry.
-                if (controller.signal.aborted) return athletes;
+                if (controller.signal.aborted && !timedOut) return athletes;
                 console.error("Error fetching athletes:", error);
                 renderAthleteLoadError();
                 throw error;
             })
             .finally(() => {
+                window.clearTimeout(deadline);
                 if (athleteLoadPromise === request) athleteLoadPromise = null;
                 if (athleteLoadController === controller) athleteLoadController = null;
             });
