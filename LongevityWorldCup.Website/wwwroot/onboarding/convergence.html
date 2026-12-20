@@ -294,11 +294,13 @@
             }
         }
 
-        /* The saved portrait sits on the banner's lower edge, like a profile header. */
-        #descriptionForm #profileImage.illustration {
+        /* The placeholder and the saved portrait share one frame on the banner. */
+        #descriptionForm #profileImage.illustration,
+        body[data-convergence-stage="4"]:not(.convergence-has-portrait) .convergence-visual::before {
             position: absolute;
             left: var(--convergence-card-pad);
             bottom: -48px;
+            cursor: pointer;
             display: block;
             width: 112px;
             height: 112px;
@@ -314,23 +316,11 @@
             aspect-ratio: 1;
         }
 
-        /* Until it is saved, the photo stage keeps that seat empty, so the
-           portrait has one place to land and nothing below moves when it does. */
         body[data-convergence-stage="4"]:not(.convergence-has-portrait) .convergence-visual::before {
             content: "\f007" / "";
-            position: absolute;
-            left: var(--convergence-card-pad);
-            bottom: -48px;
             z-index: 1;
             display: grid;
             place-items: center;
-            width: 112px;
-            height: 112px;
-            border: 4px solid var(--lwc-surface, #fff);
-            border-radius: 50%;
-            background: var(--lwc-surface-muted, #eef2f5);
-            box-shadow: var(--lwc-shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.08));
-            box-sizing: border-box;
             color: var(--lwc-subtle, var(--lwc-muted, #64748b));
             font: 900 2.75rem/1 "Font Awesome 6 Free", "Font Awesome 5 Free";
         }
@@ -470,14 +460,12 @@
             margin-top: 0.2rem;
         }
 
-        /* A card with room reads the three headshot rules as one line, so the
-           photo stage's empty seat costs no screen space and the choice of
-           photo stays in the first screen. */
+        /* Keep the rules stacked until all three fit on one line. */
         #uploadPart {
             container: headshot / inline-size;
         }
 
-        @container headshot (min-width: 32rem) {
+        @container headshot (min-width: 35rem) {
             .convergence-upload-guidance {
                 display: flex;
                 flex-wrap: wrap;
@@ -493,6 +481,11 @@
 
         #uploadPart > p {
             margin: 0.35rem 0 0;
+        }
+
+        /* Reserve the Change button's border even when Upload wraps. */
+        #uploadButton.green {
+            border: 1px solid transparent;
         }
 
         /* Field hints read as plain text under their field. */
@@ -1391,25 +1384,16 @@
         }
 
         function updateProfileUploadButtons(nextButton, uploadProfileButton, cropAndSaveButton) {
-            if (uploadProfileButton) {
-                const label = profilePic ? 'Change profile picture' : 'Upload profile picture';
-                uploadProfileButton.innerHTML = `<span class="flow-action__label">${label}</span><i class="fa fa-image" aria-hidden="true"></i>`;
-            }
+            const label = uploadProfileButton.querySelector('.flow-action__label');
+            const text = profilePic ? 'Change profile picture' : 'Upload profile picture';
+            if (label.textContent !== text) label.textContent = text;
 
             // Toggle primary styling for the required profile picture action.
-            if (nextButton && nextButton.disabled) {
-                if (uploadProfileButton) {
-                    uploadProfileButton.classList.remove('grey', 'flow-action--secondary');
-                    uploadProfileButton.classList.add('green');
-                }
-                if (cropAndSaveButton) cropAndSaveButton.classList.add('green');
-            } else {
-                if (uploadProfileButton) {
-                    uploadProfileButton.classList.remove('green');
-                    uploadProfileButton.classList.add('grey', 'flow-action--secondary');
-                }
-                if (cropAndSaveButton) cropAndSaveButton.classList.remove('green');
-            }
+            const required = nextButton.disabled;
+            uploadProfileButton.classList.toggle('green', required);
+            uploadProfileButton.classList.toggle('grey', !required);
+            uploadProfileButton.classList.toggle('flow-action--secondary', !required);
+            cropAndSaveButton.classList.toggle('green', required);
         }
 
         function recoverApplicationProfilePicture() {
@@ -2231,7 +2215,6 @@
                         // Enable Next button if profile picture exists
                         nextButton.disabled = applicationProfilePending;
                     }
-                    updateUploadButtons();
 
                     // Attach event listeners for upload
                     attachUploadEventListeners();
@@ -2331,6 +2314,9 @@
                     target = cropButton.disabled ? document.querySelector('#croppingPart [role="dialog"]') : cropButton;
                 }
                 target?.focus({ preventScroll: true });
+                if (stage === 4 && target?.id === 'uploadButton') {
+                    window.LwcFlowActionDock?.ensureClear(target, { behavior: 'instant' });
+                }
             }
         }
 
@@ -2682,14 +2668,14 @@
                 takeProfileSelfieButton.setAttribute('data-listener', 'true');
             }
 
-            // Add click event to the image to trigger file selection
-            const illustrationImage = document.getElementById('illustrationImage');
-            if (illustrationImage && !illustrationImage.hasAttribute('data-listener')) {
-                illustrationImage.addEventListener('click', function () {
+            // The banner, empty frame and saved photo all open the same chooser.
+            const banner = document.querySelector('.convergence-visual');
+            if (!banner.hasAttribute('data-listener')) {
+                banner.addEventListener('click', function () {
                     if (currentStage !== 4) return;
                     document.getElementById('profilePicInput').click();
                 });
-                illustrationImage.setAttribute('data-listener', 'true');
+                banner.setAttribute('data-listener', 'true');
             }
 
             // Handle the image upload and initialize Cropper.js

@@ -1309,7 +1309,10 @@ public sealed class AestheticSystemBrowserTests(
                     await AssertRejuvenationContainerBoundariesAsync(page, source.ToArray());
                     break;
                 case "onboarding/convergence.html":
-                    await AssertApplicationContainerBoundariesAsync(page, source.ToArray());
+                    await AssertApplicationContainerBoundariesAsync(page,
+                        source.Where(condition => condition.Name != "headshot").ToArray());
+                    await ApplyStageLayoutBrowserTests.AssertHeadshotBoundaryAsync(page,
+                        Assert.Single(source, condition => condition.Name == "headshot"));
                     break;
                 case "css/apply-card.css":
                     await ApplyCardBrowserTests.AssertContainerBoundariesAsync(page, source.ToArray());
