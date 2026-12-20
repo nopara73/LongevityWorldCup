@@ -1013,12 +1013,85 @@
         .push-preview-domain { margin-bottom: 6px; color: var(--dim); font-size: 12px; }
         .push-preview-body { white-space: pre-wrap; margin: 6px 0 0; color: var(--muted); }
 
+        /* ---------- The composer stays beside its previews ----------
+           Wide screens hold the editor in view while the previews scroll;
+           the editor scrolls inside itself when it outgrows the window.
+           Direct Queue (the secret and its button) rests on the editor's
+           foot, so queueing is always one step away. */
+        .editor-panel {
+            --dock-bg: #0d0d0d;
+            scrollbar-width: thin;
+            scrollbar-color: var(--line-strong) transparent;
+        }
+
+        @media (min-width: 1081px) {
+            .editor-panel {
+                position: sticky;
+                top: 24px;
+                max-height: calc(100dvh - 48px);
+                overflow-y: auto;
+                overscroll-behavior: contain;
+            }
+
+            .editor-panel > .panel-head {
+                position: sticky;
+                top: 0;
+                z-index: 3;
+                background: var(--dock-bg);
+            }
+        }
+
+        .queue-dock {
+            position: sticky;
+            bottom: 0;
+            z-index: 3;
+            gap: 10px;
+            padding-top: 14px;
+            padding-bottom: 16px;
+            border-top: 1px solid var(--line-strong);
+            border-radius: 0 0 var(--radius) var(--radius);
+            background:
+                linear-gradient(var(--pink-soft), transparent 70%) top / 100% 3px no-repeat,
+                var(--dock-bg);
+            box-shadow: 0 -18px 28px -12px rgba(0,0,0,0.7);
+        }
+
+        .queue-row {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            align-items: end;
+            gap: 10px;
+        }
+
+        .queue-row #postEventBtn {
+            min-height: 42px;
+            padding-inline: 20px;
+            box-shadow: 0 6px 18px -6px rgba(255,64,129,0.6);
+        }
+
+        .queue-row #postEventBtn:hover:not(:disabled) { background: #ff5c95; border-color: #ff5c95; }
+
+        .queue-results:not(:has(> button:not([hidden]), > .post-status:not(:empty))) { display: none; }
+
+        /* On touch screens the keyboard owns the bottom while writing. */
+        @media (max-width: 1080px) and (pointer: coarse) {
+            .editor-panel:has(:is(#titleInput, #contentInput):focus) .queue-dock { position: static; box-shadow: none; }
+        }
+
+        details.payload-box[open] > .payload-actions + .token { margin-top: 10px; }
+
+        @media (prefers-reduced-motion: no-preference) {
+            .queue-row #postEventBtn { transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease; }
+            .queue-row #postEventBtn:active:not(:disabled) { transform: translateY(1px); }
+        }
+
         @media (max-width: 1080px) {
             .page { grid-template-columns: minmax(0, 1fr); }
             .checks { grid-template-columns: repeat(4, minmax(0, 1fr)); }
         }
 
         @media (max-width: 720px) {
+            .queue-dock { padding-top: 12px; padding-bottom: 12px; gap: 8px; }
             :root { --pad: 16px; }
             body { padding: 16px; }
             .checks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1042,6 +1115,7 @@
         }
 
         @media (max-width: 280px) {
+            .queue-row { grid-template-columns: minmax(0, 1fr); }
             :root { --pad: 10px; }
             body { padding: 8px; }
             h1, h2, button, .x-name, .x-handle, .x-meta, .slack-author { overflow-wrap: anywhere; }
@@ -1106,28 +1180,6 @@
                 </div>
             </section>
 
-            <section class="editor-section payload-box">
-                <h2>Direct Queue</h2>
-                <label>
-                    <span>Secret</span>
-                    <input id="designerSecretInput" type="password" autocomplete="off" />
-                </label>
-                <div class="payload-actions">
-                    <button id="generateSecretHashBtn" class="secondary" type="button">Generate Config Hash</button>
-                    <button id="copySecretHashBtn" class="secondary" type="button" disabled>Copy Hash</button>
-                    <div id="secretHashState" class="post-status" aria-live="polite"></div>
-                </div>
-                <textarea id="secretHashOutput" class="token" aria-label="Generated configuration hash" readonly hidden></textarea>
-                <div class="payload-actions">
-                    <button id="postEventBtn" type="button">Queue Event</button>
-                    <button id="copyCleanupCommandBtn" class="secondary" type="button" disabled hidden>Copy Cleanup SQL</button>
-                    <div id="directPostStatus" class="post-status" aria-live="polite"></div>
-                </div>
-                <div id="redditLinkNotice" class="validation-hint" role="status" hidden></div>
-                <textarea id="cleanupCommandOutput" class="token" aria-label="Generated cleanup SQL" readonly hidden></textarea>
-                <div id="postValidationHint" class="validation-hint" hidden>Title and at least one destination are required before queueing.</div>
-            </section>
-
             <details class="editor-section payload-box">
                 <summary>Live test checklist</summary>
                 <ol class="live-checklist">
@@ -1137,6 +1189,12 @@
                     <li>Confirm the event appears on the website, then copy the cleanup SQL if the test row should be removed.</li>
                     <li>Rollback by clearing the config hash or restoring the previous config value, then restart.</li>
                 </ol>
+                <div class="payload-actions">
+                    <button id="generateSecretHashBtn" class="secondary" type="button">Generate Config Hash</button>
+                    <button id="copySecretHashBtn" class="secondary" type="button" disabled>Copy Hash</button>
+                    <div id="secretHashState" class="post-status" aria-live="polite"></div>
+                </div>
+                <textarea id="secretHashOutput" class="token" aria-label="Generated configuration hash" readonly hidden></textarea>
             </details>
 
             <details class="editor-section payload-box">
@@ -1148,6 +1206,24 @@
                 </div>
                 <div id="commandValidationHint" class="validation-hint" hidden>Title is required before the command can be generated or copied.</div>
             </details>
+
+            <section class="editor-section payload-box queue-dock" aria-labelledby="queueDockTitle">
+                <h2 id="queueDockTitle">Direct Queue</h2>
+                <div class="queue-row">
+                    <label>
+                        <span>Secret</span>
+                        <input id="designerSecretInput" type="password" autocomplete="off" />
+                    </label>
+                    <button id="postEventBtn" type="button">Queue Event</button>
+                </div>
+                <div class="payload-actions queue-results">
+                    <button id="copyCleanupCommandBtn" class="secondary" type="button" disabled hidden>Copy Cleanup SQL</button>
+                    <div id="directPostStatus" class="post-status" aria-live="polite"></div>
+                </div>
+                <div id="redditLinkNotice" class="validation-hint" role="status" hidden></div>
+                <textarea id="cleanupCommandOutput" class="token" aria-label="Generated cleanup SQL" readonly hidden></textarea>
+                <div id="postValidationHint" class="validation-hint" hidden>Title and at least one destination are required before queueing.</div>
+            </section>
         </div>
 
         <div class="preview-stack">
