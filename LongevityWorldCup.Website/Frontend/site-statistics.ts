@@ -2151,8 +2151,10 @@
             state.selectedSession = null;
             state.selectedLabel = "all events";
         }
+        // A sample focuses the timeline and export, but the other samples stay selectable.
         const selected = explicitEvents || action?.events || selectedEvents();
-        if (action && state.selectedSession && !selected.some(event => event.sessionHash === state.selectedSession))
+        if (dashboardLoadState === "ready" && state.currentWindowComplete && state.selectedSession &&
+            !selected.some(event => event.sessionHash === state.selectedSession))
             state.selectedSession = null;
         const session = state.selectedSession || selected[0]?.sessionHash;
         el("drilldownTitle").textContent = state.selectedLabel || "Drilldown";
@@ -2265,11 +2267,12 @@
 
     function exportEvents(): DashboardEvent[] {
         const action = selectedDecision ? decisionEvidence.get(selectedDecision) : undefined;
-        if (!action) return selectedEvents(scopeEventsFor(state.events, state.tab, state.selectedFlow));
+        const events = action?.events ?? selectedEvents(scopeEventsFor(state.events, state.tab, state.selectedFlow));
+        const evidence = state.selectedSession ? events.filter(e => e.sessionHash === state.selectedSession) : events;
+        if (!action) return evidence;
 
         // An investigation can span flows and its page views represent entire bursts.
         // Expand those groups back to the original rows in the dashboard's export order.
-        const evidence = selectedEvents(action.events);
         const selected = new Set(evidence);
         const pageViews = new Set(evidence.filter(isPageViewEvent).map(pageViewKey));
         return state.events.filter(event => selected.has(event) || (isPageViewEvent(event) && pageViews.has(pageViewKey(event))));
@@ -2280,9 +2283,7 @@
     }
 
     function selectedEvents(events = scopedEvents()): DashboardEvent[] {
-        if (state.selectedFilter) events = filterEvents(events, state.selectedFilter);
-        if (state.selectedSession) events = events.filter(e => e.sessionHash === state.selectedSession);
-        return events;
+        return state.selectedFilter ? filterEvents(events, state.selectedFilter) : events;
     }
 
     function selectDrilldown(filter: EventFilter | null, label: string): void {

@@ -283,6 +283,41 @@ public sealed class SiteStatisticsDashboardBrowserTests(
     }
 
     [Fact]
+    public async Task Dashboard_SampleLinksKeepTheOtherChoicesAndFiltersReleaseAnExcludedSession()
+    {
+        using var client = new HttpClient { BaseAddress = App.BaseAddress };
+        await PostEventAsync(client, "onboarding_entry_viewed", "onboarding", "join-session", "/join", "join_game", "viewed");
+        await PostEventAsync(client, "onboarding_page_viewed", "pheno", "calculator-session", "/pheno-age", "calculator", "viewed");
+        await PostEventAsync(client, "calculator_started", "pheno", "calculator-session", "/pheno-age", "calculator", "started");
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString(), AcceptDownloads = true });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/internal/site-statistics.html?tab=Source+Quality");
+        await page.Locator("#outcomeStrip").GetByText("Page views", new() { Exact = true }).ClickAsync();
+        var samples = page.Locator("#eventSamples .sample-row");
+        await samples.Filter(new() { HasText = "onboarding_entry_viewed" }).ClickAsync();
+
+        async Task<string> ExportSingleEventAsync()
+        {
+            var download = await page.RunAndWaitForDownloadAsync(() => page.Locator("#statsExport").ClickAsync());
+            var rows = await File.ReadAllLinesAsync((await download.PathAsync())!);
+            return Assert.Single(rows.Skip(1)).Split(',')[3];
+        }
+
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator("#eventSamples .active")).ToContainTextAsync("onboarding_entry_viewed");
+        await Assertions.Expect(samples).ToHaveCountAsync(2);
+        Assert.Equal("onboarding_entry_viewed", await ExportSingleEventAsync());
+
+        await page.Locator("#statsFlow").SelectOptionAsync("pheno");
+        await Assertions.Expect(page.Locator("#statsExport")).ToBeEnabledAsync();
+        Assert.DoesNotContain("session=", page.Url);
+        await Assertions.Expect(samples).ToContainTextAsync("onboarding_page_viewed");
+        await Assertions.Expect(page.Locator("#sessionTimeline")).ToContainTextAsync("calculator_started");
+        Assert.Equal("onboarding_page_viewed", await ExportSingleEventAsync());
+    }
+
+    [Fact]
     public async Task Dashboard_SwitchingDiagnosticsLeavesThePreviousSessionBehind()
     {
         using var client = new HttpClient { BaseAddress = App.BaseAddress };
