@@ -209,9 +209,11 @@ interface Window {
     }
 
     syncMode();
-    touchOnly.addEventListener("change", () => { cancelGestures(); syncMode(); refresh(); });
-    coarse.addEventListener("change", () => { cancelGestures(); syncMode(); refresh(); });
-    anyCoarse.addEventListener("change", refresh);
+    // In Chromium, reading .matches during layout can consume a pending change.
+    // Give the listeners their own media queries so a refresh cannot hide an input switch.
+    window.matchMedia(touchOnly.media).addEventListener("change", () => { cancelGestures(); syncMode(); refresh(); });
+    window.matchMedia(coarse.media).addEventListener("change", () => { cancelGestures(); syncMode(); refresh(); });
+    window.matchMedia(anyCoarse.media).addEventListener("change", refresh);
 
     // -------------------------------------------------------- sticky hover
     // :hover on a touch-only screen latches after a tap. Rewriting it to
