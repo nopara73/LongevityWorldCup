@@ -369,7 +369,8 @@ interface Window {
         const syncImport = () => {
             // A same-tab link can reopen the importer after its controls became a receipt.
             form.querySelector('.result-import')?.remove();
-            if (location.hash !== '#import-results') return;
+            const startWithPaste = location.hash === '#paste-results';
+            if (!startWithPaste && location.hash !== '#import-results') return;
             const box = document.createElement('section');
             box.className = 'result-import';
             box.setAttribute('aria-label', 'Load LWC results');
@@ -385,7 +386,8 @@ interface Window {
             input.rows = 2;
             input.autocomplete = 'off';
             input.spellcheck = false;
-            input.hidden = true;
+            input.hidden = !startWithPaste;
+            paste.setAttribute('aria-expanded', String(startWithPaste));
             box.append(input);
             form.querySelector('.lwc-wizard-nav')!.after(box);
 

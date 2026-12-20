@@ -136,10 +136,40 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         Assert.Empty(errors);
     }
 
+    internal static async Task AssertMcpTableBoundaryAsync(IPage page, AestheticSystemBrowserTests.ResponsiveContainerCondition condition)
+    {
+        Assert.Equal(("mcp", "max", "px"), (condition.Name, condition.Bound, condition.Unit));
+        // Use a long real tool name so the widest label crosses the boundary with all four counts.
+        var call = await page.Context.APIRequest.PostAsync("/mcp", new()
+        {
+            Headers = new Dictionary<string, string> { ["Accept"] = "application/json, text/event-stream", ["User-Agent"] = "LWC-Browser-Test/1" },
+            DataObject = new { jsonrpc = "2.0", id = 1, method = "tools/call", @params = new { name = "get_proof_redaction_guide", arguments = new { } } }
+        });
+        Assert.True(call.Ok);
+        await page.GotoAsync("/internal/site-statistics.html?tab=Source%20Quality&source=ai:mcp");
+        await page.Locator(".mcp-details summary").ClickAsync();
+        var table = page.Locator(".mcp-table").First;
+        await Assertions.Expect(table).ToContainTextAsync("get_proof_redaction_guide");
+        foreach (var delta in new[] { -1, 0, 1 })
+        {
+            var width = condition.Value + delta;
+            var display = await table.EvaluateAsync<string>("""
+                (table, width) => {
+                    table.style.width = width + "px";
+                    if (table.clientWidth !== width || table.scrollWidth > width) return "overflow";
+                    return getComputedStyle(table.querySelector("tbody tr")).display;
+                }
+                """, width);
+            Assert.Equal(delta <= 0 ? "grid" : "table-row", display);
+        }
+    }
+
     [Fact]
     public async Task Dashboard_AiReportSharesProviderFiltersAndFitsDesktopAndMobile()
     {
         var statistics = App.Services.GetRequiredService<SiteStatisticsService>();
+        statistics.CountMcpCall("preview_rank", "Codex/1");
+        statistics.CountMcpCall("get_proof_redaction_guide", "ProofBench/1");
         for (var i = 0; i < 4; i++)
         {
             var session = $"ai-report-{i}";
@@ -175,6 +205,9 @@ public sealed class SiteStatisticsDashboardBrowserTests(
 
         await page.Locator("#statsSource").SelectOptionAsync("ai");
         await Assertions.Expect(report.Locator(".ai-stage strong").First).ToHaveTextAsync("4");
+        await Assertions.Expect(report.Locator(".mcp-usage")).ToContainTextAsync("2 successful");
+        await report.Locator(".mcp-details summary").ClickAsync();
+        await Assertions.Expect(report.Locator(".mcp-table").First).ToContainTextAsync("preview_rank");
         var output = Environment.GetEnvironmentVariable("LWC_AI_SCREENSHOTS");
         if (!string.IsNullOrEmpty(output))
         {
@@ -191,7 +224,14 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         await page.Locator("#statsSource").SelectOptionAsync("ai");
         await Assertions.Expect(report.Locator(".ai-stage strong").First).ToHaveTextAsync("4");
         Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= window.innerWidth"));
+        await report.Locator(".mcp-details summary").ClickAsync();
+        Assert.True(await report.Locator(".mcp-table").EvaluateAllAsync<bool>("tables => tables.length === 2 && tables.every(t => t.scrollWidth <= t.clientWidth)"));
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= window.innerWidth"));
         if (!string.IsNullOrEmpty(output)) await report.ScreenshotAsync(new() { Path = Path.Combine(output, "ai-report-mobile.png") });
+        await report.GetByText("View MCP visits").ClickAsync();
+        await Assertions.Expect(page.Locator("#statsSource")).ToHaveValueAsync("ai:mcp");
+        await Assertions.Expect(report.Locator(".ai-stage strong").First).ToHaveTextAsync("0");
+        await Assertions.Expect(report.Locator(".mcp-details[open]")).ToContainTextAsync("get_proof_redaction_guide");
         Assert.Empty(errors);
     }
 

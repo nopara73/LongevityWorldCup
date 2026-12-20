@@ -16,6 +16,15 @@ Accepted source tags are the catalog's app hosts plus `chatgpt`, `perplexity`, `
 
 The first browser touch is one atomic snapshot: landing route, referrer, source, and recognized campaign fields. Later internal navigation, tagged visits, or submissions cannot fill or overwrite that snapshot. A provisional server-only first touch can be replaced once by an explicit browser snapshot. Existing historical snapshots remain authoritative when the capture marker is added. The current document caches attribution in memory; cross-document continuity uses the existing `sessionStorage` session and first-touch keys. The same minimal snapshot accompanies same-origin API requests so a delayed or blocked event beacon does not change the submission source. When session storage is unavailable, continuity is limited to the current document.
 
+## MCP calls and visits
+
+Open [MCP in Source Quality](https://longevityworldcup.com/internal/site-statistics.html?tab=Source%20Quality&source=ai:mcp). Use **By tool and UTC day** for successful calls. Compare active days, which tools people may be using, and how often tagged visitors reach results, start an application and submit it. The ratios in the dashboard use browser sessions only.
+
+- Count one successful `tools/call` under its canonical tool name after the server builds the result. Discovery, resource reads and errors contribute zero. Client delivery is unobserved.
+- Only UTC date, tool name, broad client label and count are retained in the MCP counters. Labels come from the request’s user agent. Known LWC checks and recognized scanners have separate columns. Codex includes developer activity. Other clients can include unidentified automation.
+- Tool totals include all clients on each UTC date touched by the range, including the first date in full. Flow, device and source filters only describe website events. Empty dates have no row. Collection starts at the time in the report. Buffered counts can be lost on abrupt termination.
+- The shared `utm_source=mcp` tag identifies visits from calculator, entry and standings links using the first-touch rules above. The same link may be copied, or a client may remove the tag. There is no per-call or per-person link between calls and visits. These numbers cannot establish the effect of an individual directory listing.
+
 ## Measurement
 
 - **Visit**: one distinct existing statistics session with any recorded event inside the selected UTC window and filters. These are active sessions, not necessarily sessions first acquired within that window, people, or cross-device identities. A tab session can span dates. Missing events remain missing.

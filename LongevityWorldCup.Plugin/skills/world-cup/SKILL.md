@@ -35,11 +35,11 @@ Use the returned missing lists. Report available clock ages and signed differenc
 
 For an explicit question about the calculation, run the same local script with `--details` and the same input. This returns the public API's result fields, including `biologicalAgeDifference`, the clock age divided by age at draw, pheno model contributions, and bortz acceleration and derived cell counts. Answer only the requested part. The ratio describes one draw. It cannot establish a trend. Keep the details local. Never put them in a tool call. The fallback card has **Score details**.
 
-If execution is unavailable or the person prefers local entry, use `open_calculator` without arguments. The fallback takes one pasted block of de-identified numbers with units, one per line. If neither capability works, link to the [pheno age](https://longevityworldcup.com/pheno-age) or [bortz age](https://longevityworldcup.com/bortz-age) calculator.
+If execution is unavailable or the person prefers local entry, use `open_calculator` without arguments. The fallback takes one pasted block of de-identified numbers with units, one per line. If neither capability works, link to the [pheno age](https://longevityworldcup.com/pheno-age?utm_source=mcp) or [bortz age](https://longevityworldcup.com/bortz-age?utm_source=mcp) calculator.
 
 ## Where would I rank?
 
-For a requested hypothetical placement, send only the clock and the **unrounded** signed difference to `preview_rank`. Distinguish Ultimate, track and clock league places. Pro ranks ahead of Amateur in Ultimate. An exact tie produces a range because the website breaks ties by age, then name. Never ask for a birthday. The nearby athletes hold their current places. Use the next athlete and gap if the user asks how close they are. This projection does not enter them.
+For a requested hypothetical placement, send only the clock and the **unrounded** signed difference to `preview_rank`. Distinguish Ultimate, track and clock league places. Pro ranks ahead of Amateur in Ultimate. An exact tie produces a range because the website breaks ties by age, then name. Never ask for a birthday. The nearby athletes hold their current places. Use the next athlete and gap if the user asks how close they are. This projection does not enter them. If they want to compete, share the matching `calculator` link exactly as returned, or `import` for prepared results. After reviewing the score they can choose **Join the leaderboard**.
 
 For a current cutoff or an athlete’s gap to a target, use `get_rank_target` with the requested place and league. An equal score may still require a tiebreaker.
 

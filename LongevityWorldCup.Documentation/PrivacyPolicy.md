@@ -34,6 +34,8 @@ The Threads and Facebook integrations are not intended as general user login sys
 
 ## Storage and retention
 
+We count successful MCP calls by day, tool and broad client category. These totals contain no tool inputs, results or user identifiers. Some links include a shared MCP label so we can measure website visits and application progress from those links. We cannot match an individual tool call to an application using these counts.
+
 The plugin processes tool inputs for the current request without saving them to an LWC account or database. Our web server keeps access logs for about 14 days, rotating them daily. They record the connecting IP address, time, request method and URL, response status and size, referring page and client software when available. They exclude the request body containing tool inputs. Keep personal information out of URLs.
 
 You can calculate a score without requesting a rank preview. If you choose to prepare results, the text file or copied block contains the selected measurements and units. It excludes your age, dates and identifiers. Keep it private and delete it when finished. The website reads the file in your browser and saves a local calculator draft just as it does for manual entry. Clear the site's data in your browser to remove local drafts. Opening a file does not submit an application.

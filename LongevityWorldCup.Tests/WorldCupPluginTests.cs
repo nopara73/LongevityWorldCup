@@ -382,6 +382,45 @@ public sealed class WorldCupPluginTests
     }
 
     [Fact]
+    public async Task OnlySuccessfulToolCallsContributeToAnonymousMcpCounts()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        var stats = factory.Services.GetRequiredService<SiteStatisticsService>();
+        await Rpc(client, "tools/list", new { });
+        await Rpc(client, "resources/read", new { uri = PluginTool.PreviousResource });
+        Assert.True((await Call(client, "not_a_tool", new { }))["isError"]!.GetValue<bool>());
+        Assert.True((await Call(client, "preview_rank", new { clock = "invalid" }))["isError"]!.GetValue<bool>());
+        Assert.True((await Call(client, "check_entry", new { drawYear = 9999 }))["isError"]!.GetValue<bool>());
+        Assert.Empty((await stats.GetDashboardAsync(new())).AiReferrals.McpUsage.ByTool);
+
+        async Task<JsonNode> Run(string agent, string name, object input)
+        {
+            client.DefaultRequestHeaders.UserAgent.Clear();
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(agent);
+            return Data(await Call(client, name, input));
+        }
+        var rank = await Run("Example-Private/2.0", "preview_rank", new { clock = "bortz", difference = -2.3456 });
+        Assert.Equal("https://longevityworldcup.com/bortz-age?utm_source=mcp#import-results", rank["import"]!.ToString());
+        Assert.Contains("Join the leaderboard", rank["next"]!.ToString());
+        await Run("LWC-Release-Check/1", "check_entry", new { });
+        await Run("ProofBench/1", "check_entry", new { });
+        await Run("codex_cli_rs/1", "censor_proof", new { });
+        var dashboard = await stats.GetDashboardAsync(new());
+        Assert.Empty(dashboard.Events);
+        var usage = dashboard.AiReferrals.McpUsage;
+        Assert.Equal(new McpCounts("Total", 1, 1, 1, 1), usage.Totals);
+        Assert.Contains(new McpCounts("get_proof_redaction_guide", 0, 1, 0, 0), usage.ByTool);
+        Assert.Contains(new McpCounts("check_entry", 0, 0, 1, 1), usage.ByTool);
+        Assert.Equal(1, usage.ByDay.Sum(d => d.Other));
+        var raw = JsonSerializer.Serialize(usage);
+        Assert.DoesNotContain("2.3456", raw);
+        Assert.DoesNotContain("Example-Private", raw);
+        Assert.DoesNotContain("bortz", raw);
+        Assert.Equal(usage.Totals, (await stats.GetDashboardAsync(new())).AiReferrals.McpUsage.Totals);
+    }
+
+    [Fact]
     public async Task CheckEntryRequiresOnePanelAndOnlyAcceptsMarkerIds()
     {
         await using var factory = new TestWebApplicationFactory();
@@ -397,7 +436,7 @@ public sealed class WorldCupPluginTests
         var full = Data(await Call(client, "check_entry", new { markers = pheno }));
         Assert.Equal("panelReady", full["amateur"]!["status"]!.ToString());
         Assert.Equal(13, full["pro"]!["missing"]!.AsArray().Count);
-        Assert.Equal("https://longevityworldcup.com/pheno-age#import-results", full["amateur"]!["import"]!.ToString());
+        Assert.Equal("https://longevityworldcup.com/pheno-age?utm_source=mcp#import-results", full["amateur"]!["import"]!.ToString());
         foreach (var invalid in new object[] { new { markers = new[] { "albumin", "albumin" } },
             new { markers = new[] { "creatinine 74" } }, new { markers = new[] { "age" } },
             new { markers = new[] { pheno, pheno } }, new { drawYear = 9999 }, new { birthDate = "1973-04-05" } })
