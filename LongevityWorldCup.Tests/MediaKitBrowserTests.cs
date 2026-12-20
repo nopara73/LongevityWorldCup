@@ -28,8 +28,10 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
         await InstallKitFixtureAsync(context);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/media", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Assertions.Expect(page.Locator("#fileList .media-file-row")).ToHaveCountAsync(KitFiles.Value.Count);
-        await Assertions.Expect(page.Locator("#fileList .media-kit-group")).ToHaveCountAsync(4);
+        await Assertions.Expect(page.Locator(".media-kit-main .media-file-row")).ToHaveCountAsync(KitFiles.Value.Count);
+        // The kit's top-level documents join the full-kit download in the cover,
+        // so a top level without pictures opens no section of its own.
+        await Assertions.Expect(page.Locator("#fileList .media-kit-group")).ToHaveCountAsync(3);
         foreach (var image in await page.Locator(".media-file-thumb img").AllAsync())
         {
             await image.ScrollIntoViewIfNeededAsync();
@@ -77,7 +79,7 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
         await InstallKitFixtureAsync(context);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/media", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Assertions.Expect(page.Locator("#fileList .media-file-row")).ToHaveCountAsync(KitFiles.Value.Count);
+        await Assertions.Expect(page.Locator(".media-kit-main .media-file-row")).ToHaveCountAsync(KitFiles.Value.Count);
         await page.AddStyleTagAsync(new() { Content = $"html {{ font-size: {textSize}% !important; }}" });
         // Give the ResizeObserver a rendering update to rebalance the lists at the new text size.
         await page.EvaluateAsync("""
@@ -90,7 +92,7 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
             """
             () => {
                 const issues = [];
-                const docs = [...document.querySelectorAll('#fileList .media-file-row')].filter(row => !/\.(png|jpe?g|gif|webp|svg)$/i.test(row.querySelector('.media-file-name').textContent.trim()));
+                const docs = [...document.querySelectorAll('.media-kit-main .media-file-row')].filter(row => !/\.(png|jpe?g|gif|webp|svg)$/i.test(row.querySelector('.media-file-name').textContent.trim()));
                 if (!docs.length) return ['no documents'];
                 for (const doc of docs) {
                     const name = doc.querySelector('.media-file-name').textContent.trim();
@@ -146,7 +148,7 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
         await InstallKitFixtureAsync(context, kitFiles: files);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/media", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Assertions.Expect(page.Locator("#fileList .media-file-row")).ToHaveCountAsync(files.Count);
+        await Assertions.Expect(page.Locator(".media-kit-main .media-file-row")).ToHaveCountAsync(files.Count);
         await Assertions.Expect(page.Locator(".media-kit-group-title")).ToHaveTextAsync(["Documents", "Mixed", "Pictures"]);
         var expected = new[] { "A.pdf", "B.txt", "B-readme.txt", "Z-fact-sheet.PDF", "A-picture.png", "A.png", "B.png" };
         await Assertions.Expect(page.Locator(".media-file-name")).ToHaveTextAsync(expected);
@@ -193,7 +195,7 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
         await context.UnrouteAsync("**/MediaKit.zip*");
         await InstallKitFixtureAsync(context);
         await page.ReloadAsync();
-        await Assertions.Expect(page.Locator("#fileList .media-file-row")).ToHaveCountAsync(KitFiles.Value.Count);
+        await Assertions.Expect(page.Locator(".media-kit-main .media-file-row")).ToHaveCountAsync(KitFiles.Value.Count);
         await Assertions.Expect(page.Locator("#fallback")).ToBeHiddenAsync();
     }
 
@@ -207,7 +209,7 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
         await context.AddInitScriptAsync("window.createImageBitmap = async () => { throw new Error('resize unavailable'); }");
         var page = await context.NewPageAsync();
         await page.GotoAsync("/media", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Assertions.Expect(page.Locator("#fileList .media-file-row")).ToHaveCountAsync(KitFiles.Value.Count);
+        await Assertions.Expect(page.Locator(".media-kit-main .media-file-row")).ToHaveCountAsync(KitFiles.Value.Count);
         var image = page.Locator(".media-file-thumb img[data-path='MediaKit/Logos/Logo.png']");
         await image.ScrollIntoViewIfNeededAsync();
         await Assertions.Expect(image).ToHaveJSPropertyAsync("naturalWidth", 1800);
@@ -261,7 +263,7 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
         await InstallKitFixtureAsync(context);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/media", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Assertions.Expect(page.Locator("#fileList .media-file-tile .media-file-button").First).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".media-kit-main .media-file-tile .media-file-button").First).ToBeVisibleAsync();
         await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + '%'", textSize);
         await page.EvaluateAsync("() => document.fonts.ready");
 
@@ -269,7 +271,7 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
             """
             () => {
                 const issues = [];
-                for (const tile of document.querySelectorAll('#fileList .media-file-tile:not(.media-file-doc)')) {
+                for (const tile of document.querySelectorAll('.media-kit-main .media-file-tile:not(.media-file-doc)')) {
                     const name = tile.querySelector('.media-file-name').textContent.trim();
                     const box = tile.getBoundingClientRect();
                     const thumb = tile.querySelector('.media-file-thumb').getBoundingClientRect();
@@ -325,7 +327,7 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
         await InstallKitFixtureAsync(context);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/media", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Assertions.Expect(page.Locator("#fileList .media-file-row .media-file-button").First).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".media-kit-main .media-file-row .media-file-button").First).ToBeVisibleAsync();
         await page.EvaluateAsync("() => document.fonts.ready");
         var normalLabelSize = await page.Locator(".media-kit-primary-download").EvaluateAsync<double>(
             "element => parseFloat(getComputedStyle(element).fontSize)");
@@ -340,7 +342,7 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
             """
             () => {
                 const broken = [];
-                const texts = document.querySelectorAll('.media-kit-primary-download, #fileList .media-file-row :is(.media-file-name, .media-file-button)');
+                const texts = document.querySelectorAll('.media-kit-primary-download, .media-kit-main .media-file-row :is(.media-file-name, .media-file-button)');
                 for (const element of texts) {
                     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
                     for (let node; (node = walker.nextNode());) {
@@ -378,7 +380,7 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
                     if (element.matches('button, a') && (box.width < 44 || box.height < 44))
                         broken.push(`${element.className} loses its touch target`);
                 }
-                for (const row of document.querySelectorAll('#fileList .media-file-row')) {
+                for (const row of document.querySelectorAll('.media-kit-main .media-file-row')) {
                     const name = row.querySelector('.media-file-name').getBoundingClientRect();
                     const button = row.querySelector('.media-file-button').getBoundingClientRect();
                     if (Math.min(name.right, button.right) - Math.max(name.left, button.left) > 1
@@ -440,9 +442,9 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
         await InstallKitFixtureAsync(context);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/media", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Assertions.Expect(page.Locator("#fileList .media-file-row")).ToHaveCountAsync(KitFiles.Value.Count);
+        await Assertions.Expect(page.Locator(".media-kit-main .media-file-row")).ToHaveCountAsync(KitFiles.Value.Count);
         await page.Locator(".media-kit-primary-download").FocusAsync();
-        foreach (var button in await page.Locator("#fileList .media-file-button").AllAsync())
+        foreach (var button in await page.Locator(".media-kit-main .media-file-button").AllAsync())
         {
             await page.Keyboard.PressAsync("Tab");
             await Assertions.Expect(button).ToBeFocusedAsync();
@@ -484,7 +486,7 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
         await InstallKitFixtureAsync(context, kitFiles: PressKitFiles());
         var page = await context.NewPageAsync();
         await page.GotoAsync("/media", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Assertions.Expect(page.Locator("#fileList .media-file-row")).ToHaveCountAsync(PressKitAssetCount);
+        await Assertions.Expect(page.Locator(".media-kit-main .media-file-row")).ToHaveCountAsync(PressKitAssetCount);
         await page.EvaluateAsync("() => document.fonts.ready");
 
         var problems = await page.EvaluateAsync<string[]>(
@@ -506,10 +508,13 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
                 const root = document.querySelector('#fileList .media-kit-group');
                 if (!root?.classList.contains('media-kit-root')) return [...issues, 'the kit top level is not first'];
                 const featured = root.querySelector('.media-kit-featured');
-                const docs = root.querySelector('.media-kit-docs');
                 if (!featured || featured.children.length !== 1) return [...issues, 'top-level pictures are not featured'];
-                if (!docs || docs.querySelector('.media-file-thumb img')) issues.push('top-level documents are not their own strip');
-                if (featured.compareDocumentPosition(docs) !== Node.DOCUMENT_POSITION_FOLLOWING) issues.push('featured pictures do not lead');
+                if (root.querySelector('.media-kit-docs')) issues.push('top-level documents stayed under the featured pictures');
+                // Every whole-kit download sits in the cover: the ZIP first, then the kit's own documents.
+                const docs = head.querySelector('#kitFiles .media-kit-docs');
+                if (!docs || docs.querySelector('.media-file-thumb img')) return [...issues, 'top-level documents are not a strip in the cover'];
+                const zip = head.querySelector('.media-kit-primary-download');
+                if (zip.compareDocumentPosition(docs) !== Node.DOCUMENT_POSITION_FOLLOWING) issues.push('the full-kit download does not lead the cover downloads');
                 const hero = featured.querySelector('.media-file-tile').getBoundingClientRect();
                 const folderTile = document.querySelector('.media-kit-group:not(.media-kit-root) .media-file-tile:not(.media-file-doc)').getBoundingClientRect();
                 if (hero.width < folderTile.width * 1.4) issues.push(`a featured picture (${Math.round(hero.width)}px) is not larger than a folder tile (${Math.round(folderTile.width)}px)`);
@@ -541,7 +546,7 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
         await InstallKitFixtureAsync(context, kitFiles: PressKitFiles());
         var page = await context.NewPageAsync();
         await page.GotoAsync("/media", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Assertions.Expect(page.Locator("#fileList .media-file-row")).ToHaveCountAsync(PressKitAssetCount);
+        await Assertions.Expect(page.Locator(".media-kit-main .media-file-row")).ToHaveCountAsync(PressKitAssetCount);
         await Assertions.Expect(page.Locator(".media-kit-contact")).ToContainTextAsync("Press contact:");
         await page.EvaluateAsync("async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }");
 
@@ -609,7 +614,7 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
         await InstallKitFixtureAsync(context, kitFiles: files);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/media", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Assertions.Expect(page.Locator("#fileList .media-file-row")).ToHaveCountAsync(PressKitAssetCount);
+        await Assertions.Expect(page.Locator(".media-kit-main .media-file-row")).ToHaveCountAsync(PressKitAssetCount);
         await Assertions.Expect(page.Locator(".media-kit-group-title")).ToHaveTextAsync(["athletes", "Logos", "Team"]);
         await Assertions.Expect(page.Locator(".media-kit-group-count")).ToHaveTextAsync(["10", "3", "6"]);
         await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + '%'", textSize);
@@ -681,7 +686,7 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
             """);
         page = await failedContext.NewPageAsync();
         await page.GotoAsync("/media", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Assertions.Expect(page.Locator("#fileList .media-file-row")).ToHaveCountAsync(KitFiles.Value.Count);
+        await Assertions.Expect(page.Locator(".media-kit-main .media-file-row")).ToHaveCountAsync(KitFiles.Value.Count);
         var failed = page.Locator(".media-kit-group").Nth(1).Locator(".media-file-thumb").First;
         await failed.ScrollIntoViewIfNeededAsync();
         await Assertions.Expect(failed).ToHaveAttributeAsync("data-state", "failed");

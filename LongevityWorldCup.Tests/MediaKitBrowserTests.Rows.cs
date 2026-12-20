@@ -84,7 +84,7 @@ public sealed partial class MediaKitBrowserTests
         await context.AddInitScriptAsync(HeldPreviews);
         var page = await context.NewPageAsync();
         await page.GotoAsync("/media", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Assertions.Expect(page.Locator("#fileList .media-file-row")).ToHaveCountAsync(files.Count);
+        await Assertions.Expect(page.Locator(".media-kit-main .media-file-row")).ToHaveCountAsync(files.Count);
         await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + '%'", textSize);
         await page.EvaluateAsync("async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }");
         await Assertions.Expect(page.Locator(".media-file-thumb[data-state='loading']")).ToHaveCountAsync(shapes.Count);
