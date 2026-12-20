@@ -136,6 +136,34 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         Assert.Empty(errors);
     }
 
+    internal static async Task AssertMcpTableBoundaryAsync(IPage page, AestheticSystemBrowserTests.ResponsiveContainerCondition condition)
+    {
+        Assert.Equal(("mcp", "max", "px"), (condition.Name, condition.Bound, condition.Unit));
+        // Use a long real tool name so the widest label crosses the boundary with all four counts.
+        var call = await page.Context.APIRequest.PostAsync("/mcp", new()
+        {
+            Headers = new Dictionary<string, string> { ["Accept"] = "application/json, text/event-stream", ["User-Agent"] = "LWC-Browser-Test/1" },
+            DataObject = new { jsonrpc = "2.0", id = 1, method = "tools/call", @params = new { name = "get_proof_redaction_guide", arguments = new { } } }
+        });
+        Assert.True(call.Ok);
+        await page.GotoAsync("/internal/site-statistics.html?tab=Source%20Quality&source=ai:mcp");
+        await page.Locator(".mcp-details summary").ClickAsync();
+        var table = page.Locator(".mcp-table").First;
+        await Assertions.Expect(table).ToContainTextAsync("get_proof_redaction_guide");
+        foreach (var delta in new[] { -1, 0, 1 })
+        {
+            var width = condition.Value + delta;
+            var display = await table.EvaluateAsync<string>("""
+                (table, width) => {
+                    table.style.width = width + "px";
+                    if (table.clientWidth !== width || table.scrollWidth > width) return "overflow";
+                    return getComputedStyle(table.querySelector("tbody tr")).display;
+                }
+                """, width);
+            Assert.Equal(delta <= 0 ? "grid" : "table-row", display);
+        }
+    }
+
     [Fact]
     public async Task Dashboard_AiReportSharesProviderFiltersAndFitsDesktopAndMobile()
     {

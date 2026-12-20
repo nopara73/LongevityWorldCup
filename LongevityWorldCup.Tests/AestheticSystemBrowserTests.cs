@@ -1338,6 +1338,9 @@ public sealed class AestheticSystemBrowserTests(
                 case "css/highlights-page.css":
                     await HighlightsEnlargedTextBrowserTests.AssertLinkBoundariesAsync(page, source.ToArray());
                     break;
+                case "css/site-statistics.css":
+                    await SiteStatisticsDashboardBrowserTests.AssertMcpTableBoundaryAsync(page, Assert.Single(source));
+                    break;
                 case "css/ruleset-figures.css":
                     await RulesetFiguresBrowserTests.AssertContainerBoundariesAsync(page, source.ToArray());
                     break;
