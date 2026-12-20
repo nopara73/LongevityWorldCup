@@ -1545,14 +1545,15 @@ namespace LongevityWorldCup.Website.Controllers
             var (first, second) = GetSubmissionConfirmationLeadLines(isResultSubmissionOnly, isEditSubmissionOnly);
             var email = new TransactionalEmail(BuildSubmissionConfirmationSubject(isResultSubmissionOnly, isEditSubmissionOnly))
                 .Greeting($"Hey {greetingName},")
-                .Lead(first, second);
+                .Headline(first)
+                .Paragraph(second);
 
             if (!isEditSubmissionOnly)
             {
                 if (paymentUnavailable)
                     email.Notice("Your payment link is unavailable. We'll email you the next step.");
                 else if (!string.IsNullOrWhiteSpace(checkoutLink))
-                    email.Action("If you haven't paid yet, complete your payment here", checkoutLink.Trim());
+                    email.Action("complete your payment here", checkoutLink.Trim(), before: "If you haven't paid yet,");
             }
 
             if (isPro)
@@ -1565,7 +1566,7 @@ namespace LongevityWorldCup.Website.Controllers
             }
 
             var linkedSlackInvitation =
-                "Want to hang out with other longevity athletes? Join the #longevity-world-cup room on the " +
+                $"Want to hang out with other longevity athletes? Join the {TransactionalEmail.Whole("#longevity-world-cup")} room on the " +
                 $"{TransactionalEmail.Link(ResolveCommunitySlackInviteUrl(slackInviteUrl), "TumbleBit Slack")}!";
 
             return email

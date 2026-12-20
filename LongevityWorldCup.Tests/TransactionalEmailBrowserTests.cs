@@ -43,7 +43,7 @@ public sealed class TransactionalEmailBrowserTests(
                 // This checks the fallback contract; Chromium is not the Word rendering engine.
                 Assert.Contains("<!--[if mso]><table role=\"presentation\" width=\"560\"", html);
                 if (html.Contains("class=\"lwc-email-action-link\"", StringComparison.Ordinal))
-                    Assert.Contains("mso-padding-alt:17px 22px", html);
+                    Assert.Contains("mso-padding-alt:16px 20px", html);
                 html = Regex.Replace(html, @"<!--\[if mso\]>(.*?)<!\[endif\]-->", "$1", RegexOptions.Singleline);
                 html = html.Replace("max-width:560px;", "").Replace("table-layout:fixed;", "");
             }
@@ -70,7 +70,9 @@ public sealed class TransactionalEmailBrowserTests(
             Assert.True(clipped.Length == 0, $"{name}, {mode}: clipped glyphs: {string.Join(" | ", clipped)}");
             if (noCss)
             {
-                Assert.Equal("rgb(23, 33, 43)", await page.Locator(".lwc-email-greeting").EvaluateAsync<string>("e => getComputedStyle(e).color"));
+                Assert.Equal("rgb(16, 24, 32)", await page.Locator(".lwc-email-masthead").EvaluateAsync<string>("e => getComputedStyle(e).backgroundColor"));
+                Assert.Equal("rgb(255, 255, 255)", await page.Locator(".lwc-email-headline font").EvaluateAsync<string>("e => getComputedStyle(e).color"));
+                Assert.Equal("rgb(23, 33, 43)", await page.Locator(".lwc-email-copy").First.EvaluateAsync<string>("e => getComputedStyle(e).color"));
                 foreach (var link in await page.Locator("a[href]").AllAsync())
                 {
                     var action = await link.EvaluateAsync<bool>("e => e.classList.contains('lwc-email-action-link')");
@@ -118,18 +120,18 @@ public sealed class TransactionalEmailBrowserTests(
                     const action = document.querySelector('.lwc-email-action-link, .lwc-email-notice-cell')?.getBoundingClientRect();
                     const style = getComputedStyle(document.querySelector('.lwc-email-card'));
                     const pad = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
-                    const greeting = parseFloat(getComputedStyle(document.querySelector('.lwc-email-greeting')).fontSize);
+                    const headline = parseFloat(getComputedStyle(document.querySelector('.lwc-email-masthead .lwc-email-headline')).fontSize);
                     return [card.width, card.left, window.innerWidth - card.right, head.width,
-                        action ? action.width : -1, action ? action.height : -1, card.width - pad, greeting];
+                        action ? action.width : -1, action ? action.height : -1, card.width - pad, headline];
                 }
                 """);
-            var (cardWidth, left, right, headWidth, actionWidth, actionHeight, contentWidth, greeting) =
+            var (cardWidth, left, right, headWidth, actionWidth, actionHeight, contentWidth, headline) =
                 (layout[0], layout[1], layout[2], layout[3], layout[4], layout[5], layout[6], layout[7]);
 
             Assert.True(cardWidth <= 561, $"{name}: the card should stay at most 560px wide, was {cardWidth}.");
             Assert.True(Math.Abs(left - right) <= 1, $"{name}: the card should be centred ({left} vs {right}).");
             Assert.True(Math.Abs(headWidth - cardWidth) <= 1, $"{name}: the masthead should span the card.");
-            Assert.True(greeting >= 20, $"{name}: the greeting should lead the message, was {greeting}px.");
+            Assert.True(headline >= 24, $"{name}: the headline should lead the message, was {headline}px.");
             if (name != "change-request")
             {
                 Assert.True(actionWidth >= contentWidth - 2, $"{name}: the main step should span the card ({actionWidth} of {contentWidth}).");
@@ -184,12 +186,12 @@ public sealed class TransactionalEmailBrowserTests(
             """
             () => [
                 getComputedStyle(document.querySelector('.lwc-email-card')).backgroundColor,
-                getComputedStyle(document.querySelector('.lwc-email-greeting')).color,
+                getComputedStyle(document.querySelector('.lwc-email-copy')).color,
                 getComputedStyle(document.querySelector('.lwc-email-canvas')).backgroundColor,
                 getComputedStyle(document.querySelector('.lwc-email-masthead')).backgroundColor,
                 getComputedStyle(document.querySelector('.lwc-email-action-cell')).backgroundColor,
                 getComputedStyle(document.querySelector('.lwc-email-action-link')).color,
-                getComputedStyle(document.querySelector('.lwc-email-community-cell')).borderLeftColor
+                getComputedStyle(document.querySelector('.lwc-email-closing')).backgroundColor
             ]
             """);
 
@@ -199,6 +201,6 @@ public sealed class TransactionalEmailBrowserTests(
         Assert.Equal("rgb(16, 24, 32)", colors[3]);
         Assert.Equal("rgb(8, 118, 133)", colors[4]);
         Assert.Equal("rgb(255, 255, 255)", colors[5]);
-        Assert.Equal(dark ? "rgb(91, 213, 221)" : "rgb(25, 195, 209)", colors[6]);
+        Assert.Equal(dark ? "rgb(32, 45, 56)" : "rgb(238, 242, 245)", colors[6]);
     }
 }
