@@ -76,6 +76,9 @@ public sealed record CustomEventArtwork(string AssetPath, string AltText, string
                 PreviewTitle: "How I became #1 on The Longevity World Cup",
                 InstagramAssetPath: "assets/social/valerie-orsoni-raadfest-20261217-v2-instagram.png",
                 Credit: new("RAADfest", XHandle: "@raadfest (@rlecoalition)", InstagramHandle: "RAADfest (@rlecoalition)", ThreadsHandle: "RAADfest (@rlecoalition)")),
+            ("www.linkedin.com", "/posts/drujhelyinelli_longevity-biologicalage-healthspan-activity-7539384132813053952-BQ4L") => new("assets/social/nelli-ujhelyi-linkedin-20261217.png",
+                "Nelli Ujhelyi in a white blazer. The Longevity World Cup cover reads “−14 years” and “Age 33 / Pheno Age 18.9”.",
+                InstagramAssetPath: "assets/social/nelli-ujhelyi-linkedin-20261217-instagram.png"),
             _ => null
         };
     }

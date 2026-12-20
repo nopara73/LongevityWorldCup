@@ -24,6 +24,7 @@ public sealed class CustomEventArtworkTests(TestWebApplicationFactory factory)
     [InlineData("https://longevityclinic.guide/how-to-lower-biological-age/", "clinic-guide-athlete-comparison-20261208")]
     [InlineData(OrsoniInterview, "valerie-orsoni-lepetitjournal-20261216")]
     [InlineData(OrsoniTalk, "valerie-orsoni-raadfest-20261217-v2")]
+    [InlineData("https://www.linkedin.com/posts/drujhelyinelli_longevity-biologicalage-healthspan-activity-7539384132813053952-BQ4L", "nelli-ujhelyi-linkedin-20261217")]
     public void CoverageAnnouncement_UsesBothApprovedArtworkFormatsAndKeepsItsSource(string source, string file)
     {
         var raw = $"[Original article]({source})";
