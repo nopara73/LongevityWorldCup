@@ -87,27 +87,27 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
                 "Use the same differential IDs for percentages or counts with WBC. Do not infer results from a panel name.",
                 false, Options: BiomarkerPanelRequirements.Bortz.Select(m => m.Id).ToArray()),
             Int("drawYear", "Year of that draw from 1900 through the current year. Omit if unknown.", false, 1900)], Card: true);
-        yield return new("get_standings", typeof(StandingsResult), "Current LWC ranks by league, division, generation, flag or flag team. Excludes archives.", [
+        yield return new("get_standings", typeof(StandingsResult), "Get live league standings for athletes or flag teams. Filter by division, generation, track, flag or region, or center on one athlete. Excludes archives and finalized season results.", [
             .. LeagueSelection,
             Text("around", "Center on a public athlete slug or unique full name. Omit offset and byFlag.", false),
             Toggle("byFlag", "Compare top-three flag teams. Omit region and individual flags.", false),
             Text("teamStatus", "Only with byFlag. Filter by qualification or by how many more scorers are needed. Qualification counts cover the full field.",
                 false, 10, "ranked", "incomplete", "oneShort", "twoShort"), Page], Card: true);
-        yield return new("get_rank_target", typeof(RankTarget), "What score holds a top-N place today? Get the current cutoff and optionally an athlete's gap in places and years. Equal scores still use league tiebreakers. For a hypothetical score use preview_rank.", [
+        yield return new("get_rank_target", typeof(RankTarget), "Get the score at a specific place in a current league and the gap for an optional athlete. An unfilled place has no cutoff. Equal scores still use league tiebreakers.", [
             Int("place", "Last place in the target group. Use 1 for the lead, 3 for the podium or 10 for the top ten.", min: 1),
             Athlete, .. LeagueSelection]);
-        yield return new("find_athletes", typeof(SearchResult), "Find public athlete slugs by name or alias. Exact matches first. Active athletes keep their Ultimate rank. Archives are unranked.",
+        yield return new("find_athletes", typeof(SearchResult), "Search public LWC profiles by full or partial name or alias. Returns matching names, slugs and current ranks. Archived profiles have no current rank.",
             [Text("name", "Full or partial name, in any word order. Accents are optional."), Page]);
         yield return new("list_flags", typeof(FlagList), "Which flags can I represent? Browse LWC's selectable flags and check field sizes. A selectable flag may have no athletes.",
             [Text("search", "All or part of a flag name or alias.", false, 70),
              Toggle("representedOnly", "Only flags with active competitors, including legacy teams.", false), Page]);
         yield return new("list_divisions", typeof(DivisionList), "List the entry divisions, their field sizes and league links.", []);
-        yield return new("list_leagues", typeof(LeagueList), "Discover league slugs, scoring rules, current leaders and field sizes for all public leagues.", []);
-        yield return new("get_flag_team", typeof(TeamResult), "Show one flag's official scoring athletes, eligible counts and missing scorers. Only complete teams have a rank.",
+        yield return new("list_leagues", typeof(LeagueList), "List public LWC leagues with their slugs, scoring rules, current leaders and field sizes. Use the slug to request standings for a league.", []);
+        yield return new("get_flag_team", typeof(TeamResult), "Get one flag team's league results, eligible athlete counts and the athletes contributing to each total. Incomplete teams have no rank.",
             [Flag, .. TeamSelection], Card: true);
         yield return new("compare_flags", typeof(FlagComparison), "Compare two flag teams across competitions. Returns ranks, qualification, who's ahead and gaps in places and years when comparable. Use get_flag_team for individual scorers.",
             [Flag, Text("opponent", "Another represented flag name or alias."), .. TeamSelection], Card: true);
-        yield return new("list_athletes", typeof(Roster), "Browse athletes without a name. Find new entrants or sort by activity, badges, clock results or pace. Preserves Ultimate ranks.",
+        yield return new("list_athletes", typeof(Roster), "Browse the public athlete roster by status or filter. Sort by activity, badges, clock results or pace. Each active athlete keeps their current Ultimate rank.",
             [Text("status", "Defaults to active. Archived profiles have no rank and use name order only.", false, 10, "active", "new", "archived"),
              Filters, Region, Text("sort", "Website sort key. Default name. Use pace for bortz pace.", false, 30,
                  PluginDirectory.Sorts), Text("direction", "Override the website's default for this column.", false, 4, "asc", "desc"), Page], Card: true);
@@ -121,20 +121,20 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
         yield return new("get_badge_holders", typeof(HolderList), "Which active athletes hold this badge? Filter by the badge's league or place.",
             [Text("label", "Exact badge label from list_badges."), Text("league", "League category or value.", false),
              Int("place", "Positive placement on this badge.", false, 1), Page], Card: true);
-        yield return new("compare_athletes", typeof(ComparisonResult), "Look up one athlete or compare two by name or slug. Includes league ranks, badges, dated clock history and the tests behind best signed differences. Head-to-head gaps cover shared leagues. A track advantage has no gap in years.",
+        yield return new("compare_athletes", typeof(ComparisonResult), "Get one or two public athletes' league ranks, badges and dated clock scores by name or slug. For two athletes, compare shared leagues. A track advantage has no gap in years.",
             [Text("athlete", AthleteName), Text("opponent", "Second athlete's slug or unique full name.", false)], Card: true);
-        yield return new("get_season", typeof(SeasonResult), "Read recorded final placements only. Live leaders are available in get_standings.",
+        yield return new("get_season", typeof(SeasonResult), "Look up published final placements for one competition year, optionally for a single athlete. Returns an unpublished status if that season has no final results.",
             [Int("year", "Competition season year."), Text("athlete", "Athlete slug or full name as recorded in the season.", false), Page], Card: true);
         yield return new("get_highlights", typeof(HighlightsResult), "Website-visible competition news and records, newest first. Excludes profile-only results.",
             [Int("days", "Look back 1 to 365 days. Default 7.", false, 1, 365), Page], Card: true);
-        yield return new("list_events", typeof(EventList), "Browse historical public Events by year, type or athlete. Only a named athlete's timeline may include TestResultAccepted. Use get_highlights for recent news.",
+        yield return new("list_events", typeof(EventList), "List public competition events by year, event type or athlete. Only individual athlete timelines include accepted test announcements. For recent shared news use get_highlights.",
             [Int("year", "UTC Event year through the current year, which may differ from the test year.", false, 1900),
              Text("type", "Optional LWC Event type.", false, 48, Enum.GetNames<EventType>()), Athlete, Page], Card: true);
         yield return new("get_guide", typeof(GuideResult), "Read World Cup rules, history, Rejuvenation Olympics transition or Challenge scoring.",
             [Text("topic", "Guide", true, 30, "rules", "history", "rejuvenation-olympics", "challenge"), Page]);
-        yield return new("open_calculator", typeof(CalculatorResult), "Fallback only when local script execution is unavailable or requested. Score one de-identified draw privately in the card. No arguments.", [], Card: true);
-        yield return new("censor_proof", typeof(CensorResult), "Help censor or redact proof for LWC. Show what to hide and link to the on-device editor. Never request reports, files, links, dates of birth or identifiers in chat. Takes no arguments and submits nothing.", [], Card: true);
-        yield return new("preview_rank", typeof(RankPreview), "Preview a hypothetical result in Ultimate, its track and the clock league. Pheno Age League includes both tracks. Only send clock and signed difference, never a lab panel or birth date.",
+        yield return new("open_calculator", typeof(CalculatorResult), "Show a calculator card for entering a single draw locally when requested or when the packaged script is unavailable. Takes no arguments. The server receives no measurements.", [], Card: true);
+        yield return new("get_proof_redaction_guide", typeof(CensorResult), "Get LWC proof redaction rules and a link to the on-device editor. Takes no arguments. The user marks and checks each page in the editor. This tool cannot receive, edit or submit files.", [], Card: true);
+        yield return new("preview_rank", typeof(RankPreview), "Estimate a hypothetical place in Ultimate, track and clock league standings. Takes only a clock and an unrounded signed age difference. Exact ties return a range. No entry is submitted.",
             [Text("clock", "Competition clock.", true, 6, "pheno", "bortz"),
              new("difference", "number", "Biological minus chronological age in years, unrounded. Negative is younger.", true, Min: -300, Max: 300)], Card: true);
         yield return new("get_challenge", typeof(ChallengeResult), "Public Longevitymaxxing leaderboard and scoring window.", [Page], Card: true);

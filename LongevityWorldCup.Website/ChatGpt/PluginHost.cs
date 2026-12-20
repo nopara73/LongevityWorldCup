@@ -77,7 +77,9 @@ internal static class PluginHost
 
     private static CallToolResult Call(IServiceProvider services, CallToolRequestParams request)
     {
-        if (!PluginTool.All.TryGetValue(request.Name, out var tool)) return Error("Unknown World Cup tool.");
+        // Cached clients can still request the original name through the same validation and handler.
+        var name = request.Name == "censor_proof" ? "get_proof_redaction_guide" : request.Name;
+        if (!PluginTool.All.TryGetValue(name, out var tool)) return Error("Unknown World Cup tool.");
         var args = JsonSerializer.SerializeToElement(request.Arguments ?? new Dictionary<string, JsonElement>());
         if (tool.ValidationError(args) is { } error) return Error(error);
         try
