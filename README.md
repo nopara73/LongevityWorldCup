@@ -11,6 +11,14 @@ Created by [Ádám Ficsór (nopara73)](https://adamficsor.com/) and built with t
 
 https://www.longevityworldcup.com/
 
+## MCP server
+
+Connect an MCP client to `https://longevityworldcup.com/mcp` using Streamable HTTP. The public server is read-only and requires no sign-in or API key.
+
+Try asking “Which flag teams are one scorer short?” or “Where would a pheno age difference of −8 years rank?” For an entry check, send marker names from one draw. Keep measurements, birth dates and reports out of tool calls.
+
+[Tools and examples](LongevityWorldCup.Plugin/README.md) · [Server manifest](server.json) · [Support](https://longevityworldcup.com/plugin/support)
+
 ## Roadmap
 - [x] 2024 Sept: Inception
 - [x] 2024 Oct: Design

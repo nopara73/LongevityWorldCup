@@ -136,9 +136,8 @@ namespace LongevityWorldCup.Website.Middleware
                     // Read only the fragments this page uses, including nested dialog content.
                     var head = await ReadPartialAsync("head.html", usesSharedHead);
                     var header = await ReadPartialAsync("header.html", bodyContent.Contains("<!--HEADER-->", StringComparison.Ordinal));
-                    var footer = (await ReadPartialAsync("footer.html", bodyContent.Contains("<!--FOOTER-->", StringComparison.Ordinal)))
-                        .Replace("<!--CHATGPT-PLUGIN-->", _pluginLink)
-                        .Replace("{{MCP_URL}}", PluginHost.McpUrl);
+                    var footer = CompactStaticMarkup(await ReadPartialAsync("footer.html", bodyContent.Contains("<!--FOOTER-->", StringComparison.Ordinal)))
+                        .Replace("<!--CHATGPT-PLUGIN-->", _pluginLink);
                     var progressBar = await ReadPartialAsync("main-progress-bar.html", bodyContent.Contains("<!--MAIN-PROGRESS-BAR-->", StringComparison.Ordinal));
                     var subProgressBar = await ReadPartialAsync("sub-progress-bar.html", bodyContent.Contains("<!--SUB-PROGRESS-BAR-->", StringComparison.Ordinal));
                     var needsAthleteDialogRuntime = !containsLeaderboardContent && ShouldInjectAthleteDialogRuntime(path);

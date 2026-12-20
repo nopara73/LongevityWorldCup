@@ -68,6 +68,80 @@ public sealed class WorldCupPluginTests
     }
 
     [Fact]
+    public async Task BrowserNavigationOffersSetupWithoutRedirectingStreamableHttpClients()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        using var browser = new HttpRequestMessage(HttpMethod.Get, "/mcp");
+        browser.Headers.Accept.ParseAdd("text/html,application/xhtml+xml,*/*;q=0.8");
+        using var redirect = await client.SendAsync(browser);
+        Assert.Equal(HttpStatusCode.Found, redirect.StatusCode);
+        Assert.Equal("/plugin/support#mcp", redirect.Headers.Location?.ToString());
+        Assert.Contains(PluginHost.McpUrl, await client.GetStringAsync(redirect.Headers.Location));
+        using var stream = new HttpRequestMessage(HttpMethod.Get, "/mcp");
+        stream.Headers.Accept.ParseAdd("text/event-stream");
+        using var response = await client.SendAsync(stream);
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, response.StatusCode);
+        Assert.Contains("/mcp/server-card", string.Join(",", response.Headers.GetValues("Link")));
+    }
+
+    [Fact]
+    public async Task DiscoveryLinksLeadToTheRunningServerAndItsCurrentTools()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        var home = await client.GetStringAsync("/");
+        Assert.Contains("rel=\"llms\" href=\"/llms.txt\"", home);
+        Assert.Contains($"rel=\"mcp\" href=\"{PluginHost.McpUrl}\"", home);
+        Assert.Contains($"href=\"{PluginHost.McpUrl}/server-card\"", home);
+        Assert.DoesNotContain("{{MCP_URL}}", home);
+        foreach (var path in new[] { "/llms.txt", "/llms-full.txt", "/ai/index.md" })
+        {
+            var text = await client.GetStringAsync(path);
+            Assert.Contains($"({PluginHost.McpUrl})", text);
+            Assert.Contains("Streamable HTTP", text);
+            Assert.Contains("tools/list", text);
+            Assert.Contains("/plugin/support#mcp", text);
+        }
+        var agent = JsonNode.Parse(await client.GetStringAsync("/.well-known/agent-card.json"))!;
+        var mcp = agent["mcp"]!;
+        Assert.Equal(PluginHost.McpUrl, agent["resources"]!["mcp"]!.ToString());
+        Assert.Equal(PluginHost.McpUrl, mcp["url"]!.ToString());
+        Assert.Equal("none", mcp["authentication"]!.ToString());
+        using var catalog = await client.GetAsync("/.well-known/ai-catalog.json");
+        Assert.Equal("application/ai-catalog+json", catalog.Content.Headers.ContentType!.MediaType);
+        var entry = Assert.Single(JsonNode.Parse(await catalog.Content.ReadAsStringAsync())!["entries"]!.AsArray())!;
+        Assert.Equal(mcp["serverCard"]!.ToString(), entry["url"]!.ToString());
+        using var response = await client.GetAsync(entry["url"]!.ToString());
+        Assert.Equal("application/mcp-server-card+json", response.Content.Headers.ContentType!.MediaType);
+        Assert.Equal(response.Content.Headers.ContentType.MediaType, entry["type"]!.ToString());
+        var card = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        var registry = JsonNode.Parse(await client.GetStringAsync("/server.json"))!;
+        Assert.True(JsonNode.DeepEquals(registry, JsonNode.Parse(await client.GetStringAsync("/.well-known/mcp.json"))));
+        Assert.NotEqual(registry["$schema"]!.ToString(), card["$schema"]!.ToString());
+        Assert.True(JsonNode.DeepEquals(registry["remotes"], card["remotes"]));
+        var remote = Assert.Single(card["remotes"]!.AsArray())!;
+        Assert.Equal("streamable-http", remote["type"]!.ToString());
+        Assert.Equal(PluginHost.McpUrl, remote["url"]!.ToString());
+        var init = await Rpc(client, "initialize", new { protocolVersion = "2025-11-25", capabilities = new { }, clientInfo = new { name = "discovery", version = "1" } });
+        var info = init["serverInfo"]!;
+        Assert.EndsWith("/" + info["name"], card["name"]!.ToString());
+        foreach (var field in new[] { "title", "version", "description", "websiteUrl", "icons" })
+        {
+            Assert.NotNull(info[field]);
+            Assert.True(JsonNode.DeepEquals(card[field], info[field]), $"Mismatched serverInfo.{field}");
+        }
+        var tools = (await Rpc(client, "tools/list", new { }))["tools"]!.AsArray().Select(t => t!["name"]!.ToString()).ToArray();
+        Assert.Equal(tools, mcp["tools"]!.AsArray().Select(t => t!.ToString()));
+        var full = await client.GetStringAsync("/llms-full.txt");
+        Assert.All(tools, name => Assert.Contains($"`{name}`", full));
+        var sitemap = await client.GetStringAsync("/sitemap.xml");
+        Assert.Contains(entry["url"]!.ToString(), sitemap);
+        Assert.Contains(PluginHost.Site + "/plugin/support", sitemap);
+        Assert.DoesNotContain($">{PluginHost.McpUrl}<", sitemap);
+    }
+
+    [Fact]
     public async Task AnonymousReadOnlyCompetitionTools()
     {
         await using var factory = new TestWebApplicationFactory();

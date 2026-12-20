@@ -67,10 +67,12 @@ namespace LongevityWorldCup.Website
                 {
                     Title = "Longevity World Cup Public API",
                     Version = "v1",
-                    Description = """
+                    Description = $"""
                         Public no-auth JSON endpoints for Longevity World Cup athlete, Event, field, biological aging clock calculation, and rank-preview data.
 
                         The documented endpoints are public data and biological aging clock calculation surfaces used by the website and external clients.
+
+                        AI assistants can also connect to the read-only [MCP server]({PluginHost.Site}/plugin/support#mcp) at `{PluginHost.McpUrl}` over Streamable HTTP without an API key.
 
                         Access for every documented endpoint:
 

@@ -221,6 +221,10 @@
     user-select: all;
 }
 
+.landing-sheet .landing-code + * {
+    margin-top: var(--lwc-space-4);
+}
+
 /* Questions: ruled rows that open in place under the sections, with the site's
    shared disclosure marker, tint and motion (disclosure.css). */
 .landing-faq {

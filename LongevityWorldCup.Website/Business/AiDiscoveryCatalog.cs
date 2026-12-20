@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Text;
 using System.Text.Json;
+using LongevityWorldCup.Website.ChatGpt;
 
 namespace LongevityWorldCup.Website.Business;
 
@@ -27,7 +28,10 @@ public static class AiDiscoveryCatalog
         ["sitemap"] = Site + "/sitemap.xml", ["llms"] = Site + "/llms.txt", ["llmsFull"] = Site + "/llms-full.txt",
         ["aiIndex"] = Site + "/ai/index.md", ["leaderboardFacts"] = Site + "/ai/leaderboard.md",
         ["athleteNames"] = Site + "/ai/athlete-names.md", ["apiDocs"] = Site + "/swagger/index.html",
-        ["openApi"] = Site + "/swagger/v1/swagger.json", ["events"] = Site + "/api/events"
+        ["openApi"] = Site + "/swagger/v1/swagger.json", ["events"] = Site + "/api/events",
+        ["mcp"] = PluginHost.McpUrl, ["mcpServerCard"] = Site + McpDiscovery.CardPath,
+        ["mcpManifest"] = Site + McpDiscovery.ManifestPath, ["aiCatalog"] = Site + McpDiscovery.CatalogPath,
+        ["agentCard"] = Site + "/.well-known/agent-card.json"
     });
 
     private static readonly string ConciseMarkdown = BuildMarkdown(false);
@@ -42,11 +46,20 @@ public static class AiDiscoveryCatalog
     {
         var sb = new StringBuilder("# Longevity World Cup\n\n## Definition\n\n");
         sb.AppendLine(Definition);
+        sb.AppendLine("\n## Model Context Protocol (MCP)\n");
+        sb.AppendLine($"Connect to the [Longevity World Cup MCP server]({PluginHost.McpUrl}) over Streamable HTTP. No sign-in or API key is required. [Setup instructions]({Site}/plugin/support#mcp).");
+        sb.AppendLine("Use an MCP client to initialize the connection and request `tools/list` for the read-only tools. Start with `get_standings` for current ranks or `get_season` for recorded finishes. Never send measurements, personal dates, proofs or credentials.");
+        if (extended)
+        {
+            sb.AppendLine("\n### Available MCP tools\n");
+            foreach (var tool in PluginTool.All.Values)
+                sb.AppendLine($"- `{tool.Name}` — {tool.Description}");
+        }
         sb.AppendLine("\n## Public pages\n");
         foreach (var page in Pages)
             sb.AppendLine($"- [{page.Name}]({Site}{page.Path}): {page.Description}");
         sb.AppendLine("\n## Machine-readable resources\n");
-        foreach (var resource in Resources)
+        foreach (var resource in Resources.Where(r => r.Key != "mcp"))
             sb.AppendLine($"- [{resource.Key}]({resource.Value})");
         sb.AppendLine("\n## Ranking views\n");
         foreach (var view in LeaderboardViewCatalog.Views)
@@ -76,7 +89,13 @@ public static class AiDiscoveryCatalog
         url = Site + "/", canonicalUrl = Site + "/", contact = new { email = "hi@longevityworldcup.com" },
         provider = new { name = "Longevity World Cup", url = Site + "/" }, resources = Resources,
         publicPages = Pages.Select(page => new { name = page.Name, url = Site + page.Path, description = page.Description }),
-        capabilities = new[] { "public-leaderboard-discovery", "biological-age-calculation-api", "athlete-profile-discovery", "competition-rules-discovery" },
+        capabilities = new[] { "public-leaderboard-discovery", "biological-age-calculation-api", "athlete-profile-discovery", "competition-rules-discovery", "mcp" },
+        mcp = new
+        {
+            url = PluginHost.McpUrl, transport = "streamable-http", authentication = "none", readOnly = true,
+            registryName = McpDiscovery.RegistryName, version = McpDiscovery.Version, serverCard = Resources["mcpServerCard"],
+            documentation = Site + "/plugin/support#mcp", tools = PluginTool.All.Keys
+        },
         rankingViews = LeaderboardViewCatalog.Views.Select(view => new { name = view.Name, url = Site + view.MarkdownPath, source = Site + view.HtmlPath, metric = view.Metric, rules = view.Rules }),
         athleteSummaryTemplate = Site + "/ai/athlete/{canonical-athlete-slug}.md",
         guidance = new

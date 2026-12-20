@@ -1,4 +1,5 @@
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.ChatGpt;
 using LongevityWorldCup.Website.Tools;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
@@ -43,19 +44,33 @@ public sealed class AiController(LeaderboardFactsService facts) : Controller
 
     [HttpGet("/llms.txt")]
     [HttpHead("/llms.txt")]
-    public IActionResult GetLlms() => RenderMarkdown(facts.Document("/llms.txt", "/", AiDiscoveryCatalog.Markdown(false), false), "text/plain");
-
     [HttpGet("/llms-full.txt")]
     [HttpHead("/llms-full.txt")]
-    public IActionResult GetLlmsFull() => RenderMarkdown(facts.Document("/llms-full.txt", "/", AiDiscoveryCatalog.Markdown(true), false), "text/plain");
-
     [HttpGet("index.md")]
     [HttpHead("index.md")]
-    public IActionResult GetIndex() => RenderMarkdown(facts.Document("/ai/index.md", "/", AiDiscoveryCatalog.Markdown(false), false));
-
     [HttpGet("/.well-known/agent-card.json")]
     [HttpHead("/.well-known/agent-card.json")]
-    public IActionResult GetAgentCard() => RenderMarkdown(facts.Document("/.well-known/agent-card.json", "/", AiDiscoveryCatalog.AgentCard(), false), "application/json");
+    [HttpGet(McpDiscovery.CatalogPath)]
+    [HttpHead(McpDiscovery.CatalogPath)]
+    [HttpGet(McpDiscovery.CardPath)]
+    [HttpHead(McpDiscovery.CardPath)]
+    [HttpGet(McpDiscovery.ManifestPath)]
+    [HttpHead(McpDiscovery.ManifestPath)]
+    [HttpGet(McpDiscovery.WellKnownPath)]
+    [HttpHead(McpDiscovery.WellKnownPath)]
+    public IActionResult GetDiscoveryDocument()
+    {
+        var path = Request.Path.Value!;
+        var mediaType = path switch
+        {
+            "/llms.txt" or "/llms-full.txt" => "text/plain",
+            "/ai/index.md" => "text/markdown",
+            McpDiscovery.CatalogPath => McpDiscovery.CatalogType,
+            McpDiscovery.CardPath => McpDiscovery.CardType,
+            _ => "application/json"
+        };
+        return facts.GetDocumentForPath(path) is { } document ? RenderMarkdown(document, mediaType) : NotFound();
+    }
 
     [HttpGet("athletes.md")]
     [HttpHead("athletes.md")]
