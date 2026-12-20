@@ -61,8 +61,9 @@ interface Window {
         { selector: ".stats-page .empty-state", kind: "chart" },
         { selector: ".lmx-mention-empty, .lmx-athlete-empty, .lmx-timezone-empty", kind: "glyph" },
         {
+            // The athlete picker shows its miss where the names would be.
             selector: ".error-message.athlete-search-empty",
-            kind: "glyph",
+            kind: host => host.closest(".play-athlete-panel") ? "search" : "glyph",
             accepts: host => (host.textContent || "").trim().length > 0,
         },
     ];

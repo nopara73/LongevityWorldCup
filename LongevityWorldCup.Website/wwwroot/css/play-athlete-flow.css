@@ -159,3 +159,55 @@
         grid-row: 1;
     }
 }
+
+/* A name that finds no one keeps the search in place: the stage stays a
+   banner, and the miss sits where the names were, in the list's own frame,
+   with the same search scene as the leaderboard's empty search. */
+.play-athlete-panel.athlete-search-open #playAthleteError.athlete-search-empty:not(:empty) {
+    /* The picture and spacing keep their size when text is enlarged; only the
+       words grow. Room for two lines of them. */
+    --lwc-empty-size: 76px;
+    --athlete-miss-h: calc(118px + 2lh);
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    box-sizing: border-box;
+    block-size: var(--athlete-miss-h);
+    min-block-size: 0;
+    /* It hangs into the room kept for the list. Below the field it still takes
+       only the line the empty status keeps, so nothing under it moves. */
+    margin-block: var(--lwc-space-2, 0.5rem) calc(1lh - var(--athlete-miss-h));
+    padding: 16px 12px 20px;
+    border: 1px solid var(--lwc-border, rgba(15, 23, 42, 0.14));
+    border-radius: 8px;
+    background: var(--lwc-surface, #fff);
+    box-shadow: 0 12px 24px rgba(15, 23, 42, 0.16);
+    color: var(--lwc-muted);
+    line-height: 1.45;
+    text-align: center;
+}
+
+.play-athlete-panel.athlete-search-open #playAthleteError.athlete-search-empty > .lwc-empty__art {
+    margin: 0;
+}
+
+/* Phones lift the stage while a list is open; a miss keeps that lift. */
+@media (max-width: 600px) {
+    .play-athlete-panel.athlete-search-open:has(#playAthleteError.athlete-search-empty:not(:empty)) {
+        padding-top: 0.75rem;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .play-athlete-panel.athlete-search-open #playAthleteError.athlete-search-empty:not(:empty) {
+        animation: athlete-search-empty-in 180ms var(--play-ease-enter, cubic-bezier(0, 0, 0, 1));
+    }
+}
+
+@keyframes athlete-search-empty-in {
+    from { opacity: 0; translate: 0 -4px; }
+}

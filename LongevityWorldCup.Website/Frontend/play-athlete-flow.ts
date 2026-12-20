@@ -591,7 +591,9 @@ function createAthleteSelectionController(
         geometryObserver.disconnect();
         const list = document.getElementById(autocompleteListId);
         if (list) dismissAthleteMatches(list);
-        input.closest(".play-athlete-panel")?.classList.remove("athlete-search-open");
+        // A name that finds no one is still a search: the stage stays a banner
+        // until the field changes, so nothing moves under the typing.
+        input.closest(".play-athlete-panel")?.classList.toggle("athlete-search-open", errorElement.classList.contains("athlete-search-empty"));
         activeOption = null;
         input.setAttribute("aria-expanded", "false");
         input.removeAttribute("aria-activedescendant");
@@ -835,12 +837,15 @@ function createAthleteSelectionController(
         }
 
         if (matches.length === 0) {
-            closeAllLists();
-            if (!errorElement.classList.contains("athlete-search-empty")) {
+            const missedAgain = errorElement.classList.contains("athlete-search-empty");
+            if (!missedAgain) {
                 errorElement.classList.add("athlete-search-empty");
                 errorElement.setAttribute("role", "status");
                 errorElement.textContent = "No matching athlete.";
             }
+            closeAllLists();
+            // Another miss shakes the empty search's head, as on the leaderboard.
+            if (missedAgain) window.LwcEmptyState?.decorate(errorElement, "search", true);
             return false;
         }
 

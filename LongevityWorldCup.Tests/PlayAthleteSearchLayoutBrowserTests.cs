@@ -418,7 +418,8 @@ public sealed class PlayAthleteSearchLayoutBrowserTests(
         await input.FillAsync("");
         await Assertions.Expect(page.Locator(".athlete-search-open")).ToHaveCountAsync(0);
         await input.FillAsync("no match");
-        await Assertions.Expect(page.Locator(".athlete-search-open")).ToHaveCountAsync(0);
+        // A miss is still a search: the stage keeps its banner until the field changes.
+        await Assertions.Expect(page.Locator(".athlete-search-open")).ToHaveCountAsync(1);
         await input.FillAsync("Touch");
         await input.PressAsync("Escape");
         await Assertions.Expect(input).ToHaveValueAsync("Touch");
