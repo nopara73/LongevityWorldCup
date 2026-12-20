@@ -340,6 +340,13 @@ interface Window {
         fillPanelValues(clock, key => params.get(key));
     }
 
+    // A supplied panel or an explicit selection takes precedence over unit guesses.
+    const explicitUnits = new WeakSet<HTMLSelectElement>();
+
+    function canAutoCorrectUnit(select: HTMLSelectElement): boolean {
+        return !explicitUnits.has(select);
+    }
+
     function fillPanelValues(clock: BioageClock, read: (key: string) => unknown): void {
         for (const [key, id] of Object.entries(panelFields(clock))) {
             const value = toFiniteBiomarkerNumber(read(key));
@@ -350,6 +357,7 @@ interface Window {
             // URL and proof handoffs use canonical units, independent of the user's last selection.
             input.value = String(value);
             unit.value = clock === 'pheno' && id === 'crp' ? '10' : '1';
+            explicitUnits.add(unit);
         }
     }
 
@@ -415,8 +423,6 @@ interface Window {
                 draw.dispatchEvent(new Event('input', { bubbles: true }));
                 fillPanelValues(clock, key => values.get(key));
                 for (const field of controller.inputs) {
-                    const select = form.querySelector<HTMLSelectElement>('#' + field.id + 'Unit')!;
-                    manuallySelectedUnits.add(select);
                     field.dispatchEvent(new Event('input', { bubbles: true }));
                 }
                 syncBiomarkerExamplePlaceholders(form);
@@ -1071,7 +1077,7 @@ interface Window {
             }
             if (control instanceof HTMLSelectElement) {
                 field.selectedIndex = control.selectedIndex;
-                if (manuallySelectedUnits.has(control)) field.manualUnit = true;
+                if (explicitUnits.has(control)) field.manualUnit = true;
             }
             fields[control.id] = field;
         });
@@ -1140,7 +1146,7 @@ interface Window {
         if (!field || !control || !form.contains(control)) return;
 
         if (control instanceof HTMLSelectElement) {
-            if (field.manualUnit === true) manuallySelectedUnits.add(control);
+            if (field.manualUnit === true) explicitUnits.add(control);
             const selectedIndex = Number(field.selectedIndex);
             // Unit labels can share a value. Retain the exact option when it
             // still matches, and follow the saved value when options move.
@@ -1696,6 +1702,9 @@ interface Window {
         let prefilled = params.get('fake') !== '1' && hasPanelPrefill(controller.clock, params);
         const recordDraftInput = (event: Event) => {
             if (!controller.restoring) clearStoredBiomarkerHandoff();
+            if (!controller.restoring && event.target instanceof HTMLSelectElement && event.target.id.endsWith('Unit')) {
+                explicitUnits.add(event.target);
+            }
             captureBioageDraftEdit(controller, event.target);
             syncBiomarkerCompletion(controller);
             // A fresh link wins over an older draft. Once the first edit is saved,
@@ -2721,11 +2730,6 @@ interface Window {
     let livePartialAge = NaN;
     let liveProgress: HTMLElement | null = null;
     const liveResultValues = new WeakMap<HTMLElement, number>();
-    const manuallySelectedUnits = new WeakSet<HTMLSelectElement>();
-
-    function canAutoCorrectUnit(select: HTMLSelectElement): boolean {
-        return !isLiveInstrumentBound() || !manuallySelectedUnits.has(select);
-    }
 
     function cancelLiveCalculation(): void {
         if (liveTimer) window.clearTimeout(liveTimer);
@@ -3120,7 +3124,6 @@ interface Window {
                 return;
             }
             if (event.target instanceof HTMLSelectElement && /Unit$/.test(event.target.id)) {
-                manuallySelectedUnits.add(event.target);
                 morphUnitSelect(event.target, false);
             }
             scheduleLiveInstrument(true);

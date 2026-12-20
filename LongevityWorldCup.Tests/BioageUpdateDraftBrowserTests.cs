@@ -74,6 +74,49 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
     }
 
     [Theory]
+    [InlineData("bortz", "urea", "6", "2.801", "UreaMmolL", 6 / 2.801)]
+    [InlineData("pheno", "glucose", "31", "1", "GluMmolL", 31)]
+    public async Task UpdateDraft_RespectsAnExplicitUnitThroughReviewAndProofHandoff(
+        string clock, string marker, string value, string unit, string property, double expected)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await SelectAthleteAsync(page);
+        await OpenCalculatorAsync(page, clock);
+        await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-09-01");
+        await FillMarkerAsync(page, marker, value, clock == "bortz" ? "1" : "18.016");
+        var select = page.Locator($"#{marker}Unit");
+        await select.SelectOptionAsync(unit);
+        await page.ReloadAsync();
+        await WaitForEntryAsync(page);
+        await Assertions.Expect(select).ToHaveValueAsync(unit);
+
+        await page.Locator("#calculateBioageButton").ClickAsync();
+        await Assertions.Expect(page.Locator(".bioage-partial-review")).ToBeVisibleAsync();
+        Assert.Equal(unit, await select.InputValueAsync());
+        await ContinueToProofsAsync(page);
+        var panel = await page.EvaluateAsync<JsonElement>("() => JSON.parse(sessionStorage.biomarkerData).Biomarkers[0]");
+        Assert.Equal(expected, panel.GetProperty(property).GetDouble(), 8);
+    }
+
+    [Fact]
+    public async Task PrefilledCalculator_KeepsCanonicalUnitsAndStillDetectsUntouchedUnits()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await SelectAthleteAsync(page);
+        await page.GotoAsync("/bortz-age?update=1&ShbgNmolL=4.5&Date=2026-09-01");
+        await WaitForEntryAsync(page);
+        await FillMarkerAsync(page, "albumin", "45");
+        await page.Locator("#calculateBioageButton").ClickAsync();
+        await Assertions.Expect(page.Locator(".bioage-partial-review")).ToBeVisibleAsync();
+        await ContinueToProofsAsync(page);
+        var panel = await page.EvaluateAsync<JsonElement>("() => JSON.parse(sessionStorage.biomarkerData).Biomarkers[0]");
+        Assert.Equal(4.5, panel.GetProperty("ShbgNmolL").GetDouble());
+        Assert.Equal(45, panel.GetProperty("AlbGL").GetDouble());
+    }
+
+    [Theory]
     [InlineData("pheno", 390)]
     [InlineData("pheno", 1280)]
     [InlineData("bortz", 390)]
