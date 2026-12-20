@@ -394,7 +394,13 @@ body.convergence-cropping {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    #croppingPart:not([style*="none"]) .convergence-crop-preview,
+    /* Zoom is usable as soon as the crop is ready. Keep its targets still. */
+    #croppingPart:not([style*="none"]) .convergence-crop-preview {
+        transition: opacity 260ms var(--lwc-ease-enter, ease-out);
+
+        @starting-style { opacity: 0; }
+    }
+
     #uploadPart:not([style*="none"]) > * {
         transition:
             opacity 260ms var(--lwc-ease-enter, ease-out),
