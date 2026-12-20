@@ -43,8 +43,39 @@
             transform: none;
         }
 
+        /* Every whole-kit download sits together in the cover: the ZIP, then the
+           kit's own documents at the same height beside it. */
         .media-kit-panel .media-kit-actions {
-            margin-top: var(--lwc-space-6);
+            display: flex;
+            flex-wrap: wrap;
+            align-items: stretch;
+            gap: var(--lwc-space-3);
+            margin: var(--lwc-space-6) 0 0;
+        }
+
+        .media-kit-cover-files {
+            flex: 1 1 30rem;
+            min-width: 0;
+        }
+
+        .media-kit-cover-files:empty {
+            display: none;
+        }
+
+        /* The documents share the cover's row between them. */
+        .media-kit-cover-files .media-kit-docs {
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--media-kit-tile)), 1fr));
+        }
+
+        .media-kit-cover-files .media-kit-skeleton {
+            grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+            gap: var(--lwc-space-3);
+        }
+
+        .media-kit-cover-files .media-kit-skeleton span {
+            aspect-ratio: auto;
+            height: calc(3.5rem + 2 * var(--lwc-space-3) + 2px);
+            border-radius: var(--lwc-radius-md);
         }
 
         .media-kit-primary-download {
@@ -131,24 +162,42 @@
             margin: 0;
         }
 
-        /* Folders are numbered sections on the sheet, ruled apart by a hairline:
-           accent index, folder name, file count, then one even grid of files. */
+        /* Folders are numbered cards on the sheet. A header band carries the
+           accent index, folder name and file count, and stays with its pictures
+           while they scroll; the card's body holds the folder's files. */
+        .media-kit-groups {
+            gap: clamp(1.25rem, 3vw, 2rem);
+        }
+
         .media-kit-group:not(.media-kit-root) {
+            --media-kit-card-pad: clamp(0.75rem, 2vw, 1.25rem);
             counter-increment: media-kit-folder;
-            padding-block: clamp(1.5rem, 3.2vw, 2.25rem) 0;
+            gap: 0;
+            border: 1px solid var(--lwc-border);
+            border-radius: var(--lwc-radius-lg);
+            background: var(--lwc-surface);
+            overflow: clip;
         }
 
-        .media-kit-group + .media-kit-group {
-            margin-top: clamp(1.75rem, 3.5vw, 2.5rem);
-            border-top: 1px solid var(--lwc-border);
+        .media-kit-group:not(.media-kit-root) > .media-kit-file-list {
+            margin: var(--media-kit-card-pad);
         }
 
-        .media-kit-group-head {
+        .media-kit-group:not(.media-kit-root) > .media-kit-file-list + .media-kit-file-list {
+            margin-top: 0;
+        }
+
+        .media-kit-panel .media-kit-group-head {
             display: flex;
-            align-items: baseline;
+            align-items: center;
             gap: var(--lwc-space-3);
             min-width: 0;
-            margin-bottom: var(--lwc-space-1);
+            min-height: 3.25rem;
+            margin: 0;
+            padding: var(--lwc-space-2) var(--media-kit-card-pad);
+            border-bottom: 1px solid var(--lwc-border);
+            background: var(--lwc-surface-accent);
+            box-sizing: border-box;
         }
 
         .media-kit-group-head::before {
@@ -166,18 +215,19 @@
         .media-kit-panel .media-kit-group-title {
             margin: 0;
             min-width: 0;
-            color: var(--lwc-ink);
-            font-size: clamp(1.25rem, 2.2vw, 1.5rem);
-            font-weight: 700;
-            letter-spacing: -0.01em;
-            line-height: 1.25;
+            color: var(--lwc-accent-hover);
+            font-size: 0.85rem;
+            font-weight: 800;
+            letter-spacing: 0.08em;
+            line-height: 1.2;
             text-align: left;
-            text-transform: capitalize;
+            text-transform: uppercase;
             overflow-wrap: anywhere;
         }
 
         .media-kit-group-count {
             flex: none;
+            margin-left: auto;
             align-self: center;
             min-width: 1.75rem;
             padding: 0.1rem 0.55rem;
@@ -247,6 +297,11 @@
 
         .media-kit-tiles.media-kit-featured {
             --media-kit-row: 40rem;
+        }
+
+        /* A photo stays wide enough for its one-line caption. */
+        .media-kit-tiles:not(.media-kit-docs, .media-kit-featured, .media-kit-logos) {
+            --media-kit-min-tile: 8rem;
         }
 
         /* Leave room for the logo's filename and download side by side. */
@@ -382,6 +437,30 @@
             word-break: normal;
         }
 
+        /* A picture's caption keeps one line, so a row's captions align. */
+        .media-kit-tiles:not(.media-kit-docs) .media-file-tile > .media-file-name {
+            display: flex;
+            align-items: center;
+            min-width: 0;
+            white-space: nowrap;
+        }
+
+        .media-file-stem,
+        .media-file-tail {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .media-file-stem {
+            flex: 0 1000 auto;
+            min-width: 1.6em;
+        }
+
+        .media-file-tail {
+            flex: 0 1 auto;
+        }
+
         .media-kit-featured .media-file-name {
             padding: 0.85rem 1.1rem 0.95rem;
             font-size: var(--lwc-type-body);
@@ -483,6 +562,7 @@
         .media-kit-docs .media-file-doc {
             display: grid;
             grid-template-columns: auto minmax(0, 1fr) auto;
+            grid-template-rows: auto;
             align-items: center;
             gap: var(--lwc-space-3);
             padding: var(--lwc-space-3);
@@ -617,7 +697,31 @@
                 gap: var(--lwc-space-2);
             }
 
-            .media-kit-docs {
+            /* Pictures fall into two even columns, each whole at its own shape,
+               so every caption gets a column's width instead of a sliver. */
+            .media-kit-tiles:not(.media-kit-docs, .media-kit-featured, .media-kit-logos) {
+                display: block;
+                columns: 2;
+                column-gap: var(--lwc-space-2);
+            }
+
+            .media-kit-tiles:not(.media-kit-docs, .media-kit-featured, .media-kit-logos) > .media-file-tile {
+                width: 100%;
+                margin-bottom: var(--lwc-space-2);
+                break-inside: avoid;
+            }
+
+            /* Each logo takes a wide well of its own, so its whole name fits. */
+            .media-kit-tiles.media-kit-logos {
+                --media-kit-min-tile: 15.5rem;
+            }
+
+            .media-kit-logos .media-file-thumb {
+                aspect-ratio: 2 / 1;
+            }
+
+            .media-kit-docs,
+            .media-kit-cover-files .media-kit-skeleton {
                 --media-kit-tile: 100vw;
                 gap: var(--lwc-space-2);
             }
@@ -662,12 +766,16 @@
                 <h1 id="media-kit-title" class="media-kit-title landing-title" data-aos="fade" data-aos-duration="700" data-aos-delay="250">Media kit</h1>
                 <p class="media-kit-intro landing-lead">Press-ready assets for Longevity World Cup.</p>
 
-                <p class="media-kit-actions">
+                <div class="media-kit-actions">
                     <a href="{{ASSET_MEDIA_KIT_ZIP}}" download="MediaKit.zip"
                        class="media-kit-primary-download">
                         Download full media kit (ZIP)
                     </a>
-                </p>
+                    <!-- The kit's own documents join the whole-kit download as the archive opens. -->
+                    <div id="kitFiles" class="media-kit-cover-files">
+                        <div class="media-kit-skeleton" aria-hidden="true"><span></span><span></span></div>
+                    </div>
+                </div>
             </div>
 
             <!-- Live file list extracted from ZIP (auto-load) -->
@@ -697,6 +805,7 @@
 
         const loadingEl = document.getElementById('loading');
         const listEl = document.getElementById('fileList');
+        const kitFilesEl = document.getElementById('kitFiles');
         const fallbackEl = document.getElementById('fallback');
         const previewEl = document.getElementById('zipPreview');
         const previousLayout = history.state?.mediaKitLayout;
@@ -733,6 +842,20 @@
                 if (target.hasChildNodes()) target.appendChild(document.createElement("wbr"));
                 target.appendChild(document.createTextNode(part));
             }
+        }
+
+        // A picture's caption keeps one line. When it is cut short, the start
+        // gives way first, so the end that tells similar files apart stays.
+        function appendCaptionName(target, filename) {
+            const parts = filename.split(/(?<=[/_-])|(?=\.)|(?<=[a-z])(?=[A-Z])/);
+            const tailLength = parts.slice(-2).join('').length;
+            const stem = document.createElement('span');
+            stem.className = 'media-file-stem';
+            stem.textContent = filename.slice(0, filename.length - tailLength);
+            const tail = document.createElement('span');
+            tail.className = 'media-file-tail';
+            tail.textContent = filename.slice(filename.length - tailLength);
+            target.append(stem, tail);
         }
 
         async function loadArchiveReader() {
@@ -1100,6 +1223,7 @@
 
                     const name = document.createElement('span');
                     name.className = 'media-file-name';
+                    name.title = filenameOf(path);
                     const btn = document.createElement('button');
                     btn.type = 'button';
                     btn.textContent = 'Download';
@@ -1196,7 +1320,8 @@
                         details.append(name, formats);
                         li.appendChild(details);
                     } else {
-                        appendFileName(name, filenameOf(path));
+                        if (isPicture) appendCaptionName(name, filenameOf(path));
+                        else appendFileName(name, filenameOf(path));
                         li.appendChild(name);
                     }
                     li.appendChild(btn);
@@ -1256,11 +1381,11 @@
                     group.className = 'media-kit-group';
 
                     if (!folder) {
-                        // The kit's own top-level files: its hero pictures are featured
-                        // large, with its documents as a compact strip below.
+                        // The kit's own top-level files: its hero pictures open the body,
+                        // and its documents join the whole-kit download in the cover.
                         group.classList.add('media-kit-root');
                         if (pictures.length) group.appendChild(createList('media-kit-featured', pictures));
-                        if (docs.length) group.appendChild(createList('media-kit-docs', docs));
+                        if (docs.length) kitFilesEl.replaceChildren(createList('media-kit-docs', docs));
                     } else {
                         const head = document.createElement('div');
                         head.className = 'media-kit-group-head';
@@ -1277,7 +1402,8 @@
                         if (docs.length) group.appendChild(createList('media-kit-docs', docs));
                         if (pictures.length) group.appendChild(createList(/^logos?$/i.test(folder) ? 'media-kit-logos' : '', pictures));
                     }
-                    listEl.appendChild(group);
+                    // A top level with only documents has nothing left to show here.
+                    if (group.childElementCount) listEl.appendChild(group);
                 }
                 sizeSheet();
                 if ('ResizeObserver' in window) {
@@ -1290,6 +1416,7 @@
                 fallbackEl.style.display = 'flex';
             } finally {
                 loadingEl.style.display = 'none';
+                if (!kitFilesEl.querySelector('.media-kit-file-list')) kitFilesEl.replaceChildren();
                 if (previewEl.style.minHeight) {
                     // The rows are sized before releasing the restored scroll range.
                     previewEl.style.removeProperty('min-height');
