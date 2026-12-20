@@ -1,4 +1,5 @@
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.ChatGpt;
 
 namespace LongevityWorldCup.Website.Middleware;
 
@@ -8,7 +9,8 @@ public sealed class PublicRouteMiddleware(RequestDelegate next)
     private static readonly HashSet<string> DiscoveryPaths = new(StringComparer.OrdinalIgnoreCase)
     {
         "/robots.txt", "/sitemap.xml", "/llms.txt", "/llms-full.txt",
-        "/.well-known/agent-card.json", "/ai/index.md", "/ai/leaderboard.md", "/ai/athlete-names.md"
+        "/.well-known/agent-card.json", "/ai/index.md", "/ai/leaderboard.md", "/ai/athlete-names.md",
+        McpDiscovery.CatalogPath, McpDiscovery.CardPath, McpDiscovery.ManifestPath, McpDiscovery.WellKnownPath, "/plugin/support"
     };
 
     public async Task Invoke(HttpContext context, AthleteDataService athletes, HighlightCatalog highlights)

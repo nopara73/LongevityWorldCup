@@ -16,7 +16,15 @@ public sealed class PluginInformationController : Controller
     }
 
     [HttpGet("/plugin/support")]
-    public IActionResult Support() => View("~/Views/Plugin/Information.cshtml", model: "Plugin support");
+    [HttpHead("/plugin/support")]
+    public IActionResult Support()
+    {
+        if (!HttpMethods.IsHead(Request.Method))
+            return View("~/Views/Plugin/Information.cshtml", model: "Plugin support");
+
+        Response.ContentType = "text/html; charset=utf-8";
+        return new EmptyResult();
+    }
 
     [HttpGet("/plugin/terms")]
     public IActionResult Terms() => View("~/Views/Plugin/Information.cshtml", model: "Plugin terms");

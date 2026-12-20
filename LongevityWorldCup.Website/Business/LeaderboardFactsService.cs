@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
+using LongevityWorldCup.Website.ChatGpt;
 using LongevityWorldCup.Website.Tools;
 
 namespace LongevityWorldCup.Website.Business;
@@ -60,6 +61,9 @@ public sealed class LeaderboardFactsService(
         "/llms.txt" or "/ai/index.md" => Document(path, "/", AiDiscoveryCatalog.Markdown(false), false),
         "/llms-full.txt" => Document(path, "/", AiDiscoveryCatalog.Markdown(true), false),
         "/.well-known/agent-card.json" => Document(path, "/", AiDiscoveryCatalog.AgentCard(), false),
+        McpDiscovery.CatalogPath => Document(path, "/", McpDiscovery.Catalog, false),
+        McpDiscovery.CardPath => Document(path, "/", McpDiscovery.Card, false),
+        McpDiscovery.ManifestPath or McpDiscovery.WellKnownPath => Document(path, "/", McpDiscovery.Manifest, false),
         _ => null
     };
 

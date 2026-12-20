@@ -10,6 +10,7 @@ internal static class PluginHost
     internal const string Site = SitemapService.SiteBaseUrl;
     internal const string McpPath = "/mcp";
     internal const string McpUrl = Site + McpPath;
+    internal const string ServerName = "longevity-world-cup";
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly Tool[] Tools = PluginTool.All.Values.Select(t => t.Describe()).ToArray();
 
@@ -20,7 +21,7 @@ internal static class PluginHost
         builder.Logging.AddFilter("ModelContextProtocol", LogLevel.Warning);
         builder.Services.AddMcpServer(options =>
         {
-            options.ServerInfo = new() { Name = "longevity-world-cup", Version = "1.0.0" };
+            options.ServerInfo = new() { Name = ServerName, Version = McpDiscovery.Version };
             options.ServerInstructions = "Use check_entry with marker IDs from one draw to assess competition requirements. " +
                 "Never send measurements, personal dates, proofs or credentials. Use preview_rank only for requested hypothetical placements. " +
                 "Look up a unique public name directly. Use find_athletes for partial or ambiguous names. " +
@@ -40,7 +41,8 @@ internal static class PluginHost
     {
         app.Use(async (ctx, next) =>
         {
-            if (ctx.Request.Path.StartsWithSegments(McpPath))
+            if (ctx.Request.Path.StartsWithSegments(McpPath) &&
+                !ctx.Request.Path.Equals(McpDiscovery.CardPath, StringComparison.OrdinalIgnoreCase))
             {
                 ctx.Response.Headers.CacheControl = "no-store";
                 var size = ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
@@ -51,6 +53,18 @@ internal static class PluginHost
                 {
                     ctx.Response.StatusCode = 403;
                     return;
+                }
+                if (HttpMethods.IsGet(ctx.Request.Method) && ctx.Request.Path.Value?.TrimEnd('/') == McpPath)
+                {
+                    ctx.Response.Headers.Link = $"<{McpDiscovery.CardPath}>; rel=\"service-desc\"; type=\"{McpDiscovery.CardType}\", </plugin/support#mcp>; rel=\"service-doc\"";
+                    // Browsers following a shared URL need setup help. Leave event streams to the SDK.
+                    var accept = ctx.Request.GetTypedHeaders().Accept;
+                    if (accept?.Any(t => t.MediaType == "text/html" && t.Quality != 0) == true &&
+                        !accept.Any(t => t.MediaType == "text/event-stream"))
+                    {
+                        ctx.Response.Redirect("/plugin/support#mcp");
+                        return;
+                    }
                 }
             }
             await next();

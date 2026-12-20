@@ -11,7 +11,7 @@ public sealed class FooterCompositionBrowserTests(
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     private static readonly string[] Labels =
-        ["Merch", "GitHub", "History", "Ruleset", "Contact", "Podcast", "Instagram", "YouTube", "X", "Nostr", "Reddit", "Threads", "Mastodon", "Telegram", "RSS", "Browser notifications", "Copy MCP URL", "API docs"];
+        ["Merch", "GitHub", "History", "Ruleset", "Contact", "Podcast", "Instagram", "YouTube", "X", "Nostr", "Reddit", "Threads", "Mastodon", "Telegram", "RSS", "Browser notifications", "MCP", "API docs"];
 
     private static readonly string[] Destinations =
     [
@@ -221,8 +221,14 @@ public sealed class FooterCompositionBrowserTests(
             ViewportSize = new() { Width = width, Height = 844 }, IsMobile = width < 600, HasTouch = useMenu
         });
         var page = await context.NewPageAsync();
-        var path = useMenu ? "/swagger/index.html" : "/ruleset";
+        var path = useMenu && width > 600 ? "/swagger/index.html" : "/";
         await NavigateAndSettleAsync(page, path);
+        if (path == "/")
+        {
+            var setup = page.GetByRole(AriaRole.Link, new() { Name = "MCP server", Exact = true });
+            await Assertions.Expect(setup).ToBeVisibleAsync();
+            await Assertions.Expect(setup).ToHaveAttributeAsync("href", "/plugin/support#mcp");
+        }
         await page.EvaluateAsync("""
             Object.defineProperty(navigator, 'clipboard', { value: {
                 writeText: async value => { window.copied = value; }
@@ -231,6 +237,7 @@ public sealed class FooterCompositionBrowserTests(
         if (useMenu) await page.Locator("header .site-menu-toggle").TapAsync();
         var tools = page.Locator((useMenu ? "#site-menu" : ".footer") + " .footer-integrations");
         var copy = tools.GetByRole(AriaRole.Link, new() { Name = "Copy MCP server URL" });
+        await Assertions.Expect(copy.GetByText("MCP", new() { Exact = true })).ToBeVisibleAsync();
         var check = copy.Locator(".footer-copy-check");
         await Assertions.Expect(check).ToBeHiddenAsync();
         if (useMenu) await copy.TapAsync();
@@ -407,7 +414,8 @@ public sealed class FooterCompositionBrowserTests(
                 Assert.Equal("inset(50%)", await label.EvaluateAsync<string>("l => getComputedStyle(l).clipPath"));
                 await Assertions.Expect(link).ToBeFocusedAsync();
             }
-            else if (i >= 14) Assert.Equal(Labels[i], await link.GetAttributeAsync("title"));
+            else if (i >= 14)
+                Assert.Equal(Labels[i] == "MCP" ? "Copy MCP URL" : Labels[i], await link.GetAttributeAsync("title"));
             await page.Keyboard.PressAsync("Tab");
         }
         await page.EvaluateAsync("() => document.activeElement?.blur()");
