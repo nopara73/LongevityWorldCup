@@ -1,64 +1,237 @@
 @font-face { font-family: Roboto; src: url(/assets/fonts/Roboto-Regular.woff2); font-display: swap; }
 @font-face { font-family: Roboto; font-weight: 700; src: url(/assets/fonts/Roboto-Bold.woff2); font-display: swap; }
+
+/* Proof editor (/plugin/censor). It runs under a strict CSP without the site
+   shell, so it borrows the shell's language directly:
+   - Masthead: the site header's graphite band with the white crest.
+   - Start: a drop sheet like /proofs. A file dragged anywhere onto the page
+     makes the card answer with a marching outline and a lifting symbol.
+   - Workspace: one card. Page, edit, view and finish controls share one
+     toolbar band (phones keep edit and view tools in a band under the page,
+     within thumb reach). The page takes the rest of the window, and status
+     and keyboard hints share one caption row, so nothing shifts while you work.
+   - Rules: the site's shared disclosure rows.
+   - Review: a dialog with header and footer bands; a bottom sheet on phones. */
+
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--lwc-canvas); color: var(--lwc-ink); line-height: 1.45; }
-main { width: min(100% - 24px, 860px); margin: auto; padding: 18px 0 36px; }
-header, nav, footer { display: flex; gap: 8px; align-items: center; }
-header { margin-bottom: 18px; gap: 12px; }
-header img { display: block; }
-#clear { flex-shrink: 0; }
+body { margin: 0; background: var(--lwc-canvas); color: var(--lwc-ink); line-height: 1.45; --censor-width: 860px; }
+body:has(#work:not([hidden])) { --censor-width: 1200px; }
+main { width: min(100% - 32px, var(--censor-width)); margin: 0 auto; padding: 20px 0 40px; }
 h1, h2, p { margin: 0; }
-h1, h2 { font-size: 1.3rem; }
 p, small { color: var(--lwc-muted); }
-header p, #counter { font-size: .9rem; }
 button, #download {
-    display: inline-flex; align-items: center; justify-content: center; font: inherit; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; font: inherit; font-weight: 700;
     border: 1px solid var(--lwc-border); border-radius: var(--lwc-radius-sm); cursor: pointer;
     color: inherit; background: var(--lwc-surface); min-height: 44px; padding: 8px 14px; text-decoration: none;
+    transition: background-color var(--lwc-duration-fast) var(--lwc-ease), border-color var(--lwc-duration-fast) var(--lwc-ease);
 }
 button:hover { background: var(--lwc-surface-muted); }
 .primary, #download { color: var(--lwc-on-accent); background: var(--lwc-accent); border-color: transparent; }
 .primary:hover, #download:hover { background: var(--lwc-accent-hover); }
 button:disabled { opacity: .45; cursor: default; }
 :focus-visible { outline: 3px solid var(--lwc-accent); outline-offset: 2px; }
-section, aside, dialog {
-    background: var(--lwc-surface); color: inherit; border: 1px solid var(--lwc-border); border-radius: 16px; overflow: hidden;
+
+/* ===== Masthead ===== */
+.censor-masthead { background: #101820; color: #fff; box-shadow: inset 0 -1px rgb(255 255 255 / .08); }
+.censor-masthead-inner {
+    display: flex; align-items: center; gap: 14px;
+    width: min(100% - 32px, var(--censor-width)); min-height: 68px; margin: 0 auto; padding: 10px 0;
 }
-#picker { display: grid; justify-items: center; text-align: center; gap: 8px; padding: clamp(24px, 5vw, 52px) 16px; }
-#picker svg { color: var(--lwc-accent); margin-bottom: 8px; }
-#choose { margin-top: 12px; padding: 12px 22px; }
-#status:not(:empty) { margin: 12px 0; text-align: center; }
-nav { padding: 10px; border-bottom: 1px solid var(--lwc-border); flex-wrap: wrap; }
-#clear, #crop { margin-left: auto; }
-#suggest { width: 100%; border: 0; border-radius: 0; color: var(--lwc-accent); background: var(--lwc-accent-soft); }
-#back, #next { width: 44px; font-size: 24px; padding: 0; }
-#surface { display: flex; flex-direction: column; height: clamp(320px, 100dvh - 214px, 920px); }
-#surface.cropping rect[data-area] { fill: var(--lwc-accent); fill-opacity: .22; }
-.proof-edit-zoom { margin-left: auto; }
+.censor-masthead img { display: block; flex: none; }
+.censor-masthead-title { min-width: 0; padding-left: 14px; border-left: 1px solid rgb(255 255 255 / .16); }
+.censor-masthead h1 { font-size: 1.2rem; line-height: 1.2; letter-spacing: -.01em; }
+.censor-masthead p { color: rgb(255 255 255 / .72); font-size: .85rem; }
+.censor-masthead :focus-visible { outline-color: var(--lwc-accent-bright); }
+#clear { flex: none; margin-left: auto; color: #fff; background: transparent; border-color: rgb(255 255 255 / .28); }
+#clear:hover { background: rgb(255 255 255 / .08); }
+
+/* ===== Cards ===== */
+#picker, #work, aside, dialog {
+    color: inherit; background: var(--lwc-surface); border: 1px solid var(--lwc-border);
+    border-radius: var(--lwc-radius-lg); box-shadow: var(--lwc-shadow-sm);
+}
+
+/* ===== Start: drop sheet ===== */
+#picker {
+    position: relative; display: grid; justify-items: center; align-content: center; gap: 10px;
+    min-height: clamp(300px, 46dvh, 420px); padding: clamp(28px, 6vw, 56px) 20px; text-align: center;
+    transition: transform 220ms var(--lwc-ease), box-shadow 220ms var(--lwc-ease), border-color 220ms var(--lwc-ease);
+}
+.censor-symbol {
+    display: grid; place-items: center; width: 88px; height: 88px; margin-bottom: 8px;
+    border-radius: 26px; color: var(--lwc-accent); background: var(--lwc-accent-soft);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lwc-accent) 22%, transparent);
+    transition: transform 260ms var(--lwc-ease);
+}
+#picker h2 { font-size: clamp(1.35rem, 2.6vw, 1.6rem); line-height: 1.2; letter-spacing: -.01em; }
+#picker > p { max-width: 42ch; }
+#choose { margin-top: 10px; min-height: 48px; padding: 12px 24px; }
+/* The formats line and the page status share one line, so a status never
+   pushes the card or the rules below it. */
+.censor-picker-foot { display: grid; justify-items: center; max-width: 46ch; min-height: 1.45em; }
+.censor-picker-foot > * { grid-area: 1 / 1; }
+.censor-picker-foot:has(#status:not(:empty)) small { visibility: hidden; }
+#status { color: var(--lwc-ink); font-weight: 700; }
+
+body.censor-dragging #picker {
+    border-color: transparent; transform: scale(1.012);
+    box-shadow: 0 0 0 4px var(--lwc-accent-soft), var(--lwc-shadow-md);
+}
+body.censor-dragging #picker::after {
+    content: ""; position: absolute; inset: -2px; border-radius: inherit; pointer-events: none;
+    background:
+        repeating-linear-gradient(90deg, var(--lwc-accent) 0 12px, transparent 12px 22px) top left / 200% 3px repeat-x,
+        repeating-linear-gradient(90deg, var(--lwc-accent) 0 12px, transparent 12px 22px) bottom left / 200% 3px repeat-x,
+        repeating-linear-gradient(0deg, var(--lwc-accent) 0 12px, transparent 12px 22px) top left / 3px 200% repeat-y,
+        repeating-linear-gradient(0deg, var(--lwc-accent) 0 12px, transparent 12px 22px) top right / 3px 200% repeat-y;
+    animation: censor-march 900ms linear infinite;
+}
+body.censor-dragging .censor-symbol { transform: translateY(-6px) scale(1.08); }
+body.censor-dragging .censor-symbol svg { animation: censor-bob 700ms var(--lwc-ease) infinite alternate; }
+
+/* ===== Workspace ===== */
+#work {
+    position: relative; isolation: isolate; overflow: hidden;
+    display: grid; column-gap: 8px; align-items: center;
+    grid-template-columns: auto auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+        "pager tools crop . zoom review"
+        "suggest suggest suggest suggest suggest suggest"
+        "stage stage stage stage stage stage"
+        "caption caption caption caption caption caption";
+}
+/* The toolbar band sits behind the controls of its row. */
+#work::before {
+    content: ""; grid-area: 1 / 1 / 2 / -1; align-self: stretch; z-index: -1;
+    background: var(--lwc-surface-muted); border-bottom: 1px solid var(--lwc-border);
+}
+#work nav, #tools, #tools .proof-edit-controls, #tools .proof-edit-actions { display: contents; }
+.censor-pager, .proof-edit-tools, #crop, .proof-edit-zoom, .proof-edit-retry, #review { margin-block: 10px; }
+.censor-pager {
+    grid-area: pager; display: flex; align-items: center; margin-left: 10px;
+    border: 1px solid var(--lwc-border); border-radius: var(--lwc-radius-sm); background: var(--lwc-surface);
+}
+.censor-pager button { width: 44px; padding: 0; border: 0; border-radius: 0; font-size: 24px; background: transparent; }
+.censor-pager button:hover { background: var(--lwc-surface-muted); }
+#counter { min-width: 4.2em; text-align: center; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.proof-edit-tools { grid-area: tools; padding-left: 8px; border-left: 1px solid var(--lwc-border); }
+#tools .proof-edit-tools button { border-color: transparent; background: transparent; }
+#tools .proof-edit-tools button:hover:not(:disabled) { background: var(--lwc-surface); border-color: var(--lwc-border); }
+#crop { grid-area: crop; }
+#crop, #review { white-space: nowrap; }
+.proof-edit-zoom { grid-area: zoom; }
+.proof-edit-retry { grid-area: 1 / 4; justify-self: end; }
+#review { grid-area: review; margin-right: 10px; min-width: 7rem; }
 .proof-edit-move[aria-pressed="true"] { border-color: var(--lwc-accent); background: var(--lwc-accent-soft); }
-aside { margin-top: 16px; }
-details + details { border-top: 1px solid var(--lwc-border); }
-summary { cursor: pointer; font-weight: 700; padding: 14px 18px; }
-summary::marker { color: var(--lwc-accent); }
-summary:focus-visible { outline-offset: -4px; }
-ul { margin: 0 16px 16px 0; }
-li + li { margin-top: 6px; }
-dialog { width: min(96vw, 820px); padding: 16px; }
-dialog[open] { display: flex; flex-direction: column; gap: 10px; }
+
+#suggest {
+    grid-area: suggest; width: 100%; border: 0; border-bottom: 1px solid var(--lwc-border); border-radius: 0;
+    color: var(--lwc-accent); background: var(--lwc-accent-soft);
+}
+#surface {
+    grid-area: stage; display: flex; flex-direction: column; min-width: 0;
+    height: clamp(420px, 100dvh - 12.75rem, 1400px);
+}
+#surface.cropping rect[data-area] { fill: var(--lwc-accent); fill-opacity: .22; }
+#caption {
+    grid-area: caption; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px;
+    min-height: 40px; padding: 9px 14px; border-top: 1px solid var(--lwc-border); font-size: .85rem;
+}
+#caption:empty { display: none; }
+#caption .proof-edit-status { display: inline; min-height: 0; margin: 0; color: var(--lwc-muted); font-size: inherit; }
+
+/* ===== Rules ===== */
+aside { margin-top: 16px; overflow: hidden; }
+aside details + details { border-top: 1px solid var(--lwc-border); }
+aside summary { min-height: 52px; padding: 12px 18px; border-radius: 0; font-weight: 700; }
+aside summary::-webkit-details-marker { display: none; }
+aside summary:focus-visible { outline-offset: -4px; }
+aside details[open] > summary { background: var(--lwc-surface-muted); }
+aside ul { max-width: 72ch; margin: 4px 18px 16px 30px; padding: 0 0 0 .9rem; list-style: none; }
+aside li { position: relative; padding-left: 1.5rem; }
+aside li + li { margin-top: 8px; }
+aside li::before {
+    content: ""; position: absolute; top: calc(.725em - 5px); left: 0; width: 10px; height: 10px;
+    border: 2px solid var(--lwc-accent); border-radius: 50%;
+}
+
+/* ===== Review dialog ===== */
+dialog { width: min(96vw, 880px); max-width: none; max-height: min(92dvh, 980px); padding: 0; overflow: hidden; }
+dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; animation: censor-dialog-in 220ms var(--lwc-ease); }
 dialog::backdrop { background: #0d1b26ac; }
-.preview { overflow: auto; max-height: 62dvh; background: var(--lwc-canvas); }
-.preview img { display: block; max-width: 100%; margin: auto; cursor: zoom-in; }
+.censor-dialog-head { display: grid; gap: 4px; padding: 18px 20px 16px; border-bottom: 1px solid var(--lwc-border); background: var(--lwc-surface-muted); }
+.censor-dialog-head h2 { font-size: 1.3rem; line-height: 1.25; }
+.preview { --censor-dialog-max: min(92dvh, 980px); min-height: 0; overflow: auto; padding: 16px; background: var(--lwc-canvas); }
+/* The whole page shows first; a tap opens it at full size. */
+.preview img { display: block; max-width: 100%; max-height: calc(var(--censor-dialog-max) - 12rem); margin: auto; cursor: zoom-in; box-shadow: 0 4px 28px #0003; }
+.preview img.full { max-height: none; }
 .preview img.full { max-width: none; cursor: zoom-out; }
-footer { justify-content: space-between; }
-@media (max-width: 450px) {
-    header { gap: 6px; }
-    header img { width: 38px; height: 38px; }
-    header p { font-size: .8rem; }
-    #clear { padding-inline: 10px; }
-    nav { padding: 6px; gap: 4px; }
-    nav button { padding: 6px 9px; }
-    .proof-edit-controls { padding: 8px; }
+dialog footer { display: flex; justify-content: space-between; gap: 8px; padding: 12px 20px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--lwc-border); }
+
+/* ===== Phones ===== */
+@media (max-width: 719px) {
+    main { width: min(100% - 24px, var(--censor-width)); padding-top: 12px; }
+    .censor-masthead-inner { width: min(100% - 24px, var(--censor-width)); min-height: 60px; gap: 10px; }
+    .censor-masthead img { width: 34px; height: 34px; }
+    .censor-masthead-title { padding-left: 10px; }
+    .censor-masthead h1 { font-size: 1.05rem; }
+    .censor-masthead p { font-size: .8rem; }
+    #work {
+        column-gap: 6px;
+        grid-template-columns: auto minmax(0, 1fr) auto auto;
+        grid-template-areas:
+            "pager . crop review"
+            "suggest suggest suggest suggest"
+            "stage stage stage stage"
+            "tools . zoom zoom"
+            "caption caption caption caption";
+    }
+    /* Edit and view tools get their own band under the page, within thumb reach. */
+    #work::after {
+        content: ""; grid-area: 4 / 1 / 5 / -1; align-self: stretch; z-index: -1;
+        border-top: 1px solid var(--lwc-border); background: var(--lwc-surface);
+    }
+    .censor-pager, #crop, #review, .proof-edit-tools, .proof-edit-zoom, .proof-edit-retry { margin-block: 8px; }
+    .censor-pager { margin-left: 8px; }
+    .censor-pager button { width: 40px; }
+    #counter { min-width: 3.4em; }
+    #crop, #review { padding-inline: 12px; }
+    #review { margin-right: 8px; min-width: 0; }
+    .proof-edit-tools { margin-left: 8px; padding-left: 0; border-left: 0; }
+    .proof-edit-zoom { justify-self: end; margin-right: 8px; }
+    .proof-edit-retry { grid-area: 4 / 2; }
+    #surface { height: clamp(300px, 100dvh - 15.5rem, 1000px); }
+    #caption { padding: 8px 12px; }
+    aside summary { padding-inline: 14px; }
+    aside ul { margin-right: 14px; margin-left: 24px; }
+}
+@media (max-width: 600px) {
+    dialog {
+        width: 100%; max-height: 92dvh; margin: auto 0 0;
+        border-width: 1px 0 0; border-radius: var(--lwc-radius-lg) var(--lwc-radius-lg) 0 0;
+    }
+    dialog[open] { animation-name: censor-sheet-in; }
+    .censor-dialog-head { padding: 16px 16px 14px; }
+    .preview { --censor-dialog-max: 92dvh; padding: 12px; }
+    dialog footer { padding-inline: 16px; }
+}
+@media (max-width: 360px) {
+    #counter { min-width: 3em; }
+    .censor-pager button { width: 36px; }
+    #crop, #review { padding-inline: 9px; }
+}
+
+@keyframes censor-march { to { background-position: 22px 0, -22px 100%, 0 -22px, 100% 22px; } }
+@keyframes censor-bob { from { transform: translateY(0); } to { transform: translateY(-4px); } }
+@keyframes censor-dialog-in { from { opacity: 0; transform: translateY(8px) scale(.985); } }
+@keyframes censor-sheet-in { from { transform: translateY(100%); } }
+
+@media (prefers-reduced-motion: reduce) {
+    #picker, .censor-symbol, button, #download { transition: none; }
+    body.censor-dragging #picker { transform: none; }
+    body.censor-dragging #picker::after, body.censor-dragging .censor-symbol svg, dialog[open] { animation: none; }
+    body.censor-dragging .censor-symbol { transform: none; }
 }
 @media (prefers-color-scheme: dark) {
     :root {

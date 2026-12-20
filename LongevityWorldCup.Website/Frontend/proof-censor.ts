@@ -12,6 +12,11 @@ const back = button('back'), next = button('next'), suggest = button('suggest');
 const input = document.querySelector<HTMLInputElement>('#file')!;
 const picker = document.getElementById('picker')!, work = document.getElementById('work')!;
 const surface = document.getElementById('surface')!, status = document.getElementById('status')!;
+// The editor's tools join the page toolbar and its hint shares one caption row
+// with the page status, so nothing below the page moves while you work.
+const tools = document.getElementById('tools')!, caption = document.getElementById('caption')!;
+const pickerFoot = document.getElementById('picker-foot')!;
+const hints = new WeakMap<ProofRedaction, Element>();
 const dialog = document.querySelector('dialog')!, preview = dialog.querySelector('img')!;
 const download = document.querySelector<HTMLAnchorElement>('#download')!;
 let image: ImageBitmap | undefined, pdf: PdfDocument | undefined;
@@ -25,11 +30,22 @@ function releasePreview(): void {
     preview.removeAttribute('src');
 }
 
+function mount(target: ProofRedaction): void {
+    const hint = hints.get(target) ?? target.controls.querySelector('.proof-edit-status');
+    if (hint) hints.set(target, hint);
+    surface.replaceChildren(target.element);
+    tools.replaceChildren(target.controls);
+    caption.replaceChildren(status, ...(hint ? [hint] : []));
+}
+
 function reset(): void {
     dialog.close();
     releasePreview();
     editor?.dispose();
     surface.replaceChildren();
+    tools.replaceChildren();
+    caption.replaceChildren();
+    pickerFoot.append(status);
     editor = page = undefined;
     image?.close();
     image = undefined;
@@ -139,7 +155,7 @@ async function show(number: number, cropMode = false, saved: Marks = marks.get(n
         if (!cropMode) saved.masks = changed.areas.map(area => ({ ...area }));
         update();
     }, () => {});
-    surface.replaceChildren(nextEditor.element, nextEditor.controls);
+    mount(nextEditor);
     picker.hidden = true;
     work.hidden = clear.hidden = false;
     try {
@@ -147,7 +163,7 @@ async function show(number: number, cropMode = false, saved: Marks = marks.get(n
         if (!nextEditor.ready) throw new Error('Cannot open page');
     } catch (error) {
         nextEditor.dispose();
-        if (editor) surface.replaceChildren(editor.element, editor.controls);
+        if (editor) mount(editor);
         throw error;
     }
     editor?.dispose();
@@ -215,6 +231,38 @@ input.onchange = () => {
     input.value = '';
     if (file) void run(() => open(file));
 };
+
+// A file dragged anywhere onto the page lands on the start card. Never let the
+// browser open a dropped report itself, even while a page is being edited.
+let dragDepth = 0;
+const carriesFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files');
+const accepting = () => !picker.hidden && !busy;
+const endDrag = () => { dragDepth = 0; document.body.classList.remove('censor-dragging'); };
+window.addEventListener('dragenter', event => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    if (!accepting()) return;
+    dragDepth += 1;
+    document.body.classList.add('censor-dragging');
+});
+window.addEventListener('dragover', event => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = accepting() ? 'copy' : 'none';
+});
+window.addEventListener('dragleave', event => {
+    if (!carriesFiles(event)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) endDrag();
+});
+window.addEventListener('drop', event => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    endDrag();
+    const file = event.dataTransfer?.files[0];
+    if (file && accepting()) void run(() => open(file));
+});
+window.addEventListener('blur', endDrag);
 clear.onclick = reset;
 back.onclick = () => run(() => show(index - 1));
 next.onclick = () => run(() => show(index + 1));
