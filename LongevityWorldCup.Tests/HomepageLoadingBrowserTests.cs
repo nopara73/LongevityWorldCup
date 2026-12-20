@@ -105,14 +105,14 @@ public sealed class HomepageLoadingBrowserTests(
         var sizes = await thumbnails.EvaluateAllAsync<double[][]>("""
             images => images.map(img => {
                 const { width, height } = img.getBoundingClientRect();
-                return [width, height];
+                return [width, height, Number(img.getAttribute('width')), Number(img.getAttribute('height'))];
             })
             """);
         Assert.NotEmpty(sizes);
         Assert.All(sizes, size =>
         {
             Assert.True(size[0] > 0);
-            var expectedHeight = size[0] * 418 / 428;
+            var expectedHeight = size[0] * size[3] / size[2];
             Assert.InRange(size[1], expectedHeight - 1, expectedHeight + 1);
         });
     }
