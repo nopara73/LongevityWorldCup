@@ -14,10 +14,4 @@ public sealed class PluginInformationController : Controller
         Response.Headers["Referrer-Policy"] = "no-referrer";
         return View("~/Views/Plugin/Censor.cshtml", ProofPrivacy.Shared);
     }
-
-    [HttpGet("/plugin/support")]
-    public IActionResult Support() => View("~/Views/Plugin/Information.cshtml", model: "Plugin support");
-
-    [HttpGet("/plugin/terms")]
-    public IActionResult Terms() => View("~/Views/Plugin/Information.cshtml", model: "Plugin terms");
 }

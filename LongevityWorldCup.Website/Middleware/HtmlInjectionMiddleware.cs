@@ -287,6 +287,7 @@ namespace LongevityWorldCup.Website.Middleware
                         .Replace("<!--HOMEPAGE-SECTION-STYLES-->", championPortrait is null ? HomepagePodiumAssets.SectionStyles : string.Empty)
                         .Replace("<!--HEADER-->", header)
                         .Replace("<!--FOOTER-->", footer)
+                        .Replace("{{MCP_URL}}", PluginHost.McpUrl)
                         .Replace("<!--MAIN-PROGRESS-BAR-->", progressBar)
                         .Replace("<!--SUB-PROGRESS-BAR-->", subProgressBar)
                         .Replace("<!--LEADERBOARD-CONTENT-->", leaderboardContent)
@@ -1197,6 +1198,26 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     canonicalUrl,
                     "Privacy Policy | Longevity World Cup",
                     "Privacy Policy",
+                    noCardDescription,
+                    defaultOgImage
+                ),
+                "/plugin/support" => new SeoMeta(
+                    canonicalPath,
+                    "Send questions, corrections and data requests about Longevity World Cup for ChatGPT.",
+                    "index, follow",
+                    canonicalUrl,
+                    "Plugin support | Longevity World Cup",
+                    "Plugin support",
+                    noCardDescription,
+                    defaultOgImage
+                ),
+                "/plugin/terms" => new SeoMeta(
+                    canonicalPath,
+                    "Terms for using Longevity World Cup for ChatGPT.",
+                    "index, follow",
+                    canonicalUrl,
+                    "Plugin terms | Longevity World Cup",
+                    "Plugin terms",
                     noCardDescription,
                     defaultOgImage
                 ),

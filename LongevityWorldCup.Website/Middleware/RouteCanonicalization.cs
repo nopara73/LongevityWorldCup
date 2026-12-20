@@ -63,6 +63,8 @@ namespace LongevityWorldCup.Website.Middleware
             new("/rejuvenation-olympics", "/misc-pages/rejuvenation-olympics.html", "/misc-pages/rejuvenation-olympics.html"),
             new("/ruleset", "/misc-pages/ruleset.html", "/rules", "/misc-pages/ruleset", "/misc-pages/ruleset.html"),
             new("/privacy", "/privacy-policy.html", "/privacy-policy", "/privacy-policy.html"),
+            new("/plugin/support", "/misc-pages/plugin-support.html", "/misc-pages/plugin-support", "/misc-pages/plugin-support.html"),
+            new("/plugin/terms", "/misc-pages/plugin-terms.html", "/misc-pages/plugin-terms", "/misc-pages/plugin-terms.html"),
             new("/play", "/play/menu.html", "/play/menu", "/play/menu.html"),
             new("/join", "/play/menu.html", "/start", "/onboarding/join-game", "/onboarding/join-game.html"),
             new("/apply", "/onboarding/convergence.html", "/onboarding/convergence", "/onboarding/convergence.html"),
