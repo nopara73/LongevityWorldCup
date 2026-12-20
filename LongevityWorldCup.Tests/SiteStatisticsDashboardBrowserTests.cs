@@ -140,6 +140,8 @@ public sealed class SiteStatisticsDashboardBrowserTests(
     public async Task Dashboard_AiReportSharesProviderFiltersAndFitsDesktopAndMobile()
     {
         var statistics = App.Services.GetRequiredService<SiteStatisticsService>();
+        statistics.CountMcpCall("preview_rank", "Codex/1");
+        statistics.CountMcpCall("get_proof_redaction_guide", "ProofBench/1");
         for (var i = 0; i < 4; i++)
         {
             var session = $"ai-report-{i}";
@@ -175,6 +177,9 @@ public sealed class SiteStatisticsDashboardBrowserTests(
 
         await page.Locator("#statsSource").SelectOptionAsync("ai");
         await Assertions.Expect(report.Locator(".ai-stage strong").First).ToHaveTextAsync("4");
+        await Assertions.Expect(report.Locator(".mcp-usage")).ToContainTextAsync("2 successful");
+        await report.Locator(".mcp-details summary").ClickAsync();
+        await Assertions.Expect(report.Locator(".mcp-table").First).ToContainTextAsync("preview_rank");
         var output = Environment.GetEnvironmentVariable("LWC_AI_SCREENSHOTS");
         if (!string.IsNullOrEmpty(output))
         {
@@ -191,7 +196,14 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         await page.Locator("#statsSource").SelectOptionAsync("ai");
         await Assertions.Expect(report.Locator(".ai-stage strong").First).ToHaveTextAsync("4");
         Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= window.innerWidth"));
+        await report.Locator(".mcp-details summary").ClickAsync();
+        Assert.True(await report.Locator(".mcp-table").EvaluateAllAsync<bool>("tables => tables.length === 2 && tables.every(t => t.scrollWidth <= t.clientWidth)"));
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= window.innerWidth"));
         if (!string.IsNullOrEmpty(output)) await report.ScreenshotAsync(new() { Path = Path.Combine(output, "ai-report-mobile.png") });
+        await report.GetByText("View MCP visits").ClickAsync();
+        await Assertions.Expect(page.Locator("#statsSource")).ToHaveValueAsync("ai:mcp");
+        await Assertions.Expect(report.Locator(".ai-stage strong").First).ToHaveTextAsync("0");
+        await Assertions.Expect(report.Locator(".mcp-details[open]")).ToContainTextAsync("get_proof_redaction_guide");
         Assert.Empty(errors);
     }
 

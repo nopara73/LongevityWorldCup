@@ -214,7 +214,23 @@
         startToApplicationRate: number | null;
     }
 
+    interface McpCounts {
+        label: string;
+        other: number;
+        codex: number;
+        scanners: number;
+        checks: number;
+    }
+
+    interface McpUsage {
+        trackingSinceUtc: string;
+        totals: McpCounts;
+        byTool: McpCounts[];
+        byDay: McpCounts[];
+    }
+
     interface AiReport {
+        mcpUsage?: McpUsage;
         interactionTrackingSinceUtc: string;
         providerOptions: { id: string; name: string }[];
         totals: AiMetrics;
@@ -769,6 +785,30 @@
         select.value = selected;
     }
 
+    function mcpReport(usage?: McpUsage): string {
+        const source = state.filters?.source || "";
+        if (!usage || !["", "ai", "ai:mcp"].includes(source)) return "";
+        const { other, codex, scanners, checks } = usage.totals;
+        const calls = other + codex + scanners + checks;
+        const breakdown = (heading: string, rows: McpCounts[]): string => `
+            <div class="mcp-table" role="region" aria-label="${heading}" tabindex="0">
+                <table class="stats-table"><thead><tr><th>${heading}</th><th>Other</th><th>Codex</th><th>Scans</th><th>Checks</th></tr></thead>
+                <tbody>${rows.map(row => `<tr><td>${esc(row.label)}</td><td>${formatNumber(row.other)}</td>
+                    <td>${formatNumber(row.codex)}</td><td>${formatNumber(row.scanners)}</td><td>${formatNumber(row.checks)}</td></tr>`).join("")}</tbody></table>
+            </div>`;
+        return `<section class="mcp-usage" aria-label="MCP tool usage">
+            <div class="panel-heading"><h3>MCP tool calls</h3>
+                ${source === "ai:mcp" ? "" : '<button class="stats-button small" type="button" data-ai-source="mcp">View MCP visits</button>'}</div>
+            <div class="ai-rates"><span><strong>${formatNumber(calls)}</strong> successful</span>
+                <span>Other clients <strong>${formatNumber(other)}</strong></span><span>Codex <strong>${formatNumber(codex)}</strong></span>
+                <span>Scanners <strong>${formatNumber(scanners)}</strong></span><span>LWC checks <strong>${formatNumber(checks)}</strong></span></div>
+            <details class="mcp-details"><summary>By tool and UTC day</summary>
+                ${calls ? `<div class="ai-breakdowns">${breakdown("Tool", usage.byTool)}${breakdown("UTC day", usage.byDay)}</div>` : ""}
+                <p>Since ${esc(formatTime(usage.trackingSinceUtc))}. Counts cover whole UTC dates through today. Website filters apply only to visits. Client labels can miss automation. Codex includes development work.</p>
+                <p>Calls exclude discovery and errors. MCP visits start on tagged links. Calls and visits are counted separately and cannot be matched to a person.</p>
+            </details></section>`;
+    }
+
     function renderAiReferrals(): void {
         const host = el("aiReferralReport");
         if (state.tab !== sourceQualityTab) return;
@@ -800,6 +840,7 @@
                 <span>Use &amp; starts since ${esc(formatDay(report.interactionTrackingSinceUtc.slice(0, 10)))}</span></div>
             ${totals.visits ? `<div class="ai-breakdowns"><div><h3>Providers</h3>${rows(report.providers, true)}</div>
                 <div><h3>Landing pages</h3>${rows(report.landingPages, false)}</div></div>` : empty("No identifiable AI visits in this window and filter selection.")}
+            ${mcpReport(report.mcpUsage)}
             <details class="ai-definitions"><summary>Measurement and coverage</summary>
                 <p>Visits and steps count distinct recorded sessions in the selected UTC window and filters; a session can span multiple days. Steps show independent reach, not an ordered funnel. Apps / visits uses all matching sessions; starts → applications uses sessions with both steps divided by sessions that started.</p>
                 <p>Calculator use = user input, change, or submit. Application start = user input or change on the new-application form. These two steps are recorded since ${esc(formatTime(report.interactionTrackingSinceUtc))}; older visits can have results and applications without them. Results and accepted submissions retain their existing history.</p>
@@ -807,21 +848,19 @@
                 <p>Recognized utm_source tags take precedence over recognized referrers. Campaign attribution is a link label, not proof of origin. Missing referrers remain unassigned to AI. These are recorded browser sessions, not verified humans, crawls, or citations. With storage blocked, correlation lasts only for the current document.</p>
             </details>`;
         if (renderedContent.get(host) === markup) return;
-        const previousDetails = host.querySelector("details");
-        const open = previousDetails?.open || false;
+        const open = Array.from(host.querySelectorAll("details[open]"), node => node.className);
         const focused = document.activeElement;
         const provider = focused instanceof HTMLButtonElement && host.contains(focused) ? focused.dataset.aiSource : undefined;
-        const focusedSummary = previousDetails?.querySelector("summary") === focused;
-        const region = focused instanceof HTMLElement && focused.matches(".ai-table-scroll") && host.contains(focused)
+        const focusedSummary = focused?.matches("summary") && host.contains(focused) ? focused.parentElement?.className : null;
+        const region = focused instanceof HTMLElement && focused.matches(".ai-table-scroll, .mcp-table") && host.contains(focused)
             ? focused.getAttribute("aria-label") : null;
         updateContent(host, markup);
-        const details = host.querySelector("details");
-        if (details) details.open = open;
+        for (const details of host.querySelectorAll("details")) details.open = open.includes(details.className);
         if (provider) {
             const button = host.querySelector<HTMLElement>('[data-ai-source="' + CSS.escape(provider) + '"]');
             (button || el("statsSource")).focus({ preventScroll: true });
         } else if (focusedSummary) {
-            details?.querySelector("summary")?.focus({ preventScroll: true });
+            host.querySelector<HTMLElement>("." + CSS.escape(focusedSummary) + " summary")?.focus({ preventScroll: true });
         } else if (region) {
             host.querySelector<HTMLElement>('[aria-label="' + CSS.escape(region) + '"]')?.focus({ preventScroll: true });
         }

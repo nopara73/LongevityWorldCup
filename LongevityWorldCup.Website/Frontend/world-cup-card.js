@@ -159,7 +159,46 @@
         label.append(slots);
         return label;
     }
-    function standings(data, expanded = false, backToResults) {
+    function resultBlock(text) {
+        const block = el("textarea");
+        block.readOnly = true;
+        block.value = text;
+        block.setAttribute("aria-label", "Results for the LWC calculator");
+        block.onclick = () => block.select();
+        return block;
+    }
+    function rankActions(data, resultText) {
+        const box = el("section", null, "rank-actions");
+        const actions = el("div", null, "actions");
+        const note = el("small", resultText ? "Copy your measurements, then paste them on LWC." :
+            "Review one draw, then choose Join the leaderboard.");
+        note.setAttribute("role", "status");
+        const review = reviewLink("Review on LWC", resultText ? data.calculator + "#paste-results" : (data.import || data.calculator + "#import-results"));
+        if (resultText) {
+            const copy = button("Copy results", async () => {
+                const text = resultText();
+                try {
+                    await navigator.clipboard.writeText(text);
+                    note.textContent = "Results copied. Paste them on LWC to review your draw.";
+                    copy.textContent = "Copy again";
+                } catch {
+                    // Embedded hosts can restrict the clipboard. Keep a selectable local fallback.
+                    const block = resultBlock(text);
+                    note.textContent = "Copy the selected block, then paste it on LWC.";
+                    copy.remove();
+                    box.append(block);
+                    block.focus();
+                    block.select();
+                }
+            }, true);
+            actions.append(copy);
+        }
+        actions.append(review);
+        box.append(actions, note);
+        return box;
+    }
+
+    function standings(data, expanded = false, backToResults, resultText) {
         const { rows, total, offset = 0, kind, source } = data;
         const projection = kind === "rank" && data.projection;
         const short = !expanded && kind !== "rank" && !data.around && rows.length > 5;
@@ -244,11 +283,11 @@
         if (short) footer.append(button("Show " + (rows.length - visible.length) + " more", () => standings(data, true), true));
         else if (tool && offset + rows.length < total) footer.append(button("Next", () => load(tool, { ...pageArgs, offset: offset + 10 })));
         if (kind === "rank") {
+            main.append(rankActions(data, resultText));
             const apply = el("details");
             apply.append(el("summary", "How to apply"),
                 el("small", "Check the markers from one draw, then add your profile and proof on LWC."),
-                button("Check entry requirements", () => load("check_entry", {}, {backToResults}), true),
-                reviewLink("Open " + data.clock + " calculator", data.calculator + "#import-results"));
+                button("Check entry requirements", () => load("check_entry", {}, {backToResults}), true));
             footer.append(apply);
         }
         footer.append(link("Open LWC ↗", source));
@@ -452,24 +491,22 @@
             }
             return v;
         }
-        function transfer(v, type, box) {
+        function resultText(v, type) {
             const values = Object.keys(units).filter(id => id !== "age" && keys(type).includes(id));
-            const text = ["LWC/1 " + type, ...values.map(id =>
+            return ["LWC/1 " + type, ...values.map(id =>
                 id + " " + Number(v[id].toPrecision(15)) + " " + Object.keys(units[id][3])[0])].join("\n");
-            const block = el("textarea");
-            block.readOnly = true;
-            block.value = text;
-            block.setAttribute("aria-label","Results for the LWC calculator");
-            box.append(el("small", "Copy this block, then select Paste on LWC."), block,
-                reviewLink("Review on LWC", (type === "pheno" ? data.source : data.pro) + "#import-results"));
-            block.onclick = () => block.select();
+        }
+        function transfer(v, type, box) {
+            const block = resultBlock(resultText(v, type));
+            box.append(el("small", "Copy this block, then paste it on LWC."), block,
+                reviewLink("Review on LWC", (type === "pheno" ? data.source : data.pro) + "#paste-results"));
             block.focus();
             block.select();
         }
-        function preview(type, difference, row) {
+        function preview(type, difference, row, values) {
             const current = Array.from(main.children);
             return load("preview_rank", {clock:type,difference}, {
-                from: row, backToResults: () => main.replaceChildren(...current)
+                from: row, backToResults: () => main.replaceChildren(...current), resultText: () => resultText(values, type)
             });
         }
         function compute() {
@@ -510,7 +547,7 @@
                     row.append(details);
                     const footer = el("footer");
                     const copy = button("Prepare results", () => { copy.remove(); transfer(v, type, row); }, true);
-                    footer.append(button("Preview rank", () => preview(type,n-v.age,row)), copy);
+                    footer.append(button("Preview rank", () => preview(type,n-v.age,row,v)), copy);
                     row.append(footer);
                 }
                 results.append(row);
@@ -532,7 +569,7 @@
         main.append(editor, results);
     }
     let navigation = 0;
-    async function load(name, input, {from = main.firstElementChild, backToResults} = {}) {
+    async function load(name, input, {from = main.firstElementChild, backToResults, resultText} = {}) {
         // A newer request supersedes this one. Editing or clearing a draw
         // also removes its result row without replacing the card header.
         const turn = ++navigation;
@@ -545,10 +582,10 @@
         }
         if (!current()) return;
         args = input;
-        render(result, backToResults);
+        render(result, backToResults, resultText);
         if (backToResults) main.append(button("Back to results", backToResults, true));
     }
-    function render(result, backToResults) {
+    function render(result, backToResults, resultText) {
         const data = result.structuredContent;
         try {
             if (!data) return header("Longevity World Cup", result.content?.[0]?.text || "Reopen the card.");
@@ -558,7 +595,7 @@
             if (data.kind === "team") return flagTeam(data);
             if (data.kind === "flagComparison") return flagComparison(data);
             if (data.kind === "comparison") return compare(data);
-            standings(data, false, backToResults);
+            standings(data, false, backToResults, resultText);
         } catch { header("Unable to display this result", "Reopen the card."); }
     }
     function context(info) {
