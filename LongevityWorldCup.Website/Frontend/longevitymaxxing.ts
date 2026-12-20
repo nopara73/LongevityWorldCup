@@ -6447,6 +6447,19 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             const savedNames = (submittedDay.existing?.images || []).map(photoName);
             const submission = await prepareCheckInSubmission(key, currentAccessToken, values, notePhotos, savedNames, draft.removedPhotoNames);
             if (accessToken !== currentAccessToken) return;
+            // Undo can race a lost reply. A receipt proves the original was deleted,
+            // and the old thumbnail cannot supply the file for a new upload.
+            const missing = savedNames.filter(name => submission.confirmedRemovals.has(name) && !draft.removedPhotoNames.includes(name));
+            if (missing.length) {
+                const existing = participantState.eligibleDays.find(day => checkInDraftKey(day) === key)?.existing;
+                if (existing) {
+                    existing.images = existing.images.filter(image => !submission.confirmedRemovals.has(photoName(image)));
+                    renderParticipant(participantState);
+                }
+                throw new Error(missing.length === 1
+                    ? "The previous save removed a photo. Add it again to restore it."
+                    : `The previous save removed ${missing.length} photos. Add them again to restore them.`);
+            }
             const uploadPhotos = submission.photos.filter(photo => !submission.previouslySavedPhotos.has(photo));
             const payload: CheckInPayload = {
                 accessToken: currentAccessToken,
@@ -6713,7 +6726,10 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             if (undo.photos.length) pendingNotePhotos.set(key, undo.photos);
             checkInResetUndo.delete(key);
         } else return;
-        checkInErrors.delete(key);
+        // Reset restores the last local snapshot. An interrupted edit may have
+        // changed the saved day, so keep Retry available to check its receipt.
+        const attempt = checkInSubmissions.get(key);
+        if (form.dataset.saved !== "true" || !attempt || attempt.receipt === "unchecked") checkInErrors.delete(key);
         const feedback = form.querySelector<HTMLElement>("[data-photo-feedback]");
         if (feedback) feedback.textContent = "";
         const note = form.querySelector<HTMLTextAreaElement>("textarea");

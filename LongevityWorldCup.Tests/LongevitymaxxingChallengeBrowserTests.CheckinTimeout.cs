@@ -7,6 +7,65 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task CheckInRetry_UndoneRemovalNeedsReattachmentOnlyIfCommitted(bool committed, bool reset)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var state = CheckInWorkspaceState();
+        var saved = SavedCheckIn("Walk.");
+        var keep = CheckInImage("/generated/longevitymaxxing/check-in-photos/keep.webp");
+        var walk = CheckInImage("/generated/longevitymaxxing/check-in-photos/walk.webp");
+        saved["images"] = JsonSerializer.SerializeToNode(new[] { keep, walk });
+        state["eligibleDays"]![0]!["existing"] = saved;
+        var page = await OpenCheckInWorkspaceAsync(context, state);
+        await page.Locator(".lmx-checkin-switcher button[data-day='17']").ClickAsync();
+        var submissions = new List<IRequest>();
+        await page.RouteAsync("**/api/longevitymaxxing/check-in/receipt", route =>
+            FulfillJsonAsync(route, JsonSerializer.Serialize(new { received = committed, photoNames = Array.Empty<string>() })));
+        await page.RouteAsync("**/api/longevitymaxxing/check-in", async route =>
+        {
+            submissions.Add(route.Request);
+            if (submissions.Count == 1)
+            {
+                if (committed) saved["images"] = JsonSerializer.SerializeToNode(new[] { keep });
+                await FulfillJsonAsync(route, "{");
+                return;
+            }
+            saved["note"] = "Updated walk.";
+            if (route.Request.Headers["content-type"].StartsWith("multipart/form-data", StringComparison.Ordinal))
+                saved["images"] = JsonSerializer.SerializeToNode(new[] { keep, CheckInImage("/generated/longevitymaxxing/check-in-photos/new.webp") });
+            await FulfillJsonAsync(route, state.ToJsonString());
+        });
+
+        var form = page.Locator(".lmx-checkin-card");
+        var save = form.Locator("button[type='submit']");
+        await form.GetByRole(AriaRole.Button, new() { Name = "Remove photo 2" }).ClickAsync();
+        await save.ClickAsync();
+        await Assertions.Expect(save).ToHaveTextAsync("Retry");
+        await form.GetByRole(AriaRole.Button, new() { Name = reset ? "Reset this check-in" : "Undo removal of photo 2" }).ClickAsync();
+        await Assertions.Expect(save).ToHaveTextAsync("Retry");
+        await Assertions.Expect(save).ToBeEnabledAsync();
+        await form.Locator("textarea").FillAsync("Updated walk.");
+        await save.ClickAsync();
+        if (committed)
+        {
+            await Assertions.Expect(form.Locator("[data-checkin-status]")).ToContainTextAsync("Add it again");
+            Assert.Single(submissions);
+            await Assertions.Expect(form.Locator("textarea")).ToHaveValueAsync("Updated walk.");
+            await Assertions.Expect(form.Locator("[data-saved-photo]")).ToHaveAttributeAsync("data-saved-photo", "keep.webp");
+            await AddCheckInPhotosAsync(form, "walk.png");
+            await save.ClickAsync();
+        }
+        await Assertions.Expect(save).ToBeDisabledAsync();
+        await Assertions.Expect(form.Locator("[data-checkin-progress]")).ToHaveTextAsync("Saved");
+        await Assertions.Expect(form.Locator("[data-saved-photo]")).ToHaveCountAsync(2);
+        Assert.Equal(2, submissions.Count);
+        Assert.StartsWith(committed ? "multipart/form-data" : "application/json", submissions[1].Headers["content-type"]);
+    }
+
     [Fact]
     public async Task CheckInRetry_RemovingAnUnconfirmedUploadRemovesOnlyThatPhoto()
     {
