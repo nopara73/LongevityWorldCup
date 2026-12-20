@@ -274,7 +274,7 @@ public sealed class LeaderboardRouteBrowserTests(
             () => {
                 const heading = document.querySelector('#leaderboardLeagueTitle');
                 const title = heading.getBoundingClientRect();
-                const identity = heading.closest('.leaderboard-identity').getBoundingClientRect();
+                const identity = heading.closest('.leaderboard-masthead').getBoundingClientRect();
                 const board = document.querySelector('.leaderboard');
                 const heightDifference = board.getBoundingClientRect().height
                     - board.querySelector(':scope > .sidebar').getBoundingClientRect().height;

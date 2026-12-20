@@ -4624,7 +4624,7 @@ function updateLeagueMasthead(state, heading, titleChanged, animateLeague) {
 
 function updateLeaderboardTitles(state, animateLeague = false) {
     const presentation = buildLeaderboardPresentation(state);
-    const leagueHeading = getRuntimeElementById('leaderboardLeagueTitle');
+    const leagueHeading = fullLeaderboard?.querySelector('#leaderboardLeagueTitle') || getRuntimeElementById('leaderboardLeagueTitle');
     if (leagueHeading) {
         const title = presentation.leagueTitle || '';
         const titleChanged = leagueHeading.textContent !== title;

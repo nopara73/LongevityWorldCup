@@ -143,6 +143,9 @@ namespace LongevityWorldCup.Website.Middleware
                     var subProgressBar = await ReadPartialAsync("sub-progress-bar.html", bodyContent.Contains("<!--SUB-PROGRESS-BAR-->", StringComparison.Ordinal));
                     var needsAthleteDialogRuntime = !containsLeaderboardContent && ShouldInjectAthleteDialogRuntime(path);
                     var leaderboardContent = CompactStaticMarkup(await ReadPartialAsync("leaderboard-content.html", containsLeaderboardContent || needsAthleteDialogRuntime));
+                    const string fullBoard = "<main data-leaderboard-page=\"full\">";
+                    var isFullBoard = bodyContent.Contains(fullBoard, StringComparison.Ordinal);
+                    if (isFullBoard) leaderboardContent = leaderboardContent.Replace(LeagueEmblem.TitlePlaceholder, string.Empty, StringComparison.Ordinal);
                     var guessMyAge = await ReadPartialAsync("guess-my-age.html",
                         bodyContent.Contains("<!--GUESS-MY-AGE-->", StringComparison.Ordinal) || leaderboardContent.Contains("<!--GUESS-MY-AGE-->", StringComparison.Ordinal));
                     var homepageMerch = await ReadPartialAsync("homepage-merch.html", bodyContent.Contains("<!--HOMEPAGE-MERCH-->", StringComparison.Ordinal));
@@ -182,13 +185,14 @@ namespace LongevityWorldCup.Website.Middleware
                         var snapshot = GetPublicLeaderboardSnapshot(context);
                         var selection = snapshot.Select(leaderboardPath, context.Request.Query);
                         pageSelection = selection;
-                        const string fullBoard = "<main data-leaderboard-page=\"full\">";
-                        if (selection.EmblemClasses.Count > 0 && bodyContent.Contains(fullBoard, StringComparison.Ordinal))
+                        if (selection.EmblemClasses.Count > 0 && isFullBoard)
                         {
-                            bodyContent = bodyContent.Replace(fullBoard, "<main data-leaderboard-page=\"full\" data-league>", StringComparison.Ordinal);
-                            leaderboardContent = leaderboardContent.Replace(LeagueEmblem.Placeholder,
-                                LeagueEmblem.Render(selection.EmblemClasses, singleFlag: selection.Flag is not null), StringComparison.Ordinal);
+                            bodyContent = bodyContent.Replace(fullBoard, "<main data-leaderboard-page=\"full\" data-league>", StringComparison.Ordinal)
+                                .Replace(LeagueEmblem.Placeholder, LeagueEmblem.Render(selection.EmblemClasses, singleFlag: selection.Flag is not null), StringComparison.Ordinal);
                         }
+                        if (selection.LeagueTitle.Length > 0 && isFullBoard)
+                            bodyContent = bodyContent.Replace(LeagueEmblem.TitlePlaceholder, LeagueEmblem.TitlePlaceholder
+                                .Replace(" hidden></h2>", $">{System.Net.WebUtility.HtmlEncode(selection.LeagueTitle)}</h2>", StringComparison.Ordinal), StringComparison.Ordinal);
                         if (leaderboardPath != "/" && (selection.ByFlag || selection.DocumentTitle.Length > 0))
                             seo = seo with { PageTitle = $"{(selection.ByFlag ? selection.RailTitle : selection.DocumentTitle)} | Longevity World Cup" };
                         var title = selection.ByFlag ? selection.RailTitle : selection.DocumentTitle.Length > 0 ? selection.DocumentTitle : selection.RailTitle;

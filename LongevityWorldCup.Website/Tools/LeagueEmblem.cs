@@ -5,6 +5,8 @@ namespace LongevityWorldCup.Website.Tools;
 internal static class LeagueEmblem
 {
     public const string Placeholder = """<span class="league-emblem" aria-hidden="true" hidden></span>""";
+    // The full leaderboard names the league in its masthead; other pages name it in the shared panel.
+    public const string TitlePlaceholder = """<h2 class="leaderboard-league-title" id="leaderboardLeagueTitle" hidden></h2>""";
     private static readonly Dictionary<string, string> Glyphs = LoadGlyphs();
 
     private static Dictionary<string, string> LoadGlyphs()

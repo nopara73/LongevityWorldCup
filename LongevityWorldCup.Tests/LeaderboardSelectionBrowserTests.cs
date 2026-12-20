@@ -12,27 +12,27 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
     internal static async Task AssertMastheadContainerBoundaryAsync(IPage page, ResponsiveContainerCondition[] conditions)
     {
         var condition = Assert.Single(conditions);
-        Assert.Equal("league-status", condition.Name);
+        Assert.Equal("league-masthead", condition.Name);
         Assert.Equal("max", condition.Bound);
         Assert.Equal("rem", condition.Unit);
         await NavigateAndSettleAsync(page, "/league/millennials");
-        var status = page.Locator("main[data-league] .leaderboard-controls-status");
+        var masthead = page.Locator("main[data-league] .leaderboard-masthead");
         var threshold = condition.Value * await page.EvaluateAsync<double>("parseFloat(getComputedStyle(document.documentElement).fontSize)");
         foreach (var delta in new[] { -1, 0, 1, 0, -1 })
         {
             var width = threshold + delta;
-            var measurements = await status.EvaluateAsync<double[]>("""
-                async (status, width) => {
-                    Object.assign(status.style, { boxSizing: 'content-box', width: width + 'px' });
+            var measurements = await masthead.EvaluateAsync<double[]>("""
+                async (masthead, width) => {
+                    Object.assign(masthead.style, { boxSizing: 'content-box', width: width + 'px' });
                     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                    const identity = status.querySelector('.leaderboard-identity');
-                    const copy = identity.querySelector('.ranking-explanation').getBoundingClientRect();
-                    return [parseFloat(getComputedStyle(status).width), identity.clientWidth - copy.width,
-                        Math.max(0, status.scrollWidth - status.clientWidth)];
+                    const title = masthead.querySelector('#leaderboardLeagueTitle').getBoundingClientRect();
+                    const emblem = masthead.querySelector('.league-emblem').getBoundingClientRect();
+                    return [parseFloat(getComputedStyle(masthead).width), title.top - emblem.bottom,
+                        Math.max(0, masthead.scrollWidth - masthead.clientWidth)];
                 }
                 """, width);
             Assert.Equal(width, measurements[0], 1);
-            Assert.Equal(width <= threshold, Math.Abs(measurements[1]) <= 1);
+            Assert.Equal(width <= threshold, measurements[1] >= 0);
             Assert.InRange(measurements[2], 0, 1);
         }
     }
@@ -86,6 +86,7 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
         await Assertions.Expect(page.Locator("#leaderboardResultCount")).ToHaveTextAsync("0 athletes");
         await Assertions.Expect(heading).ToHaveTextAsync("Hungary Women's League");
         await page.Locator("#clearLeaderboardSelection").ClickAsync();
+        await Assertions.Expect(page.Locator("#athleteSearch")).ToBeFocusedAsync();
         await Assertions.Expect(heading).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator(".collapsed-title")).ToHaveTextAsync("ULTIMATE LEAGUE");
     }
@@ -170,7 +171,7 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
     [Theory]
     [InlineData(195, 100)]
     [InlineData(390, 200)]
-    public async Task ConstrainedMasthead_UsesTheFullWidthForRankingCopy(int width, int textPercent)
+    public async Task ConstrainedMasthead_PutsTheLeagueNameUnderItsEmblem(int width, int textPercent)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -179,10 +180,14 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
         var page = await context.NewPageAsync();
         await page.GotoAsync("/league/silent-generation");
         await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + '%'", textPercent);
-        var identity = page.Locator("main[data-league] .leaderboard-identity");
-        await Assertions.Expect(identity.Locator(".league-emblem-mark")).ToBeVisibleAsync();
-        Assert.True(await identity.EvaluateAsync<bool>("""
-            e => Math.abs(e.querySelector('.ranking-explanation').getBoundingClientRect().width - e.clientWidth) <= 1
+        var masthead = page.Locator("main[data-league] .leaderboard-masthead");
+        await Assertions.Expect(masthead.Locator(".league-emblem-mark")).ToBeVisibleAsync();
+        Assert.True(await masthead.EvaluateAsync<bool>("""
+            e => {
+                const title = e.querySelector('#leaderboardLeagueTitle').getBoundingClientRect();
+                const emblem = e.querySelector('.league-emblem').getBoundingClientRect();
+                return title.top >= emblem.bottom && Math.abs(title.left - e.getBoundingClientRect().left) <= 1 && e.scrollWidth <= e.clientWidth + 1;
+            }
             """));
     }
 
@@ -604,10 +609,11 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
         await Assertions.Expect(page.Locator(".leaderboard-selection-chip")).ToHaveCountAsync(1);
         Assert.True(await page.Locator("#view-ultimate").IsCheckedAsync());
         Assert.True(await page.Locator("input[name=division][value=\"Women's\"]").IsCheckedAsync());
-        await page.Locator("#clearLeaderboardSelection").ClickAsync();
+        // The last chip clears the selection itself, so Clear all steps aside.
+        await Assertions.Expect(page.Locator("#clearLeaderboardSelection")).ToBeHiddenAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Remove Women's filter", Exact = true }).ClickAsync();
         await Assertions.Expect(page.Locator(".leaderboard-selection-chip")).ToHaveCountAsync(0);
         Assert.Equal("/leaderboard", new Uri(page.Url).PathAndQuery);
-        Assert.True(await page.Locator("#athleteSearch").EvaluateAsync<bool>("e=>e===document.activeElement"));
         Assert.Equal($"{await Rows(page).CountAsync()} athletes", await page.Locator("#leaderboardResultCount").InnerTextAsync());
     }
 
