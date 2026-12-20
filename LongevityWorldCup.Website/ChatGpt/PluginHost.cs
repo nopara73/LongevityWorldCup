@@ -21,7 +21,7 @@ internal static class PluginHost
         builder.Logging.AddFilter("ModelContextProtocol", LogLevel.Warning);
         builder.Services.AddMcpServer(options =>
         {
-            options.ServerInfo = new() { Name = ServerName, Version = McpDiscovery.Version };
+            options.ServerInfo = McpDiscovery.ServerInfo;
             options.ServerInstructions = "Use check_entry with marker IDs from one draw to assess competition requirements. " +
                 "Never send measurements, personal dates, proofs or credentials. Use preview_rank only for requested hypothetical placements. " +
                 "Look up a unique public name directly. Use find_athletes for partial or ambiguous names. " +

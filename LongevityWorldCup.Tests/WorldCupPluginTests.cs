@@ -124,8 +124,13 @@ public sealed class WorldCupPluginTests
         Assert.Equal("streamable-http", remote["type"]!.ToString());
         Assert.Equal(PluginHost.McpUrl, remote["url"]!.ToString());
         var init = await Rpc(client, "initialize", new { protocolVersion = "2025-11-25", capabilities = new { }, clientInfo = new { name = "discovery", version = "1" } });
-        Assert.EndsWith("/" + init["serverInfo"]!["name"], card["name"]!.ToString());
-        Assert.Equal(init["serverInfo"]!["version"]!.ToString(), card["version"]!.ToString());
+        var info = init["serverInfo"]!;
+        Assert.EndsWith("/" + info["name"], card["name"]!.ToString());
+        foreach (var field in new[] { "title", "version", "description", "websiteUrl", "icons" })
+        {
+            Assert.NotNull(info[field]);
+            Assert.True(JsonNode.DeepEquals(card[field], info[field]), $"Mismatched serverInfo.{field}");
+        }
         var tools = (await Rpc(client, "tools/list", new { }))["tools"]!.AsArray().Select(t => t!["name"]!.ToString()).ToArray();
         Assert.Equal(tools, mcp["tools"]!.AsArray().Select(t => t!.ToString()));
         var full = await client.GetStringAsync("/llms-full.txt");
