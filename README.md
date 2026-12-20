@@ -1,4 +1,6 @@
 # Longevity World Cup
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-nopara73-longevityworldcup-0aabed1a/badge.svg)](https://www.tensorblock.co/mcp/servers/github-nopara73-longevityworldcup-0aabed1a)
+
 [![Watch the video](https://img.youtube.com/vi/Kq0VkLF3Z4Q/0.jpg)](https://www.youtube.com/shorts/Kq0VkLF3Z4Q)
 
 Longevity World Cup is an open competition where longevity athletes rank by improving biological age measures. Athletes submit biomarker data, biological aging clocks turn those results into biological age, and the leaderboard ranks athletes by Age Reduction.
