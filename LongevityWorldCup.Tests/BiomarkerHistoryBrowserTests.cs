@@ -221,6 +221,93 @@ public sealed class BiomarkerHistoryBrowserTests(
             """));
     }
 
+    [Theory]
+    [InlineData(1280, false, false)]
+    [InlineData(768, true, true)]
+    [InlineData(390, true, true)]
+    public async Task OneTest_ReadsAsOneSheetWithoutAnEmptyHistoryColumn(int width, bool dark, bool touch)
+    {
+        await using var context = await NewContextAsync(width, dark, touch: touch);
+        var athlete = await HistoryAthleteAsync("Benjamin Garden", 66, partial: false);
+        await context.AddInitScriptAsync($"window.getSharedAthletes = async () => ([{athlete.ToJsonString()}]);");
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/benjamin-garden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await Expect(Row(page, "pheno").GetByRole(AriaRole.Button)).ToBeEnabledAsync();
+        var table = page.Locator("#athlete-biomarkers .biomarker-overview-table");
+        // Screen readers keep the column heads; nobody gets a History column of lone dots.
+        await Expect(table.GetByRole(AriaRole.Columnheader)).ToHaveTextAsync(["Result", "Latest"]);
+
+        var sheet = await MeasureOneTestSheetAsync(page);
+        Assert.Equal(0, sheet.VisibleHistory);
+        Assert.True(sheet.HeadHeight <= 1, $"The column heads still take {sheet.HeadHeight}px at {width}px.");
+        Assert.Equal(2, sheet.ClockWidths.Length);
+        Assert.All(sheet.ClockWidths, clock => Assert.InRange(clock, sheet.Width - 1, sheet.Width + 1));
+        var columns = sheet.PerRow[0];
+        if (width < 600) Assert.Equal(1, columns);
+        else Assert.True(columns >= 2, $"The biomarkers should share rows at {width}px.");
+        Assert.All(sheet.PerRow[..^1], count => Assert.Equal(columns, count));
+        Assert.InRange(sheet.PerRow[^1], 1, columns);
+        Assert.True(sheet.Overflow <= 1, $"The sheet overflowed by {sheet.Overflow}px at {width}px.");
+
+        // The second biomarker opens below its whole row, across the sheet, and its
+        // one dated reading stays in the accessible ledger without repeating on screen.
+        var second = table.Locator(".result-summary:not(.result-clock)").Nth(1);
+        var value = await second.Locator(".biomarker-overview-current").TextContentAsync();
+        await second.GetByRole(AriaRole.Button).ClickAsync();
+        await WaitForChartAsync(page);
+        var opened = await page.EvaluateAsync<double[]>("""
+            () => {
+                const table = document.querySelector('#athlete-biomarkers .biomarker-overview-table');
+                const ledger = table.querySelector('.result-detail-row:not([hidden]) .biomarker-history-table');
+                const reading = ledger.querySelector('tbody td');
+                reading.scrollIntoView({ block: 'center' });
+                const spot = reading.getBoundingClientRect();
+                const painted = ledger.contains(document.elementFromPoint(spot.left + spot.width / 2, spot.top + spot.height / 2)) ? 1 : 0;
+                const items = [...table.querySelectorAll('.result-summary:not(.result-clock)')].map(item => item.getBoundingClientRect());
+                const detail = table.querySelector('.result-detail-row:not([hidden])').getBoundingClientRect();
+                const sheet = table.getBoundingClientRect();
+                const row = items.filter(item => Math.abs(item.top - items[1].top) < 1);
+                const next = items.find(item => item.top > items[1].top + 1);
+                return [detail.top - Math.max(...row.map(item => item.bottom)), detail.left - sheet.left, detail.width - sheet.width,
+                    next.top - detail.bottom, painted];
+            }
+            """);
+        Assert.InRange(opened[0], -1, 1);
+        Assert.InRange(opened[1], -1, 1);
+        Assert.InRange(opened[2], -1, 1);
+        Assert.True(opened[3] >= -1, "The next row of biomarkers should wait below the opened panel.");
+        Assert.True(opened[4] == 0, "A drawn chart should not repeat the one dated reading on screen.");
+        await Expect(page.Locator(".result-detail-row:not([hidden]) .biomarker-history-table tbody td")).ToHaveTextAsync(value!);
+    }
+
+    private static async Task<OneTestSheet> MeasureOneTestSheetAsync(IPage page) => await page.EvaluateAsync<OneTestSheet>("""
+        () => {
+            const table = document.querySelector('#athlete-biomarkers .biomarker-overview-table');
+            const list = document.getElementById('biomarkerResultList');
+            const shown = element => { const box = element.getBoundingClientRect(); return box.width > 1 && box.height > 1; };
+            const items = [...table.querySelectorAll('.result-summary:not(.result-clock)')].map(item => item.getBoundingClientRect());
+            const tops = [...new Set(items.map(item => Math.round(item.top)))];
+            return {
+                Width: table.getBoundingClientRect().width,
+                HeadHeight: table.tHead.getBoundingClientRect().height,
+                VisibleHistory: [...table.querySelectorAll('.biomarker-overview-history')].filter(shown).length,
+                ClockWidths: [...table.querySelectorAll('.result-clock')].map(clock => clock.getBoundingClientRect().width),
+                PerRow: tops.map(top => items.filter(item => Math.round(item.top) === top).length),
+                Overflow: Math.max(0, list.scrollWidth - list.clientWidth)
+            };
+        }
+        """);
+
+    private sealed class OneTestSheet
+    {
+        public double Width { get; set; }
+        public double HeadHeight { get; set; }
+        public int VisibleHistory { get; set; }
+        public double[] ClockWidths { get; set; } = [];
+        public int[] PerRow { get; set; } = [];
+        public double Overflow { get; set; }
+    }
+
     [Fact]
     public async Task SwitchingAthletes_ClearsExpandedHistoryAndReplacesValues()
     {

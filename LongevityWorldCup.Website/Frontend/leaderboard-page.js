@@ -7100,6 +7100,8 @@ function renderBiomarkerHistory(history, athletes) {
     // The change tags share one column, as wide as the longest of them.
     table.style.setProperty('--result-change-width', changeChars ? `calc(${changeChars}ch + 1.6rem)` : '0px');
     table.toggleAttribute('data-result-changes', changeChars > 0);
+    // One test has no history to draw, so its results read as a single sheet.
+    table.toggleAttribute('data-one-test', history.labels.length === 1);
     // Give full-precision figures the existing two-line layout on small screens.
     section.style.setProperty('--result-long-readings', Math.max(readingChars, changeChars) > 10 ? 'yes' : 'no');
     const strips = table.querySelectorAll('.clock-history-scroll');
