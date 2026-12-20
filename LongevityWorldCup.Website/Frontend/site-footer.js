@@ -13,6 +13,25 @@
         homeLink.setAttribute('aria-current', 'page');
     }
 
+    // Offer the bell only where the browser can push, standing as the switch on
+    // Highlights does. The menu copies the footer, so mark its bell as well.
+    window.lwcMarkPushLinks = () => {
+        if (!window.isSecureContext || !('serviceWorker' in navigator) || !('PushManager' in window)
+            || !('Notification' in window) || window.top !== window.self) return;
+        const permission = Notification.permission;
+        let on = false;
+        try { on = permission === 'granted' && localStorage.getItem('lwcPush') === 'on'; } catch { /* Storage can be unavailable. */ }
+        document.querySelectorAll('.footer-push-link').forEach(link => {
+            link.hidden = false;
+            link.classList.toggle('is-on', on);
+            const icon = link.querySelector('i');
+            icon.classList.toggle('fa-bell', permission !== 'denied');
+            icon.classList.toggle('fa-bell-slash', permission === 'denied');
+        });
+    };
+    window.lwcMarkPushLinks();
+    window.addEventListener('pageshow', event => { if (event.persisted) window.lwcMarkPushLinks(); });
+
     const footer = document.querySelector('.footer');
     // The dialog clones the footer on first open. Handle both before the menu
     // closes on navigation, and leave the support link usable without clipboard access.

@@ -293,7 +293,7 @@ public sealed class SocialContactPreviewBrowserTests(
         Assert.True(box.X >= 0 && box.X + box.Width <= width);
         Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
         Assert.Equal("/feeds/events.rss", await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Subscribe to Longevity World Cup via RSS", Exact = true }).GetAttributeAsync("href"));
-        Assert.Equal("/events#eventBoardTitle", await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Get browser notifications on Highlights", Exact = true }).GetAttributeAsync("href"));
+        Assert.Equal("/events#webPushToggle", await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Get browser notifications on Highlights", Exact = true }).GetAttributeAsync("href"));
         var captures = Environment.GetEnvironmentVariable("LWC_BLUESKY_SCREENSHOT_DIRECTORY");
         if (!string.IsNullOrWhiteSpace(captures))
         {

@@ -53,6 +53,10 @@ main.event-board-page {
     text-align: left;
 }
 
+/* A link to the switch lands on the whole band, never with its top under the header. */
+.event-board-heading h1,
+.event-push-toggle { scroll-margin-top: 8rem; }
+
 .event-board-actions {
     display: flex;
     flex-wrap: wrap;
@@ -210,8 +214,10 @@ main.event-board-page {
 
 .event-push-toggle[data-state="attention"] .event-push-thumb { background: var(--lwc-warning-soft, #fff4d6); }
 
-/* Blocked by the browser: a quiet, dashed track that cannot be switched. */
+/* Blocked by the browser: a quiet, dashed track that cannot be switched but
+   still takes focus and answers a press with the toast. */
 .event-push-toggle[data-state="blocked"] {
+    --push-tone: var(--lwc-border-strong, #71808d);
     border-style: dashed;
     border-color: var(--lwc-border-strong, #71808d);
     background: var(--lwc-surface-muted, #eef2f5);
@@ -227,9 +233,9 @@ main.event-board-page {
 
 /* Hover leans the thumb toward where a press will send it; a press squeezes it. */
 @media (hover: hover) {
-    .event-push-toggle:not(:disabled):hover { border-color: var(--push-tone); }
-    .event-push-toggle[data-state="off"]:not(:disabled):hover .event-push-thumb { translate: 3px 0; }
-    .event-push-toggle[data-state="on"]:not(:disabled):hover .event-push-thumb { translate: calc(var(--push-travel) - 3px) 0; }
+    .event-push-toggle:hover { border-color: var(--push-tone); }
+    .event-push-toggle[data-state="off"]:hover .event-push-thumb { translate: 3px 0; }
+    .event-push-toggle[data-state="on"]:hover .event-push-thumb { translate: calc(var(--push-travel) - 3px) 0; }
 }
 
 .event-push-toggle:not([aria-disabled="true"]):active .event-push-thumb { scale: .9; }
@@ -246,7 +252,7 @@ main.event-board-page {
     84% { rotate: 2deg; }
 }
 
-/* The footer shortcut points out the switch, whether it is on or off. */
+/* The footer and menu bell points out the switch, however it stands. */
 .event-push-toggle.is-calling { animation: event-push-call 900ms var(--lwc-ease-standard, ease) 350ms 2; }
 
 @keyframes event-push-call {
@@ -254,6 +260,7 @@ main.event-board-page {
     to { box-shadow: 0 0 0 12px color-mix(in srgb, var(--push-tone) 0%, transparent); }
 }
 
+.event-board-below,
 .event-push-feedback { display: contents; }
 
 .event-push-status {
@@ -308,16 +315,23 @@ main.event-board-page {
         translate var(--lwc-motion-base, 200ms) var(--lwc-ease-enter, ease-out);
 }
 
-/* When the calendar is below the switch, let the message take its own row. */
+/* When the calendar is below the switch, the message opens its own row and
+   the calendar glides down for it and back, rather than jumping twice. */
 @media (width < 1280px) {
-    .event-push-feedback:has([data-shown]) { display: block; flex: 0 0 100%; min-width: 0; }
-    .event-push-status[data-shown] {
+    .event-board-below { display: block; flex: 0 0 100%; min-width: 0; }
+    .event-push-feedback {
+        display: flow-root;
+        height: 0;
+        interpolate-size: allow-keywords;
+        transition: height var(--lwc-motion-move, 260ms) var(--lwc-ease-standard, ease);
+    }
+    .event-push-feedback:has([data-shown]) { height: auto; }
+    .event-push-status {
         position: relative;
         inset: auto;
         max-width: min(21rem, 100%);
-        margin-left: auto;
+        margin: 0 0 var(--lwc-space-3, 12px) auto;
     }
-    .event-push-status:not([data-shown]) { transition: none; }
 }
 
 /* The mark the site's feedback uses, on the toast's first line. */
@@ -354,6 +368,7 @@ main.event-board-page {
     .event-push-toggle,
     .event-push-toggle::before,
     .event-push-thumb,
+    .event-push-feedback,
     .event-push-status,
     .event-push-status[data-shown]:not(:empty) {
         transition: none;
