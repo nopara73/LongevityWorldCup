@@ -118,11 +118,18 @@ internal sealed partial class PluginQueries(AthleteDataService athletes, SeasonF
             "history" => ("/history", Read("LongevitySportHistory.md")),
             "rejuvenation-olympics" => ("/rejuvenation-olympics", string.Join("\n\n",
                 Regex.Matches(Read("rejuvenation-olympics.html"), @"<(?:h[123]|p)\b[^>]*>(.*?)</(?:h[123]|p)>", RegexOptions.Singleline)
-                    .Select(m => System.Net.WebUtility.HtmlDecode(Regex.Replace(m.Groups[1].Value, "<[^>]*>", ""))))),
+                    .Select(m => GuideText(m.Groups[1].Value)))),
             _ => ("/longevitymaxxing", "The first check-in is practice. Sleep, exercise, nutrition and vices each earn 0, 1 or 2 points. The latest 14 closed days count. Days close at noon UTC two calendar dates later. Equal scores share a rank. Participation continues after day 14.")
         };
         var sections = Regex.Split(text, @"\r?\n\s*\r?\n").Where(s => !s.StartsWith("![")).ToArray();
         return new(Site + url, sections.Length, sections.Skip(offset).Take(Size).Select(PluginPrivacy.ForDisplay));
+    }
+
+    private static string GuideText(string html)
+    {
+        var text = Regex.Replace(html, @"<br\b[^>]*>", " ", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        text = System.Net.WebUtility.HtmlDecode(Regex.Replace(text, "<[^>]*>", ""));
+        return Regex.Replace(text.Replace("\u00ad", ""), @"\s+", " ").Trim();
     }
 
     private static ChallengeEntry ChallengeRow(LongevitymaxxingLeaderboardRow r) =>

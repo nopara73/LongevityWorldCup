@@ -1,7 +1,6 @@
 {
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "longevity-world-cup",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Check which Longevity World Cup tracks a blood panel covers, calculate competition scores and see where they would rank. Explore public athlete results and season history.",
   "author": {
     "name": "Longevity World Cup",
@@ -10,30 +9,39 @@
   },
   "homepage": "https://longevityworldcup.com/",
   "repository": "https://github.com/nopara73/LongevityWorldCup",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Longevity World Cup",
+    "shortDescription": "See where your bloodwork ranks",
+    "longDescription": "Find out which markers you’re missing for Amateur or Pro. Score a single de-identified draw, see your hypothetical place among real athletes and prepare results to review on LWC. Compare athletes and flag teams, explore badges and look up past seasons. No sign-in required. Official applications and proof stay on LWC. Competition scores do not provide medical advice.\n\nChatGPT processes what you share in chat. Keep identifiable reports and birth dates out of chat. The calculator runs in your client’s execution environment or browser. LWC receives public lookups, marker names and an optional draw year for entry checks, and the clock and age difference for rank previews. Laboratory measurements stay off the plugin server. LWC does not sell plugin data or use it for advertising.",
+    "developerName": "Longevity World Cup",
+    "category": "Data & Analytics",
+    "capabilities": [
+      "Check entry requirements",
+      "Calculate competition scores",
+      "Preview a rank",
+      "Compare athletes and teams",
+      "Explore standings and past seasons"
+    ],
+    "websiteURL": "https://longevityworldcup.com/",
+    "supportURL": "https://longevityworldcup.com/plugin/support",
+    "privacyPolicyURL": "https://longevityworldcup.com/privacy",
+    "termsOfServiceURL": "https://longevityworldcup.com/plugin/terms",
+    "defaultPrompt": [
+      "Do I have the right blood tests to enter the Longevity World Cup?",
+      "Where would a pheno age difference of −8 years rank?",
+      "Compare Michael Lustgarten and Siim Land."
+    ],
+    "brandColor": "#087685",
+    "brandColorDark": "#5BD5DD",
+    "logo": "./assets/logo.png",
+    "logoDark": "./assets/logo-dark.png",
+    "composerIcon": "./assets/icon.png",
+    "composerIconDark": "./assets/icon-dark.png"
+  },
   "extensions": {
     "com.openai": {
-      "interface": {
-        "displayName": "Longevity World Cup",
-        "shortDescription": "See where your bloodwork ranks",
-        "longDescription": "Find out which markers you’re missing for Amateur or Pro. Score a single de-identified draw, see your hypothetical place among real athletes and prepare results to review on LWC. Explore flag teams, see who climbed in the rankings, look up badge holders and compare athletes. Look up previous seasons. No sign-in required. Official applications and proof stay on LWC. Competition scores do not provide medical advice.",
-        "developerName": "Longevity World Cup",
-        "category": "Sports",
-        "websiteURL": "https://longevityworldcup.com/",
-        "supportURL": "https://longevityworldcup.com/plugin/support",
-        "privacyPolicyURL": "https://longevityworldcup.com/privacy",
-        "termsOfServiceURL": "https://longevityworldcup.com/plugin/terms",
-        "defaultPrompt": [
-          "Do I have the right blood tests to enter the Longevity World Cup?",
-          "Where would a pheno age difference of −8 years rank?",
-          "Compare Michael Lustgarten and Siim Land."
-        ],
-        "brandColor": "#087685",
-        "brandColorDark": "#5BD5DD",
-        "logo": "./assets/logo.png",
-        "logoDark": "./assets/logo-dark.png",
-        "composerIcon": "./assets/icon.png",
-        "composerIconDark": "./assets/icon-dark.png"
-      },
       "review": {
         "demo_recording_url": "https://longevityworldcup.com/assets/world-cup-plugin-preview.mp4",
         "commerce": false,

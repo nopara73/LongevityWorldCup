@@ -191,8 +191,12 @@ public sealed class WorldCupPluginTests
         Assert.Equal(0, Data(await Call(client, "get_season", new { year = 2099 }))["total"]!.GetValue<int>());
         var profiles = Data(await Call(client, "find_athletes", new { name = "MacLeod" }))["rows"]!.AsArray();
         Assert.Contains(profiles, r => r!["archived"]?.GetValue<bool>() == true && r["rank"] == null);
-        foreach (var topic in new[] { "history", "rules", "rejuvenation-olympics", "challenge" })
+        foreach (var topic in new[] { "history", "rules", "challenge" })
             Assert.NotEmpty(Data(await Call(client, "get_guide", new { topic }))["sections"]!.AsArray());
+        var transition = Data(await Call(client, "get_guide", new { topic = "rejuvenation-olympics" }))["sections"]!
+            .AsArray().Select(section => section!.GetValue<string>()).ToArray();
+        Assert.Contains("This is blood sport.", transition);
+        Assert.Contains("Coming from the Rejuvenation Olympics?", transition);
         foreach (var page in new[] { "/plugin/terms", "/plugin/support" })
             Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(page)).StatusCode);
         foreach (var page in new[] { "/oauth/authorize", "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-authorization-server" })
