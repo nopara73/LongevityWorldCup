@@ -1208,7 +1208,7 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     overflow-wrap: anywhere;
 }
 
-.play-dashboard-discounts + .play-dashboard-actions {
+#athleteDashboardDiscounts + .play-dashboard-actions {
     margin-top: 0;
 }
 
@@ -3737,7 +3737,48 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
 }
 
 #athleteDashboardActions .play-dashboard-offer .pro-discount-breakdown {
+    gap: 0;
     padding-inline: 0.4rem;
+}
+
+/* The offer stands where the perks list used to open the card's body: one
+   card pad under the portrait, and its ruled lines sit close, so the card is
+   no taller than the list above the commands was. */
+#athleteDashboardPanel #athleteDashboardActions:not(.flow-action-stack--docked):has(.play-dashboard-offer) {
+    margin-top: 0;
+}
+
+#athleteDashboardActions .play-dashboard-offer .pro-discount-line {
+    grid-template-columns: 36px minmax(0, 1fr);
+    min-height: 36px;
+    padding-block: 0.2rem;
+}
+
+#athleteDashboardActions .play-dashboard-offer .pro-discount-badge-slot,
+#athleteDashboardActions .play-dashboard-offer .pro-discount-badge-slot .badge-class,
+#athleteDashboardActions .play-dashboard-offer .pro-discount-badge-slot:empty::before {
+    width: 36px !important;
+    min-width: 36px !important;
+    height: 36px !important;
+    min-height: 36px !important;
+}
+
+#athleteDashboardActions .play-dashboard-offer .pro-discount-badge-slot:empty::before {
+    border-radius: 8px;
+}
+
+@media (min-width: 761px) {
+    /* On a wide card the offer reads across: Go pro keeps the commands' first
+       column and the discounts that set its price stand beside it. */
+    #athleteDashboardActions:not(.flow-action-stack--docked) .play-dashboard-offer .pro-discount-box {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-items: center;
+        column-gap: 0.65rem;
+    }
+
+    #athleteDashboardActions:not(.flow-action-stack--docked) .play-dashboard-offer .pro-discount-breakdown {
+        padding-inline: 0;
+    }
 }
 
 @media (max-width: 760px) {
@@ -3749,6 +3790,17 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
         justify-content: flex-start;
         min-height: 3.25rem;
     }
+}
+
+/* Docked on a screen too short for every command, the offer folds to its
+   Go pro command so the bar stays one compact row. */
+#athleteDashboardActions.flow-action-stack--docked .play-dashboard-offer,
+#athleteDashboardActions.flow-action-stack--docked .play-dashboard-offer .pro-discount-box {
+    display: contents;
+}
+
+#athleteDashboardActions.flow-action-stack--docked .play-dashboard-offer .pro-discount-breakdown {
+    display: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {

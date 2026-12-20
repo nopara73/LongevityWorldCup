@@ -1435,6 +1435,8 @@ function renderDashboardActions(
             offer.className = "play-dashboard-discounts play-dashboard-offer";
             offer.append(goProDiscountSummary);
             dynamicActions.append(offer);
+            const deck = document.getElementById("athleteDashboardActions");
+            if (deck && discountElement) placeDockedDashboardDiscounts(deck, discountElement);
         } else {
             dynamicActions.append(goProButton);
         }
@@ -1667,6 +1669,25 @@ function documentTop(element: HTMLElement): number {
     return top;
 }
 
+// A docked bar has room for commands only. While the commands dock, Go pro
+// stands alone in the bar and its discounts wait in the card under the
+// portrait; the offer takes them back once the commands return to the card.
+function placeDockedDashboardDiscounts(deck: HTMLElement, discounts: HTMLElement): void {
+    const box = deck.querySelector(".play-dashboard-offer .pro-discount-box");
+    const docked = deck.classList.contains("flow-action-stack--docked");
+    if (!docked || !box) {
+        if (discounts.firstChild) discounts.replaceChildren();
+        return;
+    }
+    if (discounts.firstChild) return;
+    const copy = document.createElement("div");
+    copy.className = "play-dashboard-discounts";
+    const listed = box.cloneNode(true) as HTMLElement;
+    listed.querySelectorAll(".flow-action").forEach(command => command.remove());
+    copy.append(listed);
+    discounts.append(copy);
+}
+
 function bindPlayerStageFit(): void {
     const panel = document.getElementById("athleteDashboardPanel");
     const frame = document.getElementById("athleteDashboardPicture");
@@ -1683,20 +1704,17 @@ function bindPlayerStageFit(): void {
         const previouslyFitted = panel.classList.contains("is-card-fitted");
         if (previousLimit) panel.style.removeProperty("--stage-fit");
 
+        // While docked, the discounts wait in the card. Measure the card as the
+        // inline stack would lay it out, with the discounts inside the offer.
+        const dockedCopy = inPlace ? null : discounts.querySelector<HTMLElement>(":scope > .play-dashboard-discounts");
+        if (dockedCopy) dockedCopy.style.display = "none";
         const natural = frame.offsetHeight;
         const visibleHeight = Math.min(document.documentElement.clientHeight, window.visualViewport?.height ?? window.innerHeight);
         const pageBottom = documentTop(panel) + panel.offsetHeight + parseFloat(getComputedStyle(panel).marginBottom);
         const clearance = Number(deck.dataset.flowDockGap || 12) + 4;
         const commandsBottom = commands ? documentTop(commands) + commands.offsetHeight + clearance : 0;
-        let room = visibleHeight - Math.max(pageBottom, commandsBottom);
-        // Go pro heads its discounts, which may continue below the first
-        // screen. The portrait makes room for every command, not the list.
-        const commandBottoms = inPlace && deck.querySelector(".play-dashboard-offer")
-            ? Array.from(deck.querySelectorAll<HTMLElement>(".flow-action:not(.back-button)"))
-                .filter(command => command.offsetParent)
-                .map(command => documentTop(command) + command.offsetHeight + clearance)
-            : [];
-        if (commandBottoms.length) room = visibleHeight - Math.max(...commandBottoms);
+        const room = visibleHeight - Math.max(pageBottom, commandsBottom);
+        if (dockedCopy) dockedCopy.style.removeProperty("display");
         const height = Math.floor(natural + Math.min(0, room));
         let fits = natural > 0 && height >= Math.min(natural, STAGE_FLOOR_PX);
 
@@ -1704,7 +1722,7 @@ function bindPlayerStageFit(): void {
         // inline decision for the same viewport and content to avoid oscillation.
         const deckText = deck.textContent.length;
         const screen = [window.innerWidth, window.innerHeight, visibleHeight, getComputedStyle(document.documentElement).fontSize,
-            panel.textContent.length - (inPlace ? deckText : 0), deckText, clearance].join("|");
+            panel.textContent.length - (inPlace ? deckText : dockedCopy?.textContent.length ?? 0), deckText, clearance].join("|");
         if (inPlace) inlineDecision = { screen, fits };
         else if (inlineDecision?.screen === screen) fits = inlineDecision.fits;
 
@@ -1724,6 +1742,8 @@ function bindPlayerStageFit(): void {
             fit();
         });
     };
+    new MutationObserver(() => placeDockedDashboardDiscounts(deck, discounts))
+        .observe(deck, { attributes: true, attributeFilter: ["class"] });
     if ("ResizeObserver" in window) {
         const observer = new ResizeObserver(scheduleFit);
         observer.observe(discounts);

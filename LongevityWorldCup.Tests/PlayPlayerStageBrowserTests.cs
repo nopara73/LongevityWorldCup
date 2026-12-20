@@ -183,7 +183,7 @@ public sealed class PlayPlayerStageBrowserTests(
         await FlowActionDockBrowserTests.ExpectNoHorizontalOverflowAsync(page);
         if (phone) return;
 
-        foreach (var (screenHeight, want) in new[] { (1600, "full"), (760, "in-card"), (880, "in-card"), (640, "docked"), (720, "in-card") })
+        foreach (var (screenHeight, want) in new[] { (1600, "full"), (760, "in-card"), (880, "in-card"), (640, "in-card"), (600, "docked"), (720, "in-card") })
         {
             await page.SetViewportSizeAsync(width, screenHeight);
             await ExpectDashboardAsync(page, want);

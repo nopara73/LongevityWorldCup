@@ -205,16 +205,17 @@ public sealed class DashboardAthleteCardBrowserTests(
 
         // Check normal-height inline commands before overflowing them. Releasing
         // an existing dock also needs its 48px hysteresis gap, so return to 1024.
-        foreach (var height in new[] { 900, 640, 1024, 1600, 640 })
+        // With Go pro beside its perks, the card holds its commands down to 640px.
+        foreach (var height in new[] { 900, 600, 1024, 1600, 600 })
         {
             await page.SetViewportSizeAsync(1440, height);
-            await page.WaitForFunctionAsync("docked => document.querySelector('#athleteDashboardActions').classList.contains('flow-action-stack--docked') === docked", height == 640);
+            await page.WaitForFunctionAsync("docked => document.querySelector('#athleteDashboardActions').classList.contains('flow-action-stack--docked') === docked", height == 600);
             await Assertions.Expect(back).ToBeFocusedAsync();
             Assert.True(await stack.EvaluateAsync<bool>("s => s.classList.contains('flow-action-stack--docked') ? s.firstElementChild.id === 'playDashboardBackBtn' : s.lastElementChild.id === 'playDashboardBackBtn'"));
             if (height == 900)
                 Assert.True(await stack.EvaluateAsync<bool>("s => s.closest('#athleteDashboardPanel') !== null && s.getBoundingClientRect().bottom <= innerHeight - 12"),
                     "At normal desktop height the fitting commands should remain inside the player card.");
-            if (height == 640)
+            if (height == 600)
             {
                 await page.Keyboard.PressAsync("Tab");
                 await Assertions.Expect(edit).ToBeFocusedAsync();
