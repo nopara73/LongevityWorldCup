@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 
 namespace LongevityWorldCup.Website.Middleware
 {
-    public class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, SitemapService sitemap, PageStructuredData pageStructuredData, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots, HighlightOgImageService highlightImages, IConfiguration configuration)
+    public class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, SitemapService sitemap, PageStructuredData pageStructuredData, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots, HighlightOgImageService highlightImages, IConfiguration configuration, WebPushTransport webPush)
     {
         private readonly RequestDelegate _next = next;
         private readonly AthleteOgImageService _athleteOgImages = athleteOgImages;
@@ -19,6 +19,12 @@ namespace LongevityWorldCup.Website.Middleware
         private readonly ILogger<HtmlInjectionMiddleware> _logger = logger;
         private readonly string _webRootPath = ResolveWebRootPath(environment);
         private readonly string _pluginLink = PluginDirectoryLink(configuration["WorldCupPlugin:ListingUrl"]);
+        // The server loads its signing configuration once. Validate it once too, not on every page view.
+        private readonly Lazy<string> _pushLink = new(() => webPush.IsConfigured ? """
+            <a href="/events#webPushToggle" class="footer-link footer-icon-link footer-push-link" title="Browser notifications" aria-label="Get browser notifications on Highlights" hidden>
+                <i class="fas fa-bell" aria-hidden="true"></i>
+            </a>
+            """ : string.Empty);
         private const string SiteBaseUrl = "https://longevityworldcup.com";
         private const string DefaultOgImagePath = "/assets/og-image.png";
         private const string LeaderboardRowsStartMarker = "<!--LEADERBOARD-TBODY-ROWS-START-->";
@@ -137,8 +143,9 @@ namespace LongevityWorldCup.Website.Middleware
                     // Read only the fragments this page uses, including nested dialog content.
                     var head = await ReadPartialAsync("head.html", usesSharedHead);
                     var header = await ReadPartialAsync("header.html", bodyContent.Contains("<!--HEADER-->", StringComparison.Ordinal));
-                    var footer = CompactStaticMarkup(await ReadPartialAsync("footer.html", bodyContent.Contains("<!--FOOTER-->", StringComparison.Ordinal)))
-                        .Replace("<!--CHATGPT-PLUGIN-->", _pluginLink);
+                    var footer = CompactStaticMarkup(await ReadPartialAsync("footer.html", bodyContent.Contains("<!--FOOTER-->", StringComparison.Ordinal)));
+                    if (footer.Length > 0)
+                        footer = footer.Replace("<!--CHATGPT-PLUGIN-->", _pluginLink).Replace("<!--WEB-PUSH-->", _pushLink.Value);
                     var progressBar = await ReadPartialAsync("main-progress-bar.html", bodyContent.Contains("<!--MAIN-PROGRESS-BAR-->", StringComparison.Ordinal));
                     var subProgressBar = await ReadPartialAsync("sub-progress-bar.html", bodyContent.Contains("<!--SUB-PROGRESS-BAR-->", StringComparison.Ordinal));
                     var needsAthleteDialogRuntime = !containsLeaderboardContent && ShouldInjectAthleteDialogRuntime(path);

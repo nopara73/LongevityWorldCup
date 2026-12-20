@@ -454,6 +454,19 @@
     width: 2.75rem;
 }
 
+/* Hidden until the browser proves it can push; lit while notifications are on. */
+.footer-push-link[hidden] { display: none; }
+.footer-column--follow .footer-push-link.is-on {
+    color: var(--footer-accent);
+}
+.footer-push-link.is-on::before {
+    content: "";
+    position: absolute;
+    inset: 5px;
+    border-radius: var(--lwc-radius-md, 8px);
+    background: color-mix(in srgb, var(--footer-accent) 16%, transparent);
+}
+
 .footer-link.footer-icon-link :is(i, svg) {
     margin-right: 0;
 }

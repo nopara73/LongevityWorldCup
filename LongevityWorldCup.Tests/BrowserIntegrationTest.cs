@@ -145,7 +145,11 @@ public sealed class BrowserTestAppFixture : IAsyncLifetime
     public BrowserTestApp App { get; private set; } = null!;
 
     public async Task InitializeAsync()
-        => App = await BrowserTestApp.StartAsync();
+    {
+        App = await BrowserTestApp.StartAsync();
+        // Shared browser tests exercise the complete footer and menu with a test key.
+        App.ConfigureWebPush();
+    }
 
     public async Task DisposeAsync()
     {
