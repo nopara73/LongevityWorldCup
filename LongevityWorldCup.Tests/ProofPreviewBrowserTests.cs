@@ -82,12 +82,14 @@ public sealed class ProofPreviewBrowserTests(PlaywrightBrowserFixture browserFix
             await Assertions.Expect(viewer).ToHaveAttributeAsync("data-image-state", originalFails ? "error" : "ready");
             await Assertions.Expect(standIn).ToHaveCountAsync(0);
             if (originalFails) return;
-            // Same proportions, so the original takes the preview's place without a jump.
+            // Same proportions, so the original takes the preview's place around the same middle.
             var arrived = await viewer.Locator(".lwc-viewer-stage img").BoundingBoxAsync();
             Assert.NotNull(arrived);
-            Assert.InRange(arrived.X, waiting.X - 1, waiting.X + 1);
-            Assert.InRange(arrived.Y, waiting.Y - 1, waiting.Y + 1);
-            Assert.InRange(arrived.Width, waiting.Width - 1, waiting.Width + 1);
+            var shiftX = arrived.X + arrived.Width / 2 - waiting.X - waiting.Width / 2;
+            var shiftY = arrived.Y + arrived.Height / 2 - waiting.Y - waiting.Height / 2;
+            Assert.InRange(shiftX, -1, 1);
+            Assert.InRange(shiftY, -1, 1);
+            Assert.InRange(arrived.Width / arrived.Height, waiting.Width / waiting.Height - .01, waiting.Width / waiting.Height + .01);
             Assert.Equal([Original(1)], requests.Select(u => new Uri(u).PathAndQuery));
         }
         finally { release.TrySetResult(); }

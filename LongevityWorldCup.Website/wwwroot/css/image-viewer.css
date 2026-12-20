@@ -133,7 +133,7 @@ img[data-lwc-view-away] + .athlete-portrait-motion {
 
 .lwc-viewer-stage {
     position: absolute;
-    inset: 72px clamp(12px, 7vw, 96px) 80px;
+    inset: var(--lwc-viewer-top, 76px) clamp(12px, 7vw, 96px) var(--lwc-viewer-bottom, 80px);
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
@@ -241,31 +241,75 @@ img[data-lwc-view-away] + .athlete-portrait-motion {
     cursor: default;
 }
 
-.lwc-viewer-close {
-    position: absolute;
-    top: max(1rem, env(safe-area-inset-top));
-    right: max(1rem, env(safe-area-inset-right));
-}
-
+/* Two quiet rows frame the picture: looking closer and leaving above it, moving through
+   the set below. Neither has a surface of its own until the picture is larger than the
+   space between them, so the controls never lie on top of what is being read. */
+.lwc-viewer-head,
 .lwc-viewer-toolbar {
     position: absolute;
-    bottom: max(12px, env(safe-area-inset-bottom));
-    left: 50%;
-    translate: -50% 0;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: safe center;
-    gap: 6px;
-    width: max-content;
-    max-width: calc(100% - 16px);
+    left: 0;
+    right: 0;
+    box-sizing: border-box;
+    padding: 11px max(16px, env(safe-area-inset-right)) 11px max(16px, env(safe-area-inset-left));
+    pointer-events: none;
     transition: opacity 180ms var(--lwc-ease, ease);
 }
 
-.lwc-viewer:not([data-many]) :is(.lwc-viewer-nav, .lwc-viewer-dots) {
+.lwc-viewer-head::before,
+.lwc-viewer-toolbar::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border: 0 solid var(--lwc-border, #d7e0e6);
+    background: var(--lwc-surface, #fff);
+    opacity: 0;
+    transition: opacity 180ms var(--lwc-ease, ease);
+}
+
+.lwc-viewer-head > *,
+.lwc-viewer-toolbar > * {
+    pointer-events: auto;
+}
+
+.lwc-viewer-head {
+    top: 0;
+    isolation: isolate;
+    padding-top: max(11px, env(safe-area-inset-top));
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr) 48px;
+    align-items: center;
+}
+
+.lwc-viewer-head::before { border-bottom-width: 1px; }
+
+.lwc-viewer-close { grid-column: 3; }
+
+.lwc-viewer-toolbar {
+    bottom: 0;
+    isolation: isolate;
+    min-height: 72px;
+    padding-top: 8px;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.lwc-viewer-toolbar::before { border-top-width: 1px; }
+
+.lwc-viewer[data-zoomed] :is(.lwc-viewer-head, .lwc-viewer-toolbar) { pointer-events: auto; }
+.lwc-viewer[data-zoomed] :is(.lwc-viewer-head, .lwc-viewer-toolbar)::before { opacity: 1; }
+
+.lwc-viewer:not([data-many]) .lwc-viewer-toolbar {
     display: none;
 }
 
 .lwc-viewer-zoom-controls {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: center;
     display: flex;
     border: 1px solid var(--lwc-border, #d7e0e6);
     border-radius: var(--lwc-radius-pill, 999px);
@@ -276,22 +320,56 @@ img[data-lwc-view-away] + .athlete-portrait-motion {
     box-shadow: none;
 }
 
-/* Position: a row of dots with the current one stretched into an accent pill. */
-.lwc-viewer-dots {
-    position: absolute;
-    left: 50%;
-    top: 24px;
+/* Every page of the set as a small sheet, the one on screen ringed like the print the
+   profile returns to. A long set runs on under a fade at either end. */
+.lwc-viewer-strip {
+    position: relative;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 720px;
     display: flex;
-    gap: 6px;
-    align-items: center;
-    padding: 8px 10px;
-    border: 1px solid var(--lwc-border, #d7e0e6);
-    border-radius: var(--lwc-radius-pill, 999px);
-    background: var(--lwc-surface, #fff);
-    box-shadow: var(--lwc-shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.08));
-    translate: -50% 0;
-    transition: opacity 180ms var(--lwc-ease, ease), translate 260ms cubic-bezier(0.16, 1, 0.3, 1);
-    pointer-events: none;
+    gap: 8px;
+    box-sizing: border-box;
+    padding: 4px 6px;
+    overflow: auto hidden;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    cursor: pointer;
+    touch-action: pan-x;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.lwc-viewer-strip::-webkit-scrollbar { display: none; }
+
+.lwc-viewer-strip[data-more-before] { --lwc-strip-before: 28px; }
+.lwc-viewer-strip[data-more-after] { --lwc-strip-after: 28px; }
+.lwc-viewer-strip:is([data-more-before], [data-more-after]) {
+    -webkit-mask: linear-gradient(90deg, transparent, #000 var(--lwc-strip-before, 0px), #000 calc(100% - var(--lwc-strip-after, 0px)), transparent);
+    mask: linear-gradient(90deg, transparent, #000 var(--lwc-strip-before, 0px), #000 calc(100% - var(--lwc-strip-after, 0px)), transparent);
+}
+
+.lwc-viewer-strip > span {
+    flex: 0 0 36px;
+    height: 48px;
+    border-radius: var(--lwc-radius-sm, 4px);
+    background: var(--lwc-surface, #fff) top center / cover no-repeat;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--lwc-border-strong, #71808d) 45%, transparent);
+    opacity: var(--lwc-strip-rest, 0.8);
+    scale: 0.88;
+    transition:
+        opacity 200ms var(--lwc-ease, ease),
+        scale 280ms cubic-bezier(0.16, 1, 0.3, 1),
+        box-shadow 200ms var(--lwc-ease, ease);
+}
+
+.lwc-viewer-strip > span[data-current] {
+    opacity: 1;
+    scale: 1;
+    box-shadow: 0 0 0 2px var(--lwc-canvas, #f3f5f7), 0 0 0 4px var(--lwc-accent, #087685);
+}
+
+@media (hover: hover) {
+    .lwc-viewer-strip > span:hover { opacity: 1; }
 }
 
 .lwc-viewer-position, .lwc-viewer-zoom-status {
@@ -306,8 +384,8 @@ img[data-lwc-view-away] + .athlete-portrait-motion {
 
 .lwc-viewer-feedback {
     position: absolute;
-    top: 72px;
-    bottom: 130px;
+    top: var(--lwc-viewer-top, 76px);
+    bottom: var(--lwc-viewer-bottom, 80px);
     left: 16px;
     right: 16px;
     display: flex;
@@ -356,40 +434,31 @@ img[data-lwc-view-away] + .athlete-portrait-motion {
     pointer-events: none;
 }
 
-/* Zoomed in, the picture is the whole screen, so the ring runs round the screen. */
+/* The picture has left the stage, and its ring with it. */
+.lwc-viewer[data-state="closing"] .lwc-viewer-stage::after {
+    display: none;
+}
+
+/* Zoomed in, the picture fills the space between the two rows, so the ring does too. */
 .lwc-viewer[data-zoomed] .lwc-viewer-stage:focus-visible::after {
     position: fixed;
-    inset: 6px;
+    inset: calc(var(--lwc-viewer-top, 76px) + 2px) 6px calc(var(--lwc-viewer-bottom, 80px) - 2px);
     border-radius: var(--lwc-radius-lg, 12px);
 }
 
-.lwc-viewer-dots > span {
-    width: 6px;
-    height: 6px;
-    border-radius: var(--lwc-radius-pill, 999px);
-    background: var(--lwc-border-strong, #71808d);
-    opacity: 0.55;
-    transition:
-        width 280ms cubic-bezier(0.16, 1, 0.3, 1),
-        background-color 200ms var(--lwc-ease, ease),
-        opacity 200ms var(--lwc-ease, ease);
-}
-
-.lwc-viewer-dots > span[data-current] {
-    width: 20px;
-    background: var(--lwc-accent, #087685);
-    opacity: 1;
-}
-
-/* Controls step aside during the return flight or a drag; close leaves with a pull down. */
-.lwc-viewer:is([data-state="closing"], [data-dragging]) :is(.lwc-viewer-toolbar, .lwc-viewer-dots),
-.lwc-viewer:is([data-state="closing"], [data-dragging="dismiss"]) .lwc-viewer-close {
+/* The controls leave with the picture: on its way home, or while it is pulled down. They
+   stay for a sideways swipe, where the strip shows how far there is to go. */
+.lwc-viewer:is([data-state="closing"], [data-dragging="dismiss"]) :is(.lwc-viewer-head, .lwc-viewer-toolbar) {
     opacity: 0;
     pointer-events: none;
 }
 
-/* Close is available from the first frame. The position and toolbar arrive as the picture lands. */
-.lwc-viewer[open] .lwc-viewer-dots {
+.lwc-viewer:is([data-state="closing"], [data-dragging="dismiss"]) :is(.lwc-viewer-head, .lwc-viewer-toolbar) > * {
+    pointer-events: none;
+}
+
+/* Close is available from the first frame. The other controls arrive as the picture lands. */
+.lwc-viewer[open] .lwc-viewer-zoom-controls {
     animation: lwc-viewer-arrive-down 280ms var(--lwc-ease-standard, ease-out) 150ms backwards;
 }
 
@@ -415,26 +484,51 @@ img[data-lwc-view-away] + .athlete-portrait-motion {
     from { opacity: 0; }
 }
 
-@media (max-width: 340px) {
-    .lwc-viewer-dots { left: 16px; translate: 0 0; gap: 3px; padding-inline: 6px; }
-    .lwc-viewer-close { right: 8px; top: 12px; }
+@media (max-width: 600px) {
+    .lwc-viewer-stage { left: 12px; right: 12px; }
+    .lwc-viewer-head, .lwc-viewer-toolbar { padding-inline: 12px; }
+    /* Previous and next stay under the thumbs, however many pages there are. */
+    .lwc-viewer-toolbar { gap: 4px; }
+    .lwc-viewer-strip { flex: 1 1 0; justify-content: safe center; }
 }
+
+/* A phone held sideways has no height to spare, so both rows share the bottom edge. */
+@media (max-height: 480px) and (min-width: 560px) {
+    .lwc-viewer[data-many] .lwc-viewer-head {
+        top: auto;
+        bottom: 0;
+        left: auto;
+        padding-top: 11px;
+        padding-bottom: max(11px, env(safe-area-inset-bottom));
+        padding-left: 0;
+        box-sizing: border-box;
+        width: 226px;
+        min-height: 72px;
+        grid-template-columns: 1fr 48px;
+    }
+    .lwc-viewer[data-many] .lwc-viewer-head::before { border-width: 1px 0 0; }
+    .lwc-viewer[data-many] .lwc-viewer-zoom-controls { grid-column: 1; justify-self: start; }
+    .lwc-viewer[data-many] .lwc-viewer-close { grid-column: 2; }
+    .lwc-viewer[data-many] .lwc-viewer-toolbar { right: 226px; }
+}
+
 @media (max-width: 260px) {
-    .lwc-viewer-dots { display: none; }
-    .lwc-viewer-toolbar { display: grid; grid-template-columns: repeat(3, 48px); }
-    .lwc-viewer-zoom-controls { grid-column: 1 / -1; grid-row: 1; }
-    .lwc-viewer-prev { grid-column: 1; grid-row: 2; }
-    .lwc-viewer-next { grid-column: 3; grid-row: 2; }
-}
-@media (max-width: 180px) {
-    .lwc-viewer-toolbar { grid-template-columns: 48px 44px 48px; gap: 6px 0; }
+    .lwc-viewer-head { padding-inline: 3px; grid-template-columns: auto minmax(0, 1fr) 48px; }
+    .lwc-viewer-zoom-controls { grid-column: 1; }
     .lwc-viewer-zoom-controls .lwc-viewer-button { width: 46px; flex-basis: 46px; }
+    .lwc-viewer-toolbar { justify-content: space-between; }
+    .lwc-viewer-strip { display: none; }
+}
+@media (max-width: 190px) {
+    .lwc-viewer-head { row-gap: 6px; }
+    .lwc-viewer-zoom-controls { grid-column: 1 / -1; grid-row: 2; justify-self: end; }
 }
 
 @media (prefers-color-scheme: dark) {
     .lwc-viewer-scrim {
         background: color-mix(in srgb, var(--lwc-canvas, #0d141b) 94%, transparent);
     }
+    .lwc-viewer-strip { --lwc-strip-rest: 0.62; }
     .lwc-viewer-picture,
     .lwc-viewer-ghost {
         box-shadow:
@@ -444,15 +538,17 @@ img[data-lwc-view-away] + .athlete-portrait-motion {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .lwc-viewer[open] :is(.lwc-viewer-dots, .lwc-viewer-toolbar, .lwc-viewer-feedback) {
+    .lwc-viewer[open] :is(.lwc-viewer-zoom-controls, .lwc-viewer-toolbar, .lwc-viewer-feedback) {
         animation: none;
     }
     img[data-lwc-viewable],
     .lwc-viewer-picture,
+    .lwc-viewer-head,
     .lwc-viewer-toolbar,
+    .lwc-viewer-head::before,
+    .lwc-viewer-toolbar::before,
     .lwc-viewer-button,
-    .lwc-viewer-dots,
-    .lwc-viewer-dots > span,
+    .lwc-viewer-strip > span,
     .documentation-document p:has(> img[data-lwc-viewable])::before,
     .documentation-document p:has(> img[data-lwc-viewable])::after {
         transition: none;

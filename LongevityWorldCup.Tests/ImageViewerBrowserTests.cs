@@ -38,7 +38,7 @@ public sealed class ImageViewerBrowserTests(
     }
 
     [Fact]
-    public async Task PictureTap_DoesNotDismiss_AndDoubleTapZooms()
+    public async Task PictureTap_ReadsUpClose_AndTheNextTapShowsTheWholePicture()
     {
         await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
         var page = await OpenDocumentAsync(context);
@@ -48,8 +48,11 @@ public sealed class ImageViewerBrowserTests(
         await viewer.Locator(".lwc-viewer-picture").ClickAsync();
         await page.WaitForTimeoutAsync(650);
         await Assertions.Expect(viewer).ToBeVisibleAsync();
-        await viewer.Locator(".lwc-viewer-picture").DblClickAsync();
         await Assertions.Expect(viewer).ToHaveAttributeAsync("data-zoomed", "");
+        // A double tap counts as one.
+        await viewer.Locator(".lwc-viewer-picture").DblClickAsync();
+        await page.WaitForTimeoutAsync(400);
+        await Assertions.Expect(viewer).Not.ToHaveAttributeAsync("data-zoomed", "");
     }
 
     [Theory]

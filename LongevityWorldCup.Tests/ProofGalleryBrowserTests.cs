@@ -80,6 +80,26 @@ public sealed class ProofGalleryBrowserTests(PlaywrightBrowserFixture browserFix
     }
 
     [Fact]
+    public async Task ReaderStrip_JumpsToAPageTheProfileHasNotShown()
+    {
+        await using var context = await CreateContextAsync(14);
+        var page = await OpenProfileAsync(context);
+        await page.Locator("#proofsGallery img").First.ClickAsync();
+        var viewer = page.Locator(".lwc-viewer");
+        await Assertions.Expect(viewer).ToHaveAttributeAsync("data-state", "open");
+        var pages = viewer.Locator(".lwc-viewer-strip > span");
+        await Assertions.Expect(pages).ToHaveCountAsync(14);
+        await pages.Nth(9).ClickAsync();
+        await Assertions.Expect(viewer.Locator(".lwc-viewer-position")).ToHaveTextAsync("Proof 10 of 14");
+        await Assertions.Expect(viewer.Locator(".lwc-viewer-strip > [data-current]")).ToHaveCountAsync(1);
+        await Assertions.Expect(pages.Nth(9)).ToHaveAttributeAsync("data-current", "");
+        await Assertions.Expect(pages.Nth(9)).ToBeInViewportAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(viewer).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#proofsGallery img").Nth(9)).ToBeFocusedAsync();
+    }
+
+    [Fact]
     public async Task ReducedMotionDuringExpansion_RestoresOverflowAndKeepsProofsAndFocus()
     {
         await using var context = await CreateContextAsync(14);

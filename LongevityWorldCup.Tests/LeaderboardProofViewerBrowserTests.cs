@@ -101,11 +101,10 @@ public sealed class LeaderboardProofViewerBrowserTests(
             """);
 
         Assert.Equal("Proof 1 of 3", await position.InnerTextAsync());
-        Assert.Equal("200%", mobileLayout.ZoomStatus);
+        Assert.Equal("100%", mobileLayout.ZoomStatus);
         Assert.True(
-            mobileLayout.StageScrollWidth >= mobileLayout.StageClientWidth * 1.9,
-            $"Expected a readable zoomed proof width; client={mobileLayout.StageClientWidth}, scroll={mobileLayout.StageScrollWidth}.");
-        Assert.True(mobileLayout.StageScrollHeight >= mobileLayout.StageClientHeight);
+            mobileLayout.StageScrollWidth <= mobileLayout.StageClientWidth + 1 && mobileLayout.StageScrollHeight <= mobileLayout.StageClientHeight + 1,
+            $"Expected the whole proof; stage={mobileLayout.StageClientWidth}x{mobileLayout.StageClientHeight}, proof={mobileLayout.StageScrollWidth}x{mobileLayout.StageScrollHeight}.");
         Assert.False(mobileLayout.NavigationOverlapsStage);
         Assert.True(await IsFocusedAsync(closeButton));
 
@@ -154,7 +153,7 @@ public sealed class LeaderboardProofViewerBrowserTests(
             Assert.True(await viewer.EvaluateAsync<bool>("element => element.contains(document.activeElement)"));
         }
         await page.WaitForFunctionAsync("() => document.querySelector('.lwc-viewer')?.dataset.imageState === 'ready'");
-        await zoomInButton.FocusAsync();
+        await previousButton.FocusAsync();
         await page.Keyboard.PressAsync("Tab");
         Assert.True(await IsFocusedAsync(viewer.Locator(".lwc-viewer-stage")));
 

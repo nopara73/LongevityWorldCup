@@ -52,6 +52,9 @@ public sealed class ProofReaderRecoveryBrowserTests(
         await Assertions.Expect(viewer.Locator(".lwc-viewer-position")).ToHaveTextAsync("Proof 3 of 3");
         await viewer.Locator(".lwc-viewer-prev").ClickAsync(new() { Position = new() { X = 46, Y = 24 } });
         await ExpectStateAsync(viewer, "ready");
+        await viewer.Locator(".lwc-viewer-zoom-in").ClickAsync();
+        await viewer.Locator(".lwc-viewer-zoom-in").ClickAsync();
+        await Assertions.Expect(viewer.Locator(".lwc-viewer-zoom-status")).ToHaveTextAsync("200%");
         await viewer.Locator(".lwc-viewer-zoom-out").ClickAsync(new() { Position = new() { X = 2, Y = 22 } });
         await Assertions.Expect(viewer.Locator(".lwc-viewer-zoom-status")).ToHaveTextAsync("150%");
 
@@ -196,7 +199,7 @@ public sealed class ProofReaderRecoveryBrowserTests(
         await Assertions.Expect(viewer.Locator(".lwc-viewer-stage")).ToBeFocusedAsync();
         await Assertions.Expect(viewer.Locator(".lwc-viewer-feedback")).ToBeHiddenAsync();
         await Assertions.Expect(viewer.Locator(".lwc-viewer-zoom-fit")).ToBeEnabledAsync();
-        Assert.True(await viewer.Locator(".lwc-viewer-stage img").EvaluateAsync<bool>("image => image.getBoundingClientRect().width >= image.parentElement.clientWidth * 2.9"));
+        Assert.True(await viewer.Locator(".lwc-viewer-stage img").EvaluateAsync<bool>("image => image.getBoundingClientRect().width >= Math.min(760, image.parentElement.clientWidth) * 2.9"));
         Assert.False(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth > innerWidth"));
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(viewer).ToBeHiddenAsync();
@@ -222,6 +225,7 @@ public sealed class ProofReaderRecoveryBrowserTests(
         await Assertions.Expect(viewer.Locator(".lwc-viewer-position")).ToHaveTextAsync("Proof 2 of 3");
         await Assertions.Expect(viewer.Locator(".lwc-viewer-stage")).ToBeFocusedAsync();
         // Once an image is ready, arrows in the zoomed stage scroll the proof.
+        await page.Keyboard.PressAsync("=");
         await page.Keyboard.PressAsync("ArrowRight");
         await Assertions.Expect(viewer.Locator(".lwc-viewer-position")).ToHaveTextAsync("Proof 2 of 3");
         await viewer.Locator(".lwc-viewer-close").FocusAsync();

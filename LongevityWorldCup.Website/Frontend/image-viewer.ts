@@ -65,7 +65,13 @@ interface Window {
     // Read once per fit, so steps and zooms never force the page's style to settle twice.
     let stageRoom: DOMRect | null = null;
     let restCorner = 8;
-    let dots: HTMLElement;
+    let head: HTMLElement;
+    // The set as a row of small sheets: where you are in it, and a way to any of them.
+    let strip: HTMLElement;
+    let stripSet: HTMLImageElement[] = [];
+    let tiles: HTMLElement[] = [];
+    // Small copies the strip loaded itself, for pictures the page has not shown yet.
+    const copies = new WeakMap<HTMLImageElement, HTMLImageElement>();
     let prevButton: HTMLButtonElement;
     let nextButton: HTMLButtonElement;
 
@@ -101,6 +107,8 @@ interface Window {
     let nextSessionId = 0;
     let proofZoom = 1;
     const proofZoomLevels = [1, 1.5, 2, 3];
+    // A printed page is comfortable to read at about this width, however wide the screen.
+    const READING_WIDTH = 760;
 
     // ---- adoption -----------------------------------------------------------------------
     function viewable(image: HTMLImageElement): boolean {
@@ -138,8 +146,9 @@ interface Window {
 
     // ---- geometry -----------------------------------------------------------------------
     function natural(image: HTMLImageElement): { width: number; height: number } {
-        const width = image.naturalWidth || image.width || 1;
-        const height = image.naturalHeight || image.height || 1;
+        const known = image.naturalWidth ? image : copies.get(image) ?? image;
+        const width = known.naturalWidth || known.width || 1;
+        const height = known.naturalHeight || known.height || 1;
         return { width, height };
     }
 
@@ -163,20 +172,18 @@ interface Window {
 
     function measureFit(image: HTMLImageElement): void {
         // Layout offsets, so the controls' entrance offsets never move the stage.
-        const close = dialog!.querySelector<HTMLElement>('.lwc-viewer-close')!;
-        const top = Math.max(72, close.offsetTop + close.offsetHeight + 12);
-        const bottom = Math.max(64, window.innerHeight - toolbar.offsetTop + 10);
-        stage.style.top = `${top}px`;
-        stage.style.bottom = `${bottom}px`;
-        status.style.top = stage.style.top;
-        status.style.bottom = stage.style.bottom;
+        // On a phone held sideways the two rows of controls share the bottom edge.
+        const beside = head.offsetTop > window.innerHeight / 2;
+        const floor = Math.min(set.length > 1 ? toolbar.offsetTop : window.innerHeight - 12, beside ? head.offsetTop : window.innerHeight);
+        dialog!.style.setProperty('--lwc-viewer-top', `${beside ? 12 : head.offsetTop + head.offsetHeight + 8}px`);
+        dialog!.style.setProperty('--lwc-viewer-bottom', `${window.innerHeight - floor + 8}px`);
         const room = stage.getBoundingClientRect();
         stageRoom = room;
         const size = natural(image);
         fit = fitFor(image, room);
         // Zoom far enough to read the source's own pixels twice over, within reason.
         maxZoom = Math.min(8, Math.max(2.5, (size.width / fit.width) * 2));
-        if (options.kind === 'proof') maxZoom = Math.max(maxZoom, room.width / fit.width * 3);
+        if (options.kind === 'proof') maxZoom = Math.max(maxZoom, readingWidth(room) / fit.width * 3);
         place(picture, fit, room);
         if (showingPreview()) place(ghostIn, fit, room);
     }
@@ -257,6 +264,10 @@ interface Window {
         };
     }
 
+    // What 100% of a proof's width means: the whole room on a phone, a readable sheet on a
+    // wide screen, and never less than the page already has when it is shown whole.
+    const readingWidth = (room: { width: number }): number => Math.max(fit.width, Math.min(room.width, READING_WIDTH));
+
     const transformOf = (p: Pose): string => `translate(${p.x}px, ${p.y}px) scale(${p.z})`;
 
     function clampPose(p: Pose): Pose {
@@ -266,6 +277,16 @@ interface Window {
         const roomX = z > 1 ? Math.max(spanX, (fit.width * (z - 1)) / 2) : 0;
         const roomY = z > 1 ? Math.max(spanY, (fit.height * (z - 1)) / 2) : 0;
         return { x: Math.min(roomX, Math.max(-roomX, p.x)), y: Math.min(roomY, Math.max(-roomY, p.y)), z };
+    }
+
+    // Where a picture settles when the viewer places it: centred while it fits across the
+    // screen, otherwise no further than its own edges. A hand may pull it a little past.
+    function settlePose(p: Pose): Pose {
+        const room = stageRoom ?? stage.getBoundingClientRect();
+        const z = Math.min(maxZoom, Math.max(1, p.z));
+        const spanX = fit.width * z > window.innerWidth ? (fit.width * z - window.innerWidth) / 2 + 24 : 0;
+        const spanY = Math.max(0, (fit.height * z - room.height) / 2);
+        return { x: Math.min(spanX, Math.max(-spanX, p.x)), y: Math.min(spanY, Math.max(-spanY, p.y)), z };
     }
 
     function setButtonDisabled(button: HTMLButtonElement, disabled: boolean): void {
@@ -291,20 +312,21 @@ interface Window {
         }
     }
 
-    function proofPose(previousFit?: Box): Pose {
+    function proofPose(previousFit?: Box, column = 0): Pose {
         const room = stageRoom ?? stage.getBoundingClientRect();
-        const z = proofZoom === 1 ? 1 : Math.min(maxZoom, Math.max(1, room.width / fit.width * proofZoom));
+        const z = proofZoom === 1 ? 1 : Math.min(maxZoom, Math.max(1, readingWidth(room) / fit.width * proofZoom));
         if (previousFit && pose.z > 1.01 && z > 1) {
             // Pan offsets are measured from the page center. Scale them with the
             // printed page to keep the same line in view when its size changes.
             const scale = (fit.width * z) / (previousFit.width * pose.z);
             return clampPose({ x: pose.x * scale, y: pose.y * scale, z });
         }
-        return clampPose({ x: 0, y: Math.max(0, (fit.height * z - room.height) / 2), z });
+        // A new page starts at its top, in the column (a share of the page's width) being read.
+        return settlePose({ x: column * fit.width * z, y: fit.height * z, z });
     }
 
     function rememberGestureZoom(target: Pose): Pose {
-        if (options.kind === 'proof') proofZoom = target.z <= 1.01 ? 1 : Math.max(1.01, fit.width * target.z / (stageRoom?.width ?? stage.clientWidth));
+        if (options.kind === 'proof') proofZoom = target.z <= 1.01 ? 1 : Math.max(1.01, fit.width * target.z / readingWidth(stageRoom ?? stage.getBoundingClientRect()));
         return target;
     }
 
@@ -319,7 +341,8 @@ interface Window {
             proofZoom = direction === 'fit' ? 1 : direction === 'in'
                 ? proofZoomLevels.find(level => level > proofZoom + .01) ?? 3
                 : [...proofZoomLevels].reverse().find(level => level < proofZoom - .01) ?? 1;
-            target = proofPose(fit);
+            // Reading starts at the page's left edge, where a report names what it measured.
+            target = proofPose(fit, pose.z <= 1.01 ? 0.5 : 0);
         } else {
             const z = direction === 'fit' ? 1 : pose.z * (direction === 'in' ? 1.5 : 1 / 1.5);
             target = zoomAt(fit.left + fit.width / 2, fit.top + fit.height / 2, z);
@@ -406,13 +429,14 @@ interface Window {
     function faceOf(image: HTMLImageElement): string {
         const ready = image.complete && image.naturalWidth > 0
             && !image.matches('.portrait-fallback, [data-lwc-portrait-fallback]') && !image.closest('.proof-preview-unavailable');
-        return ready ? image.currentSrc || image.src : '';
+        return ready ? image.currentSrc || image.src : copies.get(image)?.src ?? '';
     }
 
     // Without a room the caller places the ghost itself (measureFit does for placeholders).
-    function dress(ghost: HTMLElement, src: string, box: Box, at: Pose, role: string, room: DOMRect | null = stageRoom): void {
+    function dress(ghost: HTMLElement, src: string, box: Box, at: Pose, role: string, room: DOMRect | null = stageRoom, under = ''): void {
         halt(ghost);
-        const image = `url(${JSON.stringify(src)})`;
+        // What is under shows until the picture itself has been decoded for this layer.
+        const image = [src, under !== src && under].filter(Boolean).map(url => `url(${JSON.stringify(url)})`).join(', ');
         if (ghost.style.backgroundImage !== image) ghost.style.backgroundImage = image;
         if (room) place(ghost, box, room);
         ghost.style.transform = transformOf(at);
@@ -458,6 +482,17 @@ interface Window {
         });
     }
 
+    // Bring the point that was tapped to the middle of the room, or as near as the edges of
+    // the picture allow, so a tap near an edge shows that edge and not half a word.
+    function readAt(clientX: number, clientY: number, z: number): Pose {
+        const target = Math.min(maxZoom, z);
+        return settlePose({
+            x: -(clientX - (fit.left + fit.width / 2 + pose.x)) / pose.z * target,
+            y: -(clientY - (fit.top + fit.height / 2 + pose.y)) / pose.z * target,
+            z: target,
+        });
+    }
+
     function onScreen(element: Element): DOMRect | null {
         const rect = element.getBoundingClientRect();
         const visible = rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight
@@ -478,18 +513,21 @@ interface Window {
         shell.setAttribute('aria-label', 'Image viewer');
         shell.innerHTML = `
             <div class="lwc-viewer-scrim"></div>
-            <div class="lwc-viewer-stage" tabindex="0" aria-label="Enlarged image"><div class="lwc-viewer-ghost" aria-hidden="true" hidden></div><div class="lwc-viewer-ghost" aria-hidden="true" hidden></div><img class="lwc-viewer-picture" alt="" draggable="false"></div>
-            <button type="button" class="lwc-viewer-button lwc-viewer-close" aria-label="Close">${icon(ICONS.close)}</button>
-            <div class="lwc-viewer-feedback"><div role="status"><strong class="lwc-viewer-load-title"></strong><p class="lwc-viewer-load-message" hidden></p></div><button type="button" class="lwc-viewer-retry" hidden>Retry</button></div>
-            <div class="lwc-viewer-toolbar">
-            <button type="button" class="lwc-viewer-button lwc-viewer-nav lwc-viewer-prev" data-step="-1" aria-label="Previous image">${icon(ICONS.prev)}</button>
+            <div class="lwc-viewer-stage" tabindex="0" aria-label="Enlarged image"><div class="lwc-viewer-ghost" aria-hidden="true" hidden></div><div class="lwc-viewer-ghost" aria-hidden="true" hidden></div><img class="lwc-viewer-picture" alt="" draggable="false" decoding="sync"></div>
+            <div class="lwc-viewer-head">
             <div class="lwc-viewer-zoom-controls" role="group" aria-label="Image zoom">
             <button type="button" class="lwc-viewer-button lwc-viewer-zoom-out" data-zoom="out" aria-label="Zoom out">${icon('<path d="M5 12h14"/>')}</button>
             <button type="button" class="lwc-viewer-button lwc-viewer-zoom-fit" data-zoom="fit" aria-label="Fit image to viewer">${icon('<path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/>')}</button>
             <button type="button" class="lwc-viewer-button lwc-viewer-zoom-in" data-zoom="in" aria-label="Zoom in">${icon('<path d="M5 12h14m-7-7v14"/>')}</button>
             </div>
+            <button type="button" class="lwc-viewer-button lwc-viewer-close" aria-label="Close">${icon(ICONS.close)}</button>
+            </div>
+            <div class="lwc-viewer-feedback"><div role="status"><strong class="lwc-viewer-load-title"></strong><p class="lwc-viewer-load-message" hidden></p></div><button type="button" class="lwc-viewer-retry" hidden>Retry</button></div>
+            <div class="lwc-viewer-toolbar">
+            <button type="button" class="lwc-viewer-button lwc-viewer-nav lwc-viewer-prev" data-step="-1" aria-label="Previous image">${icon(ICONS.prev)}</button>
+            <div class="lwc-viewer-strip" aria-hidden="true"></div>
             <button type="button" class="lwc-viewer-button lwc-viewer-nav lwc-viewer-next" data-step="1" aria-label="Next image">${icon(ICONS.next)}</button>
-            </div><div class="lwc-viewer-dots" aria-hidden="true"></div>
+            </div>
             <span class="lwc-viewer-position" aria-live="polite" aria-atomic="true"></span>
             <span class="lwc-viewer-zoom-status" aria-live="polite" aria-atomic="true"></span>`;
         document.body.append(shell);
@@ -498,7 +536,8 @@ interface Window {
         scrim = shell.querySelector<HTMLElement>('.lwc-viewer-scrim')!;
         picture = shell.querySelector<HTMLImageElement>('.lwc-viewer-picture')!;
         [ghostOut, ghostIn] = Array.from(shell.querySelectorAll<HTMLElement>('.lwc-viewer-ghost')) as [HTMLElement, HTMLElement];
-        dots = shell.querySelector<HTMLElement>('.lwc-viewer-dots')!;
+        head = shell.querySelector<HTMLElement>('.lwc-viewer-head')!;
+        strip = shell.querySelector<HTMLElement>('.lwc-viewer-strip')!;
         status = shell.querySelector<HTMLElement>('.lwc-viewer-feedback')!;
         retry = shell.querySelector<HTMLButtonElement>('.lwc-viewer-retry')!;
         position = shell.querySelector<HTMLElement>('.lwc-viewer-position')!;
@@ -520,6 +559,7 @@ interface Window {
             measureFit(loadedImage);
             apply(clampPose(pose));
         }).observe(toolbar);
+        wireStrip();
         wireGestures();
         return shell;
     }
@@ -529,10 +569,7 @@ interface Window {
         dialog!.toggleAttribute('data-many', many);
         setButtonDisabled(prevButton, index === 0);
         setButtonDisabled(nextButton, index === set.length - 1);
-        const start = Math.max(0, Math.min(index - 4, set.length - 9));
-        dots.replaceChildren(...set.slice(start, start + 9).map((_, i) => {
-            const dot = document.createElement('span'); dot.toggleAttribute('data-current', start + i === index); return dot;
-        }));
+        syncStrip();
         picture.alt = set[index]?.alt ?? '';
         const subject = options.kind === 'proof' ? 'Proof' : options.kind === 'photo' ? 'Photo' : 'Image';
         position.textContent = `${subject} ${index + 1} of ${set.length}`;
@@ -544,6 +581,67 @@ interface Window {
         if (historyEntry && ownsEntry(history.state)) {
             history.replaceState({ ...history.state, ...selectionState() }, '');
         }
+    }
+
+    // ---- the strip of pages -------------------------------------------------------------
+    // It repeats the previous and next buttons for a pointer, so it stays out of the tab
+    // order and the accessibility tree, where the position is announced in words.
+    function syncStrip(): void {
+        if (set.length < 2) return;
+        const fresh = set !== stripSet;
+        if (fresh) {
+            stripSet = set;
+            tiles = set.map(() => document.createElement('span'));
+            strip.replaceChildren(...tiles);
+        }
+        tiles.forEach((tile, i) => tile.toggleAttribute('data-current', i === index));
+        const tile = tiles[index]!;
+        strip.scrollTo({
+            left: tile.offsetLeft + tile.offsetWidth / 2 - strip.clientWidth / 2,
+            behavior: dialog!.dataset.state === 'stepping' && motionAllowed() ? 'smooth' : 'instant',
+        });
+        fillStrip();
+    }
+
+    // Load the pages in view or just beyond the ends, and the current one's neighbours.
+    function fillStrip(): void {
+        const from = strip.scrollLeft;
+        const view = strip.clientWidth;
+        strip.toggleAttribute('data-more-before', from > 2);
+        strip.toggleAttribute('data-more-after', from + view < strip.scrollWidth - 2);
+        tiles.forEach((tile, i) => {
+            if (tile.style.backgroundImage) return;
+            const near = tile.offsetLeft + tile.offsetWidth > from - view / 2 && tile.offsetLeft < from + view * 1.5;
+            if (near || Math.abs(i - index) < 2) fillTile(tile, stripSet[i]!);
+        });
+    }
+
+    function fillTile(tile: HTMLElement, image: HTMLImageElement): void {
+        const draw = (src: string): void => { tile.style.backgroundImage = `url(${JSON.stringify(src)})`; };
+        const face = faceOf(image);
+        const src = image.currentSrc || image.src;
+        if (face) { draw(face); return; }
+        if (!src || tile.hasAttribute('data-asked')) return;
+        tile.setAttribute('data-asked', '');
+        const copy = new Image();
+        copy.onload = () => { copies.set(image, copy); draw(copy.src); };
+        // Asked again the next time the strip comes past it.
+        copy.onerror = () => tile.removeAttribute('data-asked');
+        copy.src = src;
+    }
+
+    function wireStrip(): void {
+        strip.addEventListener('scroll', fillStrip, { passive: true });
+        strip.addEventListener('click', event => {
+            // The gaps between the small sheets belong to the nearest one.
+            const away = tiles.map(tile => { const box = tile.getBoundingClientRect(); return Math.abs(box.left + box.width / 2 - event.clientX); });
+            void step(away.indexOf(Math.min(...away)) - (pendingSelection ?? destination));
+        });
+        strip.addEventListener('wheel', event => {
+            if (Math.abs(event.deltaY) <= Math.abs(event.deltaX) || strip.scrollWidth <= strip.clientWidth) return;
+            event.preventDefault();
+            strip.scrollLeft += event.deltaY * (event.deltaMode ? 40 : 1);
+        }, { passive: false });
     }
 
     function ownsEntry(state: any): boolean {
@@ -652,7 +750,9 @@ interface Window {
         pendingOpen = null;
         resetGestures();
         options = settings;
-        proofZoom = settings.kind === 'proof' && window.innerWidth <= 768 ? 2 : 1;
+        // Every picture opens whole, so a phone shows the page before any of its text.
+        proofZoom = 1;
+        pose = { x: 0, y: 0, z: 1 };
         set = settings.images?.includes(image) ? settings.images : neighbours(image);
         index = Math.max(0, set.indexOf(image));
         destination = index;
@@ -665,8 +765,8 @@ interface Window {
         document.documentElement.style.overflow = 'hidden';
         dialog.showModal();
         dialog.setAttribute('aria-hidden', 'false');
-        show(image);
         syncChrome();
+        show(image);
         dialog.setAttribute('data-state', 'opening');
         image.setAttribute('data-lwc-view-away', '');
         dim(0);
@@ -852,14 +952,14 @@ interface Window {
             const face = showingPreview() ? faceOf(set[index]!) : picture.currentSrc;
             if (face) {
                 if (picture.hidden) leavingOpacity = parseFloat(ghostIn.style.opacity) || 1;
-                dress(ghostOut, face, left, leaving, 'leaving');
+                dress(ghostOut, face, left, leaving, 'leaving', stageRoom, faceOf(set[index]!));
             }
         }
         index = next;
         const image = set[index]!;
-        show(image);
         syncChrome();
-        const target = options.kind === 'proof' ? proofPose() : { x: 0, y: 0, z: 1 };
+        show(image);
+        const target = options.kind === 'proof' ? proofPose(undefined, leaving.x / (left.width * leaving.z)) : { x: 0, y: 0, z: 1 };
         apply(target);
         if (moving) {
             const span = (left.width * leaving.z + fit.width * target.z) / 2 + STRIP_GAP;
@@ -925,6 +1025,8 @@ interface Window {
         let moved = false;
         let startedOnPicture = false;
         let tapTimer = 0;
+        let caughtGliding = false;
+        let heading: Pose = pose;
         let room = stageRoom ?? new DOMRect();
         resetGestures = () => {
             pointers.forEach((_, id) => { if (stage.hasPointerCapture(id)) stage.releasePointerCapture(id); });
@@ -969,6 +1071,8 @@ interface Window {
             pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
             // Catch a gliding picture where it is rather than where it was heading.
             const caught = currentPose();
+            heading = pose;
+            caughtGliding = Math.hypot(caught.x - pose.x, caught.y - pose.y) > 4 || Math.abs(caught.z - pose.z) > .02;
             picture.getAnimations?.().forEach(animation => animation.cancel());
             if (pointers.size === 1) {
                 room = stageRoom ?? stage.getBoundingClientRect();
@@ -1095,12 +1199,18 @@ interface Window {
             }
             if (moved) return;
 
-            // A tap: a double tap zooms about the point, a tap on the dim closes.
+            // A tap on the picture reads up close where it lands, and the next tap shows the
+            // whole of it again. The second half of a double tap only lets the first finish.
+            // A tap on the dim closes.
             const now = event.timeStamp;
             const doubled = now - lastTap.t < 300 && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < 30;
             lastTap = { t: doubled ? 0 : now, x: event.clientX, y: event.clientY };
-            if (doubled) {
-                const target = pose.z > 1.01 ? { x: 0, y: 0, z: 1 } : zoomAt(event.clientX, event.clientY, Math.min(maxZoom, 2.5));
+            if (doubled) { void animatePicture(pose, heading, 300); return; }
+            if (startedOnPicture) {
+                // A finger that stops a gliding page only stops it.
+                if (caughtGliding || !loadedImage) return;
+                const close = options.kind === 'proof' ? readingWidth(room) / fit.width * (window.innerWidth <= 768 ? 2 : 1.5) : 2.5;
+                const target = pose.z > 1.01 ? { x: 0, y: 0, z: 1 } : readAt(event.clientX, event.clientY, close);
                 void animatePicture(pose, rememberGestureZoom(target), 300);
                 return;
             }
