@@ -17,7 +17,7 @@ Answer the question in the first sentence. Reuse what the person already told yo
 
 ## How do I censor proof?
 
-Call `censor_proof` with no arguments. Link to the [local editor](https://longevityworldcup.com/plugin/censor) and use the [shared proof rules](references/proof-privacy.json) to answer questions. Never ask for a report, screenshot, birth date or identifier in chat. The athlete marks areas on their own device, checks every page and downloads flattened copies. Suggestions for some labeled PDF IDs are optional and incomplete. Nothing is submitted. Explain relevant exceptions without asking for private details. Proof can still identify the athlete and contain sensitive medical information. Keep originals private.
+Call `get_proof_redaction_guide` with no arguments for the rules and a link to the on-device editor. If the tool is unavailable, use the [same packaged rules](references/proof-privacy.json) and [editor link](https://longevityworldcup.com/plugin/censor). Never ask for a report, screenshot, birth date or identifier in chat. The athlete marks areas on their own device, checks every page and downloads flattened copies. Suggestions for some labeled PDF IDs are optional and incomplete. Nothing is submitted. Explain relevant exceptions without asking for private details. Proof can still identify the athlete and contain sensitive medical information. Keep originals private.
 
 ## What is my score?
 

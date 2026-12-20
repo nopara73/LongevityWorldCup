@@ -1,7 +1,7 @@
 {
   "name": "longevity-world-cup",
-  "version": "1.0.2",
-  "description": "Check which Longevity World Cup tracks a blood panel covers, calculate competition scores and see where they would rank. Explore public athlete results and season history.",
+  "version": "1.0.3",
+  "description": "Check Longevity World Cup entry requirements, calculate scores, preview ranks and explore public results. ChatGPT processes values shared in chat. The plugin sends no laboratory measurements to LWC. LWC uses tool inputs only to answer your request and keeps connection logs without tool inputs for about 14 days for operations and security.",
   "author": {
     "name": "Longevity World Cup",
     "email": "hi@longevityworldcup.com",
@@ -14,7 +14,7 @@
   "interface": {
     "displayName": "Longevity World Cup",
     "shortDescription": "See where your bloodwork ranks",
-    "longDescription": "Find out which markers you’re missing for Amateur or Pro. Score a single de-identified draw, see your hypothetical place among real athletes and prepare results to review on LWC. Compare athletes and flag teams, explore badges and look up past seasons. No sign-in required. Official applications and proof stay on LWC. Competition scores do not provide medical advice.\n\nChatGPT processes what you share in chat. Keep identifiable reports and birth dates out of chat. The calculator runs in your client’s execution environment or browser. LWC receives public lookups, marker names and an optional draw year for entry checks, and the clock and age difference for rank previews. Laboratory measurements stay off the plugin server. LWC does not sell plugin data or use it for advertising.",
+    "longDescription": "Check which tests you need for Amateur or Pro, score one blood draw and preview your place on the leaderboard. Compare athletes and flag teams, explore badges and look up past seasons. No LWC account required. These are competition scores only. Apply separately on the LWC website.\n\nChatGPT processes what you share in chat. For scoring, use only de-identified measurements and age at the draw. Leave out reports, names and birth dates. Calculations run in your client or browser. You can calculate without requesting a rank.\n\nLWC uses your inputs only to answer your request. It receives public searches and filters, marker names and an optional draw year for entry checks, or the clock and age difference for a rank preview. LWC does not retain these inputs or receive lab measurements or proof files through the plugin.\n\nThe only additional use of personal data is to operate, secure and troubleshoot the service. Cloudflare and our hosting provider process requests. Web server logs contain the connecting IP address, time, URL, client and response details for about 14 days. They exclude tool inputs. LWC does not sell data or use it for advertising, profiling or model training. Manage conversations in ChatGPT’s data controls. Contact hi@longevityworldcup.com for access or deletion.",
     "developerName": "Longevity World Cup",
     "category": "Data & Analytics",
     "capabilities": [
@@ -98,7 +98,7 @@
         }
       },
       "publication": {
-        "release_notes": "Calculate and preview your rank in one request. The plugin uses the values you already shared and asks only for missing details."
+        "release_notes": "Clarifies what data LWC receives and how long it keeps access logs. The proof guide explains what to hide and links to the on-device editor."
       }
     }
   }

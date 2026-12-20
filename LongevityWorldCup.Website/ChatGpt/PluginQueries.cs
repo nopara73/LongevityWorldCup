@@ -40,7 +40,7 @@ internal sealed partial class PluginQueries(AthleteDataService athletes, SeasonF
             "get_season" => Season(args.Number("year"), args.Optional("athlete"), offset),
             "get_highlights" => Highlights(args.Number("days", 7), offset),
             "get_guide" => Guide(args.Text("topic"), offset),
-            "censor_proof" => new CensorResult("censor", Site + "/plugin/censor",
+            "get_proof_redaction_guide" => new CensorResult("censor", Site + "/plugin/censor",
                 "Keep reports out of chat. Mark private details on your device. PDF suggestions can miss identifiers, so review every page before saving. Nothing is submitted.", ProofPrivacy.Shared),
             "open_calculator" => new CalculatorResult("calculator", PluginEntry.Amateur, PluginEntry.Pro,
                 "Enter only de-identified values from a single draw in the local card. No files or personal details."),
