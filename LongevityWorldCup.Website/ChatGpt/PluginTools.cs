@@ -54,8 +54,8 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
             : Description;
     }
 
-    public const string Resource = "ui://longevity-world-cup/card-v5.html";
-    public const string PreviousResource = "ui://longevity-world-cup/card-v4.html";
+    public const string Resource = "ui://longevity-world-cup/card-v6.html";
+    public const string PreviousResource = "ui://longevity-world-cup/card-v5.html";
     public const string Mime = "text/html;profile=mcp-app";
 
     private static Field Text(string name, string help, bool required = true, int size = 120, params string[] choices)
@@ -66,11 +66,14 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
     private static readonly Field Page = Int("offset", $"Zero-based offset, {PluginQueries.Size} results per page.", false, 0, 100000);
     private static readonly Field Filters = Text("filters", "Comma-separated represented flags, divisions, generations, Pro, Amateur or Prosperan. Choices within a category combine. Different categories narrow the field.", false, 500);
     private static readonly Field Region = Text("region", "Geographic group of represented flags.", false, 10, "Europe");
-    private static readonly Field[] LeagueSelection = [
-        Text("view", "League slug. Defaults to ultimate. Filters must respect the chosen league.", false, 40,
-            LeaderboardViewCatalog.Views.Select(v => v.Slug).ToArray()),
-        Filters, Region,
-        Int("year", "Only for improvement views. Restrict tests to one calendar year from 1900 through the current year.", false, 1900)];
+    private static readonly Field View = Text("view", "League slug. Defaults to ultimate. Filters must respect the chosen league.", false, 40,
+        LeaderboardViewCatalog.Views.Select(v => v.Slug).ToArray());
+    private static readonly Field Year = Int("year", "Only for improvement views. Restrict tests to one calendar year from 1900 through the current year.", false, 1900);
+    private static readonly Field[] LeagueSelection = [View, Filters, Region, Year];
+    private static readonly Field Flag = Text("flag", "Represented flag name or alias, for example USA.");
+    private static readonly Field[] TeamSelection = [
+        View with { Description = "One league slug. Omit to include all six flag competitions." },
+        Filters with { Description = "Restrict the field by division, generation, track or Prosperan. Omit individual flags." }, Year];
     private const string AthleteName = "Public athlete slug or unique full name. Use find_athletes for partial or ambiguous names.";
     private static readonly Field Athlete = Text("athlete", AthleteName, false);
 
@@ -87,7 +90,9 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
         yield return new("get_standings", typeof(StandingsResult), "Current LWC ranks by league, division, generation, flag or flag team. Excludes archives.", [
             .. LeagueSelection,
             Text("around", "Center on a public athlete slug or unique full name. Omit offset and byFlag.", false),
-            Toggle("byFlag", "Compare top-three flag teams. Omit region and individual flags.", false), Page], Card: true);
+            Toggle("byFlag", "Compare top-three flag teams. Omit region and individual flags.", false),
+            Text("teamStatus", "Only with byFlag. Filter by qualification or by how many more scorers are needed. Qualification counts cover the full field.",
+                false, 10, "ranked", "incomplete", "oneShort", "twoShort"), Page], Card: true);
         yield return new("get_rank_target", typeof(RankTarget), "What score holds a top-N place today? Get the current cutoff and optionally an athlete's gap in places and years. Equal scores still use league tiebreakers. For a hypothetical score use preview_rank.", [
             Int("place", "Last place in the target group. Use 1 for the lead, 3 for the podium or 10 for the top ten.", min: 1),
             Athlete, .. LeagueSelection]);
@@ -98,8 +103,10 @@ internal sealed record PluginTool(string Name, Type Output, string Description, 
              Toggle("representedOnly", "Only flags with active competitors, including legacy teams.", false), Page]);
         yield return new("list_divisions", typeof(DivisionList), "List the entry divisions, their field sizes and league links.", []);
         yield return new("list_leagues", typeof(LeagueList), "Discover league slugs, scoring rules, current leaders and field sizes for all public leagues.", []);
-        yield return new("get_flag_team", typeof(TeamResult), "How does one flag perform across the six competitions? Show the official scoring athletes and incomplete teams.",
-            [Text("flag", "Flag name or alias.")], Card: true);
+        yield return new("get_flag_team", typeof(TeamResult), "Show one flag's official scoring athletes, eligible counts and missing scorers. Only complete teams have a rank.",
+            [Flag, .. TeamSelection], Card: true);
+        yield return new("compare_flags", typeof(FlagComparison), "Compare two flag teams across competitions. Returns ranks, qualification, who's ahead and gaps in places and years when comparable. Use get_flag_team for individual scorers.",
+            [Flag, Text("opponent", "Another represented flag name or alias."), .. TeamSelection], Card: true);
         yield return new("list_athletes", typeof(Roster), "Browse athletes without a name. Find new entrants or sort by activity, badges, clock results or pace. Preserves Ultimate ranks.",
             [Text("status", "Defaults to active. Archived profiles have no rank and use name order only.", false, 10, "active", "new", "archived"),
              Filters, Region, Text("sort", "Website sort key. Default name. Use pace for bortz pace.", false, 30,

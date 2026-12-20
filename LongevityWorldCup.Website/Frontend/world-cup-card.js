@@ -150,6 +150,15 @@
         main.append(foot);
     }
     const place = (first, last) => "#" + first + (last !== first ? "–" + last : "");
+    function scorerCount(count) {
+        const label = el("span", count + " / 3", "scorer-count");
+        label.setAttribute("role", "img");
+        label.setAttribute("aria-label", count + " of 3 scorers");
+        const slots = el("span");
+        for (let i = 0; i < 3; i++) slots.append(el("i", null, i < count ? "filled" : ""));
+        label.append(slots);
+        return label;
+    }
     function standings(data, expanded = false, backToResults) {
         const { rows, total, offset = 0, kind, source } = data;
         const projection = kind === "rank" && data.projection;
@@ -167,14 +176,18 @@
             events: "Event dates · UTC", movement: "Compared with last " + data.period,
             roster: data.status === "archived" ? "Unranked" : "Ultimate rank · " + data.label + (data.direction === "asc" ? " ↑" : " ↓")
         }[kind] || (data.year ? data.year + " · Latest vs. worst" : data.asOf);
+        const teamStatus = { ranked: "Ranked", incomplete: "Incomplete", oneShort: "1 scorer short", twoShort: "2 scorers short" }[data.teamStatus];
         const sub = kind === "rank" ? "Hypothetical · " + data.clock + " · " + signed(data.difference) + " years" :
-            [data.region && "Represented flags", basis, total > 1 && visible.length ?
+            [teamStatus, data.region && "Represented flags", basis, total > 1 && visible.length ?
                 (offset + 1) + "–" + (offset + visible.length) + " of " + total : ""].filter(Boolean).join("  /  ");
         header(title, sub);
         if (kind === "rank") {
             const track = el("section", null, "track");
-            track.append(el("b", place(data.trackFirst, data.trackLast) + " of " + data.trackTotal + " · " + data.track),
-                el("small", data.first !== data.last ? "A tie depends on the age tiebreaker." : "Pro ranks ahead of Amateur in Ultimate."));
+            const league = data.clockLeague;
+            track.append(el("b", place(data.trackFirst, data.trackLast) + " of " + data.trackTotal + " · " + data.track));
+            if (league) track.append(el("br"), link(place(league.first, league.last) + " of " + league.total + " · " + league.title, league.source));
+            track.append(el("small", data.first !== data.last || (league && league.first !== league.last) ?
+                "A tie depends on the age tiebreaker." : "Pro ranks ahead of Amateur in Ultimate."));
             main.append(track, el("small", projection ? "Projected order" : "Nearby athletes · current places"));
         }
         const { around, ...pageArgs } = args;
@@ -204,7 +217,8 @@
                 label.append(el("small", r.text));
             if (r.members?.length) {
                 const team = el("details");
-                team.append(el("summary", r.totalAthletes + " athletes"));
+                const n = r.members.length;
+                team.append(el("summary", r.eligible > n ? "Top " + n + " of " + r.eligible : n + (n === 1 ? " scorer" : " scorers")));
                 for (const member of r.members) team.append(link(member.name, member.url), el("br"));
                 label.append(team);
             }
@@ -217,7 +231,8 @@
             }
             if (kind === "roster" && r.number != null)
                 item.append(el("strong", r.number.toFixed(data.decimals) + (data.unit ? " " + data.unit : "")));
-            if (r.score !== undefined) item.append(el("strong", kind === "challenge" ? r.score + " pts" : signed(r.score, r.decimals)));
+            if (r.members && r.rank == null) item.append(scorerCount(r.members.length));
+            else if (r.score !== undefined) item.append(el("strong", kind === "challenge" ? r.score + " pts" : signed(r.score, r.decimals)));
             main.append(item);
         }
         if (!rows.length) main.append(el("p", kind === "movement" && data.withoutPreviousRank && !total && !args.direction
@@ -240,13 +255,13 @@
         main.append(footer);
     }
     function flagTeam(data) {
-        header(data.flag, data.athletes + (data.athletes === 1 ? " athlete" : " athletes") + " · Flag standings");
+        header(data.flag, data.athletes + (data.athletes === 1 ? " athlete" : " athletes") + " · Flag standings" + (data.year ? " · " + data.year : ""));
         for (const view of data.competitions) {
             const row = el("article", null, "team-score");
             const members = el("details", null, "scorers");
             const title = el("summary", view.name);
-            if (!view.rank) title.append(el("small", view.members.length + " / 3 scorers"));
-            else if (view.view === "ultimate") title.append(el("small", view.clock + " age"));
+            const clock = view.view === "ultimate" && view.clock ? view.clock + " age" : "";
+            title.append(el("small", [clock, view.eligible + " eligible"].filter(Boolean).join(" · ")));
             members.append(title);
             for (const athlete of view.members) {
                 const item = div(link(athlete.name, athlete.url), el("b", signed(athlete.score)));
@@ -254,10 +269,58 @@
             }
             members.append(link("Flag standings ↗", view.url));
             row.append(el("b", view.rank ?? "—", "rank" + (view.rank && view.rank < 4 ? " top" : "")), members,
-                el("strong", view.rank ? signed(view.score) : "—"));
+                view.rank ? el("strong", signed(view.score)) : scorerCount(view.members.length));
             main.append(row);
         }
         main.append(link("Open " + data.flag + " ↗", data.source));
+    }
+    function flagComparison(data, focusedFlag) {
+        header("Flag comparison", "Team totals in years · " + (data.year || data.asOf));
+        const table = el("table", null, "flag-comparison");
+        const head = table.createTHead().insertRow();
+        head.append(el("th", "League"));
+        const original = args;
+        let restoreFocus;
+        for (const team of data.competitions[0].teams) {
+            const cell = el("th");
+            cell.scope = "col";
+            const open = button(team.flag, () => {
+                const input = { flag:team.flag };
+                for (const key of ["view", "filters", "year"]) if (original[key] != null) input[key] = original[key];
+                return load("get_flag_team", input, {
+                    backToResults() {
+                        args = original;
+                        flagComparison(data, team.flag);
+                    }
+                });
+            }, true);
+            open.setAttribute("aria-label", "Show scorers for " + team.flag);
+            if (focusedFlag === team.flag) restoreFocus = open;
+            cell.append(open);
+            head.append(cell);
+        }
+        const body = table.createTBody();
+        for (const match of data.competitions) {
+            const row = body.insertRow();
+            const label = el("th");
+            label.scope = "row";
+            label.append(link(match.name, match.url));
+            if (match.status === "score") label.append(el("small", "Gap " + (match.yearsToTie < 0.01 ? "<0.01" : match.yearsToTie.toFixed(2))));
+            if (match.status === "tied") label.append(el("small", "Tied"));
+            row.append(label);
+            for (const team of match.teams) {
+                const cell = row.insertCell();
+                if (team.rank == null) {
+                    cell.append(scorerCount(3 - team.scorersNeeded));
+                    continue;
+                }
+                if (match.ahead === team.flag) cell.className = "ahead";
+                cell.append(el("b", "#" + team.rank), el("small", signed(team.score, 2)));
+                if (match.status === "clockPriority") cell.append(el("small", team.clock));
+            }
+        }
+        main.append(table);
+        restoreFocus?.focus();
     }
     function compare(data, clock = "pheno") {
         header(data.athletes.length > 1 ? "Head to head" : "Athlete results", "Best age difference · Clock age by test date");
@@ -493,6 +556,7 @@
             if (data.kind === "calculator") return calculator(data);
             if (data.kind === "censor") return censor(data);
             if (data.kind === "team") return flagTeam(data);
+            if (data.kind === "flagComparison") return flagComparison(data);
             if (data.kind === "comparison") return compare(data);
             standings(data, false, backToResults);
         } catch { header("Unable to display this result", "Reopen the card."); }

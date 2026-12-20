@@ -28,7 +28,7 @@ internal sealed partial class PluginQueries(AthleteDataService athletes, SeasonF
             "list_flags" => Directory().ListFlags(args, offset),
             "list_divisions" => Directory().ListDivisions(),
             "list_leagues" => Directory().ListLeagues(),
-            "get_flag_team" => Directory().FlagTeam(args.Text("flag")),
+            "get_flag_team" or "compare_flags" => FlagTeams(args),
             "list_athletes" => Directory().ListAthletes(args, offset),
             "get_field_summary" => Directory().Summary(args),
             "get_rank_changes" => Directory().Changes(args, offset),

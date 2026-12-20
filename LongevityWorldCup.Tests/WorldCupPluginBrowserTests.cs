@@ -41,6 +41,7 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
                     if (m.method === "tools/call") {
                         calls.push(m.params);
                         if (m.params.name === "check_entry") return send({id:m.id,result:{structuredContent:window.requirements}});
+                        if (m.params.name === "get_flag_team") return send({id:m.id,result:{structuredContent:window.team}});
                         const reply = () => send({id:m.id,result:{structuredContent:{kind:"rank",first:5,last:6,track:"Amateur",trackFirst:2,trackLast:3,
                             trackTotal:9,total:12,rows:[],clock:m.params.arguments.clock,difference:m.params.arguments.difference,
                             source:"https://longevityworldcup.com/leaderboard",calculator:"https://longevityworldcup.com/pheno-age"}}});
@@ -163,14 +164,50 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         using (var scope = App.Services.CreateScope())
         {
             var queries = scope.ServiceProvider.GetRequiredService<PluginQueries>();
+            var projection = queries.Run("preview_rank", JsonSerializer.SerializeToElement(new { clock, difference = -8 }));
+            await page.EvaluateAsync("data=>show(data)", JsonSerializer.SerializeToElement(projection, PluginHost.Json));
+            Assert.Equal(PluginHost.Site + "/league/" + clock, await card.Locator(".track a").GetAttributeAsync("href"));
+            Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
             var team = queries.Run("get_flag_team", JsonSerializer.SerializeToElement(new { flag = "USA" }));
             await page.EvaluateAsync("data=>show(data)", JsonSerializer.SerializeToElement(team, PluginHost.Json));
             var scorers = card.Locator(".scorers").First;
             await scorers.Locator("summary").ClickAsync();
             Assert.Equal(3, await scorers.Locator("div a").CountAsync());
             Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+            var pair = queries.Run("compare_flags", JsonSerializer.SerializeToElement(new { flag = "USA", opponent = "Hungary" }));
+            await page.EvaluateAsync("data=>show(data)", JsonSerializer.SerializeToElement(pair, PluginHost.Json));
+            await card.GetByRole(AriaRole.Table).WaitForAsync();
+            Assert.Equal(6, await card.Locator("tbody tr").CountAsync());
+            Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+
+            var selection = new { flag = "USA", opponent = "Hungary", view = "pheno", filters = "Women" };
+            var filtered = queries.Run("compare_flags", JsonSerializer.SerializeToElement(selection));
+            var details = queries.Run("get_flag_team", JsonSerializer.SerializeToElement(new { flag = "United States", view = "pheno", filters = "Women" }));
+            await page.EvaluateAsync("""
+                ([args, result, team]) => {
+                    window.team = team;
+                    send({method:'ui/notifications/tool-input',params:{arguments:args}});
+                    show(result);
+                }
+                """, new[] { JsonSerializer.SerializeToElement(selection), JsonSerializer.SerializeToElement(filtered, PluginHost.Json),
+                    JsonSerializer.SerializeToElement(details, PluginHost.Json) });
+            await card.WaitForFunctionAsync("() => document.querySelectorAll('tbody tr').length === 1");
+            var open = card.GetByRole(AriaRole.Button, new() { Name = "Show scorers for United States" });
+            await open.ClickAsync();
+            await card.Locator(".scorers").WaitForAsync();
+            Assert.True(await page.EvaluateAsync<bool>("calls.at(-1).arguments.filters === 'Women' && calls.at(-1).arguments.view === 'pheno' && !('opponent' in calls.at(-1).arguments)"));
+            await card.GetByText("Back to results").ClickAsync();
+            await open.WaitForAsync();
+            Assert.True(await open.EvaluateAsync<bool>("node => document.activeElement === node"));
+            var shortTeams = queries.Run("get_standings", JsonSerializer.SerializeToElement(new { byFlag = true, teamStatus = "oneShort" }));
+            await page.EvaluateAsync("data=>show(data)", JsonSerializer.SerializeToElement(shortTeams, PluginHost.Json));
+            await card.Locator("article .scorer-count").First.WaitForAsync();
+            Assert.Equal(2, await card.Locator("article").First.Locator(".filled").CountAsync());
+            Assert.Equal(0, await card.Locator("article strong").CountAsync());
+            Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
             var roster = queries.Run("list_athletes", JsonSerializer.SerializeToElement(new { sort = "tests" }));
             await page.EvaluateAsync("data=>show(data)", JsonSerializer.SerializeToElement(roster, PluginHost.Json));
+            await card.GetByRole(AriaRole.Heading, new() { Name = "Athletes", Exact = true }).WaitForAsync();
             await card.GetByText("Show 5 more").ClickAsync();
             Assert.Equal(10, await card.Locator("article").CountAsync());
             Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));

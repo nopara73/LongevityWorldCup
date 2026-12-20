@@ -8,7 +8,7 @@ The [workflow](skills/world-cup/SKILL.md) starts with the user's question. A lis
 | --- | --- | --- |
 | Can I enter? | Marker IDs from one draw, optional draw year | Amateur and Pro coverage from the application's panel requirements and the season cutoff |
 | What is my score? | No measurements. The optional calculator card takes no tool arguments. | The packaged Python script runs in the host, or the card scores one pasted block locally. |
-| Where would I rank? | Clock and unrounded signed difference | Hypothetical Ultimate and track placement, current neighbors, the gap to the next competitor and a range for exact ties |
+| Where would I rank? | Clock and unrounded signed difference | Hypothetical Ultimate, track and clock league placements, current neighbors, the gap to the next competitor and a range for exact ties |
 | Can I use these results to apply? | No measurements or file | On request, a private text file for the free calculator. The user handles proof and the official application on LWC. |
 | Help me censor my proof | No arguments | `censor_proof` shows the [shared review rules](skills/world-cup/references/proof-privacy.json) and opens the [on-device editor](https://longevityworldcup.com/plugin/censor). Mark and review each page manually. Save flattened PNGs without sending a report to chat. |
 | Who is winning? | Public names, slugs, league filters, periods and page offsets | Standings, head-to-head comparisons, flag teams, score histories, badges, recorded finishes, guides, highlights and public Challenge standings |
@@ -31,9 +31,17 @@ Call `get_rank_target` with `{"place":10,"view":"pheno","filters":"Women,USA"}` 
 - `yearsToTie` measures the gap to the unrounded score. Zero means the scores tie and league tiebreakers decide the order. When the Pro track takes precedence over Amateur, changing the Amateur score alone cannot reach the target.
 - Use `preview_rank` for a hypothetical signed difference. Its `clockLeague` result includes the possible rank range and the closest athlete ahead in that clock's league. The pheno age league includes both tracks. The Amateur rank counts only Amateurs.
 
+## Comparing flag teams
+
+Call `compare_flags` with `{"flag":"Hungary","opponent":"USA"}` for all six competitions. Add `"view":"pheno"` for just the pheno age league. Both `compare_flags` and `get_flag_team` accept the same division, track and generation filters as team standings. For an improvement view, an optional `year` restricts eligible tests to that calendar year.
+
+- `get_flag_team` distinguishes the full roster from athletes eligible on the scoring clock and the top three who contribute to the team total. Member ranks are Ultimate ranks.
+- `get_standings` with `{"byFlag":true,"teamStatus":"oneShort"}` finds flags with two scorers. Other choices are `ranked`, `incomplete` and `twoShort`. The `qualification` counts cover the whole selected field before status filtering or pagination. Only teams with at least one scorer appear.
+- `compare_flags` uses the unrounded team totals. A tie shares a rank. In Ultimate a complete bortz team leads a complete pheno team regardless of their totals. A clock advantage has no gap in years. Incomplete teams have neither a rank nor a comparable total, even if the individual team lookup shows a partial sum.
+
 ## Public API coverage
 
-The 22 read-only tools use LWC's application services in process. [Public API v1](https://longevityworldcup.com/swagger) has seven operations. The plugin covers the following questions while keeping measurements, proof, birth dates and contact information out of MCP.
+The 23 read-only tools use LWC's application services in process. [Public API v1](https://longevityworldcup.com/swagger) has seven operations. The plugin covers the following questions while keeping measurements, proof, birth dates and contact information out of MCP.
 
 | API operation | ChatGPT workflow |
 | --- | --- |

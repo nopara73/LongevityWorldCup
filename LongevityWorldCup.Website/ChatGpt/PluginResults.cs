@@ -33,7 +33,7 @@ internal interface IComparisonEntry;
 internal sealed record Placement(int Rank, string? Name, string Slug, string Flag, string Track, double? Score, int Decimals, string Url)
     : IStanding, ISearchHit;
 internal sealed record FlagPlacement(int? Rank, string Name, int TotalAthletes, string View, double Score, string Url,
-    IEnumerable<Placement> Members) : IStanding;
+    IEnumerable<Placement> Members, int Eligible, int ScorersNeeded) : IStanding;
 internal sealed record ArchiveEntry(string? Name, string Slug, string? Ruling, string Url) : ISearchHit, IComparisonEntry
 {
     public bool Archived => true;
@@ -46,7 +46,7 @@ internal sealed record ClockLeaguePreview(string Title, string Source, int First
     Placement? NextAhead, double? YearsToTie);
 internal sealed record StandingsResult(string Kind, string Title, string Source, string? Around, string AsOf, int? Year,
     string? Region, string Basis, string Rules, int Offset, int Total, IEnumerable<IStanding> Rows,
-    string View, string Metric, bool ByFlag);
+    string View, string Metric, bool ByFlag, string? TeamStatus, TeamQualification? Qualification);
 internal sealed record RankTarget(string Title, string Source, string View, string Metric, string Rules, string AsOf,
     int? Year, string? Region, int Place, int Total, Placement? Cutoff, Placement? Current,
     string Status, int? PlacesToGain, double? YearsToTie);

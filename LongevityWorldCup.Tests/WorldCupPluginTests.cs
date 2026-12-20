@@ -214,6 +214,24 @@ public sealed class WorldCupPluginTests
     }
 
     [Fact]
+    public void FlagGapsPreserveSharedRanksAndNeverSubtractDifferentClocks()
+    {
+        var teams = FlagLeaderboard.Build(new[] { "Australia", "Hungary", "Germany" }.SelectMany(flag =>
+            Enumerable.Range(1, 3).Select(n => FlagLeaderboardTests.Athlete(flag + n, flag, -20, flag == "Germany" ? null : -10))), "ultimate");
+        var field = new PluginQueries.FlagField("ultimate", "Ultimate", "/leaderboard?group=flags", teams);
+        var tie = field.Compare(teams[1].Flag, teams[0].Flag);
+        Assert.Equal("tied", tie.Status);
+        Assert.Equal(0, tie.PlacesApart);
+        Assert.Equal(0d, tie.YearsToTie);
+        Assert.Null(tie.Ahead);
+        var different = field.Compare(teams[2].Flag, teams[0].Flag);
+        Assert.Equal("clockPriority", different.Status);
+        Assert.Equal("Australia", different.Ahead);
+        Assert.Equal(2, different.PlacesApart);
+        Assert.Null(different.YearsToTie);
+    }
+
+    [Fact]
     public async Task ViewsAndHypotheticalsUseTheWebField()
     {
         await using var factory = new TestWebApplicationFactory();

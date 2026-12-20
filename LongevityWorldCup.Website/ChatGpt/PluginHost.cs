@@ -89,7 +89,7 @@ internal sealed class PluginCard(IWebHostEnvironment environment)
     public ReadResourceResult Read(string uri)
     {
         // Hosts with cached tool descriptions can still request the previous card URI.
-        if (uri is not (PluginTool.Resource or PluginTool.PreviousResource))
+        if (uri is not (PluginTool.Resource or PluginTool.PreviousResource or "ui://longevity-world-cup/card-v4.html"))
             throw new ModelContextProtocol.McpException("Unknown resource.");
         string Asset(string path) => File.ReadAllText(Path.Combine(environment.WebRootPath, path));
         string Script(string name) => "<script type=\"module\">" + Asset($"js/{name}.js") + "</script>";
