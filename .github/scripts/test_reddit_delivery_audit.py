@@ -66,20 +66,46 @@ class RedditDeliveryAuditTests(unittest.TestCase):
         self.assertEqual(1, len(notices))
         self.assertEqual("unconfirmed", notices[0]["Outcome"])
 
-    def test_delivered_posts_are_rechecked_and_later_removal_is_reported_once(self):
+    def test_verified_post_is_final_even_if_a_stale_check_finishes_later(self):
         audit.observe(self.db, self.observation("visible"), self.now)
+        for outcome in ("inaccessible", "removed", "unconfirmed"):
+            with self.subTest(outcome=outcome), self.assertRaises(ValueError):
+                audit.observe(self.db, self.observation(outcome, expectedStatus="sent"), self.now + dt.timedelta(days=2))
+        self.assertEqual("visible", self.db.execute("SELECT Outcome FROM RedditDeliveryChecks").fetchone()[0])
+        self.assertEqual("sent", self.db.execute("SELECT Status FROM SocialDeliveries WHERE Platform='reddit'").fetchone()[0])
+        for delay in (dt.timedelta(minutes=31), dt.timedelta(days=2), dt.timedelta(days=365)):
+            self.assertEqual(0, audit.scan(self.db, self.now + delay)["dueCount"])
+
+    def test_matched_receipt_ends_checks_with_or_without_a_previous_timeout(self):
+        self.db.execute("UPDATE SocialDeliveries SET Status='sent', RemoteCid='t3_abc123', RemoteUri=? WHERE Platform='reddit'", (self.post,))
         self.assertEqual(0, audit.scan(self.db, self.now)["dueCount"])
-        self.assertEqual(1, audit.scan(self.db, self.now + dt.timedelta(minutes=31))["dueCount"])
-        result = audit.observe(self.db, self.observation("removed", expectedStatus="sent"), self.now)
+        # An old recheck could overwrite the last visibility observation with a timeout.
+        audit.schema(self.db)
+        self.db.execute("INSERT INTO RedditDeliveryChecks VALUES ('event',?,'inaccessible','Timed out',?,NULL)",
+                        (self.now.isoformat(), self.post))
+        self.assertEqual(0, audit.scan(self.db, self.now + dt.timedelta(days=30))["dueCount"])
+
+    def test_unresolved_check_retries_until_confirmed_and_keeps_pending_notices(self):
+        audit.observe(self.db, self.observation("inaccessible"), self.now)
+        self.assertEqual(0, audit.scan(self.db, self.now + dt.timedelta(minutes=29))["dueCount"])
+        self.assertEqual(1, audit.scan(self.db, self.now + dt.timedelta(minutes=30))["dueCount"])
+        audit.observe(self.db, self.observation("unconfirmed"), self.now + dt.timedelta(hours=3))
+        audit.observe(self.db, self.observation("visible"), self.now + dt.timedelta(hours=4))
+        result = audit.scan(self.db, self.now + dt.timedelta(days=30))
+        self.assertEqual(0, result["dueCount"])
+        self.assertEqual(["unconfirmed", "visible"], [notice["Outcome"] for notice in result["notifications"]])
+
+    def test_removal_and_recovery_are_each_reported_once(self):
+        result = audit.observe(self.db, self.observation("removed"), self.now)
         self.db.execute("UPDATE RedditDeliveryNotices SET NotifiedAtUtc=?", (self.now.isoformat(),))
         self.db.commit()
         again = audit.observe(self.db, self.observation("removed", expectedStatus="failed"), self.now + dt.timedelta(minutes=30))
         self.assertEqual(result["notificationKey"], again["notificationKey"])
         self.assertFalse(again["notificationNeeded"])
-        audit.observe(self.db, self.observation("visible", expectedStatus="failed"), self.now + dt.timedelta(hours=1))
-        removed_again = audit.observe(self.db, self.observation("removed", expectedStatus="sent"), self.now + dt.timedelta(hours=2))
-        self.assertTrue(removed_again["notificationNeeded"])
-        self.assertNotEqual(result["notificationKey"], removed_again["notificationKey"])
+        recovery = audit.observe(self.db, self.observation("visible", expectedStatus="failed"), self.now + dt.timedelta(hours=1))
+        self.assertTrue(recovery["notificationNeeded"])
+        self.assertNotEqual(result["notificationKey"], recovery["notificationKey"])
+        self.assertEqual(0, audit.scan(self.db, self.now + dt.timedelta(days=8))["dueCount"])
 
     def test_generic_removal_cannot_poison_blocklist(self):
         with self.assertRaises(ValueError):
