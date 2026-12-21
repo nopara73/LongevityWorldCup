@@ -85,12 +85,24 @@ public sealed class HighlightArticleTests
         Assert.Contains($"property=\"og:url\" content=\"https://longevityworldcup.com/events?event={id}\"", html);
         Assert.Contains("https://longevityworldcup.com/og/athlete/siim-land.png?v=", html);
         Assert.Contains("<link rel=\"canonical\" href=\"https://longevityworldcup.com/events\"", html);
-        Assert.Contains("data-athlete-slug=\"siim_land\">Siim Land</a> took 6th place", html);
+        Assert.Contains("data-athlete-slug=\"siim-land\">Siim Land</a> took 6th place", html);
         Assert.Contains("href=\"/athlete/michael-lustgarten\"", html);
         Assert.Contains("18 November 2026", html);
 
         foreach (var path in new[] { "/events", "/events?event=unknown" })
             Assert.DoesNotContain("shared-highlight-title", await client.GetStringAsync(path));
+    }
+
+    [Fact]
+    public void SharedHighlight_ShowsAnyAthleteNameAsPlainText()
+    {
+        var item = new EventItem("a&b", EventType.Joined, "slug[odd_name]", new DateTime(2026, 11, 18, 0, 0, 0, DateTimeKind.Utc), 5, true);
+        var highlight = SharedHighlight.Create(item, _ => new System.Text.Json.Nodes.JsonObject { ["Name"] = "<b>O'Neil</b> \"Q\" & Co" })!;
+        Assert.Equal("<b>O'Neil</b> \"Q\" & Co joined Longevity World Cup", highlight.Headline);
+        var html = LongevityWorldCup.Website.Tools.SharedHighlightHtml.Render(highlight);
+        Assert.Contains("&lt;b&gt;O&#39;Neil&lt;/b&gt; &quot;Q&quot; &amp; Co</a> joined", html);
+        Assert.DoesNotContain("<b>", html);
+        Assert.Contains("data-share-url=\"/events?event=a%26b\"", html);
     }
 
     [Fact]

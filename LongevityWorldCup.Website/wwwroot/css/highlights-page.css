@@ -1775,6 +1775,8 @@ main.event-board-page:has(> .shared-highlight) { display: flow-root; }
     transition: transform var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
 }
 
+.shared-highlight-portrait .avatar.is-lifted { opacity: 0; }
+
 .shared-highlight-portrait .event-kind {
     --event-kind-size: 26px;
     right: -4px;

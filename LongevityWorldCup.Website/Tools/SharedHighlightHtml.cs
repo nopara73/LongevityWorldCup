@@ -47,7 +47,7 @@ internal static class SharedHighlightHtml
 
         var place = highlight.Place is >= 1 and <= 3 ? $" data-place=\"{highlight.Place}\"" : "";
         var name = WebUtility.HtmlEncode(Name(highlight, slug));
-        return $"""<a class="shared-highlight-portrait event-athlete-link avatar-link" href="{ProfilePath(slug)}" data-athlete-slug="{WebUtility.HtmlEncode(slug)}" aria-label="{name}" title="{name}"><img class="avatar" data-lwc-image-role="athlete" src="{WebUtility.HtmlEncode(picture)}" alt="" width="104" height="104" fetchpriority="high"><span class="event-kind" data-kind="{kind}"{place} aria-hidden="true"><i class="fa-solid {icon}"></i></span></a>""";
+        return $"""<a class="shared-highlight-portrait event-athlete-link avatar-link" href="{ProfilePath(slug)}" data-athlete-slug="{RouteSlug(slug)}" aria-label="{name}" title="{name}"><img class="avatar" data-lwc-image-role="athlete" src="{WebUtility.HtmlEncode(picture)}" alt="" width="104" height="104" fetchpriority="high"><span class="event-kind" data-kind="{kind}"{place} aria-hidden="true"><i class="fa-solid {icon}"></i></span></a>""";
     }
 
     private static string Linked(string text, SharedHighlight highlight, bool rivals = false) =>
@@ -62,7 +62,7 @@ internal static class SharedHighlightHtml
                 var words = name.Split(' ', 2);
                 name = $"""<span class="shared-highlight-face"><img src="{WebUtility.HtmlEncode(picture)}" alt="" width="32" height="32">{words[0]}</span>{(words.Length > 1 ? " " + words[1] : "")}""";
             }
-            return $"""<a class="event-athlete-link" href="{ProfilePath(slug)}" data-athlete-slug="{slug}">{name}</a>""";
+            return $"""<a class="event-athlete-link" href="{ProfilePath(slug)}" data-athlete-slug="{RouteSlug(slug)}">{name}</a>""";
         });
 
     private static string Name(SharedHighlight highlight, string slug) =>
@@ -72,7 +72,10 @@ internal static class SharedHighlightHtml
         new[] { "ProfilePicLeaderboardThumb", "ProfilePicThumb", "ProfilePic" }
             .Select(key => profile[key]?.GetValue<string>()).FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
 
-    private static string ProfilePath(string slug) => "/athlete/" + Uri.EscapeDataString(slug.Replace('_', '-'));
+    // The page's script knows athletes by the slug in their address.
+    private static string RouteSlug(string slug) => Uri.EscapeDataString(slug.Replace('_', '-'));
+
+    private static string ProfilePath(string slug) => "/athlete/" + RouteSlug(slug);
 
     private static string Local(string url) =>
         WebUtility.HtmlEncode(url.StartsWith(SitemapService.SiteBaseUrl + "/", StringComparison.OrdinalIgnoreCase)
