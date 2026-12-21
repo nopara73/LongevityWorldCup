@@ -34,6 +34,31 @@ public sealed class HighlightArticleBrowserTests(
         await Assertions.Expect(page.Locator("#highlight-title")).ToHaveTextAsync(title);
     }
 
+    [Fact]
+    public async Task SharedAthleteEvent_OpensAtTheTopAndItsDateLeadsToItsRow()
+    {
+        var events = App.Services.GetRequiredService<EventDataService>();
+        for (var i = 0; i < 30; i++) events.CreateCustomEvent("Later story " + i, "");
+        events.CreateNewRankEvents([("siim_land", new DateTime(2025, 3, 18, 12, 0, 0, DateTimeKind.Utc), 6, "michael_lustgarten")]);
+        var id = events.PublicFeed.Items.Single(item => item.Type == EventType.NewRank && item.OccurredAtUtc.Year == 2025 && item.OccurredAtUtc.Month == 3).Id;
+
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce, IsMobile = true, HasTouch = true
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/events?event=" + id);
+        var row = page.Locator($"tr.main-row.is-linked[data-event-id='{id}']");
+        await Assertions.Expect(row).ToHaveCountAsync(1);
+        await Assertions.Expect(page.Locator("#shared-highlight-title")).ToBeInViewportAsync();
+        await Assertions.Expect(row).Not.ToBeInViewportAsync();
+
+        await page.Locator(".shared-highlight-date").TapAsync();
+        await Assertions.Expect(row).ToBeInViewportAsync();
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator("#shared-highlight-title")).ToBeInViewportAsync();
+    }
+
     [Theory]
     [InlineData(1440, 900, "light")]
     [InlineData(1024, 768, "dark")]

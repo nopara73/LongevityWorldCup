@@ -1953,9 +1953,9 @@ const eventsPageAssets = document.currentScript.dataset;
     // carries over to where the profile's portrait appears.
     document.addEventListener('lwc:athlete-dialog-before-open', event => {
         const link = event.target;
-        if (!(link instanceof Element) || !link.closest('.events-board')) return;
+        if (!(link instanceof Element) || !link.closest('.events-board, .shared-highlight')) return;
         const slug = slugifyLocal(normalizeLinkId(event.detail?.athleteSlug || slugFromAthleteLink(link)));
-        const row = link.closest('tr');
+        const row = link.closest('tr, .shared-highlight');
         const source = athletePreview.portraitFor(slug)
             || row?.querySelector(`.avatar-link[data-athlete-slug="${CSS.escape(slug)}"] img.avatar`)
             || (row?.dataset.primarySlug === slug ? row.querySelector('img.avatar') : null);
@@ -2836,18 +2836,24 @@ const eventsPageAssets = document.currentScript.dataset;
         const requestedEventId = getRequestedEventId();
         // Back restores the reader's place and any stories they opened or closed.
         // Only follow the original link if this entry hasn't displayed its feed yet.
-        if (requestedEventId && !restoredFeed?.rendered && window.CSS && typeof window.CSS.escape === "function") {
+        if (requestedEventId && window.CSS && typeof window.CSS.escape === "function") {
             const targetRow = table.querySelector(`tr.main-row[data-event-id="${window.CSS.escape(requestedEventId)}"]`)
                 || [...table.querySelectorAll('tr.event-crowd-row')].find(row => row._crowdIds?.has(requestedEventId));
-            if (targetRow && !timelineRows.includes(targetRow)) {
-                if (targetRow.matches(".custom-event-row, .event-crowd-row") && !targetRow.classList.contains("is-open")) {
+            const arriving = targetRow && !restoredFeed?.rendered && !timelineRows.includes(targetRow);
+            if (targetRow) {
+                if (arriving && targetRow.matches(".custom-event-row, .event-crowd-row") && !targetRow.classList.contains("is-open")) {
                     targetRow._setCustomEventExpanded?.(true);
                 }
                 // The header shares its earliest member's ID, so check the roster first.
                 const target = targetRow._feedDetails?.querySelector(`.event-crowd-member[data-event-id="${window.CSS.escape(requestedEventId)}"]`) || targetRow;
-                if (target !== targetRow) target.classList.add('is-linked');
+                target.classList.add('is-linked');
 
-                requestAnimationFrame(() => {
+                // The page opens on the shared highlight itself, and its date leads to its place in the timeline.
+                const date = chapters && document.querySelector('.shared-highlight-date');
+                if (date) {
+                    target.id = 'linked-highlight';
+                    date.href = '#linked-highlight';
+                } else if (arriving) requestAnimationFrame(() => {
                     if (window.lwcInitialJump?.aborted || !target.isConnected || getRequestedEventId() !== requestedEventId) return;
                     const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
                     if (target === targetRow) {

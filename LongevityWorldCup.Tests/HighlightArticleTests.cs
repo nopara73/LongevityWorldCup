@@ -70,6 +70,30 @@ public sealed class HighlightArticleTests
     }
 
     [Fact]
+    public async Task SharedAthleteEventOpensAndPreviewsAsWhatHappened()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient();
+        var events = factory.Services.GetRequiredService<EventDataService>();
+        events.CreateNewRankEvents([("siim_land", new DateTime(2026, 11, 18, 12, 0, 0, DateTimeKind.Utc), 6, "michael_lustgarten")]);
+        var id = events.PublicFeed.Items.Single(item => item.Type == EventType.NewRank && item.OccurredAtUtc.Day == 18 && item.OccurredAtUtc.Month == 11).Id;
+
+        var html = await client.GetStringAsync("/events?event=" + id);
+        const string sentence = "Siim Land took 6th place in Ultimate League from Michael Lustgarten, PhD";
+        Assert.Contains($"<title>{sentence} | Longevity World Cup</title>", html);
+        Assert.Contains($"property=\"og:title\" content=\"{sentence} | Longevity World Cup\"", html);
+        Assert.Contains($"property=\"og:url\" content=\"https://longevityworldcup.com/events?event={id}\"", html);
+        Assert.Contains("https://longevityworldcup.com/og/athlete/siim-land.png?v=", html);
+        Assert.Contains("<link rel=\"canonical\" href=\"https://longevityworldcup.com/events\"", html);
+        Assert.Contains("data-athlete-slug=\"siim_land\">Siim Land</a> took 6th place", html);
+        Assert.Contains("href=\"/athlete/michael-lustgarten\"", html);
+        Assert.Contains("18 November 2026", html);
+
+        foreach (var path in new[] { "/events", "/events?event=unknown" })
+            Assert.DoesNotContain("shared-highlight-title", await client.GetStringAsync(path));
+    }
+
+    [Fact]
     public async Task PublicationReservesSlugsWithoutRepublishingAndWithdrawalRevokesDiscoveryAndImages()
     {
         await using var factory = new TestWebApplicationFactory();
