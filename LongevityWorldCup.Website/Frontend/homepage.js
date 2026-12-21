@@ -1265,3 +1265,71 @@ if (typeof ResizeObserver === 'function' && bitcoinAddressStub) {
         return boardMotion.length > 0;
     };
 })();
+
+// The Hall of fame keeps its names and scores in the page. The faces join from
+// the athletes the board already loads; without them the metal rings stand.
+(function () {
+    const faces = document.querySelectorAll('.archive-face[data-champion]');
+    if (!faces.length || typeof window.getSharedAthletes !== 'function') return;
+    window.getSharedAthletes().then(athletes => {
+        const bySlug = new Map(athletes.map(athlete => [String(athlete.AthleteSlug || '').replace(/_/g, '-'), athlete]));
+        faces.forEach(face => {
+            const portrait = bySlug.get(face.dataset.champion)?.ProfilePicLeaderboardThumb;
+            if (!portrait || face.firstChild) return;
+            const image = new Image(56, 56);
+            image.alt = '';
+            image.loading = 'lazy';
+            image.decoding = 'async';
+            image.dataset.lwcPortrait = '';
+            image.addEventListener('error', () => image.remove(), { once: true });
+            image.src = portrait;
+            face.append(image);
+        });
+    }).catch(() => { /* The board reports a failed load itself. */ });
+})();
+
+// On phones the FAQ shows its questions and opens each answer in place. The
+// stylesheet keeps every answer in view on wider screens, so nothing here has
+// to follow the window's size.
+(function () {
+    const grid = document.querySelector('.homepage-faq-grid');
+    if (!grid || typeof window.matchMedia !== 'function') return;
+    const phone = window.matchMedia('(max-width: 600px)');
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+    const setOpen = (item, open, animate = true) => {
+        const answer = item.querySelector('.homepage-faq-answer');
+        const toggle = item.querySelector('.homepage-faq-toggle');
+        const from = answer.getBoundingClientRect().height;
+        answer.getAnimations?.().forEach(animation => animation.cancel());
+        if (!open && answer.contains(document.activeElement)) toggle.focus({ preventScroll: true });
+        item.classList.toggle('is-open', open);
+        toggle.setAttribute('aria-expanded', String(open));
+        answer.removeAttribute('hidden');
+        // Find in page can still reach a folded answer.
+        const settle = () => { if (!open) answer.setAttribute('hidden', 'until-found'); };
+        if (!animate || !phone.matches || reduced.matches || !answer.animate) { settle(); return; }
+        const to = open ? answer.getBoundingClientRect().height : 0;
+        answer.animate(
+            [{ height: `${from}px`, opacity: open ? 0 : 1 }, { height: `${to}px`, opacity: open ? 1 : 0 }],
+            { duration: open ? 240 : 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+        ).onfinish = settle;
+    };
+
+    grid.querySelectorAll('.homepage-faq-item').forEach((item, index) => {
+        const question = item.querySelector('h3');
+        const answer = item.querySelector('.homepage-faq-answer');
+        const toggle = document.createElement('button');
+        question.id = `homepage-faq-question-${index + 1}`;
+        answer.id = `homepage-faq-answer-${index + 1}`;
+        toggle.type = 'button';
+        toggle.className = 'homepage-faq-toggle';
+        toggle.setAttribute('aria-controls', answer.id);
+        toggle.setAttribute('aria-labelledby', question.id);
+        question.after(toggle);
+        toggle.addEventListener('click', () => setOpen(item, !item.classList.contains('is-open')));
+        answer.addEventListener('beforematch', () => setOpen(item, true, false));
+        setOpen(item, index === 0, false);
+    });
+    grid.classList.add('is-enhanced');
+})();

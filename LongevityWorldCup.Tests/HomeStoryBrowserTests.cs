@@ -14,7 +14,7 @@ public sealed class HomeStoryBrowserTests(
     [InlineData(1024, 768, ColorScheme.Dark)]
     [InlineData(390, 844, ColorScheme.Light)]
     [InlineData(390, 844, ColorScheme.Dark)]
-    public async Task HallOfFameAndFaq_AreOneReadingBlockOfQuestionTiles(int width, int height, ColorScheme scheme)
+    public async Task HallOfFameAndFaq_AreOneReadingBlockWithEveryAnswerInReach(int width, int height, ColorScheme scheme)
     {
         var (context, page) = await OpenHomepageAsync(width, height, scheme);
         await using var _ = context;
@@ -26,17 +26,16 @@ public sealed class HomeStoryBrowserTests(
                 const faq = document.querySelector('#faq');
                 const h = hall.getBoundingClientRect();
                 const f = faq.getBoundingClientRect();
-                const items = [...faq.querySelectorAll('.homepage-faq-item')];
-                const styles = items.map(item => getComputedStyle(item));
-                const framed = style => ['Top', 'Right', 'Bottom', 'Left'].every(side => parseFloat(style['border' + side + 'Width']) >= 1);
+                const answers = [...faq.querySelectorAll('.homepage-faq-answer')];
+                const toggles = [...faq.querySelectorAll('.homepage-faq-toggle')];
                 return {
                     Seam: f.top - h.bottom,
                     EdgeDrift: Math.max(Math.abs(f.left - h.left), Math.abs(f.right - h.right)),
                     SeamRadius: parseFloat(getComputedStyle(hall).borderBottomLeftRadius) + parseFloat(getComputedStyle(faq).borderTopLeftRadius),
-                    Columns: new Set(items.map(item => Math.round(item.getBoundingClientRect().left))).size,
-                    FramedTiles: styles.filter(style => framed(style) && parseFloat(style.borderTopLeftRadius) >= 4).length,
-                    AccentEdges: new Set(styles.map(style => style.borderLeftColor + ' ' + style.borderLeftWidth)).size,
-                    Tiles: items.length
+                    Questions: answers.length,
+                    AnswersInView: answers.filter(answer => answer.getBoundingClientRect().height > 0).length,
+                    VisibleToggles: toggles.filter(toggle => toggle.getClientRects().length > 0).length,
+                    AnswerEdges: new Set(answers.map(answer => Math.round(answer.getBoundingClientRect().left))).size
                 };
             }
             """);
@@ -44,10 +43,21 @@ public sealed class HomeStoryBrowserTests(
         Assert.InRange(block.Seam, -1, 1);
         Assert.InRange(block.EdgeDrift, 0, 1);
         Assert.Equal(0, block.SeamRadius);
-        Assert.Equal(width > 600 ? 2 : 1, block.Columns);
-        Assert.Equal(block.Tiles, block.FramedTiles);
-        Assert.Equal(1, block.AccentEdges);
+        // Wide screens show every answer beside its question. Phones list the
+        // questions with the first answer open, and each row opens its own.
+        var phone = width <= 600;
+        Assert.Equal(4, block.Questions);
+        Assert.Equal(phone ? 1 : 4, block.AnswersInView);
+        Assert.Equal(phone ? 4 : 0, block.VisibleToggles);
+        Assert.Equal(1, block.AnswerEdges);
         await FlowActionDockBrowserTests.ExpectNoHorizontalOverflowAsync(page);
+        if (!phone) return;
+
+        var last = page.GetByRole(AriaRole.Button, new() { Name = "How do I join?" });
+        await Assertions.Expect(last).ToHaveAttributeAsync("aria-expanded", "false");
+        await last.PressAsync("Enter");
+        await Assertions.Expect(last).ToHaveAttributeAsync("aria-expanded", "true");
+        await Assertions.Expect(page.Locator("#faq a[href='/play']")).ToBeVisibleAsync();
     }
 
     [Theory]
@@ -204,10 +214,10 @@ public sealed class HomeStoryBrowserTests(
         public double Seam { get; set; }
         public double EdgeDrift { get; set; }
         public double SeamRadius { get; set; }
-        public int Columns { get; set; }
-        public int FramedTiles { get; set; }
-        public int AccentEdges { get; set; }
-        public int Tiles { get; set; }
+        public int Questions { get; set; }
+        public int AnswersInView { get; set; }
+        public int VisibleToggles { get; set; }
+        public int AnswerEdges { get; set; }
     }
 
     private sealed class FinaleMeasurement
