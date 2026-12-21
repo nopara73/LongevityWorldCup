@@ -187,8 +187,7 @@ public sealed class AthletePortraitMotionBrowserTests(
         else
         {
             image = page.Locator(".leaderboard a[href='/athlete/anna-buky'] img.portrait").First;
-            await image.ScrollIntoViewIfNeededAsync();
-            await image.EvaluateAsync("img => img.decode()");
+            await ScrollToAndDecodeImageAsync(image);
             await image.HoverAsync();
         }
         var overlay = image.Locator("..").Locator("video.athlete-portrait-motion");
@@ -515,8 +514,7 @@ public sealed class AthletePortraitMotionBrowserTests(
         var page = await LoadAsync(context, "/leaderboard");
         var link = page.Locator(".leaderboard a[href='/athlete/anna-buky']:has(img.portrait)").First;
         var image = link.Locator("img.portrait");
-        await image.ScrollIntoViewIfNeededAsync();
-        await image.EvaluateAsync("img => img.decode()");
+        await ScrollToAndDecodeImageAsync(image);
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
         Assert.Equal(0, await page.Locator(".leaderboard span.athlete-portrait-motion").CountAsync());
         try
