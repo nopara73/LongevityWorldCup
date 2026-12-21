@@ -55,7 +55,7 @@ public sealed class HomeStoryBrowserTests(
     [InlineData(1440, 900, ColorScheme.Dark)]
     [InlineData(768, 1024, ColorScheme.Light)]
     [InlineData(390, 844, ColorScheme.Dark)]
-    public async Task Finale_JoinsContributeAndNewsletterOnABandThatMeetsTheFooter(int width, int height, ColorScheme scheme)
+    public async Task Finale_SetsContributeApartFromTheNewsletterOnABandThatMeetsTheFooter(int width, int height, ColorScheme scheme)
     {
         var (context, page) = await OpenHomepageAsync(width, height, scheme);
         await using var _ = context;
@@ -73,16 +73,12 @@ public sealed class HomeStoryBrowserTests(
                 const accent = getComputedStyle(probe).backgroundColor;
                 probe.remove();
                 const style = getComputedStyle(pair);
-                const sideBySide = Math.abs(contribute.top - newsletter.top) < 1;
                 return {
                     FooterGap: footer.top - pair.getBoundingClientRect().bottom,
                     BandIsAccent: style.backgroundColor === accent,
                     BandBleeds: style.boxShadow.startsWith(accent) && style.clipPath.startsWith('inset'),
-                    Join: sideBySide ? newsletter.left - contribute.right : newsletter.top - contribute.bottom,
-                    PanelsShareEdges: sideBySide
-                        ? Math.abs(contribute.bottom - newsletter.bottom)
-                        : Math.abs(contribute.left - newsletter.left) + Math.abs(contribute.right - newsletter.right),
-                    NewsletterTopAligned: getComputedStyle(document.querySelector('#newsletter .newsletter-panel')).alignContent === 'start'
+                    Apart: newsletter.top - contribute.bottom,
+                    CardsShareEdges: Math.abs(contribute.left - newsletter.left) + Math.abs(contribute.right - newsletter.right)
                 };
             }
             """);
@@ -90,9 +86,8 @@ public sealed class HomeStoryBrowserTests(
         Assert.InRange(finale.FooterGap, -1, 1);
         Assert.True(finale.BandIsAccent, "The finale must sit on the accent band.");
         Assert.True(finale.BandBleeds, "The finale band must run the full window width.");
-        Assert.InRange(finale.Join, -1, 1);
-        Assert.InRange(finale.PanelsShareEdges, 0, 1);
-        Assert.True(finale.NewsletterTopAligned, "The newsletter must read from the top like Contribute.");
+        Assert.True(finale.Apart >= 24, $"Contribute and the newsletter are separate cards, but only {finale.Apart}px apart.");
+        Assert.InRange(finale.CardsShareEdges, 0, 1);
         await FlowActionDockBrowserTests.ExpectNoHorizontalOverflowAsync(page);
     }
 
@@ -215,8 +210,7 @@ public sealed class HomeStoryBrowserTests(
         public double FooterGap { get; set; }
         public bool BandIsAccent { get; set; }
         public bool BandBleeds { get; set; }
-        public double Join { get; set; }
-        public double PanelsShareEdges { get; set; }
-        public bool NewsletterTopAligned { get; set; }
+        public double Apart { get; set; }
+        public double CardsShareEdges { get; set; }
     }
 }

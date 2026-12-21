@@ -221,7 +221,7 @@ public sealed class FeedbackSystemBrowserTests(
             () => {
                 // The stub takes the tint; the whole ticket around it takes the success edge.
                 const stub = document.getElementById('copiedText').closest('.btc-address');
-                const ticket = stub.closest('.btc-ticket-card');
+                const ticket = stub.closest('#contribute');
                 const probe = document.createElement('span');
                 document.body.append(probe);
                 probe.style.color = 'var(--lwc-success)';

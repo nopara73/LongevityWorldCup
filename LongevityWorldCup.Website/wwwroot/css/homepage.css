@@ -2138,8 +2138,8 @@ html body main.homepage-main .lwc-merch-item-price {
    Below the board the page reads as three acts rather than one even stack:
    what is happening now (Highlights and Swag), what the sport is (Hall of
    fame and the FAQ, joined as one reading block), and how to take part
-   (Contribute and the newsletter, one finale card on its own band that runs
-   into the footer). Acts are separated by a wider breath than the cards
+   (the Contribute ticket and, apart from it, the newsletter, on a band that
+   runs into the footer). Acts are separated by a wider breath than the cards
    within them; every card closes on the same muted foot strip as the board's
    "View all athletes". */
 html body main.homepage-main {
@@ -2194,10 +2194,12 @@ html body main.homepage-main .homepage-faq-item h3 {
     font-size: 1.05rem;
 }
 
-/* Act three: the finale. Contribute and the newsletter share one card split
-   by a rule, on a full-bleed band that meets the footer without a gap. */
+/* Act three: the finale. Funding the prize pool and hearing about next year
+   are two different things to do, so each is its own card, an act's breath
+   apart, on a full-bleed band that meets the footer without a gap. */
 html body main.homepage-main > .homepage-panel-pair:last-child {
-    gap: 0;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--home-act-gap);
     margin: 0;
     padding: var(--home-act-gap) 0;
     background: var(--lwc-surface-accent);
@@ -2213,22 +2215,6 @@ html body main.homepage-main .homepage-panel-pair > .section-container {
     box-shadow: var(--lwc-shadow-sm);
 }
 
-html body main.homepage-main .homepage-panel-pair > #contribute {
-    border-start-end-radius: 0;
-    border-end-end-radius: 0;
-}
-
-html body main.homepage-main .homepage-panel-pair > #newsletter {
-    border-inline-start: 0;
-    border-start-start-radius: 0;
-    border-end-start-radius: 0;
-}
-
-/* The newsletter reads from the top like Contribute beside it, not floating mid-card. */
-html body main.homepage-main .newsletter-panel {
-    align-content: start;
-}
-
 html body main.homepage-main:has(> .homepage-panel-pair:last-child) {
     margin-bottom: 0;
 }
@@ -2241,16 +2227,6 @@ html body:has(> main.homepage-main > .homepage-panel-pair:last-child) > .footer 
 @media (max-width: 991px) {
     html body main.homepage-main #events-root-index .event-message-cell {
         text-wrap: pretty;
-    }
-
-    html body main.homepage-main .homepage-panel-pair > #contribute {
-        border-radius: var(--lwc-radius-lg) var(--lwc-radius-lg) 0 0;
-    }
-
-    html body main.homepage-main .homepage-panel-pair > #newsletter {
-        border-inline-start: 1px solid var(--lwc-border);
-        border-top: 0;
-        border-radius: 0 0 var(--lwc-radius-lg) var(--lwc-radius-lg);
     }
 }
 

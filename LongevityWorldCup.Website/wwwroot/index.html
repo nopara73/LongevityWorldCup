@@ -285,12 +285,12 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
 <section id="contribute" class="section-container contribute-section" aria-labelledby="contribute-title" data-aos="fade" data-aos-duration="700" data-aos-delay="350">
     <div id="donation-section" class="contribute-content">
         <h2 id="contribute-title"><i class="fa-brands fa-btc"></i> Contribute</h2>
-        <p>
-            <span class="smaller-text">
-                90% of Bitcoin&nbsp;donations fund the <strong>prize&nbsp;pool</strong> for Longevity&nbsp;World&nbsp;Cup champions:
-            </span>
-        </p>
         <div class="contribute-panel">
+            <p class="contribute-lead">
+                <span class="smaller-text">
+                    90% of Bitcoin&nbsp;donations fund the <strong>prize&nbsp;pool</strong> for Longevity&nbsp;World&nbsp;Cup champions:
+                </span>
+            </p>
             <div class="btc-status">
                 <div class="btc-status-title">Prize pool</div>
                 <div class="btc-status-value"><span id="current-btc">—</span> <span class="btc-status-unit">BTC</span></div>
@@ -303,11 +303,10 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
                 <div class="btc-status-goal"><span id="goal-btc">—</span> BTC goal</div>
             </div>
             <div class="btc-ticket">
-            <div class="btc-ticket-card">
+            <span class="btc-ticket-tear" aria-hidden="true"></span>
             <div class="qr-code-container">
                 <img src="{{ASSET_DONATION_QR}}" alt="Donate with Bitcoin QR code" class="qr-code-img" width="165" height="165" loading="lazy" fetchpriority="low" decoding="async">
             </div>
-            <span class="btc-ticket-tear" aria-hidden="true"></span>
             <div class="btc-address">
                 <a id="btcAddressLink" href="#" target="_blank" rel="noopener" title="View Bitcoin donations" aria-label="View the Bitcoin donation address on mempool.space">
                 </a>
@@ -319,7 +318,6 @@ if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
                 <button type="button" id="bitcoinCopyButton" class="copy-btn" onclick="copyBitcoinAddress()" title="Copy Bitcoin address" aria-label="Copy Bitcoin donation address" disabled aria-disabled="true">
                     <i class="fas fa-copy"></i>
                 </button>
-            </div>
             </div>
             </div>
         </div>

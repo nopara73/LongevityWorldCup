@@ -1867,9 +1867,9 @@ public sealed class AestheticSystemBrowserTests(
                                     companion = form.scrollWidth <= form.clientWidth + 1;
                                 } else if (Boundary === 32) {
                                     const panel = container.querySelector('.contribute-panel');
-                                    const ticket = getComputedStyle(container.querySelector('.btc-ticket'));
+                                    const tear = container.querySelector('.btc-ticket-tear').getBoundingClientRect();
                                     applied = getComputedStyle(panel).gridTemplateColumns.split(' ').length === 2;
-                                    companion = applied === (parseFloat(ticket.borderLeftWidth) > 0);
+                                    companion = applied === (tear.height > tear.width);
                                 } else {
                                     const meter = getComputedStyle(container.querySelector('.btc-status'));
                                     applied = parseFloat(meter.paddingLeft) === 6;

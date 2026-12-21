@@ -1,8 +1,8 @@
-/* The homepage finale: the prize pool as one meter, and the donation
-   address as one ticket (QR, a tear, and the address stub), beside the
-   yearly newsletter. Loaded after homepage.css. Colours: the pool's existing
-   orange/amber fill plus shared tokens.
-   Both columns share the card's 20px inset.
+/* The homepage finale. Contribute is one ticket: the prize pool and its meter
+   on the body, the donation QR and address on the stub past the tear. The
+   yearly newsletter is a separate, quieter card below it. Loaded after
+   homepage.css. Colours: the pool's existing orange/amber fill plus shared
+   tokens. Every part keeps the card's 20px inset.
    homepage.js drives the motion: the fill and figure count what is new since
    this browser last saw the meter, copy stamps the ticket, and a subscription
    sends the plane. */
@@ -11,7 +11,23 @@ html body main.homepage-main #contribute {
     --pool-orange: #f7931a;
     --pool-amber: #ffc107;
     --pool-pad: 20px;
-    --pool-qr: 128px;
+    --pool-qr: clamp(128px, 14cqi, 160px);
+    --pool-stub: calc(var(--pool-qr) + 6.5rem);
+    --pool-tear: 1rem;
+    /* The bites sit on the card's border, just outside what its clip shows. */
+    overflow: visible;
+    /* Arriving at #contribute leaves the ticket's top edge in view. */
+    scroll-margin-top: 20px;
+}
+
+/* While the card is still arriving, its transition belongs to the entrance. */
+html body main.homepage-main #contribute:not([data-lwc-enter-state]) {
+    transition: border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+}
+
+html body main.homepage-main #contribute h2 {
+    border-start-start-radius: calc(var(--lwc-radius-lg) - 1px);
+    border-start-end-radius: calc(var(--lwc-radius-lg) - 1px);
 }
 
 html body main.homepage-main #contribute .contribute-content {
@@ -21,7 +37,7 @@ html body main.homepage-main #contribute .contribute-content {
 /* ---------- Panel ---------- */
 
 /* Borrow only the page gutter needed for a six-decimal balance at enlarged
-   text sizes. Keep the two halves of the finale aligned and inside the safe area. */
+   text sizes. Keep the finale's two cards aligned and inside the safe area. */
 html body main.homepage-main > .homepage-panel-pair:last-child {
     --pool-margin: calc((100% - 10.5rem) / 2);
     margin-inline-start: clamp(calc(max(2px, env(safe-area-inset-left, 0px)) - var(--lwc-gutter-start)), var(--pool-margin), 0px);
@@ -37,32 +53,42 @@ html body main.homepage-main > .homepage-panel-pair:last-child {
 
 html body main.homepage-main #contribute .contribute-panel {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
     grid-template-areas:
+        "lead"
         "status"
         "ticket";
     align-items: stretch;
     gap: 0;
     max-width: none;
-    margin-top: var(--pool-pad);
+    margin-top: 0;
     padding: 0;
-    overflow: hidden;
-    border-top: 1px solid var(--lwc-border);
 }
 
 @container prize-panel (min-width: 32rem) {
     html body main.homepage-main #contribute .contribute-panel {
         grid-template-columns: minmax(0, 1fr) auto;
-        grid-template-areas: "status ticket";
+        grid-template-rows: auto minmax(0, 1fr);
+        grid-template-areas:
+            "lead ticket"
+            "status ticket";
         padding: 0;
     }
+}
+
+html body main.homepage-main #contribute .contribute-lead {
+    grid-area: lead;
+    margin: 0;
+    padding: var(--pool-pad) var(--pool-pad) 0;
+    text-align: left;
 }
 
 /* ---------- Meter ----------
    The figure stands on its track like the Rejuvenation Olympics chase: a notch
    marks where the pool has reached, pointing lights the distance still to
    run, and the trophy at the goal end answers by lifting. In the wide layout
-   the title holds the top edge and the figure, track and goal hold the bottom,
-   level with the ticket's stub, so the column never floats. */
+   the figure, track and goal hold the ticket's bottom edge, level with the
+   address on the stub. */
 
 @property --pool-gap {
     syntax: "<color>";
@@ -71,9 +97,7 @@ html body main.homepage-main #contribute .contribute-panel {
 }
 
 html body main.homepage-main #contribute .btc-status {
-    grid-template-rows: auto minmax(0, 1fr) auto auto;
-    align-self: stretch;
-    align-content: stretch;
+    align-self: end;
     gap: var(--lwc-space-3, 0.75rem);
     padding: var(--pool-pad);
 }
@@ -120,7 +144,7 @@ html body main.homepage-main #contribute .btc-status-unit {
 
 @container prize-panel (min-width: 32rem) {
     html body main.homepage-main #contribute .btc-status-value {
-        font-size: clamp(2.75rem, 4vw, 3.25rem);
+        font-size: clamp(2.75rem, 6cqi, 4rem);
     }
 }
 
@@ -249,38 +273,18 @@ html body main.homepage-main #contribute .btc-status.is-landed .btc-status-track
     animation: pool-gap 1400ms var(--lwc-ease, ease) 200ms;
 }
 
-/* ---------- Ticket: QR above the tear, address stub below ---------- */
+/* ---------- The stub: QR and address, past the tear ---------- */
 
 html body main.homepage-main #contribute .btc-ticket {
     grid-area: ticket;
+    position: relative;
     display: grid;
     justify-items: center;
     align-content: center;
-    padding: var(--pool-pad);
-    border-top: 1px solid var(--lwc-border);
+    gap: var(--lwc-space-3, 0.75rem);
+    padding: calc(var(--pool-pad) + var(--pool-tear) / 2) var(--pool-pad) var(--pool-pad);
+    border-radius: 0 0 calc(var(--lwc-radius-lg) - 1px) calc(var(--lwc-radius-lg) - 1px);
     background: var(--lwc-surface-muted);
-}
-
-@container prize-panel (min-width: 32rem) {
-    html body main.homepage-main #contribute .btc-ticket {
-        width: calc(var(--pool-qr) + 6.5rem);
-        border-top: 0;
-        border-inline-start: 1px solid var(--lwc-border);
-    }
-}
-
-html body main.homepage-main #contribute .btc-ticket-card {
-    display: grid;
-    justify-items: center;
-    width: 100%;
-    max-width: 18rem;
-    padding-top: var(--lwc-space-4, 1rem);
-    border: 1px solid var(--lwc-border);
-    border-radius: var(--lwc-radius-md);
-    background: var(--lwc-surface);
-    box-shadow: var(--lwc-shadow-sm);
-    box-sizing: border-box;
-    transition: border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
 }
 
 html body main.homepage-main #contribute .qr-code-container {
@@ -288,6 +292,7 @@ html body main.homepage-main #contribute .qr-code-container {
     padding: 0.5rem;
     border-radius: var(--lwc-radius-sm);
     background: #fff;
+    box-shadow: 0 0 0 1px var(--lwc-border);
 }
 
 html body main.homepage-main #contribute .qr-code-img {
@@ -297,16 +302,19 @@ html body main.homepage-main #contribute .qr-code-img {
     border-radius: 0;
 }
 
-/* The perforation, with a half-round bite out of each edge. */
+/* The perforation, with a half-round bite where it meets each edge of the
+   card. Stacked, it runs across; side by side, it runs down the whole card. */
 html body main.homepage-main #contribute .btc-ticket-tear {
-    position: relative;
-    justify-self: stretch;
-    height: 1rem;
-    margin-top: var(--lwc-space-3, 0.75rem);
+    --tear-dash: transparent 0 0.125rem, currentColor 0 0.425rem, transparent 0;
+    position: absolute;
+    inset: calc(var(--pool-tear) / -2) 0 auto;
+    height: var(--pool-tear);
     padding-inline: 0.875rem;
     color: var(--lwc-border-strong);
-    background: linear-gradient(90deg, transparent 0 0.125rem, currentColor 0 0.425rem, transparent 0) 0 50% / 0.55rem 2px round no-repeat content-box;
+    background: linear-gradient(90deg, var(--tear-dash)) 0 50% / 0.55rem 2px round no-repeat content-box;
+    box-sizing: border-box;
     transition: color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+    pointer-events: none;
 }
 
 html body main.homepage-main #contribute .btc-ticket-tear::before,
@@ -314,37 +322,76 @@ html body main.homepage-main #contribute .btc-ticket-tear::after {
     content: "";
     position: absolute;
     top: 0;
-    width: 1rem;
-    height: 1rem;
+    width: calc(var(--pool-tear) / 2 + 1px);
+    height: var(--pool-tear);
     border: 1px solid var(--lwc-border);
-    border-radius: 50%;
-    background: var(--lwc-surface-muted);
+    background: var(--lwc-surface-accent);
     box-sizing: border-box;
     transition: border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
 }
 
+/* Half discs, not trimmed whole ones: nothing reaches past the card's edge,
+   where it would count towards the page's width. */
 html body main.homepage-main #contribute .btc-ticket-tear::before {
-    left: calc(-0.5rem - 1px);
-    clip-path: inset(0 0 0 50%);
+    left: -1px;
+    border-left: 0;
+    border-radius: 0 var(--pool-tear) var(--pool-tear) 0;
 }
 
 html body main.homepage-main #contribute .btc-ticket-tear::after {
-    right: calc(-0.5rem - 1px);
-    clip-path: inset(0 50% 0 0);
+    right: -1px;
+    border-right: 0;
+    border-radius: var(--pool-tear) 0 0 var(--pool-tear);
+}
+
+@container prize-panel (min-width: 32rem) {
+    html body main.homepage-main #contribute .btc-ticket {
+        /* The tear measures against the whole card, head strip included. */
+        position: static;
+        width: var(--pool-stub);
+        box-sizing: border-box;
+        padding: var(--pool-pad);
+        border-radius: 0 0 calc(var(--lwc-radius-lg) - 1px) 0;
+    }
+
+    html body main.homepage-main #contribute .btc-ticket-tear {
+        inset: 0 calc(var(--pool-stub) - var(--pool-tear) / 2) 0 auto;
+        width: var(--pool-tear);
+        height: auto;
+        padding: 0.875rem 0;
+        background: linear-gradient(180deg, var(--tear-dash)) 50% 0 / 2px 0.55rem no-repeat round content-box;
+    }
+
+    html body main.homepage-main #contribute .btc-ticket-tear::before,
+    html body main.homepage-main #contribute .btc-ticket-tear::after {
+        width: var(--pool-tear);
+        height: calc(var(--pool-tear) / 2 + 1px);
+        border: 1px solid var(--lwc-border);
+    }
+
+    html body main.homepage-main #contribute .btc-ticket-tear::before {
+        inset: -1px auto auto 0;
+        border-top: 0;
+        border-radius: 0 0 var(--pool-tear) var(--pool-tear);
+    }
+
+    html body main.homepage-main #contribute .btc-ticket-tear::after {
+        inset: auto auto -1px 0;
+        border-bottom: 0;
+        border-radius: var(--pool-tear) var(--pool-tear) 0 0;
+    }
 }
 
 html body main.homepage-main #contribute .btc-ticket .btc-address {
     grid-area: auto;
-    justify-self: stretch;
     flex-wrap: wrap;
-    width: auto;
+    width: min(100%, 18rem);
     min-height: 2.75rem;
     padding: 0 0 0 0.75rem;
-    border: 0;
-    border-radius: 0 0 calc(var(--lwc-radius-md) - 1px) calc(var(--lwc-radius-md) - 1px);
-    background: transparent;
+    border-color: var(--lwc-border);
+    background: var(--lwc-surface);
     box-sizing: border-box;
-    transition: background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+    transition: border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
 }
 
 /* Let the copy button move to the next line before either address end is clipped. */
@@ -372,6 +419,11 @@ html body main.homepage-main #contribute .btc-ticket .copy-btn:focus-visible {
     outline-offset: -4px;
 }
 
+/* The tear answers the control that takes the stub with you. */
+html body main.homepage-main #contribute .btc-ticket:has(.copy-btn:is(:hover, :focus-visible)) .btc-ticket-tear {
+    color: var(--lwc-accent);
+}
+
 /* A press gives before the copy lands. */
 html body main.homepage-main #contribute .btc-ticket .copy-btn:active:not(:disabled) i {
     transform: scale(0.85);
@@ -379,23 +431,21 @@ html body main.homepage-main #contribute .btc-ticket .copy-btn:active:not(:disab
 
 /* Copied: the whole ticket takes the success colour, the stub is tinted, and
    the copy icon becomes a check. */
-html body main.homepage-main #contribute .btc-ticket-card:has(.btc-address.is-copied) {
+html body main.homepage-main #contribute:has(.btc-address.is-copied),
+html body main.homepage-main #contribute .btc-ticket:has(.btc-address.is-copied) .btc-ticket-tear::before,
+html body main.homepage-main #contribute .btc-ticket:has(.btc-address.is-copied) .btc-ticket-tear::after {
     border-color: var(--lwc-success);
 }
 
-html body main.homepage-main #contribute .btc-ticket-card:has(.btc-address.is-copied) .btc-ticket-tear {
+html body main.homepage-main #contribute .btc-ticket:has(.btc-address.is-copied) .btc-ticket-tear {
     color: var(--lwc-success);
-}
-
-html body main.homepage-main #contribute .btc-ticket-card:has(.btc-address.is-copied) .btc-ticket-tear::before,
-html body main.homepage-main #contribute .btc-ticket-card:has(.btc-address.is-copied) .btc-ticket-tear::after {
-    border-color: var(--lwc-success);
 }
 
 html body main.homepage-main #contribute .btc-ticket .btc-address.is-copied {
     flex-wrap: wrap;
     column-gap: 4px;
     padding-inline-start: min(0.75rem, 12px);
+    border-color: var(--lwc-success);
     background: var(--lwc-success-soft);
 }
 
@@ -420,7 +470,41 @@ html body main.homepage-main #contribute .btc-ticket .btc-address.is-copied .cop
     animation: pool-stamp 280ms var(--lwc-ease, ease) both;
 }
 
-/* ---------- Newsletter: the field row is one control ---------- */
+/* ---------- Newsletter: one line of words, one line of field ---------- */
+
+/* The words and the field sit level while both fit, then stack. Each carries
+   half the gap between them, so the empty live region below, which has to stay
+   rendered, opens no gap of its own. */
+html body main.homepage-main .newsletter-panel {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--home-act-gap);
+    padding-block: calc(20px - var(--lwc-space-2, 0.5rem));
+}
+
+html body main.homepage-main .newsletter-panel > :is(p:first-child, #newsletter-form) {
+    margin-block: var(--lwc-space-2, 0.5rem);
+}
+
+html body main.homepage-main .newsletter-panel > p:first-child {
+    flex: 1 1 18rem;
+    max-width: 34rem;
+}
+
+html body main.homepage-main .newsletter-panel #newsletter-form {
+    flex: 1.3 1 22rem;
+    width: auto;
+    min-width: 0;
+}
+
+html body main.homepage-main .newsletter-panel #newsletterStatus {
+    flex: 1 1 100%;
+}
+
+html body main.homepage-main .newsletter-panel #newsletterStatus:not(:empty) {
+    margin-block: var(--lwc-space-2, 0.5rem);
+}
 
 @container newsletter-section (min-width: 26rem) {
     html body main.homepage-main #newsletter #newsletter-form {
@@ -511,7 +595,8 @@ html body main.homepage-main #newsletter #newsletter-form.is-sent .shared-email-
         animation: none;
     }
 
-    html body main.homepage-main #contribute :is(.btc-status-track, .btc-status-post, .btc-ticket-card, .btc-ticket-tear, .btc-address),
+    html body main.homepage-main #contribute:not([data-lwc-enter-state]),
+    html body main.homepage-main #contribute :is(.btc-status-track, .btc-status-post, .btc-ticket-tear, .btc-address),
     html body main.homepage-main #contribute .btc-status-track::after,
     html body main.homepage-main #contribute .btc-ticket-tear::before,
     html body main.homepage-main #contribute .btc-ticket-tear::after {
