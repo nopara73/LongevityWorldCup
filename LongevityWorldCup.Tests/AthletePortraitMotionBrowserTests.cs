@@ -556,12 +556,7 @@ public sealed class AthletePortraitMotionBrowserTests(
             var image = page.Locator($".leaderboard a[href='/athlete/{slug}'] img.portrait").First;
             // Enter each visible portrait from outside the table, clear of the sticky header.
             await page.Mouse.MoveAsync(1, 1);
-            await image.EvaluateAsync("""
-                async img => {
-                    img.scrollIntoView({ block: 'center', behavior: 'instant' });
-                    await img.decode();
-                }
-                """);
+            await ScrollToAndDecodeImageAsync(image);
             await image.HoverAsync();
             var overlay = image.Locator("..").Locator("video.athlete-portrait-motion");
             await ExpectPortraitPlayingAsync(overlay);
