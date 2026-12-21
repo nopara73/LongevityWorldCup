@@ -49,8 +49,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="MailKit" Version="5.1.0" />
-    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
+    <PackageReference Include="MailKit" Version="5.1.1" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
     <EmbeddedResource Include="../LongevityWorldCup.Documentation/Ruleset.md;../LongevityWorldCup.Documentation/LongevitySportHistory.md;wwwroot/misc-pages/rejuvenation-olympics.html" />
     <PackageReference Include="NBitcoin.Secp256k1" Version="4.0.5" />
     <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="11.0.1" />
