@@ -386,18 +386,6 @@ button:hover {
     margin-top: var(--lwc-space-4);
 }
 
-@container newsletter-section (min-width: 34em) {
-    .newsletter-panel {
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
-        align-items: center;
-        padding: min(var(--lwc-space-5), 24px);
-    }
-
-    .newsletter-section .newsletter-panel > p:first-child {
-        margin: 0;
-    }
-}
-
 /* Styles for the copy button */
 #bitcoinAddressFallback {
     flex: 1 1 0;
