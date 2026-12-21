@@ -260,6 +260,8 @@
     interface Investigation {
         insightKey?: string;
         decisionRank?: number;
+        heading?: string;
+        severity?: string;
         title: string;
         reason: string;
         sessions: number;
@@ -271,6 +273,8 @@
         segment: string;
         sessions: number;
         frictionRate: string;
+        rate: number;
+        average: number;
         delta: string;
         confidence: string;
         level: string;
@@ -284,6 +288,8 @@
         label: string;
         current: string;
         previous: string;
+        rate: number;
+        previousRate: number | null;
         delta: string;
         confidence: string;
         level: string;
@@ -1204,10 +1210,12 @@
         const active = decisionScopeEvents(defaultEvents());
         const previous = decisionScopeEvents(defaultPreviousEvents());
         const insights = buildDecisionInsights(active, previous).slice(0, 7);
+        const before = captureDiagnostics();
         renderDecisionBrief(insights, active, previous);
         renderRecommendedInvestigations(insights, active);
         renderSegmentComparisons(active, previous);
         renderTrendWatch(active, previous);
+        playDiagnostics(before);
         showInsightPair(el("decisionGrid").querySelector(":focus-visible[data-insight], :hover[data-insight]") || document.activeElement);
     }
 
@@ -1219,12 +1227,19 @@
                 "Inspect active onboarding sessions", active, `
                     <span class="decision-rank">0</span>
                     <span class="decision-body">
-                        <span class="decision-title">No high-confidence product issue detected</span>
-                        <span class="decision-gridline"><strong>Flow</strong><span>${esc(decisionLensLabel())}</span></span>
-                        <span class="decision-gridline"><strong>Evidence</strong><span>${uniqueSessions(active)} sessions across ${active.length} events</span></span>
-                        <span class="decision-gridline"><strong>Hypothesis</strong><span>Current sample is too small or too healthy to prioritize a fix.</span></span>
-                        <span class="decision-gridline"><strong>Action</strong><span>Inspect recent sessions or wait for more data.</span></span>
-                        <span class="decision-footer"><span class="severity low">LOW</span><span>confidence low</span></span>
+                        <span class="decision-head">
+                            <span class="decision-title">No high-confidence product issue detected</span>
+                            <span class="severity low">LOW</span>
+                        </span>
+                        <span class="decision-evidence">
+                            <span class="chip">${esc(decisionLensLabel())}</span>
+                            <span>${uniqueSessions(active)} sessions across ${active.length} events</span>
+                            <span class="decision-footer"><span>confidence low</span></span>
+                        </span>
+                        <span class="decision-reasoning">
+                            <span class="decision-gridline"><strong>Hypothesis</strong><span>Current sample is too small or too healthy to prioritize a fix.</span></span>
+                            <span class="decision-gridline"><strong>Action</strong><span>Inspect recent sessions or wait for more data.</span></span>
+                        </span>
                     </span>`)] : [], "No decision signal yet for the active filters.");
             return;
         }
@@ -1232,15 +1247,21 @@
             "decision:" + insight.key, "decision-card " + insight.severity, insight.title, insight.events, `
                 <span class="decision-rank">${index + 1}</span>
                 <span class="decision-body">
-                    <span class="decision-title">${esc(insight.title)}</span>
-                    <span class="decision-gridline"><strong>Flow</strong><span>${esc(flowLabel(insight.flow))}</span></span>
-                    <span class="decision-gridline"><strong>Evidence</strong><span>${esc(insight.evidence)}</span></span>
-                    <span class="decision-gridline"><strong>Hypothesis</strong><span>${esc(insight.hypothesis)}</span></span>
-                    <span class="decision-gridline"><strong>Action</strong><span>${esc(insight.action)}</span></span>
-                    <span class="decision-footer">
+                    <span class="decision-head">
+                        <span class="decision-title">${esc(insight.title)}</span>
                         <span class="severity ${escAttr(insight.severity)}">${esc(insight.severity.toUpperCase())}</span>
-                        <span>${esc(insight.confidence)} confidence</span>
-                        <span>${esc(insight.trend)}</span>
+                    </span>
+                    <span class="decision-evidence">
+                        <span class="chip">${esc(flowLabel(insight.flow))}</span>
+                        <span>${esc(insight.evidence)}</span>
+                        <span class="decision-footer">
+                            <span>${esc(insight.confidence)} confidence</span>
+                            <span>${esc(insight.trend)}</span>
+                        </span>
+                    </span>
+                    <span class="decision-reasoning">
+                        <span class="decision-gridline"><strong>Hypothesis</strong><span>${esc(insight.hypothesis)}</span></span>
+                        <span class="decision-gridline"><strong>Action</strong><span>${esc(insight.action)}</span></span>
                     </span>
                 </span>`,
             insight.key)));
@@ -1249,11 +1270,16 @@
     function renderRecommendedInvestigations(insights: DecisionInsight[], active: DashboardEvent[]): void {
         const items = buildRecommendedInvestigations(insights, active).slice(0, Math.max(6, insights.length));
         el("investigationMeta").textContent = `${items.length} next clicks`;
+        // A paired row repeats its brief card, so it keeps only what the card lacks: how
+        // many sessions are at stake, drawn against the largest investigation.
+        const most = Math.max(1, ...items.map(item => item.sessions));
         renderDiagnosticButtons(el("recommendedInvestigations"), items.map(item => decisionButton(
-            "investigation:" + (item.insightKey || item.title), "investigation-row", item.title, item.events, `
-                <strong>${item.decisionRank ? `<span class="decision-rank" aria-hidden="true">${item.decisionRank}</span>` : ""}${esc(item.title)}</strong>
-                <span>${esc(item.reason)}</span>
-                <em>${esc(item.sessions)} sessions</em>`,
+            "investigation:" + (item.insightKey || item.title), `investigation-row ${item.severity || ""}`.trim(), item.title, item.events, `
+                <span class="decision-rank" aria-hidden="true">${item.decisionRank || ""}</span>
+                <strong>${esc(item.heading || item.title)}</strong>
+                <em>${esc(item.sessions)} sessions</em>
+                ${item.heading ? "" : `<span>${esc(item.reason)}</span>`}
+                ${meter(item.sessions / most, "investigation-meter")}`,
             item.insightKey)), "No concrete investigation is ready for this sample.");
     }
 
@@ -1261,13 +1287,18 @@
         const host = el("segmentComparisons");
         const rows = buildSegmentRows(active, previous).slice(0, 10);
         el("segmentMeta").textContent = `${rows.length} segments`;
+        // Every friction meter shares one scale and carries the overall rate as a tick,
+        // so a segment above average reads as a bar past the line.
+        const scale = Math.max(0.05, ...rows.map(row => Math.max(row.rate, row.average)));
+        host.style.setProperty("--segment-rows", String(Math.ceil(rows.length / 2)));
         renderDiagnosticButtons(host, rows.map(row => decisionButton(
             JSON.stringify(["comparison", row.dimension, row.segment]), "segment-row " + row.level,
             `${row.dimension}: ${row.segment}`, row.events, `
                 <span><strong>${esc(row.segment)}</strong><em>${esc(row.dimension)}</em></span>
                 <span>${row.sessions} sessions</span>
                 <span>${esc(row.frictionRate)} friction</span>
-                <span>${esc(row.delta)}</span>`)),
+                <span>${esc(row.delta)}</span>
+                ${meter(row.rate / scale, "segment-meter", row.average / scale)}`)),
             "No segment comparison is available yet.");
     }
 
@@ -1280,8 +1311,97 @@
                 <span><strong>${esc(row.label)}</strong><em>${esc(row.confidence)}</em></span>
                 <span>${esc(row.current)}</span>
                 <span>${esc(row.previous)}</span>
-                <span>${esc(row.delta)}</span>`)),
+                <span>${row.previousRate === null ? "" : esc(row.delta)}</span>
+                ${trendTrack(row)}`)),
             "No previous-period trend data yet.");
+    }
+
+    function clampShare(value: number): number {
+        return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+    }
+
+    function shareStyle(value: number): string {
+        return `${(clampShare(value) * 100).toFixed(1)}%`;
+    }
+
+    function meter(share: number, className: string, mark?: number): string {
+        const tick = mark === undefined ? "" : `<b data-meter style="left:${shareStyle(mark)}"></b>`;
+        return `<span class="${className}" aria-hidden="true"><i data-meter style="width:${shareStyle(share)}"></i>${tick}</span>`;
+    }
+
+    // Previous period to current on one 0-100% rail: a hollow mark where it was,
+    // a solid one where it is, joined by the distance it moved.
+    function trendTrack(row: TrendRow): string {
+        const now = clampShare(row.rate);
+        const was = row.previousRate === null ? null : clampShare(row.previousRate);
+        const from = was === null ? now : Math.min(now, was);
+        const span = was === null ? 0 : Math.abs(now - was);
+        return `<span class="trend-track" aria-hidden="true">
+            <i data-meter style="left:${shareStyle(from)};width:${shareStyle(span)}"></i>
+            ${was === null ? "" : `<b class="trend-was" data-meter style="left:${shareStyle(was)}"></b>`}
+            <b class="trend-now" data-meter style="left:${shareStyle(now)}"></b>
+        </span>`;
+    }
+
+    // Filter changes re-rank the decision lists. Rows that stay glide to their new
+    // place and meters stretch from their old value, so a reader sees what moved.
+    interface DiagnosticSnapshot {
+        rows: Map<HTMLElement, { top: number; left: number }>;
+        meters: Map<string, { left: string; width: string }>;
+    }
+
+    const diagnosticLists = "#decisionGrid button[data-key], #decisionSupportGrid button[data-key]";
+
+    function meterKey(row: HTMLElement, mark: HTMLElement): string {
+        return `${row.parentElement?.id || ""}|${row.dataset["key"] || ""}|${mark.tagName}.${mark.className}`;
+    }
+
+    function captureDiagnostics(): DiagnosticSnapshot | null {
+        if (!feelMotion() || el("decisionGrid").hidden) return null;
+        const snapshot: DiagnosticSnapshot = { rows: new Map(), meters: new Map() };
+        document.querySelectorAll<HTMLElement>(diagnosticLists).forEach(row => {
+            if (!row.offsetParent) return;
+            const box = row.getBoundingClientRect();
+            snapshot.rows.set(row, { top: box.top, left: box.left });
+            row.querySelectorAll<HTMLElement>("[data-meter]").forEach(mark => {
+                snapshot.meters.set(meterKey(row, mark), { left: mark.style.left, width: mark.style.width });
+            });
+        });
+        return snapshot.rows.size ? snapshot : null;
+    }
+
+    function playDiagnostics(snapshot: DiagnosticSnapshot | null): void {
+        if (!snapshot || !feelMotion()) return;
+        document.querySelectorAll<HTMLElement>(diagnosticLists).forEach(row => {
+            if (!row.offsetParent) return;
+            const old = snapshot.rows.get(row);
+            if (!old) {
+                animateFeel(row, [{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: morphEase });
+                return;
+            }
+            const box = row.getBoundingClientRect();
+            const dy = old.top - box.top;
+            if (Math.abs(old.left - box.left) > 1) {
+                // Crossing into the other segment column would cut diagonally through
+                // its neighbours, so a row that changes column settles in place instead.
+                animateFeel(row, [{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: morphEase });
+            } else if (Math.abs(dy) > 1) {
+                animateFeel(row, [{ transform: `translateY(${dy}px)` }, { transform: "none" }],
+                    { duration: 260, easing: morphEase });
+            }
+            row.querySelectorAll<HTMLElement>("[data-meter]").forEach(mark => {
+                const old = snapshot.meters.get(meterKey(row, mark));
+                if (!old) return;
+                const from: Keyframe = {};
+                const to: Keyframe = {};
+                for (const property of ["left", "width"] as const) {
+                    if (!mark.style[property] || mark.style[property] === old[property]) continue;
+                    from[property] = old[property] || "0%";
+                    to[property] = mark.style[property];
+                }
+                if (Object.keys(to).length) animateFeel(mark, [from, to], { duration: 300, easing: morphEase });
+            });
+        });
     }
 
     function buildDecisionInsights(active: DashboardEvent[], previous: DashboardEvent[]): DecisionInsight[] {
@@ -1506,6 +1626,8 @@
         const items: Investigation[] = insights.map((insight, index) => ({
             decisionRank: index + 1,
             insightKey: insight.key,
+            heading: insight.title,
+            severity: insight.severity,
             title: `Inspect: ${insight.title}`,
             reason: insight.evidence,
             sessions: uniqueSessions(insight.events),
@@ -1557,6 +1679,8 @@
                     segment,
                     sessions,
                     frictionRate: percentNumber(rate),
+                    rate,
+                    average: overallRate,
                     delta: `${delta >= 0 ? "+" : ""}${percentNumber(delta)} vs avg`,
                     confidence: confidenceFor(sessions, previousSessionCount),
                     level: delta >= 0.25 && sessions >= 4 ? "high" : delta >= 0.12 ? "med" : "low",
@@ -1600,6 +1724,8 @@
             label,
             current: `${percentNumber(rate)} (${starts.size} sessions)`,
             previous: hasBaseline ? percentNumber(previousRate) : "no baseline",
+            rate,
+            previousRate: hasBaseline ? previousRate : null,
             delta: hasBaseline ? `${delta >= 0 ? "+" : ""}${percentNumber(delta)}` : "baseline pending",
             confidence: hasBaseline ? `${confidenceFor(starts.size, previousStarts.size)} confidence` : "baseline pending",
             level: !hasBaseline ? "low" : delta <= -0.15 ? "high" : delta < -0.05 ? "med" : delta > 0.05 ? "good" : "low",
@@ -1618,6 +1744,8 @@
             label,
             current: percentNumber(activeRate),
             previous: hasBaseline ? percentNumber(previousRate) : "no baseline",
+            rate: activeRate,
+            previousRate: hasBaseline ? previousRate : null,
             delta: hasBaseline ? `${delta >= 0 ? "+" : ""}${percentNumber(delta)}` : "baseline pending",
             confidence: hasBaseline ? `${confidenceFor(uniqueSessions(active), previousSessionCount)} confidence` : "baseline pending",
             level: !hasBaseline ? "low" : delta >= 0.15 ? "high" : delta > 0.05 ? "med" : delta < -0.05 ? "good" : "low",
@@ -1690,8 +1818,23 @@
             state.selectedSession = null;
             renderDrilldown();
             el("drilldownTitle").focus({ preventScroll: true });
-            el("drilldownTitle").scrollIntoView({ block: "nearest" });
+            revealDrilldown();
         } };
+    }
+
+    // The evidence opens below the lists, so bring the whole panel up under the
+    // stuck bar rather than leaving only its heading peeking at the bottom edge.
+    function revealDrilldown(): void {
+        const bar = window.matchMedia("(max-width: 900px)").matches
+            ? el("statsTabs")
+            : document.querySelector<HTMLElement>(".stats-header");
+        // Where the bar will rest once it sticks, wherever it sits right now.
+        const cover = bar ? (parseFloat(getComputedStyle(bar).top) || 0) + bar.getBoundingClientRect().height : 0;
+        const offset = el("drilldownPanel").getBoundingClientRect().top - cover - 12;
+        // A short trip glides so the reader sees where the evidence lives; a long one
+        // (phones stack every list above it) jumps instead of scrolling for a second.
+        const glide = feelMotion() && Math.abs(offset) <= window.innerHeight * 2;
+        if (Math.abs(offset) > 4) window.scrollBy({ top: offset, behavior: glide ? "smooth" : "auto" });
     }
 
     let pairedButtons: HTMLElement[] = [];
@@ -1980,7 +2123,7 @@
                     ? `${tileEvents.length}/${events.length} events`
                     : `${uniqueSessions(tileEvents)} sessions`;
             return { key: label, className: `metric-tile${state.selectedLabel === label ? " active" : ""}`, html: `
-                <span class="metric-label">${esc(label)}</span>
+                <span class="metric-label">${esc(label).replace(/\//g, "/<wbr>")}</span>
                 <strong class="metric-value">${esc(String(value))}</strong>
                 <span class="metric-footer"><span>${esc(footer)}</span>${spark(tileEvents)}</span>
             `, select: () => selectDrilldown(filter, label) };
