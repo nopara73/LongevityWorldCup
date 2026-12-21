@@ -2463,3 +2463,184 @@
     font-size: var(--lwc-type-sm);
     line-height: 1.5;
 }
+
+/* === The slider's cast ===
+ * Somebody rides the thumb: an egg at zero, a comet at 130, and a new character every few
+ * years between them. Everything here is decoration and lets every tap through. */
+.gma-cast,
+.gma-onlookers {
+    display: none;
+}
+
+.gma-cast-face,
+.gma-cast-flame,
+.gma-onlooker-face,
+.gma-heap-piece {
+    font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+    font-style: normal;
+    line-height: 1;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+#detailsModal .guess-mode .gma-cast {
+    --percent: calc(var(--gma-thumb, 64px) / 2 + var(--gma-travel) * var(--gma-frac, 0));
+    --gma-cast-size: calc(var(--gma-thumb, 64px) * 0.84);
+    display: block;
+    position: absolute;
+    z-index: 3;
+    left: var(--percent);
+    /* The middle of the track, whichever height the track has just now. */
+    bottom: calc(var(--gma-guess-row, var(--gma-ruler-room)) + var(--gma-line, var(--gma-track, 3rem)) / 2);
+    width: 0;
+    height: 0;
+    pointer-events: none;
+}
+
+.gma-cast-face {
+    position: absolute;
+    left: 0;
+    top: 0;
+    font-size: var(--gma-cast-size);
+    /* Centre last, so every pop, lean and flip pivots on the middle of the thumb. */
+    transform: rotate(var(--gma-lean, 0deg)) scaleX(var(--gma-facing, 1)) translate(-50%, -50%);
+    transform-origin: 0 0;
+    filter: drop-shadow(0 2px 3px rgba(2, 8, 23, 0.35));
+}
+
+.gma-cast.is-held .gma-cast-face {
+    translate: calc(var(--gma-side, 1) * 3.9rem) calc(-1 * (var(--gma-bubble-room) + var(--gma-track, 3rem) / 2 - 1.7rem));
+    scale: 1.2;
+}
+
+/* The verdict steps out of the thumb. Where the track thins to a ruler under a larger
+   answer, it also steps down and away from the guess, so its face stays clear of both. */
+.gma-cast[data-verdict] .gma-cast-face {
+    translate: calc(var(--gma-away, 0) * 2.4 * var(--gma-line, 0px)) calc(1.3 * var(--gma-line, 0px));
+    scale: 1.25;
+}
+
+/* The egg does the arrow's job. */
+#detailsModal .gma-slider-wrap:has(.gma-cast) .gma-track-hint svg {
+    display: none;
+}
+
+.gma-cast-flame {
+    position: absolute;
+    left: 0;
+    top: 0;
+    font-size: calc(var(--gma-cast-size) * (0.5 + var(--gma-heat, 1) * 0.07));
+    transform: rotate(var(--gma-flame-turn)) translateY(calc(var(--gma-thumb, 64px) * -0.62)) translate(-50%, -50%);
+    transform-origin: 0 0;
+}
+
+/* Onlookers wait behind the picture and lean out over its rim. */
+#detailsModal .guess-mode .gma-onlookers {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    container-type: size;
+    pointer-events: none;
+}
+
+/* An empty point at the picture's centre, turned to face its place on the rim. */
+.gma-onlooker {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 0;
+    height: 0;
+}
+
+.gma-onlooker-face {
+    position: absolute;
+    left: 0;
+    bottom: 50cqh;
+    font-size: 17cqw;
+    transform: translate(-50%, 125%);
+    transform-origin: 0 100%;
+    visibility: hidden;
+}
+
+.gma-onlooker.is-up .gma-onlooker-face {
+    transform: translate(-50%, 4%);
+    visibility: visible;
+}
+
+/* One piece for every year of the miss, heaped on the card's floor. */
+.gma-heap {
+    position: absolute;
+    left: clamp(var(--gma-heap-half), var(--gma-heap-at), 100% - var(--gma-heap-half));
+    bottom: 0;
+    width: 0;
+    height: 0;
+    z-index: 0;
+    pointer-events: none;
+}
+
+.gma-heap-piece {
+    position: absolute;
+    width: var(--gma-piece);
+    height: var(--gma-piece);
+    margin: calc(var(--gma-piece) / -2) 0 0 calc(var(--gma-piece) / -2);
+    font-size: calc(var(--gma-piece) * 0.86);
+    text-align: center;
+}
+
+/* The guess stays readable in the middle of what it earned. */
+#detailsModal .gma-card.is-revealing:has(.gma-heap) #gmaBubble {
+    background: rgba(10, 12, 12, 0.96);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .guess-mode:not(.gma-motion-stopped) .gma-cast-face {
+        transition: transform 140ms ease-out, translate 200ms cubic-bezier(.3, 1.5, .5, 1), scale 200ms ease-out;
+    }
+
+    /* Something in there wants out. */
+    .guess-mode:not(.gma-motion-stopped) .gma-empty .gma-cast-face {
+        animation: gma-egg-restless 2000ms ease-in-out 600ms 3;
+    }
+
+    /* The real age is on the run, and whoever is up runs with it. */
+    .guess-mode:not(.gma-motion-stopped) .gma-slider-wrap:has(#gmaRealBubble.is-travelling) .gma-cast-face {
+        animation: gma-cast-gallop 260ms ease-in-out infinite;
+    }
+
+    .guess-mode:not(.gma-motion-stopped) .gma-cast-flame {
+        animation: gma-cast-flicker 420ms ease-in-out var(--gma-flame-wait, 0ms) infinite alternate;
+    }
+
+    .guess-mode:not(.gma-motion-stopped) .gma-onlooker-face {
+        transition: transform 180ms ease-in, visibility 0s 180ms;
+    }
+
+    .guess-mode:not(.gma-motion-stopped) .gma-onlooker.is-up .gma-onlooker-face {
+        transition: transform 280ms cubic-bezier(.3, 1.6, .5, 1), visibility 0s;
+        animation: gma-onlooker-stare 900ms ease-in-out infinite alternate;
+    }
+}
+
+@keyframes gma-egg-restless {
+    0%, 62%, 100% { translate: 0 0; rotate: 0deg; }
+    68% { rotate: -13deg; }
+    74% { rotate: 12deg; }
+    80% { rotate: -11deg; }
+    88% { translate: 0.34em 0; rotate: 34deg; }
+}
+
+@keyframes gma-cast-gallop {
+    0%, 100% { translate: 0 0; rotate: -9deg; }
+    50% { translate: 0 -0.34em; rotate: 9deg; }
+}
+
+@keyframes gma-cast-flicker {
+    from { scale: 0.86 0.92; }
+    to { scale: 1.06 1.22; }
+}
+
+@keyframes gma-onlooker-stare {
+    from { rotate: -7deg; }
+    to { rotate: 7deg; }
+}
