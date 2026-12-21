@@ -232,6 +232,12 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         await Assertions.Expect(page.Locator("#statsSource")).ToHaveValueAsync("ai:mcp");
         await Assertions.Expect(report.Locator(".ai-stage strong").First).ToHaveTextAsync("0");
         await Assertions.Expect(report.Locator(".mcp-details[open]")).ToContainTextAsync("get_proof_redaction_guide");
+
+        // Clearing the visit filter keeps the tool counts and the route back to MCP visits.
+        await page.Locator("#statsSource").SelectOptionAsync("all");
+        await Assertions.Expect(report.Locator(".ai-stage strong").First).ToHaveTextAsync("4");
+        await Assertions.Expect(report.Locator(".mcp-usage")).ToContainTextAsync("2 successful");
+        await Assertions.Expect(report.GetByText("View MCP visits")).ToBeVisibleAsync();
         Assert.Empty(errors);
     }
 

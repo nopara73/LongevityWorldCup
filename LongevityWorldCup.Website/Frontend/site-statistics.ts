@@ -786,8 +786,8 @@
     }
 
     function mcpReport(usage?: McpUsage): string {
-        const source = state.filters?.source || "";
-        if (!usage || !["", "ai", "ai:mcp"].includes(source)) return "";
+        const source = state.filters?.source || "all";
+        if (!usage || !["all", "ai", "ai:mcp"].includes(source)) return "";
         const { other, codex, scanners, checks } = usage.totals;
         const calls = other + codex + scanners + checks;
         const breakdown = (heading: string, rows: McpCounts[]): string => `
