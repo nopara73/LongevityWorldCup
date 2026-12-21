@@ -136,6 +136,36 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task FreeSubmission_PreservesAnotherTabsCheckoutForItsReturn(bool onboarding)
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await PrepareAsync(context, onboarding);
+        await page.EvaluateAsync("""
+            async onboarding => {
+                localStorage.setItem('pendingPaymentInvoicePersistent', JSON.stringify({
+                    invoiceId:'upgrade-invoice', submissionId:'upgrade', submissionType:'result', accountEmail:'upgrade@example.test'
+                }));
+                const finish = onboarding ? finishFullApplicationSubmission : finishResultSubmission;
+                await finish({paymentRequired:false}, {applicantName:'Proof Review Test', accountEmail:'free@example.test', submissionId:'free'});
+            }
+            """, onboarding);
+        await page.Locator("#custom-alert-close").ClickAsync();
+        await page.WaitForURLAsync(url => new Uri(url).AbsolutePath == "/review");
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("free@example.test");
+        await Assertions.Expect(page.Locator("[data-step='payment']")).ToBeHiddenAsync();
+
+        var checkout = await context.NewPageAsync();
+        await checkout.RouteAsync("**/api/application/payment-status", route =>
+            route.FulfillAsync(new() { ContentType = "application/json", Body = """{"checkedInvoice":true,"isPaid":true}""" }));
+        await checkout.GotoAsync("/review?from=proof-upload");
+        await Assertions.Expect(checkout.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("upgrade@example.test");
+        await Assertions.Expect(checkout.Locator("[data-step='payment']")).ToHaveClassAsync("is-done");
+        Assert.Null(await checkout.EvaluateAsync<string?>("localStorage.getItem('pendingPaymentInvoicePersistent')"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task AcceptedProofSubmission_CanContinueWithoutAnExitWarning(bool onboarding)
     {
         await using var context = await NewContextAsync(Browser, App, new());

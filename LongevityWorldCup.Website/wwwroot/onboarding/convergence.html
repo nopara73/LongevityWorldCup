@@ -1928,8 +1928,7 @@
             }
 
             window.clearPendingApplicationSubmission(submissionId);
-            removeSessionItem(PENDING_PAYMENT_INVOICE_KEY);
-            removeLocalItem(PENDING_PAYMENT_INVOICE_STORAGE_KEY);
+            window.clearPaymentInvoiceForSubmission(submissionId);
             const nextStepMessage = paymentUnavailable
                 ? 'Your application was received, but the payment page could not be created. We will follow up by email.'
                 : paymentRequired
