@@ -545,12 +545,18 @@ public sealed class AthleteDataAnalyticsBrowserTests(
                     for (const node of svg.querySelectorAll('*')) for (const attribute of node.attributes)
                         if (/NaN|Infinity/.test(attribute.value)) failures.push(`${values}: nonfinite ${attribute.name}`);
                     const ticks = [...svg.querySelectorAll('.sparkline-tick')].map(t => +t.getAttribute('x1'));
-                    if (ticks.length !== 4 || ticks[0] !== 8 || ticks[2] !== 152 || ticks[3] !== 152 || ticks[1] >= 10) failures.push('shared dates are not placed by elapsed time');
+                    // Tests a day apart keep a dot's width between them; a shared date shares its column.
+                    if (ticks.length !== 4 || ticks[0] !== 8 || ticks[2] !== 152 || ticks[3] !== 152 || ticks[1] <= 8 || ticks[1] > 14) failures.push('shared dates are not placed by elapsed time');
                     const measured = values.filter(isBiomarkerHistoryValue).length;
                     if (svg.querySelectorAll('circle').length !== measured) failures.push('measured or zero value disappeared');
                     if (svg.querySelectorAll('.is-latest').length !== (measured ? 1 : 0)) failures.push('latest value marker is wrong');
                     if (values[1] === null && svg.querySelectorAll('g:not(.sparkline-area) line, .sparkline-area path').length) failures.push('trend bridges a missing measurement');
                 }
+                // Decades before the recent tests fold into a break instead of crowding them into the end.
+                const folded = createBiomarkerSparkline(['1997-10-31', '2023-08-27', '2024-05-08', '2025-03-03', '2026-11-30'], [1, 2, 3, 4, 5]);
+                const foldedTicks = [...folded.querySelectorAll('.sparkline-tick')].map(t => +t.getAttribute('x1'));
+                if (folded.querySelectorAll('.sparkline-fold').length !== 1 || folded.querySelectorAll('line.is-folded').length !== 1
+                    || foldedTicks[0] !== 8 || foldedTicks[1] > 30 || foldedTicks[4] !== 152) failures.push('a long early gap does not fold');
                 const invalid = createBiomarkerSparkline(['invalid', null, '2026-02-30'], [1, 2, 3]);
                 if (invalid.querySelectorAll('circle,.sparkline-tick').length) failures.push('invalid dates were plotted');
                 return failures;

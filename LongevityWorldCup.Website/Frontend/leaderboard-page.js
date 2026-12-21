@@ -7159,6 +7159,10 @@ function createClockHistory(history, measure, indices) {
     indices.forEach((index, position) => {
         const reading = document.createElement('span');
         reading.className = 'clock-history-reading' + (position === indices.length - 1 ? ' is-latest' : '');
+        // The trends' fold marks the same skipped years between two readings.
+        const next = indices[position + 1];
+        if (next != null && biomarkerTimelineFolds(history.labels, history.labels[index], history.labels[next]))
+            reading.classList.add('is-folded');
         reading.setAttribute('role', 'listitem');
         reading.dataset.date = history.labels[index];
         reading.title = formatResultDate(history.labels[index]);
@@ -7359,24 +7363,98 @@ function historySvgNode(parent, tag, attributes, text) {
     return node;
 }
 
+const biomarkerTimelines = new WeakMap();
+const biomarkerTimelineYear = 365.25 * 864e5;
+
+// The test timeline every trend shares, so each test keeps one column down the
+// list. Years without a test, far longer than the athlete's usual spacing and
+// followed by at least two tests, fold into a short break: an old test then
+// marks where the history began without squeezing the recent results into the
+// right end. Tests a few days apart keep a dot's width between them.
+// Positions run from 8 to 152 in the trends' 160-wide viewBox.
+function biomarkerTimeline(labels) {
+    const cached = biomarkerTimelines.get(labels);
+    if (cached) return cached;
+    const dates = labels.map((date, index) => ({ index, timestamp: biomarkerHistoryTimestamp(date) }))
+        .filter(date => Number.isFinite(date.timestamp)).sort((a, b) => a.timestamp - b.timestamp);
+    const gaps = dates.slice(1).map((date, index) => date.timestamp - dates[index].timestamp);
+    const median = values => {
+        const sorted = [...values].sort((a, b) => a - b);
+        const middle = sorted.length >> 1;
+        return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+    };
+    const folded = gaps.map((gap, index) => index < gaps.length - 1 && gap >= 2 * biomarkerTimelineYear
+        && gap > 4 * median(gaps.filter((_, other) => other !== index)));
+    const foldCount = folded.filter(Boolean).length;
+    const foldWidth = foldCount ? Math.min(18, 42 / foldCount) : 0;
+    // Tests on the same day share a column.
+    const open = gaps.flatMap((gap, index) => folded[index] || !gap ? [] : [index]);
+    const room = 144 - foldWidth * foldCount;
+    const least = open.length ? Math.min(5, room / open.length) : 0;
+    const lengths = gaps.map((_, index) => folded[index] ? foldWidth : 0);
+    // Open stretches share the room in proportion to time; any that would
+    // fall under a dot's width keep that width and the rest share what is left.
+    const floored = new Set();
+    for (let pass = 0; pass <= open.length; pass++) {
+        const free = open.filter(index => !floored.has(index));
+        const time = free.reduce((sum, index) => sum + gaps[index], 0);
+        const share = room - least * floored.size;
+        const short = free.filter(index => gaps[index] / time * share < least);
+        free.forEach(index => { lengths[index] = gaps[index] / time * share; });
+        if (!short.length) break;
+        short.forEach(index => floored.add(index));
+    }
+    floored.forEach(index => { lengths[index] = least; });
+    // The latest test always ends the track; a lone date sits in the middle.
+    const total = lengths.reduce((sum, length) => sum + length, 0);
+    const x = new Map();
+    let at = total ? 152 - total : 80;
+    dates.forEach((date, position) => {
+        if (position) at += lengths[position - 1];
+        x.set(date.index, at);
+    });
+    const folds = gaps.flatMap((_, index) => folded[index] ? [{
+        x: x.get(dates[index].index) + foldWidth / 2,
+        width: foldWidth,
+        half: Math.min(4, foldWidth / 2 - 2.5),
+        from: dates[index].timestamp,
+        to: dates[index + 1].timestamp
+    }] : []);
+    const timeline = { dates, x, folds };
+    biomarkerTimelines.set(labels, timeline);
+    return timeline;
+}
+
+function biomarkerTimelineFolds(labels, from, to) {
+    const start = biomarkerHistoryTimestamp(from);
+    const end = biomarkerHistoryTimestamp(to);
+    return biomarkerTimeline(labels).folds.some(fold => fold.from >= start && fold.to <= end);
+}
+
 function createBiomarkerSparkline(labels, values) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 160 40');
-    const dates = labels.map((date, index) => ({ index, timestamp: biomarkerHistoryTimestamp(date) }))
-        .filter(date => Number.isFinite(date.timestamp)).sort((a, b) => a.timestamp - b.timestamp);
+    const { dates, x: xOf, folds } = biomarkerTimeline(labels);
     const measured = dates.filter(date => isBiomarkerHistoryValue(values[date.index]));
     const numbers = measured.map(date => Number(values[date.index]));
     const min = numbers.length ? Math.min(...numbers) : 0;
     const max = numbers.length ? Math.max(...numbers) : 0;
     const valueScale = Math.max(Math.abs(min), Math.abs(max), 1);
-    const start = dates[0]?.timestamp ?? 0;
-    const duration = (dates.at(-1)?.timestamp ?? start) - start;
-    const xAt = date => duration ? 8 + (date.timestamp - start) / duration * 144 : 80;
     const latest = measured.at(-1)?.index;
-    // The whole test timeline sits under every trend, so a short series reads as recent, not misplaced.
-    historySvgNode(svg, 'line', { class: 'sparkline-track', x1: 8, y1: 36, x2: 152, y2: 36 });
+    // The whole test timeline sits under every trend, so a short series reads
+    // as recent, not misplaced. A folded stretch leaves the track for a pair
+    // of slashes, the usual mark for time left out of a scale.
+    let trackStart = 8;
+    folds.forEach(fold => {
+        if (fold.x - fold.width / 2 > trackStart)
+            historySvgNode(svg, 'line', { class: 'sparkline-track', x1: trackStart, y1: 36, x2: fold.x - fold.width / 2, y2: 36 });
+        historySvgNode(svg, 'path', { class: 'sparkline-fold',
+            d: `M${fold.x - fold.half},39.5 L${fold.x - 1},32.5 M${fold.x + 1},39.5 L${fold.x + fold.half},32.5` });
+        trackStart = fold.x + fold.width / 2;
+    });
+    if (152 > trackStart) historySvgNode(svg, 'line', { class: 'sparkline-track', x1: trackStart, y1: 36, x2: 152, y2: 36 });
     dates.forEach(date => {
-        const x = xAt(date);
+        const x = xOf.get(date.index);
         historySvgNode(svg, 'line', { class: 'sparkline-tick', x1: x, y1: 34, x2: x, y2: 38 });
     });
     const areas = historySvgNode(svg, 'g', { class: 'sparkline-area' });
@@ -7392,13 +7470,20 @@ function createBiomarkerSparkline(labels, values) {
         const index = date.index;
         const value = values[index];
         if (!isBiomarkerHistoryValue(value)) { closeRun(); return; }
-        const x = xAt(date);
+        const x = xOf.get(index);
         const y = min === max ? 18 : 30 - (Number(value) / valueScale - min / valueScale) / (max / valueScale - min / valueScale) * 24;
         const previous = run.at(-1);
-        if (previous) historySvgNode(lines, 'line', { x1: previous.x, y1: previous.y, x2: x, y2: y });
+        // Across a fold the line goes on, dotted and without its area, because
+        // its slope there is not to scale.
+        if (previous && folds.some(fold => fold.from >= previous.timestamp && fold.to <= date.timestamp)) {
+            historySvgNode(lines, 'line', { class: 'is-folded', x1: previous.x, y1: previous.y, x2: x, y2: y });
+            closeRun();
+        } else if (previous) {
+            historySvgNode(lines, 'line', { x1: previous.x, y1: previous.y, x2: x, y2: y });
+        }
         historySvgNode(svg, 'circle', { cx: x, cy: y, r: index === latest ? 4 : 2.5,
             class: index === latest ? 'is-latest' : index === measured[0]?.index ? 'is-baseline' : '' });
-        run.push({ x, y });
+        run.push({ x, y, timestamp: date.timestamp });
     });
     closeRun();
     return svg;
