@@ -8,6 +8,30 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class GuessMyAgePayoffBrowserTests
 {
+    [Fact]
+    public async Task NarrowCard_FitsEveryPieceOfALargeMiss()
+    {
+        await using var context = await NewStageContextAsync(Browser, App.BaseAddress,
+            """{"previousCrowdAge":129,"crowdAge":129,"crowdCount":12,"actualAge":130,"guessAccepted":true}""", 320, 844);
+        var page = await OpenStageAsync(context, "narrow-miss", 30);
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+        await page.Locator(".gma-card").EvaluateAsync("card => card.style.setProperty('max-width', '200px', 'important')");
+
+        await SubmitAndSettleAsync(page);
+
+        var pieces = page.Locator(".gma-heap-piece");
+        await Assertions.Expect(pieces).ToHaveCountAsync(100);
+        Assert.True(await pieces.EvaluateAllAsync<bool>("""
+            pieces => {
+                const card = document.querySelector('.gma-card').getBoundingClientRect();
+                return card.width <= 200 && pieces.every(piece => {
+                    const rect = piece.getBoundingClientRect();
+                    return rect.width > 0 && rect.left >= card.left && rect.right <= card.right;
+                });
+            }
+            """));
+    }
+
     [Theory]
     [InlineData(1440, false)]
     [InlineData(390, true)]

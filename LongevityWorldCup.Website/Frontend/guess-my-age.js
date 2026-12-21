@@ -389,28 +389,30 @@ function landGmaCast(guess, actual, tone) {
 // the throw is only animation, so without motion the heap is simply there.
 function throwAtGmaGuess(miss) {
     const count = Math.round(Math.abs(miss));
-    if (!count) return;
+    if (!Number.isFinite(count) || !count) return;
     clearGmaThrown();
     const width = gmaCard.clientWidth;
     const height = gmaCard.clientHeight;
+    if (width <= 12 || !height) return;
     const guessX = gmaSliderWrap.offsetLeft + gmaBubble.offsetLeft;
     const guessY = gmaSliderWrap.offsetTop + gmaBubble.offsetTop + (gmaBubble.offsetHeight / 2);
-    const size = count <= 8 ? 30 : count <= 20 ? 26 : count <= 45 ? 21 : 16;
+    const preferredSize = count <= 8 ? 30 : count <= 20 ? 26 : count <= 45 ? 21 : 16;
+    const floor = height - gmaSliderWrap.offsetTop - gmaSliderWrap.offsetHeight;
+    const room = floor < 40 ? 80 : Math.min(80, floor);
+    // Each row holds one fewer piece. Once the triangle is full, adding rows
+    // can't help. Try each possible height and keep the largest pieces that fit.
+    let base = count;
+    let size = 0;
+    for (let rows = 1; rows * (rows - 1) / 2 < count; rows++) {
+        const columns = Math.ceil(count / rows + (rows - 1) / 2);
+        const fit = Math.min(preferredSize, (width - 12) / (columns * 0.84), room / (rows * 0.7));
+        if (fit >= size) {
+            base = columns;
+            size = fit;
+        }
+    }
     const across = size * 0.84;
     const up = size * 0.7;
-    // Fill the empty floor below the ruler. Grow upwards only once the card is full across.
-    const floor = height - gmaSliderWrap.offsetTop - gmaSliderWrap.offsetHeight;
-    let rows = Math.max(2, Math.floor((floor < 40 ? 80 : Math.min(80, floor)) / up));
-    let base = 1;
-    const holds = () => {
-        let total = 0;
-        for (let row = 0; row < rows && base > row; row++) total += base - row;
-        return total;
-    };
-    while (holds() < count) {
-        if ((base + 1) * across > width - 12) rows += 1;
-        else base += 1;
-    }
     const half = (base * across) / 2;
     const centre = Math.min(width - half - 6, Math.max(half + 6, guessX));
 
