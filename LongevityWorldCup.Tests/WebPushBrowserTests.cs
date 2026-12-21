@@ -197,9 +197,10 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Switch_HoldsItsPlaceAndStaysStillThroughQuickBackgroundChecks(bool subscribed)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task Switch_HoldsItsPlaceAndStaysStillThroughQuickBackgroundChecks(bool subscribed, bool optOut)
     {
         await using var app = await BrowserTestApp.StartAsync();
         app.ConfigureWebPush();
@@ -277,6 +278,20 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
         await Assertions.Expect(bell).ToBeFocusedAsync();
         Assert.Equal([$"{state}|fas fa-bell|0"], await page.EvaluateAsync<string[]>("() => [...window.testLooks]"));
         Assert.Equal(restingColor, await bell.EvaluateAsync<string>(trackColor));
+
+        if (optOut)
+        {
+            // Press the still-lit switch before the background check finishes.
+            await Assertions.Expect(bell).ToBeEnabledAsync();
+            await bell.PressAsync("Enter");
+            Assert.Equal("off", await page.EvaluateAsync<string>("localStorage.lwcPush"));
+            await Assertions.Expect(bell).ToHaveAttributeAsync("aria-pressed", "false");
+            await check.ContinueAsync();
+            await Assertions.Expect(bell).ToHaveAttributeAsync("data-state", "off");
+            Assert.False(await page.EvaluateAsync<bool>("async () => (await LwcWebPush.state()).enabled"));
+            Assert.True(await page.EvaluateAsync<bool>("window.testSubscription === null"));
+            return;
+        }
 
         // A check that runs long shows that it is working.
         await page.Clock.FastForwardAsync(400);
