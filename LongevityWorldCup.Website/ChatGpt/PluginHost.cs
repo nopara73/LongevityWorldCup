@@ -24,7 +24,8 @@ internal static class PluginHost
         builder.Services.AddMcpServer(options =>
         {
             options.ServerInfo = McpDiscovery.ServerInfo;
-            options.ServerInstructions = "Use check_entry with marker IDs from one draw to assess competition requirements. " +
+            options.ServerInstructions = "Use card tools only for results the user requests. For background research, writing or fact-checking examples use data-only tools. " +
+                "Use get_guide with topic markers for marker lists. Use check_entry only for a requested entry check with marker IDs from one draw or an entry checklist. " +
                 "Never send measurements, personal dates, proofs or credentials. Use preview_rank only for requested hypothetical placements. " +
                 "When someone wants to enter, share the matching calculator link as returned. Use the import link for prepared results. " +
                 "Look up a unique public name directly. Use find_athletes for partial or ambiguous names. " +
