@@ -29,7 +29,14 @@ const leaderboardSearchFields = new Map();
 const flagTeamsByField = new WeakMap();
 const flagSearchRows = new Map();
 // A flag's board links back to its own row in the flag table.
-let arrivingFlagTeam = decodeURIComponent(location.hash.slice(1)).startsWith('flag-team-') ? decodeURIComponent(location.hash.slice(1)) : '';
+let arrivingFlagTeam = '';
+if (location.hash.startsWith('#flag-team-')) {
+    try {
+        arrivingFlagTeam = decodeURIComponent(location.hash.slice(1));
+    } catch {
+        // An incomplete escape is not a team link. Leave the board usable.
+    }
+}
 let athletesOrderedByPace;
 let athletesOrderedByBortzPace;
 const isAthleteDialogOnlyRuntime = runtimeRoot.dataset.athleteDialogOnly === 'true';

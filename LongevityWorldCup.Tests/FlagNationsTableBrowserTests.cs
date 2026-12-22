@@ -32,6 +32,18 @@ public sealed class FlagNationsTableBrowserTests(PlaywrightBrowserFixture browse
         return (context, page);
     }
 
+    [Theory]
+    [InlineData(390, "#100%")]
+    [InlineData(1280, "#flag-team-%E0%A4")]
+    public async Task MalformedFragment_LeavesTheFlagTableInteractive(int width, string fragment)
+    {
+        var (context, page) = await OpenAsync(width, 844, false, "/leaderboard?group=flags" + fragment);
+        await using var _ = context;
+        var team = page.Locator(".flag-team").First;
+        await team.Locator("summary").ClickAsync();
+        await Assertions.Expect(team.Locator(".flag-team-athletes")).ToBeVisibleAsync();
+    }
+
     private static double Number(string value) => double.Parse(value, CultureInfo.InvariantCulture);
 
     [Theory]
