@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Playwright;
 using Xunit;
 using Xunit.Abstractions;
@@ -290,6 +291,33 @@ public sealed class ProfileDraftBrowserTests(
         await page.Locator("#resetProfileDraftButton").ClickAsync();
         await page.GotoAsync("/dashboard");
         Assert.Equal(1, dialogs);
+    }
+
+    [Fact]
+    public async Task ProfileEdit_DoesNotAdoptAnotherAthletesReviewEmail()
+    {
+        await using var context = await CreateContextAsync(390);
+        await context.RouteAsync("**/api/application/application", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """{"success":true,"paymentRequired":false}"""
+        }));
+        var page = await OpenEditorAsync(context);
+        await page.EvaluateAsync("""
+            () => {
+                const athlete = JSON.parse(sessionStorage.selectedAthlete);
+                athlete.MediaContact = '@alex';
+                sessionStorage.selectedAthlete = JSON.stringify(athlete);
+            }
+            """);
+        await page.ReloadAsync();
+        await page.Locator("#whyDisplayInput").FillAsync("More time with my family.");
+        await page.EvaluateAsync("localStorage.setItem('contactEmail', 'other@example.test')");
+        var request = await page.RunAndWaitForRequestAsync(() => page.Locator("#submitButton").ClickAsync(), "**/api/application/application");
+        using var payload = JsonDocument.Parse(request.PostData!);
+        Assert.Null(payload.RootElement.GetProperty("accountEmail").GetString());
+        await page.Locator("#custom-alert-close").ClickAsync();
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("the email address you provided");
+        Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('contactEmailFor:Alex Morgan')"));
     }
 
     [Fact]

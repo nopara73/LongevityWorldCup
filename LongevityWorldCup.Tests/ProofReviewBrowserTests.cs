@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Playwright;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
@@ -732,6 +733,25 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
     {
         await page.Locator("#proofPicInput").SetInputFilesAsync(files);
         await page.WaitForFunctionAsync("() => !document.querySelector('#proofPicInput').disabled");
+    }
+
+    [Fact]
+    public async Task ResultUpload_DoesNotAdoptAnotherAthletesReviewEmail()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await PrepareAsync(context, onboarding: false);
+        await context.RouteAsync("**/api/application/application", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """{"success":true,"paymentRequired":false}"""
+        }));
+        await page.EvaluateAsync("sessionStorage.setItem('contactEmail', 'earlier@example.test')");
+        await UploadAsync(page, await CreatePagesAsync(1));
+        var request = await page.RunAndWaitForRequestAsync(() => page.Locator("#submitButton").ClickAsync(), "**/api/application/application");
+        using var payload = JsonDocument.Parse(request.PostData!);
+        Assert.Null(payload.RootElement.GetProperty("accountEmail").GetString());
+        await page.Locator("#custom-alert-close").ClickAsync();
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("the email address you provided");
+        Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('contactEmailFor:Proof Review Test')"));
     }
 
     [Theory]
