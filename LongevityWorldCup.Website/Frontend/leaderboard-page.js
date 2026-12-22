@@ -7130,6 +7130,12 @@ function createResultChange(measure, indices) {
     const change = document.createElement('span');
     change.className = 'biomarker-overview-change';
     change.dataset.direction = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
+    // A biomarker change that scores better wears the colour of the clock it helps.
+    const better = delta && !measure.clock ? resultChangeBetter(measure, first, latest) : '';
+    if (better) {
+        change.dataset.better = better;
+        if (better === 'bortz') change.style.setProperty('--result-better', 'var(--athlete-modal-chart-bortz)');
+    }
     const magnitude = precision <= 12 ? Math.abs(delta).toFixed(precision) : String(Math.abs(delta));
     change.textContent = delta === 0 ? '±0' : `${delta > 0 ? '+' : '−'}${magnitude}`;
     change.setAttribute('role', 'img');
@@ -7306,6 +7312,71 @@ function toggleResultDetail(history, measure, row, detail, button) {
     };
 }
 
+// The clocks a change between two readings scores better on, after their
+// caps: 'bortz', 'pheno' or 'both'; '' when it helps neither or pulls the
+// clocks apart. A clock itself is better younger.
+function resultChangeBetter(measure, from, to) {
+    const rules = measure.clock ? [{ clock: measure.clock, higher: false }] : resultScoringRules(measure);
+    const before = Number(from);
+    const after = Number(to);
+    if (!rules.length || !Number.isFinite(before) || !Number.isFinite(after)) return '';
+    let better = '';
+    let worse = false;
+    for (const { clock, higher, cap, byCount } of rules) {
+        const scored = value => byCount || !Number.isFinite(cap) ? value : higher ? Math.min(value, cap) : Math.max(value, cap);
+        const delta = scored(after) - scored(before);
+        if (!delta) continue;
+        if ((delta > 0) === higher) better = better && better !== clock ? 'both' : clock;
+        else worse = true;
+    }
+    return worse ? '' : better;
+}
+
+// A reading's place on the marker's own lane: the athlete's range, padded,
+// with a clock cap marked when it falls inside.
+function resultHistoryScale(measure, numbers) {
+    let min = Math.min(...numbers);
+    let max = Math.max(...numbers);
+    const pad = (max - min) * .12 || Math.abs(max) * .05 || 1;
+    min -= pad;
+    max += pad;
+    const at = value => (value - min) / (max - min) * 100;
+    const cap = resultScoringRules(measure).find(rule => !rule.byCount && rule.cap >= min && rule.cap <= max)?.cap;
+    return { at, cap: cap == null ? null : at(cap) };
+}
+
+function createResultHistoryStep(measure, scale, previous, reading, order) {
+    const lane = document.createElement('span');
+    lane.className = 'result-history-lane';
+    lane.setAttribute('aria-hidden', 'true');
+    const to = scale.at(reading.value);
+    const from = previous ? scale.at(previous.value) : to;
+    lane.style.setProperty('--to', `${to}%`);
+    lane.style.setProperty('--from', `${from}%`);
+    lane.style.setProperty('--order', String(Math.min(order, 12)));
+    if (scale.cap != null) {
+        const cap = document.createElement('span');
+        cap.className = 'result-history-cap';
+        cap.style.left = `${scale.cap}%`;
+        lane.appendChild(cap);
+    }
+    if (previous && from !== to) {
+        const step = document.createElement('span');
+        step.className = 'result-history-step';
+        step.style.left = `${Math.min(from, to)}%`;
+        step.style.width = `${Math.abs(to - from)}%`;
+        step.style.transformOrigin = from < to ? 'left center' : 'right center';
+        const better = resultChangeBetter(measure, previous.value, reading.value);
+        if (better) step.dataset.better = better;
+        if (better === 'bortz') step.style.setProperty('--result-better', 'var(--athlete-modal-chart-bortz)');
+        lane.appendChild(step);
+    }
+    const dot = document.createElement('span');
+    dot.className = 'result-history-dot' + (previous ? '' : ' is-baseline');
+    lane.appendChild(dot);
+    return lane;
+}
+
 function createResultHistoryTable(history, measure) {
     const table = document.createElement('table');
     table.className = 'biomarker-history-table';
@@ -7321,7 +7392,15 @@ function createResultHistoryTable(history, measure) {
     heading.lastElementChild.append(' ', resultUnit(`(${measure.unit})`));
     const body = table.createTBody();
     const latest = measure.values.findLastIndex(isBiomarkerHistoryValue);
+    // The marker's own story starts at its first reading. Each reading sits on
+    // a lane scaled to the athlete's range and steps from the reading before.
+    const first = measure.values.findIndex(isBiomarkerHistoryValue);
+    const numbers = measure.values.filter(isBiomarkerHistoryValue).map(Number).filter(Number.isFinite);
+    const scale = numbers.length ? resultHistoryScale(measure, numbers) : null;
+    let previous = null;
+    let order = 0;
     history.labels.forEach((date, index) => {
+        if (first > 0 && index < first) return;
         const row = body.insertRow();
         row.classList.toggle('is-latest', index === latest);
         const cell = document.createElement('th');
@@ -7333,7 +7412,17 @@ function createResultHistoryTable(history, measure) {
         row.appendChild(cell);
         const result = row.insertCell();
         result.textContent = formatResultValue(measure, index, date);
+        const value = Number(measure.values[index]);
         if (!isBiomarkerHistoryValue(measure.values[index])) result.setAttribute('aria-label', 'Not available');
+        else if (scale && Number.isFinite(value)) {
+            const reading = document.createElement('span');
+            reading.className = 'result-history-reading';
+            const figure = document.createElement('span');
+            figure.textContent = result.textContent;
+            reading.append(createResultHistoryStep(measure, scale, previous, { value }, order++), figure);
+            result.replaceChildren(reading);
+            previous = { value };
+        }
     });
     return table;
 }
