@@ -7304,7 +7304,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 const retained = note.images.filter(image => !removed.includes(photoName(image)));
                 if (result.participant.id !== note.participantId ||
                     (updated && (updated.participantId !== note.participantId || updated.challengeDay !== note.challengeDay)) ||
-                    textareaText(updated?.note) !== body ||
+                    (updated ? !confirmsDiscussionCaption(original, body, updated.note) : !!body) ||
                     !confirmsDiscussionPhotos(updated?.images, retained.length + files.length, removed)) {
                     throw new Error("Couldn’t confirm the changes. Your draft is kept.");
                 }
@@ -7363,6 +7363,11 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             data.append("photos", photo, photo.name);
         });
         return data;
+    }
+
+    function confirmsDiscussionCaption(original: string, submitted: string, saved: string | null): boolean {
+        // For a photo-only edit the server keeps any newer caption from another tab.
+        return submitted === original || textareaText(saved) === submitted;
     }
 
     function confirmsDiscussionPhotos(images: CheckInImage[] = [], minimum: number, removed: string[] = []): boolean {
@@ -7883,12 +7888,11 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 const draft = readStoredDiscussionDraft(value, owner);
                 if (!draft) continue;
                 const saved = findDiscussionReply(draft.editReplyId || draft.replyId);
-                if (saved && textareaText(saved.body) === draft.body.trim()) {
-                    if (draft.editReplyId) {
-                        const removalPending = saved.images?.some(image => draft.removedPhotoNames?.includes(photoName(image)));
-                        if (!draft.needsPhotos && !removalPending) continue;
-                    } else if ((saved.replyToId || null) === draft.replyToId) continue;
-                }
+                if (saved && draft.editReplyId) {
+                    const removalPending = saved.images?.some(image => draft.removedPhotoNames?.includes(photoName(image)));
+                    if (!draft.needsPhotos && !removalPending &&
+                        confirmsDiscussionCaption(draft.originalBody, draft.body.trim(), saved.body)) continue;
+                } else if (saved && textareaText(saved.body) === draft.body.trim() && (saved.replyToId || null) === draft.replyToId) continue;
                 discussionDrafts.set(draft.key, draft);
             }
             const active = typeof stored.active === "string" ? discussionDrafts.get(stored.active) : null;
@@ -8882,7 +8886,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 } else updated = await postJson(`${API}/discussion/replies/edit`, payload);
                 if (accessToken !== currentAccessToken || participantState?.participant.id !== draft.participantId) return;
                 if (updated.id !== draft.editReplyId || updated.participantId !== draft.participantId || updated.isDeleted ||
-                    textareaText(updated.body) !== body ||
+                    !confirmsDiscussionCaption(draft.originalBody, body, updated.body) ||
                     !confirmsDiscussionPhotos(updated.images, keptReplyPhotos(draft).length + (draft.photos?.length || 0), draft.removedPhotoNames)) {
                     throw invalidApiResponse(`${API}/discussion/replies/edit`);
                 }
