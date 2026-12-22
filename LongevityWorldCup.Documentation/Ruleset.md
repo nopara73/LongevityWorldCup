@@ -78,6 +78,8 @@ If your lab reports an absolute lymphocyte count, the calculator uses your white
 ![Biomarkers used in pheno age calculation and their common laboratory names](https://github.com/user-attachments/assets/4770485d-440c-4ce6-be6a-b547798696c3)
 
 #### From which biomarkers can I calculate my [bortz age](https://www.nature.com/articles/s42003-023-05456-z)?
+The bortz model uses the 21 markers below. The Pro form also needs your white blood cell count (WBC) to convert monocyte and neutrophil percentages into counts. That makes 22 measurements from one draw.
+
 - Albumin
 - Alkaline Phosphatase (ALP)
 - Urea
