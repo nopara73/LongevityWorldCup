@@ -84,6 +84,7 @@ interface BioageDraftField {
     checked?: boolean;
     customDate?: boolean;
     manualUnit?: boolean;
+    movedFrom?: number;
     selectedIndex?: number;
     value: string;
 }
@@ -134,7 +135,7 @@ interface LwcBioageFlowApi {
     restoreReportedCrp: (report: unknown) => void;
     beginCalculation: () => void;
     flushLiveInstrument: () => boolean;
-    canAutoCorrectUnit: (select: HTMLSelectElement) => boolean;
+    correctBiomarkerUnits: () => void;
     bindLiveInstrument: (options: BioageLiveInstrumentOptions) => void;
     isLiveInstrumentBound: () => boolean;
     readBiomarkerModelValue: (inputId: string, clock: BioageClock, useReference?: boolean) => number;
@@ -345,6 +346,99 @@ interface Window {
 
     function canAutoCorrectUnit(select: HTMLSelectElement): boolean {
         return !explicitUnits.has(select);
+    }
+
+    // Where laboratory values usually land in each unit. A value outside its
+    // unit's band does not fit; when it fits exactly one other unit, that is the
+    // unit on the sheet. Units with the same numbers share a band, and a band
+    // marked false is only ever chosen by hand.
+    type BioageUnitBand = readonly [units: readonly string[], low: number, high: number, guess?: false];
+    const BIOAGE_COUNT_UNITS = ['10⁹/L', '10³/µL'];
+    const bioageUnitBands: Readonly<Record<string, readonly BioageUnitBand[]>> = {
+        wbc: [[BIOAGE_COUNT_UNITS, 1, 50]],
+        lymphocyte: [[['%'], 5, 80], [BIOAGE_COUNT_UNITS, 0.1, 10]],
+        neutrophil_percentage: [[['%'], 15, 95], [BIOAGE_COUNT_UNITS, 0.3, 30]],
+        monocyte_percentage: [[['%'], 1.5, 30], [BIOAGE_COUNT_UNITS, 0.02, 3]],
+        rbc: [[['10¹²/L', '10⁶/µL'], 2, 8]],
+        mcv: [[['fL'], 50, 150]],
+        mch: [[['pg'], 15, 50]],
+        rdw: [[['%'], 8, 30]],
+        albumin: [[['g/L'], 10, 69], [['g/dL'], 1, 6.9]],
+        alt: [[['U/L'], 4, 2000], [['µkat/L'], 0.05, 3]],
+        alp: [[['U/L'], 15, 2000], [['µkat/L'], 0.2, 5]],
+        ggt: [[['U/L'], 3, 2000], [['µkat/L'], 0.03, 2.9]],
+        urea: [[['Urea (mmol/L)'], 1, 40], [['Urea (mg/dL)'], 10, 240], [['BUN (mg/dL)'], 7.5, 110]],
+        creatinine: [[['µmol/L'], 20, 1500], [['mg/dL'], 0.2, 15]],
+        cystatin_c: [[['mg/L'], 0.3, 8], [['mg/dL'], 0.02, 0.29]],
+        glucose: [[['mmol/L'], 2, 30], [['mg/dL'], 30, 600]],
+        hba1c: [[['mmol/mol (IFCC)'], 15, 200], [['%'], 3, 20], [['eAG (mmol/L)'], 3, 30, false], [['eAG (mg/dL)'], 50, 500, false]],
+        cholesterol: [[['mmol/L'], 1, 15], [['mg/dL'], 50, 600]],
+        apoa1: [[['g/L'], 0.3, 4], [['mg/dL'], 30, 400]],
+        crp: [[['mg/L'], 0.01, 300], [['mg/dL'], 0.001, 30]],
+        shbg: [[['nmol/L'], 5, 250], [['µg/dL'], 0.15, 8]],
+        vitamin_d: [[['nmol/L'], 10, 400], [['ng/mL', 'µg/L'], 4, 160]]
+    };
+    const bioageUnitBandAliases: Readonly<Record<string, string>> = { lymphocyte_percentage: 'lymphocyte', ap: 'alp', rcdw: 'rdw' };
+    const BIOAGE_DIFFERENTIALS = new Set(['lymphocyte', 'neutrophil_percentage', 'monocyte_percentage']);
+
+    interface BioageUnitFit {
+        // fits: the selected unit holds it; switch: exactly one other unit does;
+        // far: neither, or the unit was chosen by hand.
+        state: 'fits' | 'switch' | 'far';
+        target?: number;
+    }
+
+    function readBioageUnitFit(input: HTMLInputElement, select: HTMLSelectElement): BioageUnitFit | null {
+        const field = bioageUnitBandAliases[input.id] ?? input.id;
+        const bands = bioageUnitBands[field];
+        const value = parseBiomarkerInput(input.value);
+        if (!bands || !input.value.trim() || !Number.isFinite(value) || value <= 0) return null;
+        const bandOf = (option: HTMLOptionElement | undefined) => {
+            const text = normalizeUnitText(option?.textContent);
+            return bands.find(([units]) => units.includes(text));
+        };
+        // A count is part of the white cells, so it stays below their total.
+        const wbc = BIOAGE_DIFFERENTIALS.has(field)
+            ? parseBiomarkerInput((document.getElementById('wbc') as HTMLInputElement | null)?.value ?? '')
+            : NaN;
+        const holds = (band: BioageUnitBand) => value >= band[1] && value <= band[2]
+            && !(band[0] === BIOAGE_COUNT_UNITS && Number.isFinite(wbc) && wbc > 0 && value >= wbc);
+        const selected = bandOf(select.options[select.selectedIndex]);
+        if (!selected) return null;
+        if (holds(selected)) return { state: 'fits' };
+        const others = bands.filter(band => band !== selected && band[3] !== false && holds(band));
+        const target = others.length === 1
+            ? Array.from(select.options).findIndex(option => bandOf(option) === others[0])
+            : -1;
+        return target >= 0 && canAutoCorrectUnit(select) ? { state: 'switch', target } : { state: 'far' };
+    }
+
+    // One check for every unit control: a value that fits only another unit
+    // moves the control there, and the control keeps showing it was moved.
+    function correctBiomarkerUnits(): void {
+        document.querySelectorAll<HTMLSelectElement>('.biomarker-card-content .input-group select[id$="Unit"]').forEach(select => {
+            const input = getBiomarkerInputForUnitSelect(select);
+            const group = select.closest<HTMLElement>('.input-group');
+            if (!input || !group) return;
+            if (!input.value.trim() || explicitUnits.has(select)) markMovedUnit(group, null);
+            const fit = readBioageUnitFit(input, select);
+            if (fit?.state !== 'switch' || fit.target === undefined) return;
+            // Moving back to where it started is no longer a move.
+            const from = group.dataset.bioageUnitFrom ?? String(select.selectedIndex);
+            select.selectedIndex = fit.target;
+            updateBiomarkerExamplePlaceholder(select);
+            markMovedUnit(group, from === String(fit.target) ? null : from);
+        });
+    }
+
+    function markMovedUnit(group: HTMLElement, from: string | null): void {
+        if (from === null) {
+            delete group.dataset.bioageUnit;
+            delete group.dataset.bioageUnitFrom;
+            return;
+        }
+        group.dataset.bioageUnit = 'auto';
+        group.dataset.bioageUnitFrom = from;
     }
 
     function fillPanelValues(clock: BioageClock, read: (key: string) => unknown): void {
@@ -1080,6 +1174,8 @@ interface Window {
             if (control instanceof HTMLSelectElement) {
                 field.selectedIndex = control.selectedIndex;
                 if (explicitUnits.has(control)) field.manualUnit = true;
+                const movedFrom = control.closest<HTMLElement>('.input-group')?.dataset.bioageUnitFrom;
+                if (!field.manualUnit && movedFrom !== undefined) field.movedFrom = Number(movedFrom);
             }
             fields[control.id] = field;
         });
@@ -1149,6 +1245,8 @@ interface Window {
 
         if (control instanceof HTMLSelectElement) {
             if (field.manualUnit === true) explicitUnits.add(control);
+            const group = control.closest<HTMLElement>('.input-group');
+            if (group) markMovedUnit(group, Number.isInteger(field.movedFrom) ? String(field.movedFrom) : null);
             const selectedIndex = Number(field.selectedIndex);
             // Unit labels can share a value. Retain the exact option when it
             // still matches, and follow the saved value when options move.
@@ -1389,7 +1487,9 @@ interface Window {
     }
 
     function syncBiomarkerFieldFeel(card: HTMLElement, input: HTMLInputElement, justCompleted: boolean): void {
-        const far = isBiomarkerValueFarFromExample(input);
+        const unit = document.getElementById(`${input.id}Unit`);
+        const fit = unit instanceof HTMLSelectElement ? readBioageUnitFit(input, unit) : null;
+        const far = fit ? fit.state === 'far' : isBiomarkerValueFarFromExample(input);
         const wasFar = card.dataset.bioageRange === 'far';
         if (far) setAttributeIfChanged(card, 'data-bioage-range', 'far');
         else delete card.dataset.bioageRange;
@@ -1706,6 +1806,8 @@ interface Window {
             if (!controller.restoring) clearStoredBiomarkerHandoff();
             if (!controller.restoring && event.target instanceof HTMLSelectElement && event.target.id.endsWith('Unit')) {
                 explicitUnits.add(event.target);
+                const group = event.target.closest<HTMLElement>('.input-group');
+                if (group) markMovedUnit(group, null);
             }
             captureBioageDraftEdit(controller, event.target);
             syncBiomarkerCompletion(controller);
@@ -3161,7 +3263,7 @@ interface Window {
     window.LwcBioageFlow = {
         beginCalculation,
         flushLiveInstrument,
-        canAutoCorrectUnit,
+        correctBiomarkerUnits,
         bindLiveInstrument,
         isLiveInstrumentBound,
         readBiomarkerModelValue,

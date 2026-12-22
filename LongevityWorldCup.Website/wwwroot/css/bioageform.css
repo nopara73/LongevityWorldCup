@@ -2717,6 +2717,7 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
 :is(#phenoAgeForm, #bortzAgeForm).bioage-live-instrument #lwc-step-2 .biomarker-card[data-bioage-range="far"] .input-group :is(select, .bioage-fixed-unit) {
     background: var(--lwc-warning-soft, #fff4d6);
     color: var(--lwc-warning, #9a6700);
+    box-shadow: inset 0 -3px 0 var(--lwc-warning, #9a6700) !important;
 }
 
 :is(#phenoAgeForm, #bortzAgeForm).bioage-live-instrument #lwc-step-2 .biomarker-card[data-bioage-range="far"] .toggle-icon {
@@ -2743,6 +2744,15 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
 :is(#phenoAgeForm, #bortzAgeForm).bioage-live-instrument #lwc-step-2 .input-group.bioage-unit--auto :is(select, .bioage-fixed-unit) {
     background: var(--lwc-accent, #087685);
     color: var(--lwc-on-accent, #fff);
+}
+
+/* A unit the calculator moved to keeps saying so until it is chosen by hand:
+   the cap stays tinted and underlined, the way an unlikely unit is in amber. */
+:is(#phenoAgeForm, #bortzAgeForm).bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-content .input-group[data-bioage-unit="auto"] select {
+    background-color: color-mix(in srgb, var(--lwc-accent, #087685) 14%, var(--bioage-band));
+    color: var(--lwc-accent-hover, #065d68);
+    box-shadow: inset 0 -3px 0 var(--lwc-accent, #087685) !important;
+    transition: background-color var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), color var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
 }
 
 /* ---- Result as a live readout ------------------------------------------ */

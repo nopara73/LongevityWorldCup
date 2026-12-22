@@ -660,6 +660,46 @@ public sealed class BioageLiveInstrumentBrowserTests(
     }
 
     [Theory]
+    [InlineData("pheno", "lymphocyte")]
+    [InlineData("bortz", "lymphocyte_percentage")]
+    public async Task DifferentialCount_MovesItsUnitVisiblyAndIsNeverReadAsAPercentage(string clock, string lymphocyte)
+    {
+        await using var context = await NewContextAsync();
+        var page = await context.NewPageAsync();
+        await page.GotoAsync($"/{clock}-age");
+        await FillBioageStepOneAsync(page, "2026-09-01");
+        var value = page.Locator(".bioage-live-readout__value");
+        var selected = page.Locator($"#{lymphocyte}Unit option:checked");
+        var group = page.Locator($".input-group:has(#{lymphocyte}Unit)");
+        var card = page.Locator($".biomarker-card:has(#{lymphocyte})");
+
+        // A count from the sheet moves the unit, and the unit keeps showing it moved, through a reload.
+        await page.Locator("#wbc").FillAsync("6");
+        await page.Locator($"#{lymphocyte}").FillAsync("1.8");
+        await Assertions.Expect(selected).ToHaveTextAsync("10⁹/L");
+        await Assertions.Expect(group).ToHaveAttributeAsync("data-bioage-unit", "auto");
+        await Assertions.Expect(card).Not.ToHaveAttributeAsync("data-bioage-range", "far");
+        await page.WaitForFunctionAsync("([clock, id]) => JSON.parse(sessionStorage.getItem(`bioageDraft:${clock}:v1`))?.fields?.[`${id}Unit`]?.movedFrom === 0", new[] { clock, lymphocyte });
+        await page.ReloadAsync();
+        await Assertions.Expect(selected).ToHaveTextAsync("10⁹/L");
+        await Assertions.Expect(group).ToHaveAttributeAsync("data-bioage-unit", "auto");
+        await Assertions.Expect(value).ToHaveTextAsync(new System.Text.RegularExpressions.Regex(@"^\d+\.\d$"));
+        var counted = await value.InnerTextAsync();
+
+        // 1.8 of 6 is the same reading as 30 %, entered under a unit chosen by hand.
+        await page.Locator($"#{lymphocyte}Unit").SelectOptionAsync(new SelectOptionValue { Label = "%" });
+        await page.Locator($"#{lymphocyte}").FillAsync("30");
+        await Assertions.Expect(value).ToHaveTextAsync(counted);
+        await Assertions.Expect(group).Not.ToHaveAttributeAsync("data-bioage-unit", "auto");
+
+        // A hand-picked unit is never overruled: the count stays % and the field turns amber.
+        await page.Locator($"#{lymphocyte}").FillAsync("1.8");
+        await Assertions.Expect(card).ToHaveAttributeAsync("data-bioage-range", "far");
+        await Assertions.Expect(value).Not.ToHaveTextAsync(counted);
+        await Assertions.Expect(selected).ToHaveTextAsync("%");
+    }
+
+    [Theory]
     [InlineData("pheno")]
     [InlineData("bortz")]
     public async Task UpdateMode_KeepsItsExplicitCalculationAndExistingPresentation(string clock)
