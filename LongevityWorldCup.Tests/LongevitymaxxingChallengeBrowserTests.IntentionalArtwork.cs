@@ -28,8 +28,8 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         {
             await page.GotoAsync("/longevitymaxxing", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
             var image = page.Locator(".lmx-participant-avatar.placeholder img:visible").First;
-            await image.ScrollIntoViewIfNeededAsync();
-            await image.EvaluateAsync("async image=>{await image.decode();window.decodedArtwork=image}");
+            await image.EvaluateAsync("image => { window.decodedArtwork = image; }");
+            await ScrollToAndDecodeImageAsync(image);
             var source = await image.GetAttributeAsync("src");
             var responseTask = page.WaitForResponseAsync(response => new Uri(response.Url).AbsolutePath == "/api/data/athletes");
             releaseDirectory.TrySetResult();
@@ -92,7 +92,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             var image = row.Locator(".lmx-participant-avatar img");
             var approved = await page.Locator("meta[name='lwc-athlete-placeholder']").GetAttributeAsync("content");
             await Assertions.Expect(image).ToHaveAttributeAsync("src", approved!);
-            await image.EvaluateAsync("image=>image.decode()");
+            await ScrollToAndDecodeImageAsync(image);
             var pixels = await EventPortraitSemanticsBrowserTests.CaptureSettledLogoAsync(image);
             var crop = await image.EvaluateAsync<string>("image=>{const s=getComputedStyle(image);return JSON.stringify([s.objectFit,s.objectPosition,s.filter,s.transform,s.borderRadius])}");
             await page.AddScriptTagAsync(new() { Url = "/js/portrait-system.js?intentional-artwork-probe=1" });
