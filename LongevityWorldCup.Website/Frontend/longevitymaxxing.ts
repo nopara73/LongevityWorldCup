@@ -2136,8 +2136,12 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const eligibleKeys = new Set(state.eligibleDays.map(day => checkInDraftKey(day, state.participant.id)));
         if (discussionFeedOwner === state.participant.id)
             for (const form of discussionPostEditors.values()) eligibleKeys.add(checkInDayKey(form));
+        const sameParticipant = participantState?.participant.id === state.participant.id;
         for (const key of new Set([...checkInDrafts.keys(), ...pendingNotePhotos.keys(), ...checkInResetUndo.keys(), ...checkInErrors.keys(), ...checkInSubmissions.keys()])) {
             if (eligibleKeys.has(key)) continue;
+            // A timezone change can temporarily hide a day. Its draft, photos and
+            // retry state still belong to that participant and date until they return.
+            if (sameParticipant && (checkInDrafts.has(key) || checkInResetUndo.has(key) || checkInSubmissions.has(key))) continue;
             checkInDrafts.delete(key);
             checkInResetUndo.delete(key);
             checkInErrors.delete(key);
