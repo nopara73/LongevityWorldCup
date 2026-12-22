@@ -558,8 +558,14 @@ public sealed class GuessMyAgeCelebrationBrowserTests(
                     window.positionGmaRevealBubble(bubble, actualAge);
                     return true;
                 };
-                HTMLCanvasElement.prototype.getContext = () => {
-                    throw new Error('Synthetic jackpot renderer failure');
+                const getContext = HTMLCanvasElement.prototype.getContext;
+                window.jackpotRendererAttempts = 0;
+                HTMLCanvasElement.prototype.getContext = function (...args) {
+                    if (this.classList.contains('gma-exact-confetti-canvas')) {
+                        window.jackpotRendererAttempts++;
+                        throw new Error('Synthetic jackpot renderer failure');
+                    }
+                    return getContext.apply(this, args);
                 };
                 const range = document.getElementById('gmaRange');
                 range.value = '41';
@@ -571,6 +577,7 @@ public sealed class GuessMyAgeCelebrationBrowserTests(
         await page.Locator("#guessAgeContainer .gma-btn--primary").ClickAsync();
         await page.GetByText("Bullseye!", new PageGetByTextOptions { Exact = true }).WaitForAsync();
 
+        Assert.Equal(1, await page.EvaluateAsync<int>("window.jackpotRendererAttempts"));
         var statusCopy = await page.Locator("#gmaStatus").InnerTextAsync();
         Assert.Contains("Actual age: 41", statusCopy);
         Assert.Contains("Bullseye!", statusCopy);
