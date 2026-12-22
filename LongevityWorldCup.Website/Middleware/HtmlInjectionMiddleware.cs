@@ -1076,7 +1076,30 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 return leagueSeo;
             }
 
+            if (TryGetBadgeBurstSeoMeta(context, baseSeo, out var badgeSeo))
+            {
+                return badgeSeo;
+            }
+
             return baseSeo;
+        }
+
+        // A group of badges shared from Highlights previews as the whole group.
+        private bool TryGetBadgeBurstSeoMeta(HttpContext context, SeoMeta baseSeo, out SeoMeta seo)
+        {
+            seo = baseSeo;
+            if (baseSeo.CanonicalPath != "/events" || context.Request.Query["badges"] is not { Count: 1 } ids) return false;
+            var images = context.RequestServices.GetService<BadgeBurstOgImageService>();
+            if (images?.Find(ids.ToString().Trim()) is not { } burst || images.Plan(burst) is not { } card) return false;
+            seo = baseSeo with
+            {
+                PageTitle = BuildPreviewTitle(card.Headline),
+                OgTitle = card.Headline,
+                OgDescription = string.Join(" · ", burst.Names),
+                OgImageUrl = images.ImageUrl(SiteBaseUrl, card),
+                OgUrl = SiteBaseUrl + burst.Path
+            };
+            return true;
         }
 
         private SeoMeta GetBaseSeoMeta(string requestPath)

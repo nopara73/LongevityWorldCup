@@ -633,6 +633,39 @@ main.event-board-page {
     }
 }
 
+/* A group of badges shares through the share sheet; its glyph answers a copy as the sheet's own trigger does. */
+.event-board-page .events-board .event-permalink[data-lwc-share] > i {
+    grid-area: 1 / 1;
+    transition: opacity var(--lwc-motion-fast, 140ms) ease;
+}
+
+.event-board-page .events-board .event-permalink[data-lwc-share].is-copied > .lwc-share-trigger__share {
+    opacity: 0;
+}
+
+.event-board-page .events-board .event-permalink[data-lwc-share].is-copied > .lwc-share-trigger__done {
+    opacity: 1;
+    transform: none;
+}
+
+/* A shared group lands whole and marked, like any linked highlight. */
+.event-board-page .events-board tr.main-row.is-linked {
+    background-color: color-mix(in srgb, var(--events-header-action) 10%, transparent);
+    box-shadow: inset 3px 0 0 var(--lwc-accent);
+}
+
+/* Its badges open out as the row comes into view: the ones the sender saw folded away too. */
+.event-board-page .events-board tr.main-row.is-unfolding.is-visible .badge-class {
+    animation: event-group-unfold 200ms var(--lwc-ease-enter, cubic-bezier(.2, .8, .2, 1)) calc(min(var(--i, 0), 8) * 12ms) both;
+}
+
+@keyframes event-group-unfold {
+    from {
+        opacity: 0;
+        transform: scale(.6);
+    }
+}
+
 /* The story reads straight down the message column. */
 .event-board-page .events-board tbody tr.custom-event-details,
 .event-board-page .events-board tbody tr.custom-event-row.is-open + tr.custom-event-details {

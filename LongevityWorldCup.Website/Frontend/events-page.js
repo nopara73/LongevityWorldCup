@@ -161,8 +161,16 @@ const eventsPageAssets = document.currentScript.dataset;
     function getRequestedEventId(){
         try{
             const url=new URL(window.location.href);
-            const id=url.searchParams.get("event");
+            const id=url.searchParams.get("event")||url.searchParams.get("badges");
             return id?String(id).trim():"";
+        }catch(_){
+            return "";
+        }
+    }
+    // A shared group of badges names its row by the row's first award.
+    function getRequestedBadgesId(){
+        try{
+            return String(new URL(window.location.href).searchParams.get("badges")||"").trim();
         }catch(_){
             return "";
         }
@@ -194,6 +202,11 @@ const eventsPageAssets = document.currentScript.dataset;
             link.classList.remove('is-copied');
             icon.classList.replace('fa-check', 'fa-link');
         }, 1800);
+    }
+    // A group of badges shares as the group: its own link, card and sentence.
+    function shareGroup(id, title) {
+        const path = '/events?badges=' + encodeURIComponent(id);
+        return `<a class="event-permalink" href="${esc(path)}" target="_top" data-lwc-share data-share-url="${esc(path)}" data-share-title="${esc(title)}" data-share-image="${esc('/og/badges/' + encodeURIComponent(id) + '.png')}" aria-label="Share" aria-haspopup="dialog" aria-expanded="false"><i class="fa-solid fa-share-nodes lwc-share-trigger__share" aria-hidden="true"></i><i class="fa-solid fa-check lwc-share-trigger__done" aria-hidden="true"></i></a>`;
     }
     function renderCustomMarkupWithBreaks(text){return window.CustomEventMarkup.renderWebpageMarkupWithBreaks(text, eventBoardMarkupOptions);}
     function startOfLocalDay(d){return new Date(d.getFullYear(),d.getMonth(),d.getDate());}
@@ -2193,6 +2206,8 @@ const eventsPageAssets = document.currentScript.dataset;
             let msgHtml = "";
             let measureHtml = "";
             let overflowBadgeHtml = '';
+            let groupShare = '';
+            let linkedGroup = false;
             let roster = null;
 
             if (r.crowd) {
@@ -2275,7 +2290,9 @@ const eventsPageAssets = document.currentScript.dataset;
                         : items;
 
                     const totalCount = Number.isFinite(r.totalBadgeCount) ? r.totalBadgeCount : orderedItems.length;
-                    const visibleItems = pickRepresentativeBadgeItems(orderedItems, 4);
+                    // The group someone shared arrives whole.
+                    linkedGroup = chapters && !isLost && !!r.id && r.id === getRequestedBadgesId();
+                    const visibleItems = linkedGroup ? orderedItems : pickRepresentativeBadgeItems(orderedItems, 4);
                     const icons = visibleItems.map(it => renderBadgeBubbleForLabel(String(it.label || "badge"), a, it.leagueCategory||null, it.leagueValue||null, it.place??null)).join(" ");
                     const moreCount = totalCount - visibleItems.length;
                     overflowBadgeHtml = orderedItems.filter(item => !visibleItems.includes(item))
@@ -2289,6 +2306,7 @@ const eventsPageAssets = document.currentScript.dataset;
                         msgHtml = `${nameWithRank} lost <strong class="count-accent">${totalCount}</strong> badges: ${icons}${moreLink}`;
                     }else{
                         msgHtml = `${nameWithRank} bagged <strong class="count-accent">${totalCount}</strong> new badges: ${icons}${moreLink}`;
+                        if (chapters && r.id) groupShare = shareGroup(r.id, `${name} bagged ${totalCount} new badges`);
                     }
                 } else {
                     if(isSolo){
@@ -2589,12 +2607,22 @@ const eventsPageAssets = document.currentScript.dataset;
             if (r.primarySlug) tr.dataset.primarySlug = String(r.primarySlug);
             if (r.homepageHighlightSelection) tr.dataset.highlightSelection = String(r.homepageHighlightSelection);
             if (r.crowd) msgHtml += `<button class="custom-event-expander" type="button" aria-expanded="false" aria-controls="${esc(detailsId)}" aria-label="Show details" title="Show details"></button>`;
-            if (chapters && r.id && !isCustomEvent) msgHtml += permalink('/events?event=' + encodeURIComponent(r.id));
+            if (chapters && r.id && !isCustomEvent) msgHtml += groupShare || permalink('/events?event=' + encodeURIComponent(r.id));
             tr.innerHTML =
                 `<td class="col-avatar"><div class="athlete-td">${avatarHtml}</div></td>
          <td class="event-message"><div class="event-message-cell">${msgHtml}</div></td>
          <td class="col-date">${dateLabel}</td>`;
-            tr.querySelector('.event-permalink')?.addEventListener('click', copyPermalink);
+            tr.querySelector('.event-permalink:not([data-lwc-share])')?.addEventListener('click', copyPermalink);
+            const share = groupShare && tr.querySelector('.event-permalink[data-lwc-share]');
+            // Render the card while the pointer is still on its way.
+            if (share) window.LwcShare?.onIntent(share, () => void window.LwcShare.warm(share.dataset.shareImage).catch(() => {}));
+            if (linkedGroup) {
+                tr.classList.add('is-linked');
+                if (!prefersReducedMotion()) {
+                    tr.classList.add('is-unfolding');
+                    tr.querySelectorAll('.event-message-cell .badge-class').forEach((badge, i) => badge.style.setProperty('--i', i));
+                }
+            }
             if (profile) {
                 const cell = tr.querySelector('.event-message-cell');
                 // The dialog already names its athlete, so there the sentence starts at
@@ -3312,7 +3340,7 @@ const eventsPageAssets = document.currentScript.dataset;
             rows = applyArrivalOrderEpsilon(rows, 1);
             // Syndication links point to individual awards, including badges the timeline groups or omits.
             const requestedId = fullTimeline ? getRequestedEventId() : "";
-            const linkedBadge = requestedId ? rows.find(row => row.type === EVENT_TYPE.BadgeAward && row.id === requestedId) : null;
+            const linkedBadge = requestedId && requestedId !== getRequestedBadgesId() ? rows.find(row => row.type === EVENT_TYPE.BadgeAward && row.id === requestedId) : null;
             if (linkedBadge) rows = rows.filter(row => row !== linkedBadge);
             rows = groupBadgeBursts(rows, 60000);
 

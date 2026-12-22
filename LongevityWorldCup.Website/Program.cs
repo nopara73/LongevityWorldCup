@@ -244,6 +244,7 @@ namespace LongevityWorldCup.Website
             builder.Services.AddSingleton<HighlightOgImageService>();
             builder.Services.AddSingleton<AthleteOgImageService>();
             builder.Services.AddSingleton<LeagueOgImageService>();
+            builder.Services.AddSingleton<BadgeBurstOgImageService>();
             builder.Services.AddSingleton<LeaderboardFactsService>();
             builder.Services.AddSingleton<PublicStandingsService>();
             builder.Services.AddSingleton(sp => new ContentRevisionStore(Path.Combine(
