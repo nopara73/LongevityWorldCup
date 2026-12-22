@@ -322,6 +322,32 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
     }
 
     [Fact]
+    public async Task Review_ResultInvoiceWithoutAnEmailDoesNotBorrowAPreviousAddress()
+    {
+        await using var context = await NewReviewContextAsync(390, 844, "light");
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/health");
+        await page.EvaluateAsync("""
+            sessionStorage.setItem('contactEmail', 'earlier@example.test');
+            localStorage.setItem('contactEmail', 'other@example.test');
+            localStorage.setItem('pendingPaymentInvoicePersistent', JSON.stringify({
+                invoiceId:'upgrade', submissionType:'result', submissionId:'result', accountEmail:null
+            }));
+            """);
+        await page.RouteAsync("**/api/application/payment-status", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """{"checkedInvoice":true,"isPaid":true}"""
+        }));
+        await NavigateAndSettleAsync(page, "/review?from=proof-upload");
+        await Assertions.Expect(page.Locator("[data-step='payment']")).ToHaveClassAsync("is-done");
+        var contact = page.Locator("#contactEmailPlaceholder");
+        await Assertions.Expect(contact).ToHaveTextAsync("the email address you provided");
+        await page.ReloadAsync();
+        await Assertions.Expect(contact).ToHaveTextAsync("the email address you provided");
+        Assert.Equal("other@example.test", await page.EvaluateAsync<string>("localStorage.contactEmail"));
+    }
+
+    [Fact]
     public async Task Review_ReloadOfFreshTabReturnDoesNotCheckAnotherTabsInvoice()
     {
         await using var context = await NewReviewContextAsync(390, 844, "light");

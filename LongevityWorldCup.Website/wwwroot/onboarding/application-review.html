@@ -562,6 +562,11 @@
 
         function readStoredContactEmail() {
             const pendingContactEmail = normalizeContactEmail(pendingPaymentInvoice && pendingPaymentInvoice.accountEmail);
+            if (pendingPaymentInvoice && 'accountEmail' in pendingPaymentInvoice && !pendingContactEmail) {
+                // A result can have no contact. Keep that true after the invoice clears.
+                removeSessionItem('contactEmail');
+                return null;
+            }
             if (pendingContactEmail) {
                 // The paid invoice is cleared. Keep its destination in this tab for reload.
                 setStorageItem('sessionStorage', 'contactEmail', pendingContactEmail);
@@ -570,7 +575,8 @@
             }
 
             const sessionContactEmail = normalizeContactEmail(getSessionItem('contactEmail'));
-            if (sessionContactEmail || savedReview) return sessionContactEmail;
+            // A profile edit or result must never borrow another tab's review address.
+            if (sessionContactEmail || savedReview || isEditRequest || isNewResultsUploaded) return sessionContactEmail;
 
             const localContactEmail = normalizeContactEmail(getLocalItem('contactEmail'));
             if (localContactEmail) {

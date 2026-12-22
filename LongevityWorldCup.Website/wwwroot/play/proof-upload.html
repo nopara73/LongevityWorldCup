@@ -767,21 +767,7 @@
             return emailInput.validity.valid ? contactEmail : null;
         }
 
-        function readStoredContactEmail() {
-            const sessionContactEmail = normalizeContactEmail(getSessionItem('contactEmail'));
-            if (sessionContactEmail) return sessionContactEmail;
-
-            const localContactEmail = normalizeContactEmail(getLocalItem('contactEmail'));
-            if (localContactEmail) {
-                removeSessionItem('contactEmail');
-                return localContactEmail;
-            }
-
-            removeSessionItem('contactEmail');
-            removeLocalItem('contactEmail');
-            return null;
-        }
-
+        // The last review's contactEmail can belong to a different athlete or tab.
         function getAthleteContactEmailStorageKey(athleteName) {
             const name = typeof athleteName === 'string' ? athleteName.trim() : '';
             return name ? 'contactEmailFor:' + name : null;
@@ -803,8 +789,7 @@
         function readResultUploadContactEmail() {
             return normalizeContactEmail(athlete && athlete.AccountEmail)
                 || normalizeContactEmail(athlete && athlete.MediaContact)
-                || readStoredAthleteContactEmail(athlete && athlete.Name)
-                || readStoredContactEmail();
+                || readStoredAthleteContactEmail(athlete && athlete.Name);
         }
 
         function clearStoredBiomarkerHandoff() {
@@ -1003,6 +988,8 @@
                 if (applicantName) rememberAthleteContactEmail(applicantName, reviewContactEmail);
                 setSessionItem('contactEmail', reviewContactEmail);
                 setLocalItem('contactEmail', reviewContactEmail);
+            } else {
+                removeSessionItem('contactEmail');
             }
             proofPics = [];
             removeSessionItem(PENDING_PAYMENT_OFFER_KEY);
