@@ -301,34 +301,31 @@
  * The run lives around the portrait: faces already played form a trail that
  * rides high for guesses that were too old and low for too young, so a run's
  * shape is readable at a glance, and the next faces wait in a deck that is
- * dealt from the far side. The run box shares the portrait's cell, so cq units
- * give the room beside the ring.
+ * dealt from the far side. The run is an overlay of the whole stage; the
+ * script measures the ring (--gma-ring-top/-size) and the room beside it.
+ * It is clipped just inside the dialog's padding, so it never adds scrolling.
  */
 .gma-run { display: none; }
-/* Both share one cell, so the portrait must not be pushed into a second column. */
-#detailsModal .modal-content.guess-mode #athlete-profile > .portrait-wrapper { grid-column: 1; }
 #detailsModal .modal-content.guess-mode:not(.is-loading) #athlete-profile > #gmaRun {
-    --gma-run-room: calc(50cqw - 50cqh);
+    --gma-ring-mid: calc(var(--gma-ring-top, 0px) + var(--gma-ring-size, 0px) / 2);
     display: block;
-    grid-row: 2;
-    grid-column: 1;
-    align-self: stretch;
-    justify-self: stretch;
-    position: relative;
+    position: absolute;
+    inset: 0;
     z-index: 4;
-    container: gma-run / size;
+    overflow: clip;
+    overflow-clip-margin: 12px;
     pointer-events: none;
 }
 #gmaRun .gma-run-pile {
-    --gma-run-face: clamp(34px, calc(var(--gma-run-room) * 0.2), 50px);
-    --gma-run-bob: clamp(8px, calc(50cqh - var(--gma-run-face)), 64px);
+    --gma-run-face: clamp(34px, calc(var(--gma-run-room, 0px) * 0.2), 50px);
+    --gma-run-bob: clamp(8px, calc(var(--gma-ring-size, 0px) / 2 - var(--gma-run-face)), 64px);
     position: absolute;
     left: 0;
-    top: 50%;
+    top: var(--gma-ring-mid);
     display: flex;
     align-items: center;
     justify-content: center;
-    width: var(--gma-run-room);
+    width: var(--gma-run-room, 0px);
     height: calc(var(--gma-run-face) + 2 * var(--gma-run-bob));
     margin: 0;
     padding: 0;
@@ -399,10 +396,10 @@
         0 6px 0 0 var(--athlete-modal-cream-border, rgba(246,244,237,.52));
 }
 #gmaRun .gma-run-deck {
-    --gma-deck-size: clamp(96px, calc(var(--gma-run-room) * 0.5), 132px);
+    --gma-deck-size: clamp(96px, calc(var(--gma-run-room, 0px) * 0.5), 132px);
     position: absolute;
-    top: 50%;
-    right: min(calc((var(--gma-run-room) - var(--gma-deck-size)) / 2), calc(var(--gma-run-room) - 8px - var(--gma-deck-size)));
+    top: var(--gma-ring-mid);
+    right: min(calc((var(--gma-run-room, 0px) - var(--gma-deck-size)) / 2), calc(var(--gma-run-room, 0px) - 8px - var(--gma-deck-size)));
     display: grid;
     width: var(--gma-deck-size);
     height: var(--gma-deck-size);
@@ -453,31 +450,29 @@
 @media (hover: hover) {
     #gmaRun .gma-run-deck:hover > img:last-of-type { scale: 1.05; }
 }
-/* Beside a phone-sized ring the trail rides in the band above it, and the deck
-   peeks in from the screen's edge. */
-@container gma-run (max-width: 560px) {
-    #gmaRun .gma-run-pile {
-        --gma-run-face: 40px;
-        --gma-run-bob: 20px;
-        left: 50%;
-        top: auto;
-        bottom: calc(100% + 0.35rem);
-        width: auto;
-        max-width: 100cqw;
-        translate: -50% 0;
-    }
-    #gmaRun .gma-run-deck { --gma-deck-size: 124px; }
-    #gmaRun .gma-run-deck > i { align-self: center; justify-self: start; margin: 0 0 0 -6px; }
-    #gmaRun .gma-run-deck.is-below {
-        --gma-deck-size: 88px;
-        top: var(--gma-run-below, 100%);
-        right: auto;
-        left: calc(50% - var(--gma-deck-size) / 2);
-        translate: none;
-    }
-    #gmaRun .gma-run-deck.is-below > img { transform-origin: 50% 160%; rotate: calc(var(--gma-deck-depth, 0) * 14deg); }
-    #gmaRun .gma-run-deck.is-below > i { align-self: end; justify-self: end; margin: 0 -2px -2px 0; }
+/* Beside a phone-sized ring (a stage up to 560px wide) the trail rides in the
+   band above it, and the deck peeks in from the screen's edge. */
+#gmaRun.gma-run--compact .gma-run-pile {
+    --gma-run-face: 40px;
+    --gma-run-bob: 20px;
+    left: 50%;
+    top: auto;
+    bottom: calc(100% - var(--gma-ring-top, 0px) + 0.35rem);
+    width: auto;
+    max-width: 100%;
+    translate: -50% 0;
 }
+#gmaRun.gma-run--compact .gma-run-deck { --gma-deck-size: 124px; }
+#gmaRun.gma-run--compact .gma-run-deck > i { align-self: center; justify-self: start; margin: 0 0 0 -6px; }
+#gmaRun.gma-run--compact .gma-run-deck.is-below {
+    --gma-deck-size: 88px;
+    top: var(--gma-run-below, 100%);
+    right: auto;
+    left: calc(50% - var(--gma-deck-size) / 2);
+    translate: none;
+}
+#gmaRun.gma-run--compact .gma-run-deck.is-below > img { transform-origin: 50% 160%; rotate: calc(var(--gma-deck-depth, 0) * 14deg); }
+#gmaRun.gma-run--compact .gma-run-deck.is-below > i { align-self: end; justify-self: end; margin: 0 -2px -2px 0; }
 .gma-run-ghost {
     position: fixed;
     z-index: 10050;

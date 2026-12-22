@@ -1519,6 +1519,7 @@ function ensureGmaRunElement() {
         deck.hidden = true;
         deck.addEventListener('click', dealGmaRunFace);
         gmaRunElement.append(pile, deck);
+        if (typeof ResizeObserver === 'function') new ResizeObserver(placeGmaRun).observe(gmaRunElement);
     }
     if (gmaRunElement.parentElement !== profile) profile.append(gmaRunElement);
     return gmaRunElement;
@@ -1578,23 +1579,32 @@ function renderGmaRunDeck(faces) {
     arrow.setAttribute('aria-hidden', 'true');
     deck.append(arrow);
     deck.hidden = !faces.length;
-    placeGmaRunDeck();
+    placeGmaRun();
 }
 
-// On a phone the deck is dealt under the card, where the thumb just pressed
-// Submit; without room there it peeks in from the screen's edge instead.
-function placeGmaRunDeck() {
-    const deck = gmaRunElement?.querySelector('.gma-run-deck');
-    if (!deck || deck.hidden) return;
-    const run = gmaRunElement.getBoundingClientRect();
-    const card = gmaCard.getBoundingClientRect();
-    const viewBottom = Math.min(modalContent.getBoundingClientRect().bottom, window.innerHeight);
-    deck.classList.toggle('is-below', run.width <= 560 && viewBottom - card.bottom >= 104);
-    gmaRunElement.style.setProperty('--gma-run-below', `${Math.round(card.bottom - run.top + 10)}px`);
+// The run overlays the stage, so it measures the ring and the room beside it
+// in the stage's own layout (offsets ignore the stage's motion transforms).
+// A phone-sized stage gets the compact layout: the trail above the ring and
+// the deck dealt under the card, where the thumb just pressed Submit, or
+// peeking in from the screen's edge when there is no room there.
+function placeGmaRun() {
+    const run = gmaRunElement;
+    const ring = document.querySelector('#athlete-profile > .portrait-wrapper');
+    if (!run?.isConnected || !ring || !run.clientWidth) return;
+    const width = run.clientWidth;
+    const compact = width <= 560;
+    run.classList.toggle('gma-run--compact', compact);
+    run.style.setProperty('--gma-ring-top', `${ring.offsetTop}px`);
+    run.style.setProperty('--gma-ring-size', `${ring.offsetHeight}px`);
+    run.style.setProperty('--gma-run-room', `${Math.max(0, (width - ring.offsetWidth) / 2)}px`);
+    const cardBottom = gmaCard.offsetTop + gmaCard.offsetHeight;
+    run.style.setProperty('--gma-run-below', `${Math.round(cardBottom + 10)}px`);
+    const deck = run.querySelector('.gma-run-deck');
+    deck.classList.toggle('is-below', compact && run.clientHeight - cardBottom >= 104);
 }
 
-if (typeof ResizeObserver === 'function') new ResizeObserver(placeGmaRunDeck).observe(gmaCard);
-window.addEventListener('resize', placeGmaRunDeck, { passive: true });
+if (typeof ResizeObserver === 'function') new ResizeObserver(placeGmaRun).observe(gmaCard);
+window.addEventListener('resize', placeGmaRun, { passive: true });
 
 function hideGmaRunDeck() {
     const deck = gmaRunElement?.querySelector('.gma-run-deck');
