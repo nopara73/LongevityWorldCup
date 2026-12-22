@@ -4,6 +4,21 @@
     // wheel, pinch, keys and the zoom slider scale it, and the photo always
     // covers the window. Cropper 2 owns pointer input and rendering; source-image
     // coordinates survive reflow.
+    //
+    // A saved portrait keeps the photo and framing it came from, so tapping it
+    // reopens the crop exactly there instead of asking for the photo again.
+    const picked = { input: null, file: null };
+    let reopening = null;
+    let lastSaved = null;
+    document.addEventListener('change', event => {
+        const input = event.target;
+        if (input instanceof HTMLInputElement && input.type === 'file' && input.files?.length) {
+            picked.input = input;
+            picked.file = input.files[0];
+        }
+    }, true);
+    const prefersMotion = () => !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
     window.LwcPortraitCropper ??= class {
         constructor(element, options = {}) {
             this.element = element;
@@ -33,6 +48,9 @@
             this.image.alt = element.alt;
             this.selection = this.cropper.getCropperSelection();
             element.cropper = this;
+            this.source = picked.file ? { input: picked.input, file: picked.file } : null;
+            this.reopened = reopening && reopening.file === picked.file ? reopening : null;
+            reopening = null;
             this.stage = element.parentElement;
             this.stageSetup();
             // Pointer pans and zooms arrive here; whatever would uncover the
@@ -55,6 +73,7 @@
                 this.ready = true;
                 this.develop();
                 options.ready?.();
+                this.flyIn();
             }).catch(() => { if (!this.destroyed) options.error?.(); });
         }
 
@@ -282,7 +301,7 @@
             if (this.ready && width === this.width && height === this.height && zoomHeight === this.zoomHeight) return;
             // Image readiness can arrive while Back has hidden the stage. Until
             // a first layout exists there are no image coordinates to preserve.
-            const selected = this.box ? this.getData() : this.initialData();
+            const selected = this.box ? this.getData() : this.reopened?.data || this.initialData();
             this.adjusting = true;
             try {
                 this.width = width;
@@ -313,7 +332,41 @@
             this.canvas.disabled = false;
             if (this.zoomBar) this.zoomBar.inert = false;
         }
-        toCanvas(options) { return this.selection.$toCanvas(options); }
+        toCanvas(options) {
+            lastSaved = this.source && this.box ? { ...this.source, data: this.getData() } : null;
+            return this.selection.$toCanvas(options);
+        }
+
+        // A reopened crop rises out of the portrait it made, then hands over
+        // to the same framing in the window.
+        flyIn() {
+            const { from, src } = this.reopened || {};
+            if (!from || !src || !prefersMotion() || !document.body.animate) return;
+            requestAnimationFrame(() => {
+                const to = this.windowRect();
+                if (this.destroyed || !to) return;
+                const ghost = document.createElement('div');
+                ghost.className = 'lwc-crop-flight';
+                ghost.setAttribute('aria-hidden', 'true');
+                ghost.style.backgroundImage = `url("${src}")`;
+                Object.assign(ghost.style, {
+                    left: `${to.left}px`, top: `${to.top}px`, width: `${to.width}px`, height: `${to.height}px`
+                });
+                document.body.append(ghost);
+                const scale = from.width / to.width;
+                const dx = from.left + from.width / 2 - (to.left + to.width / 2);
+                const dy = from.top + from.height / 2 - (to.top + to.height / 2);
+                try {
+                    ghost.animate([
+                        { transform: `translate(${dx}px, ${dy}px) scale(${scale})`, opacity: 1 },
+                        { transform: 'none', opacity: 1, offset: 0.8 },
+                        { transform: 'none', opacity: 0 }
+                    ], { duration: 380, easing: 'cubic-bezier(0.2, 0, 0, 1)' }).finished.finally(() => ghost.remove());
+                } catch (_) {
+                    ghost.remove();
+                }
+            });
+        }
         destroy() {
             this.destroyed = true;
             this.ready = false;
@@ -333,10 +386,70 @@
     // then settles the portrait. Reduced motion or an off-screen target just
     // updates the portrait in place.
     const landings = new WeakMap();
+    const adjusters = new WeakMap();
+
+    // The portrait's own crop control: it covers the portrait, shows a small
+    // crop mark, and stays only while the portrait still shows that crop.
+    function adjustable(target, src, saved) {
+        const frame = target.closest('picture') || target;
+        let control = adjusters.get(target);
+        if (!control) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'lwc-crop-adjust';
+            button.setAttribute('aria-label', 'Crop profile picture');
+            button.innerHTML = '<span class="lwc-crop-adjust__mark"><i class="fa-solid fa-crop-simple" aria-hidden="true"></i></span>';
+            button.hidden = true;
+            frame.after(button);
+            control = { button, saved: null };
+            const place = () => {
+                const shown = control.saved && target.isConnected && target.getAttribute('src') === control.saved.src
+                    && frame.offsetWidth > 0 && control.saved.input?.isConnected;
+                if (!shown) {
+                    button.hidden = true;
+                    return;
+                }
+                Object.assign(button.style, {
+                    left: `${frame.offsetLeft}px`, top: `${frame.offsetTop}px`,
+                    width: `${frame.offsetWidth}px`, height: `${frame.offsetHeight}px`
+                });
+                button.hidden = false;
+            };
+            control.place = place;
+            new ResizeObserver(place).observe(frame);
+            if (frame.parentElement) new ResizeObserver(place).observe(frame.parentElement);
+            new MutationObserver(place).observe(target, { attributes: true, attributeFilter: ['src', 'style', 'class'] });
+            button.addEventListener('click', event => {
+                // The page's own chooser sits under the portrait.
+                event.stopPropagation();
+                const { input, file, data } = control.saved || {};
+                if (!input?.isConnected || !file) return;
+                reopening = { file, data, src: control.saved.src, from: frame.getBoundingClientRect() };
+                const transfer = new DataTransfer();
+                transfer.items.add(file);
+                input.files = transfer.files;
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+            adjusters.set(target, control);
+        }
+        control.saved = { ...saved, src };
+        control.place();
+        if (!control.button.hidden) {
+            control.button.classList.remove('is-arriving');
+            void control.button.offsetWidth;
+            control.button.classList.add('is-arriving');
+        }
+    }
+
     window.LwcPortraitCropper.land ??= (from, src, target) => {
         if (!target) return;
         landings.get(target)?.(false);
         if (!src) return;
+        const saved = lastSaved;
+        lastSaved = null;
+        if (saved?.file && window.DataTransfer && window.ResizeObserver) {
+            try { adjustable(target, src, saved); } catch (_) { /* The portrait stays as saved. */ }
+        }
         const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
         const settle = () => {
             target.classList.remove('lwc-crop-landed');
