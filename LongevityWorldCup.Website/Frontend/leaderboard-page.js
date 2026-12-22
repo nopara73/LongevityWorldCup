@@ -28,6 +28,8 @@ let leaderboardOrderingSnapshot = null;
 const leaderboardSearchFields = new Map();
 const flagTeamsByField = new WeakMap();
 const flagSearchRows = new Map();
+// A flag's board links back to its own row in the flag table.
+let arrivingFlagTeam = decodeURIComponent(location.hash.slice(1)).startsWith('flag-team-') ? decodeURIComponent(location.hash.slice(1)) : '';
 let athletesOrderedByPace;
 let athletesOrderedByBortzPace;
 const isAthleteDialogOnlyRuntime = runtimeRoot.dataset.athleteDialogOnly === 'true';
@@ -3675,7 +3677,101 @@ function flagPageInvitation(teams) {
         <div>${options.join('')}</div></div>`;
 }
 
+function flagTeamIconMarkup(flag) {
+    const icon = getFlagIconCode(flag);
+    return icon ? `<span class="fi fi-${icon}"></span>` : '<i class="fas fa-flag"></i>';
+}
+
+// An open team leads on to its own board, where the rest of its athletes are.
+function flagTeamBoardLink(team, state) {
+    const board = { ...state, byFlag: false, flags: [team.flag] };
+    const href = buildLeaderboardNavigationUrl(board, '').split('#')[0];
+    return `<a class="flag-team-board" href="${escapeHtml(href)}"><span class="flag-team-icon" aria-hidden="true">${flagTeamIconMarkup(team.flag)}</span>
+        <span>${escapeHtml(buildLeaderboardPresentation(board).leagueTitle)}</span><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>`;
+}
+
+// A flag's own board carries its row from the flag table: the team's rank,
+// faces, strip and total, measured against the best team on its clock. It
+// leads back to that row, which opens on arrival.
+function updateFlagStanding(state, getFieldEntries) {
+    const status = runtimeRoot.querySelector('.leaderboard-controls-status');
+    let standing = getRuntimeElementById('flagStanding');
+    let team = null;
+    let teams = [];
+    if (status && !state.byFlag && state.flags.length === 1) {
+        const field = getFieldEntries({ ...state, flags: [] });
+        if (!flagTeamsByField.has(field)) flagTeamsByField.set(field, buildFlagTeams(field, state.view));
+        teams = flagTeamsByField.get(field);
+        const key = getFlagFilterKey(state.flags[0]);
+        team = teams.find(candidate => candidate.rank && getFlagFilterKey(candidate.flag) === key) || null;
+    }
+    if (!team) {
+        if (standing) standing.hidden = true;
+        return;
+    }
+    let scale = 1;
+    for (const other of teams) {
+        if (other.view !== team.view) continue;
+        const gains = other.values.reduce((sum, value) => sum + Math.max(0, -value), 0);
+        const losses = other.values.reduce((sum, value) => sum + Math.max(0, value), 0);
+        scale = Math.max(scale, gains, losses);
+    }
+    const extent = Math.max(
+        team.values.reduce((sum, value) => sum + Math.max(0, -value), 0),
+        team.values.reduce((sum, value) => sum + Math.max(0, value), 0));
+    let gainEnd = 0;
+    let debtStart = extent;
+    const pieces = team.values.map((value, index) => {
+        const span = Math.abs(value);
+        if (value > 0) debtStart -= span;
+        const start = value > 0 ? Math.max(0, debtStart) : gainEnd;
+        if (value < 0) gainEnd += span;
+        return `<i style="--lwc-start:${start};--lwc-span:${span};--order:${index}"${value > 0 ? ' data-debt' : ''}></i>`;
+    }).join('');
+    const nations = buildLeaderboardNavigationUrl({ ...state, flags: [], byFlag: true }, '').split('#')[0];
+    const score = `${team.score > 0 ? '+' : ''}${team.score.toFixed(2)}`;
+    const markup = `<span class="flag-standing-rank" data-rank="${team.rank}">${team.rank}</span>
+        <span class="flag-standing-icon" aria-hidden="true">${flagTeamIconMarkup(team.flag)}</span>
+        <span class="flag-standing-strip" aria-hidden="true">${pieces}</span>
+        <span class="flag-standing-faces" aria-hidden="true">${team.top.map(athlete => `<img src="${escapeHtml(getAthletePortraitUrl(athlete))}" alt="" loading="lazy">`).join('')}</span>
+        <span class="flag-standing-score">${score} <small>years total</small></span>
+        <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>`;
+    if (!standing) {
+        standing = document.createElement('a');
+        standing.id = 'flagStanding';
+        standing.className = 'flag-standing';
+    }
+    const summary = getRuntimeElementById('leaderboardSelectionSummary');
+    if (standing.parentElement !== status) (summary?.parentElement === status ? summary : status.lastElementChild).after(standing);
+    standing.href = `${nations}#flag-team-${team.key}`;
+    standing.dataset.clock = team.view;
+    standing.style.setProperty('--lwc-unit', `${100 / scale}%`);
+    standing.setAttribute('aria-label', `${team.rank}. ${team.flag} · ${score} years total`);
+    if (standing._markup !== markup) {
+        standing._markup = markup;
+        standing.innerHTML = markup;
+        standing.querySelectorAll('.flag-standing-faces img').forEach((img, index) => wirePortraitFallback(img, team.top[index]));
+    }
+    standing.hidden = false;
+}
+
+// Arriving from a flag's board: its row comes into view and opens.
+function revealArrivingFlagTeam(container) {
+    if (!arrivingFlagTeam) return;
+    const team = container.querySelector(`#${CSS.escape(arrivingFlagTeam)}`);
+    if (!team) return;
+    arrivingFlagTeam = '';
+    requestAnimationFrame(() => {
+        if (!team.isConnected) return;
+        team.scrollIntoView({ block: 'center' });
+        const summary = team.querySelector('summary');
+        if (!team.open) summary.click();
+        summary.focus({ preventScroll: true });
+    });
+}
+
 function updateFlagPageInvitation(state, query, getFieldEntries) {
+    updateFlagStanding(state, getFieldEntries);
     const slot = getRuntimeElementById('flagPageInvitation');
     if (!slot) return;
     let invitation = '';
@@ -3765,6 +3861,8 @@ function renderFlagTeams(teams, state, cohort, searchOnly, revisedSearch) {
             existing.querySelector('.flag-seat')?.remove();
             const seat = incoming.querySelector('.flag-seat');
             if (seat) existing.append(seat);
+            existing.querySelector('.flag-team-board')?.remove();
+            existing.append(incoming.querySelector('.flag-team-board'));
             existing._flagMarkup = nextMarkup;
         }
         existing.className = incoming.className;
@@ -3798,7 +3896,7 @@ function renderFlagTeams(teams, state, cohort, searchOnly, revisedSearch) {
             <span class="flag-team-name"><span class="flag-team-icon" aria-hidden="true">${icon ? `<span class="fi fi-${icon}"></span>` : '<i class="fas fa-flag"></i>'}</span><span>${escapeHtml(team.flag)}</span></span>
             <span class="flag-team-portraits" aria-hidden="true">${team.top.map(a => `<img src="${escapeHtml(getAthletePortraitUrl(a))}" data-athlete-name="${escapeHtml(a.displayName)}" alt="" loading="lazy">`).join('')}</span>
             <span class="flag-team-score">${team.rank ? signed(team.score, 2) : `${team.top.length}/3`} <small>${team.rank ? 'years total' : 'to qualify'}</small></span><span class="flag-team-chevron" aria-hidden="true">⌄</span></summary>
-            <ol class="flag-team-athletes" aria-label="Top ${labels[team.view]} athletes for ${escapeHtml(team.flag)}">${team.top.map((a, index) => `<li data-delta="${team.values[index]}"><a class="flag-athlete-link" href="${escapeHtml(getAthleteProfileHref(a))}"><span class="flag-athlete-rank" title="Rank within this team">${index + 1}</span><img src="${escapeHtml(getAthletePortraitUrl(a))}" alt="" loading="lazy"><span class="flag-athlete-name">${escapeHtml(a.displayName)}<small>${hasBortzRankData(a) ? 'Pro' : 'Amateur'}</small></span><span class="flag-athlete-metric">${signed(team.values[index], 1)} <small>years</small></span></a></li>`).join('')}</ol>${invitations ? teamInvitation(team, view === 'ultimate') : ''}</details>`;
+            <ol class="flag-team-athletes" aria-label="Top ${labels[team.view]} athletes for ${escapeHtml(team.flag)}">${team.top.map((a, index) => `<li data-delta="${team.values[index]}"><a class="flag-athlete-link" href="${escapeHtml(getAthleteProfileHref(a))}"><span class="flag-athlete-rank" title="Rank within this team">${index + 1}</span><img src="${escapeHtml(getAthletePortraitUrl(a))}" alt="" loading="lazy"><span class="flag-athlete-name">${escapeHtml(a.displayName)}<small>${hasBortzRankData(a) ? 'Pro' : 'Amateur'}</small></span><span class="flag-athlete-metric">${signed(team.values[index], 1)} <small>years</small></span></a></li>`).join('')}</ol>${invitations ? teamInvitation(team, view === 'ultimate') : ''}${flagTeamBoardLink(team, state)}</details>`;
         const row = reconcileTeam(template.content.firstElementChild);
         row.addEventListener('toggle', scheduleLeaderboardTableHeightSync);
         row.querySelectorAll('.flag-team-portraits img').forEach((img, i) => wirePortraitFallback(img, team.top[i]));
@@ -3834,6 +3932,7 @@ function renderFlagTeams(teams, state, cohort, searchOnly, revisedSearch) {
         focusTarget?.focus({ preventScroll: true });
     }
     window.LwcDisclosure?.refresh(container);
+    revealArrivingFlagTeam(container);
 }
 
 const leaderboardRowAnimations = new Map();
