@@ -297,6 +297,216 @@
     margin-top: calc(-1 * var(--gma-overlap));
 }
 
+/*
+ * The run lives around the portrait: faces already played form a trail that
+ * rides high for guesses that were too old and low for too young, so a run's
+ * shape is readable at a glance, and the next faces wait in a deck that is
+ * dealt from the far side. The run box shares the portrait's cell, so cq units
+ * give the room beside the ring.
+ */
+.gma-run { display: none; }
+/* Both share one cell, so the portrait must not be pushed into a second column. */
+#detailsModal .modal-content.guess-mode #athlete-profile > .portrait-wrapper { grid-column: 1; }
+#detailsModal .modal-content.guess-mode:not(.is-loading) #athlete-profile > #gmaRun {
+    --gma-run-room: calc(50cqw - 50cqh);
+    display: block;
+    grid-row: 2;
+    grid-column: 1;
+    align-self: stretch;
+    justify-self: stretch;
+    position: relative;
+    z-index: 4;
+    container: gma-run / size;
+    pointer-events: none;
+}
+#gmaRun .gma-run-pile {
+    --gma-run-face: clamp(34px, calc(var(--gma-run-room) * 0.2), 50px);
+    --gma-run-bob: clamp(8px, calc(50cqh - var(--gma-run-face)), 64px);
+    position: absolute;
+    left: 0;
+    top: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--gma-run-room);
+    height: calc(var(--gma-run-face) + 2 * var(--gma-run-bob));
+    margin: 0;
+    padding: 0;
+    translate: 0 -50%;
+    list-style: none;
+}
+#gmaRun .gma-run-pile[hidden] { display: none; }
+#gmaRun .gma-run-pile > li {
+    position: relative;
+    flex: none;
+    width: var(--gma-run-face);
+    height: var(--gma-run-face);
+    margin-left: calc(var(--gma-run-face) * -0.3);
+    translate: 0 calc(var(--gma-run-y, 0) * var(--gma-run-bob) * -1);
+    rotate: var(--gma-run-tilt, 0deg);
+    opacity: calc(1 - var(--gma-run-order, 0) * 0.07);
+    transition: translate calc(var(--lwc-duration-normal, 220ms) * 1.2) cubic-bezier(.3, 1.5, .5, 1);
+}
+#gmaRun .gma-run-pile > li:first-child { margin-left: 0; }
+#gmaRun .gma-run-pile > li > img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 2px solid var(--athlete-modal-cream-border, rgba(246,244,237,.52));
+    box-shadow: 0 6px 14px -6px rgba(0, 0, 0, 0.75);
+    background: var(--athlete-modal-surface, #17212b);
+}
+#gmaRun .gma-run-pile > li[data-hit] > img { border-color: var(--lwc-accent-bright, #19c3d1); }
+#gmaRun .gma-run-pile > li > b {
+    position: absolute;
+    left: 50%;
+    bottom: -0.4rem;
+    translate: -50% 0;
+    rotate: calc(var(--gma-run-tilt, 0deg) * -1);
+    min-width: 1.7em;
+    padding: 0.06rem 0.3rem;
+    box-sizing: border-box;
+    border-radius: 999px;
+    background: var(--athlete-modal-cream, rgba(246,244,237,.92));
+    color: #17212b;
+    font: 800 0.64rem/1.25 Orbitron, Roboto, sans-serif;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    white-space: nowrap;
+    box-shadow: 0 2px 6px -2px rgba(0, 0, 0, 0.6);
+}
+#gmaRun .gma-run-pile > li[data-hit] > b { background: var(--lwc-accent-bright, #19c3d1); }
+#gmaRun .gma-run-pile[data-more]::before {
+    content: attr(data-more);
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: calc(var(--gma-run-face) * 0.72);
+    height: calc(var(--gma-run-face) * 0.72);
+    margin: 0 0.45rem 6px 0;
+    border-radius: 50%;
+    background: var(--athlete-modal-cream, rgba(246,244,237,.92));
+    color: #17212b;
+    font: 800 0.66rem/1 Orbitron, Roboto, sans-serif;
+    font-variant-numeric: tabular-nums;
+    box-shadow:
+        0 3px 0 -1px var(--athlete-modal-surface, #17212b),
+        0 3px 0 0 var(--athlete-modal-cream-border, rgba(246,244,237,.52)),
+        0 6px 0 -1px var(--athlete-modal-surface, #17212b),
+        0 6px 0 0 var(--athlete-modal-cream-border, rgba(246,244,237,.52));
+}
+#gmaRun .gma-run-deck {
+    --gma-deck-size: clamp(96px, calc(var(--gma-run-room) * 0.5), 132px);
+    position: absolute;
+    top: 50%;
+    right: min(calc((var(--gma-run-room) - var(--gma-deck-size)) / 2), calc(var(--gma-run-room) - 8px - var(--gma-deck-size)));
+    display: grid;
+    width: var(--gma-deck-size);
+    height: var(--gma-deck-size);
+    margin: 0;
+    padding: 0;
+    translate: 0 -50%;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    cursor: pointer;
+    pointer-events: auto;
+    -webkit-tap-highlight-color: transparent;
+}
+#gmaRun .gma-run-deck[hidden] { display: none; }
+#gmaRun .gma-run-deck > img {
+    grid-area: 1 / 1;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 3px solid var(--athlete-modal-cream, rgba(246,244,237,.92));
+    background: var(--athlete-modal-surface, #17212b);
+    box-shadow: 0 14px 26px -12px rgba(0, 0, 0, 0.85);
+    transform-origin: 50% 140%;
+    rotate: calc(var(--gma-deck-depth, 0) * 11deg);
+    filter: brightness(calc(1 - var(--gma-deck-depth, 0) * 0.22));
+}
+#gmaRun .gma-run-deck > img:last-of-type { border-color: var(--lwc-accent-bright, #19c3d1); }
+#gmaRun .gma-run-deck > i {
+    grid-area: 1 / 1;
+    align-self: end;
+    justify-self: end;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    margin: 0 -2px -2px 0;
+    position: relative;
+    z-index: 1;
+    border-radius: 50%;
+    background: var(--lwc-accent-bright, #19c3d1);
+    color: #17212b;
+    font-size: 0.85rem;
+    box-shadow: 0 0 0 3px var(--athlete-modal-surface, #17212b);
+}
+#gmaRun .gma-run-deck:focus-visible { outline: 3px solid var(--lwc-accent-bright, #19c3d1); outline-offset: 5px; }
+@media (hover: hover) {
+    #gmaRun .gma-run-deck:hover > img:last-of-type { scale: 1.05; }
+}
+/* Beside a phone-sized ring the trail rides in the band above it, and the deck
+   peeks in from the screen's edge. */
+@container gma-run (max-width: 560px) {
+    #gmaRun .gma-run-pile {
+        --gma-run-face: 40px;
+        --gma-run-bob: 20px;
+        left: 50%;
+        top: auto;
+        bottom: calc(100% + 0.35rem);
+        width: auto;
+        max-width: 100cqw;
+        translate: -50% 0;
+    }
+    #gmaRun .gma-run-deck { --gma-deck-size: 124px; }
+    #gmaRun .gma-run-deck > i { align-self: center; justify-self: start; margin: 0 0 0 -6px; }
+    #gmaRun .gma-run-deck.is-below {
+        --gma-deck-size: 88px;
+        top: var(--gma-run-below, 100%);
+        right: auto;
+        left: calc(50% - var(--gma-deck-size) / 2);
+        translate: none;
+    }
+    #gmaRun .gma-run-deck.is-below > img { transform-origin: 50% 160%; rotate: calc(var(--gma-deck-depth, 0) * 14deg); }
+    #gmaRun .gma-run-deck.is-below > i { align-self: end; justify-self: end; margin: 0 -2px -2px 0; }
+}
+.gma-run-ghost {
+    position: fixed;
+    z-index: 10050;
+    margin: 0;
+    box-sizing: border-box;
+    border-radius: 50%;
+    object-fit: cover;
+    pointer-events: none;
+    transform-origin: 0 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+    /* The newest face slaps onto the trail as its copy lands. */
+    #gmaRun .gma-run-pile > li.is-arriving { animation: gma-run-slap 240ms cubic-bezier(.3, 1.6, .5, 1) 250ms both; }
+    #gmaRun .gma-run-pile > li.is-arriving > b { animation: gma-run-chip 200ms cubic-bezier(.3, 1.6, .5, 1) 420ms both; }
+    /* The deck is dealt in from the edge, then beckons once. */
+    #gmaRun .gma-run-deck:not([hidden]) { animation: gma-run-deal 300ms cubic-bezier(.3, 1.3, .5, 1) 120ms both; }
+    #gmaRun .gma-run-deck:not([hidden]) > img:last-of-type { animation: gma-run-beckon 240ms ease-in-out 1000ms 2 alternate; }
+    #gmaRun .gma-run-deck > img { transition: scale var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease); }
+}
+@keyframes gma-run-slap {
+    0% { opacity: 0; scale: 1.7; rotate: calc(var(--gma-run-tilt, 0deg) * 4); }
+    100% { opacity: 1; }
+}
+@keyframes gma-run-chip { from { scale: 0; } }
+@keyframes gma-run-deal {
+    from { opacity: 0; transform: translateX(70%) rotate(35deg); }
+}
+@keyframes gma-run-beckon { to { transform: translateX(-10px) rotate(-7deg); } }
+
 /* A stopwatch bezel rings the portrait while the game is live. */
 #detailsModal .modal-content.guess-mode #athlete-profile .portrait-wrapper::before,
 #detailsModal .modal-content.guess-mode #athlete-profile .portrait-wrapper::after {

@@ -8913,4 +8913,26 @@ window.updateAthleteCrowdAge = updateAthleteCrowdAge;
 window.updateCrowdContainer = updateCrowdContainer;
 window.updateYourGuess = updateYourGuess;
 window.refreshAthleteAfterStaleGuess = refreshAthleteAfterStaleGuess;
+// Guess My Age deals its next faces from the board the dialog was opened
+// from: the athletes after this one that still have a game to play.
+window.getGuessMyAgeDeck = (slug, count = 3) => {
+    if (window.LwcGuessState?.shouldSkipAll()) return [];
+    let sequence = getAthleteDialogBoardSequence();
+    if (!sequence.length) sequence = athleteResults;
+    const key = normalizeAthleteSlugForLookup(slug || '');
+    const index = sequence.findIndex(athlete => normalizeAthleteSlugForLookup(athlete.athleteSlug || athlete.name) === key);
+    const ordered = index < 0 ? sequence : [...sequence.slice(index + 1), ...sequence.slice(0, index)];
+    const deck = [];
+    for (const athlete of ordered) {
+        if (deck.length === count) break;
+        if (athlete?.profileImageId && !window.LwcGuessState?.get(athlete)) deck.push({ athlete, src: getAthletePortraitUrl(athlete) });
+    }
+    return deck;
+};
+window.getGuessMyAgePortrait = slug => {
+    const key = normalizeAthleteSlugForLookup(slug || '');
+    const athlete = athleteResults.find(candidate => normalizeAthleteSlugForLookup(candidate.athleteSlug || candidate.name) === key);
+    return athlete ? getAthletePortraitUrl(athlete) : '';
+};
+window.openGuessMyAgeAthlete = athlete => fetchFullAthleteData(athlete.name, athlete, { historyMode: 'step' });
 })();

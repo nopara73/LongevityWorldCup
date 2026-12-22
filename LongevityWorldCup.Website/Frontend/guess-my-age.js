@@ -1469,8 +1469,237 @@ function focusGmaCloseControl() {
     close.focus({ preventScroll: true });
 }
 
+/* === The run: faces played this session form a trail around the portrait, and
+   the next unguessed faces wait in a deck. === */
+// The trail keeps each face with how far off the guess was, and the deck deals
+// the next face straight into the game, so a run never has to leave for the
+// board between faces.
+const GMA_RUN_KEY = 'gmaRun';
+const GMA_RUN_SHOWN = 6;
+let gmaRunElement = null;
+let gmaRunDeckFaces = [];
+
+function readGmaRun() {
+    try {
+        const run = JSON.parse(sessionStorage.getItem(GMA_RUN_KEY) || '[]');
+        return Array.isArray(run) ? run.filter(round => round && typeof round.src === 'string' && Number.isFinite(round.miss)) : [];
+    } catch (_) {
+        return [];
+    }
+}
+
+function writeGmaRun(run) {
+    try {
+        sessionStorage.setItem(GMA_RUN_KEY, JSON.stringify(run.slice(-24)));
+    } catch (_) { /* The run still lasts for this page. */ }
+}
+
+function gmaRunMark(round) {
+    return round.miss === 0 ? '🎯' : round.mark === 'first' ? '🥇' : round.mark === 'crowd' ? '🏆' : '';
+}
+
+function gmaRunMissLabel(miss) {
+    return miss === 0 ? '0' : `${miss > 0 ? '+' : '−'}${Math.abs(miss)}`;
+}
+
+function ensureGmaRunElement() {
+    const profile = document.getElementById('athlete-profile');
+    if (!profile) return null;
+    if (!gmaRunElement) {
+        gmaRunElement = document.createElement('div');
+        gmaRunElement.id = 'gmaRun';
+        gmaRunElement.className = 'gma-run';
+        const pile = document.createElement('ol');
+        pile.className = 'gma-run-pile';
+        pile.setAttribute('aria-hidden', 'true');
+        const deck = document.createElement('button');
+        deck.type = 'button';
+        deck.className = 'gma-run-deck';
+        deck.setAttribute('aria-label', 'Next athlete');
+        deck.hidden = true;
+        deck.addEventListener('click', dealGmaRunFace);
+        gmaRunElement.append(pile, deck);
+    }
+    if (gmaRunElement.parentElement !== profile) profile.append(gmaRunElement);
+    return gmaRunElement;
+}
+
+function renderGmaRunPile(arriving) {
+    const run = readGmaRun();
+    const element = ensureGmaRunElement();
+    if (!element) return;
+    const pile = element.querySelector('.gma-run-pile');
+    const shown = run.slice(-GMA_RUN_SHOWN);
+    pile.replaceChildren(...shown.map((round, index) => {
+        const card = document.createElement('li');
+        // Too old rides high, too young rides low; twenty years off hits the edge,
+        // and even a near miss shows which way it went.
+        card.style.setProperty('--gma-run-y', (Math.sign(round.miss) * Math.sqrt(Math.min(1, Math.abs(round.miss) / 20))).toFixed(2));
+        card.style.setProperty('--gma-run-tilt', `${Math.max(-14, Math.min(14, round.miss * 0.9)).toFixed(1)}deg`);
+        card.style.setProperty('--gma-run-order', String(shown.length - 1 - index));
+        if (Math.abs(round.miss) <= 5) card.dataset.hit = '';
+        const face = document.createElement('img');
+        face.src = round.src;
+        face.alt = '';
+        face.decoding = 'async';
+        const miss = document.createElement('b');
+        miss.textContent = gmaRunMark(round) || gmaRunMissLabel(round.miss);
+        card.append(face, miss);
+        if (arriving && index === shown.length - 1) {
+            // Arrive once: a later re-show of the trail must not replay the slap.
+            card.classList.add('is-arriving');
+            card.addEventListener('animationend', event => {
+                if (event.animationName === 'gma-run-chip') card.classList.remove('is-arriving');
+            });
+        }
+        return card;
+    }));
+    pile.hidden = !shown.length;
+    // A longer run keeps its full length on a chip stack at the trail's start.
+    if (run.length > GMA_RUN_SHOWN) pile.dataset.more = String(run.length);
+    else delete pile.dataset.more;
+}
+
+function renderGmaRunDeck(faces) {
+    const element = ensureGmaRunElement();
+    if (!element) return;
+    const deck = element.querySelector('.gma-run-deck');
+    gmaRunDeckFaces = faces;
+    deck.replaceChildren(...faces.slice().reverse().map((next, index, all) => {
+        const face = document.createElement('img');
+        face.src = next.src;
+        face.alt = '';
+        face.decoding = 'async';
+        face.style.setProperty('--gma-deck-depth', String(all.length - 1 - index));
+        return face;
+    }));
+    const arrow = document.createElement('i');
+    arrow.className = 'fa fa-chevron-right';
+    arrow.setAttribute('aria-hidden', 'true');
+    deck.append(arrow);
+    deck.hidden = !faces.length;
+    placeGmaRunDeck();
+}
+
+// On a phone the deck is dealt under the card, where the thumb just pressed
+// Submit; without room there it peeks in from the screen's edge instead.
+function placeGmaRunDeck() {
+    const deck = gmaRunElement?.querySelector('.gma-run-deck');
+    if (!deck || deck.hidden) return;
+    const run = gmaRunElement.getBoundingClientRect();
+    const card = gmaCard.getBoundingClientRect();
+    const viewBottom = Math.min(modalContent.getBoundingClientRect().bottom, window.innerHeight);
+    deck.classList.toggle('is-below', run.width <= 560 && viewBottom - card.bottom >= 104);
+    gmaRunElement.style.setProperty('--gma-run-below', `${Math.round(card.bottom - run.top + 10)}px`);
+}
+
+if (typeof ResizeObserver === 'function') new ResizeObserver(placeGmaRunDeck).observe(gmaCard);
+window.addEventListener('resize', placeGmaRunDeck, { passive: true });
+
+function hideGmaRunDeck() {
+    const deck = gmaRunElement?.querySelector('.gma-run-deck');
+    if (deck) deck.hidden = true;
+    gmaRunDeckFaces = [];
+}
+
+// The landed answer joins the pile, and the next faces are dealt into the deck.
+function settleGmaRunRound(athleteSlug, profileImageId) {
+    const realAge = Number(document.getElementById('gmaRealBubble')?.textContent
+        || gmaStatus.textContent.match(/\d+/)?.[0]);
+    const guess = Number(window.LwcGuessState?.get({ athleteSlug, profileImageId })?.value);
+    if (!Number.isFinite(realAge) || !Number.isFinite(guess) || !guess) return;
+    const portrait = document.getElementById('modalProfilePic');
+    const src = window.getGuessMyAgePortrait?.(athleteSlug) || portrait?.currentSrc || portrait?.src || '';
+    if (!src) return;
+    const run = readGmaRun().filter(round => round.slug !== athleteSlug);
+    run.push({
+        slug: athleteSlug,
+        src,
+        miss: guess - realAge,
+        mark: gmaCard.classList.contains('celebrate-better') ? 'crowd' : gmaPayoffRegion.querySelector('.gma-pop-banner--first') ? 'first' : ''
+    });
+    writeGmaRun(run);
+    renderGmaRunPile(!prefersReducedGmaMotion());
+    flyGmaRunFace(portrait);
+    renderGmaRunDeck(window.getGuessMyAgeDeck?.(athleteSlug) || []);
+}
+
+// Flying copies live inside the dialog so they paint above it; fixed
+// coordinates are corrected for whatever box the dialog makes them relative to.
+function launchGmaRunGhost(source, to, className) {
+    const ghost = source.cloneNode(false);
+    ghost.removeAttribute('id');
+    ghost.className = className;
+    ghost.setAttribute('aria-hidden', 'true');
+    Object.assign(ghost.style, { left: `${to.left}px`, top: `${to.top}px`, width: `${to.width}px`, height: `${to.height}px` });
+    (modalContent.closest('#detailsModal') || document.body).append(ghost);
+    const placed = ghost.getBoundingClientRect();
+    ghost.style.left = `${2 * to.left - placed.left}px`;
+    ghost.style.top = `${2 * to.top - placed.top}px`;
+    return ghost;
+}
+
+// A copy of the portrait drops onto the trail.
+function flyGmaRunFace(portrait) {
+    const card = gmaRunElement?.querySelector('.gma-run-pile > li:last-child');
+    if (!portrait || !card || prefersReducedGmaMotion() || typeof portrait.animate !== 'function') return;
+    const from = portrait.getBoundingClientRect();
+    const to = card.getBoundingClientRect();
+    if (!from.width || !to.width) return;
+    const ghost = launchGmaRunGhost(portrait, to, 'gma-run-ghost');
+    const flight = ghost.animate([
+        { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width})`, opacity: 0.9 },
+        { transform: 'none', opacity: 1 }
+    ], { duration: 280, easing: 'cubic-bezier(.3,.7,.2,1)' });
+    trackGmaMotionEphemera(ghost, 320);
+    flight.onfinish = flight.oncancel = () => ghost.remove();
+}
+
+function dealGmaRunFace(event) {
+    const next = gmaRunDeckFaces[0];
+    if (!next || typeof window.openGuessMyAgeAthlete !== 'function') return;
+    event?.preventDefault();
+    const top = gmaRunElement?.querySelector('.gma-run-deck > img:last-of-type');
+    const portrait = document.getElementById('modalProfilePic');
+    if (top && portrait && !prefersReducedGmaMotion() && typeof top.animate === 'function') {
+        // The deck's top face flies into the ring while the next game loads.
+        const from = top.getBoundingClientRect();
+        const to = portrait.getBoundingClientRect();
+        const ghost = launchGmaRunGhost(top, to, 'gma-run-ghost');
+        const flight = ghost.animate([
+            { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}) rotate(12deg)` },
+            { transform: 'none', offset: 0.85 },
+            { transform: 'none', opacity: 0 }
+        ], { duration: 300, easing: 'cubic-bezier(.3,.7,.2,1)' });
+        flight.onfinish = flight.oncancel = () => ghost.remove();
+    }
+    hideGmaRunDeck();
+    cancelGmaPresentation();
+    clearGmaEphemera();
+    window.openGuessMyAgeAthlete(next.athlete);
+}
+
+// An exact hit's takeover lies over the whole stage; a tap where the deck shows
+// through still deals, so the jackpot never holds the next face back.
+modalContent.addEventListener('click', event => {
+    const deck = gmaRunElement?.querySelector('.gma-run-deck');
+    if (!deck || deck.hidden || !event.target.closest?.('.gma-exact-jackpot')) return;
+    const box = deck.getBoundingClientRect();
+    if (event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom) {
+        dealGmaRunFace(event);
+    }
+}, true);
+
+// Entering a new face shows the run so far; leaving the game puts it away.
+new MutationObserver(() => {
+    const playing = modalContent.classList.contains('guess-mode') && !modalContent.classList.contains('is-loading');
+    if (playing && !gmaRunElement?.isConnected) renderGmaRunPile(false);
+    if (!playing || !modalContent.classList.contains('gma-result-ready')) hideGmaRunDeck();
+}).observe(modalContent, { attributes: true, attributeFilter: ['class'] });
+
 function scheduleGmaExit(athleteSlug, profileImageId, presentationGeneration, dwell) {
     if (gmaExitTimer) window.clearTimeout(gmaExitTimer);
+    if (dwell > 0) settleGmaRunRound(athleteSlug, profileImageId);
 
     const canExit = () => modalContent.classList.contains('guess-mode')
         && modalContent.dataset.athleteSlug === athleteSlug
