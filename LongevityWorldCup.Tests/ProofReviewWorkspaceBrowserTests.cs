@@ -273,8 +273,11 @@ public sealed class ProofReviewWorkspaceBrowserTests(PlaywrightBrowserFixture br
         await Assertions.Expect(tracker.Locator(".proof-tracker-head h4")).ToHaveTextAsync("Proof tracker");
         var groups = tracker.Locator(".proof-tracker-group");
         await Assertions.Expect(groups).ToHaveCountAsync(2);
-        await Assertions.Expect(groups.First.Locator(".biomarker-item")).ToHaveTextAsync(["Collection date", "Lab/report source"]);
-        await Assertions.Expect(groups.Last.Locator(".biomarker-item")).ToHaveTextAsync(["Albumin", "Glucose"]);
+        var names = ".biomarker-item > span:not(.proof-tracker-value)";
+        await Assertions.Expect(groups.First.Locator(names)).ToHaveTextAsync(["Collection date", "Lab/report source"]);
+        await Assertions.Expect(groups.Last.Locator(names)).ToHaveTextAsync(["Albumin", "Glucose"]);
+        // The draw date closes its row; only what was entered is shown.
+        await Assertions.Expect(groups.First.Locator(".proof-tracker-value")).ToHaveCountAsync(1);
         Assert.Equal(0, await FillFractionAsync(page));
 
         var boxes = tracker.Locator(".biomarker-checkbox");
