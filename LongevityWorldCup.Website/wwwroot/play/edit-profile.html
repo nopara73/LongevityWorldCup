@@ -2592,9 +2592,11 @@
                 }
             }
 
-            // The portrait settles in when a crop, restore or reset replaces it.
+            // The portrait settles in when a restore or reset replaces it; a crop
+            // already lands with its own flight.
             new MutationObserver(records => {
                 if (!live || !motion.matches || !records.some(record => record.attributeName === 'src')) return;
+                if (document.querySelector('.lwc-crop-flight')) return;
                 visual.querySelector('picture')?.animate([{ transform: 'scale(0.9)', opacity: 0.55 }, { transform: 'none', opacity: 1 }], settle);
             }).observe(visual, { subtree: true, attributes: true, attributeFilter: ['src'] });
 
