@@ -433,7 +433,7 @@ window.clearProofRedactionDraft = async scope => {
 
 // Pages wait here while the athlete steps back to the result, so Back from the
 // proof step keeps them. Only the tab that kept them may take them; taking, on
-// each proof page load and after a submit, empties the store.
+// each proof page load and after a submit, removes only that tab and scope.
 const PROOF_KEEP_DB = 'lwc-proof-keep';
 const proofKeepTab = (): string => {
     let tab = getProofSessionItem('proofKeepTab');
@@ -469,7 +469,7 @@ window.keepProofPages = async (scope, pages) => {
         const db = await openProofKeep();
         try {
             const transaction = db.transaction('pages', 'readwrite');
-            transaction.objectStore('pages').put({ tab, pages: Array.from(pages) }, scope);
+            transaction.objectStore('pages').put(Array.from(pages), [tab, scope]);
             await finishProofKeep(transaction);
             return true;
         } finally {
@@ -481,18 +481,19 @@ window.keepProofPages = async (scope, pages) => {
 };
 
 window.takeKeptProofPages = async scope => {
-    if (!window.indexedDB) return [];
+    const tab = getProofSessionItem('proofKeepTab');
+    if (!tab || !window.indexedDB) return [];
     try {
         const db = await openProofKeep();
         try {
             const transaction = db.transaction('pages', 'readwrite');
             const store = transaction.objectStore('pages');
-            const request = store.get(scope);
-            store.clear();
+            const key = [tab, scope];
+            const request = store.get(key);
+            store.delete(key);
             await finishProofKeep(transaction);
-            const kept: unknown = request.result;
-            const pages = isProofObject(kept) ? Reflect.get(kept, 'pages') : null;
-            return isProofObject(kept) && Reflect.get(kept, 'tab') === getProofSessionItem('proofKeepTab') && Array.isArray(pages)
+            const pages: unknown = request.result;
+            return Array.isArray(pages)
                 ? pages.filter((page: unknown): page is string => typeof page === 'string' && page.startsWith('data:image/')).slice(0, maxProofImages)
                 : [];
         } finally {
@@ -2804,7 +2805,8 @@ function clearProofConfirmations(container: HTMLElement | null): void {
     const checked = container?.querySelectorAll<HTMLInputElement>('.biomarker-checkbox:checked');
     if (!container || !checked?.length) return;
     checked.forEach(box => box.checked = false);
-    updateProofTrackerProgress(container);
+    // Notify the tracker once, after all confirmations have been cleared.
+    checked[0]?.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
 function updateProofTrackerProgress(container: HTMLElement): void {

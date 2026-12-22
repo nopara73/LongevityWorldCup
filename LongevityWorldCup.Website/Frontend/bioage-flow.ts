@@ -169,6 +169,10 @@ interface LwcBioageFlowApi {
     getSessionItem: BioageStorageGetter;
     getDraftStep: (clock: BioageClock) => 1 | 2;
     getActiveBioageDraftKey: (clock: BioageClock) => string | null;
+    readBiomarkerSheet: (clock: BioageClock) => string;
+    restoreBiomarkerSheetUnits: () => void;
+    whenBioageRankSettles: (rank: HTMLElement | null, limit: number) => Promise<void>;
+    hasStoredBioageResult: () => boolean;
     shouldReloadBioageUpdate: (clock: BioageClock) => boolean;
     hasFiniteBiomarkerValue: (value: unknown) => boolean;
     hideUpdateModeStepNavigation: () => void;
@@ -1007,6 +1011,58 @@ interface Window {
 
     function getActiveBioageDraftKey(clock: BioageClock): string | null {
         return biomarkerEntryControllers.get(clock)?.draftKey || null;
+    }
+
+    // The proof tracker shows submitted text and display units, before conversion.
+    function readBiomarkerSheet(clock: BioageClock): string {
+        const sheet: Record<string, { value: string; unit: string }> = {};
+        document.querySelectorAll<HTMLInputElement>('#' + clock + 'AgeForm .biomarker-card input[type="text"]').forEach(input => {
+            const value = input.value.trim();
+            if (!value) return;
+            const unit = document.getElementById(input.id + 'Unit');
+            sheet[input.id] = {
+                value,
+                unit: unit instanceof HTMLSelectElement ? unit.selectedOptions[0]?.textContent?.trim() || '' : ''
+            };
+        });
+        return JSON.stringify(sheet);
+    }
+
+    function restoreBiomarkerSheetUnits(): void {
+        let sheet: unknown;
+        try { sheet = JSON.parse(getSessionItem('biomarkerSheet') || 'null'); } catch { return; }
+        if (!isObject(sheet)) return;
+        for (const [id, entry] of Object.entries(sheet)) {
+            const input = document.getElementById(id);
+            const unit = document.getElementById(id + 'Unit');
+            if (!(input instanceof HTMLInputElement) || !(unit instanceof HTMLSelectElement)
+                || !isObject(entry) || input.value.trim() !== Reflect.get(entry, 'value')) continue;
+            const label = Reflect.get(entry, 'unit');
+            const option = Array.from(unit.options).find(candidate => candidate.textContent?.trim() === label);
+            if (!option || option.selected) continue;
+            option.selected = true;
+            updateBiomarkerExamplePlaceholder(unit);
+        }
+    }
+
+    function whenBioageRankSettles(rank: HTMLElement | null, limit: number): Promise<void> {
+        const settled = () => !rank || (!rank.hidden && rank.getAttribute('aria-busy') !== 'true');
+        if (!rank || settled()) return Promise.resolve();
+        return new Promise<void>(resolve => {
+            const finish = () => {
+                observer.disconnect();
+                window.clearTimeout(timer);
+                resolve();
+            };
+            const observer = new MutationObserver(() => { if (settled()) finish(); });
+            observer.observe(rank, { attributes: true, attributeFilter: ['hidden', 'aria-busy'], childList: true });
+            const timer = window.setTimeout(finish, limit);
+        });
+    }
+
+    function hasStoredBioageResult(): boolean {
+        return getSessionItem('bioageResultPath') === window.location.pathname + window.location.search
+            && !!getSessionItem('biomarkerData');
     }
 
     function shouldReloadBioageUpdate(clock: BioageClock): boolean {
@@ -3182,6 +3238,10 @@ interface Window {
         expandBiomarkerCard,
         getDraftStep,
         getActiveBioageDraftKey,
+        readBiomarkerSheet,
+        restoreBiomarkerSheetUnits,
+        whenBioageRankSettles,
+        hasStoredBioageResult,
         shouldReloadBioageUpdate,
         getLatestBiomarkerEntry,
         getLatestBiomarkerValue,

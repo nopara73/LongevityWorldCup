@@ -1067,53 +1067,7 @@
             }
         }
 
-        // Each entered value as typed, with the unit picked beside it: the proof
-        // tracker shows these so a report can be checked against them.
-        function readBiomarkerSheet() {
-            const sheet = {};
-            document.querySelectorAll('#phenoAgeForm .biomarker-card input[type="text"]').forEach(input => {
-                const value = input.value.trim();
-                if (!value) return;
-                const unit = document.getElementById(input.id + 'Unit');
-                sheet[input.id] = { value, unit: unit instanceof HTMLSelectElement ? unit.selectedOptions[0]?.textContent.trim() || '' : '' };
-            });
-            return JSON.stringify(sheet);
-        }
-
         let resumingBioageResult = false;
-
-        function whenBioageRankSettles(rank, limit) {
-            const settled = () => !rank || (!rank.hidden && rank.getAttribute('aria-busy') !== 'true');
-            if (settled()) return Promise.resolve();
-            return new Promise(resolve => {
-                const finish = () => {
-                    observer.disconnect();
-                    window.clearTimeout(timer);
-                    resolve();
-                };
-                const observer = new MutationObserver(() => { if (settled()) finish(); });
-                observer.observe(rank, { attributes: true, attributeFilter: ['hidden', 'aria-busy'], childList: true });
-                const timer = window.setTimeout(finish, limit);
-            });
-        }
-
-        // The draft keeps each unit as it was when typed, before any correction.
-        // The result used the units in the sheet, so a return to it uses them too.
-        function restoreBiomarkerSheetUnits() {
-            let sheet = null;
-            try { sheet = JSON.parse(getSessionItem('biomarkerSheet') || 'null'); } catch (_) { sheet = null; }
-            if (!sheet || typeof sheet !== 'object') return;
-            Object.entries(sheet).forEach(([id, entry]) => {
-                const input = document.getElementById(id);
-                const unit = document.getElementById(id + 'Unit');
-                if (!(input instanceof HTMLInputElement) || !(unit instanceof HTMLSelectElement)
-                    || !entry || input.value.trim() !== entry.value) return;
-                const option = Array.from(unit.options).find(candidate => candidate.textContent.trim() === entry.unit);
-                if (!option || option.selected) return;
-                option.selected = true;
-                bioageFlow.updateBiomarkerExamplePlaceholder(unit);
-            });
-        }
 
         function storePhenoResultForNextStep(biomarkerData, chronoPhenoDifference) {
             let serializedPaymentOffer = null;
@@ -1155,7 +1109,7 @@
                 && setSessionItem('bioageClock', 'pheno')
                 && (!Number.isFinite(chronoPhenoDifference) || setSessionItem('chronoPhenoDifference', chronoPhenoDifference.toFixed(2)))
                 && setSessionItem('biomarkerData', serializedBiomarkerData)
-                && setSessionItem('biomarkerSheet', readBiomarkerSheet())
+                && setSessionItem('biomarkerSheet', bioageFlow.readBiomarkerSheet('pheno'))
                 && (!draftKey || setSessionItem('biomarkerDraftKey', draftKey))
                 && (!serializedPaymentOffer || setSessionItem(PENDING_PAYMENT_OFFER_KEY, serializedPaymentOffer))
                 && (isUpdate || window.beginApplicationEntry());
@@ -2110,20 +2064,19 @@
             }
             // Back from the proof step, its button or the browser's, lands on the
             // result it left, calculated again from the kept draft.
-            const returnedByHistory = performance.getEntriesByType?.('navigation')[0]?.type === 'back_forward'
-                && getSessionItem('bioageResultPath') === window.location.pathname + window.location.search
-                && !!getSessionItem('biomarkerData');
-            const resumeResult = isUpdate && hasSelectedAthlete && (getSessionItem('bioageResumeResult') === '1' || returnedByHistory);
+            const returnedByHistory = performance.getEntriesByType?.('navigation')[0]?.type === 'back_forward';
+            const resumeResult = isUpdate && hasSelectedAthlete && bioageFlow.hasStoredBioageResult()
+                && (getSessionItem('bioageResumeResult') === '1' || returnedByHistory);
+            removeSessionItem('bioageResumeResult');
             if (resumeResult) {
-                removeSessionItem('bioageResumeResult');
                 // Next from here brings back the proof pages Back left behind.
                 setSessionItem('proofPagesReturn', '1');
-                restoreBiomarkerSheetUnits();
+                bioageFlow.restoreBiomarkerSheetUnits();
                 resumingBioageResult = true;
                 calculateResult();
                 resumingBioageResult = false;
                 // The page arrives once, on the finished result, instead of landing and then jumping to it.
-                return whenBioageRankSettles(document.getElementById('phenoAgeRankPreview'), 1500).then(() => {
+                return bioageFlow.whenBioageRankSettles(document.getElementById('phenoAgeRankPreview'), 1500).then(() => {
                     bioageFlow.completeInitialView();
                     bioageFlow.revealBioageResult(document.getElementById('phenoAgeResult'), { instant: true, userInitiated: true });
                 });
@@ -2164,6 +2117,8 @@
 
         window.addEventListener('pageshow', event => {
             if (event.persisted && bioageFlow.shouldReloadBioageUpdate('pheno')) {
+                // The replacement document sees a reload, not the history traversal.
+                if (bioageFlow.hasStoredBioageResult()) setSessionItem('bioageResumeResult', '1');
                 window.LwcInitialView.reload();
                 return;
             }

@@ -597,6 +597,61 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await Assertions.Expect(page.Locator("#wbc")).ToHaveValueAsync("7.3");
     }
 
+    [Theory]
+    [InlineData("pheno", 390)]
+    [InlineData("bortz", 1280)]
+    public async Task CachedProofReturn_ResumesTheResultAcrossTheRequiredReload(string clock, int width)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await SelectAthleteAsync(page);
+        await OpenCalculatorAsync(page, clock);
+        await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-09-01");
+        await FillMarkerAsync(page, "wbc", "5.2");
+        await page.Locator("#calculateBioageButton").ClickAsync();
+        await Assertions.Expect(page.Locator($"#{clock}AgeResult.show")).ToBeVisibleAsync();
+        // Let Next write its real handoff while retaining the calculated
+        // document, as a browser returning from the back/forward cache does.
+        await page.RouteAsync("**/proofs", route => route.FulfillAsync(new() { Status = 204 }));
+        await page.RunAndWaitForResponseAsync(
+            () => page.Locator("#continueButton").ClickAsync(new() { Scroll = ScrollMode.None }),
+            response => new Uri(response.Url).AbsolutePath == "/proofs");
+        await RunCachedReturnAsync(page, () => page.EvaluateAsync("""
+            () => {
+                window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}));
+                window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));
+            }
+            """));
+        await WaitForEntryAsync(page);
+        await Assertions.Expect(page.Locator($"#{clock}AgeResult.show")).ToBeVisibleAsync();
+        Assert.Null(await page.EvaluateAsync<string?>("() => sessionStorage.getItem('bioageResumeResult')"));
+    }
+
+    [Fact]
+    public async Task KeptProofPages_AreConsumedOnlyByTheirTabAndScope()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var first = await context.NewPageAsync();
+        var second = await context.NewPageAsync();
+        foreach (var tab in new[] { first, second })
+        {
+            await SelectAthleteAsync(tab);
+            await tab.GotoAsync("/proofs");
+            await tab.WaitForFunctionAsync("() => typeof window.keepProofPages === 'function'");
+        }
+        const string put = "image => window.keepProofPages('result:one', [image])";
+        const string take = "() => window.takeKeptProofPages('result:one')";
+        Assert.True(await first.EvaluateAsync<bool>(put, "data:image/png;base64,AAAA"));
+        Assert.True(await second.EvaluateAsync<bool>(put, "data:image/png;base64,BBBB"));
+        Assert.Empty(await first.EvaluateAsync<string[]>("() => window.takeKeptProofPages('result:other')"));
+        Assert.Equal("data:image/png;base64,AAAA", Assert.Single(await first.EvaluateAsync<string[]>(take)));
+        Assert.Empty(await first.EvaluateAsync<string[]>(take));
+        Assert.Equal("data:image/png;base64,BBBB", Assert.Single(await second.EvaluateAsync<string[]>(take)));
+    }
+
     private static async Task SelectAthleteAsync(IPage page)
     {
         // Only establish the storage origin here. An anonymous dashboard redirects
