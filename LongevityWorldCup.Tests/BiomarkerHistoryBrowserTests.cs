@@ -148,6 +148,39 @@ public sealed class BiomarkerHistoryBrowserTests(
         await Expect(table.Locator("tbody td").Last).ToHaveAttributeAsync("aria-label", "Not available");
     }
 
+    [Theory]
+    [InlineData("Neutrophils (%)")]
+    [InlineData("Monocytes (%)")]
+    [InlineData("CRP (mg/L)")]
+    public async Task History_OnlyHighlightsKnownScoredImprovements(string key)
+    {
+        await using var context = await NewContextAsync(390, true);
+        var athlete = await HistoryAthleteAsync("Benjamin Garden", 40, partial: false);
+        var first = athlete["Biomarkers"]![0]!;
+        first["NeutrophilPc"] = 55.4;
+        first["MonocytePc"] = 6;
+        first["Wbc1000cellsuL"] = 3.77;
+        first["CrpMgL"] = 60;
+        athlete["CrpReports"] = new JsonObject { ["2026-01-01"] = "<60 mg/L" };
+        // All three reported values fall. The neutrophil count rises, both
+        // monocyte counts hit the floor, and the first CRP is only a limit.
+        athlete["Biomarkers"]!.AsArray().Add(new JsonObject
+        {
+            ["Date"] = "2026-02-01", ["NeutrophilPc"] = 48.1, ["MonocytePc"] = 5,
+            ["Wbc1000cellsuL"] = 4.55, ["CrpMgL"] = 0.2
+        });
+        await context.AddInitScriptAsync($"window.getSharedAthletes = async () => ([{athlete.ToJsonString()}]);");
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/benjamin-garden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var row = Row(page, key);
+        await row.GetByRole(AriaRole.Button).ClickAsync();
+        await WaitForChartAsync(page);
+        await Expect(row.Locator(".biomarker-overview-change[data-better]")).ToHaveCountAsync(0);
+        var step = page.Locator(".result-detail-row:not([hidden]) .result-history-step");
+        await Expect(step).ToHaveCountAsync(1);
+        Assert.Null(await step.GetAttributeAsync("data-better"));
+    }
+
     [Fact]
     public async Task LatestRecordedValues_KeepTheirDatesAndLeaveMissingMeasurementsAsGaps()
     {

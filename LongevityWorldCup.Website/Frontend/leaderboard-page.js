@@ -7131,7 +7131,7 @@ function createResultChange(measure, indices) {
     change.className = 'biomarker-overview-change';
     change.dataset.direction = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
     // A biomarker change that scores better wears the colour of the clock it helps.
-    const better = delta && !measure.clock ? resultChangeBetter(measure, first, latest) : '';
+    const better = delta && !measure.clock ? resultChangeBetter(measure, firstIndex, latestIndex) : '';
     if (better) {
         change.dataset.better = better;
         if (better === 'bortz') change.style.setProperty('--result-better', 'var(--athlete-modal-chart-bortz)');
@@ -7317,14 +7317,24 @@ function toggleResultDetail(history, measure, row, detail, button) {
 // clocks apart. A clock itself is better younger.
 function resultChangeBetter(measure, from, to) {
     const rules = measure.clock ? [{ clock: measure.clock, higher: false }] : resultScoringRules(measure);
-    const before = Number(from);
-    const after = Number(to);
+    const before = Number(measure.values[from]);
+    const after = Number(measure.values[to]);
     if (!rules.length || !Number.isFinite(before) || !Number.isFinite(after)) return '';
     let better = '';
     let worse = false;
     for (const { clock, higher, cap, byCount } of rules) {
-        const scored = value => byCount || !Number.isFinite(cap) ? value : higher ? Math.min(value, cap) : Math.max(value, cap);
-        const delta = scored(after) - scored(before);
+        // The lab sheet displays percentages. The clock caps the absolute
+        // count calculated with the WBC from the same panel.
+        const scored = (value, index) => {
+            if (byCount) {
+                const wbc = measure.whiteCellCounts?.[index];
+                if (!isBiomarkerHistoryValue(wbc) || wbc <= 0) return NaN;
+                value = value * wbc / 100;
+            }
+            return !Number.isFinite(cap) ? value : higher ? Math.min(value, cap) : Math.max(value, cap);
+        };
+        const delta = scored(after, to) - scored(before, from);
+        if (!Number.isFinite(delta)) return '';
         if (!delta) continue;
         if ((delta > 0) === higher) better = better && better !== clock ? 'both' : clock;
         else worse = true;
@@ -7366,7 +7376,8 @@ function createResultHistoryStep(measure, scale, previous, reading, order) {
         step.style.left = `${Math.min(from, to)}%`;
         step.style.width = `${Math.abs(to - from)}%`;
         step.style.transformOrigin = from < to ? 'left center' : 'right center';
-        const better = resultChangeBetter(measure, previous.value, reading.value);
+        const bounded = measure.upperBounds?.has(previous.date) || measure.upperBounds?.has(reading.date);
+        const better = bounded ? '' : resultChangeBetter(measure, previous.index, reading.index);
         if (better) step.dataset.better = better;
         if (better === 'bortz') step.style.setProperty('--result-better', 'var(--athlete-modal-chart-bortz)');
         lane.appendChild(step);
@@ -7419,9 +7430,10 @@ function createResultHistoryTable(history, measure) {
             reading.className = 'result-history-reading';
             const figure = document.createElement('span');
             figure.textContent = result.textContent;
-            reading.append(createResultHistoryStep(measure, scale, previous, { value }, order++), figure);
+            const current = { value, date, index };
+            reading.append(createResultHistoryStep(measure, scale, previous, current, order++), figure);
             result.replaceChildren(reading);
-            previous = { value };
+            previous = current;
         }
     });
     return table;
