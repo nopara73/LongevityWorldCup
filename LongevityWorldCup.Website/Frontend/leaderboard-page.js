@@ -6487,6 +6487,28 @@ function populateProfilePace(id, lowestAge, chronologicalAge, orderedAthletes, n
     getRuntimeElementById(id + 'Rank').textContent = rank > 0 ? '#' + rank : '';
 }
 
+function isRememberedAthlete(athlete) {
+    try {
+        const remembered = (window.localStorage.getItem('selectedAthleteName') || '').trim();
+        return Boolean(remembered) && athlete?.Name === remembered;
+    } catch {
+        return false;
+    }
+}
+
+// Edit profile reads the athlete picked in this tab, as the dashboard leaves it.
+function rememberProfileAthlete(athlete) {
+    try {
+        let temp = null;
+        try { temp = JSON.parse(window.sessionStorage.getItem('tempAthlete') || 'null'); } catch { /* Unreadable edits are not this athlete's. */ }
+        if (temp?.Name !== athlete.Name) {
+            window.sessionStorage.removeItem('tempAthlete');
+            window.sessionStorage.removeItem('tempAthleteEdits');
+        }
+        window.sessionStorage.setItem('selectedAthlete', JSON.stringify(athlete));
+    } catch { /* Without storage, Edit profile asks who is editing. */ }
+}
+
 function populateModal(fullAthleteData, athleteData, rankSummary) {
     restoreInactiveProfileContent(runtimeRoot.querySelector('.athlete-info-table'));
     const ultimateRank = rankSummary ? rankSummary.ultimateRank : athleteData.rank;
@@ -6638,6 +6660,15 @@ function populateModal(fullAthleteData, athleteData, rankSummary) {
         mediaContactElement.title = mediaContact.isEmail ? `Email ${modalDisplayName}` : `Contact ${modalDisplayName}`;
     } else {
         mediaContactElement.style.display = 'none';
+    }
+
+    // The athlete this browser last picked can edit their profile from it;
+    // everyone else's profile stays as it is.
+    const editOwnProfileElement = getRuntimeElementById('editOwnProfile');
+    if (editOwnProfileElement) {
+        const ownProfile = !ruling && isRememberedAthlete(fullAthleteData);
+        editOwnProfileElement.style.display = ownProfile ? 'flex' : 'none';
+        editOwnProfileElement.onclick = ownProfile ? () => rememberProfileAthlete(fullAthleteData) : null;
     }
 
     // — Add badge strip into the modal —

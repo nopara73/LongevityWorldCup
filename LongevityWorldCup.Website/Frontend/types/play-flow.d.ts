@@ -60,6 +60,8 @@ interface AthleteSelectionController {
     renderAthleteMatches(): boolean;
     hydrateStoredAthleteSelection(): boolean;
     hasPendingSavedSelection(): boolean;
+    /** The athlete this browser last picked, once the athlete list is in. */
+    getSavedAthlete(): PlayAthlete | null;
     getCurrentAthlete(): PlayAthlete | null;
     getPreviewReady(): Promise<unknown>;
     setCurrentAthlete(athlete: PlayAthlete | null): void;

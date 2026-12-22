@@ -119,6 +119,34 @@ body.play-start-active #site-sticky-header {
     user-select: none;
 }
 
+/* A remembered athlete fills the inner ring and the mark steps back. */
+.play-crest-portrait {
+    position: absolute;
+    inset: 7%;
+    display: block;
+    width: 86%;
+    max-width: none;
+    height: 86%;
+    margin: 0;
+    border-radius: 50%;
+    object-fit: cover;
+    object-position: 50% 30%;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+    pointer-events: none;
+    user-select: none;
+}
+
+html body .play-menu-crest.is-remembered .play-logo-watermark {
+    opacity: 0;
+    animation: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    html body .play-menu-crest.is-remembered .play-logo-watermark {
+        transition: opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
+    }
+}
+
 @media (prefers-reduced-motion: no-preference) {
     body.play-start-active.play-start-intro {
         --play-intro-beat: var(--lwc-duration-fast, 140ms);

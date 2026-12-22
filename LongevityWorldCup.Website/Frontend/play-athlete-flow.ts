@@ -1166,6 +1166,11 @@ function createAthleteSelectionController(
         renderAthleteMatches,
         hydrateStoredAthleteSelection,
         hasPendingSavedSelection: () => Boolean(getSavedSelectedAthleteName()) && !currentAthlete,
+        getSavedAthlete: () => {
+            const saved = getSavedSelectedAthleteName();
+            if (!saved || !athleteAutocompleteReady) return null;
+            return athletes.find(athlete => getAthleteCanonicalName(athlete) === saved) ?? findUniqueAthleteMatch(saved);
+        },
         getCurrentAthlete: () => currentAthlete,
         getPreviewReady: () => waitForAthletePictureFrameReady(frameElement),
         setCurrentAthlete,

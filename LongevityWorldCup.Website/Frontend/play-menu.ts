@@ -759,6 +759,7 @@
         }
 
         athleteSelection.closeAllLists();
+        if (panelName === 'start') renderRememberedCrest();
         showPanelByName(panelName, panelOptions);
     }
 
@@ -984,6 +985,50 @@
         button.classList.add('grey', 'flow-action--secondary');
     }
 
+    // The athlete this browser last picked takes the crest: their face fills the
+    // inner ring as the mark steps back, so the title screen shows whose
+    // dashboard "I'm already an athlete" opens.
+    // Follows whoever is remembered now, so a switch on the picker shows on return.
+    function renderRememberedCrest(): void {
+        const flow = requirePlayFlow();
+        const crest = document.querySelector<HTMLElement>('.play-menu-crest');
+        if (!crest || !athleteSelection) return;
+        const athlete = athleteSelection.getSavedAthlete();
+        const name = athlete ? flow.getAthleteCanonicalName(athlete) : '';
+        const current = crest.querySelector<HTMLImageElement>('.play-crest-portrait');
+        if (current && current.dataset.athlete === name) return;
+        current?.remove();
+        crest.classList.toggle('is-remembered', false);
+        if (!athlete) return;
+        const portrait = new Image();
+        portrait.className = 'play-crest-portrait';
+        portrait.alt = '';
+        portrait.decoding = 'async';
+        portrait.dataset.athlete = name;
+        portrait.src = flow.getAthletePictureImageSrc(athlete);
+        portrait.decode().then(() => {
+            if (crest.querySelector('.play-crest-portrait') || athleteSelection?.getSavedAthlete() !== athlete) return;
+            crest.appendChild(portrait);
+            crest.classList.add('is-remembered');
+            if (!prefersReducedPlayMotion()) {
+                portrait.animate([{ opacity: 0, transform: 'scale(0.94)' }, { opacity: 1, transform: 'none' }],
+                    { duration: 260, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+            }
+        }, () => {});
+    }
+
+    // The remembered athlete goes straight to their dashboard, whose "Change
+    // athlete" opens the picker. Until the athlete list is in, and for anyone
+    // else, the picker opens as before, already showing the remembered athlete.
+    function openRememberedDashboard(flow: PlayAthleteFlowApi): void {
+        const rememberedAthlete = requireAthleteSelection().getSavedAthlete();
+        if (rememberedAthlete && flow.persistSelectedAthlete(rememberedAthlete)) {
+            showPlayPanel('dashboard', { historyMode: 'push' });
+            return;
+        }
+        showPlayPanel('selection', { historyMode: 'push' });
+    }
+
     function initializePlayMenu(): void {
         document.addEventListener('pointerdown', event => trackPlayInteraction('pointer', event), true);
         document.addEventListener('keydown', event => {
@@ -1062,7 +1107,8 @@
                 throw new Error('Play menu controls are missing.');
             }
 
-            if (hasApp) {
+            const rememberedName = flow.getSavedSelectedAthleteName();
+            if (hasApp || rememberedName) {
                 promotePlayStartAction(contBtn);
                 demotePlayStartAction(newBtn);
                 container.insertBefore(contBtn, container.firstChild);
@@ -1074,7 +1120,10 @@
             window.LwcFlowActionDock?.refreshNow?.();
 
             newBtn.addEventListener('click', () => showPlayPanel('join', { historyMode: 'push' }));
-            contBtn.addEventListener('click', () => showPlayPanel('selection', { historyMode: 'push' }));
+            if (rememberedName) {
+                void requireAthleteSelection().loadAthletes({ savedSelectionTransition: false }).then(renderRememberedCrest, () => {});
+            }
+            contBtn.addEventListener('click', () => openRememberedDashboard(flow));
             const joinTrackBackButton = document.getElementById('joinTrackBackBtn');
             const joinStartAmateurButton = document.getElementById('joinStartAmateurBtn');
             const joinMobileStartAmateurButton = document.getElementById('joinMobileStartAmateurBtn');
