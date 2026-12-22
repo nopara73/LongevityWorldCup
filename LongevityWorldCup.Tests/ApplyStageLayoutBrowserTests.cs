@@ -263,9 +263,10 @@ public sealed class ApplyStageLayoutBrowserTests(
         Assert.Equal(empty.ChoiceHeight, saved.ChoiceHeight, 1);
         await ExpectNoHorizontalOverflowAsync(page);
 
-        // Opening from the banner can leave Upload offscreen when the keyboard takes over.
-        var replacement = await page.RunAndWaitForFileChooserAsync(() => page.Locator("#profileImage").ClickAsync());
-        await replacement.SetFilesAsync(file);
+        // The saved photo reopens its own crop, without the chooser. Opening from
+        // the banner can leave Upload offscreen when the keyboard takes over.
+        await page.Locator(".lwc-crop-adjust").ClickAsync();
+        await page.WaitForFunctionAsync("() => document.getElementById('cropperImage').cropper?.ready");
         await Assertions.Expect(page.Locator("#cropButton")).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Escape");
         await AssertPhotoFocusAsync();
