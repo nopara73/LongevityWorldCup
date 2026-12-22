@@ -516,6 +516,87 @@ function normalizeString(str: string): string {
 }
 window.normalizeString = normalizeString;
 
+// A forgiving second reading of a name search, for when nothing matches as typed.
+// Every word may miss a name by a letter: missing, extra, wrong or swapped with
+// its neighbour. Long words may miss by two. Numbers are never guessed at.
+const UNMARKED_LETTERS: Readonly<Record<string, string>> = {
+    "ł": "l", "ø": "o", "đ": "d", "ð": "d", "ı": "i", "ß": "ss", "æ": "ae", "œ": "oe", "þ": "th"
+};
+interface NameWord { readonly spelling: string; readonly shown: readonly string[] }
+const nameWords = new Map<string, readonly NameWord[]>();
+
+function spellPlainly(text: string): string {
+    return text.replace(/[łøđðıßæœþ]/g, letter => UNMARKED_LETTERS[letter] ?? letter).replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+function getNameWords(name: string): readonly NameWord[] {
+    let words = nameWords.get(name);
+    if (!words) {
+        const parts = normalizeString(name).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+        // "siimland" and "nofone" skip a space or a hyphen.
+        const joined = parts.slice(1).map((part, index) => [parts[index] ?? "", part]);
+        words = [...parts.map(part => [part]), ...joined].map(shown => ({ spelling: spellPlainly(shown.join("")), shown }));
+        nameWords.set(name, words);
+    }
+    return words;
+}
+
+/** Edits between a typed word and a name, plus a quarter when it only starts a longer name still being typed. */
+function countEdits(typed: string, name: string, limit: number): number {
+    const width = Math.min(name.length, typed.length + limit);
+    let earlier: number[] = [];
+    let row = Array.from({ length: width + 1 }, (_, index) => index);
+    for (let i = 1; i <= typed.length; i++) {
+        const next = [i];
+        for (let j = 1; j <= width; j++) {
+            let cost = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (typed[i - 1] === name[j - 1] ? 0 : 1));
+            if (i > 1 && j > 1 && typed[i - 1] === name[j - 2] && typed[i - 2] === name[j - 1]) cost = Math.min(cost, earlier[j - 2]! + 1);
+            next.push(cost);
+        }
+        if (Math.min(...next) > limit) return Infinity;
+        earlier = row;
+        row = next;
+    }
+    return Math.min(row[width]! + name.length - width, Math.min(...row) + 0.25);
+}
+
+window.findSimilarNames = function (query, people) {
+    const terms = [...new Set(normalizeString(query).split(/\s+/).filter(Boolean))];
+    const found: Array<{ index: number; words: string[]; cost: number }> = [];
+    people.forEach((person, index) => {
+        const words: string[] = [];
+        let cost = 0;
+        for (const term of terms) {
+            if (person.matches(term)) {
+                words.push(term);
+                continue;
+            }
+            const typed = spellPlainly(term);
+            if (typed.length < 3 || /^\d+$/.test(typed)) return;
+            let best = Infinity;
+            let shown: readonly string[] = [];
+            for (const word of getNameWords(person.name)) {
+                const sameStart = typed[0] === word.spelling[0];
+                // Short words resemble too much unless their first letters agree.
+                if (typed.length < 5 && !sameStart && typed[0] !== word.spelling[1]) continue;
+                const limit = typed.length >= 7 && sameStart ? 2 : 1;
+                const edits = countEdits(typed, word.spelling, limit);
+                if (Math.floor(edits) <= limit && edits < best) {
+                    best = edits;
+                    shown = word.shown;
+                }
+            }
+            if (best === Infinity) return;
+            cost += best;
+            words.push(...shown);
+        }
+        found.push({ index, words, cost });
+    });
+    // Offer only the closest reading, with near ties.
+    const closest = Math.min(...found.map(match => match.cost));
+    return found.filter(match => match.cost <= closest + 0.5).sort((a, b) => a.cost - b.cost);
+};
+
 function escapeHTML(string: string | null): string {
     const div = document.createElement('div');
     div.textContent = string;

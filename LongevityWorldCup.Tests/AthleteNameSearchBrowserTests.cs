@@ -15,6 +15,7 @@ public sealed class AthleteNameSearchBrowserTests(
     [InlineData("Martin Helstáb", "helstab martin", "Martin", "Helstáb")]
     [InlineData("Le\u0301a Noe\u0308l", "lea noel", "Le\u0301a", "Noe\u0308l")]
     [InlineData("Oﬃce Athlete", "offi", "Oﬃ")]
+    [InlineData("Martin Helstáb", "helstba martn", "Martin", "Helstáb")]
     public async Task Search_HighlightsOriginalSpellingAndPreservesSelectedIdentity(
         string name, string query, params string[] highlights)
     {

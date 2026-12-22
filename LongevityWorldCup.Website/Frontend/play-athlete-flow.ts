@@ -833,6 +833,21 @@ function createAthleteSelectionController(
             if (!getAthleteCanonicalName(athlete)) continue;
             if (terms.every(term => getAthleteSearchText(athlete).includes(term))) matches.push(athlete);
         }
+        // Nobody matches as typed: offer the names it comes closest to.
+        const similarWords = new Map<PlayAthlete, readonly string[]>();
+        if (!matches.length) {
+            const people = athletes.filter(getAthleteCanonicalName);
+            const similar = window.findSimilarNames?.(query, people.map(athlete => ({
+                name: `${getAthleteCanonicalName(athlete)} ${getAthleteDisplayName(athlete)}`,
+                matches: term => getAthleteSearchText(athlete).includes(term)
+            }))) ?? [];
+            for (const { index, words } of similar.slice(0, maxItems)) {
+                const athlete = people[index];
+                if (!athlete) continue;
+                matches.push(athlete);
+                similarWords.set(athlete, words);
+            }
+        }
 
         if (matches.length === 0) {
             closeAllLists();
@@ -883,7 +898,7 @@ function createAthleteSelectionController(
             const name = item.querySelector<HTMLElement>(".athlete-option-name");
             if (name) {
                 name.replaceChildren();
-                appendHighlightedText(name, getAthleteDisplayName(athlete), terms);
+                appendHighlightedText(name, getAthleteDisplayName(athlete), [...(similarWords.get(athlete) ?? terms)]);
             }
             return item;
         });

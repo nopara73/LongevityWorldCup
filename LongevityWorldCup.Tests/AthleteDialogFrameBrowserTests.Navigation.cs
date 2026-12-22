@@ -151,6 +151,70 @@ public sealed partial class AthleteDialogFrameBrowserTests
     }
 
     [Theory]
+    [InlineData(390, 844)]
+    [InlineData(1440, 900)]
+    public async Task Finder_ReachesAnotherAthleteAndTheirFacesFlipBetweenTheSameSection(int width, int height)
+    {
+        // With motion: sections above the results settle while the flip slides.
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = height },
+            ReducedMotion = ReducedMotion.NoPreference,
+            IsMobile = width < 600,
+            HasTouch = width < 600
+        });
+        await context.AddInitScriptAsync("localStorage.setItem('gmaSkipAll', 'true');");
+        var page = await context.NewPageAsync();
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, "/leaderboard?search=siim%20land");
+        var opener = page.Locator(".leaderboard tbody tr[data-athlete-name]:visible .athlete-name");
+        await Assertions.Expect(opener).ToHaveCountAsync(1);
+        await opener.ClickAsync();
+        await WaitForProfileAsync(page);
+        var controls = page.Locator(".modal-content > .athlete-steps");
+        await Assertions.Expect(controls.Locator("[data-step=next]")).ToBeEnabledAsync();
+        await Assertions.Expect(controls.Locator(".athlete-return")).ToBeHiddenAsync();
+
+        await controls.Locator(".athlete-find").ClickAsync();
+        await Assertions.Expect(page.Locator("#athleteFinderSearch")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator(".athlete-finder-row[aria-selected=true]")).ToContainTextAsync("Siim Land");
+        await Assertions.Expect(page.Locator(".athlete-finder-row[aria-selected=true]")).ToBeInViewportAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator("#athleteFinder")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#detailsModal")).ToBeVisibleAsync();
+
+        await controls.Locator(".athlete-find").ClickAsync();
+        await page.Locator("#athleteFinderSearch").FillAsync("lustgarden");
+        await page.Keyboard.PressAsync("Enter");
+        await page.WaitForURLAsync("**/athlete/michael-lustgarten");
+        await WaitForProfileAsync(page);
+        Assert.False(await page.Locator("#detailsModal .modal-content").EvaluateAsync<bool>("content => content.classList.contains('guess-mode')"));
+
+        // Read partway into the results.
+        await page.Locator("#detailsModal .modal-content").EvaluateAsync("content => content.scrollTop = document.getElementById('athlete-biomarkers').offsetTop - 70");
+        await WaitForFiniteAnimationsAsync(page);
+        var flip = page.Locator("#modalStickyHeader .athlete-return");
+        await Assertions.Expect(flip).ToHaveAccessibleNameAsync("Siim Land");
+        var section = page.Locator("#athlete-biomarkers");
+        // Where the reader is at the moment of the flip.
+        var top = await section.EvaluateAsync<double>("e => { const top = e.getBoundingClientRect().top; document.querySelector('#modalStickyHeader .athlete-return').click(); return top; }");
+        await page.WaitForURLAsync("**/athlete/siim-land");
+        await Assertions.Expect(flip).ToHaveAccessibleNameAsync("Michael Lustgarten, PhD");
+        await WaitForFiniteAnimationsAsync(page);
+        Assert.InRange(await section.EvaluateAsync<double>("e => e.getBoundingClientRect().top"), top - 2, top + 2);
+
+        await page.Locator("#stickyAthleteName").ClickAsync();
+        await Assertions.Expect(page.Locator("#athleteFinderSearch")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator("#stickyAthleteName")).ToBeFocusedAsync();
+        await flip.ClickAsync();
+        await page.WaitForURLAsync("**/athlete/michael-lustgarten");
+        await page.Locator("#stickyCloseBtn").ClickAsync();
+        await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
+        Assert.Equal("/leaderboard?search=siim%20land", new Uri(page.Url).PathAndQuery);
+        await Assertions.Expect(opener).ToBeFocusedAsync();
+    }
+
+    [Theory]
     [InlineData("/")]
     [InlineData("/?sort=age&dir=desc")]
     public async Task Steps_ContinuePastTheShortBoardAndReturnToItsActualOpener(string path)
