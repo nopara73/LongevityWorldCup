@@ -53,6 +53,8 @@ interface ProofHelpersWindowApi {
     getSubProofInstructionsInnerHTML: () => string;
     isAthletePro: (athlete: unknown) => boolean;
     getProofChecklistLabelsFromSession: () => string[];
+    keepProofPages: (scope: string, pages: readonly string[]) => Promise<boolean>;
+    takeKeptProofPages: (scope: string) => Promise<string[]>;
     setupProofUploadHTML: (
         nextButton: HTMLButtonElement,
         uploadProofButton: HTMLButtonElement,
@@ -185,6 +187,46 @@ window.getProofChecklistLabelsFromSession = function (): string[] {
         return [];
     }
 };
+
+// Form inputs per stored key. The Pheno and Bortz forms name three of them differently.
+var PROOF_ENTRY_FIELD_IDS: Readonly<Record<ProofBiomarkerKey, readonly string[]>> = {
+    Wbc1000cellsuL: ['wbc'], LymPc: ['lymphocyte', 'lymphocyte_percentage'], NeutrophilPc: ['neutrophil_percentage'],
+    MonocytePc: ['monocyte_percentage'], Rbc10e12L: ['rbc'], McvFL: ['mcv'], MchPg: ['mch'], RdwPc: ['rcdw', 'rdw'],
+    AlbGL: ['albumin'], AltUL: ['alt'], AlpUL: ['ap', 'alp'], GgtUL: ['ggt'], UreaMmolL: ['urea'],
+    CreatUmolL: ['creatinine'], CystatinCMgL: ['cystatin_c'], GluMmolL: ['glucose'], Hba1cMmolMol: ['hba1c'],
+    CholesterolMmolL: ['cholesterol'], ApoA1GL: ['apoa1'], CrpMgL: ['crp'], ShbgNmolL: ['shbg'], VitaminDNmolL: ['vitamin_d']
+};
+
+/**
+ * What the athlete entered, keyed by tracker label: each marker as typed with
+ * the unit picked on the form (biomarkerSheet), and the draw date. The tracker
+ * asks for a proof showing these, so it shows them beside each item.
+ */
+function readProofChecklistValues(): Map<string, string> {
+    const values = new Map<string, string>();
+    try {
+        const data: unknown = JSON.parse(getProofSessionItem('biomarkerData') || 'null');
+        const biomarkers = isProofObject(data) ? Reflect.get(data, 'Biomarkers') : null;
+        const latest: unknown = Array.isArray(biomarkers) ? biomarkers[0] : null;
+        if (!isProofObject(latest)) return values;
+        const date = Reflect.get(latest, 'Date');
+        if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+            values.set(PROOF_CONTEXT_CHECKLIST_LABELS[0]!, new Date(date + 'T00:00:00Z').toLocaleDateString(undefined,
+                { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }));
+        }
+        const sheet: unknown = JSON.parse(getProofSessionItem('biomarkerSheet') || 'null');
+        if (!isProofObject(sheet)) return values;
+        for (const key of PROOF_CHECKLIST_ORDER) {
+            if (!hasFiniteBiomarkerValue(Reflect.get(latest, key))) continue;
+            const typed = PROOF_ENTRY_FIELD_IDS[key].map(id => Reflect.get(sheet, id)).find(isProofObject);
+            const value = typed ? Reflect.get(typed, 'value') : null;
+            const unit = typed ? Reflect.get(typed, 'unit') : null;
+            if (typeof value !== 'string' || !value.trim()) continue;
+            values.set(PROOF_CHECKLIST_PROPERTY_TO_LABEL[key], typeof unit === 'string' && unit.trim() ? `${value.trim()} ${unit.trim()}` : value.trim());
+        }
+    } catch (_) { /* Values only annotate the tracker. */ }
+    return values;
+}
 
 function getProofFileExtension(file: File | null | undefined): string {
     const name = file && typeof file.name === 'string' ? file.name.toLowerCase() : '';
@@ -387,6 +429,78 @@ async function proofMaskStorageKey(scope: string): Promise<string> {
 
 window.clearProofRedactionDraft = async scope => {
     try { sessionStorage.removeItem(await proofMaskStorageKey(scope)); } catch { /* Storage may be disabled. */ }
+};
+
+// Pages wait here while the athlete steps back to the result, so Back from the
+// proof step keeps them. Only the tab that kept them may take them; taking, on
+// each proof page load and after a submit, empties the store.
+const PROOF_KEEP_DB = 'lwc-proof-keep';
+const proofKeepTab = (): string => {
+    let tab = getProofSessionItem('proofKeepTab');
+    if (!tab) {
+        tab = window.crypto?.randomUUID?.() || String(Date.now()) + Math.random().toString(16).slice(2);
+        try { sessionStorage.setItem('proofKeepTab', tab); } catch { /* No tab identity, nothing is kept. */ }
+    }
+    return tab;
+};
+
+function openProofKeep(): Promise<IDBDatabase> {
+    return new Promise((resolve, reject) => {
+        const request = indexedDB.open(PROOF_KEEP_DB, 1);
+        request.onupgradeneeded = () => request.result.createObjectStore('pages');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+        request.onblocked = () => reject(new Error('Proof page store is blocked.'));
+    });
+}
+
+function finishProofKeep(transaction: IDBTransaction): Promise<void> {
+    return new Promise((resolve, reject) => {
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = transaction.onabort = () => reject(transaction.error);
+    });
+}
+
+window.keepProofPages = async (scope, pages) => {
+    const tab = proofKeepTab();
+    // A tab that cannot remember its identity could never take the pages back.
+    if (!pages.length || getProofSessionItem('proofKeepTab') !== tab) return false;
+    try {
+        const db = await openProofKeep();
+        try {
+            const transaction = db.transaction('pages', 'readwrite');
+            transaction.objectStore('pages').put({ tab, pages: Array.from(pages) }, scope);
+            await finishProofKeep(transaction);
+            return true;
+        } finally {
+            db.close();
+        }
+    } catch {
+        return false;
+    }
+};
+
+window.takeKeptProofPages = async scope => {
+    if (!window.indexedDB) return [];
+    try {
+        const db = await openProofKeep();
+        try {
+            const transaction = db.transaction('pages', 'readwrite');
+            const store = transaction.objectStore('pages');
+            const request = store.get(scope);
+            store.clear();
+            await finishProofKeep(transaction);
+            const kept: unknown = request.result;
+            const pages = isProofObject(kept) ? Reflect.get(kept, 'pages') : null;
+            return isProofObject(kept) && Reflect.get(kept, 'tab') === getProofSessionItem('proofKeepTab') && Array.isArray(pages)
+                ? pages.filter((page: unknown): page is string => typeof page === 'string' && page.startsWith('data:image/')).slice(0, maxProofImages)
+                : [];
+        } finally {
+            db.close();
+        }
+    } catch {
+        return [];
+    }
 };
 
 class ProofMaskDraft {
@@ -2632,6 +2746,7 @@ function generateBiomarkerChecklist(
     items.setAttribute('aria-labelledby', title.id);
     items.disabled = true;
     biomarkerChecklistContainer.appendChild(items);
+    const entered = readProofChecklistValues();
     const groups = new Map<boolean, HTMLElement>();
     const groupFor = (isContext: boolean): HTMLElement => {
         let group = groups.get(isContext);
@@ -2671,6 +2786,13 @@ function generateBiomarkerChecklist(
 
         label.appendChild(input);
         label.appendChild(span);
+        const value = entered.get(name);
+        if (value) {
+            const typed = document.createElement('span');
+            typed.className = 'proof-tracker-value';
+            typed.textContent = value;
+            label.appendChild(typed);
+        }
         itemDiv.appendChild(label);
         groupFor(PROOF_CONTEXT_CHECKLIST_LABELS.includes(name)).appendChild(itemDiv);
     });
