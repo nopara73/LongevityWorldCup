@@ -16,6 +16,41 @@ public sealed class GuessMyAgeBrowserTests(
     internal const string ProfileImageA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     internal const string ProfileImageB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Run_KeepsTheLatestRoundsWhenStorageFails(bool readsBlocked)
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(),
+            ViewportSize = new() { Width = 390, Height = 844 }
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.WaitForFunctionAsync("() => typeof readGmaRun === 'function'");
+        var misses = await page.EvaluateAsync<int[]>("""
+            blocked => {
+                sessionStorage.setItem('gmaRun', JSON.stringify([{ src: 'previous', miss: 8 }]));
+                const get = Storage.prototype.getItem;
+                const set = Storage.prototype.setItem;
+                Storage.prototype.getItem = function(key) {
+                    if (key === 'gmaRun' && blocked) throw new DOMException('Blocked', 'SecurityError');
+                    return get.call(this, key);
+                };
+                Storage.prototype.setItem = function(key, value) {
+                    if (key === 'gmaRun') throw new DOMException('Full', 'QuotaExceededError');
+                    return set.call(this, key, value);
+                };
+                writeGmaRun([{ src: 'first', miss: 3 }]);
+                writeGmaRun([...readGmaRun(), { src: 'second', miss: -2 }]);
+                return readGmaRun().map(round => round.miss);
+            }
+            """, readsBlocked);
+        Assert.Equal(new[] { 3, -2 }, misses);
+    }
+
     internal static async Task PauseClockAsync(IPage page)
     {
         // Fix the wall clock first so PauseAt cannot lose a race to its own Playwright round trip.

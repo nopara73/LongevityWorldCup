@@ -1479,7 +1479,10 @@ const GMA_RUN_SHOWN = 6;
 let gmaRunElement = null;
 let gmaRunDeckFaces = [];
 
+let unsavedGmaRun = null;
+
 function readGmaRun() {
+    if (unsavedGmaRun) return unsavedGmaRun;
     try {
         const run = JSON.parse(sessionStorage.getItem(GMA_RUN_KEY) || '[]');
         return Array.isArray(run) ? run.filter(round => round && typeof round.src === 'string' && Number.isFinite(round.miss)) : [];
@@ -1489,9 +1492,14 @@ function readGmaRun() {
 }
 
 function writeGmaRun(run) {
+    const recent = run.slice(-24);
     try {
-        sessionStorage.setItem(GMA_RUN_KEY, JSON.stringify(run.slice(-24)));
-    } catch (_) { /* The run still lasts for this page. */ }
+        sessionStorage.setItem(GMA_RUN_KEY, JSON.stringify(recent));
+        unsavedGmaRun = null;
+    } catch {
+        // A failed write can leave an older run in storage.
+        unsavedGmaRun = recent;
+    }
 }
 
 function gmaRunMark(round) {
