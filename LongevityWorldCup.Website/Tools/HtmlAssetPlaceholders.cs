@@ -101,6 +101,7 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_JSZIP_JS}}"] = "/js/jszip.min.js",
         ["{{ASSET_CHART_LIBRARY_JS}}"] = "/js/chart.umd.js",
         ["{{ASSET_CROPPER_LIBRARY_JS}}"] = "/js/cropper.min.js",
+        ["{{ASSET_EDIT_PROFILE_HEAD_JS}}"] = "/js/edit-profile-head.js",
         ["{{ASSET_PORTRAIT_CROPPER_JS}}"] = "/js/portrait-cropper.js",
         ["{{ASSET_PROOF_DESK_CSS}}"] = "/css/proof-desk.css",
         ["{{ASSET_PROOF_DESK_JS}}"] = "/js/proof-desk.js",
