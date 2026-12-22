@@ -1053,6 +1053,10 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             // dates of birth, laboratory results, or instructions for an existing athlete's flow.
             if (CalculatorPages.ContainsKey(baseSeo.CanonicalPath) && context.Request.QueryString.HasValue)
             {
+                // A shared result carries only its outcome, so its preview can show it.
+                var resultCards = context.RequestServices.GetService<BioageResultOgImageService>();
+                if (resultCards is { IsConfigured: true } && BioageResultCard.TryRead(baseSeo.CanonicalPath, context.Request.Query, out var result))
+                    return baseSeo with { Robots = "noindex, nofollow", OgTitle = result.Title, OgImageUrl = resultCards.ImageUrl(SiteBaseUrl, result), OgUrl = SiteBaseUrl + result.Path };
                 return baseSeo with { Robots = "noindex, nofollow" };
             }
 

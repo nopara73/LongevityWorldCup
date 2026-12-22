@@ -1,0 +1,61 @@
+using System.Net;
+using System.Text.RegularExpressions;
+using SixLabors.ImageSharp;
+using Xunit;
+
+namespace LongevityWorldCup.Tests;
+
+[Collection(HttpTestCollections.ReadOnly)]
+public sealed class BioageResultCardTests(TestWebApplicationFactory factory)
+{
+    [Theory]
+    [InlineData("/pheno-age?age=31.8&gap=-9.2", "Pheno Age 31.8 · - 9.2 years 🚀", "/pheno-age?age=31.8&gap=-9.2")]
+    [InlineData("/bortz-age?age=33.8&gap=-7.2&pheno=31.8&phenoGap=-9.2", "Bortz Age 33.8 · - 7.2 years 🚀", "/bortz-age?age=33.8&gap=-7.2&pheno=31.8&phenoGap=-9.2")]
+    [InlineData("/pheno-age?Year=1980&AlbGL=42&age=52.4&gap=4.1", "Pheno Age 52.4 · + 4.1 years", "/pheno-age?age=52.4&gap=4.1")]
+    public async Task SharedResult_PreviewsItsOwnCardAndCarriesOnlyTheResult(string link, string title, string sharedPath)
+    {
+        using var client = factory.CreateClient();
+        var html = await client.GetStringAsync(link);
+        var path = link.Split('?')[0];
+
+        Assert.Contains($"<link rel=\"canonical\" href=\"https://longevityworldcup.com{path}\"", html);
+        Assert.Contains("<meta name=\"robots\" content=\"noindex, nofollow\"", html);
+        Assert.Equal(title + " | Longevity World Cup", Meta(html, "og:title"));
+        Assert.Equal("https://longevityworldcup.com" + sharedPath, Meta(html, "og:url"));
+
+        var image = new Uri(Meta(html, "og:image"));
+        Assert.Equal($"/og/result{path}.png", image.AbsolutePath);
+        Assert.DoesNotContain("Year", image.Query);
+        using var response = await client.GetAsync(image.PathAndQuery);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("image/png", response.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("immutable", response.Headers.CacheControl?.ToString());
+        var info = Image.Identify(await response.Content.ReadAsByteArrayAsync());
+        Assert.Equal((1200, 630), (info.Width, info.Height));
+    }
+
+    [Theory]
+    [InlineData("/pheno-age?age=31.8")]
+    [InlineData("/pheno-age?age=abc&gap=1")]
+    [InlineData("/pheno-age?age=31.8&gap=-9.2&age=40")]
+    [InlineData("/pheno-age?age=500&gap=1")]
+    [InlineData("/bortz-age?age=33.8&gap=-7.2&pheno=31.8")]
+    public async Task UnreadableResult_KeepsTheCalculatorCard(string link)
+    {
+        using var client = factory.CreateClient();
+        var html = await client.GetStringAsync(link);
+        var path = link.Split('?')[0];
+
+        Assert.StartsWith($"https://longevityworldcup.com/og/page{path}.png", Meta(html, "og:image"));
+        Assert.EndsWith("Calculator | Longevity World Cup", Meta(html, "og:title"));
+        using var card = await client.GetAsync($"/og/result{path}.png?{link.Split('?')[1]}");
+        Assert.Equal(HttpStatusCode.NotFound, card.StatusCode);
+    }
+
+    private static string Meta(string html, string property)
+    {
+        var match = Regex.Match(html, $"<meta property=\"{Regex.Escape(property)}\" content=\"([^\"]*)\"");
+        Assert.True(match.Success, property);
+        return WebUtility.HtmlDecode(match.Groups[1].Value);
+    }
+}

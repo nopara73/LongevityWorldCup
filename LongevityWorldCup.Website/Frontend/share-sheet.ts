@@ -112,6 +112,7 @@ interface Window {
     function cardKind(url: URL, image: string | null, leaderboard: boolean): string {
         if (image?.startsWith("/og/athlete/")) return "athlete";
         if (image?.startsWith("/og/page/")) return "page";
+        if (image?.startsWith("/og/result/")) return "result";
         if (!image?.startsWith("/og/leaderboard.png") && !image?.startsWith("/og/league/")) return "generic";
         const emblem = leaderboard ? document.querySelector(".league-emblem") : null;
         if (emblem) return emblem.getAttribute("data-share-card") || "board";

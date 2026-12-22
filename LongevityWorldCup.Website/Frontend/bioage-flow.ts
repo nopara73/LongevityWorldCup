@@ -2300,6 +2300,7 @@ interface Window {
         if (!container || !visualValue) return;
 
         syncBioageResultRevealTone(resultElement, container);
+        syncResultShare(resultElement, typeof finalAge === 'number' ? finalAge : NaN);
         if (typeof finalAge === 'string') {
             visualValue.textContent = finalAge;
             container.dataset.bioageRevealState = 'complete';
@@ -2830,6 +2831,41 @@ interface Window {
             state.frame = window.requestAnimationFrame(step);
         };
         state.frame = window.requestAnimationFrame(step);
+    }
+
+    // The result's Share carries the result: its clock, its age and the years beside it,
+    // as the card shows them. Birth date, draw date and biomarkers stay on the page.
+    function syncResultShare(resultElement: HTMLElement, age: number): void {
+        const trigger = resultElement.querySelector<HTMLElement>('.bioage-result-share');
+        if (!trigger) return;
+        const clock: BioageClock = resultElement.id === 'bortzAgeResult' ? 'bortz' : 'pheno';
+        const page = `/${clock}-age`;
+        const gap = readResultGap(resultElement);
+        if (!Number.isFinite(age) || gap === null || !Number.isFinite(Number(resultElement.dataset.chronologicalAge))) {
+            trigger.dataset.shareUrl = page;
+            delete trigger.dataset.shareImage;
+            delete trigger.dataset.shareTitle;
+            return;
+        }
+        const query = new URLSearchParams({ age: age.toFixed(1), gap: gap.toFixed(1) });
+        const phenoRow = clock === 'bortz' ? document.getElementById('phenoAgeRow') : null;
+        const pheno = Number.parseFloat(document.getElementById('phenoAgeValue')?.textContent || '');
+        if (phenoRow && phenoRow.style.display !== 'none' && Number.isFinite(pheno)) {
+            const delta = (document.getElementById('phenoAgeDelta')?.textContent || '').match(/([↓↑])\s*(\d+(?:\.\d+)?)/);
+            const phenoGap = delta ? Number(delta[2]) * (delta[1] === '↓' ? -1 : 1) : 0;
+            query.set('pheno', pheno.toFixed(1));
+            query.set('phenoGap', phenoGap.toFixed(1));
+        }
+        const years = resultElement.querySelector<HTMLElement>('[data-bioage-result-difference]')?.textContent?.trim() || 'years';
+        trigger.dataset.shareUrl = `${page}?${query}`;
+        trigger.dataset.shareImage = `/og/result/${clock}-age.png?${query}`;
+        trigger.dataset.shareTitle = `${clock === 'pheno' ? 'Pheno Age' : 'Bortz Age'} ${age.toFixed(1)} · ${years}`;
+        if (trigger.dataset.bioageShareWarm !== undefined) return;
+        trigger.dataset.bioageShareWarm = '';
+        window.LwcShare?.onIntent(trigger, () => {
+            const image = trigger.dataset.shareImage;
+            if (image) void window.LwcShare.warm(image).catch(() => {});
+        });
     }
 
     function readResultGap(resultElement: HTMLElement): number | null {

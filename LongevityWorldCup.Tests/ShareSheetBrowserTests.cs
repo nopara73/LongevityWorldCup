@@ -153,7 +153,14 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         var values = await page.Locator("form input, form select").EvaluateAllAsync<string[]>("fields => fields.map(e => e.id + '=' + e.value)");
         var result = await page.Locator(".bio-age-number-container").InnerTextAsync();
         await page.Locator(".bioage-result-share").ClickAsync();
-        Assert.Equal("https://longevityworldcup.com" + path, await SharedUrlAsync(page));
+        // The link carries the result as the card shows it, and none of the inputs.
+        var shared = new Uri(await SharedUrlAsync(page));
+        Assert.Equal("https://longevityworldcup.com" + path, shared.GetLeftPart(UriPartial.Path));
+        var sharedResult = shared.Query.TrimStart('?').Split('&').Select(pair => pair.Split('=')).ToDictionary(pair => pair[0], pair => pair[1]);
+        Assert.Equal(path == "/pheno-age" ? new[] { "age", "gap" } : new[] { "age", "gap", "pheno", "phenoGap" }, sharedResult.Keys);
+        Assert.Equal((await page.Locator("#animatedAge").InnerTextAsync()).Trim(), sharedResult["age"]);
+        Assert.StartsWith("/og/result" + path + ".png?" + shared.Query.TrimStart('?'),
+            await page.Locator(".lwc-share__preview img").GetAttributeAsync("src"));
         await ExpectPreviewAsync(page);
         await AssertFitAsync(page.Locator(".lwc-share"));
         var preview = await page.Locator(".lwc-share__preview").BoundingBoxAsync();
