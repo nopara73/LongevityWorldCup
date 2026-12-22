@@ -46,7 +46,9 @@ public sealed class EditProfileApplyFamilyBrowserTests(
                     p.bottom - b.bottom, p.left - c.left,
                     titleStyle.textAlign === 'left' || titleStyle.textAlign === 'start' ? 1 : 0,
                     titleStyle.color === ink ? 1 : 0,
-                    t.top - b.bottom, t.left - p.right, t.top - p.bottom
+                    t.top - b.bottom, t.left - p.right, t.top - p.bottom,
+                    (p.left + p.width / 2) - (c.left + c.width / 2),
+                    titleStyle.textAlign === 'center' ? 1 : 0
                 ];
             }
             """);
@@ -58,8 +60,11 @@ public sealed class EditProfileApplyFamilyBrowserTests(
         Assert.True(layout[4] is >= 111 and <= 113 && Math.Abs(layout[4] - layout[5]) <= 1, $"{scenario}: the portrait should be the apply flow's 112px avatar ({layout[4]}x{layout[5]}).");
         Assert.True(layout[6] >= layout[4] / 2 - 1, $"{scenario}: the portrait should be a circle.");
         Assert.InRange(layout[7], 46, 50);
-        Assert.InRange(layout[8], 15, 30);
-        Assert.True(layout[9] == 1 && layout[10] == 1, $"{scenario}: the name should be the card's left-aligned ink title, not a caption over the picture.");
+        // Stacked heads centre the profile, as its leaderboard card does; wide heads keep it on the left pad.
+        var centred = Math.Abs(layout[14]) <= 2;
+        Assert.True(width <= 390 ? centred : width >= 1280 ? !centred : true, $"{scenario}: the portrait should be centred only over a stacked head ({layout[14]:0}px off centre).");
+        Assert.True(centred || layout[8] is >= 15 and <= 30, $"{scenario}: a wide head should keep the portrait on the card's left pad ({layout[8]}px).");
+        Assert.True(layout[10] == 1 && (centred ? layout[15] == 1 : layout[9] == 1), $"{scenario}: the name should be the card's ink title, aligned with the portrait, not a caption over the picture.");
         Assert.True(layout[11] > 0, $"{scenario}: the name should sit below the banner.");
         Assert.True(layout[12] >= 8 || layout[13] >= 4, $"{scenario}: the name should sit beside or below the portrait, never under it.");
         await ExpectNoHorizontalOverflowAsync(page);
