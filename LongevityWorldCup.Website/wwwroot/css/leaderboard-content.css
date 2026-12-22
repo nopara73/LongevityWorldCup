@@ -4410,7 +4410,13 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
    scaled to the athlete's range, stepping from the reading before; a step
    that scores better wears the clock's colour. Opening it replays the steps. */
 #detailsModal .biomarker-history-table tbody td:has(> .result-history-reading){ width:100%; }
-#detailsModal .biomarker-history-table:has(.result-history-reading) :is(thead, tbody) th{ white-space:nowrap; }
+@media (min-width:360px){
+    #detailsModal .biomarker-history-table:has(.result-history-reading) :is(thead, tbody) th{ white-space:nowrap; }
+}
+/* Narrower than a phone the ledger keeps just its figures. */
+@media (max-width:359.98px){
+    #detailsModal .result-history-lane{ display:none; }
+}
 #detailsModal .result-history-reading{
     display:flex;
     align-items:center;
@@ -4420,7 +4426,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 #detailsModal .result-history-lane{
     position:relative;
     flex:1 1 auto;
-    min-width:3rem;
+    min-width:0;
     height:14px;
 }
 #detailsModal .result-history-lane::before{

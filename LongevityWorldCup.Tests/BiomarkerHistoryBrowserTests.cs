@@ -68,7 +68,7 @@ public sealed class BiomarkerHistoryBrowserTests(
             await Expect(table.Locator("tbody td").First).ToHaveTextAsync(value);
             await Expect(table.Locator("tbody td").Last).ToHaveTextAsync(name == "CRP" ? "0" : "—");
             Assert.True(await table.Locator("tbody td").First.EvaluateAsync<bool>("""
-                el => { const range = document.createRange(); range.selectNodeContents(el); return range.getClientRects().length === 1; }
+                el => { const range = document.createRange(); range.selectNodeContents(el.querySelector('.result-history-reading > :last-child') ?? el); return range.getClientRects().length === 1; }
                 """));
         }
         if (textPercent == 100)
