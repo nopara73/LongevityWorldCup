@@ -1211,6 +1211,7 @@
         let isApplicationSubmitting = false;
         const applyCard = document.querySelector('.apply-card');
         const cardPortrait = applyCard.querySelector('.apply-card-portrait img');
+        const photoStop = document.getElementById('subStage4');
         const linkChip = applyCard.querySelector('[data-chip="link"]');
         const mediaChip = applyCard.querySelector('[data-chip="media"]');
         const emailChip = applyCard.querySelector('[data-chip="email"]');
@@ -1221,6 +1222,8 @@
                 else cardPortrait.removeAttribute('src');
             }
             applyCard.classList.toggle('has-portrait', !!profilePic);
+            // The meter's camera stop earns its check once the portrait is saved.
+            photoStop?.toggleAttribute('data-kit-ready', !!profilePic);
         }
 
         function updateCardForStage(stage) {
@@ -1228,9 +1231,9 @@
             const show = stage >= 4 && !!(name || profilePic);
             applyCard.hidden = !show;
             applyCard.parentElement.classList.toggle('is-carded', show);
+            updateCardPortrait();
             if (!show) return;
 
-            updateCardPortrait();
             const flag = window.LwcFlags?.getFlagIconCode(document.getElementById('flag').value);
             applyCard.querySelector('.apply-card-flag').className = 'apply-card-flag' + (flag ? ' fi fi-' + flag : '');
             applyCard.querySelector('.apply-card-name').textContent = name;

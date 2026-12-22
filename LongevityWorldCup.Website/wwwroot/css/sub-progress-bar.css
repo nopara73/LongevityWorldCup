@@ -53,6 +53,69 @@
     transform: scaleX(1);
 }
 
+/* The two steps that need something from the athlete's life, the headshot and the
+   lab proofs, wear their icons on the meter from the first step. Each stop sits
+   where the marker lands for its step, earns a check once its kit is in hand and
+   stays lit after the athlete moves on. */
+.sub-progress-container .stage[data-kit] {
+    overflow: visible;
+}
+
+.sub-progress-kit {
+    --kit-size: clamp(18px, 7.7vw, 30px);
+    position: absolute;
+    z-index: 1;
+    top: 50%;
+    right: calc(var(--kit-size) / -2 - 3px);
+    display: grid;
+    place-items: center;
+    width: var(--kit-size);
+    height: var(--kit-size);
+    margin-top: calc(var(--kit-size) / -2);
+    border: 2px solid var(--lwc-border-strong, #9aa9b5);
+    border-radius: var(--lwc-radius-pill, 999px);
+    background: var(--lwc-surface, #fff);
+    box-sizing: border-box;
+    color: var(--lwc-ink, #17212b);
+    font-size: calc(var(--kit-size) * 0.43);
+    line-height: 1;
+}
+
+/* A saved portrait or uploaded proof counts even while its step is ahead again. */
+.sub-progress-container .stage[data-kit-ready]:not(.active) .sub-progress-kit,
+body.proof-upload-has-proofs .sub-progress-container .stage[data-kit="proof"]:not(.active) .sub-progress-kit,
+.sub-progress-container .stage.completed .sub-progress-kit {
+    border-color: var(--lwc-accent, var(--primary-color));
+    background: var(--lwc-accent-soft, #e6f4f5);
+    color: var(--lwc-accent, var(--primary-color));
+}
+
+.sub-progress-container .stage.active .sub-progress-kit {
+    border-color: var(--lwc-accent, var(--primary-color));
+    background: var(--lwc-accent, var(--primary-color));
+    color: var(--lwc-surface, #fff);
+    box-shadow: 0 0 0 3px var(--lwc-surface, #fff), 0 0 0 7px var(--lwc-accent-soft, #e6f4f5);
+}
+
+/* The check a finished field earns, worn at the stop's edge. */
+.sub-progress-container .stage[data-kit-ready] .sub-progress-kit::after,
+body.proof-upload-has-proofs .sub-progress-container .stage[data-kit="proof"] .sub-progress-kit::after {
+    content: "\2713" / "";
+    position: absolute;
+    right: calc(var(--kit-size) / -6);
+    bottom: calc(var(--kit-size) / -6);
+    display: grid;
+    place-items: center;
+    width: calc(var(--kit-size) / 2);
+    height: calc(var(--kit-size) / 2);
+    border-radius: var(--lwc-radius-pill, 999px);
+    background: var(--lwc-accent, var(--primary-color));
+    box-shadow: 0 0 0 2px var(--lwc-surface, #fff);
+    color: var(--lwc-surface, #fff);
+    font-size: calc(var(--kit-size) * 0.3);
+    font-weight: 800;
+}
+
 .sub-progress-container .stage-dot {
     position: absolute;
     width: 1px;
@@ -65,8 +128,43 @@
     border: 0;
 }
 
+/* The sticky progress row repeats the two stops on its dark strip. */
+#site-sticky-progress .sticky-kit {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+#site-sticky-progress .sticky-kit-stop {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border: 2px solid rgba(255, 255, 255, 0.35);
+    border-radius: 50%;
+    box-sizing: border-box;
+    color: rgba(255, 255, 255, 0.85);
+    font-size: 10px;
+    line-height: 1;
+    transition: background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease),
+        border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease),
+        color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+}
+
+#site-sticky-progress .sticky-kit-stop.completed {
+    border-color: var(--lwc-accent-bright, #19c3d1);
+    color: var(--lwc-accent-bright, #19c3d1);
+}
+
+#site-sticky-progress .sticky-kit-stop.active {
+    border-color: var(--lwc-accent-bright, #19c3d1);
+    background: var(--lwc-accent-bright, #19c3d1);
+    color: var(--background-color, #101820);
+}
+
 @media (prefers-reduced-motion: reduce) {
-    .sub-progress-container .stage::before {
+    .sub-progress-container .stage::before,
+    #site-sticky-progress .sticky-kit-stop {
         transition: none;
     }
 }

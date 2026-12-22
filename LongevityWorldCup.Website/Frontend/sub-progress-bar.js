@@ -29,6 +29,8 @@ function updateSubProgress(currentSubStage) {
     const subProgressPercentage = Math.min(100, ((currentSubStage - 1) / (subStages.length - 1)) * 100);
     subProgressFill.style.width = `${subProgressPercentage}%`;
 
+    syncStickyKit(subStages);
+
     // The journey's current station fills its halo with the same steps.
     if (typeof setMainProgressStationProgress === 'function' && subStages.length > 0) {
         setMainProgressStationProgress(Math.min(currentSubStage, subStages.length) / subStages.length);
@@ -40,6 +42,34 @@ function updateSubProgress(currentSubStage) {
     else {
         subProgressContainerItem.style.display = 'block';
     }
+}
+
+// While the meter is scrolled away, the sticky progress row keeps the camera and
+// lab stops beside the station name, lit the same way as on the meter.
+function syncStickyKit(subStages) {
+    const row = document.getElementById('site-sticky-progress');
+    if (!row) return;
+    let kit = row.querySelector('.sticky-kit');
+    subStages.forEach(stage => {
+        const icon = stage.querySelector('.sub-progress-kit > i');
+        if (!icon) return;
+        if (!kit) {
+            kit = document.createElement('span');
+            kit.className = 'sticky-kit';
+            kit.setAttribute('aria-hidden', 'true');
+            row.appendChild(kit);
+        }
+        let stop = kit.querySelector(`[data-kit="${stage.dataset.kit}"]`);
+        if (!stop) {
+            stop = document.createElement('span');
+            stop.className = 'sticky-kit-stop';
+            stop.dataset.kit = stage.dataset.kit;
+            stop.appendChild(icon.cloneNode());
+            kit.appendChild(stop);
+        }
+        stop.classList.toggle('active', stage.classList.contains('active'));
+        stop.classList.toggle('completed', stage.classList.contains('completed'));
+    });
 }
 
 // Example usage:

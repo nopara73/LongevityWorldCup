@@ -101,6 +101,17 @@ public sealed class FlowProgressBrowserTests(
             Assert.Equal("- text: 1 2 3 4 5 6 7", markers.Trim());
             Assert.Equal(direction, await page.Locator("#subProgressContainerItem").GetAttributeAsync("data-direction"));
 
+            // The camera and lab stops stay on the meter from the first step, and the sticky row repeats their state.
+            var kit = await page.EvaluateAsync<string[]>("""
+                () => [...document.querySelectorAll('#subProgressContainerItem [data-kit]')].map(stage => {
+                    const stop = stage.querySelector('.sub-progress-kit').getBoundingClientRect();
+                    const twin = document.querySelector(`#site-sticky-progress .sticky-kit-stop[data-kit="${stage.dataset.kit}"]`);
+                    const mirrored = ['active', 'completed'].every(state => twin?.classList.contains(state) === stage.classList.contains(state));
+                    return `${stage.id}:${stop.width >= 24 && stop.height >= 24}:${mirrored}`;
+                })
+                """);
+            Assert.Equal(new[] { "subStage4:true:true", "subStage5:true:true" }, kit);
+
             // The journey's Submit station and the sticky row fill with the same steps.
             Assert.Equal("stage3", await page.Locator("#mainProgressBar [aria-current=step]").GetAttributeAsync("id"));
             var station = await page.EvaluateAsync<double[]>(
