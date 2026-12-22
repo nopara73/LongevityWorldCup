@@ -802,6 +802,7 @@
             removeSessionItem('biomarkerDraftKey');
             removeSessionItem('biomarkerSheet');
             removeSessionItem('bioageResultPath');
+            removeSessionItem('proofPagesReturn');
         }
 
         // Back returns to the result these proofs are for, calculated again, and
@@ -1185,9 +1186,14 @@
             const proofImageContainer = document.getElementById('proofImageContainer');
             const biomarkerChecklistContainer = document.getElementById('biomarker-checklist');
 
-            // Pages kept by Back return with the result they belong to.
-            const keptPages = await window.takeKeptProofPages?.('result:' + athlete?.Name) || [];
-            if (keptPages.length && getSessionItem('biomarkerData')) proofPics.push(...keptPages);
+            // Pages kept by Back come back only to Next from that result. A reload,
+            // or any other way in, starts empty as before; taking empties the store.
+            const returningFromResult = getSessionItem('proofPagesReturn') === '1'
+                && performance.getEntriesByType?.('navigation')[0]?.type !== 'reload';
+            removeSessionItem('proofPagesReturn');
+            const takenPages = await window.takeKeptProofPages?.('result:' + athlete?.Name) || [];
+            const keptPages = returningFromResult && getSessionItem('biomarkerData') ? takenPages : [];
+            proofPics.push(...keptPages);
 
             setupProofUploadControls(
                 submitButton,

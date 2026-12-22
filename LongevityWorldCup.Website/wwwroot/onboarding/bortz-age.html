@@ -2513,6 +2513,8 @@
             const resumeResult = isUpdate && hasSelectedAthlete && (getSessionItem('bioageResumeResult') === '1' || returnedByHistory);
             if (resumeResult) {
                 removeSessionItem('bioageResumeResult');
+                // Next from here brings back the proof pages Back left behind.
+                setSessionItem('proofPagesReturn', '1');
                 restoreBiomarkerSheetUnits();
                 resumingBioageResult = true;
                 calculateResult();
@@ -2523,6 +2525,7 @@
                     bioageFlow.revealBioageResult(document.getElementById('bortzAgeResult'), { instant: true, userInitiated: true });
                 });
             }
+            removeSessionItem('proofPagesReturn');
             bioageFlow.completeInitialView();
             if (isUpdate && hasSelectedAthlete) bioageFlow.resetUpdateModeScroll();
         }));
