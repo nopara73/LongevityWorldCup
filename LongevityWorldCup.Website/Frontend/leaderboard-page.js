@@ -6496,19 +6496,6 @@ function isRememberedAthlete(athlete) {
     }
 }
 
-// Edit profile reads the athlete picked in this tab, as the dashboard leaves it.
-function rememberProfileAthlete(athlete) {
-    try {
-        let temp = null;
-        try { temp = JSON.parse(window.sessionStorage.getItem('tempAthlete') || 'null'); } catch { /* Unreadable edits are not this athlete's. */ }
-        if (temp?.Name !== athlete.Name) {
-            window.sessionStorage.removeItem('tempAthlete');
-            window.sessionStorage.removeItem('tempAthleteEdits');
-        }
-        window.sessionStorage.setItem('selectedAthlete', JSON.stringify(athlete));
-    } catch { /* Without storage, Edit profile asks who is editing. */ }
-}
-
 function populateModal(fullAthleteData, athleteData, rankSummary) {
     restoreInactiveProfileContent(runtimeRoot.querySelector('.athlete-info-table'));
     const ultimateRank = rankSummary ? rankSummary.ultimateRank : athleteData.rank;
@@ -6668,7 +6655,8 @@ function populateModal(fullAthleteData, athleteData, rankSummary) {
     if (editOwnProfileElement) {
         const ownProfile = !ruling && isRememberedAthlete(fullAthleteData);
         editOwnProfileElement.style.display = ownProfile ? 'flex' : 'none';
-        editOwnProfileElement.onclick = ownProfile ? () => rememberProfileAthlete(fullAthleteData) : null;
+        const target = fullAthleteData.AthleteSlug || fullAthleteData.Name;
+        editOwnProfileElement.href = ownProfile ? '/edit-profile#athlete=' + encodeURIComponent(target) : '/edit-profile';
     }
 
     // — Add badge strip into the modal —
