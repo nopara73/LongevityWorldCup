@@ -437,7 +437,11 @@ window.clearProofRedactionDraft = async scope => {
 // Each image is sealed separately. Keep one encrypted record per draft, so
 // changing a mask does not re-encode the other pages. Only pass its key to
 // the next document as the owning document leaves, never to an opener's copy.
-interface ProofTicket { id: string; secret: number[]; }
+interface ProofTicket {
+    id: string;
+    secret: number[];
+    removals?: [previousCount: number, index: number][];
+}
 interface ProofSnapshot { pages: string[]; labels: string[]; portrait?: string | undefined; }
 // Private WebKit sessions can reject Blob writes in IndexedDB. Keep
 // reading existing drafts, but store new pages and portraits as bytes.
@@ -556,27 +560,44 @@ window.keepProofPages = async (scope, pages, labels = [], portrait) => {
     if (previous && previous.snapshot.portrait === portrait && previous.snapshot.pages.length === pages.length
         && pages.every((page, i) => previous.snapshot.pages[i] === page && previous.snapshot.labels[i] === labels[i])) return previous.ready;
     try {
-        const ticket = previous?.ticket || { id: Date.now() + ':' + crypto.randomUUID(),
-            secret: Array.from(crypto.getRandomValues(new Uint8Array(32))) };
+        const ticket: ProofTicket = previous
+            ? { id: previous.ticket.id, secret: previous.ticket.secret }
+            : { id: Date.now() + ':' + crypto.randomUUID(), secret: Array.from(crypto.getRandomValues(new Uint8Array(32))) };
         const snapshot = { pages: [...pages], labels: [...labels], portrait };
         const backup: ProofBackup = { ticket, snapshot, ready: Promise.resolve(false) };
+        // Removing a page leaves the other pages safely stored. A refresh can
+        // race the smaller record's commit, so carry the index for either version.
+        if (previous?.sealed && previous.snapshot.portrait === portrait && previous.snapshot.pages.length === pages.length + 1) {
+            const old = previous.snapshot;
+            const removed = old.pages.findIndex((page, i) => page !== pages[i]);
+            if (pages.every((page, i) => {
+                const index = i < removed ? i : i + 1;
+                return old.pages[index] === page && old.labels[index] === labels[i];
+            })) {
+                ticket.removals = [...(previous.ticket.removals || []), [old.pages.length, removed]];
+                backup.sealed = { ...previous.sealed, pages: previous.sealed.pages.filter((_, i) => i !== removed) };
+            }
+        }
         backups.set(scope, backup);
         backup.ready = (async () => {
-            const cipher = await proofCipher(scope, ticket);
-            const sealed: SealedProofs = { pages: [] };
-            // Work one page at a time even for a large PDF.
-            for (const [i, source] of snapshot.pages.entries()) {
-                if (backups.get(scope) !== backup) return false;
-                const index = previous?.snapshot.pages.indexOf(source) ?? -1;
-                const cached = previous?.snapshot.labels[index] === labels[i] && previous?.sealed?.pages[index];
-                sealed.pages.push(cached || await cipher.seal(source, labels[i] || ''));
+            const sealed: SealedProofs = backup.sealed || { pages: [] };
+            if (!backup.sealed) {
+                const cipher = await proofCipher(scope, ticket);
+                // Work one page at a time even for a large PDF.
+                for (const [i, source] of snapshot.pages.entries()) {
+                    if (backups.get(scope) !== backup) return false;
+                    const index = previous?.snapshot.pages.indexOf(source) ?? -1;
+                    const cached = previous?.snapshot.labels[index] === labels[i] && previous?.sealed?.pages[index];
+                    sealed.pages.push(cached || await cipher.seal(source, labels[i] || ''));
+                }
+                if (portrait) sealed.portrait = (previous?.snapshot.portrait === portrait && previous.sealed?.portrait)
+                    || await cipher.seal(portrait, '');
             }
-            if (portrait) sealed.portrait = (previous?.snapshot.portrait === portrait && previous.sealed?.portrait)
-                || await cipher.seal(portrait, '');
             if (backups.get(scope) !== backup) return false;
             await proofStore(store => backups.get(scope) === backup ? store.put(sealed, ticket.id) : undefined);
             if (backups.get(scope) !== backup) return false;
             backup.sealed = sealed;
+            delete ticket.removals;
             return true;
         })().catch(() => {
             if (backups.get(scope) === backup) discardProofPages(scope);
@@ -593,10 +614,23 @@ async function readProofPages(scope: string, ticket: ProofTicket, consume: boole
     if (typeof ticket.id !== 'string' || !Array.isArray(ticket.secret) || ticket.secret.length !== 32) return null;
     const record = await proofStore(store => {
         const request = store.get(ticket.id);
+        const removals = ticket.removals;
+        if (removals) request.onsuccess = () => {
+            // Finish interrupted removals in the same transaction as the read.
+            // If that transaction fails, the normal Retry still owns the ticket.
+            const saved = request.result as SealedProofs | undefined;
+            if (!Array.isArray(saved?.pages)) return;
+            const count = saved.pages.length;
+            for (const [previousCount, index] of removals) {
+                if (previousCount === saved.pages.length) saved.pages.splice(index, 1);
+            }
+            if (count !== saved.pages.length && !consume) store.put(saved, ticket.id);
+        };
         if (consume) store.delete(ticket.id);
         return request;
     }, !consume);
     if (!record) return null;
+    delete ticket.removals;
     try {
         // Accept an in-progress Back handoff created before refresh support.
         if (record instanceof ArrayBuffer) {

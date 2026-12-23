@@ -375,7 +375,21 @@ interface Window {
         vitamin_d: [[['nmol/L'], 10, 400], [['ng/mL', 'µg/L'], 4, 160]]
     };
     const bioageUnitBandAliases: Readonly<Record<string, string>> = { lymphocyte_percentage: 'lymphocyte', ap: 'alp', rcdw: 'rdw' };
-    const BIOAGE_DIFFERENTIALS = new Set(['lymphocyte', 'neutrophil_percentage', 'monocyte_percentage']);
+    const BIOAGE_DIFFERENTIALS = new Set(['lymphocyte', 'lymphocyte_percentage', 'neutrophil_percentage', 'monocyte_percentage']);
+
+    // A differential can account for the entire WBC, but never more. Both
+    // count notations use the same scale and share the option value of %.
+    function differentialError(input: HTMLInputElement): string {
+        if (!BIOAGE_DIFFERENTIALS.has(input.id)) return '';
+        const value = parseBiomarkerInput(input.value);
+        const select = document.getElementById(input.id + 'Unit');
+        if (!Number.isFinite(value) || !(select instanceof HTMLSelectElement)) return '';
+        if (select.selectedOptions[0]?.text === '%') {
+            return value > 100 ? 'Percentage cannot exceed 100%.' : '';
+        }
+        const total = parseBiomarkerInput(document.querySelector<HTMLInputElement>('#wbc')?.value);
+        return value > total ? 'Count cannot exceed WBC.' : '';
+    }
 
     function unitHint(input: HTMLInputElement, select: HTMLSelectElement): HTMLOptionElement | 'far' | null {
         const field = bioageUnitBandAliases[input.id] ?? input.id;
@@ -387,7 +401,8 @@ interface Window {
         const label = select.selectedOptions[0]?.text;
         const selected = bands.find(([units]) => units.includes(label ?? ''));
         if (!selected) return null;
-        const differential = BIOAGE_DIFFERENTIALS.has(field);
+        const differential = BIOAGE_DIFFERENTIALS.has(input.id);
+        if (differential && input.validity.customError) return null;
         const wbc = differential ? document.querySelector<HTMLInputElement>('#wbc')?.value.trim() : undefined;
         const total = parseBiomarkerInput(wbc);
         const fits = ([units, low, high]: BioageUnitBand) => value >= low && value <= high
@@ -571,7 +586,12 @@ interface Window {
             if (!input.value.trim() && !input.validity.badInput) continue;
             const value = readConvertedBiomarkerValue(id, clock, 'submission');
             if (!isCompleteBiomarkerInput(input) || !Number.isFinite(value) || (id === 'wbc' && value <= 0)) {
-                const needsWbc = ['lymphocyte', 'lymphocyte_percentage', 'monocyte_percentage', 'neutrophil_percentage'].includes(id)
+                if (differentialError(input)) {
+                    setBiomarkerError(input, true);
+                    input.focus();
+                    return null;
+                }
+                const needsWbc = BIOAGE_DIFFERENTIALS.has(id)
                     && !Number.isFinite(value) && isCompleteBiomarkerInput(input);
                 const target = needsWbc ? document.getElementById('wbc') : input;
                 const message = needsWbc
@@ -664,7 +684,7 @@ interface Window {
         }
         const raw = toFiniteBiomarkerNumber(input.value);
         const conversion = Number(unit.value);
-        if (raw === null || !Number.isFinite(conversion) || conversion <= 0) return NaN;
+        if (raw === null || !Number.isFinite(conversion) || conversion <= 0 || differentialError(input)) return NaN;
         const unitText = unit.selectedOptions[0]?.textContent?.trim() ?? '';
         if (inputId === 'hba1c') {
             if (unitText.includes('%')) return 10.929 * (raw - 2.15);
@@ -676,14 +696,15 @@ interface Window {
         const value = raw / conversion;
         // The application stores every differential as a percentage. The Bortz
         // model uses absolute counts for monocytes and neutrophils.
-        const modelUsesCount = inputId === 'monocyte_percentage' || inputId === 'neutrophil_percentage';
-        const usePercentage = inputId === 'lymphocyte' || inputId === 'lymphocyte_percentage'
-            || (modelUsesCount && representation === 'submission');
-        if (usePercentage && unitText !== '%') {
-            const wbc = readBiomarkerModelValue('wbc', clock, useReference);
-            return wbc > 0 ? value / wbc * 100 : NaN;
+        const modelUsesCount = representation === 'model'
+            && (inputId === 'monocyte_percentage' || inputId === 'neutrophil_percentage');
+        if (BIOAGE_DIFFERENTIALS.has(inputId) && unitText !== '%') {
+            // A reference WBC cannot validate a measured count, even for a partial reading.
+            const wbc = readBiomarkerModelValue('wbc', clock);
+            if (!(wbc > 0)) return NaN;
+            return modelUsesCount ? value : value / wbc * 100;
         }
-        if (modelUsesCount && !usePercentage && unitText === '%') {
+        if (modelUsesCount) {
             const wbc = readBiomarkerModelValue('wbc', clock, useReference);
             return wbc > 0 ? wbc * raw / 100 : NaN;
         }
@@ -1453,6 +1474,8 @@ interface Window {
     function biomarkerInputMessage(input: HTMLInputElement): string {
         const text = input.value.trim();
         if (!text) return `Enter ${getBiomarkerLabel(input)}.`;
+        const conflict = differentialError(input);
+        if (conflict) return conflict;
         if (/^[+-]?[1-9]\d{0,2},\d{3}$/.test(text)) {
             return `Use ${text.replace(',', '.')} for a decimal, or ${text.replace(',', '')} for a whole number.`;
         }
@@ -1460,7 +1483,7 @@ interface Window {
         return 'Enter one number, using a dot or comma for decimals.';
     }
 
-    function syncBiomarkerValidity(input: HTMLInputElement): void {
+    function syncBiomarkerValidity(input: HTMLInputElement): string {
         if (input.id === 'crp') {
             const entry = readCrpEntry();
             input.toggleAttribute('data-crp-default', !!entry.report && !entry.valueWithLimit);
@@ -1471,8 +1494,10 @@ interface Window {
                 setTextIfChanged(note, message);
             }
         }
+        const conflict = differentialError(input);
         input.setCustomValidity(input.value.trim() && !hasValidEntry(input)
-            ? biomarkerInputMessage(input) : '');
+            ? biomarkerInputMessage(input) : conflict);
+        return conflict;
     }
 
     function setBiomarkerError(input: HTMLInputElement, visible: boolean): void {
@@ -1746,19 +1771,23 @@ interface Window {
         let completed = 0;
         const incompleteInputs: HTMLInputElement[] = [];
         controller.inputs.forEach(input => {
-            syncBiomarkerValidity(input);
+            const conflict = syncBiomarkerValidity(input);
             const isComplete = isCompleteBiomarkerInput(input);
             const wasComplete = input.dataset.bioageComplete === 'true';
             setAttributeIfChanged(input, 'data-bioage-complete', String(isComplete));
             const card = input.closest<HTMLElement>('.biomarker-card');
             card?.classList.toggle('biomarker-card--complete', isComplete);
-            const checkUnit = !edit || changed === input || (wbcChanged && BIOAGE_DIFFERENTIALS.has(bioageUnitBandAliases[input.id] ?? input.id));
+            const checkUnit = !edit || changed === input || (wbcChanged && BIOAGE_DIFFERENTIALS.has(input.id));
             if (card && !controller.restoring && checkUnit) {
                 syncBiomarkerFieldFeel(card, input, primedBiomarkerControllers.has(controller) && isComplete && !wasComplete, controller.isUpdate);
             }
             if (isComplete) {
                 completed += 1;
                 setBiomarkerError(input, false);
+            } else if (conflict && document.activeElement !== input) {
+                // Recheck confirmed and restored counts. While typing in the
+                // count itself, keep the usual feedback on blur.
+                setBiomarkerError(input, true);
             } else if (controller.isUpdate && input.value.trim() === '') {
                 setBiomarkerError(input, false);
             }
@@ -3210,9 +3239,14 @@ interface Window {
         const complete = next.classList.contains('show') && !next.disabled
             && !!resultElement && !resultElement.classList.contains('bioage-result--stale')
             && Number.isFinite(liveResultValues.get(resultElement));
-        const age = complete ? liveResultValues.get(resultElement!)! : livePartialAge;
+        let age = complete ? liveResultValues.get(resultElement!)! : livePartialAge;
         const gap = resultElement ? readResultGap(resultElement) : null;
-        const completed = controller.inputs.filter(isCompleteBiomarkerInput).length;
+        let completed = 0;
+        for (const input of controller.inputs) {
+            if (isCompleteBiomarkerInput(input)) completed += 1;
+            // Never carry a stale reading through the live calculation delay.
+            else if (BIOAGE_DIFFERENTIALS.has(input.id) && input.validity.customError) age = NaN;
+        }
         const total = controller.inputs.length;
         // Leave a visible hollow cap until every value is ready; the font's
         // ascender space would make a 95% gradient look completely filled.

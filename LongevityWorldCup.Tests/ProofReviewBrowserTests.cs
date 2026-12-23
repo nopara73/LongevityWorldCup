@@ -160,6 +160,37 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         Assert.True(await WouldWarnOnExitAsync(page));
     }
 
+    [Fact]
+    public async Task RefreshDuringRemoval_RestoresOnlyThePagesStillAttached()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await PrepareAsync(context, onboarding: false);
+        await UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(4));
+        var original = await ReadSourcesAsync(page);
+        var dialogs = new List<string>();
+        page.Dialog += async (_, dialog) => { dialogs.Add(dialog.Type); await dialog.AcceptAsync(); };
+        await page.EvaluateAsync("""
+            () => {
+                // Keep the old record on disk and leave both writes unacknowledged.
+                const put = IDBObjectStore.prototype.put;
+                IDBObjectStore.prototype.put = function(value, key) {
+                    if (this.transaction.db.name !== 'lwc-proof-keep') return put.call(this, value, key);
+                    this.transaction.addEventListener('complete', event => event.stopImmediatePropagation(), { once: true });
+                    return this.get(key);
+                };
+            }
+            """);
+        await page.Locator(".proof-page-remove").Nth(1).ClickAsync();
+        await page.Locator(".proof-page-remove").Nth(1).ClickAsync();
+        for (var i = 0; i < 2; i++)
+        {
+            await page.ReloadAsync();
+            await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+            Assert.Equal(new[] { original[0], original[3] }, await ReadSourcesAsync(page));
+            Assert.Empty(dialogs);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

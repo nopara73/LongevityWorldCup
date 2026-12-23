@@ -634,6 +634,45 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
     }
 
     [Theory]
+    [InlineData("pheno", "lymphocyte", "LymPc", "3.5", "3")]
+    [InlineData("bortz", "lymphocyte_percentage", "LymPc", "3.5", "3")]
+    [InlineData("bortz", "neutrophil_percentage", "NeutrophilPc", "3.2", "3")]
+    [InlineData("bortz", "monocyte_percentage", "MonocytePc", "0.4", "0.3")]
+    public async Task DifferentialAboveWbc_BlocksReviewAndProofsWithoutChangingTheDraft(
+        string clock, string id, string key, string value, string lowerTotal)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await SelectAthleteAsync(page);
+        await OpenCalculatorAsync(page, clock);
+        await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-09-01");
+        await FillMarkerAsync(page, "wbc", "6.1");
+        await FillMarkerAsync(page, id, value);
+        await page.Locator($"#{id}-unit-suggestion").ClickAsync();
+        var calculate = page.Locator("#calculateBioageButton");
+        await calculate.ClickAsync();
+        await Assertions.Expect(page.Locator("#continueButton")).ToBeVisibleAsync();
+
+        var wbc = page.Locator("#wbc");
+        await wbc.FillAsync(lowerTotal);
+        await Assertions.Expect(calculate).ToBeDisabledAsync();
+        await Assertions.Expect(page.Locator("#continueButton")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator($"#{id}-entry-error")).ToContainTextAsync("WBC");
+        await page.EvaluateAsync("() => { calculateResult(); proceedToNextPage(); }");
+        Assert.Null(await page.EvaluateAsync<string?>("sessionStorage.getItem('biomarkerData')"));
+        await Assertions.Expect(page.Locator("#continueButton")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator($"#{id}")).ToHaveValueAsync(value);
+        await Assertions.Expect(page.Locator($"#{id}Unit option:checked")).ToHaveTextAsync("10⁹/L");
+        await Assertions.Expect(wbc).ToHaveValueAsync(lowerTotal);
+
+        await wbc.FillAsync(value);
+        await Assertions.Expect(page.Locator($"#{id}-entry-error")).ToBeHiddenAsync();
+        await calculate.ClickAsync();
+        await ContinueToProofsAsync(page);
+        Assert.Equal(100, await page.EvaluateAsync<double>("key => JSON.parse(sessionStorage.biomarkerData).Biomarkers[0][key]", key));
+    }
+
+    [Theory]
     [InlineData("pheno", "lymphocyte")]
     [InlineData("bortz", "lymphocyte_percentage")]
     public async Task ProofReturn_UsesTheSelectedDifferentialUntilItsSuggestionIsAccepted(string clock, string id)
