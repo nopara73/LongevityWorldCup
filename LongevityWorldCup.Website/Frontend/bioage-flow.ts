@@ -329,6 +329,7 @@ interface Window {
     }
 
     function fillPanelFromUrl(clock: BioageClock, params: URLSearchParams, updateDays: () => void): void {
+        if (document.querySelector('.bioage-shared-result')) return;
         const year = params.get('Year');
         const month = params.get('Month');
         const day = params.get('Day');
@@ -1898,9 +1899,14 @@ interface Window {
         controller.form.addEventListener('input', validateNumber, true);
         controller.form.addEventListener('change', validateNumber, true);
         const params = new URLSearchParams(location.search);
-        let prefilled = params.get('fake') !== '1' && hasPanelPrefill(controller.clock, params);
+        const shared = !!document.querySelector('.bioage-shared-result');
+        // Viewing someone else's result must neither restore nor replace the
+        // reader's personal draft, even on pagehide. Their first edit starts it.
+        if (shared) controller.draftKey = null;
+        let prefilled = shared || (params.get('fake') !== '1' && hasPanelPrefill(controller.clock, params));
         const recordDraftInput = (event: Event) => {
             if (!controller.restoring) {
+                if (shared && !controller.draftKey) controller.draftKey = getBioageDraftKey(controller.clock);
                 clearStoredBiomarkerHandoff();
                 removeSessionItem('proofTrackerTicks');
             }
@@ -1914,6 +1920,7 @@ interface Window {
             if (prefilled && saveBioageDraft(controller)) {
                 const url = new URL(location.href);
                 panelPrefillKeys(controller.clock).forEach(key => url.searchParams.delete(key));
+                if (shared) ['age', 'gap', 'pheno', 'phenoGap'].forEach(key => url.searchParams.delete(key));
                 history.replaceState(history.state, '', url);
                 prefilled = false;
                 return;
@@ -3058,39 +3065,46 @@ interface Window {
         state.frame = window.requestAnimationFrame(step);
     }
 
+    // Match BioageResultCard's limits before offering a link. A finite result
+    // can still fall outside the card range. Compare rounded ages in tenths.
+    function sharedDrawAge(age: number, gap: number): number | null {
+        const tenths = Math.round(Number(age.toFixed(1)) * 10);
+        const draw = tenths - Math.round(gap * 10);
+        return tenths >= 0 && tenths <= 1500 && Math.abs(gap) <= 100 && draw > 0 && draw <= 1500 ? draw : null;
+    }
+
     // The result's Share carries the result: its clock, its age and the years beside it,
     // as the card shows them. Birth date, draw date and biomarkers stay on the page.
     function syncResultShare(resultElement: HTMLElement, age: number): void {
-        const trigger = resultElement.querySelector<HTMLElement>('.bioage-result-share');
+        const trigger = resultElement.querySelector<HTMLButtonElement>('.bioage-result-share');
         if (!trigger) return;
         const clock: BioageClock = resultElement.id === 'bortzAgeResult' ? 'bortz' : 'pheno';
         const page = `/${clock}-age`;
         const gap = readResultGap(resultElement);
-        if (!Number.isFinite(age) || gap === null || !Number.isFinite(Number(resultElement.dataset.chronologicalAge))) {
+        const draw = gap === null ? null : sharedDrawAge(age, gap);
+        const disable = () => {
+            trigger.disabled = true;
             trigger.dataset.shareUrl = page;
             delete trigger.dataset.shareImage;
             delete trigger.dataset.shareTitle;
-            return;
-        }
+        };
+        if (draw === null || gap === null || !Number.isFinite(Number(resultElement.dataset.chronologicalAge))) return disable();
         const query = new URLSearchParams({ age: age.toFixed(1), gap: gap.toFixed(1) });
         const phenoRow = clock === 'bortz' ? document.getElementById('phenoAgeRow') : null;
         const pheno = Number.parseFloat(document.getElementById('phenoAgeValue')?.textContent || '');
         if (phenoRow && phenoRow.style.display !== 'none' && Number.isFinite(pheno)) {
             const delta = (document.getElementById('phenoAgeDelta')?.textContent || '').match(/([↓↑])\s*(\d+(?:\.\d+)?)/);
             const phenoGap = delta ? Number(delta[2]) * (delta[1] === '↓' ? -1 : 1) : 0;
+            const phenoDraw = sharedDrawAge(pheno, phenoGap);
+            if (phenoDraw === null || Math.abs(phenoDraw - draw) > 1) return disable();
             query.set('pheno', pheno.toFixed(1));
             query.set('phenoGap', phenoGap.toFixed(1));
         }
         const years = resultElement.querySelector<HTMLElement>('[data-bioage-result-difference]')?.textContent?.trim() || 'years';
-        trigger.dataset.shareUrl = `${page}?${query}`;
-        trigger.dataset.shareImage = `/og/result/${clock}-age.png?${query}`;
-        trigger.dataset.shareTitle = `${clock === 'pheno' ? 'Pheno Age' : 'Bortz Age'} ${age.toFixed(1)} · ${years}`;
-        if (trigger.dataset.bioageShareWarm !== undefined) return;
-        trigger.dataset.bioageShareWarm = '';
-        window.LwcShare?.onIntent(trigger, () => {
-            const image = trigger.dataset.shareImage;
-            if (image) void window.LwcShare.warm(image).catch(() => {});
-        });
+        setAttributeIfChanged(trigger, 'data-share-url', `${page}?${query}`);
+        setAttributeIfChanged(trigger, 'data-share-image', `/og/result/${clock}-age.png?${query}`);
+        setAttributeIfChanged(trigger, 'data-share-title', `${clock === 'pheno' ? 'Pheno Age' : 'Bortz Age'} ${age.toFixed(1)} · ${years}`);
+        if (trigger.disabled) trigger.disabled = false;
     }
 
     function readResultGap(resultElement: HTMLElement): number | null {
@@ -3377,7 +3391,16 @@ interface Window {
         clearScheduledBioageResultReveals();
         const next = document.querySelector<HTMLButtonElement>('#continueButton');
         const result = getLiveResultElement();
-        if (next && !next.disabled && result) livePartialAge = liveResultValues.get(result) ?? livePartialAge;
+        if (next && !next.disabled && result) {
+            livePartialAge = liveResultValues.get(result) ?? livePartialAge;
+            // The visible number can stay in place during the debounce, but
+            // neither the sheet nor a late native fallback may share it.
+            const share = result.querySelector<HTMLButtonElement>('.bioage-result-share');
+            if (share) {
+                share.disabled = true;
+                if (share.getAttribute('aria-expanded') === 'true' || share.hasAttribute('aria-busy')) window.LwcShare?.close();
+            }
+        }
         if (next) next.disabled = true;
         if (result?.classList.contains('show')) result.classList.add('bioage-result--stale');
         if (liveInstrumentOptions?.getStep() !== 2) {

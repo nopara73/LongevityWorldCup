@@ -10,6 +10,9 @@ public sealed class BioageResultCardTests(TestWebApplicationFactory factory)
 {
     [Theory]
     [InlineData("/pheno-age?age=31.8&gap=-9.2", "Pheno Age 31.8 · - 9.2 years 🚀", "/pheno-age?age=31.8&gap=-9.2")]
+    [InlineData("/pheno-age?age=0.0&gap=-41.0", "Pheno Age 0.0 · - 41.0 years 🚀", "/pheno-age?age=0.0&gap=-41.0")]
+    [InlineData("/bortz-age?age=0.0&gap=-41.0", "Bortz Age 0.0 · - 41.0 years 🚀", "/bortz-age?age=0.0&gap=-41.0")]
+    [InlineData("/bortz-age?age=33.8&gap=-7.2&pheno=0.0&phenoGap=-41.0", "Bortz Age 33.8 · - 7.2 years 🚀", "/bortz-age?age=33.8&gap=-7.2&pheno=0.0&phenoGap=-41.0")]
     [InlineData("/bortz-age?age=33.8&gap=-7.2&pheno=31.8&phenoGap=-9.2", "Bortz Age 33.8 · - 7.2 years 🚀", "/bortz-age?age=33.8&gap=-7.2&pheno=31.8&phenoGap=-9.2")]
     [InlineData("/pheno-age?Year=1980&AlbGL=42&age=52.4&gap=4.1", "Pheno Age 52.4 · + 4.1 years", "/pheno-age?age=52.4&gap=4.1")]
     public async Task SharedResult_PreviewsItsOwnCardAndCarriesOnlyTheResult(string link, string title, string sharedPath)
@@ -26,6 +29,7 @@ public sealed class BioageResultCardTests(TestWebApplicationFactory factory)
         var image = new Uri(Meta(html, "og:image"));
         Assert.Equal($"/og/result{path}.png", image.AbsolutePath);
         Assert.DoesNotContain("Year", image.Query);
+        Assert.Contains($"src=\"{WebUtility.HtmlEncode(image.PathAndQuery)}\"", html);
         using var response = await client.GetAsync(image.PathAndQuery);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("image/png", response.Content.Headers.ContentType?.MediaType);
@@ -39,6 +43,10 @@ public sealed class BioageResultCardTests(TestWebApplicationFactory factory)
     [InlineData("/pheno-age?age=abc&gap=1")]
     [InlineData("/pheno-age?age=31.8&gap=-9.2&age=40")]
     [InlineData("/pheno-age?age=500&gap=1")]
+    [InlineData("/pheno-age?age=-0.1&gap=-30")]
+    [InlineData("/pheno-age?age=0&gap=0")]
+    [InlineData("/bortz-age?age=33.8&gap=-7.2&phenoGap=-9.2")]
+    [InlineData("/bortz-age?age=33.8&gap=-7.2&pheno=20&phenoGap=-9.2")]
     [InlineData("/bortz-age?age=33.8&gap=-7.2&pheno=31.8")]
     public async Task UnreadableResult_KeepsTheCalculatorCard(string link)
     {
@@ -48,6 +56,7 @@ public sealed class BioageResultCardTests(TestWebApplicationFactory factory)
 
         Assert.StartsWith($"https://longevityworldcup.com/og/page{path}.png", Meta(html, "og:image"));
         Assert.EndsWith("Calculator | Longevity World Cup", Meta(html, "og:title"));
+        Assert.DoesNotContain("class=\"bioage-shared-result\"", html);
         using var card = await client.GetAsync($"/og/result{path}.png?{link.Split('?')[1]}");
         Assert.Equal(HttpStatusCode.NotFound, card.StatusCode);
     }

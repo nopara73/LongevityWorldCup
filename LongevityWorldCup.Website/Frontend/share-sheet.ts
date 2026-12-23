@@ -738,7 +738,7 @@ interface Window {
     // ---- Entry points ---------------------------------------------------------
 
     function open(trigger: HTMLElement): void {
-        if (pendingNative?.trigger === trigger) return;
+        if (trigger.matches(':disabled') || pendingNative?.trigger === trigger) return;
         if (current?.trigger === trigger && sheet && !sheet.hidden) {
             close(true);
             return;
@@ -770,6 +770,9 @@ interface Window {
     }
 
     function preparePageShare(trigger: HTMLElement): void {
+        // A calculator preview sends a personal result. Only openSheet may
+        // request it, after a click or keyboard activation (never on hover).
+        if (trigger.classList.contains("bioage-result-share")) return;
         onIntent(trigger, () => {
             const payload = readPayload(trigger);
             if (payload.image && !wantsNative(payload)) void warm(payload.image).catch(() => {});

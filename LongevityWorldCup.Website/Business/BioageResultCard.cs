@@ -45,14 +45,16 @@ public sealed record BioageResultCard(string Clock, decimal Age, decimal Gap, de
         };
         if (clock is null || !TryNumber(query, "age", out var age) || !TryNumber(query, "gap", out var gap))
             return false;
-        if (age <= 0 || age > MaxAge || Math.Abs(gap) > MaxGap || age - gap <= 0 || age - gap > MaxAge)
+        if (!IsResult(age, gap))
             return false;
 
         decimal? pheno = null, phenoGap = null;
-        if (clock == "bortz" && query.ContainsKey("pheno"))
+        if (query.ContainsKey("pheno") || query.ContainsKey("phenoGap"))
         {
-            if (!TryNumber(query, "pheno", out var p) || !TryNumber(query, "phenoGap", out var pg)
-                || p <= 0 || p > MaxAge || Math.Abs(pg) > MaxGap)
+            // Both differences are relative to the same draw. The values and
+            // differences have each been independently rounded to tenths.
+            if (clock != "bortz" || !TryNumber(query, "pheno", out var p) || !TryNumber(query, "phenoGap", out var pg)
+                || !IsResult(p, pg) || Math.Abs((p - pg) - (age - gap)) > 0.1m)
                 return false;
             (pheno, phenoGap) = (p, pg);
         }
@@ -60,6 +62,10 @@ public sealed record BioageResultCard(string Clock, decimal Age, decimal Gap, de
         card = new BioageResultCard(clock, age, gap, pheno, phenoGap);
         return true;
     }
+
+    // Both clocks can return zero. The age at the draw must still be positive.
+    private static bool IsResult(decimal age, decimal gap) =>
+        age is >= 0 and <= MaxAge && Math.Abs(gap) <= MaxGap && age - gap is > 0 and <= MaxAge;
 
     private static bool TryNumber(IQueryCollection query, string key, out decimal value)
     {

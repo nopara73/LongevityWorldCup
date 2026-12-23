@@ -56,7 +56,7 @@ public sealed class BioageResultOgImageService
     public string Version(BioageResultCard card)
     {
         var logoTicks = File.Exists(_logoPath) ? File.GetLastWriteTimeUtc(_logoPath).Ticks : 0L;
-        var raw = string.Join("|", "bioage-result-v1", card.Path,
+        var raw = string.Join("|", "bioage-result-v2", card.Path,
             logoTicks.ToString(CultureInfo.InvariantCulture), _fonts.Ticks);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant()[..12];
     }
@@ -142,15 +142,18 @@ public sealed class BioageResultOgImageService
         var bounds = TextMeasurer.MeasureBounds(text, options);
         var origin = new PointF(centerX - bounds.Left - (bounds.Width / 2f), centerY - bounds.Top - (bounds.Height / 2f));
 
-        // The figure's own light, as the result card's halo.
-        using (var glow = new Image<Rgba32>(image.Width, image.Height))
+        // Only the soft halo needs a blur. Draw it at quarter resolution and
+        // keep the sharp outline and the actual number at full resolution.
+        const int scale = 4;
+        using (var glow = new Image<Rgba32>(image.Width / scale, image.Height / scale))
         {
             glow.Mutate(ctx =>
             {
-                var glowOptions = _fonts.Text(font);
-                glowOptions.Origin = origin;
+                var glowOptions = _fonts.Text(_fonts.Display.CreateFont(188f / scale, FontStyle.Bold));
+                glowOptions.Origin = new PointF(origin.X / scale, origin.Y / scale);
                 ctx.DrawText(glowOptions, text, ShareCardCanvas.WithAlpha(tone, 150));
-                ctx.GaussianBlur(26f);
+                ctx.GaussianBlur(26f / scale);
+                ctx.Resize(image.Width, image.Height);
             });
             image.Mutate(ctx => ctx.DrawImage(glow, new Point(0, 0), 1f));
         }

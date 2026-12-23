@@ -749,6 +749,28 @@
     to { opacity: 1; transform: none; }
 }
 
+/* The recipient sees the same card as in chat, separate from their own result. */
+.bioage-shared-result {
+    width: min(100%, 440px);
+    margin: var(--lwc-space-4, 1rem) auto var(--lwc-space-5, 1.5rem);
+}
+.bioage-shared-result figcaption {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--lwc-space-2, .5rem);
+    margin-bottom: var(--lwc-space-2, .5rem);
+    font-weight: 600;
+}
+.bioage-shared-result figcaption i { color: var(--lwc-accent); }
+.bioage-shared-result img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: var(--lwc-radius-md, 10px);
+}
+.bioage-shared-result:has(~ .bioageform > #lwc-step-2.lwc-step--active) { display: none; }
+
 /* 8) Calculator outcome: the share button closes the result card's heading band. */
 .bioageform:has(> .bioage-result-share) {
     position: relative;
@@ -767,7 +789,8 @@
     background: transparent;
 }
 
-body:not(.bioage-result-ready) .bioageform > .bioage-result-share {
+body:not(.bioage-result-ready) .bioageform > .bioage-result-share,
+.bioageform > .bioage-result-share:disabled {
     visibility: hidden;
 }
 
