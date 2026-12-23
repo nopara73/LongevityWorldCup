@@ -180,6 +180,17 @@ namespace LongevityWorldCup.Website.Middleware
                     var ageVisualization = await ReadPartialAsync("age-visualization.html",
                         bodyContent.Contains("<!--AGE-VISUALIZATION-->", StringComparison.Ordinal) || leaderboardContent.Contains("<!--AGE-VISUALIZATION-->", StringComparison.Ordinal));
                     var seo = GetSeoMeta(context);
+                    if (seo.SharedResult is { } result)
+                    {
+                        var alt = result.PhenoLine is { } pheno ? $"{result.Title} · {pheno}" : result.Title;
+                        var card = $"""
+                            <figure class="bioage-shared-result">
+                                <figcaption><i class="fa-solid fa-share-nodes" aria-hidden="true"></i> Shared result</figcaption>
+                                <img width="1200" height="630" src="{EncodeMeta(seo.OgImageUrl[SiteBaseUrl.Length..])}" alt="{EncodeMeta(alt)}" referrerpolicy="no-referrer">
+                            </figure>
+                            """;
+                        bodyContent = bodyContent.Replace("<!--SHARED-BIOAGE-RESULT-->", card, StringComparison.Ordinal);
+                    }
                     var leaderboardPath = GetRequestCanonicalPath(context);
                     PublicLeaderboardSelection? pageSelection = null;
                     if (leaderboardPath == "/leaderboard" || IsLeagueRoute(leaderboardPath) || IsFlagRoute(leaderboardPath)
@@ -1053,6 +1064,19 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             // dates of birth, laboratory results, or instructions for an existing athlete's flow.
             if (CalculatorPages.ContainsKey(baseSeo.CanonicalPath) && context.Request.QueryString.HasValue)
             {
+                // A shared result carries only its outcome, so its preview can show it.
+                var resultCards = context.RequestServices.GetService<BioageResultOgImageService>();
+                var query = context.Request.Query;
+                if (!query.ContainsKey("update") && !query.ContainsKey("fake")
+                    && resultCards is { IsConfigured: true } && BioageResultCard.TryRead(baseSeo.CanonicalPath, query, out var result))
+                    return baseSeo with
+                    {
+                        Robots = "noindex, nofollow",
+                        OgTitle = result.Title,
+                        OgImageUrl = resultCards.ImageUrl(SiteBaseUrl, result),
+                        OgUrl = SiteBaseUrl + result.Path,
+                        SharedResult = result
+                    };
                 return baseSeo with { Robots = "noindex, nofollow" };
             }
 
@@ -2050,6 +2074,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
         )
         {
             public string? OgUrl { get; init; }
+            public BioageResultCard? SharedResult { get; init; }
         }
 
         private sealed record LeaderboardViewSeo(string Title, string Description);

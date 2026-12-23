@@ -155,7 +155,14 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         var values = await page.Locator("form input, form select").EvaluateAllAsync<string[]>("fields => fields.map(e => e.id + '=' + e.value)");
         var result = await page.Locator(".bio-age-number-container").InnerTextAsync();
         await page.Locator(".bioage-result-share").ClickAsync();
-        Assert.Equal("https://longevityworldcup.com" + path, await SharedUrlAsync(page));
+        // The link carries the result as the card shows it, and none of the inputs.
+        var shared = new Uri(await SharedUrlAsync(page));
+        Assert.Equal("https://longevityworldcup.com" + path, shared.GetLeftPart(UriPartial.Path));
+        var sharedResult = shared.Query.TrimStart('?').Split('&').Select(pair => pair.Split('=')).ToDictionary(pair => pair[0], pair => pair[1]);
+        Assert.Equal(path == "/pheno-age" ? new[] { "age", "gap" } : new[] { "age", "gap", "pheno", "phenoGap" }, sharedResult.Keys);
+        Assert.Equal((await page.Locator("#animatedAge").InnerTextAsync()).Trim(), sharedResult["age"]);
+        Assert.StartsWith("/og/result" + path + ".png?" + shared.Query.TrimStart('?'),
+            await page.Locator(".lwc-share__preview img").GetAttributeAsync("src"));
         await ExpectPreviewAsync(page);
         await AssertFitAsync(page.Locator(".lwc-share"));
         var preview = await page.Locator(".lwc-share__preview").BoundingBoxAsync();
@@ -181,6 +188,133 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         await Assertions.Expect(page.Locator("[data-lwc-share]")).Not.ToHaveAttributeAsync("aria-busy", "true");
         await page.EvaluateAsync("() => { LwcShare.open(document.querySelector('[data-lwc-share]')); window.__rejectNative(new DOMException('cancelled','AbortError')); }");
         await Assertions.Expect(page.Locator(".lwc-share")).ToBeHiddenAsync();
+    }
+
+    [Theory]
+    [InlineData("/pheno-age")]
+    [InlineData("/bortz-age")]
+    public async Task ResultShare_WaitsForActivationAndRejectsPendingEdits(string path)
+    {
+        await using var context = await ContextAsync(1440, 900);
+        var page = await context.NewPageAsync();
+        var requests = 0;
+        page.Request += (_, request) =>
+        {
+            if (new Uri(request.Url).AbsolutePath.StartsWith("/og/result/", StringComparison.Ordinal))
+                Interlocked.Increment(ref requests);
+        };
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, path);
+        await FlowActionDockBrowserTests.FillBioageStepOneAsync(page, "2026-09-01");
+        if (path == "/pheno-age") await FlowActionDockBrowserTests.FillPhenoBiomarkersAsync(page);
+        else await FlowActionDockBrowserTests.FillBortzBiomarkersAsync(page);
+        await page.Locator("#albumin").PressAsync("Enter");
+        await Assertions.Expect(page.Locator(".bioageform.show")).ToBeFocusedAsync();
+        var share = page.Locator(".bioage-result-share");
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(share).ToBeFocusedAsync();
+        await share.HoverAsync();
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(5, 5);
+        await page.Mouse.UpAsync();
+        Assert.Equal(0, requests);
+
+        await share.PressAsync("Enter");
+        await ExpectPreviewAsync(page);
+        Assert.Equal(1, requests);
+        var first = await SharedUrlAsync(page);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(share).ToBeFocusedAsync();
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => {
+                const field = document.getElementById('albumin');
+                field.value = '46';
+                field.dispatchEvent(new Event('input', {bubbles: true}));
+                const trigger = document.querySelector('.bioage-result-share');
+                trigger.click();
+                return trigger.disabled && !document.querySelector('.lwc-share:not([hidden]):not(.is-closing)');
+            }
+            """));
+        await Assertions.Expect(share).ToBeEnabledAsync();
+        await share.ClickAsync();
+        await ExpectPreviewAsync(page);
+        Assert.NotEqual(first, await SharedUrlAsync(page));
+        Assert.Equal(2, requests);
+    }
+
+    [Theory]
+    [InlineData("/pheno-age")]
+    [InlineData("/bortz-age")]
+    public async Task SharedCard_OpensAboveAFreshFormWithoutReplacingTheReadersDraft(string path)
+    {
+        await using var context = await ContextAsync(390, 844);
+        var page = await context.NewPageAsync();
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, path);
+        await FlowActionDockBrowserTests.FillBioageStepOneAsync(page, "2026-09-01");
+        await page.Locator("#albumin").FillAsync("43");
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, path + "?age=31.8&gap=-9.2");
+        var card = page.Locator(".bioage-shared-result img");
+        await Assertions.Expect(card).ToBeVisibleAsync();
+        Assert.Equal(new Uri((await page.Locator("meta[property='og:image']").GetAttributeAsync("content"))!).PathAndQuery,
+            await card.GetAttributeAsync("src"));
+        Assert.True(await card.EvaluateAsync<bool>("""
+            async img => {
+                await img.decode();
+                const rect = img.getBoundingClientRect();
+                return img.naturalWidth === 1200 && rect.left >= 0 && rect.right <= innerWidth &&
+                    rect.bottom <= document.querySelector('form.bioageform').getBoundingClientRect().top;
+            }
+            """));
+        await Assertions.Expect(page.Locator("#dob-year")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#dob-year")).ToHaveValueAsync("");
+        await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("");
+        await page.Locator("#lwcToStep2Btn").ClickAsync();
+        await Assertions.Expect(page.Locator("#dob-year")).ToBeFocusedAsync();
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, path);
+        await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("43");
+    }
+
+    [Fact]
+    public async Task NativeBortzShare_OmitsAPreviouslyVisiblePhenoAgeWhenItIsNoLongerFinite()
+    {
+        await using var context = await ContextAsync(390, 844);
+        await context.AddInitScriptAsync("""
+            Object.defineProperty(navigator, 'share', {
+                configurable: true, value: async data => { window.shared = data; }
+            });
+            """);
+        var page = await context.NewPageAsync();
+        var images = 0;
+        page.Request += (_, request) =>
+        {
+            if (new Uri(request.Url).AbsolutePath.StartsWith("/og/result/", StringComparison.Ordinal))
+                Interlocked.Increment(ref images);
+        };
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, "/bortz-age");
+        await FlowActionDockBrowserTests.FillBioageStepOneAsync(page, "2026-09-01");
+        await FlowActionDockBrowserTests.FillBortzBiomarkersAsync(page);
+        await FlowActionDockBrowserTests.RevealBioageResultAsync(page);
+        await Assertions.Expect(page.Locator("#phenoAgeRow")).ToBeVisibleAsync();
+        // A synthetic WBC saturates Pheno and also pushes the percentage-derived
+        // Bortz counts outside the preview's supported range.
+        await page.Locator("#wbc").FillAsync("200");
+        await page.Locator("#wbc").PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#phenoAgeRow")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#animatedAge")).ToHaveTextAsync("182.2");
+        await Assertions.Expect(page.Locator(".bioage-result-share")).ToBeDisabledAsync();
+
+        // Keep the high WBC but supply the original absolute counts (6.54 × 64.2% and 7.2%).
+        foreach (var (id, count) in new[] { ("neutrophil_percentage", "4.19868"), ("monocyte_percentage", "0.47088") })
+        {
+            await page.Locator($"#{id}Unit").SelectOptionAsync(new SelectOptionValue { Label = "10⁹/L" });
+            await page.Locator($"#{id}").FillAsync(count);
+        }
+        await page.Locator("#monocyte_percentage").PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#animatedAge")).ToHaveTextAsync("47.8");
+        await Assertions.Expect(page.Locator("#phenoAgeRow")).ToBeHiddenAsync();
+        await page.Locator(".bioage-result-share").TapAsync();
+        Assert.Equal("https://longevityworldcup.com/bortz-age?age=47.8&gap=1.5",
+            await page.EvaluateAsync<string>("window.shared.url"));
+        Assert.Equal(0, images);
     }
 
     [Theory]
