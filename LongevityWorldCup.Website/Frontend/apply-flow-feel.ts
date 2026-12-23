@@ -5,12 +5,14 @@
 //   short stagger from the side the athlete is travelling toward;
 // - field errors open and close their space instead of shoving the form;
 // - files can be dropped on the photo and proof stages;
-// - a freshly cropped portrait is revealed in the banner.
+// - a freshly cropped portrait is revealed in the banner;
+// - on arrival, the meter's camera and lab stops still ahead ring out once.
 //
 // Nothing here delays input or the DOM change itself, and reduced motion keeps
 // every animation off (drag and drop still works).
 
 interface LwcApplyFeelApi {
+    readonly callKitStops: () => void;
     readonly bindProofHistory: (current: () => number, move: (stage: number) => void) => void;
     readonly beginStage: (previousStage: number, stage: number) => () => void;
 }
@@ -129,7 +131,7 @@ declare const applicationProfilePending: boolean;
         });
     }
 
-    window.LwcApplyFeel = { beginStage, bindProofHistory };
+    window.LwcApplyFeel = { beginStage, bindProofHistory, callKitStops };
 
     // 2) Field errors open their space -----------------------------------------------
 
@@ -298,6 +300,15 @@ declare const applicationProfilePending: boolean;
             visual.classList.add("apply-portrait-arriving");
             window.setTimeout(() => visual.classList.remove("apply-portrait-arriving"), 900);
         }).observe(document.body, { attributes: true, attributeFilter: ["class", "data-convergence-stage"] });
+    }
+
+    // 5) The stops ahead call once --------------------------------------------------
+
+    function callKitStops(): void {
+        const meter = document.getElementById("subProgressContainerItem");
+        if (!meter?.querySelector("[data-kit]") || !moving()) return;
+        meter.classList.add("is-kit-call");
+        window.setTimeout(() => meter.classList.remove("is-kit-call"), 2400);
     }
 
     function start(): void {

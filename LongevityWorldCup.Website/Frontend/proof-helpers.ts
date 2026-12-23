@@ -3121,11 +3121,12 @@ function checkProofImages(
     cameraButton: HTMLButtonElement | null | undefined,
     biomarkerChecklistContainer: HTMLElement | null
 ): void {
-    // Onboarding reuses Next across steps; background file work only owns it on the proof step.
-    if (proofStepIsActive.get(nextButton)?.() === false) return;
+    // A page can finish after Back. The meter follows the retained pages on
+    // every step, but background work only owns Next on the proof step.
     const hasProofs = proofPics.length > 0;
-    if (!hasProofs) clearProofConfirmations(biomarkerChecklistContainer);
     document.body?.classList.toggle('proof-upload-has-proofs', hasProofs);
+    if (proofStepIsActive.get(nextButton)?.() === false) return;
+    if (!hasProofs) clearProofConfirmations(biomarkerChecklistContainer);
     nextButton.disabled = !hasProofs || proofProcessingButtons.has(nextButton);
     window.updateProofUploadButtons(nextButton, uploadProofButton, cameraButton);
 }
