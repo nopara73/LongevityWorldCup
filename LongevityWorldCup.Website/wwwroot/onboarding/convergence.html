@@ -1346,7 +1346,8 @@
             window.addEventListener('beforeunload', event => {
                 if (applicationDraftCompleted) return;
                 saveApplicationDraft();
-                if (!applicationDraftUnsaved && !profilePic && !applicationProfilePending) return;
+                if (!applicationDraftUnsaved && !applicationProfilePending && !isApplicationSubmitting
+                    && ((!profilePic && !proofPics.length) || proofDraft?.canReload())) return;
                 event.preventDefault();
                 event.returnValue = '';
             });
@@ -2344,7 +2345,8 @@
                     cameraButton: takeProofPhotoButton,
                     cameraInput: proofCameraInput,
                     resultReturn: proofDraft,
-                    hasUnsubmittedProofs: proofDraft?.hasUnsubmittedProofs || (() => proofPics.length > 0),
+                    // The real application guards the portrait and proofs together on every step.
+                    shouldWarnBeforeLeaving: () => !proofDraft && proofPics.length > 0,
                     redactionScope: proofRedactionScope,
                     isActive: () => currentStage === 5
                 }

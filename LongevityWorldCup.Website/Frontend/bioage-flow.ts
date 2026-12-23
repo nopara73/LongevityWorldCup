@@ -1164,7 +1164,10 @@ interface Window {
             if (typeof id !== 'string') return;
             let db: IDBDatabase | undefined;
             let refreshing = !('onpageswap' in window);
-            window.addEventListener('pageswap', event => { refreshing = event.activation?.navigationType === 'reload'; });
+            window.addEventListener('pageswap', event => {
+                // WebKit can send pageswap without the Navigation API. The new page checks the path and reload type.
+                refreshing = event.activation?.navigationType === 'reload' || (!window.navigation && !event.activation);
+            });
             window.addEventListener('pagehide', () => {
                 returningPages = null;
                 try {

@@ -99,10 +99,12 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ReloadWithProofs_CanBeCancelledWithoutLosingThePages(bool onboarding)
+    public async Task ReloadWithUnsavedProofs_CanBeCancelledWithoutLosingThePages(bool onboarding)
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var page = await PrepareAsync(context, onboarding);
+        // The preview never stores real uploads. Simulate denied storage for results.
+        if (!onboarding) await page.EvaluateAsync("() => { indexedDB.open = () => { throw new Error('unavailable'); }; }");
         await UploadAsync(page, await CreatePagesAsync(2));
         await page.Locator(".biomarker-checkbox").First.CheckAsync();
         var original = await ReadSourcesAsync(page);
@@ -124,6 +126,40 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         Assert.True(await page.Locator(onboarding ? "#nextButton" : "#submitButton").IsEnabledAsync());
     }
 
+    [Fact]
+    public async Task SavedProofs_RefreshQuietlyUnlessTheHandoffWouldFail()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await PrepareAsync(context, onboarding: false);
+        await UploadAsync(page, await CreatePagesAsync(2));
+        await page.Locator(".biomarker-checkbox").First.CheckAsync();
+        var original = await ReadSourcesAsync(page);
+        await AssertCanCancelExitAsync(page);
+        var dialogs = new List<string>();
+        page.Dialog += async (_, dialog) => { dialogs.Add(dialog.Type); await dialog.AcceptAsync(); };
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+        Assert.Empty(dialogs);
+        Assert.Equal(original, await ReadSourcesAsync(page));
+        await Assertions.Expect(page.Locator(".biomarker-checkbox").First).ToBeCheckedAsync();
+        await page.EvaluateAsync("""
+            () => {
+                const set = Storage.prototype.setItem;
+                Storage.prototype.setItem = function(key, value) {
+                    if (key === 'proofReload') throw new DOMException('Full', 'QuotaExceededError');
+                    set.call(this, key, value);
+                };
+                window.restoreStorage = () => { Storage.prototype.setItem = set; };
+            }
+            """);
+        Assert.True(await WouldWarnOnExitAsync(page));
+        Assert.True(await page.EvaluateAsync<bool>("() => !sessionStorage.proofReloadPath && !sessionStorage.proofReload"));
+        await page.EvaluateAsync("restoreStorage()");
+        Assert.False(await WouldWarnOnExitAsync(page));
+        await page.EvaluateAsync("() => { const now = Date.now(); Date.now = () => now + 3600001; }");
+        Assert.True(await WouldWarnOnExitAsync(page));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -133,12 +169,12 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         var page = await PrepareAsync(context, onboarding);
         var files = await CreatePagesAsync(1);
         await UploadAsync(page, files);
-        Assert.True(await WouldWarnOnExitAsync(page));
+        await AssertCanCancelExitAsync(page);
         while (await page.Locator(".proof-page-remove").CountAsync() > 0)
             await page.Locator(".proof-page-remove").First.ClickAsync();
         Assert.False(await WouldWarnOnExitAsync(page));
         await UploadAsync(page, files);
-        Assert.True(await WouldWarnOnExitAsync(page));
+        await AssertCanCancelExitAsync(page);
     }
 
     [Theory]
@@ -809,7 +845,7 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await Assertions.Expect(submit).ToBeEnabledAsync();
         await Assertions.Expect(submit).ToBeFocusedAsync();
         Assert.Equal(original, await page.EvaluateAsync<string[]>("proofPics"));
-        Assert.True(await WouldWarnOnExitAsync(page));
+        await AssertCanCancelExitAsync(page);
         if (onboarding)
         {
             await page.Locator("#backButton").ClickAsync();
@@ -820,6 +856,32 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
     }
 
     private static Task<string[]> ReadSourcesAsync(IPage page) => page.Locator("#proofImageContainer img").EvaluateAllAsync<string[]>("images => images.map(image => image.src)");
+
+    private static async Task AssertCanCancelExitAsync(IPage page)
+    {
+        var warned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async void CancelExit(object? sender, IDialog dialog)
+        {
+            await dialog.DismissAsync();
+            if (dialog.Type == "beforeunload") warned.TrySetResult();
+        }
+        page.Dialog += CancelExit;
+        try
+        {
+            // A real link would discard the pages even if a refresh could restore them.
+            await page.EvaluateAsync("""
+                () => {
+                    const link = document.createElement('a');
+                    link.href = '/dashboard';
+                    document.body.append(link);
+                    link.click();
+                    link.remove();
+                }
+                """);
+            await warned.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally { page.Dialog -= CancelExit; }
+    }
 
     private static Task<bool> WouldWarnOnExitAsync(IPage page) =>
         page.EvaluateAsync<bool>("!window.dispatchEvent(new Event('beforeunload', {cancelable:true}))");
