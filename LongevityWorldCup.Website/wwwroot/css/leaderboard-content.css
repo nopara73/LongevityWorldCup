@@ -4613,12 +4613,15 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     #detailsModal .biomarker-overview-trend{ grid-template-columns:minmax(0, 1fr) min(var(--result-change-width, 0px), 60%); }
 }
 
-/* One test has no history to draw. Its results read as one sheet: the clock
-   across the top, then the biomarkers, two to a row wherever a row has room. */
-#detailsModal .biomarker-overview-table[data-one-test],
-#detailsModal .biomarker-overview-table[data-one-test] > thead{ display:block; }
-#detailsModal .biomarker-overview-table[data-one-test] > thead{
+/* One test reads as one sheet. Dense placement fills the selected marker's
+   row before the full-width comparison, including after a resize. */
+#detailsModal .biomarker-overview-table[data-one-test]{ display:block; }
+#detailsModal .biomarker-overview-table[data-one-test] > thead,
+#detailsModal .biomarker-overview-table[data-one-test] .result-plot.is-drawn + .biomarker-history-table{
+    /* A table's intrinsic minimum width would still widen the scroller. */
+    display:block;
     position:absolute;
+    border:0;
     width:1px;
     height:1px;
     overflow:hidden;
@@ -4626,6 +4629,8 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     white-space:nowrap;
 }
 #detailsModal .biomarker-overview-table[data-one-test] .biomarker-overview-history{ display:none; }
+#detailsModal .biomarker-overview-current .clock-history-reading{ display:inline; font:inherit; white-space:inherit; }
+#detailsModal .biomarker-overview-current .clock-history-reading::before{ content:none; }
 #detailsModal .biomarker-overview-table[data-one-test] > tbody{
     display:grid;
     grid-template-columns:repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
@@ -4633,15 +4638,22 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     column-gap:var(--result-content-inset);
 }
 #detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-summary{
-    display:grid;
-    grid-template-columns:minmax(0, 1fr) auto;
+    display:flex;
+    flex-wrap:wrap;
+    align-content:center;
     align-items:center;
     border-bottom:1px solid var(--athlete-doc-rule, rgba(246,244,237,.1));
 }
 #detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-summary > :is(th,td){
+    box-sizing:border-box;
     width:auto;
+    min-width:0;
+    max-width:100%;
     border:0;
 }
+/* Wrap a full-precision reading below its label when the pair won't fit. */
+#detailsModal .biomarker-overview-table[data-one-test] .result-summary > th{ flex:1 0 min(100%, 7rem); }
+#detailsModal .biomarker-overview-table[data-one-test] .result-summary > td{ margin-left:auto; }
 #detailsModal .biomarker-overview-table[data-one-test] > tbody > :is(.result-clock, .result-detail-row){ grid-column:1 / -1; }
 /* The clock's own rule closes the headline above every column at once. */
 #detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-clock{ border-bottom:2px solid var(--athlete-modal-border); }
@@ -4649,15 +4661,11 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 #detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-detail-row:not([hidden]),
 #detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-detail-row > td{ display:block; }
 #detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-detail-row > td{ width:100%; box-sizing:border-box; }
-/* Its one dated reading is already the row and the band, so a drawn chart
-   keeps that ledger for screen readers only. */
-#detailsModal .biomarker-overview-table[data-one-test] .result-plot.is-drawn + .biomarker-history-table{
-    position:absolute;
-    width:1px;
-    height:1px;
-    overflow:hidden;
-    clip-path:inset(50%);
-    white-space:nowrap;
+/* Keep the dated fallback readable when the chart is unavailable. */
+#detailsModal .biomarker-overview-table[data-one-test] .biomarker-history-table{ table-layout:fixed; }
+#detailsModal .biomarker-overview-table[data-one-test] .biomarker-history-table :is(th,td){
+    overflow-wrap:anywhere;
+    white-space:normal;
 }
 
 /* 16) Share sheet: the card a link will unfurl into, one copy action, and the

@@ -237,6 +237,8 @@ public sealed class BiomarkerHistoryBrowserTests(
         // Screen readers keep the column heads; nobody gets a History column of lone dots.
         await Expect(table.GetByRole(AriaRole.Columnheader)).ToHaveTextAsync(["Result", "Latest"]);
 
+        await Expect(table.Locator(".biomarker-overview-history svg, .clock-history-scroll")).ToHaveCountAsync(0);
+        await Expect(table.GetByRole(AriaRole.Rowheader)).ToHaveCountAsync(24);
         var sheet = await MeasureOneTestSheetAsync(page);
         Assert.Equal(0, sheet.VisibleHistory);
         Assert.True(sheet.HeadHeight <= 1, $"The column heads still take {sheet.HeadHeight}px at {width}px.");
@@ -306,6 +308,46 @@ public sealed class BiomarkerHistoryBrowserTests(
         public double[] ClockWidths { get; set; } = [];
         public int[] PerRow { get; set; } = [];
         public double Overflow { get; set; }
+    }
+
+    [Theory]
+    [InlineData(768, 100)]
+    [InlineData(320, 200)]
+    [InlineData(195, 100)]
+    public async Task OneTest_LongReadingsFitBesideOrBelowTheLabelAndKeepTheChartInBounds(int width, int textPercent)
+    {
+        await using var context = await NewContextAsync(width, dark: true);
+        var athlete = await HistoryAthleteAsync("Benjamin Garden", 44, partial: false);
+        athlete["Biomarkers"]![0]!["Hba1cMmolMol"] = 30.054750000000006;
+        await context.AddInitScriptAsync($"window.getSharedAthletes = async () => ([{athlete.ToJsonString()}]);");
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/benjamin-garden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var row = Row(page, "HbA1c (mmol/mol)");
+        await Expect(row.Locator(".biomarker-overview-current")).ToHaveTextAsync("30.054750000000006");
+        if (textPercent != 100)
+            await page.AddStyleTagAsync(new() { Content = $"html {{ font-size:{textPercent}% !important; }}" });
+        var button = row.GetByRole(AriaRole.Button);
+        await button.PressAsync("Enter");
+        await WaitForChartAsync(page);
+        var issues = await row.EvaluateAsync<string[]>("""
+            row => {
+                const list = document.getElementById('biomarkerResultList');
+                const detail = row.nextElementSibling;
+                const failures = [];
+                if (list.scrollWidth > list.clientWidth + 1) failures.push('the dated ledger widened the sheet');
+                const button = row.querySelector('button');
+                const value = row.querySelector('.biomarker-overview-current').getBoundingClientRect();
+                const label = button.getBoundingClientRect();
+                if (label.right > value.left + 1 && label.bottom > value.top + 1) failures.push('the reading covers its button');
+                if (button.scrollWidth > button.clientWidth + 1) failures.push('the unit exceeds the label');
+                if (Math.abs(detail.getBoundingClientRect().width - list.clientWidth) > 1) failures.push('chart width');
+                return failures;
+            }
+            """);
+        Assert.Empty(issues);
+        await Expect(page.Locator(".result-detail-row:not([hidden])").GetByRole(AriaRole.Cell, new() { Name = "30.054750000000006", Exact = true })).ToHaveCountAsync(1);
+        await button.ClickAsync();
+        await Expect(button).ToHaveAttributeAsync("aria-expanded", "false");
     }
 
     [Fact]
