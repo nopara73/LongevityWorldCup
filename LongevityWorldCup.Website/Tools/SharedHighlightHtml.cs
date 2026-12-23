@@ -9,7 +9,9 @@ internal static class SharedHighlightHtml
     {
         var headline = highlight.Format(WebUtility.HtmlEncode(highlight.Sentence), athlete => Linked(athlete, highlight.Actor));
         if (highlight.Link is { } link) headline = $"""<a href="{WebUtility.HtmlEncode(link)}">{headline}</a>""";
-        var details = string.Concat(highlight.Details.Select(line => $"<p>{WebUtility.HtmlEncode(line)}</p>"));
+        var details = highlight.Group is { } group
+            ? $"""<ol class="shared-highlight-awards">{string.Concat(group.Awards.Select(Award))}</ol>"""
+            : string.Concat(highlight.Details.Select(line => $"<p>{WebUtility.HtmlEncode(line)}</p>"));
 
         return $"""
             <section class="shared-highlight" aria-labelledby="shared-highlight-title">
@@ -21,6 +23,27 @@ internal static class SharedHighlightHtml
                 <h2 id="shared-highlight-title">{headline}</h2>
                 {details}
             </section>
+            """;
+    }
+
+    private static string Award(BadgeBurst.Award award)
+    {
+        var medal = BadgeMedal.For(award);
+        var family = medal.Shape switch
+        {
+            MedalShape.Disc => "rank",
+            MedalShape.PaceTile => "pace",
+            MedalShape.Hexagon => "domain",
+            _ => "utility"
+        };
+        var rarity = medal.Rarity == MedalRarity.None ? "" : $" data-badge-rarity=\"{medal.Rarity.ToString().ToLowerInvariant()}\"";
+        var gradient = $"linear-gradient(135deg, #{medal.From.ToHex()}, #{medal.To.ToHex()})".ToLowerInvariant();
+        var description = WebUtility.HtmlEncode(award.Description);
+        return $"""
+            <li>
+                <button type="button" class="badge-class badge-family-{family}" style="--badge-bg:{gradient};background:var(--badge-bg)"{rarity} aria-haspopup="dialog" aria-label="{description}" title="{description}"><i class="fa fa-{medal.Icon}" aria-hidden="true"></i></button>
+                <noscript>{description}</noscript>
+            </li>
             """;
     }
 

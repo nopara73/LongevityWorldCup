@@ -49,5 +49,97 @@ public sealed partial class HighlightsTimelineBrowserTests
         await Assertions.Expect(row).ToBeInViewportAsync();
         await Assertions.Expect(row).ToHaveClassAsync(new Regex(@"\bis-linked\b"));
         await Assertions.Expect(row.Locator(".event-message-cell .badge-class")).ToHaveCountAsync(badges.Length);
+        await Assertions.Expect(row).ToBeFocusedAsync();
+        await Assertions.Expect(row.Locator(".linked-badges .badge-class").First.Locator("i")).ToHaveClassAsync("fa fa-feather");
+        Assert.True(await share.EvaluateAsync<bool>("""
+            async trigger => {
+                const top = window.scrollY;
+                const first = trigger.closest('table').querySelector('tr.main-row');
+                await window.loadEventsTable(Infinity, false, null, true, {live:true});
+                return trigger.isConnected && first.isConnected && Math.abs(window.scrollY - top) < 2;
+            }
+            """));
+    }
+
+    [Fact]
+    public async Task BadgeGroup_DistinguishesGroupLinksFromSingleAndAmbiguousIds()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce, HasTouch = true
+        });
+        const string events = """
+            [
+              {"Id":"first","Type":5,"Text":"slug[timeline-a] badge[PhenoAge – Lowest] place[1]","OccurredAt":"2026-10-15T12:00:00Z"},
+              {"Id":"second","Type":5,"Text":"slug[timeline-a] badge[Bortz Age – lowest] place[2]","OccurredAt":"2026-10-15T12:00:00Z"},
+              {"Id":"third","Type":5,"Text":"slug[timeline-a] badge[Best domain – liver] place[2]","OccurredAt":"2026-10-15T12:00:00Z"},
+              {"Id":"one","Type":5,"Text":"slug[timeline-b] badge[Best domain – kidney] place[1]","OccurredAt":"2026-10-15T12:00:00Z"}
+            ]
+            """;
+        await context.RouteAsync("**/api/events", route => route.FulfillAsync(new() { ContentType = "application/json", Body = events }));
+        await context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new() { ContentType = "application/json", Body = Athletes }));
+        var page = await context.NewPageAsync();
+        var first = page.Locator("tr[data-event-id=first]");
+        foreach (var query in new[] { "badges=first&badges=second", "badges=one", "badges=second" })
+        {
+            await page.GotoAsync("/events?" + query);
+            await Assertions.Expect(first).ToContainTextAsync("bagged 3 new badges");
+            await Assertions.Expect(page.Locator("tr.main-row.is-linked")).ToHaveCountAsync(0);
+            Assert.Null(await page.EvaluateAsync<string?>("document.querySelector('tr.main-row:focus')?.dataset.eventId"));
+        }
+
+        await page.GotoAsync("/events?event=first&badges=first");
+        await Assertions.Expect(first.Locator(".badge-class")).ToHaveCountAsync(1);
+        await Assertions.Expect(page.Locator("tr[data-event-id=second] [data-lwc-share]")).ToHaveCountAsync(0);
+        await page.GotoAsync("/events?BADGES=first");
+        await Assertions.Expect(page.Locator("tr.main-row.is-linked")).ToHaveAttributeAsync("data-event-id", "first");
+        await Assertions.Expect(page.Locator("tr[data-event-id=one] .event-permalink")).ToHaveAttributeAsync("href", "/events?event=one");
+
+        // A correction can leave the first award in place after its group is gone.
+        await first.Locator("[data-lwc-share]").PressAsync("Enter");
+        await Assertions.Expect(page.Locator(".lwc-share")).ToBeVisibleAsync();
+        await page.EvaluateAsync("""
+            async events => {
+                window.getSharedEvents = async () => JSON.parse(events).slice(0, 1);
+                await window.loadEventsTable(Infinity, false, null, true, {live:true});
+            }
+            """, events);
+        await Assertions.Expect(first.Locator(".event-permalink")).ToHaveAttributeAsync("href", "/events?event=first");
+        await Assertions.Expect(page.Locator("#linked-highlight")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator(".lwc-share")).ToBeHiddenAsync();
+    }
+
+    [Fact]
+    public async Task GroupBadge_ShortLandscapeFitsTheExplanationBesideItsBadge()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 712, Height = 340 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        const string events = """
+            [
+              {"Id":"first","Type":5,"Text":"slug[timeline-a] badge[Chronological age – oldest] place[1]","OccurredAt":"2026-10-15T12:00:00Z"},
+              {"Id":"second","Type":5,"Text":"slug[timeline-a] badge[Best domain – kidney] place[1]","OccurredAt":"2026-10-15T12:00:00Z"}
+            ]
+            """;
+        await context.RouteAsync("**/api/events", route => route.FulfillAsync(new() { ContentType = "application/json", Body = events }));
+        await context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new() { ContentType = "application/json", Body = Athletes }));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/events?badges=first");
+        var badge = page.Locator("tr.main-row.is-linked .badge-class").First;
+        await Assertions.Expect(badge).ToBeVisibleAsync();
+        await badge.EvaluateAsync("el => el.scrollIntoView({ block: 'center', behavior: 'instant' })");
+        await badge.PressAsync("Enter");
+        var tip = page.Locator(".badge-tip.is-card");
+        await Assertions.Expect(tip).ToContainTextAsync("Yoda");
+        Assert.True(await tip.EvaluateAsync<bool>("""
+            el => {
+                const text = el.querySelector('.badge-tip-content'), box = el.getBoundingClientRect();
+                return box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth
+                    && text.scrollHeight <= text.clientHeight && text.scrollWidth <= text.clientWidth;
+            }
+            """));
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(badge).ToBeFocusedAsync();
     }
 }

@@ -26,6 +26,8 @@ interface LwcShareApi {
     readonly open: (trigger: HTMLElement) => void;
     readonly close: (restoreFocus?: boolean) => void;
     readonly mount: (host: Element, position?: InsertPosition) => HTMLButtonElement;
+    readonly prepare: (trigger: HTMLElement) => void;
+    readonly discard: (trigger: HTMLElement) => void;
     readonly onIntent: (trigger: HTMLElement, prepare: (pressed: boolean) => void) => void;
     readonly warm: (image: string) => Promise<HTMLImageElement>;
     readonly show: (figure: HTMLElement, image: string | Promise<string>, isCurrent: () => boolean, kind: string, face?: string) => Promise<boolean>;
@@ -769,6 +771,13 @@ interface Window {
         trigger.onkeydown = event => { if (!event.repeat && (event.key === "Enter" || event.key === " ")) press(); };
     }
 
+    // Live content can change while its public URL stays the same.
+    function discard(trigger: HTMLElement): void {
+        if (current?.trigger === trigger || pendingNative?.trigger === trigger) close(false, true);
+        const image = localImage(trigger.dataset["shareImage"] || "");
+        if (image) cards.delete(image);
+    }
+
     function preparePageShare(trigger: HTMLElement): void {
         // A calculator preview sends a personal result. Only openSheet may
         // request it, after a click or keyboard activation (never on hover).
@@ -847,7 +856,7 @@ interface Window {
         }
     }
 
-    window.LwcShare = { open, close, mount, onIntent, warm, show };
+    window.LwcShare = { open, close, mount, prepare: preparePageShare, discard, onIntent, warm, show };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mountPageEntries, { once: true });
     else mountPageEntries();
 })();

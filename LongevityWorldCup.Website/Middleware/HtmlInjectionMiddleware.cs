@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 
 namespace LongevityWorldCup.Website.Middleware
 {
-    public class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, SitemapService sitemap, PageStructuredData pageStructuredData, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots, HighlightOgImageService highlightImages, IConfiguration configuration, WebPushTransport webPush)
+    public class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, SitemapService sitemap, PageStructuredData pageStructuredData, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots, HighlightOgImageService highlightImages, BadgeBurstOgImageService badgeImages, IConfiguration configuration, WebPushTransport webPush)
     {
         private readonly RequestDelegate _next = next;
         private readonly AthleteOgImageService _athleteOgImages = athleteOgImages;
@@ -1071,7 +1071,9 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     OgTitle = shared.Headline,
                     OgDescription = shared.Description,
                     OgUrl = SiteBaseUrl + shared.Path,
-                    OgImageUrl = highlightImages.BuildVersionedImageUrl(SiteBaseUrl, shared) ?? baseSeo.OgImageUrl
+                    OgImageUrl = (shared.Group is null
+                        ? highlightImages.BuildVersionedImageUrl(SiteBaseUrl, shared)
+                        : badgeImages.BuildVersionedImageUrl(SiteBaseUrl, shared)) ?? baseSeo.OgImageUrl
                 };
 
             // Only the empty calculator is a search destination. Query strings can contain
@@ -1114,30 +1116,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 return leagueSeo;
             }
 
-            if (TryGetBadgeBurstSeoMeta(context, baseSeo, out var badgeSeo))
-            {
-                return badgeSeo;
-            }
-
             return baseSeo;
-        }
-
-        // A group of badges shared from Highlights previews as the whole group.
-        private bool TryGetBadgeBurstSeoMeta(HttpContext context, SeoMeta baseSeo, out SeoMeta seo)
-        {
-            seo = baseSeo;
-            if (baseSeo.CanonicalPath != "/events" || context.Request.Query["badges"] is not { Count: 1 } ids) return false;
-            var images = context.RequestServices.GetService<BadgeBurstOgImageService>();
-            if (images?.Find(ids.ToString().Trim()) is not { } burst || images.Plan(burst) is not { } card) return false;
-            seo = baseSeo with
-            {
-                PageTitle = BuildPreviewTitle(card.Headline),
-                OgTitle = card.Headline,
-                OgDescription = string.Join(" · ", burst.Names),
-                OgImageUrl = images.ImageUrl(SiteBaseUrl, card),
-                OgUrl = SiteBaseUrl + burst.Path
-            };
-            return true;
         }
 
         private SeoMeta GetBaseSeoMeta(string requestPath)

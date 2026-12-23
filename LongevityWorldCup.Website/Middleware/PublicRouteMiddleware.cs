@@ -34,6 +34,10 @@ public sealed class PublicRouteMiddleware(RequestDelegate next)
             else if (highlights.FindShared(id) is { } shared)
                 context.Items[typeof(SharedHighlight)] = shared;
         }
+        else if (path == "/event-board/event-board.html" && !context.Request.Query.ContainsKey("event")
+            && context.Request.Query["badges"] is { Count: 1 } groups
+            && highlights.FindGroup(groups.ToString().Trim()) is { } group)
+            context.Items[typeof(SharedHighlight)] = group;
         else if (context.Request.Path.StartsWithSegments("/athlete", StringComparison.OrdinalIgnoreCase)
             || context.Request.Path.StartsWithSegments("/highlights", StringComparison.OrdinalIgnoreCase)
             || context.Request.Path.StartsWithSegments("/league", StringComparison.OrdinalIgnoreCase)

@@ -9,44 +9,44 @@ namespace LongevityWorldCup.Website.Business;
 /// Badges one athlete received together, which Highlights shows as a single row
 /// ("bagged 13 new badges"). Its link names the row's first award, as the row does.
 /// </summary>
-public sealed partial record BadgeBurst(string Id, string AthleteSlug, DateTime OccurredAtUtc, IReadOnlyList<BadgeBurst.Award> Awards)
+internal sealed record BadgeBurst(string Id, string AthleteSlug, DateTime OccurredAtUtc, IReadOnlyList<BadgeBurst.Award> Awards)
 {
-    public sealed record Award(string Label, string Category, string Value, int? Place);
+    internal sealed record Award(string Label, string Category, string Value, int? Place)
+    {
+        internal string Description
+        {
+            get
+            {
+                var league = SocialPostLinks.LeagueDisplay(Category, Value);
+                var context = league.Length == 0 ? "" : $" in {league}";
+                if (Place is int place) context += $" ({EventFeedText.Ordinal(place)} place)";
+                return BadgeMedal.Display(Label) + context;
+            }
+        }
+    }
 
-    internal static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
-
-    internal string Path => PathFor(Id);
-    internal static string PathFor(string id) => "/events?badges=" + Uri.EscapeDataString(id);
+    internal string Path => "/events?badges=" + Uri.EscapeDataString(Id);
 
     internal string Headline(string name) => $"{name} bagged {Awards.Count} new badges";
 
-    // The feed's own badge names, without their casing drift.
-    internal IEnumerable<string> Names => Awards.Select(award => BadgeMedal.Display(award.Label))
-        .Distinct(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>Mirrors the timeline's grouping over the same public snapshot.</summary>
+    // The public feed is newest first. A batch shares the award timestamp, before
+    // the browser adds its millisecond tie-breakers for display. Keep feed order.
     internal static BadgeBurst? Find(IReadOnlyList<EventItem> feed, string? id)
     {
         if (string.IsNullOrWhiteSpace(id)) return null;
-        var start = -1;
-        for (var i = 0; i < feed.Count && start < 0; i++)
-            if (string.Equals(feed[i].Id, id, StringComparison.Ordinal)) start = i;
-        if (start < 0 || !TryRead(feed[start], out var slug, out var first)) return null;
+        var anchor = feed.FirstOrDefault(item => item.Id == id);
+        if (anchor is null || !TryRead(anchor, out var slug, out _)) return null;
 
-        var startedAt = feed[start].OccurredAtUtc;
-        // A later member's ID belongs to the row that an earlier award already opened.
-        for (var i = 0; i < start; i++)
-            if (TryRead(feed[i], out var earlier, out _) && earlier == slug && feed[i].OccurredAtUtc == startedAt)
-                return null;
-
-        var awards = new List<Award> { first };
-        for (var i = start + 1; i < feed.Count; i++)
+        var awards = new List<Award>();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in feed)
         {
-            if (!TryRead(feed[i], out var other, out var award) || other != slug) continue;
-            var at = feed[i].OccurredAtUtc;
-            if (at >= startedAt && at < startedAt + Window) awards.Add(award);
+            if (item.OccurredAtUtc != anchor.OccurredAtUtc || !TryRead(item, out var other, out var award) || other != slug) continue;
+            if (awards.Count == 0 && item.Id != id) return null;
+            if (string.IsNullOrWhiteSpace(item.Id) || item.Id != item.Id.Trim() || !ids.Add(item.Id)) return null;
+            awards.Add(award);
         }
-        return awards.Count > 1 ? new BadgeBurst(id, slug, startedAt, awards) : null;
+        return awards.Count > 1 ? new BadgeBurst(id, slug, anchor.OccurredAtUtc, awards) : null;
     }
 
     private static bool TryRead(EventItem item, out string slug, out Award award)
@@ -55,6 +55,7 @@ public sealed partial record BadgeBurst(string Id, string AthleteSlug, DateTime 
         award = null!;
         if (item.Type != EventType.BadgeAward || !item.VisibleOnWebsite) return false;
         if (!EventHelpers.TryExtractSlug(item.Text, out slug) || string.IsNullOrWhiteSpace(slug)) return false;
+        slug = Business.AthleteSlug.Normalize(slug);
         if (!EventHelpers.TryExtractBadgeLabel(item.Text, out var label) || string.IsNullOrWhiteSpace(label)) return false;
         // Podcast features and sole holdings are told on rows of their own.
         if (label.Trim().Equals("Podcast", StringComparison.OrdinalIgnoreCase)) return false;
@@ -158,9 +159,11 @@ internal sealed partial record BadgeMedal(MedalShape Shape, Color From, Color To
         return new BadgeMedal(shape, Color.ParseHex(from), Color.ParseHex(to), IconFor(key, award, season), rarity);
     }
 
+    internal string CacheKey => $"{Shape}:{Icon}:{From.ToHex()}:{To.ToHex()}:{Rarity}";
+
     private static string IconFor(string key, BadgeBurst.Award award, bool season)
     {
-        var category = award.Category.Trim().ToLowerInvariant();
+        var category = string.IsNullOrWhiteSpace(award.Category) ? "global" : award.Category.Trim().ToLowerInvariant();
         var place = award.Place;
         string? Placed(string first, string second, string third) => place switch { 1 => first, 2 => second, 3 => third, _ => null };
 

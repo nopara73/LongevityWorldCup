@@ -25,6 +25,13 @@ public sealed class HighlightCatalog(EventDataService events, IAthleteSnapshotPr
         events.PublicFeed.Items.FirstOrDefault(item => item.Id == id) is { } item
             ? SharedHighlight.Create(item, key => athletes.GetAthleteSnapshot(key) ?? athletes.GetArchivedProfile(key)) : null;
 
+    internal SharedHighlight? FindGroup(string id)
+    {
+        if (BadgeBurst.Find(events.PublicFeed.Items, id) is not { } group) return null;
+        var profile = athletes.GetAthleteSnapshot(group.AthleteSlug) ?? athletes.GetArchivedProfile(group.AthleteSlug);
+        return profile is null ? null : SharedHighlight.Create(group, profile);
+    }
+
     internal HighlightArticle? Find(string slug)
     {
         var feed = events.PublicFeed;

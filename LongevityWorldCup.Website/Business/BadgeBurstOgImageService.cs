@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using LongevityWorldCup.Website.Tools;
 using SixLabors.Fonts;
@@ -19,7 +18,7 @@ namespace LongevityWorldCup.Website.Business;
 /// every badge of the group, drawn as the site draws them, so a shared group arrives whole.
 /// </summary>
 public sealed partial class BadgeBurstOgImageService(
-    IWebHostEnvironment env, EventDataService events, IAthleteSnapshotProvider athletes, DatabaseManager db,
+    IWebHostEnvironment env, HighlightOgImageService highlights, DatabaseManager db,
     ILogger<BadgeBurstOgImageService> log)
 {
     private const int PortraitWidth = 420;
@@ -37,29 +36,27 @@ public sealed partial class BadgeBurstOgImageService(
     private readonly FileContentHashCache _hashes = new(StringComparer.Ordinal);
     private Lazy<(FontFamily Family, Dictionary<string, string> Glyphs)?>? _loadedIcons;
 
-    internal sealed record Card(BadgeBurst Burst, string Name, string Headline, string Date, string? Portrait, string Version);
+    internal sealed record Card(BadgeBurst Burst, string Headline, string Date, string? Portrait, string Version);
 
     [GeneratedRegex(@"((?:\.fa-[a-z0-9-]+,?)+)\{--fa:""\\([0-9a-f]+)")]
     private static partial Regex GlyphRule();
 
-    internal BadgeBurst? Find(string? id) => BadgeBurst.Find(events.PublicFeed.Items, id);
-
-    internal Card? Plan(BadgeBurst burst)
+    internal Card? Plan(SharedHighlight shared)
     {
-        var profile = athletes.GetAthleteSnapshot(burst.AthleteSlug) ?? athletes.GetArchivedProfile(burst.AthleteSlug);
-        if (profile is null) return null;
-        var name = Text(profile, "DisplayName") ?? Text(profile, "Name") ?? burst.AthleteSlug.Replace('_', ' ');
-        var date = burst.OccurredAtUtc.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
-        var portrait = Portrait(profile);
-        var headline = burst.Headline(name);
-        var medals = string.Join('|', burst.Awards.Select(BadgeMedal.For).Select(m => $"{m.Shape}:{m.Icon}:{m.From.ToHex()}"));
-        var inputs = string.Join('\n', "badges-v3", headline, date, medals, portrait is null ? "" : System.IO.Path.GetFileName(portrait),
-            string.Join('|', _fonts.AllPaths.Append(_logo).Append(_iconFont).Select(_hashes.GetHash)));
+        if (shared.Group is not { } burst || !_fonts.Exist || !File.Exists(_logo) || !File.Exists(_iconFont) || !File.Exists(_iconCss))
+            return null;
+        var portrait = highlights.PublishedPortrait(shared.Actor?.Portrait);
+        var headline = shared.Headline;
+        var date = shared.Date + " UTC";
+        var medals = string.Join('|', burst.Awards.Select(award => BadgeMedal.For(award).CacheKey));
+        var inputs = string.Join('\n', "badges-v4", burst.Id, headline, date, medals, System.IO.Path.GetFileName(portrait),
+            string.Join('|', _fonts.AllPaths.Append(_logo).Append(_iconFont).Append(_iconCss).Select(_hashes.GetHash)));
         var version = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(inputs)))[..24];
-        return new Card(burst, name, headline, date, portrait, version);
+        return new Card(burst, headline, date, portrait, version);
     }
 
-    internal string ImageUrl(string siteBaseUrl, Card card) => $"{siteBaseUrl}/og/badges/{card.Burst.Id}.png?v={card.Version}";
+    internal string? BuildVersionedImageUrl(string siteBaseUrl, SharedHighlight shared) =>
+        Plan(shared) is { } card ? $"{siteBaseUrl}/og/badges/{Uri.EscapeDataString(card.Burst.Id)}.png?v={card.Version}" : null;
 
     internal async Task<string?> EnsureRenderedImageAsync(Card card, CancellationToken ct = default)
     {
@@ -90,20 +87,6 @@ public sealed partial class BadgeBurstOgImageService(
         }
     }
 
-    private static string? Text(JsonObject profile, string key) =>
-        profile[key] is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text) ? text.Trim() : null;
-
-    private string? Portrait(JsonObject profile)
-    {
-        // Only the snapshot's locally published, hash-bound portrait.
-        const string prefix = "/generated/profiles/athletes/";
-        if (Text(profile, "ProfilePic") is not { } url || !url.StartsWith(prefix, StringComparison.Ordinal)) return null;
-        var name = url[prefix.Length..].Split('?', 2)[0];
-        if (name.Length == 0 || name.Contains('\\') || System.IO.Path.GetFileName(name) != name) return null;
-        var path = System.IO.Path.Combine(env.WebRootPath, "generated", "profiles", "athletes", name);
-        return File.Exists(path) ? path : null;
-    }
-
     private (FontFamily Family, Dictionary<string, string> Glyphs)? Icons()
     {
         _loadedIcons ??= new(() =>
@@ -132,7 +115,7 @@ public sealed partial class BadgeBurstOgImageService(
         if (card.Portrait is { } portrait)
         {
             right = Width - PortraitWidth;
-            await DrawPortraitAsync(image, portrait, right, PortraitWidth, ct);
+            await HighlightOgImageService.DrawPortraitAsync(image, portrait, right, PortraitWidth, true, ct);
         }
 
         var available = right - Margin - (card.Portrait is null ? Margin : 24f);
@@ -270,27 +253,5 @@ public sealed partial class BadgeBurstOgImageService(
         var bounds = TextMeasurer.MeasureBounds(text, options);
         options.Origin = new PointF(x + MedalSize / 2f - bounds.Left - bounds.Width / 2f, y + MedalSize / 2f - bounds.Top - bounds.Height / 2f);
         ctx.DrawText(options, text, MutedInk);
-    }
-
-    private static async Task DrawPortraitAsync(Image<Rgba32> image, string path, int x, int width, CancellationToken ct)
-    {
-        const int height = (int)(BodyBottom - BodyTop);
-        using var portrait = await ImageInput.LoadAsync<Rgba32>(path, ct);
-        portrait.Mutate(ctx => ctx.AutoOrient().Resize(new ResizeOptions
-        {
-            Size = new Size(width, height), Mode = ResizeMode.Crop, Position = AnchorPositionMode.Center
-        }));
-        // Feather the leading edge into the headline and fade into the footer, as highlight cards do.
-        portrait.ProcessPixelRows(pixels =>
-        {
-            for (var y = 0; y < height; y++)
-            {
-                var row = pixels.GetRowSpan(y);
-                var fade = Math.Min(1f, (height - y) / 126f);
-                for (var i = 0; i < width; i++)
-                    row[i].A = (byte)(row[i].A * fade * Math.Min(1f, i / 70f));
-            }
-        });
-        image.Mutate(ctx => ctx.DrawImage(portrait, new Point(x, (int)BodyTop), 1));
     }
 }

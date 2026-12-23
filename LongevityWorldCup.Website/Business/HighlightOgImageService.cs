@@ -36,7 +36,7 @@ public sealed class HighlightOgImageService(
     private static string Version(string inputs) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(inputs)))[..24];
 
     // Only the public snapshot's local, content-addressed portrait is eligible.
-    private string? PublishedPortrait(string? url)
+    internal string? PublishedPortrait(string? url)
     {
         const string prefix = "/generated/profiles/athletes/";
         if (url is null || !url.StartsWith(prefix, StringComparison.Ordinal)) return null;
@@ -206,7 +206,7 @@ public sealed class HighlightOgImageService(
         await image.SaveAsPngAsync(path, ct);
     }
 
-    private static async Task DrawPortraitAsync(Image<Rgba32> image, string path, int x, int width, bool first, CancellationToken ct)
+    internal static async Task DrawPortraitAsync(Image<Rgba32> image, string path, int x, int width, bool first, CancellationToken ct)
     {
         const int height = (int)(BodyBottom - BodyTop);
         using var portrait = await ImageInput.LoadAsync<Rgba32>(path, ct);
