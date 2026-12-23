@@ -21,6 +21,7 @@ public sealed class FlowProgressBrowserTests(
     [InlineData("/apply?fake=1", 195, 16)]
     [InlineData("/apply?fake=1", 195, 32)]
     [InlineData("/apply?fake=1", 320, 32)]
+    [InlineData("/apply", 320, 32)]
     public async Task JourneyLabels_KeepWholeWordsAtPhoneZoomAndEnlargedText(string path, int width, int rootSize)
     {
         await using var context = await Browser.NewContextAsync(new BrowserNewContextOptions
@@ -52,6 +53,12 @@ public sealed class FlowProgressBrowserTests(
         Assert.Equal(3, await page.Locator("#mainProgressBar .stage-label").CountAsync());
         Assert.Empty(issues);
         Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"));
+        if (path.StartsWith("/apply", StringComparison.Ordinal))
+        {
+            await page.WaitForFunctionAsync("() => document.querySelector('#division').options.length > 1");
+            Assert.True(await page.Locator("#division").EvaluateAsync<bool>("select => select.scrollWidth <= select.clientWidth + 1"),
+                "The selected division or its placeholder must fit at enlarged text.");
+        }
     }
 
     [Theory]
@@ -176,6 +183,29 @@ public sealed class FlowProgressBrowserTests(
                 """);
             Assert.Empty(splitOptions);
             await page.Keyboard.PressAsync("Escape");
+
+            await page.EvaluateAsync("window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' })");
+            var strip = page.Locator("#site-sticky-progress");
+            await Assertions.Expect(strip).ToBeVisibleAsync();
+            Assert.True(await strip.EvaluateAsync<bool>("""
+                strip => {
+                    const [camera, labs] = [...document.querySelectorAll('.sub-progress-kit')].map(e => e.getBoundingClientRect());
+                    return camera.right <= labs.left && strip.scrollWidth <= strip.clientWidth + 1
+                        && [...strip.querySelectorAll('.sticky-dot, .sticky-stage-label, .sticky-kit-stop')].every(item => {
+                            const rect = item.getBoundingClientRect();
+                            return rect.width > 0 && rect.left >= 0 && rect.right <= document.documentElement.clientWidth;
+                        });
+                }
+                """), "The full Submit strip and both application stops must fit at phone zoom.");
+
+            await page.EvaluateAsync("() => { currentStage = 6; goToStage(6); }");
+            Assert.True(await page.Locator("#subStage6").EvaluateAsync<bool>("""
+                stage => {
+                    const marker = getComputedStyle(stage, '::after');
+                    const left = stage.getBoundingClientRect().right - parseFloat(marker.right) - parseFloat(marker.width);
+                    return document.querySelector('#subStage5 .sub-progress-kit').getBoundingClientRect().right < left;
+                }
+                """), "The marker on step six must clear the lab sheet.");
         }
     }
 

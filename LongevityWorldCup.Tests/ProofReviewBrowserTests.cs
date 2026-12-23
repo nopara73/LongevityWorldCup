@@ -96,6 +96,31 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
             """, onboarding));
     }
 
+    [Fact]
+    public async Task ApplicationProofEditor_PhoneZoomKeepsThePageAndControlsTogether()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 160, Height = 350 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await PrepareAsync(context, onboarding: true);
+        var file = (await CreatePagesAsync(1))[0];
+        file.Name = "Lab.png";
+        await UploadAsync(page, [file]);
+        await page.Locator(".proof-page-preview").Last.PressAsync("Enter");
+        await EditorReadyAsync(page);
+        var editor = page.Locator(".proof-review-dialog");
+        Assert.True(await editor.EvaluateAsync<bool>("""
+            dialog => dialog.scrollWidth <= dialog.clientWidth + 1 && dialog.scrollHeight <= dialog.clientHeight + 1
+                && [...dialog.querySelectorAll('.proof-edit-zoom button')].every(button => {
+                    const rect = button.getBoundingClientRect();
+                    return rect.width >= 44 && rect.height >= 44 && button.scrollWidth <= button.clientWidth + 1;
+                })
+            """), "The short filename, page and zoom buttons should fit without scrolling.");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator(".proof-page-preview").Last).ToBeFocusedAsync();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

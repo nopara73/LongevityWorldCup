@@ -26,6 +26,10 @@
 
         #division {
             cursor: pointer;
+            white-space: normal;
+            overflow-wrap: anywhere;
+            padding-inline: min(.75rem, 4%);
+            gap: .25rem;
         }
 
         #applicationDraftStatus {
@@ -856,8 +860,6 @@
                 padding-inline: 2px;
                 flex-wrap: wrap;
                 gap: 2px;
-                white-space: normal;
-                overflow-wrap: anywhere;
             }
 
             #division::picker(select) {
@@ -1214,7 +1216,7 @@
         let isApplicationSubmitting = false;
         const applyCard = document.querySelector('.apply-card');
         const cardPortrait = applyCard.querySelector('.apply-card-portrait img');
-        const photoStop = document.getElementById('subStage4');
+        const photoStops = document.querySelectorAll('[data-kit="photo"]');
         const linkChip = applyCard.querySelector('[data-chip="link"]');
         const mediaChip = applyCard.querySelector('[data-chip="media"]');
         const emailChip = applyCard.querySelector('[data-chip="email"]');
@@ -1225,8 +1227,12 @@
                 else cardPortrait.removeAttribute('src');
             }
             applyCard.classList.toggle('has-portrait', !!profilePic);
-            // The meter's camera stop earns its check once the portrait is saved.
-            photoStop?.toggleAttribute('data-kit-ready', !!profilePic);
+        }
+
+        function updateApplicationStops() {
+            // A recovered application can open on any step, before the proof controls exist.
+            for (const stop of photoStops) stop.toggleAttribute('data-kit-ready', !!profilePic);
+            document.body.classList.toggle('proof-upload-has-proofs', proofPics.length > 0);
         }
 
         function updateCardForStage(stage) {
@@ -1234,9 +1240,9 @@
             const show = stage >= 4 && !!(name || profilePic);
             applyCard.hidden = !show;
             applyCard.parentElement.classList.toggle('is-carded', show);
-            updateCardPortrait();
             if (!show) return;
 
+            updateCardPortrait();
             const flag = window.LwcFlags?.getFlagIconCode(document.getElementById('flag').value);
             applyCard.querySelector('.apply-card-flag').className = 'apply-card-flag' + (flag ? ' fi fi-' + flag : '');
             applyCard.querySelector('.apply-card-name').textContent = name;
@@ -1408,6 +1414,8 @@
         function recoverApplicationProfilePicture({ openStep = true } = {}) {
             isApplicationSubmitting = false;
             profilePic = null;
+            updateCardPortrait();
+            updateApplicationStops();
             if (proofPics.length) void proofDraft?.save();
             applicationProfilePending = false;
             document.getElementById('profilePicInput').value = '';
@@ -1508,6 +1516,7 @@
         function applyFakeDataIfNeeded() {
             if (!isFake) return;
             fillFakeData();
+            updateApplicationStops();
         }
 
         function isEmailAddress(value) {
@@ -1898,6 +1907,7 @@
             }
             profilePic = null;
             proofPics = [];
+            updateApplicationStops();
 
             if (checkoutLink) {
                 removeSessionItem(PENDING_PAYMENT_INVOICE_KEY);
@@ -2289,6 +2299,7 @@
             }
 
             updateCardForStage(stage);
+            updateApplicationStops();
             updateSubProgress(stage);
             playStageEntrance(previousStage, stage);
             finishStageMotion?.();
@@ -2511,6 +2522,7 @@
                 }
             });
             window.LwcInitialView.complete();
+            window.LwcApplyFeel?.callKitStops();
         }));
 
         // "Next" Button Click Event Handler
@@ -2904,6 +2916,7 @@
                         profilePic = croppedImageDataURL;
                         if (proofPics.length) void proofDraft?.save();
                         updateCardPortrait();
+                        updateApplicationStops();
                         window.clearUploadProblem(pictureError);
                         applicationProfilePending = false;
                         pendingProfileSource = null;

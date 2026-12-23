@@ -98,12 +98,13 @@ body[data-convergence-stage="7"] .convergence-stage-layout .sub-progress-contain
     }
 
     /* Once per visit, the stops still ahead ring out so the athlete sees what to have ready. */
-    .convergence-stage-layout .sub-progress-container.is-kit-call .stage[data-kit]:not(.active):not(.completed) .sub-progress-kit {
-        animation: apply-kit-call 760ms 900ms var(--lwc-ease-standard) both;
+    .sub-progress-container.is-kit-call .stage[data-kit="photo"]:not([data-kit-ready], .active, .completed) .sub-progress-kit,
+    body:not(.proof-upload-has-proofs) .sub-progress-container.is-kit-call .stage[data-kit="proof"]:not(.active, .completed) .sub-progress-kit {
+        animation: apply-kit-call 760ms var(--kit-delay, 900ms) var(--lwc-ease-standard) both;
     }
 
-    .convergence-stage-layout .sub-progress-container.is-kit-call .stage[data-kit] + .stage[data-kit] .sub-progress-kit {
-        animation-delay: 1080ms;
+    .sub-progress-container .stage[data-kit="proof"] {
+        --kit-delay: 1080ms;
     }
 
     /* A stop's check arrives like a finished field's. */
@@ -331,6 +332,22 @@ body[data-convergence-stage="7"] .convergence-stage-layout .sub-progress-contain
 }
 
 /* ---------- Proof stage: pages and tracker as one sheet ---------- */
+
+/* Keep the two-page preview and its zoom controls together at phone zoom. */
+@media (max-width: 195px) {
+    body[data-convergence-stage] .proof-review-dialog {
+        .proof-review-toolbar { gap: 3px; padding: 4px; }
+        .proof-review-close { padding-inline: 6px; }
+        .proof-review-position { padding-inline: 5px; }
+        .proof-review-filmstrip { padding: 4px; }
+        .proof-review-thumb { height: 44px; }
+        .proof-edit-controls { padding: 4px 4px max(4px, env(safe-area-inset-bottom)); }
+        .proof-edit-actions { gap: 3px; }
+        .proof-edit-zoom { flex: 1 1 100%; flex-wrap: wrap; }
+        .proof-edit-fit { white-space: normal; padding: 1px; }
+        .proof-edit-status { margin-top: 2px; }
+    }
+}
 
 /* Once pages arrive, the tracker continues the pages panel: one border, one
    radius, its band as the seam, instead of a second box stacked below. */

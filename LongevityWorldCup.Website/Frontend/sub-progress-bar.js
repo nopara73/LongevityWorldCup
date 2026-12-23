@@ -1,4 +1,5 @@
 let previousSubProgressStage = 0;
+const stickyKitStops = createStickyKit();
 
 // Function to update sub progress bar based on the current sub-stage
 function updateSubProgress(currentSubStage) {
@@ -29,7 +30,10 @@ function updateSubProgress(currentSubStage) {
     const subProgressPercentage = Math.min(100, ((currentSubStage - 1) / (subStages.length - 1)) * 100);
     subProgressFill.style.width = `${subProgressPercentage}%`;
 
-    syncStickyKit(subStages);
+    for (const { stage, stop } of stickyKitStops) {
+        stop.classList.toggle('active', stage.classList.contains('active'));
+        stop.classList.toggle('completed', stage.classList.contains('completed'));
+    }
 
     // The journey's current station fills its halo with the same steps.
     if (typeof setMainProgressStationProgress === 'function' && subStages.length > 0) {
@@ -44,32 +48,23 @@ function updateSubProgress(currentSubStage) {
     }
 }
 
-// While the meter is scrolled away, the sticky progress row keeps the camera and
-// lab stops beside the station name, lit the same way as on the meter.
-function syncStickyKit(subStages) {
+// Both meters are already in the document. Copy just the icons, once.
+function createStickyKit() {
     const row = document.getElementById('site-sticky-progress');
-    if (!row) return;
-    let kit = row.querySelector('.sticky-kit');
-    subStages.forEach(stage => {
-        const icon = stage.querySelector('.sub-progress-kit > i');
-        if (!icon) return;
-        if (!kit) {
-            kit = document.createElement('span');
-            kit.className = 'sticky-kit';
-            kit.setAttribute('aria-hidden', 'true');
-            row.appendChild(kit);
-        }
-        let stop = kit.querySelector(`[data-kit="${stage.dataset.kit}"]`);
-        if (!stop) {
-            stop = document.createElement('span');
-            stop.className = 'sticky-kit-stop';
-            stop.dataset.kit = stage.dataset.kit;
-            stop.appendChild(icon.cloneNode());
-            kit.appendChild(stop);
-        }
-        stop.classList.toggle('active', stage.classList.contains('active'));
-        stop.classList.toggle('completed', stage.classList.contains('completed'));
+    if (!row) return [];
+    const kit = document.createElement('span');
+    kit.className = 'sticky-kit';
+    kit.setAttribute('aria-hidden', 'true');
+    const stops = Array.from(document.querySelectorAll('#subProgressContainerItem [data-kit]'), stage => {
+        const stop = document.createElement('span');
+        stop.className = 'sticky-kit-stop';
+        stop.dataset.kit = stage.dataset.kit;
+        stop.appendChild(stage.querySelector('.sub-progress-kit > i').cloneNode());
+        kit.appendChild(stop);
+        return { stage, stop };
     });
+    if (stops.length) row.appendChild(kit);
+    return stops;
 }
 
 // Example usage:

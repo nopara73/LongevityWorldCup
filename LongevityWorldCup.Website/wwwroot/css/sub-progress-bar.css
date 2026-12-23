@@ -61,12 +61,24 @@
     overflow: visible;
 }
 
+/* At high zoom make room for the two stops and the marker just after them. */
+@container apply-header (max-width: 215px) {
+    .sub-progress-container .stage[data-kit],
+    .sub-progress-container .stage[data-kit] + .stage {
+        flex-basis: 10px;
+    }
+}
+
+@media (max-width: 240px) {
+    .sub-progress-container .stages { padding-inline: 6px; }
+}
+
 .sub-progress-kit {
-    --kit-size: clamp(18px, 7.7vw, 30px);
+    --kit-size: clamp(18px, min(7.7vw, 11.6cqi), 30px);
     position: absolute;
     z-index: 1;
     top: 50%;
-    right: calc(var(--kit-size) / -2 - 3px);
+    right: calc(var(--kit-size) / -2 + 3px);
     display: grid;
     place-items: center;
     width: var(--kit-size);
@@ -83,8 +95,7 @@
 
 /* A saved portrait or uploaded proof counts even while its step is ahead again. */
 .sub-progress-container .stage[data-kit-ready]:not(.active) .sub-progress-kit,
-body.proof-upload-has-proofs .sub-progress-container .stage[data-kit="proof"]:not(.active) .sub-progress-kit,
-.sub-progress-container .stage.completed .sub-progress-kit {
+body.proof-upload-has-proofs .sub-progress-container .stage[data-kit="proof"]:not(.active) .sub-progress-kit {
     border-color: var(--lwc-accent, var(--primary-color));
     background: var(--lwc-accent-soft, #e6f4f5);
     color: var(--lwc-accent, var(--primary-color));
@@ -99,20 +110,22 @@ body.proof-upload-has-proofs .sub-progress-container .stage[data-kit="proof"]:no
 
 /* The check a finished field earns, worn at the stop's edge. */
 .sub-progress-container .stage[data-kit-ready] .sub-progress-kit::after,
-body.proof-upload-has-proofs .sub-progress-container .stage[data-kit="proof"] .sub-progress-kit::after {
+body.proof-upload-has-proofs .sub-progress-container .stage[data-kit="proof"] .sub-progress-kit::after,
+.sticky-kit-stop[data-kit-ready]::after,
+body.proof-upload-has-proofs .sticky-kit-stop[data-kit="proof"]::after {
     content: "\2713" / "";
     position: absolute;
-    right: calc(var(--kit-size) / -6);
-    bottom: calc(var(--kit-size) / -6);
+    right: min(-4px, var(--kit-size) / -6);
+    bottom: min(-5px, var(--kit-size) / -5);
     display: grid;
     place-items: center;
     width: calc(var(--kit-size) / 2);
     height: calc(var(--kit-size) / 2);
     border-radius: var(--lwc-radius-pill, 999px);
-    background: var(--lwc-accent, var(--primary-color));
-    box-shadow: 0 0 0 2px var(--lwc-surface, #fff);
-    color: var(--lwc-surface, #fff);
-    font-size: calc(var(--kit-size) * 0.3);
+    background: var(--kit-accent, var(--lwc-accent));
+    box-shadow: 0 0 0 2px var(--kit-surface, var(--lwc-surface));
+    color: var(--kit-surface, var(--lwc-surface));
+    font-size: max(8px, var(--kit-size) * 0.32);
     font-weight: 800;
 }
 
@@ -129,17 +142,26 @@ body.proof-upload-has-proofs .sub-progress-container .stage[data-kit="proof"] .s
 }
 
 /* The sticky progress row repeats the two stops on its dark strip. */
+#site-sticky-progress:has(.sticky-kit) {
+    padding: 5px 8px;
+    gap: 12px;
+}
+
 #site-sticky-progress .sticky-kit {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 9px;
 }
 
 #site-sticky-progress .sticky-kit-stop {
+    --kit-size: 24px;
+    --kit-accent: var(--lwc-accent-bright, #19c3d1);
+    --kit-surface: var(--background-color, #101820);
+    position: relative;
     display: grid;
     place-items: center;
-    width: 22px;
-    height: 22px;
+    width: var(--kit-size);
+    height: var(--kit-size);
     border: 2px solid rgba(255, 255, 255, 0.35);
     border-radius: 50%;
     box-sizing: border-box;
@@ -151,15 +173,31 @@ body.proof-upload-has-proofs .sub-progress-container .stage[data-kit="proof"] .s
         color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
 }
 
-#site-sticky-progress .sticky-kit-stop.completed {
-    border-color: var(--lwc-accent-bright, #19c3d1);
-    color: var(--lwc-accent-bright, #19c3d1);
+#site-sticky-progress .sticky-kit-stop[data-kit-ready],
+body.proof-upload-has-proofs #site-sticky-progress .sticky-kit-stop[data-kit="proof"]:not(.active) {
+    border-color: var(--kit-accent);
+    color: var(--kit-accent);
 }
 
 #site-sticky-progress .sticky-kit-stop.active {
-    border-color: var(--lwc-accent-bright, #19c3d1);
-    background: var(--lwc-accent-bright, #19c3d1);
-    color: var(--background-color, #101820);
+    border-color: var(--kit-accent);
+    background: var(--kit-accent);
+    color: var(--kit-surface);
+}
+
+/* At phone zoom stack Submit and its dots within the existing 44px strip. */
+@media (max-width: 235px) {
+    #site-sticky-progress.visible:has(.sticky-kit) {
+        display: grid;
+        grid-template-columns: auto auto;
+        justify-items: center;
+        gap: 3px 9px;
+        padding-inline: 4px;
+    }
+
+    #site-sticky-progress .sticky-kit {
+        grid-area: 1 / 2 / 3;
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {

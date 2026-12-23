@@ -12,6 +12,7 @@
 // every animation off (drag and drop still works).
 
 interface LwcApplyFeelApi {
+    readonly callKitStops: () => void;
     readonly bindProofHistory: (current: () => number, move: (stage: number) => void) => void;
     readonly beginStage: (previousStage: number, stage: number) => () => void;
 }
@@ -130,7 +131,7 @@ declare const applicationProfilePending: boolean;
         });
     }
 
-    window.LwcApplyFeel = { beginStage, bindProofHistory };
+    window.LwcApplyFeel = { beginStage, bindProofHistory, callKitStops };
 
     // 2) Field errors open their space -----------------------------------------------
 
@@ -316,7 +317,6 @@ declare const applicationProfilePending: boolean;
         if (document.querySelector(".convergence-stage-layout")) {
             setupDrop();
             watchPortrait();
-            callKitStops();
         }
     }
 
