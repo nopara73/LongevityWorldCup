@@ -1122,6 +1122,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         refreshSignupCompletion();
         wireSignInForm();
 
+        // The selector displays a name, but the chosen profile is identified by its slug.
+        const signupDraft = () => JSON.stringify([...new FormData(signupForm), requiredInput("lmxSignupAthlete").dataset.athleteSlug]);
         signupForm.addEventListener("submit", async event => {
             event.preventDefault();
             accessTab = "signup";
@@ -1135,13 +1137,15 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                     timeZoneId: requiredSelect("lmxSignupTimeZone").value,
                     athleteLink: getIdentityAthletePayload("signup")
                 };
+                const submitted = signupDraft();
+                setStatus("lmxSignupStatus", "", false);
                 await postJson(`${API}/signup`, payload);
                 window.LwcSiteStats?.trackGoogleKeyEvent?.("challenge_signup_succeeded");
-                setStatus("lmxSignupStatus", "", false);
-                signupForm.reset();
-                clearAthleteSelector("lmxSignupAthlete");
-                setIdentityMode("signup", "participant");
-                setDefaultTimezone(requiredSelect("lmxSignupTimeZone"));
+                if (signupDraft() !== submitted) {
+                    setStatus("lmxSignupStatus", `Check ${signupEmail} for the link. Your changes haven’t been sent.`, false);
+                    return;
+                }
+                // Edit signup reopens this form, including the selected athlete and timezone.
                 signupSubmitted = true;
                 renderAll();
                 window.LwcCelebrate?.play(document.querySelector("#lmxSignupDonePanel .lmx-card-head"), { level: "rise", tone: "success", delay: 120 });
@@ -1863,13 +1867,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return document.querySelector<HTMLInputElement>(`input[name="${identityRadioName(scope)}"]:checked`)?.value === "athlete"
             ? "athlete"
             : "participant";
-    }
-
-    function setIdentityMode(scope: IdentityScope, mode: IdentityMode): void {
-        const value = mode === "athlete" ? "athlete" : "participant";
-        const radio = document.querySelector<HTMLInputElement>(`input[name="${identityRadioName(scope)}"][value="${value}"]`);
-        if (radio) radio.checked = true;
-        updateIdentityScope(scope);
     }
 
     function updateIdentityScope(scope: IdentityScope): void {
@@ -10152,21 +10149,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
         const input = optionalInput(id);
         if (input) input.value = value || "";
-    }
-
-    function clearAthleteSelector(id: string): void {
-        const selector = athleteSelectors.get(id);
-        if (selector) {
-            selector.clear();
-            return;
-        }
-
-        const input = optionalInput(id);
-        if (!input) return;
-        input.value = "";
-        delete input.dataset.athleteSlug;
-        delete input.dataset.athleteName;
-        input.setCustomValidity?.("");
     }
 
     function normalizeAthleteSlug(value: unknown): string {
