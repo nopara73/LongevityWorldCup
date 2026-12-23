@@ -644,13 +644,22 @@ public sealed class InternalToolsDashboardBrowserTests(
         await Assertions.Expect(page.Locator(".stats-page")).ToHaveAttributeAsync("aria-busy", "false");
         await WaitForFiniteAnimationsAsync(page);
 
-        // A short scroll can be smaller than the change in the sticky header's height.
+        // Changing the header's height must not move a click target between press and release.
+        Task<double> ContentTopAsync() => page.Locator("#statsTabs").EvaluateAsync<double>(
+            "tabs => tabs.getBoundingClientRect().top + scrollY");
+        var contentTop = await ContentTopAsync();
         await page.EvaluateAsync("scrollTo({ top: 48, behavior: 'instant' })");
         var header = page.Locator(".stats-header");
         await Assertions.Expect(header).ToHaveAttributeAsync("data-condensed", "");
         await WaitForFiniteAnimationsAsync(page, ".stats-header, .stats-header *");
         Assert.Equal(48, await page.EvaluateAsync<int>("scrollY"));
         await Assertions.Expect(header).ToHaveAttributeAsync("data-condensed", "");
+        Assert.Equal(contentTop, await ContentTopAsync());
+
+        await page.EvaluateAsync("scrollTo({ top: 0, behavior: 'instant' })");
+        await Assertions.Expect(header).Not.ToHaveAttributeAsync("data-condensed", "");
+        await WaitForFiniteAnimationsAsync(page, ".stats-header, .stats-header *");
+        Assert.Equal(contentTop, await ContentTopAsync());
     }
 
     [Fact]
