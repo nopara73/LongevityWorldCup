@@ -848,14 +848,15 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
     {
         // Full headless Chrome reads its real zoom preference; viewport resizing,
         // device scale emulation and pinch/pageScaleFactor are not browser zoom.
-        var profile = Path.Combine(Path.GetTempPath(), "lwc-proof-zoom-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(Path.Combine(profile, "Default"));
-        await File.WriteAllTextAsync(Path.Combine(profile, "Default", "Preferences"),
-            JsonSerializer.Serialize(new { partition = new { default_zoom_level = new { x = Math.Log(2) / Math.Log(1.2) } } }));
+        var profile = Directory.CreateTempSubdirectory("lwc-proof-zoom-");
         try
         {
+            var settings = profile.CreateSubdirectory("Default");
+            await File.WriteAllTextAsync(Path.Combine(settings.FullName, "Preferences"),
+                JsonSerializer.Serialize(new { partition = new { default_zoom_level = new { x = Math.Log(2) / Math.Log(1.2) } } }));
+
             using var playwright = await Playwright.CreateAsync();
-            await using var context = await playwright.Chromium.LaunchPersistentContextAsync(profile, new()
+            await using var context = await playwright.Chromium.LaunchPersistentContextAsync(profile.FullName, new()
             {
                 Channel = "chromium", Headless = true, ViewportSize = ViewportSize.NoViewport,
                 BaseURL = App.BaseAddress.ToString(),
@@ -903,7 +904,7 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
             await page.Locator(".proof-review-close").ClickAsync();
             await Assertions.Expect(page.Locator(".proof-page-preview").First).ToBeFocusedAsync();
         }
-        finally { Directory.Delete(profile, recursive: true); }
+        finally { profile.Delete(recursive: true); }
     }
 
     private static string EvidenceDirectory()
