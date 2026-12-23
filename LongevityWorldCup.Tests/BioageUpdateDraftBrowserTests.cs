@@ -633,6 +633,55 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         Assert.Null(await page.EvaluateAsync<string?>("() => sessionStorage.getItem('bioageResumeResult')"));
     }
 
+    [Fact]
+    public async Task CombinedDifferentials_BlockReviewUntilCorrectedAndKeepTheDraft()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await SelectAthleteAsync(page);
+        await OpenCalculatorAsync(page, "bortz");
+        await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-09-01");
+        var calculate = page.Locator("#calculateBioageButton");
+        var error = page.Locator("#differential-total-error");
+        // Partial updates can contain percentages without WBC or the third differential.
+        await FillMarkerAsync(page, "lymphocyte_percentage", "40");
+        await FillMarkerAsync(page, "neutrophil_percentage", "61");
+        await Assertions.Expect(calculate).ToBeDisabledAsync();
+        await Assertions.Expect(error).ToBeVisibleAsync();
+        await FillMarkerAsync(page, "neutrophil_percentage", "55");
+        await FillMarkerAsync(page, "monocyte_percentage", "5");
+        await Assertions.Expect(calculate).ToBeEnabledAsync();
+
+        await FillMarkerAsync(page, "wbc", "5");
+        await FillMarkerAsync(page, "lymphocyte_percentage", "2");
+        await page.Locator("#lymphocyte_percentage-unit-suggestion").ClickAsync();
+        await calculate.ClickAsync();
+        await Assertions.Expect(page.Locator("#continueButton")).ToBeVisibleAsync();
+        await FillMarkerAsync(page, "wbc", "4");
+        await Assertions.Expect(calculate).ToBeDisabledAsync();
+        await Assertions.Expect(page.Locator("#continueButton")).ToBeHiddenAsync();
+        await page.EvaluateAsync("() => { calculateResult(); proceedToNextPage(); }");
+        Assert.Null(await page.EvaluateAsync<string?>("sessionStorage.getItem('biomarkerData')"));
+
+        await page.ReloadAsync();
+        await WaitForEntryAsync(page);
+        await Assertions.Expect(error).ToBeVisibleAsync();
+        await Assertions.Expect(calculate).ToBeDisabledAsync();
+        await Assertions.Expect(page.Locator("#lymphocyte_percentage")).ToHaveValueAsync("2");
+        await Assertions.Expect(page.Locator("#lymphocyte_percentageUnit option:checked")).ToHaveTextAsync("10⁹/L");
+        await Assertions.Expect(page.Locator("#neutrophil_percentageUnit option:checked")).ToHaveTextAsync("%");
+        await FillMarkerAsync(page, "wbc", "5");
+        await Assertions.Expect(error).ToBeHiddenAsync();
+        await calculate.ClickAsync();
+        await ContinueToProofsAsync(page);
+        Assert.Equal(new[] { 40d, 55d, 5d }, await page.EvaluateAsync<double[]>("""
+            () => {
+                const panel = JSON.parse(sessionStorage.biomarkerData).Biomarkers[0];
+                return [panel.LymPc, panel.NeutrophilPc, panel.MonocytePc];
+            }
+            """));
+    }
+
     [Theory]
     [InlineData("pheno", "lymphocyte", "LymPc", "3.5", "3")]
     [InlineData("bortz", "lymphocyte_percentage", "LymPc", "3.5", "3")]

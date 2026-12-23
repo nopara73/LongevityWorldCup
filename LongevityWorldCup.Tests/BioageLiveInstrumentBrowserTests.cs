@@ -699,6 +699,45 @@ public sealed class BioageLiveInstrumentBrowserTests(
     }
 
     [Theory]
+    [InlineData("5", "2.1", "10⁹/L", "2.2", "10⁹/L", "0.7001", "0.7")]
+    [InlineData("5", "2", "10⁹/L", "55", "%", "0,75", "0,25")]
+    [InlineData("6.54", "28.6", "%", "4.198", "10⁹/L", "0.473", "0.471")]
+    public async Task CombinedDifferentials_BlockFullAndPartialReadings(
+        string total, string lymphocytes, string lymphocyteUnit, string neutrophils, string neutrophilUnit,
+        string excess, string correction)
+    {
+        await using var context = await NewContextAsync(width: 390, height: 844);
+        var page = await context.NewPageAsync();
+        await OpenPanelAsync(page, "bortz");
+        var next = page.Locator("#continueButton");
+        var reading = page.Locator(".bioage-live-readout__value");
+        var monocytes = page.Locator("#monocyte_percentage");
+        await page.Locator("#wbc").FillAsync(total);
+        await page.Locator("#lymphocyte_percentage").FillAsync(lymphocytes);
+        await page.Locator("#lymphocyte_percentageUnit").SelectOptionAsync(new SelectOptionValue { Label = lymphocyteUnit });
+        await page.Locator("#neutrophil_percentage").FillAsync(neutrophils);
+        await page.Locator("#neutrophil_percentageUnit").SelectOptionAsync(new SelectOptionValue { Label = neutrophilUnit });
+        await monocytes.FillAsync(correction);
+        await page.Locator("#monocyte_percentageUnit").SelectOptionAsync(new SelectOptionValue { Label = "10³/µL" });
+        await Assertions.Expect(next).ToBeEnabledAsync();
+
+        await monocytes.FillAsync(excess);
+        Assert.Equal("—", await reading.InnerTextAsync());
+        Assert.False(await page.EvaluateAsync<bool>("() => LwcBioageFlow.flushLiveInstrument()"));
+        await Assertions.Expect(monocytes).ToBeFocusedAsync();
+        await Assertions.Expect(next).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#differential-total-error")).ToBeVisibleAsync();
+        await page.EvaluateAsync("() => proceedToNextPage()");
+        Assert.Null(await page.EvaluateAsync<string?>("sessionStorage.getItem('biomarkerData')"));
+        await page.Locator("#albumin").FillAsync("");
+        await page.EvaluateAsync("() => LwcBioageFlow.flushLiveInstrument()");
+        await Assertions.Expect(reading).ToHaveTextAsync("—");
+        await monocytes.FillAsync(correction);
+        await Assertions.Expect(page.Locator("#differential-total-error")).ToBeHiddenAsync();
+        await Assertions.Expect(reading).Not.ToHaveTextAsync("—");
+    }
+
+    [Theory]
     [InlineData("pheno", "lymphocyte")]
     [InlineData("bortz", "lymphocyte_percentage")]
     [InlineData("bortz", "neutrophil_percentage")]
@@ -712,6 +751,12 @@ public sealed class BioageLiveInstrumentBrowserTests(
         var count = page.Locator($"#{id}");
         var unit = page.Locator($"#{id}Unit");
         var next = page.Locator("#continueButton");
+        if (clock == "bortz")
+        {
+            // Leave room for the count being tested before WBC drops below it.
+            await page.Locator("#lymphocyte_percentage").FillAsync("15");
+            await page.Locator("#neutrophil_percentage").FillAsync("20");
+        }
         await wbc.FillAsync("6.1");
         await count.FillAsync("3,5");
         await unit.SelectOptionAsync(new SelectOptionValue { Label = "10³/µL" });

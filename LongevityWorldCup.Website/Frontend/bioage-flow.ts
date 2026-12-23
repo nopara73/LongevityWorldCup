@@ -375,7 +375,10 @@ interface Window {
         vitamin_d: [[['nmol/L'], 10, 400], [['ng/mL', 'µg/L'], 4, 160]]
     };
     const bioageUnitBandAliases: Readonly<Record<string, string>> = { lymphocyte_percentage: 'lymphocyte', ap: 'alp', rcdw: 'rdw' };
-    const BIOAGE_DIFFERENTIALS = new Set(['lymphocyte', 'lymphocyte_percentage', 'neutrophil_percentage', 'monocyte_percentage']);
+    const BORTZ_DIFFERENTIALS = [bortzFields.LymPc, bortzFields.NeutrophilPc, bortzFields.MonocytePc];
+    const BIOAGE_DIFFERENTIALS = new Set([phenoFields.LymPc, ...BORTZ_DIFFERENTIALS]);
+    const DIFFERENTIAL_TOTAL_ERROR_ID = 'differential-total-error';
+    const DIFFERENTIAL_TOTAL_ERROR = 'Combined total exceeds 100% of WBC.';
 
     // A differential can account for the entire WBC, but never more. Both
     // count notations use the same scale and share the option value of %.
@@ -389,6 +392,23 @@ interface Window {
         }
         const total = parseBiomarkerInput(document.querySelector<HTMLInputElement>('#wbc')?.value);
         return value > total ? 'Count cannot exceed WBC.' : '';
+    }
+
+    function excessiveDifferentials(clock: BioageClock): string[] | null {
+        if (clock !== 'bortz') return null;
+        // Only include this draw's measurements. The submission conversion
+        // expresses all three as percentages, including Bortz's two count features.
+        let total = 0;
+        const contributors: string[] = [];
+        for (const id of BORTZ_DIFFERENTIALS) {
+            const percent = readConvertedBiomarkerValue(id, clock, 'submission');
+            if (!(percent > 0)) continue;
+            total += percent;
+            contributors.push(id);
+        }
+        // Allow only floating-point error in the conversions and sum. For
+        // example, 2.1 + 2.2 + 0.7 of 5 can convert to 100.00000000000001%.
+        return total > 100 + 2 * Number.EPSILON * 100 ? contributors : null;
     }
 
     function unitHint(input: HTMLInputElement, select: HTMLSelectElement): HTMLOptionElement | 'far' | null {
@@ -578,6 +598,11 @@ interface Window {
 
     // Scoring and submission use the same draw. Historical values are comparison hints only.
     function readMeasuredPanel(clock: BioageClock, age: number): BioageMeasuredPanel | null {
+        const excess = excessiveDifferentials(clock);
+        if (excess) {
+            document.getElementById(excess.at(-1)!)?.focus();
+            return null;
+        }
         const values: Record<string, number> = {};
         const fields = panelFields(clock);
         for (const [key, id] of Object.entries(fields)) {
@@ -1462,7 +1487,7 @@ interface Window {
         return 'Enter one number, using a dot or comma for decimals.';
     }
 
-    function syncBiomarkerValidity(input: HTMLInputElement): string {
+    function syncBiomarkerValidity(input: HTMLInputElement, combined = false): string {
         if (input.id === 'crp') {
             const entry = readCrpEntry();
             input.toggleAttribute('data-crp-default', !!entry.report && !entry.valueWithLimit);
@@ -1473,21 +1498,42 @@ interface Window {
                 setTextIfChanged(note, message);
             }
         }
-        const conflict = differentialError(input);
+        const conflict = combined ? DIFFERENTIAL_TOTAL_ERROR : differentialError(input);
         input.setCustomValidity(input.value.trim() && !hasValidEntry(input)
             ? biomarkerInputMessage(input) : conflict);
         return conflict;
     }
 
+    // Link the conflicting fields to one explanation below the last contributor.
+    function syncDifferentialTotalError(excess: string[] | null): void {
+        let error = document.getElementById(DIFFERENTIAL_TOTAL_ERROR_ID);
+        if (!excess) {
+            if (error && !error.hidden) error.hidden = true;
+            return;
+        }
+        const content = document.getElementById(excess.at(-1)!)?.closest('.biomarker-card-content');
+        if (!content) return;
+        if (!error) {
+            error = document.createElement('p');
+            error.id = DIFFERENTIAL_TOTAL_ERROR_ID;
+            error.className = 'bioage-biomarker-error';
+            error.setAttribute('role', 'alert');
+            error.textContent = DIFFERENTIAL_TOTAL_ERROR;
+        }
+        if (error.parentElement !== content) content.append(error);
+        if (error.hidden) error.hidden = false;
+    }
+
     function setBiomarkerError(input: HTMLInputElement, visible: boolean): void {
         const error = getOrCreateBiomarkerError(input);
-        if (visible) setTextIfChanged(error, biomarkerInputMessage(input));
-        if (error.hidden !== !visible) {
-            error.hidden = !visible;
+        const showMessage = visible && input.getAttribute('aria-errormessage') !== DIFFERENTIAL_TOTAL_ERROR_ID;
+        if (showMessage) setTextIfChanged(error, biomarkerInputMessage(input));
+        if (error.hidden !== !showMessage) {
+            error.hidden = !showMessage;
             // Feedback may appear after a tap has focused the adjacent unit.
             // Keep its explanation above the fixed action bar without moving focus.
             const focused = document.activeElement;
-            if (visible && (focused instanceof HTMLInputElement || focused instanceof HTMLSelectElement)
+            if (showMessage && (focused instanceof HTMLInputElement || focused instanceof HTMLSelectElement)
                 && input.closest('.biomarker-card')?.contains(focused)) {
                 ensureBioageControlVisible(focused);
             }
@@ -1747,23 +1793,29 @@ interface Window {
     function syncBiomarkerCompletion(controller: BioageBiomarkerEntryController, edit?: EventTarget | null): void {
         const changed = edit instanceof HTMLSelectElement ? getBiomarkerInputForUnitSelect(edit) : edit;
         const wbcChanged = changed instanceof HTMLInputElement && changed.id === 'wbc';
+        const excess = excessiveDifferentials(controller.clock);
+        if (controller.clock === 'bortz') syncDifferentialTotalError(excess);
         let completed = 0;
         const incompleteInputs: HTMLInputElement[] = [];
         controller.inputs.forEach(input => {
-            const conflict = syncBiomarkerValidity(input);
+            const combined = excess?.includes(input.id) ?? false;
+            if (combined) setAttributeIfChanged(input, 'aria-errormessage', DIFFERENTIAL_TOTAL_ERROR_ID);
+            else if (input.getAttribute('aria-errormessage') === DIFFERENTIAL_TOTAL_ERROR_ID) input.removeAttribute('aria-errormessage');
+            const conflict = syncBiomarkerValidity(input, combined);
             const isComplete = isCompleteBiomarkerInput(input);
             const wasComplete = input.dataset.bioageComplete === 'true';
             setAttributeIfChanged(input, 'data-bioage-complete', String(isComplete));
             const card = input.closest<HTMLElement>('.biomarker-card');
             card?.classList.toggle('biomarker-card--complete', isComplete);
-            const checkUnit = !edit || changed === input || (wbcChanged && BIOAGE_DIFFERENTIALS.has(input.id));
+            const checkUnit = !edit || changed === input
+                || ((wbcChanged || isComplete !== wasComplete) && BIOAGE_DIFFERENTIALS.has(input.id));
             if (card && !controller.restoring && checkUnit) {
                 syncBiomarkerFieldFeel(card, input, primedBiomarkerControllers.has(controller) && isComplete && !wasComplete, controller.isUpdate);
             }
             if (isComplete) {
                 completed += 1;
                 setBiomarkerError(input, false);
-            } else if (conflict && document.activeElement !== input) {
+            } else if (combined || (conflict && document.activeElement !== input)) {
                 // Recheck confirmed and restored counts. While typing in the
                 // count itself, keep the usual feedback on blur.
                 setBiomarkerError(input, true);
