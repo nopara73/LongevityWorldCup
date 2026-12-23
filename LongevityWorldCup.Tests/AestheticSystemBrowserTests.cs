@@ -1317,6 +1317,9 @@ public sealed class AestheticSystemBrowserTests(
                 case "css/apply-card.css":
                     await ApplyCardBrowserTests.AssertContainerBoundariesAsync(page, source.ToArray());
                     break;
+                case "css/sub-progress-bar.css":
+                    await AssertApplicationMeterBoundaryAsync(page, Assert.Single(source));
+                    break;
                 case "play/edit-profile.html":
                     await AssertEditProfileContainerBoundariesAsync(page, source.ToArray());
                     break;
@@ -1710,6 +1713,35 @@ public sealed class AestheticSystemBrowserTests(
         finally
         {
             await page.EvaluateAsync("() => document.documentElement.style.fontSize = ''");
+        }
+    }
+
+    private static async Task AssertApplicationMeterBoundaryAsync(IPage page, ResponsiveContainerCondition condition)
+    {
+        Assert.Equal("apply-header", condition.Name);
+        Assert.Equal("max", condition.Bound);
+        Assert.Equal("px", condition.Unit);
+        await page.SetViewportSizeAsync(390, 844);
+        await NavigateAndSettleAsync(page, "/apply");
+        var header = page.Locator(".convergence-stage-head");
+        foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+        {
+            var width = condition.Value + delta;
+            var layout = await header.EvaluateAsync<double[]>("""
+                (header, width) => {
+                    Object.assign(header.style, { boxSizing: 'content-box', width: width + 'px' });
+                    const stages = [...header.querySelectorAll('.sub-progress-container .stage')];
+                    const [camera, lab] = [...header.querySelectorAll('.sub-progress-kit')].map(e => e.getBoundingClientRect());
+                    return [parseFloat(getComputedStyle(header).width), lab.left - camera.right,
+                        ...stages.map(stage => stage.getBoundingClientRect().width)];
+                }
+                """, width);
+            Assert.Equal(width, layout[0], 1);
+            Assert.True(layout[1] > 0, $"The camera and lab sheet collided at {width}px.");
+            // At narrow widths the camera, sheet and following marker get more space.
+            var widths = layout[2..];
+            Assert.Equal(7, widths.Length);
+            Assert.All(widths[3..6], step => Assert.Equal(delta <= 0, step > widths[0] + 1));
         }
     }
 
@@ -3097,6 +3129,8 @@ public sealed class AestheticSystemBrowserTests(
         if (normalized.Contains("longevitymaxxing")) return "/longevitymaxxing";
         if (normalized.Contains("play-menu")) return "/play";
         if (normalized.Contains("convergence")
+            || normalized.Contains("apply-flow-feel")
+            || normalized.Contains("sub-progress-bar")
             || normalized.Contains("play-athlete-flow")
             || normalized.Contains("flow-controls")
             || normalized.Contains("flow-action-dock")) return "/apply";
