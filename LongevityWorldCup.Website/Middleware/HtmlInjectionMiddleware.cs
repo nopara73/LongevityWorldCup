@@ -332,6 +332,8 @@ namespace LongevityWorldCup.Website.Middleware
 
                     if (article is not null)
                         bodyContent = bodyContent.Replace("<!--HIGHLIGHT-ARTICLE-->", HighlightArticleHtml.Render(article), StringComparison.Ordinal);
+                    bodyContent = bodyContent.Replace("<!--SHARED-HIGHLIGHT-->",
+                        context.Items[typeof(SharedHighlight)] is SharedHighlight shared ? SharedHighlightHtml.Render(shared) : string.Empty, StringComparison.Ordinal);
 
                     // Write the modified content to the response
                     context.Response.ContentType = "text/html";
@@ -1060,6 +1062,17 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 context.Request.Query["utm_content"].ToString().StartsWith("donation-", StringComparison.Ordinal))
                 requestPath = "/contribute";
             var baseSeo = GetBaseSeoMeta(requestPath);
+
+            if (context.Items[typeof(SharedHighlight)] is SharedHighlight shared)
+                return baseSeo with
+                {
+                    PageTitle = BuildPreviewTitle(shared.Headline),
+                    Description = shared.Headline + " · " + shared.Description,
+                    OgTitle = shared.Headline,
+                    OgDescription = shared.Description,
+                    OgUrl = SiteBaseUrl + shared.Path,
+                    OgImageUrl = highlightImages.BuildVersionedImageUrl(SiteBaseUrl, shared) ?? baseSeo.OgImageUrl
+                };
 
             // Only the empty calculator is a search destination. Query strings can contain
             // dates of birth, laboratory results, or instructions for an existing athlete's flow.

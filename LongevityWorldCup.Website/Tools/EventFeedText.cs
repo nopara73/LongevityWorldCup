@@ -23,9 +23,7 @@ internal static class EventFeedText
                 return $"{name} joined Longevity World Cup.";
             case EventType.NewRank when name.Length > 0:
                 if (!EventHelpers.TryExtractRank(raw, out var rank) || rank is < 1 or > 10) return null;
-                return previous is null
-                    ? $"{name} took {Ordinal(rank)} place in Ultimate League."
-                    : $"{name} took {Ordinal(rank)} place in Ultimate League from {previous}.";
+                return string.Join(' ', RankLines(name, rank, previous)) + ".";
             case EventType.BecamePro when name.Length > 0:
                 return $"{name} went Pro.";
             case EventType.BiologicalAgeImproved when name.Length > 0:
@@ -72,6 +70,13 @@ internal static class EventFeedText
                 // Profile-only result history and malformed structured payloads are not shared announcements.
                 return null;
         }
+    }
+
+    // Line breaks on the preview keep the placement and each athlete's name together.
+    internal static string[] RankLines(string name, int rank, string? previous)
+    {
+        string[] lines = [name, $"took {Ordinal(rank)} place", "in Ultimate League"];
+        return previous is null ? lines : [.. lines, $"from {previous}"];
     }
 
     internal static Func<string, string> AthleteNames(IEnumerable<JsonNode?> athletes)
