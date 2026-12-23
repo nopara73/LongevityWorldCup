@@ -1,6 +1,36 @@
+// Finish a proof deletion if the outgoing calculator lost access to storage
+// or closed before its transaction committed. A normal visit never opens a DB.
+function finishAbandonedProofDeletion(): void {
+    try {
+        const id = sessionStorage.getItem('abandonedProofId');
+        if (!id) return;
+        const done = () => {
+            try {
+                if (sessionStorage.getItem('abandonedProofId') === id) sessionStorage.removeItem('abandonedProofId');
+            } catch { /* Retrying a delete is harmless. */ }
+        };
+        const request = indexedDB.open('lwc-proof-keep');
+        request.onupgradeneeded = () => {
+            // Clearing site data may already have removed the entire database.
+            request.transaction?.abort();
+            done();
+        };
+        request.onsuccess = () => {
+            const db = request.result;
+            try {
+                const transaction = db.transaction('pages', 'readwrite');
+                transaction.objectStore('pages').delete(id);
+                transaction.oncomplete = done;
+            } catch { /* Leave the ID for a later visit. */ }
+            finally { db.close(); }
+        };
+    } catch { /* Storage may still be unavailable. */ }
+}
+
 (() => {
     if (window.__lwcPlayFlowScrollInitialized) return;
     window.__lwcPlayFlowScrollInitialized = true;
+    finishAbandonedProofDeletion();
 
     function isPlayFlowRoute() {
         return !!document.body?.classList.contains('play-flow-route');
@@ -48,6 +78,7 @@
 
     window.addEventListener('pageshow', event => {
         if (event.persisted) {
+            finishAbandonedProofDeletion();
             initializePlayFlowScroll(true);
         } else {
             setManualFlowScrollRestoration();

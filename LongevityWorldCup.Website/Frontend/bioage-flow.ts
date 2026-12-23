@@ -1073,30 +1073,34 @@ interface Window {
         return true;
     }
 
-    // Normally Next consumes the encrypted snapshot. If the athlete leaves
-    // the calculator instead, delete it while the connection is still open.
+    // Next claims the snapshot. Close tries to discard it immediately, even if
+    // the outgoing document will not get another turn of the event loop.
     function discardAbandonedProofs(pages: string): void {
         try {
             const id: unknown = JSON.parse(pages)?.id;
             if (typeof id !== 'string') return;
+            let db: IDBDatabase | undefined;
+            window.addEventListener('pagehide', () => {
+                returningPages = null;
+                try {
+                    if (getSessionItem('proofPagesReturn') === pages) return;
+                    removeSessionItem('proofTrackerTicks');
+                    // The next document can finish an interrupted delete with
+                    // this opaque ID alone. Never carry the key on abandonment.
+                    setSessionItem('abandonedProofId', id);
+                    if (!db) return;
+                    const transaction = db.transaction('pages', 'readwrite');
+                    transaction.objectStore('pages').delete(id);
+                    transaction.commit();
+                } catch { /* Storage may be unavailable during navigation. */ }
+                finally { db?.close(); }
+            }, { once: true });
             const request = indexedDB.open('lwc-proof-keep', 1);
             request.onsuccess = () => {
-                const db = request.result;
-                db.onversionchange = () => db.close();
-                window.addEventListener('pagehide', () => {
-                    try {
-                        if (getSessionItem('proofPagesReturn') !== pages) {
-                            const transaction = db.transaction('pages', 'readwrite');
-                            transaction.objectStore('pages').delete(id);
-                            // Do not wait for another event loop turn during pagehide.
-                            transaction.commit();
-                        }
-                    } catch { /* A version change may already have closed it. */ }
-                    finally {
-                        db.close();
-                        returningPages = null;
-                    }
-                }, { once: true });
+                const connection = request.result;
+                if (!returningPages) return connection.close();
+                connection.onversionchange = () => connection.close();
+                db = connection;
             };
         } catch { /* Expired entries are also swept on the next write. */ }
     }

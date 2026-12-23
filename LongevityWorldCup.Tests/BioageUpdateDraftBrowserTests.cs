@@ -685,6 +685,45 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
     }
 
     [Fact]
+    public async Task LeavingResult_DiscardsPagesEvenWhenStorageWasTemporarilyUnavailable()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await SelectAthleteAsync(page);
+        await OpenCalculatorAsync(page, "pheno");
+        await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-09-01");
+        await FillMarkerAsync(page, "wbc", "6.1");
+        await page.Locator("#calculateBioageButton").ClickAsync();
+        await ContinueToProofsAsync(page);
+        await ProofReviewWorkspaceBrowserTests.UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(1));
+        await page.AddInitScriptAsync("""
+            if (location.pathname === '/pheno-age' && sessionStorage.proofReturn) {
+                const open = indexedDB.open.bind(indexedDB);
+                indexedDB.open = (...args) => {
+                    if (args[0] === 'lwc-proof-keep') throw new Error('Storage is temporarily unavailable');
+                    return open(...args);
+                };
+            }
+            """);
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator(".bioage-partial-review")).ToBeInViewportAsync();
+        await page.GotoAsync("/dashboard");
+        await page.WaitForFunctionAsync("() => !sessionStorage.getItem('abandonedProofId')");
+        Assert.Equal(0, await page.EvaluateAsync<int>("""
+            () => new Promise((resolve, reject) => {
+                const open = indexedDB.open('lwc-proof-keep');
+                open.onsuccess = () => {
+                    const count = open.result.transaction('pages').objectStore('pages').count();
+                    count.onsuccess = () => resolve(count.result);
+                    count.onerror = () => reject(count.error);
+                    open.result.close();
+                };
+                open.onerror = () => reject(open.error);
+            })
+            """));
+    }
+
+    [Fact]
     public async Task KeptProofPages_AreConsumedOnlyByTheirTabAndScope()
     {
         await using var context = await NewContextAsync(Browser, App, new());
