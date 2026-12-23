@@ -1963,7 +1963,9 @@ class ProofReview {
         const dialog = this.dialog;
         dialog.classList.remove('is-compact-title');
         const title = dialog.querySelector<HTMLElement>('h2')!;
-        dialog.classList.toggle('is-compact-title', title.clientWidth < parseFloat(getComputedStyle(title).fontSize) * 3);
+        // A long filename can become a tall column between the page count and Close.
+        const width = title.clientWidth;
+        dialog.classList.toggle('is-compact-title', width < parseFloat(getComputedStyle(title).fontSize) * 3 || title.clientHeight > width);
         const strip = dialog.querySelector<HTMLElement>('.proof-review-filmstrip')!;
         const current = strip.querySelector<HTMLElement>('[aria-current="true"]');
         // A wrapping filename can also push the selected thumbnail below the dialog.
