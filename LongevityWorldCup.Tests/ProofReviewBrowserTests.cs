@@ -560,9 +560,13 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await Assertions.Expect(page.Locator("#proofPicInput")).ToBeEnabledAsync();
         await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
         await page.Locator("#nextButton").ClickAsync();
-        await Assertions.Expect(page.Locator(".proof-upload-notice")).ToContainTextAsync("could not be processed");
+        var problem = page.Locator("#proofUploadError");
+        await Assertions.Expect(problem).ToBeVisibleAsync();
+        await Assertions.Expect(problem).ToHaveTextAsync("Some proof files could not be processed. Please try them again as images or PDFs.");
+        await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
         Assert.Equal(original, await ReadSourcesAsync(page));
         await UploadAsync(page, await CreatePagesAsync(1));
+        await Assertions.Expect(problem).ToBeHiddenAsync();
 
         await page.Locator("#proofPicInput").SetInputFilesAsync(pdf);
         var requestedAgain = await retry.Task.WaitAsync(TimeSpan.FromSeconds(10));
