@@ -126,10 +126,20 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         Assert.True(await page.Locator(onboarding ? "#nextButton" : "#submitButton").IsEnabledAsync());
     }
 
-    [Fact]
-    public async Task SavedProofs_RefreshQuietlyUnlessTheHandoffWouldFail()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SavedProofs_RefreshQuietlyUnlessTheHandoffWouldFail(bool navigationApi)
     {
         await using var context = await NewContextAsync(Browser, App, new());
+        if (!navigationApi)
+        {
+            // WebKit can emit pageswap without exposing navigation details.
+            await context.AddInitScriptAsync("""
+                Object.defineProperty(window, 'navigation', { value: undefined });
+                Object.defineProperty(PageSwapEvent.prototype, 'activation', { get: () => null });
+                """);
+        }
         var page = await PrepareAsync(context, onboarding: false);
         await UploadAsync(page, await CreatePagesAsync(2));
         await page.Locator(".biomarker-checkbox").First.CheckAsync();

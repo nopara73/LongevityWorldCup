@@ -744,11 +744,15 @@ async function prepareProofDraft(scope: string, images: string[], tracker: HTMLE
         window.navigation.addEventListener('navigateerror', () => { departing = false; });
     } else {
         window.addEventListener('click', event => {
+            departing = false;
             const link = event.target instanceof Element && event.target.closest('a[href]');
-            if (!link || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey
-                || event.altKey || link.hasAttribute('download') || link.getAttribute('target')) return;
-            departing = true;
-            window.setTimeout(() => { departing = false; }, 0);
+            if (!(link instanceof HTMLAnchorElement) || event.defaultPrevented || event.button || event.ctrlKey
+                || event.metaKey || event.shiftKey || event.altKey || link.hasAttribute('download')
+                || (link.target && link.target !== '_self') || !/^https?:$/.test(link.protocol)) return;
+            // A timer can run either side of beforeunload in WebKit. Only arm
+            // an actual link away and consume it on that navigation attempt.
+            departing = !link.href.includes('#') || link.origin !== location.origin
+                || link.pathname !== location.pathname || link.search !== location.search;
         });
     }
 
@@ -761,8 +765,13 @@ async function prepareProofDraft(scope: string, images: string[], tracker: HTMLE
         return JSON.stringify({ ...backup.ticket, stage: application?.stage() });
     }
     function canReload(): boolean {
+        // A cancelled link must not mark a subsequent refresh as an exit.
+        if (departing) {
+            departing = false;
+            return false;
+        }
         const backup = backups.get(scope);
-        if (departing || !backup || !matches(backup) || !ticksSaved
+        if (!backup || !matches(backup) || !ticksSaved
             || Date.now() - Number(backup.ticket.id.split(':')[0]) >= proofKeepLifetime) return false;
         // Check the space for both handoff entries without exposing a key to a
         // duplicate tab if the user cancels or the navigation never commits.
