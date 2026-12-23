@@ -536,14 +536,14 @@ public sealed class ProofReviewWorkspaceBrowserTests(PlaywrightBrowserFixture br
             await page.Locator(".proof-page-remove").First.ClickAsync();
     }
 
-    private static async Task UploadAsync(IPage page, FilePayload[] files)
+    internal static async Task UploadAsync(IPage page, FilePayload[] files)
     {
         await page.Locator("#proofPicInput").SetInputFilesAsync(files);
         await page.WaitForFunctionAsync("() => !document.querySelector('#proofPicInput').disabled");
     }
 
     // Portrait report pages, distinct so duplicate detection keeps each one.
-    private static FilePayload[] CreatePages(int count)
+    internal static FilePayload[] CreatePages(int count)
     {
         var files = new FilePayload[count];
         for (var index = 0; index < count; index++)

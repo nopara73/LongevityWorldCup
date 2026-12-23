@@ -1331,7 +1331,7 @@
                 && setSessionItem('biomarkerSheet', bioageFlow.readBiomarkerSheet('bortz'))
                 && (!draftKey || setSessionItem('biomarkerDraftKey', draftKey))
                 && (!serializedPaymentOffer || setSessionItem(PENDING_PAYMENT_OFFER_KEY, serializedPaymentOffer))
-                && (isUpdate || window.beginApplicationEntry());
+                && (isUpdate ? bioageFlow.prepareProofReturn() : window.beginApplicationEntry());
 
             if (!stored) {
                 clearStoredBiomarkerHandoff();
@@ -1900,10 +1900,7 @@
         function correctCorrectableUnits() {
             const parse = (el) => (el ? parseBiomarkerInput(el.value) : NaN);
             const setUnit = (unitEl, val) => {
-                if (!unitEl || !bioageFlow.canAutoCorrectUnit(unitEl)) return;
-
-                unitEl.value = String(val);
-                bioageFlow.updateBiomarkerExamplePlaceholder(unitEl);
+                if (unitEl) bioageFlow.correctUnit(unitEl, val);
             };
 
             // Albumin (match pheno age)
@@ -2459,26 +2456,10 @@
                     lwcSetStep(1, { focus: false });
                 }
             }
-            // Back from the proof step, its button or the browser's, lands on the
-            // result it left, calculated again from the kept draft.
-            const returnedByHistory = performance.getEntriesByType?.('navigation')[0]?.type === 'back_forward';
-            const resumeResult = isUpdate && hasSelectedAthlete && bioageFlow.hasStoredBioageResult()
-                && (getSessionItem('bioageResumeResult') === '1' || returnedByHistory);
-            removeSessionItem('bioageResumeResult');
-            if (resumeResult) {
-                // Next from here brings back the proof pages Back left behind.
-                setSessionItem('proofPagesReturn', '1');
-                bioageFlow.restoreBiomarkerSheetUnits();
+            if (isUpdate && hasSelectedAthlete && bioageFlow.resumeBioageResult('bortz', () => {
                 resumingBioageResult = true;
-                calculateResult();
-                resumingBioageResult = false;
-                // The page arrives once, on the finished result, instead of landing and then jumping to it.
-                return bioageFlow.whenBioageRankSettles(document.getElementById('bortzAgeRankPreview'), 1500).then(() => {
-                    bioageFlow.completeInitialView();
-                    bioageFlow.revealBioageResult(document.getElementById('bortzAgeResult'), { instant: true, userInitiated: true });
-                });
-            }
-            removeSessionItem('proofPagesReturn');
+                try { calculateResult(); } finally { resumingBioageResult = false; }
+            })) return;
             bioageFlow.completeInitialView();
             if (isUpdate && hasSelectedAthlete) bioageFlow.resetUpdateModeScroll();
         }));
@@ -2517,7 +2498,7 @@
         window.addEventListener('pageshow', event => {
             if (event.persisted && bioageFlow.shouldReloadBioageUpdate('bortz')) {
                 // The replacement document sees a reload, not the history traversal.
-                if (bioageFlow.hasStoredBioageResult()) setSessionItem('bioageResumeResult', '1');
+                if (bioageFlow.hasStoredBioageResult('bortz')) setSessionItem('bioageResumeResult', '1');
                 window.LwcInitialView.reload();
                 return;
             }
@@ -2583,8 +2564,6 @@
             if (!storeBortzResultForNextStep(biomarkerData, chronoBortzDifference, chronoPhenoDifference)) return;
             
              if (isUpdate) {
-                 // Back from the proof step returns here, to this result.
-                 setSessionItem('bioageResultPath', window.location.pathname + window.location.search);
                  window.location.href = '/proofs';
              } else {
                  window.location.href = window.LwcBioAgeRankPreview?.applicationUrl() || '/apply';

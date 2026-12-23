@@ -11,6 +11,7 @@
 // every animation off (drag and drop still works).
 
 interface LwcApplyFeelApi {
+    readonly bindProofHistory: (current: () => number, move: (stage: number) => void) => void;
     readonly beginStage: (previousStage: number, stage: number) => () => void;
 }
 
@@ -102,7 +103,31 @@ declare const applicationProfilePending: boolean;
         };
     }
 
-    window.LwcApplyFeel = { beginStage };
+    // Keep proof and portrait files in the same document when the browser's
+    // Back button is used. Never replay a stage from an earlier application.
+    function bindProofHistory(current: () => number, move: (stage: number) => void): void {
+        const id = performance.timeOrigin;
+        const next = document.getElementById('nextButton') as HTMLButtonElement;
+        next.addEventListener('click', () => {
+            const stage = current();
+            if (stage < 4 || stage >= 7 || next.disabled) return;
+            history.replaceState({ ...history.state, application: id, stage }, '');
+            history.pushState({ ...history.state, stage: stage + 1 }, '');
+        }, true);
+        document.getElementById('backButton')?.addEventListener('click', event => {
+            if (current() <= 4 || history.state?.application !== id || history.state.stage !== current()) return;
+            event.stopImmediatePropagation();
+            history.back();
+        }, true);
+        window.addEventListener('popstate', event => {
+            if (event.state?.application !== id || current() < 4) return;
+            const stage = event.state.stage;
+            if (stage > current() && (stage !== current() + 1 || next.disabled)) return;
+            if (stage >= 4 && stage <= 7 && stage !== current()) move(stage);
+        });
+    }
+
+    window.LwcApplyFeel = { beginStage, bindProofHistory };
 
     // 2) Field errors open their space -----------------------------------------------
 

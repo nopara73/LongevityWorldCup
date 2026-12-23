@@ -26,9 +26,16 @@
         // Only a restored document has an old scroll position to discard.
         const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
         const reset = restored || navigation?.type === 'reload' || navigation?.type === 'back_forward';
-        if (reset) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+        // A resumed result may already have taken focus between these two
+        // passes. Its own reveal owns the scroll position from then on.
+        const resetScroll = () => {
+            if (reset && !window.location.hash && !document.activeElement?.matches('#phenoAgeResult, #bortzAgeResult')) {
+                window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+            }
+        };
+        resetScroll();
         window.requestAnimationFrame(() => {
-            if (reset && !window.location.hash) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+            resetScroll();
             window.LwcFlowActionDock?.refresh?.();
         });
     }

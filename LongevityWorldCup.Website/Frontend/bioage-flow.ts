@@ -134,7 +134,7 @@ interface LwcBioageFlowApi {
     restoreReportedCrp: (report: unknown) => void;
     beginCalculation: () => void;
     flushLiveInstrument: () => boolean;
-    canAutoCorrectUnit: (select: HTMLSelectElement) => boolean;
+    correctUnit: (select: HTMLSelectElement, value: number) => void;
     bindLiveInstrument: (options: BioageLiveInstrumentOptions) => void;
     isLiveInstrumentBound: () => boolean;
     readBiomarkerModelValue: (inputId: string, clock: BioageClock, useReference?: boolean) => number;
@@ -170,9 +170,9 @@ interface LwcBioageFlowApi {
     getDraftStep: (clock: BioageClock) => 1 | 2;
     getActiveBioageDraftKey: (clock: BioageClock) => string | null;
     readBiomarkerSheet: (clock: BioageClock) => string;
-    restoreBiomarkerSheetUnits: () => void;
-    whenBioageRankSettles: (rank: HTMLElement | null, limit: number) => Promise<void>;
-    hasStoredBioageResult: () => boolean;
+    resumeBioageResult: (clock: BioageClock, calculate: () => void) => boolean;
+    prepareProofReturn: () => boolean;
+    hasStoredBioageResult: (clock: BioageClock) => boolean;
     shouldReloadBioageUpdate: (clock: BioageClock) => boolean;
     hasFiniteBiomarkerValue: (value: unknown) => boolean;
     hideUpdateModeStepNavigation: () => void;
@@ -349,6 +349,19 @@ interface Window {
 
     function canAutoCorrectUnit(select: HTMLSelectElement): boolean {
         return !explicitUnits.has(select);
+    }
+
+    function correctUnit(select: HTMLSelectElement, value: number): void {
+        if (!canAutoCorrectUnit(select)) return;
+        select.value = String(value);
+        updateBiomarkerExamplePlaceholder(select);
+        // Automatic corrections do not fire change. Save only this unit, without
+        // marking it as a manual choice or copying calculated values into blanks.
+        for (const controller of biomarkerEntryControllers.values()) {
+            if (!controller.isUpdate || controller.form !== select.form) continue;
+            controller.draftFields[select.id] = { value: select.value, selectedIndex: select.selectedIndex };
+            scheduleBioageDraftSave(controller);
+        }
     }
 
     function fillPanelValues(clock: BioageClock, read: (key: string) => unknown): void {
@@ -1013,56 +1026,84 @@ interface Window {
         return biomarkerEntryControllers.get(clock)?.draftKey || null;
     }
 
-    // The proof tracker shows submitted text and display units, before conversion.
+    // Use the same field map as readMeasuredPanel, after any unit correction.
+    // Keep the spelling on the report (including CRP bounds and decimal commas).
     function readBiomarkerSheet(clock: BioageClock): string {
-        const sheet: Record<string, { value: string; unit: string }> = {};
-        document.querySelectorAll<HTMLInputElement>('#' + clock + 'AgeForm .biomarker-card input[type="text"]').forEach(input => {
-            const value = input.value.trim();
-            if (!value) return;
-            const unit = document.getElementById(input.id + 'Unit');
-            sheet[input.id] = {
-                value,
-                unit: unit instanceof HTMLSelectElement ? unit.selectedOptions[0]?.textContent?.trim() || '' : ''
-            };
-        });
-        return JSON.stringify(sheet);
-    }
-
-    function restoreBiomarkerSheetUnits(): void {
-        let sheet: unknown;
-        try { sheet = JSON.parse(getSessionItem('biomarkerSheet') || 'null'); } catch { return; }
-        if (!isObject(sheet)) return;
-        for (const [id, entry] of Object.entries(sheet)) {
+        const fields: Record<string, string> = {};
+        for (const [key, id] of Object.entries(panelFields(clock))) {
             const input = document.getElementById(id);
             const unit = document.getElementById(id + 'Unit');
-            if (!(input instanceof HTMLInputElement) || !(unit instanceof HTMLSelectElement)
-                || !isObject(entry) || input.value.trim() !== Reflect.get(entry, 'value')) continue;
-            const label = Reflect.get(entry, 'unit');
-            const option = Array.from(unit.options).find(candidate => candidate.textContent?.trim() === label);
-            if (!option || option.selected) continue;
-            option.selected = true;
-            updateBiomarkerExamplePlaceholder(unit);
+            if (!(input instanceof HTMLInputElement) || !input.value.trim() || !(unit instanceof HTMLSelectElement)) continue;
+            const label = unit.selectedOptions[0]?.textContent?.trim();
+            const report = id === 'crp' ? readCrpEntry().report : undefined;
+            fields[key] = report || [input.value.trim(), label].filter(Boolean).join(' ');
         }
+        return JSON.stringify({ date: document.querySelector<HTMLInputElement>('#blood-draw-date')?.value, fields });
     }
 
-    function whenBioageRankSettles(rank: HTMLElement | null, limit: number): Promise<void> {
-        const settled = () => !rank || (!rank.hidden && rank.getAttribute('aria-busy') !== 'true');
-        if (!rank || settled()) return Promise.resolve();
-        return new Promise<void>(resolve => {
-            const finish = () => {
-                observer.disconnect();
-                window.clearTimeout(timer);
-                resolve();
-            };
-            const observer = new MutationObserver(() => { if (settled()) finish(); });
-            observer.observe(rank, { attributes: true, attributeFilter: ['hidden', 'aria-busy'], childList: true });
-            const timer = window.setTimeout(finish, limit);
-        });
-    }
+    // An opener or a duplicated tab may inherit session storage. Hold the
+    // one-use proof return in this document until its own Next is pressed.
+    let returningPages: string | null = null;
 
-    function hasStoredBioageResult(): boolean {
-        return getSessionItem('bioageResultPath') === window.location.pathname + window.location.search
+    function hasStoredBioageResult(clock: BioageClock): boolean {
+        return getSessionItem('bioageResultPath') === location.pathname + location.search
+            && getSessionItem('bioageClock') === clock
+            && getSessionItem('biomarkerDraftKey') === getActiveBioageDraftKey(clock)
             && !!getSessionItem('biomarkerData');
+    }
+
+    function resumeBioageResult(clock: BioageClock, calculate: () => void): boolean {
+        const historyReturn = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+        const resume = hasStoredBioageResult(clock)
+            && (getSessionItem('bioageResumeResult') === '1' || historyReturn?.type === 'back_forward');
+        const pages = getSessionItem('proofReturn');
+        removeSessionItem('proofReturn');
+        removeSessionItem('bioageResumeResult');
+        if (!resume) return false;
+        returningPages = pages;
+        if (pages) discardAbandonedProofs(pages);
+        calculate();
+        completeInitialView();
+        const result = document.getElementById(clock + 'AgeResult');
+        if (result?.classList.contains('show')) {
+            revealBioageResult(result, { instant: true, userInitiated: true });
+            result.tabIndex = -1;
+            result.focus({ preventScroll: true });
+        }
+        return true;
+    }
+
+    // Normally Next consumes the encrypted snapshot. If the athlete leaves
+    // the calculator instead, delete it while the connection is still open.
+    function discardAbandonedProofs(pages: string): void {
+        try {
+            const id: unknown = JSON.parse(pages)?.id;
+            if (typeof id !== 'string') return;
+            const request = indexedDB.open('lwc-proof-keep', 1);
+            request.onsuccess = () => {
+                const db = request.result;
+                db.onversionchange = () => db.close();
+                window.addEventListener('pagehide', () => {
+                    try {
+                        if (getSessionItem('proofPagesReturn') !== pages) {
+                            const transaction = db.transaction('pages', 'readwrite');
+                            transaction.objectStore('pages').delete(id);
+                            // Do not wait for another event loop turn during pagehide.
+                            transaction.commit();
+                        }
+                    } catch { /* A version change may already have closed it. */ }
+                    finally {
+                        db.close();
+                        returningPages = null;
+                    }
+                }, { once: true });
+            };
+        } catch { /* Expired entries are also swept on the next write. */ }
+    }
+
+    function prepareProofReturn(): boolean {
+        return setSessionItem('bioageResultPath', location.pathname + location.search)
+            && (!returningPages || setSessionItem('proofPagesReturn', returningPages));
     }
 
     function shouldReloadBioageUpdate(clock: BioageClock): boolean {
@@ -1759,7 +1800,10 @@ interface Window {
         const params = new URLSearchParams(location.search);
         let prefilled = params.get('fake') !== '1' && hasPanelPrefill(controller.clock, params);
         const recordDraftInput = (event: Event) => {
-            if (!controller.restoring) clearStoredBiomarkerHandoff();
+            if (!controller.restoring) {
+                clearStoredBiomarkerHandoff();
+                removeSessionItem('proofTrackerTicks');
+            }
             if (!controller.restoring && event.target instanceof HTMLSelectElement && event.target.id.endsWith('Unit')) {
                 explicitUnits.add(event.target);
             }
@@ -2165,6 +2209,9 @@ interface Window {
         remove('chronoPhenoDifference');
         remove('chronoBortzDifference');
         remove('biomarkerDraftKey');
+        remove('biomarkerSheet');
+        remove('bioageResultPath');
+        remove('proofPagesReturn');
     }
 
     function updateCalculateButton(): void {
@@ -3217,7 +3264,7 @@ interface Window {
     window.LwcBioageFlow = {
         beginCalculation,
         flushLiveInstrument,
-        canAutoCorrectUnit,
+        correctUnit,
         bindLiveInstrument,
         isLiveInstrumentBound,
         readBiomarkerModelValue,
@@ -3239,8 +3286,8 @@ interface Window {
         getDraftStep,
         getActiveBioageDraftKey,
         readBiomarkerSheet,
-        restoreBiomarkerSheetUnits,
-        whenBioageRankSettles,
+        resumeBioageResult,
+        prepareProofReturn,
         hasStoredBioageResult,
         shouldReloadBioageUpdate,
         getLatestBiomarkerEntry,

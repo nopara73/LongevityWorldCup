@@ -683,7 +683,7 @@
         </div>
 
         <div class="options-container proof-upload-final-actions flow-action-stack flow-action-stack--hide-disabled-primary" data-flow-dock="auto" data-flow-dock-inline-back-first data-flow-dock-max-height-ratio="0.3" data-flow-dock-when="body.proof-upload-has-proofs, body.proof-upload-preparing" data-aos="fade" data-aos-duration="700" data-aos-delay="450">
-            <button type="button" class="option-button back-button flow-action flow-action--secondary flow-action--icon-left" onclick="window.returnFromProofs ? window.returnFromProofs() : window.navigateToFlowDestination('/dashboard')">
+            <button type="button" class="option-button back-button flow-action flow-action--secondary flow-action--icon-left" aria-describedby="proofUploadError" onclick="window.returnFromProofs ? window.returnFromProofs() : window.navigateToFlowDestination('/dashboard')">
                 <i class="fas fa-arrow-left" aria-hidden="true"></i><span class="flow-action__label">Back</span>
             </button>
             <button id="submitButton" type="submit" class="option-button green flow-action"><span class="flow-action__label">Submit new results</span><i class="fa fa-rocket" aria-hidden="true"></i></button>
@@ -709,7 +709,7 @@
         }
 
         let proofPics = [];
-        let proofPagesKept = false;
+        let proofReturn = null;
         let isResultUploadSubmitting = false;
         const PENDING_PAYMENT_OFFER_KEY = 'pendingPaymentOffer';
         const PENDING_PAYMENT_INVOICE_KEY = 'pendingPaymentInvoice';
@@ -804,57 +804,9 @@
             removeSessionItem('biomarkerSheet');
             removeSessionItem('bioageResultPath');
             removeSessionItem('proofPagesReturn');
-        }
-
-        // Back returns to the result these proofs are for, calculated again, and
-        // the pages wait for its Next. Without a result it goes to the dashboard.
-        window.returnFromProofs = async function () {
-            const resultPath = getSessionItem('bioageResultPath');
-            if (!resultPath || !/^\/(pheno|bortz)-age\?/.test(resultPath) || !getSessionItem('biomarkerData')) {
-                window.navigateToFlowDestination('/dashboard');
-                return;
-            }
-            if (proofPics.length && athlete?.Name && window.keepProofPages) {
-                proofPagesKept = await window.keepProofPages('result:' + athlete.Name, proofPics);
-            }
-            setSessionItem('bioageResumeResult', '1');
-            window.navigateToFlowDestination(resultPath);
-        };
-
-        // Pages and confirmed items are kept as they change, so the browser's own
-        // Back keeps them as well. Confirmations hold while the entered values do.
-        function keepProofWorkAsItChanges(container, tracker) {
-            if (!athlete?.Name || !window.keepProofPages || !window.takeKeptProofPages) return;
-            const scope = 'result:' + athlete.Name;
-            let timer = 0;
-            new MutationObserver(() => {
-                window.clearTimeout(timer);
-                timer = window.setTimeout(() => {
-                    if (isResultUploadSubmitting) return;
-                    if (proofPics.length) void window.keepProofPages(scope, proofPics);
-                    else void window.takeKeptProofPages(scope);
-                }, 400);
-            }).observe(container, { childList: true, subtree: true });
-            tracker?.addEventListener('change', () => {
-                const ids = Array.from(tracker.querySelectorAll('.biomarker-checkbox:checked'), box => box.id);
-                if (ids.length) setSessionItem('proofTrackerTicks', JSON.stringify({ sheet: getSessionItem('biomarkerSheet'), ids }));
-                else removeSessionItem('proofTrackerTicks');
-            });
-        }
-
-        function restoreProofTrackerTicks(pagesReturned) {
-            let ticks = null;
-            try { ticks = JSON.parse(getSessionItem('proofTrackerTicks') || 'null'); } catch (_) { ticks = null; }
-            if (!pagesReturned || !ticks || ticks.sheet !== getSessionItem('biomarkerSheet') || !Array.isArray(ticks.ids)) {
-                removeSessionItem('proofTrackerTicks');
-                return;
-            }
-            ticks.ids.forEach(id => {
-                const box = typeof id === 'string' ? document.getElementById(id) : null;
-                if (!(box instanceof HTMLInputElement) || !box.matches('#biomarker-checklist .biomarker-checkbox') || box.checked) return;
-                box.checked = true;
-                box.dispatchEvent(new Event('change'));
-            });
+            removeSessionItem('proofReturn');
+            removeSessionItem('proofTrackerTicks');
+            removeSessionItem('bioageResumeResult');
         }
 
         function clearCompletedBioageState() {
@@ -1032,7 +984,7 @@
         async function finishResultSubmission(submitResult, submissionContext) {
             window.LwcInitialView.hold();
             await window.clearProofRedactionDraft?.('result:' + (submissionContext.applicantName || athlete.Name));
-            await window.takeKeptProofPages?.('result:' + (submissionContext.applicantName || athlete.Name));
+            proofReturn?.finish();
             const checkoutLink = window.getApplicationCheckoutLink(submitResult);
             const invoiceId = getInvoiceId(submitResult);
             const paymentRequired = isPaymentRequired(submitResult);
@@ -1149,7 +1101,8 @@
                 redactionScope: 'result:' + athlete.Name,
                 cameraButton: takeProofPhotoButton,
                 cameraInput: proofCameraInput,
-                hasUnsubmittedProofs: () => proofPics.length > 0 && !proofPagesKept
+                resultReturn: proofReturn,
+                hasUnsubmittedProofs: proofReturn?.hasUnsubmittedProofs || (() => proofPics.length > 0)
             });
         }
 
@@ -1187,14 +1140,13 @@
             const proofImageContainer = document.getElementById('proofImageContainer');
             const biomarkerChecklistContainer = document.getElementById('biomarker-checklist');
 
-            // Pages kept by Back come back only to Next from that result. A reload,
-            // or any other way in, starts empty as before; taking empties the store.
-            const returningFromResult = getSessionItem('proofPagesReturn') === '1'
-                && performance.getEntriesByType?.('navigation')[0]?.type !== 'reload';
-            removeSessionItem('proofPagesReturn');
-            const takenPages = await window.takeKeptProofPages?.('result:' + athlete?.Name) || [];
-            const keptPages = returningFromResult && getSessionItem('biomarkerData') ? takenPages : [];
-            proofPics.push(...keptPages);
+            const draftKey = getSessionItem('biomarkerDraftKey');
+            if (draftKey && getSessionItem('bioageResultPath') && !draftKey.includes(':update:' + encodeURIComponent(athlete.Name) + ':')) {
+                clearStoredBiomarkerHandoff();
+                window.navigateToFlowDestination('/dashboard');
+                return;
+            }
+            proofReturn = await window.prepareResultProofs?.(athlete.Name, proofPics, biomarkerChecklistContainer, submitButton);
 
             setupProofUploadControls(
                 submitButton,
@@ -1204,8 +1156,6 @@
                 biomarkerChecklistContainer,
                 takeProofPhotoButton,
                 proofCameraInput);
-            restoreProofTrackerTicks(keptPages.length > 0);
-            keepProofWorkAsItChanges(proofImageContainer, biomarkerChecklistContainer);
 
             submitButton.addEventListener('click', async function () {
                 if (isResultUploadSubmitting || submitButton.disabled) return;
@@ -1342,7 +1292,14 @@
                         });
                     });
             });
-            if (isValidSelectedAthlete(athlete)) window.LwcInitialView.complete();
+            if (isValidSelectedAthlete(athlete)) {
+                window.LwcInitialView.complete();
+                if (proofPics.length) {
+                    const first = proofImageContainer.querySelector('.proof-page-preview');
+                    first?.focus({ preventScroll: true });
+                    first?.scrollIntoView({ block: 'center', behavior: 'instant' });
+                }
+            }
         }));
 
         function setSubmitButtonLabel() {

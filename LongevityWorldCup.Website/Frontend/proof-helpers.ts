@@ -1,4 +1,13 @@
+interface ResultProofReturn {
+    labels: string[];
+    checked: string[];
+    changed: (labels: Map<string, string>) => void;
+    hasUnsubmittedProofs: () => boolean;
+    finish: () => void;
+}
+
 interface ProofUploadSetupOptions {
+    resultReturn?: ResultProofReturn;
     redactionScope?: string;
     cameraButton?: HTMLButtonElement | null;
     cameraInput?: HTMLInputElement | null;
@@ -53,8 +62,10 @@ interface ProofHelpersWindowApi {
     getSubProofInstructionsInnerHTML: () => string;
     isAthletePro: (athlete: unknown) => boolean;
     getProofChecklistLabelsFromSession: () => string[];
-    keepProofPages: (scope: string, pages: readonly string[]) => Promise<boolean>;
-    takeKeptProofPages: (scope: string) => Promise<string[]>;
+    keepProofPages: (scope: string, pages: readonly string[], labels?: readonly string[]) => Promise<boolean>;
+    prepareResultProofs: (name: string, images: string[], tracker: HTMLElement, submit: HTMLButtonElement) => Promise<ResultProofReturn>;
+    returnFromProofs?: () => Promise<void>;
+    takeKeptProofPages: (scope: string, labels?: string[]) => Promise<string[]>;
     setupProofUploadHTML: (
         nextButton: HTMLButtonElement,
         uploadProofButton: HTMLButtonElement,
@@ -188,20 +199,7 @@ window.getProofChecklistLabelsFromSession = function (): string[] {
     }
 };
 
-// Form inputs per stored key. The Pheno and Bortz forms name three of them differently.
-var PROOF_ENTRY_FIELD_IDS: Readonly<Record<ProofBiomarkerKey, readonly string[]>> = {
-    Wbc1000cellsuL: ['wbc'], LymPc: ['lymphocyte', 'lymphocyte_percentage'], NeutrophilPc: ['neutrophil_percentage'],
-    MonocytePc: ['monocyte_percentage'], Rbc10e12L: ['rbc'], McvFL: ['mcv'], MchPg: ['mch'], RdwPc: ['rcdw', 'rdw'],
-    AlbGL: ['albumin'], AltUL: ['alt'], AlpUL: ['ap', 'alp'], GgtUL: ['ggt'], UreaMmolL: ['urea'],
-    CreatUmolL: ['creatinine'], CystatinCMgL: ['cystatin_c'], GluMmolL: ['glucose'], Hba1cMmolMol: ['hba1c'],
-    CholesterolMmolL: ['cholesterol'], ApoA1GL: ['apoa1'], CrpMgL: ['crp'], ShbgNmolL: ['shbg'], VitaminDNmolL: ['vitamin_d']
-};
-
-/**
- * What the athlete entered, keyed by tracker label: each marker as typed with
- * the unit picked on the form (biomarkerSheet), and the draw date. The tracker
- * asks for a proof showing these, so it shows them beside each item.
- */
+// Only measured fields in this submission get annotations.
 function readProofChecklistValues(): Map<string, string> {
     const values = new Map<string, string>();
     try {
@@ -215,14 +213,13 @@ function readProofChecklistValues(): Map<string, string> {
                 { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }));
         }
         const sheet: unknown = JSON.parse(getProofSessionItem('biomarkerSheet') || 'null');
-        if (!isProofObject(sheet)) return values;
+        if (!isProofObject(sheet) || Reflect.get(sheet, 'date') !== date) return values;
+        const fields = Reflect.get(sheet, 'fields');
+        if (!isProofObject(fields)) return values;
         for (const key of PROOF_CHECKLIST_ORDER) {
             if (!hasFiniteBiomarkerValue(Reflect.get(latest, key))) continue;
-            const typed = PROOF_ENTRY_FIELD_IDS[key].map(id => Reflect.get(sheet, id)).find(isProofObject);
-            const value = typed ? Reflect.get(typed, 'value') : null;
-            const unit = typed ? Reflect.get(typed, 'unit') : null;
-            if (typeof value !== 'string' || !value.trim()) continue;
-            values.set(PROOF_CHECKLIST_PROPERTY_TO_LABEL[key], typeof unit === 'string' && unit.trim() ? `${value.trim()} ${unit.trim()}` : value.trim());
+            const value = Reflect.get(fields, key);
+            if (typeof value === 'string' && value.trim()) values.set(PROOF_CHECKLIST_PROPERTY_TO_LABEL[key], value);
         }
     } catch (_) { /* Values only annotate the tracker. */ }
     return values;
@@ -431,77 +428,245 @@ window.clearProofRedactionDraft = async scope => {
     try { sessionStorage.removeItem(await proofMaskStorageKey(scope)); } catch { /* Storage may be disabled. */ }
 };
 
-// Pages wait here while the athlete steps back to the result, so Back from the
-// proof step keeps them. Only the tab that kept them may take them; taking, on
-// each proof page load and after a submit, removes only that tab and scope.
-const PROOF_KEEP_DB = 'lwc-proof-keep';
-const proofKeepTab = (): string => {
-    let tab = getProofSessionItem('proofKeepTab');
-    if (!tab) {
-        tab = window.crypto?.randomUUID?.() || String(Date.now()) + Math.random().toString(16).slice(2);
-        try { sessionStorage.setItem('proofKeepTab', tab); } catch { /* No tab identity, nothing is kept. */ }
-    }
-    return tab;
-};
+// The page list can exceed sessionStorage by many megabytes. Store only the
+// current, flattened images. The random key stays in the owning document except
+// for the two navigation handoffs. Duplicating either open tab cannot claim it.
+interface ProofTicket { id: string; secret: number[]; }
+interface ProofSnapshot { pages: string[]; labels: string[]; }
+const tickets = new Map<string, ProofTicket>();
+const proofKeepLifetime = 60 * 60 * 1000;
 
 function openProofKeep(): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
-        const request = indexedDB.open(PROOF_KEEP_DB, 1);
+        const request = indexedDB.open('lwc-proof-keep', 1);
+        const timer = window.setTimeout(() => {
+            request.onsuccess = () => request.result.close();
+            reject(new Error('Proof storage unavailable'));
+        }, 1800);
         request.onupgradeneeded = () => request.result.createObjectStore('pages');
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-        request.onblocked = () => reject(new Error('Proof page store is blocked.'));
+        request.onsuccess = () => {
+            window.clearTimeout(timer);
+            resolve(request.result);
+        };
+        request.onerror = () => {
+            window.clearTimeout(timer);
+            reject(request.error);
+        };
     });
 }
 
-function finishProofKeep(transaction: IDBTransaction): Promise<void> {
-    return new Promise((resolve, reject) => {
-        transaction.oncomplete = () => resolve();
-        transaction.onerror = transaction.onabort = () => reject(transaction.error);
-    });
-}
-
-window.keepProofPages = async (scope, pages) => {
-    const tab = proofKeepTab();
-    // A tab that cannot remember its identity could never take the pages back.
-    if (!pages.length || getProofSessionItem('proofKeepTab') !== tab) return false;
+async function proofStore(action: (store: IDBObjectStore) => IDBRequest | void): Promise<unknown> {
+    const db = await openProofKeep();
     try {
-        const db = await openProofKeep();
-        try {
-            const transaction = db.transaction('pages', 'readwrite');
-            transaction.objectStore('pages').put(Array.from(pages), [tab, scope]);
-            await finishProofKeep(transaction);
-            return true;
-        } finally {
-            db.close();
-        }
+        const transaction = db.transaction('pages', 'readwrite');
+        const store = transaction.objectStore('pages');
+        // Sweep abandoned ciphertext without loading other tabs' reports.
+        store.delete(IDBKeyRange.upperBound(String(Date.now() - proofKeepLifetime) + ':~'));
+        const request = action(store);
+        return await new Promise<unknown>((resolve, reject) => {
+            const timer = window.setTimeout(() => {
+                try { transaction.abort(); } catch { /* Already finished. */ }
+            }, 2500);
+            transaction.oncomplete = () => {
+                window.clearTimeout(timer);
+                resolve(request?.result);
+            };
+            transaction.onabort = () => {
+                window.clearTimeout(timer);
+                reject(transaction.error);
+            };
+        });
+    } finally {
+        db.close();
+    }
+}
+
+function discardProofPages(scope: string): void {
+    const ticket = tickets.get(scope);
+    tickets.delete(scope);
+    if (ticket) void proofStore(store => store.delete(ticket.id)).catch(() => {});
+}
+
+function proofCipher(scope: string, ticket: ProofTicket) {
+    // Every snapshot gets a fresh key and nonce. Neither owner nor file names
+    // appear in the database, and a different athlete cannot open this snapshot.
+    const algorithm = { name: 'AES-GCM', iv: new TextEncoder().encode(ticket.id),
+        additionalData: new TextEncoder().encode(scope) };
+    const key = crypto.subtle.importKey('raw', new Uint8Array(ticket.secret), 'AES-GCM', false, ['encrypt', 'decrypt']);
+    return { algorithm, key };
+}
+
+window.keepProofPages = async (scope, pages, labels = []) => {
+    discardProofPages(scope);
+    if (!pages.length) return false;
+    try {
+        const ticket = { id: Date.now() + ':' + crypto.randomUUID(),
+            secret: Array.from(crypto.getRandomValues(new Uint8Array(32))) };
+        tickets.set(scope, ticket);
+        const { algorithm, key } = proofCipher(scope, ticket);
+        const bytes = new TextEncoder().encode(JSON.stringify({ pages, labels }));
+        const ciphertext = await crypto.subtle.encrypt(algorithm, await key, bytes);
+        // A removal, new mask or successful submit invalidates pending saves.
+        if (tickets.get(scope) !== ticket) return false;
+        await proofStore(store => tickets.get(scope) === ticket ? store.put(ciphertext, ticket.id) : undefined);
+        return tickets.get(scope) === ticket;
     } catch {
         return false;
     }
 };
 
-window.takeKeptProofPages = async scope => {
-    const tab = getProofSessionItem('proofKeepTab');
-    if (!tab || !window.indexedDB) return [];
+async function readProofPages(scope: string, ticket: ProofTicket): Promise<ProofSnapshot | null> {
+    if (typeof ticket.id !== 'string' || !Array.isArray(ticket.secret) || ticket.secret.length !== 32) return null;
+    const ciphertext = await proofStore(store => {
+        const request = store.get(ticket.id);
+        store.delete(ticket.id);
+        return request;
+    });
+    if (!(ciphertext instanceof ArrayBuffer)) return null;
+    const { algorithm, key } = proofCipher(scope, ticket);
+    const bytes = await crypto.subtle.decrypt(algorithm, await key, ciphertext);
+    const snapshot: ProofSnapshot = JSON.parse(new TextDecoder().decode(bytes));
+    if (!Array.isArray(snapshot.pages) || snapshot.pages.length > maxProofImages
+        || !snapshot.pages.every(page => typeof page === 'string' && page.startsWith('data:image/'))) return null;
+    return snapshot;
+}
+
+window.takeKeptProofPages = async (scope, labels) => {
+    const ticket = tickets.get(scope);
+    if (!ticket) return [];
+    tickets.delete(scope);
+    const snapshot = await readProofPages(scope, ticket);
+    if (!snapshot) return [];
+    labels?.push(...snapshot.labels);
+    return snapshot.pages;
+};
+
+function proofResultPath(athleteName: string): string | null {
+    const path = getProofSessionItem('bioageResultPath');
+    const clock = getProofSessionItem('bioageClock');
+    if (!path || (clock !== 'pheno' && clock !== 'bortz') || !path.startsWith('/' + clock + '-age?')
+        || !getProofSessionItem('biomarkerData')
+        || getProofSessionItem('biomarkerDraftKey') !== 'bioageDraft:' + clock + ':update:' + encodeURIComponent(athleteName) + ':v1') return null;
+    return path;
+}
+
+function rememberTicks(tracker: HTMLElement): void {
+    const ids = Array.from(tracker.querySelectorAll<HTMLInputElement>('.biomarker-checkbox:checked'), box => box.id);
     try {
-        const db = await openProofKeep();
-        try {
-            const transaction = db.transaction('pages', 'readwrite');
-            const store = transaction.objectStore('pages');
-            const key = [tab, scope];
-            const request = store.get(key);
-            store.delete(key);
-            await finishProofKeep(transaction);
-            const pages: unknown = request.result;
-            return Array.isArray(pages)
-                ? pages.filter((page: unknown): page is string => typeof page === 'string' && page.startsWith('data:image/')).slice(0, maxProofImages)
-                : [];
-        } finally {
-            db.close();
+        if (ids.length) sessionStorage.setItem('proofTrackerTicks', JSON.stringify({ ids, sheet: getProofSessionItem('biomarkerSheet') }));
+        else sessionStorage.removeItem('proofTrackerTicks');
+    } catch { /* A full session must not block file handling. */ }
+}
+
+window.prepareResultProofs = async (name, images, tracker, submit) => {
+    const path = proofResultPath(name);
+    const scope = getProofSessionItem('biomarkerDraftKey') || 'result:' + name;
+    const raw = getProofSessionItem('proofPagesReturn');
+    const labels: string[] = [];
+    let checked: string[] = [];
+    // Next writes this only for a return. Consume it before enabling the form.
+    // Leave the ticket available to InitialView's Retry if the read itself fails.
+    if (raw && path) {
+        let ticket: ProofTicket | null = null;
+        try { ticket = JSON.parse(raw); } catch { /* Ignore invalid session data. */ }
+        if (ticket) {
+            tickets.set(scope, ticket);
+            images.push(...await window.takeKeptProofPages(scope, labels));
+            if (images.length) {
+                try {
+                    const ticks = JSON.parse(getProofSessionItem('proofTrackerTicks') || 'null');
+                    if (ticks?.sheet === getProofSessionItem('biomarkerSheet') && Array.isArray(ticks.ids)) checked = ticks.ids;
+                } catch { /* Unrecognized checks stay empty. */ }
+            }
         }
-    } catch {
-        return [];
     }
+    try {
+        sessionStorage.removeItem('proofPagesReturn');
+        sessionStorage.removeItem('proofReturn');
+        if (!checked.length) sessionStorage.removeItem('proofTrackerTicks');
+    } catch { /* The form can still be used without saved pages. */ }
+    tracker.addEventListener('change', () => rememberTicks(tracker));
+
+    let leaving = false;
+    let completed = false;
+    let saving = false;
+    let pageLabels = new Map<string, string>();
+    // One same-document history step lets the phone Back gesture use the
+    // same asynchronous save as the button. Nothing is written while uploading,
+    // ticking, removing or masking. Close and refresh keep their normal guard.
+    const previous = window.navigation?.entries().find(entry =>
+        entry.index === (window.navigation.currentEntry?.index ?? 0) - 1);
+    const previousUrl = window.navigation ? previous?.url : history.length > 1 ? document.referrer : '';
+    const fromResult = !!path && previousUrl === new URL(path, location.href).href;
+    let attached = false;
+    function changed(currentLabels: Map<string, string>): void {
+        pageLabels = currentLabels;
+        if (!images.length) {
+            const problem = document.getElementById('proofUploadError');
+            if (problem && document.querySelector('.back-button[aria-invalid="true"]')) window.clearUploadProblem(problem);
+        }
+        if (!images.length || attached || !fromResult || completed) return;
+        history.pushState({ ...history.state, proofPages: true }, '');
+        attached = true;
+    }
+    async function back(): Promise<void> {
+        if (saving || completed || leaving) return;
+        if (proofProcessingButtons.has(submit)) {
+            window.navigateToFlowDestination(path || '/dashboard');
+            return;
+        }
+        if (!path || path !== proofResultPath(name)) {
+            window.navigateToFlowDestination('/dashboard');
+            return;
+        }
+        const snapshot = images.slice();
+        if (snapshot.length) {
+            saving = true;
+            const ok = await window.keepProofPages(scope, snapshot, snapshot.map(page => pageLabels.get(page) || ''));
+            saving = false;
+            if (completed || proofProcessingButtons.has(submit) || images.length !== snapshot.length
+                || !snapshot.every((page, i) => images[i] === page)) {
+                discardProofPages(scope);
+                return;
+            }
+            const ticket = tickets.get(scope);
+            try {
+                if (!ok || !ticket) throw new Error('Storage unavailable');
+                sessionStorage.setItem('proofReturn', JSON.stringify(ticket));
+            } catch {
+                discardProofPages(scope);
+                changed(pageLabels);
+                const problem = document.getElementById('proofUploadError');
+                const button = document.querySelector<HTMLElement>('.proof-upload-final-actions .back-button');
+                if (button && problem) window.showUploadProblem(button, problem,
+                    'Your browser couldn’t keep the pages. Try Back again or remove the pages first.');
+                return;
+            }
+        }
+        leaving = true;
+        if (fromResult) history.go(attached ? -2 : -1);
+        else {
+            try { sessionStorage.setItem('bioageResumeResult', '1'); } catch { leaving = false; }
+            window.navigateToFlowDestination(path);
+        }
+    }
+    window.returnFromProofs = back;
+    window.addEventListener('popstate', event => {
+        if (!attached || event.state?.proofPages || completed) return;
+        attached = false;
+        void back();
+    });
+    window.addEventListener('pageshow', event => {
+        if (event.persisted) location.reload();
+    });
+    return {
+        labels, checked, changed,
+        hasUnsubmittedProofs: () => images.length > 0 && !leaving && !completed,
+        finish: () => {
+            completed = true;
+            discardProofPages(scope);
+        }
+    };
 };
 
 class ProofMaskDraft {
@@ -2130,7 +2295,10 @@ window.setupProofUploadHTML = function (
     const imageFingerprint = (source: string): Promise<string> => fingerprintProofSource(new TextEncoder().encode(source).buffer);
     const trackerItems = generateBiomarkerChecklist(biomarkerChecklistContainer, biomarkers, nextButton, proofPics, uploadProofButton, cameraButton);
     const review = new ProofReview(proofImageContainer, uploadProofButton, proofPics,
-        () => checkProofImages(nextButton, proofPics, uploadProofButton, cameraButton, biomarkerChecklistContainer),
+        () => {
+            checkProofImages(nextButton, proofPics, uploadProofButton, cameraButton, biomarkerChecklistContainer);
+            options?.resultReturn?.changed(review.labels);
+        },
         options?.hasUnsubmittedProofs || (() => proofPics.length > 0),
         async replacements => {
             // Complete all fallible work before changing any page or cache.
@@ -2145,6 +2313,20 @@ window.setupProofUploadHTML = function (
             updateProcessing();
         }, maskDraft, trackerItems);
     proofReviews.set(proofImageContainer, review);
+    const restored = options?.resultReturn;
+    if (restored) {
+        proofPics.forEach((page, i) => {
+            const label = restored.labels[i];
+            if (label) review.labels.set(page, label);
+        });
+        restored.changed(review.labels);
+        if (restored.checked.length && biomarkerChecklistContainer) {
+            trackerItems?.querySelectorAll<HTMLInputElement>('.biomarker-checkbox').forEach(box => {
+                box.checked = restored.checked.includes(box.id);
+            });
+            updateProofTrackerProgress(biomarkerChecklistContainer);
+        }
+    }
 
     ensurePdfJsReady().catch(() => {});
 
@@ -2451,6 +2633,7 @@ window.setupProofUploadHTML = function (
         } finally {
             isProofUploadProcessing = false;
             review.setProgress(null);
+            options?.resultReturn?.changed(review.labels);
             updateProcessing();
             // A picker or password dialog can return focus while the upload button is disabled.
             if (document.activeElement === document.body && options?.isActive?.() !== false) {
