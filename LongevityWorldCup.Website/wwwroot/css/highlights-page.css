@@ -1686,6 +1686,7 @@ main.event-board-page { position: relative; }
    same accent, so it is easy to find among its neighbours. */
 .shared-highlight {
     --shared-portrait: 72px;
+    container-type: inline-size;
     position: relative;
     display: grid;
     grid-template-columns: var(--shared-portrait) minmax(0, 1fr);
@@ -1740,7 +1741,7 @@ main.event-board-page:has(> .shared-highlight) { display: flow-root; }
 
 .shared-highlight h2 a:hover { color: var(--lwc-accent); }
 
-.shared-highlight-face { white-space: nowrap; }
+.shared-highlight-face { display: inline-block; max-width: 100%; }
 
 .shared-highlight h2 img {
     width: 1.1em;
@@ -1808,7 +1809,6 @@ main.event-board-page:has(> .shared-highlight) { display: flow-root; }
     display: inline-flex;
     flex: 1 1 6.5rem;
     align-items: center;
-    overflow-wrap: normal;
     gap: .5em;
     min-height: 44px;
     color: inherit;
@@ -1831,7 +1831,45 @@ main.event-board-page:has(> .shared-highlight) { display: flow-root; }
 }
 
 /* Land with its neighbours in view: the name a repeated row leaves out is just above it. */
-.event-board-page #eventsTable #linked-highlight { scroll-margin-block-start: 30svh; }
+.event-board-page #eventsTable #linked-highlight {
+    scroll-margin-block-start: max(var(--event-month-height, 40px) + 8px, 30svh);
+    outline-offset: -3px;
+}
+
+/* A date can reopen a closed roster. Its destination must be in place before fragment navigation. */
+.event-board-page .custom-event-content:has(#linked-highlight) { transition: none; }
+
+@container (width < 16rem) {
+    .shared-highlight-byline { display: contents; }
+    .shared-highlight-byline button { grid-area: 1 / 2; justify-self: end; }
+    .shared-highlight-date { grid-area: 2 / 1 / 3 / -1; margin-top: var(--lwc-space-3, 12px); }
+}
+
+@media (scripting: none) {
+    .shared-highlight [data-lwc-share],
+    .shared-highlight ~ .event-board-heading .event-board-below,
+    .shared-highlight ~ :is(.event-pulse-rail, .events-board, .options-container) { display: none; }
+}
+
+/* Leave room for every share destination on short screens and at enlarged text sizes. */
+@media (max-height: 768px) {
+    .event-board-page ~ .lwc-share.is-sheet {
+        max-height: calc(var(--lwc-sheet-height, 100dvh) - 12px);
+        gap: 8px;
+        padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .event-board-page ~ .lwc-share.is-sheet :is(.lwc-share__copy, .lwc-share__destination) {
+        padding-block: 6px;
+        row-gap: 6px;
+    }
+
+    .event-board-page ~ .lwc-share.is-sheet .lwc-share__preview {
+        align-self: center;
+        width: min(100%, max(160px, (100dvh - 200px) * 1200 / 630));
+        box-sizing: border-box;
+    }
+}
 
 @media (min-width: 601px) {
     .shared-highlight {
@@ -1854,7 +1892,7 @@ main.event-board-page:has(> .shared-highlight) { display: flow-root; }
     .shared-highlight { margin-inline: 0 auto; }
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
     .shared-highlight-portrait:hover .avatar { transform: scale(1.05); }
 }
 

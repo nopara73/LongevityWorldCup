@@ -1063,17 +1063,15 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 requestPath = "/contribute";
             var baseSeo = GetBaseSeoMeta(requestPath);
 
-            // A shared highlight previews as what happened, with its athlete's card.
             if (context.Items[typeof(SharedHighlight)] is SharedHighlight shared)
                 return baseSeo with
                 {
                     PageTitle = BuildPreviewTitle(shared.Headline),
+                    Description = shared.Headline + " · " + shared.Description,
                     OgTitle = shared.Headline,
-                    OgDescription = SharedHighlight.Names().Replace(string.Join(' ', shared.Details), "${name}"),
+                    OgDescription = shared.Description,
                     OgUrl = SiteBaseUrl + shared.Path,
-                    OgImageUrl = shared.AthleteSlug is { } athlete && _athleteOgImages.IsConfigured
-                        && _athleteOgImages.TryGetCurrentPayload(athlete, out var card)
-                            ? _athleteOgImages.BuildVersionedImageUrl(SiteBaseUrl, card) : baseSeo.OgImageUrl
+                    OgImageUrl = highlightImages.BuildVersionedImageUrl(SiteBaseUrl, shared) ?? baseSeo.OgImageUrl
                 };
 
             // Only the empty calculator is a search destination. Query strings can contain

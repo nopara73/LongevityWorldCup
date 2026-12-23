@@ -83,7 +83,9 @@ public sealed class HighlightArticleTests
         Assert.Contains($"<title>{sentence} | Longevity World Cup</title>", html);
         Assert.Contains($"property=\"og:title\" content=\"{sentence} | Longevity World Cup\"", html);
         Assert.Contains($"property=\"og:url\" content=\"https://longevityworldcup.com/events?event={id}\"", html);
-        Assert.Contains("https://longevityworldcup.com/og/athlete/siim-land.png?v=", html);
+        Assert.Contains($"https://longevityworldcup.com/og/event.png?event={id}&amp;v=", html);
+        Assert.DoesNotContain("/og/athlete/", html);
+        Assert.Contains("property=\"og:description\" content=\"18 November 2026 UTC\"", html);
         Assert.Contains("<link rel=\"canonical\" href=\"https://longevityworldcup.com/events\"", html);
         Assert.Contains("data-athlete-slug=\"siim-land\">Siim Land</a> took 6th place", html);
         Assert.Contains("href=\"/athlete/michael-lustgarten\"", html);
@@ -91,6 +93,58 @@ public sealed class HighlightArticleTests
 
         foreach (var path in new[] { "/events", "/events?event=unknown" })
             Assert.DoesNotContain("shared-highlight-title", await client.GetStringAsync(path));
+    }
+
+    [Fact]
+    public async Task SharedImagesFollowThePublicEventEvenWhenAnAthleteHasSeveral()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient();
+        var events = factory.Services.GetRequiredService<EventDataService>();
+        var day = new DateTime(2026, 10, 5, 12, 0, 0, DateTimeKind.Utc);
+        events.CreateNewRankEvents([("siim_land", day, 6, "michael_lustgarten"), ("siim_land", day.AddMinutes(1), 4, null)]);
+        var items = events.PublicFeed.Items.Where(item => item.Type == EventType.NewRank && item.OccurredAtUtc.Date == day.Date && item.Text.StartsWith("slug[siim_land]", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(2, items.Length);
+        var id = items[0].Id;
+        async Task<string> ImageUrl(string eventId)
+        {
+            var html = await client.GetStringAsync("/events?event=" + eventId);
+            return WebUtility.HtmlDecode(html.Split("property=\"og:image\" content=\"")[1].Split('"')[0]);
+        }
+
+        var url = await ImageUrl(id);
+        var other = await ImageUrl(items[1].Id);
+        Assert.NotEqual(other, url);
+        using var image = await client.GetAsync(url);
+        image.EnsureSuccessStatusCode();
+        Assert.Equal("image/png", image.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("immutable", image.Headers.CacheControl!.ToString());
+        Assert.NotEqual(await client.GetByteArrayAsync(other), await image.Content.ReadAsByteArrayAsync());
+        using var stale = await client.GetAsync("/og/event.png?event=" + id + "&v=stale");
+        Assert.True(stale.Headers.CacheControl!.MustRevalidate);
+        Assert.Equal(await image.Content.ReadAsByteArrayAsync(), await stale.Content.ReadAsByteArrayAsync());
+
+        factory.Services.GetRequiredService<DatabaseManager>().Run(sqlite =>
+        {
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = "UPDATE Events SET VisibleOnWebsite = 0 WHERE Id = @id";
+            cmd.Parameters.AddWithValue("@id", id);
+            Assert.Equal(1, cmd.ExecuteNonQuery());
+        });
+        events.ReloadIntoCache();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(url)).StatusCode);
+        Assert.DoesNotContain("shared-highlight-title", await client.GetStringAsync("/events?event=" + id));
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(other)).StatusCode);
+    }
+
+    [Fact]
+    public void NamesCannotEndTheHeadlineOrAddADestination()
+    {
+        var item = new EventItem("id", EventType.Joined, "slug[odd_name]", DateTime.UtcNow, 5, true);
+        const string name = "O’Neil\uE002 & Q\nhttps://example.org";
+        var shared = SharedHighlight.Create(item, _ => new System.Text.Json.Nodes.JsonObject { ["Name"] = name })!;
+        Assert.Null(shared.Link);
+        Assert.Equal(name + " joined Longevity World Cup", shared.Headline);
     }
 
     [Fact]
