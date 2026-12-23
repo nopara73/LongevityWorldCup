@@ -305,6 +305,23 @@ html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 > .lw
         grid-template-columns: minmax(0, 1fr);
         justify-items: center;
     }
+    /* Keep the error beside its field when the calendar would get its own row. */
+    html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 > fieldset.has-date-error .bioage-cal {
+        display: none;
+    }
+}
+/* Give native date segments and the picker the available card width at
+   enlarged text sizes. The browser scrolls the year out of sight otherwise. */
+@container bioage-form (max-width: 12em) {
+    html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1.lwc-step--active {
+        --date-card-pad: 6px;
+        width: calc(100% + 2 * (var(--bioage-pad-x) - 6px));
+        max-width: none;
+    }
+    html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 #blood-draw-date {
+        padding-inline: 4px;
+    }
+    #lwc-step-1 #blood-draw-date::-webkit-calendar-picker-indicator { margin-inline-start: 4px; }
 }
 /* The shared sheet also animates this action; this layer owns its ready state. */
 body:has([data-bioage-dates]) #lwcToStep2Btn.green { animation: none; }

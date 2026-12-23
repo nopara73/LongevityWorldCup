@@ -831,7 +831,8 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
     display: none;
 }
 
-.biomarker-card-content:has(#crp:focus:placeholder-shown) #crp-entry-help {
+/* The last row must keep its height while the lab result is being typed. */
+.biomarker-card-content:has(#crp:focus) #crp-entry-help {
     display: block;
 }
 
@@ -2986,7 +2987,7 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     min-height: 68px;
     margin: 0;
     padding: 0.15rem 0;
-    border: 0;
+    border: 1px solid transparent;
     border-inline: 1px solid var(--lwc-border, #d7e0e6);
     border-radius: 0;
     background: transparent;
@@ -3083,7 +3084,7 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     display: block;
     font-size: clamp(1.4rem, 7.5vw, 2rem);
     font-weight: 800;
-    line-height: 1.1;
+    line-height: 1.2;
     color: transparent;
     -webkit-text-stroke: 0.8px var(--bioage-readout-color);
     /* A tint, so the level rises inside the outline without striking the digits through. */
@@ -3129,7 +3130,7 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
         display: none;
     }
     .flow-action-stack.bioage-live-actions[data-flow-dock] {
-        grid-template-columns: 2rem minmax(0, 1fr) minmax(0, 1.2fr) !important;
+        grid-template-columns: max(44px, 2rem) minmax(0, 1fr) minmax(0, 1.2fr) !important;
         gap: 0.25rem;
     }
     .flow-action-stack.bioage-live-actions[data-flow-dock] > .flow-action {
@@ -3356,6 +3357,38 @@ body.bioage-result-ready > .lwc-share:not(.is-sheet) > .lwc-share__preview {
     box-sizing: border-box;
 }
 
+/* The result dock and the share panel can both be tall at enlarged text
+   sizes. Conserve space between controls and keep the preview proportional. */
+@media (max-height: 600px) {
+    body > .bioage-live-actions.flow-action-stack--docked {
+        padding-block: 8px calc(8px + env(safe-area-inset-bottom));
+    }
+    body.bioage-result-ready > .lwc-share {
+        gap: 6px;
+        padding-block: 6px max(6px, env(safe-area-inset-bottom));
+    }
+    body.bioage-result-ready > .lwc-share .lwc-share__copy {
+        padding-block: 2px;
+    }
+    body.bioage-result-ready > .lwc-share .lwc-share__destinations {
+        gap: 6px;
+    }
+    body.bioage-result-ready > .lwc-share .lwc-share__destination {
+        gap: 2px;
+        padding-block: 2px;
+    }
+    body.bioage-result-ready > .lwc-share .lwc-share__destination-icon {
+        width: min(2.1rem, 36px);
+        height: min(2.1rem, 36px);
+    }
+}
+
+@media (601px <= width <= 932px) and (max-height: 480px) {
+    body.bioage-result-ready > .lwc-share:not(.is-sheet, .is-recovering):has(.lwc-share__preview:not([hidden])) {
+        grid-template-columns: minmax(0, min(40%, 62vh)) minmax(0, 1fr);
+    }
+}
+
 @media (forced-colors: active) {
     .bioage-age-lane {
         --lane-tone: Highlight;
@@ -3447,8 +3480,9 @@ body.bioage-result-ready > .lwc-share:not(.is-sheet) > .lwc-share__preview {
         animation: bioage-result-track-lock 520ms var(--lwc-ease, ease) both;
     }
 
-    /* The finished number calls once: it leads to the result just worked out. */
-    .bioage-live-actions .bioage-live-readout[data-complete="true"] {
+    /* Stay attached to the result actions through pending edits. The reading's
+       data-complete flag also changes on every recalculation. */
+    body.bioage-result-ready .bioage-live-actions .bioage-live-readout {
         animation: bioage-result-call 1400ms var(--lwc-ease, ease) 420ms 1 backwards;
     }
 }

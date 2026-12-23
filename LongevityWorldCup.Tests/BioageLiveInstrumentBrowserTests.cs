@@ -994,6 +994,77 @@ public sealed class BioageLiveInstrumentBrowserTests(
     }
 
     [Theory]
+    [InlineData("pheno", 390)]
+    [InlineData("bortz", 390)]
+    [InlineData("pheno", 1440)]
+    [InlineData("bortz", 1440)]
+    public async Task LastMeasurement_WaitsForEnterAndFocusesTheResultInAnyOrder(string clock, int width)
+    {
+        await using var context = await NewContextAsync(width: width, height: 844);
+        var page = await context.NewPageAsync();
+        await OpenPanelAsync(page, clock);
+        var readout = page.Locator(".bioage-live-readout");
+        var albumin = page.Locator("#albumin");
+        var result = page.Locator(".bioageform.show");
+        await albumin.FillAsync("");
+        await Assertions.Expect(result).ToHaveCountAsync(0);
+        if (width == 390)
+        {
+            var last = page.Locator(".biomarker-card input").Last;
+            await last.PressAsync("Enter");
+            await Assertions.Expect(albumin).ToBeFocusedAsync();
+            await Assertions.Expect(albumin).ToHaveAttributeAsync("enterkeyhint", "done");
+        }
+        await WaitForManagedActionStacksSettledAsync(page);
+        var top = await page.EvaluateAsync<double>("scrollY");
+        await albumin.PressSequentiallyAsync("45");
+        await Assertions.Expect(readout).ToHaveAttributeAsync("data-complete", "true");
+        await Assertions.Expect(readout).ToHaveAttributeAsync("data-result-place", "below");
+        await Assertions.Expect(albumin).ToBeFocusedAsync();
+        Assert.InRange(Math.Abs(await page.EvaluateAsync<double>("scrollY") - top), 0, 2);
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(result).ToBeFocusedAsync();
+        await Assertions.Expect(readout).ToHaveAttributeAsync("data-result-place", "here");
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator(".bioage-result-share")).ToBeFocusedAsync();
+        await page.EvaluateAsync("window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })");
+        await Assertions.Expect(readout).ToHaveAttributeAsync("data-result-place", "above");
+        await readout.PressAsync("Space");
+        await Assertions.Expect(result).ToBeFocusedAsync();
+        await Assertions.Expect(readout).ToHaveAttributeAsync("data-result-place", "here");
+    }
+
+    [Fact]
+    public async Task ShortResult_AccountsForTheEnlargedDockAndCallsOnlyOnArrival()
+    {
+        await using var context = await NewContextAsync(false, 844, 390);
+        var page = await context.NewPageAsync();
+        await page.AddInitScriptAsync("""
+            window.callsToResult = 0;
+            document.addEventListener('animationstart', e => {
+                if (e.animationName === 'bioage-result-call') callsToResult++;
+            });
+            """);
+        await OpenPanelAsync(page, "bortz");
+        await page.WaitForFunctionAsync("() => callsToResult === 1");
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await WaitForManagedActionStacksSettledAsync(page);
+        await page.Locator("#albumin").FillAsync("46");
+        await Assertions.Expect(page.Locator(".bioage-live-readout")).ToHaveAttributeAsync("data-complete", "true");
+        await WaitForFiniteAnimationsAsync(page);
+        Assert.Equal(1, await page.EvaluateAsync<int>("callsToResult"));
+        await page.Keyboard.PressAsync("Enter");
+        await page.WaitForFunctionAsync("""
+            () => {
+                const figure = document.querySelector('#animatedAge').getBoundingClientRect();
+                const dock = document.querySelector('.flow-action-stack--docked').getBoundingClientRect();
+                return figure.top >= 44 && figure.bottom <= dock.top
+                    && document.querySelector('.bioage-live-readout').dataset.resultPlace === 'here';
+            }
+            """);
+    }
+
+    [Theory]
     [InlineData("pheno")]
     [InlineData("bortz")]
     public async Task ReadoutClick_ReturnsToTheResultAfterManualScroll(string clock)

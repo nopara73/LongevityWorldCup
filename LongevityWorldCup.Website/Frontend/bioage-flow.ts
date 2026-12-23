@@ -1152,8 +1152,6 @@ interface Window {
         const result = document.getElementById(clock + 'AgeResult');
         if (result?.classList.contains('show')) {
             revealBioageResult(result, { instant: true, userInitiated: true });
-            result.tabIndex = -1;
-            result.focus({ preventScroll: true });
         }
         return true;
     }
@@ -1598,6 +1596,9 @@ interface Window {
             // The progress row starts at the header's bottom, not at zero.
             if (rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight) top = Math.max(top, rect.bottom);
         });
+        // Use the same frame and visible bars for the result pointer. A scroll
+        // can jump over the entire number without crossing an observer threshold.
+        syncLiveResultPlace();
         const offset = `${Math.ceil(top)}px`;
         if (document.documentElement.style.getPropertyValue('--bioage-band-top') !== offset) {
             document.documentElement.style.setProperty('--bioage-band-top', offset);
@@ -1613,9 +1614,8 @@ interface Window {
         const bars = ['site-sticky-header', 'site-sticky-progress']
             .map(id => document.getElementById(id))
             .filter((bar): bar is HTMLElement => bar !== null);
-        // Font loading, progress visibility and header reflow can change these
-        // bounds without a scroll or viewport resize. Observe only the bars;
-        // writing the form's offset cannot feed back into this observer.
+        // Font loading, the dock and a newly visible result can change these
+        // bounds without a scroll. Neither indicator changes its box size.
         const sizeObserver = new ResizeObserver(schedule);
         const visibilityObserver = new MutationObserver(schedule);
         let watching = false;
@@ -1626,8 +1626,11 @@ interface Window {
                 sizeObserver.observe(bar);
                 visibilityObserver.observe(bar, { attributes: true, attributeFilter: ['class', 'style', 'hidden', 'aria-hidden'] });
             });
+            document.querySelectorAll('form.bioageform, #phenoAgeResult, #bortzAgeResult, #continueButton')
+                .forEach(element => sizeObserver.observe(element));
             window.addEventListener('scroll', schedule, { passive: true });
             window.addEventListener('resize', schedule, { passive: true });
+            window.visualViewport?.addEventListener('resize', schedule);
             schedule();
         };
         const stop = () => {
@@ -1636,6 +1639,7 @@ interface Window {
             visibilityObserver.disconnect();
             window.removeEventListener('scroll', schedule);
             window.removeEventListener('resize', schedule);
+            window.visualViewport?.removeEventListener('resize', schedule);
             window.cancelAnimationFrame(sectionBandOffsetFrame);
             sectionBandOffsetFrame = 0;
         };
@@ -1767,7 +1771,7 @@ interface Window {
             const hasOtherIncompleteInput = incompleteInputs.some(candidate => candidate !== input);
             const enterKeyHint = (controller.isUpdate
                 ? index < controller.inputs.length - 1
-                : hasOtherIncompleteInput || index < controller.inputs.length - 1)
+                : hasOtherIncompleteInput)
                 ? 'next'
                 : 'done';
             setAttributeIfChanged(input, 'enterkeyhint', enterKeyHint);
@@ -1836,13 +1840,17 @@ interface Window {
                 ? controller.inputs.slice(0, index)
                     .find(candidate => !candidate.disabled && !isCompleteBiomarkerInput(candidate))
                 : null)
-            || getFollowingBiomarkerInput(controller, input);
+            || (controller.isUpdate ? getFollowingBiomarkerInput(controller, input) : null);
         if (!nextInput) {
+            // Blur commits the current value. Use that reading if the change
+            // handler already calculated it, or flush the pending edit once.
             input.blur();
-            // Done on the last value asks for the answer, as Enter does on desktop.
-            // Wait out this key press: the reveal yields to any later one.
-            if (isLiveInstrumentBound() && flushLiveInstrument()) {
-                window.setTimeout(() => revealBioageResult(getShownBioageResultElement(), { userInitiated: true }), 0);
+            if (isLiveInstrumentBound() && (document.querySelector('#continueButton.show:enabled') || flushLiveInstrument())) {
+                window.requestAnimationFrame(() => {
+                    if (document.activeElement === document.body && liveReadout?.dataset.complete === 'true') {
+                        revealBioageResult(getShownBioageResultElement(), { userInitiated: true });
+                    }
+                });
             }
             return;
         }
@@ -1922,6 +1930,12 @@ interface Window {
                 awaitingEntry = !isCompleteBiomarkerInput(input);
                 expandBiomarkerCard(input);
                 ensureBioageControlVisible(input);
+                // At the end of the page, removing a hint, error or old result
+                // can clamp scrollY mid-keystroke. Reserve only this viewport
+                // for the duration of the edit, without measuring on input.
+                if (!controller.isUpdate) {
+                    document.documentElement.style.minHeight = `${window.scrollY + window.innerHeight}px`;
+                }
             });
             const unit = controller.form.querySelector<HTMLSelectElement>(`#${input.id}Unit`);
             unit?.addEventListener('focus', () => ensureBioageControlVisible(unit));
@@ -1944,9 +1958,14 @@ interface Window {
                     flyToDomainPip(input);
                 }
             });
-            input.addEventListener('blur', () => scheduleBioageDraftSave(controller));
+            input.addEventListener('blur', () => {
+                if (!controller.isUpdate) document.documentElement.style.removeProperty('min-height');
+                scheduleBioageDraftSave(controller);
+            });
             input.addEventListener('keydown', event => {
-                if (!bioageMobileMedia.matches) return;
+                if (event.isComposing) return;
+                if (!bioageMobileMedia.matches
+                    && !(event.key === 'Enter' && isLiveInstrumentBound() && isLivePanelReady(controller))) return;
                 if (event.key === 'Tab' && !event.shiftKey) {
                     // Keep the unit and its confirmation in keyboard order on phones too.
                     if (input.parentElement?.querySelector('.bioage-unit-suggestion:not([hidden])')) return;
@@ -2733,6 +2752,13 @@ interface Window {
     function getBioageResultRevealScrollTop(resultElement: HTMLElement): number {
         const rect = resultElement.getBoundingClientRect();
         const viewportBounds = getBioageResultViewportBounds();
+        // A large heading and a tall dock can leave the age below the visible
+        // area in landscape. Keep the heading whenever both fit.
+        const figure = getBioageResultValueContainer(resultElement)?.getBoundingClientRect();
+        if (figure && figure.bottom - rect.top > viewportBounds.height) {
+            return Math.max(0, window.scrollY + figure.top - viewportBounds.top
+                + (figure.height - viewportBounds.height) / 2);
+        }
         // Align a pending rank near the top rather than centring its temporary
         // loading state. Later reader movement must retain its own position.
         const rankPending = resultElement.querySelector('[data-bioage-result-rank][aria-busy="true"]');
@@ -2763,6 +2789,8 @@ interface Window {
         if (revealOptions.userInitiated) {
             state.rankRevealCleanup?.();
             state.revealScrollTop = null;
+            resultElement.tabIndex = -1;
+            resultElement.focus({ preventScroll: true });
         }
         if (state.revealScrollTop !== null && Math.abs(window.scrollY - state.revealScrollTop) > 2) return;
         const rankPending = resultElement.querySelector('[data-bioage-result-rank][aria-busy="true"]');
@@ -3104,25 +3132,16 @@ interface Window {
         return button;
     }
 
-    // The dock's number points at the full result while its figure is off screen
-    // and rests while it is in view. Each observer covers one side of the page,
-    // so a jump past the figure still reports where it went.
-    function watchLiveResultPlace(resultElement: HTMLElement): void {
-        const figure = getBioageResultValueContainer(resultElement);
-        if (!figure || !('IntersectionObserver' in window)) return;
-        let reachedFromAbove = false;
-        let reachedFromBelow = true;
-        const watch = (rootMargin: string, update: (reached: boolean) => void): void => {
-            new IntersectionObserver(entries => {
-                const entry = entries[entries.length - 1];
-                if (!entry) return;
-                update(entry.isIntersecting);
-                setAttributeIfChanged(ensureLiveReadout(), 'data-result-place',
-                    !reachedFromAbove ? 'below' : !reachedFromBelow ? 'above' : 'here');
-            }, { rootMargin, threshold: 0.5 }).observe(figure);
-        };
-        watch('1000000px 0px -96px 0px', reached => { reachedFromAbove = reached; });
-        watch('-56px 0px 1000000px 0px', reached => { reachedFromBelow = reached; });
+    function syncLiveResultPlace(): void {
+        if (liveReadout?.dataset.complete !== 'true') return;
+        const result = getShownBioageResultElement();
+        const figure = result && getBioageResultValueContainer(result);
+        if (!figure) return;
+        const rect = figure.getBoundingClientRect();
+        const bounds = getBioageResultViewportBounds();
+        const middle = rect.top + rect.height / 2;
+        setAttributeIfChanged(liveReadout, 'data-result-place',
+            middle < bounds.top ? 'above' : middle > bounds.bottom ? 'below' : 'here');
     }
 
     function syncLiveReadout(direction: number): void {
@@ -3230,16 +3249,17 @@ interface Window {
         control.setAttribute('aria-invalid', 'true');
         control.setAttribute('aria-describedby', error.id);
         control.focus();
-        getFlowActionDock()?.ensureClear?.(error, { margin: 16, behavior: 'auto' });
+        getFlowActionDock()?.ensureClear?.(control, { feedback: error, margin: 16, behavior: 'instant' });
         pulseClass(card, 'bioage-date--nudge', 460);
-        // Either date can settle the pair, so any new answer clears the mark.
-        const clear = (): void => {
-            step.removeEventListener('input', clear);
-            step.removeEventListener('change', clear);
-            clearDateErrors(step);
-        };
-        step.addEventListener('input', clear);
-        step.addEventListener('change', clear);
+        step.addEventListener('input', onDateEdit);
+        step.addEventListener('change', onDateEdit);
+    }
+
+    // A single listener pair even when Continue is pressed repeatedly.
+    function onDateEdit(this: HTMLElement): void {
+        this.removeEventListener('input', onDateEdit);
+        this.removeEventListener('change', onDateEdit);
+        clearDateErrors(this);
     }
 
     function clearDateErrors(step: HTMLElement): void {
@@ -3361,7 +3381,6 @@ interface Window {
         entryActions?.append(liveProgress);
         ensureAgeLane(resultElement);
         syncLiveReadout(0);
-        watchLiveResultPlace(resultElement);
         controller.form.addEventListener('input', event => {
             if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) scheduleLiveInstrument(false);
         });
