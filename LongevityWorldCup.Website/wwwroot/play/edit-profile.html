@@ -1207,7 +1207,6 @@
         function setSessionItem(key, value) { return setBrowserStorageItem('sessionStorage', key, value); }
         function setLocalItem(key, value) { setBrowserStorageItem('localStorage', key, value); }
         function removeSessionItem(key) { return removeBrowserStorageItem('sessionStorage', key); }
-        function removeLocalItem(key) { removeBrowserStorageItem('localStorage', key); }
         function getSessionItem(key) { return getBrowserStorageItem('sessionStorage', key); }
         function getLocalItem(key) { return getBrowserStorageItem('localStorage', key); }
 
@@ -1229,21 +1228,7 @@
             return emailInput.validity.valid ? contactEmail : null;
         }
 
-        function readStoredContactEmail() {
-            const sessionContactEmail = normalizeContactEmail(getSessionItem('contactEmail'));
-            if (sessionContactEmail) return sessionContactEmail;
-
-            const localContactEmail = normalizeContactEmail(getLocalItem('contactEmail'));
-            if (localContactEmail) {
-                removeSessionItem('contactEmail');
-                return localContactEmail;
-            }
-
-            removeSessionItem('contactEmail');
-            removeLocalItem('contactEmail');
-            return null;
-        }
-
+        // The last review's contactEmail can belong to a different athlete or tab.
         function getAthleteContactEmailStorageKey(athleteName) {
             const name = typeof athleteName === 'string' ? athleteName.trim() : '';
             return name ? 'contactEmailFor:' + name : null;
@@ -1268,8 +1253,7 @@
                 || normalizeContactEmail(athlete && athlete.MediaContact)
                 || normalizeContactEmail(originalAthlete && originalAthlete.MediaContact)
                 || readStoredAthleteContactEmail(originalAthlete && originalAthlete.Name)
-                || readStoredAthleteContactEmail(athlete && athlete.Name)
-                || readStoredContactEmail();
+                || readStoredAthleteContactEmail(athlete && athlete.Name);
         }
 
         function isValidSelectedAthlete(value) {
@@ -1416,6 +1400,8 @@
                 }
                 setSessionItem('contactEmail', reviewContactEmail);
                 setLocalItem('contactEmail', reviewContactEmail);
+            } else {
+                removeSessionItem('contactEmail');
             }
             // The editor stays usable during submission. A receipt only covers the
             // version sent, including when confirmation arrives after a reload.

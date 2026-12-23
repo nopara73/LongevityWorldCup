@@ -1130,6 +1130,21 @@ async function fetchWithApplicationTimeout(
     }
 }
 
+window.clearPaymentInvoiceForSubmission = function (submissionId: string) {
+    // A checkout in another tab can return in a fresh tab and still needs the shared invoice.
+    for (const [storage, key] of [['sessionStorage', 'pendingPaymentInvoice'], ['localStorage', 'pendingPaymentInvoicePersistent']] as const) {
+        try {
+            const raw = window[storage].getItem(key);
+            if (!raw) continue;
+            const invoice: unknown = JSON.parse(raw);
+            const owner = isRecord(invoice) && typeof invoice.submissionId === 'string' ? invoice.submissionId.trim() : '';
+            if (!owner || owner === submissionId) window[storage].removeItem(key);
+        } catch (_) {
+            // Storage may be unavailable. Review also validates invoices before using them.
+        }
+    }
+};
+
 window.getApplicationCheckoutLink = function (result: unknown): string | null {
     if (!isRecord(result) || result.paymentRequired !== true || result.paymentUnavailable === true ||
         typeof result.checkoutLink !== 'string' || !result.checkoutLink.trim()) return null;

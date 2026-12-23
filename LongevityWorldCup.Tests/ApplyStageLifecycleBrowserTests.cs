@@ -460,8 +460,10 @@ public sealed class ApplyStageLifecycleBrowserTests(
         Assert.Equal(0, await page.EvaluateAsync<int>("() => unexpectedChooser"));
     }
 
-    [Fact]
-    public async Task DelayedAndFailedBanners_NeverPaintThePreviousStageOrBlockNavigation()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DelayedAndFailedBanners_NeverPaintThePreviousStageOrBlockNavigation(bool jpegOnly)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -474,6 +476,11 @@ public sealed class ApplyStageLifecycleBrowserTests(
         });
         await context.RouteAsync("**/assets/content-images/apply-interview*", route => route.AbortAsync());
         var page = await context.NewPageAsync();
+        if (jpegOnly)
+        {
+            var cdp = await context.NewCDPSessionAsync(page);
+            await cdp.SendAsync("Emulation.setDisabledImageTypes", new() { ["imageTypes"] = new[] { "webp" } });
+        }
         await page.GotoAsync("/apply?fake=1");
         await ReadyAsync(page);
         await page.Locator("#illustrationImage").EvaluateAsync("image => image.decode()");
@@ -492,7 +499,9 @@ public sealed class ApplyStageLifecycleBrowserTests(
         await Assertions.Expect(page.Locator("h1")).ToHaveTextAsync("The price of glory");
         await page.Locator("#nextButton").ClickAsync();
         await page.WaitForFunctionAsync("() => document.getElementById('illustrationPicture').dataset.bannerState === 'ready'");
-        Assert.Contains("apply-reveal", await page.Locator("#illustrationImage").EvaluateAsync<string>("image => image.currentSrc"));
+        var revealed = await page.Locator("#illustrationImage").EvaluateAsync<string>("image => image.currentSrc");
+        Assert.Contains("apply-reveal", revealed);
+        if (jpegOnly) Assert.EndsWith("apply-reveal.jpg", revealed);
     }
 
     [Theory]
@@ -512,8 +521,18 @@ public sealed class ApplyStageLifecycleBrowserTests(
         var page = await context.NewPageAsync();
         var cdp = await context.NewCDPSessionAsync(page);
         await cdp.SendAsync("Page.setFontSizes", new() { ["fontSizes"] = new { standard = fontSize } });
+        // Disabled image types force no-cache requests in Chromium 161. Exercise that
+        // path above. Here let the native picture selector fall through to JPEG
+        // without disabling the cache whose reuse this test measures.
         if (jpegOnly)
-            await cdp.SendAsync("Emulation.setDisabledImageTypes", new() { ["imageTypes"] = new[] { "webp" } });
+            await page.AddInitScriptAsync("""
+                new MutationObserver((_, observer) => {
+                    const webp = document.querySelector('#illustrationPicture source[type="image/webp"]');
+                    if (!webp) return;
+                    webp.media = 'not all';
+                    observer.disconnect();
+                }).observe(document, { subtree: true, childList: true });
+                """);
         await cdp.SendAsync("Network.enable");
         await cdp.SendAsync("Network.setBlockedURLs", new Dictionary<string, object>
         {

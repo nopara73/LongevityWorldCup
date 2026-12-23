@@ -232,6 +232,12 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         await Assertions.Expect(page.Locator("#statsSource")).ToHaveValueAsync("ai:mcp");
         await Assertions.Expect(report.Locator(".ai-stage strong").First).ToHaveTextAsync("0");
         await Assertions.Expect(report.Locator(".mcp-details[open]")).ToContainTextAsync("get_proof_redaction_guide");
+
+        // Clearing the visit filter keeps the tool counts and the route back to MCP visits.
+        await page.Locator("#statsSource").SelectOptionAsync("all");
+        await Assertions.Expect(report.Locator(".ai-stage strong").First).ToHaveTextAsync("4");
+        await Assertions.Expect(report.Locator(".mcp-usage")).ToContainTextAsync("2 successful");
+        await Assertions.Expect(report.GetByText("View MCP visits")).ToBeVisibleAsync();
         Assert.Empty(errors);
     }
 
@@ -320,6 +326,35 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         await page.ReloadAsync();
         await Assertions.Expect(page.Locator("#drilldownTitle")).ToHaveTextAsync("Calculator results");
         await Assertions.Expect(page.Locator("#eventSamples .sample-row")).ToContainTextAsync("calculator_result_generated");
+    }
+
+    [Fact]
+    public async Task Dashboard_FrictionRowKeepsItsStepAcrossSamplesLinksAndExport()
+    {
+        using var client = new HttpClient { BaseAddress = App.BaseAddress };
+        foreach (var step in new[] { "albumin", "glucose" })
+            await PostEventAsync(client, "calculator_validation_failed", "pheno", "same-session", "/pheno-age",
+                "calculator", "failed", errorCode: "browser_validation", step: step);
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString(), AcceptDownloads = true });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/internal/site-statistics.html?tab=Reliability+Diagnostics");
+
+        await page.Locator(".friction-row").Filter(new() { HasText = "glucose" }).ClickAsync();
+        var samples = page.Locator("#eventSamples .sample-row");
+        await Assertions.Expect(samples).ToHaveCountAsync(1);
+        await samples.ClickAsync();
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator(".friction-row.active")).ToContainTextAsync("glucose");
+        await Assertions.Expect(samples).ToContainTextAsync("glucose");
+        var download = await page.RunAndWaitForDownloadAsync(() => page.Locator("#statsExport").ClickAsync());
+        var rows = await File.ReadAllLinesAsync((await download.PathAsync())!);
+        Assert.Equal("glucose", Assert.Single(rows.Skip(1)).Split(',')[7]);
+
+        await page.Locator("#primaryFunnel").GetByText("Calculator validation").ClickAsync();
+        await page.ReloadAsync();
+        await Assertions.Expect(samples).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator(".friction-row.active")).ToHaveCountAsync(0);
     }
 
     [Fact]
