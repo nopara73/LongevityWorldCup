@@ -34,6 +34,13 @@ public sealed partial class NewAthleteOnboardingBrowserTests
             await Assertions.Expect(page.Locator("#uploadButton")).ToBeFocusedAsync();
             await page.Locator("#nextButton").ClickAsync();
             await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
+            await ProofReviewWorkspaceBrowserTests.UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(2));
+            var reports = await page.EvaluateAsync<string[]>("() => proofPics");
+            await page.GoBackAsync();
+            await Assertions.Expect(page.Locator("#uploadButton")).ToBeFocusedAsync();
+            await page.Locator("#nextButton").ClickAsync();
+            await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
+            Assert.Equal(reports, await page.EvaluateAsync<string[]>("() => proofPics"));
             await page.Locator("#nextButton").ClickAsync();
             await Assertions.Expect(page.Locator("#personalLink")).ToBeFocusedAsync();
             await page.Locator("#nextButton").ClickAsync();
@@ -258,6 +265,58 @@ public sealed partial class NewAthleteOnboardingBrowserTests
             await Assertions.Expect(page.Locator("#name")).ToHaveValueAsync("");
             await Assertions.Expect(page.Locator("#accountEmail")).ToHaveValueAsync("");
             Assert.Equal(1, requests);
+            Assert.Empty(errors);
+        });
+    }
+
+    [Fact]
+    public async Task ApplicationDraft_RefreshKeepsTheCurrentPortraitAndProofsUntilRemoved()
+    {
+        await RunOnboardingBrowserAsync(async (page, errors) =>
+        {
+            await CompleteAmateurHandoffToApplicationAsync(page, DateTime.UtcNow.AddDays(-9).ToString("yyyy-MM-dd"));
+            await FillApplicationIdentityDraftAsync(page);
+            await page.Locator("#nextButton").ClickAsync();
+            await page.Locator("#why").FillAsync(DraftMotivation);
+            await page.Locator("#nextButton").ClickAsync();
+            await page.Locator("#nextButton").ClickAsync();
+            await page.EvaluateAsync("image => { profilePic = image; goToStage(4); }", DraftImage);
+            await page.Locator("#nextButton").ClickAsync();
+            await ProofReviewWorkspaceBrowserTests.UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(2));
+            await page.Locator(".biomarker-checkbox").First.CheckAsync();
+            var pages = await page.EvaluateAsync<string[]>("() => proofPics");
+            page.Dialog += async (_, dialog) => await dialog.AcceptAsync();
+            await page.ReloadAsync();
+            await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+            await Assertions.Expect(page.Locator(".biomarker-checkbox").First).ToBeCheckedAsync();
+            Assert.Equal(pages, await page.EvaluateAsync<string[]>("() => proofPics"));
+            await page.GoBackAsync();
+            await Assertions.Expect(page.Locator("#uploadButton")).ToBeVisibleAsync();
+            Assert.Equal(DraftImage, await page.EvaluateAsync<string>("() => profilePic"));
+
+            // Revisit an earlier answer with proofs already attached.
+            await page.Locator("#backButton").ClickAsync();
+            await page.Locator("#backButton").ClickAsync();
+            await page.Locator("#why").FillAsync("More");
+            await page.ReloadAsync();
+            await Assertions.Expect(page.Locator("#why")).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("#why")).ToHaveValueAsync("More");
+            await Assertions.Expect(page.Locator("#nextButton")).ToBeDisabledAsync();
+            await page.Locator("#why").FillAsync(DraftMotivation);
+            await page.Locator("#nextButton").ClickAsync();
+            await page.Locator("#nextButton").ClickAsync();
+            await Assertions.Expect(page.Locator("#uploadButton")).ToBeVisibleAsync();
+            await page.Locator("#nextButton").ClickAsync();
+            await Assertions.Expect(page.Locator(".biomarker-checkbox").First).ToBeCheckedAsync();
+            Assert.Equal(pages, await page.EvaluateAsync<string[]>("() => proofPics"));
+            await page.Locator(".proof-page-remove").First.ClickAsync();
+            await page.ReloadAsync();
+            await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(1);
+            Assert.Equal(pages[1], Assert.Single(await page.EvaluateAsync<string[]>("() => proofPics")));
+            await page.Locator(".proof-page-remove").ClickAsync();
+            await page.ReloadAsync();
+            await Assertions.Expect(page.Locator("#name")).ToHaveValueAsync("Alex River");
+            Assert.Empty(await page.EvaluateAsync<string[]>("() => proofPics"));
             Assert.Empty(errors);
         });
     }

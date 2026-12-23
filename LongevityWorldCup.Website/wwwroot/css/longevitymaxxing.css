@@ -2592,6 +2592,7 @@ body.lmx-checkin-dialog-open{
     display: none;
 }
 
+#lmxSignupStatus,
 #lmxResendStatus,
 #lmxEmailActionStatus {
     min-width: 0;

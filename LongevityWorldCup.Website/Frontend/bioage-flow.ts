@@ -117,7 +117,6 @@ interface BioageBiomarkerEntryController {
 interface BioageLiveInstrumentOptions {
     clock: BioageClock;
     calculate: () => void;
-    prepare: () => void;
     hide: () => void;
     getStep: () => number;
 }
@@ -134,7 +133,6 @@ interface LwcBioageFlowApi {
     restoreReportedCrp: (report: unknown) => void;
     beginCalculation: () => void;
     flushLiveInstrument: () => boolean;
-    canAutoCorrectUnit: (select: HTMLSelectElement) => boolean;
     bindLiveInstrument: (options: BioageLiveInstrumentOptions) => void;
     isLiveInstrumentBound: () => boolean;
     readBiomarkerModelValue: (inputId: string, clock: BioageClock, useReference?: boolean) => number;
@@ -144,6 +142,7 @@ interface LwcBioageFlowApi {
     readMeasuredPanel: (clock: BioageClock, age: number) => BioageMeasuredPanel | null;
     showPartialReview: (clock: BioageClock, panel: BioageMeasuredPanel) => void;
     hasValidDates: (form: HTMLFormElement) => boolean;
+    showDateError: (control: HTMLInputElement | HTMLSelectElement, message: string) => void;
     announceBioageResult: (
         resultElement: HTMLElement | null,
         announcement: string
@@ -169,6 +168,10 @@ interface LwcBioageFlowApi {
     getSessionItem: BioageStorageGetter;
     getDraftStep: (clock: BioageClock) => 1 | 2;
     getActiveBioageDraftKey: (clock: BioageClock) => string | null;
+    readBiomarkerSheet: (clock: BioageClock) => string;
+    resumeBioageResult: (clock: BioageClock, calculate: () => void) => boolean;
+    prepareProofReturn: () => boolean;
+    hasStoredBioageResult: (clock: BioageClock) => boolean;
     shouldReloadBioageUpdate: (clock: BioageClock) => boolean;
     hasFiniteBiomarkerValue: (value: unknown) => boolean;
     hideUpdateModeStepNavigation: () => void;
@@ -340,11 +343,101 @@ interface Window {
         fillPanelValues(clock, key => params.get(key));
     }
 
-    // A supplied panel or an explicit selection takes precedence over unit guesses.
+    // A supplied panel or an explicit selection owns its unit, including on reload.
     const explicitUnits = new WeakSet<HTMLSelectElement>();
 
-    function canAutoCorrectUnit(select: HTMLSelectElement): boolean {
-        return !explicitUnits.has(select);
+    // Display hints only. Neither scoring nor submission infers a unit from a number.
+    type BioageUnitBand = readonly [units: readonly string[], low: number, high: number, suggest?: false];
+    const BIOAGE_COUNT_UNITS = ['10⁹/L', '10³/µL'];
+    const bioageUnitBands: Readonly<Record<string, readonly BioageUnitBand[]>> = {
+        wbc: [[BIOAGE_COUNT_UNITS, 1, 50]],
+        lymphocyte: [[['%'], 5, 80], [BIOAGE_COUNT_UNITS, 0.1, 10]],
+        neutrophil_percentage: [[['%'], 15, 95], [BIOAGE_COUNT_UNITS, 0.3, 30]],
+        monocyte_percentage: [[['%'], 1.5, 30], [BIOAGE_COUNT_UNITS, 0.02, 3]],
+        rbc: [[['10¹²/L', '10⁶/µL'], 2, 8]],
+        mcv: [[['fL'], 50, 150]],
+        mch: [[['pg'], 15, 50]],
+        rdw: [[['%'], 8, 30]],
+        albumin: [[['g/L'], 10, 69], [['g/dL'], 1, 6.9]],
+        alt: [[['U/L'], 4, 2000], [['µkat/L'], 0.05, 3]],
+        alp: [[['U/L'], 15, 2000], [['µkat/L'], 0.2, 5]],
+        ggt: [[['U/L'], 3, 2000], [['µkat/L'], 0.03, 2.9]],
+        urea: [[['Urea (mmol/L)'], 1, 40], [['Urea (mg/dL)'], 10, 240], [['BUN (mg/dL)'], 7.5, 110]],
+        creatinine: [[['µmol/L'], 20, 1500], [['mg/dL'], 0.2, 15]],
+        cystatin_c: [[['mg/L'], 0.3, 8], [['mg/dL'], 0.02, 0.29]],
+        glucose: [[['mmol/L'], 2, 30], [['mg/dL'], 30, 600]],
+        hba1c: [[['mmol/mol (IFCC)'], 15, 200], [['%'], 3, 20], [['eAG (mmol/L)'], 3, 30, false], [['eAG (mg/dL)'], 50, 500, false]],
+        cholesterol: [[['mmol/L'], 1, 15], [['mg/dL'], 50, 600]],
+        apoa1: [[['g/L'], 0.3, 4], [['mg/dL'], 30, 400]],
+        crp: [[['mg/L'], 0.01, 300], [['mg/dL'], 0.001, 30]],
+        shbg: [[['nmol/L'], 5, 250], [['µg/dL'], 0.15, 8]],
+        vitamin_d: [[['nmol/L'], 10, 400], [['ng/mL', 'µg/L'], 4, 160]]
+    };
+    const bioageUnitBandAliases: Readonly<Record<string, string>> = { lymphocyte_percentage: 'lymphocyte', ap: 'alp', rcdw: 'rdw' };
+    const BIOAGE_DIFFERENTIALS = new Set(['lymphocyte', 'neutrophil_percentage', 'monocyte_percentage']);
+
+    function unitHint(input: HTMLInputElement, select: HTMLSelectElement): HTMLOptionElement | 'far' | null {
+        const field = bioageUnitBandAliases[input.id] ?? input.id;
+        const bands = bioageUnitBands[field];
+        const text = input.value.trim();
+        const value = parseBiomarkerInput(text);
+        if (!bands || !Number.isFinite(value) || !value || /[.,]$/.test(text)) return null;
+
+        const label = select.selectedOptions[0]?.text;
+        const selected = bands.find(([units]) => units.includes(label ?? ''));
+        if (!selected) return null;
+        const differential = BIOAGE_DIFFERENTIALS.has(field);
+        const wbc = differential ? document.querySelector<HTMLInputElement>('#wbc')?.value.trim() : undefined;
+        const total = parseBiomarkerInput(wbc);
+        const fits = ([units, low, high]: BioageUnitBand) => value >= low && value <= high
+            && !(differential && units === BIOAGE_COUNT_UNITS && total > 0 && value >= total);
+        if (fits(selected)) return null;
+        if (explicitUnits.has(select)) return 'far';
+
+        const alternatives = bands.filter(fits);
+        const candidate = alternatives[0];
+        if (!candidate || alternatives.length !== 1 || candidate[3] === false) return 'far';
+        const [units] = candidate;
+        // Counts need a total from this draw. Match its notation, since both
+        // count options and % have the same numeric option value.
+        if (differential && units === BIOAGE_COUNT_UNITS) {
+            if (!wbc || /[.,]$/.test(wbc) || !(total > value)) return 'far';
+            const notation = document.querySelector<HTMLSelectElement>('#wbcUnit')?.selectedOptions[0]?.text;
+            return Array.from(select.options).find(option => option.text === notation) ?? 'far';
+        }
+        if (units.length !== 1) return 'far';
+        return Array.from(select.options).find(option => option.text === units[0]) ?? 'far';
+    }
+
+    function syncUnitSuggestion(input: HTMLInputElement, select: HTMLSelectElement, option: HTMLOptionElement | null): void {
+        const id = input.id + '-unit-suggestion';
+        let button = document.getElementById(id) as HTMLButtonElement | null;
+        if (!option) {
+            if (button && !button.hidden) button.hidden = true;
+            return;
+        }
+        if (!button) {
+            button = document.createElement('button');
+            button.type = 'button';
+            button.id = id;
+            button.className = 'bioage-unit-suggestion';
+            button.addEventListener('focus', function () { ensureBioageControlVisible(this); });
+            button.addEventListener('click', function () {
+                const current = unitHint(input, select);
+                if (!(current instanceof HTMLOptionElement) || current.text !== this.value) return;
+                select.selectedIndex = current.index;
+                select.dispatchEvent(new Event('input', { bubbles: true }));
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+                select.focus({ preventScroll: true });
+            });
+            select.after(button);
+        }
+        if (button.value !== option.text) {
+            button.value = option.text;
+            button.textContent = 'Use ' + option.text;
+            button.setAttribute('aria-label', button.textContent + ' for ' + getBiomarkerLabel(input));
+        }
+        if (button.hidden) button.hidden = false;
     }
 
     function fillPanelValues(clock: BioageClock, read: (key: string) => unknown): void {
@@ -1009,6 +1102,101 @@ interface Window {
         return biomarkerEntryControllers.get(clock)?.draftKey || null;
     }
 
+    // Use the same field map as readMeasuredPanel, with the selected unit.
+    // Keep the spelling on the report (including CRP bounds and decimal commas).
+    function readBiomarkerSheet(clock: BioageClock): string {
+        const fields: Record<string, string> = {};
+        for (const [key, id] of Object.entries(panelFields(clock))) {
+            const input = document.getElementById(id);
+            const unit = document.getElementById(id + 'Unit');
+            if (!(input instanceof HTMLInputElement) || !input.value.trim() || !(unit instanceof HTMLSelectElement)) continue;
+            const label = unit.selectedOptions[0]?.textContent?.trim();
+            const report = id === 'crp' ? readCrpEntry().report : undefined;
+            fields[key] = report || [input.value.trim(), label].filter(Boolean).join(' ');
+        }
+        return JSON.stringify({ date: document.querySelector<HTMLInputElement>('#blood-draw-date')?.value, fields });
+    }
+
+    // An opener or a duplicated tab may inherit session storage. Hold the
+    // one-use proof return in this document until its own Next is pressed.
+    let returningPages: string | null = null;
+
+    function hasStoredBioageResult(clock: BioageClock): boolean {
+        return getSessionItem('bioageResultPath') === location.pathname + location.search
+            && getSessionItem('bioageClock') === clock
+            && getSessionItem('biomarkerDraftKey') === getActiveBioageDraftKey(clock)
+            && !!getSessionItem('biomarkerData');
+    }
+
+    function resumeBioageResult(clock: BioageClock, calculate: () => void): boolean {
+        const historyReturn = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+        const reload = historyReturn?.type === 'reload' && getSessionItem('proofReloadPath') === location.pathname + location.search;
+        const pages = getSessionItem(reload ? 'proofReload' : 'proofReturn');
+        const resume = hasStoredBioageResult(clock)
+            && (getSessionItem('bioageResumeResult') === '1' || historyReturn?.type === 'back_forward' || (reload && !!pages));
+        removeSessionItem('proofReturn');
+        removeSessionItem('bioageResumeResult');
+        if (reload) {
+            removeSessionItem('proofReload');
+            removeSessionItem('proofReloadPath');
+        }
+        // Editing a number invalidates the result, but the pages still belong to
+        // this draft. Keep them through a refresh while the athlete is checking it.
+        if (pages && (resume || reload)) {
+            returningPages = pages;
+            discardAbandonedProofs(pages);
+        }
+        if (!resume) return false;
+        calculate();
+        completeInitialView();
+        const result = document.getElementById(clock + 'AgeResult');
+        if (result?.classList.contains('show')) {
+            revealBioageResult(result, { instant: true, userInitiated: true });
+        }
+        return true;
+    }
+
+    // Next claims the snapshot. Close tries to discard it immediately, even if
+    // the outgoing document will not get another turn of the event loop.
+    function discardAbandonedProofs(pages: string): void {
+        try {
+            const id: unknown = JSON.parse(pages)?.id;
+            if (typeof id !== 'string') return;
+            let db: IDBDatabase | undefined;
+            let refreshing = !('onpageswap' in window);
+            window.addEventListener('pageswap', event => { refreshing = event.activation?.navigationType === 'reload'; });
+            window.addEventListener('pagehide', () => {
+                returningPages = null;
+                try {
+                    if (getSessionItem('proofPagesReturn') === pages) return;
+                    if (refreshing && setSessionItem('proofReloadPath', location.pathname + location.search)
+                        && setSessionItem('proofReload', pages)) return;
+                    removeSessionItem('proofTrackerTicks');
+                    // The next document can finish an interrupted delete with
+                    // this opaque ID alone. Never carry the key on abandonment.
+                    setSessionItem('abandonedProofId', id);
+                    if (!db) return;
+                    const transaction = db.transaction('pages', 'readwrite');
+                    transaction.objectStore('pages').delete(id);
+                    transaction.commit();
+                } catch { /* Storage may be unavailable during navigation. */ }
+                finally { db?.close(); }
+            }, { once: true });
+            const request = indexedDB.open('lwc-proof-keep', 1);
+            request.onsuccess = () => {
+                const connection = request.result;
+                if (!returningPages) return connection.close();
+                connection.onversionchange = () => connection.close();
+                db = connection;
+            };
+        } catch { /* Expired entries are also swept on the next write. */ }
+    }
+
+    function prepareProofReturn(): boolean {
+        return setSessionItem('bioageResultPath', location.pathname + location.search)
+            && (!returningPages || setSessionItem('proofPagesReturn', returningPages));
+    }
+
     function shouldReloadBioageUpdate(clock: BioageClock): boolean {
         // Restore a cached update from the raw draft, including the original units.
         return biomarkerEntryControllers.get(clock)?.isUpdate === true;
@@ -1148,7 +1336,10 @@ interface Window {
         if (!field || !control || !form.contains(control)) return;
 
         if (control instanceof HTMLSelectElement) {
+            // The raw draft supersedes the canonical proof handoff, including
+            // whether the athlete had actually chosen this unit.
             if (field.manualUnit === true) explicitUnits.add(control);
+            else explicitUnits.delete(control);
             const selectedIndex = Number(field.selectedIndex);
             // Unit labels can share a value. Retain the exact option when it
             // still matches, and follow the saved value when options move.
@@ -1363,33 +1554,21 @@ interface Window {
         });
     }
 
-    // A value far from the lab's usual range for the chosen unit is usually a
-    // unit mix-up, so the field nudges its unit cap instead of scolding.
-    const BIOAGE_FAR_RANGE_FACTOR: Record<string, number> = { crp: 60 };
-    function isBiomarkerValueFarFromExample(input: HTMLInputElement): boolean {
-        const raw = input.value.trim();
-        if (raw === '') return false;
-        const value = Number(raw);
-        if (!Number.isFinite(value)) return false;
-        if (value < 0) return true;
-        const example = Number.parseFloat(input.placeholder || '');
-        if (!Number.isFinite(example) || example <= 0 || value === 0) return false;
-        const factor = BIOAGE_FAR_RANGE_FACTOR[input.id] ?? 10;
-        const ratio = value / example;
-        return ratio > factor || ratio < 1 / factor;
-    }
-
     function pulseClass(element: Element, className: string, durationMs: number): void {
-        if (prefersReducedBioageResultMotion()) return;
-        element.classList.remove(className);
-        // Restart the animation when the same reaction repeats.
-        void (element as HTMLElement).offsetWidth;
+        // One WBC edit can change several differential hints. Let active
+        // pulses finish instead of forcing a layout to restart each one.
+        if (prefersReducedBioageResultMotion() || element.classList.contains(className)) return;
         element.classList.add(className);
         window.setTimeout(() => element.classList.remove(className), durationMs);
     }
 
-    function syncBiomarkerFieldFeel(card: HTMLElement, input: HTMLInputElement, justCompleted: boolean): void {
-        const far = isBiomarkerValueFarFromExample(input);
+    function syncBiomarkerFieldFeel(card: HTMLElement, input: HTMLInputElement, justCompleted: boolean, isUpdate: boolean): void {
+        const select = document.getElementById(input.id + 'Unit');
+        if (!(select instanceof HTMLSelectElement)) return;
+        const hint = unitHint(input, select);
+        syncUnitSuggestion(input, select, hint instanceof HTMLOptionElement ? hint : null);
+        if (isUpdate) return;
+        const far = hint === 'far';
         const wasFar = card.dataset.bioageRange === 'far';
         if (far) setAttributeIfChanged(card, 'data-bioage-range', 'far');
         else delete card.dataset.bioageRange;
@@ -1417,6 +1596,9 @@ interface Window {
             // The progress row starts at the header's bottom, not at zero.
             if (rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight) top = Math.max(top, rect.bottom);
         });
+        // Use the same frame and visible bars for the result pointer. A scroll
+        // can jump over the entire number without crossing an observer threshold.
+        syncLiveResultPlace();
         const offset = `${Math.ceil(top)}px`;
         if (document.documentElement.style.getPropertyValue('--bioage-band-top') !== offset) {
             document.documentElement.style.setProperty('--bioage-band-top', offset);
@@ -1432,9 +1614,8 @@ interface Window {
         const bars = ['site-sticky-header', 'site-sticky-progress']
             .map(id => document.getElementById(id))
             .filter((bar): bar is HTMLElement => bar !== null);
-        // Font loading, progress visibility and header reflow can change these
-        // bounds without a scroll or viewport resize. Observe only the bars;
-        // writing the form's offset cannot feed back into this observer.
+        // Font loading, the dock and a newly visible result can change these
+        // bounds without a scroll. Neither indicator changes its box size.
         const sizeObserver = new ResizeObserver(schedule);
         const visibilityObserver = new MutationObserver(schedule);
         let watching = false;
@@ -1445,8 +1626,11 @@ interface Window {
                 sizeObserver.observe(bar);
                 visibilityObserver.observe(bar, { attributes: true, attributeFilter: ['class', 'style', 'hidden', 'aria-hidden'] });
             });
+            document.querySelectorAll('form.bioageform, #phenoAgeResult, #bortzAgeResult, #continueButton')
+                .forEach(element => sizeObserver.observe(element));
             window.addEventListener('scroll', schedule, { passive: true });
             window.addEventListener('resize', schedule, { passive: true });
+            window.visualViewport?.addEventListener('resize', schedule);
             schedule();
         };
         const stop = () => {
@@ -1455,6 +1639,7 @@ interface Window {
             visibilityObserver.disconnect();
             window.removeEventListener('scroll', schedule);
             window.removeEventListener('resize', schedule);
+            window.visualViewport?.removeEventListener('resize', schedule);
             window.cancelAnimationFrame(sectionBandOffsetFrame);
             sectionBandOffsetFrame = 0;
         };
@@ -1463,7 +1648,7 @@ interface Window {
         start();
     }
 
-    function ensureBioageControlVisible(input: HTMLInputElement | HTMLSelectElement, immediate = false): void {
+    function ensureBioageControlVisible(input: HTMLInputElement | HTMLSelectElement | HTMLButtonElement, immediate = false): void {
         const reveal = () => {
             if (document.activeElement !== input || !input.isConnected) return;
             const dock = getFlowActionDock();
@@ -1551,7 +1736,9 @@ interface Window {
         });
     }
 
-    function syncBiomarkerCompletion(controller: BioageBiomarkerEntryController): void {
+    function syncBiomarkerCompletion(controller: BioageBiomarkerEntryController, edit?: EventTarget | null): void {
+        const changed = edit instanceof HTMLSelectElement ? getBiomarkerInputForUnitSelect(edit) : edit;
+        const wbcChanged = changed instanceof HTMLInputElement && changed.id === 'wbc';
         let completed = 0;
         const incompleteInputs: HTMLInputElement[] = [];
         controller.inputs.forEach(input => {
@@ -1561,8 +1748,9 @@ interface Window {
             setAttributeIfChanged(input, 'data-bioage-complete', String(isComplete));
             const card = input.closest<HTMLElement>('.biomarker-card');
             card?.classList.toggle('biomarker-card--complete', isComplete);
-            if (card && !controller.isUpdate && !controller.restoring) {
-                syncBiomarkerFieldFeel(card, input, primedBiomarkerControllers.has(controller) && isComplete && !wasComplete);
+            const checkUnit = !edit || changed === input || (wbcChanged && BIOAGE_DIFFERENTIALS.has(bioageUnitBandAliases[input.id] ?? input.id));
+            if (card && !controller.restoring && checkUnit) {
+                syncBiomarkerFieldFeel(card, input, primedBiomarkerControllers.has(controller) && isComplete && !wasComplete, controller.isUpdate);
             }
             if (isComplete) {
                 completed += 1;
@@ -1583,7 +1771,7 @@ interface Window {
             const hasOtherIncompleteInput = incompleteInputs.some(candidate => candidate !== input);
             const enterKeyHint = (controller.isUpdate
                 ? index < controller.inputs.length - 1
-                : hasOtherIncompleteInput || index < controller.inputs.length - 1)
+                : hasOtherIncompleteInput)
                 ? 'next'
                 : 'done';
             setAttributeIfChanged(input, 'enterkeyhint', enterKeyHint);
@@ -1624,7 +1812,7 @@ interface Window {
     }
 
     function refreshAllBiomarkerCompletion(): void {
-        biomarkerEntryControllers.forEach(syncBiomarkerCompletion);
+        biomarkerEntryControllers.forEach(controller => syncBiomarkerCompletion(controller));
     }
 
     function focusBiomarkerInput(input: HTMLInputElement): void {
@@ -1652,9 +1840,18 @@ interface Window {
                 ? controller.inputs.slice(0, index)
                     .find(candidate => !candidate.disabled && !isCompleteBiomarkerInput(candidate))
                 : null)
-            || getFollowingBiomarkerInput(controller, input);
+            || (controller.isUpdate ? getFollowingBiomarkerInput(controller, input) : null);
         if (!nextInput) {
+            // Blur commits the current value. Use that reading if the change
+            // handler already calculated it, or flush the pending edit once.
             input.blur();
+            if (isLiveInstrumentBound() && (document.querySelector('#continueButton.show:enabled') || flushLiveInstrument())) {
+                window.requestAnimationFrame(() => {
+                    if (document.activeElement === document.body && liveReadout?.dataset.complete === 'true') {
+                        revealBioageResult(getShownBioageResultElement(), { userInitiated: true });
+                    }
+                });
+            }
             return;
         }
 
@@ -1703,12 +1900,15 @@ interface Window {
         const params = new URLSearchParams(location.search);
         let prefilled = params.get('fake') !== '1' && hasPanelPrefill(controller.clock, params);
         const recordDraftInput = (event: Event) => {
-            if (!controller.restoring) clearStoredBiomarkerHandoff();
+            if (!controller.restoring) {
+                clearStoredBiomarkerHandoff();
+                removeSessionItem('proofTrackerTicks');
+            }
             if (!controller.restoring && event.target instanceof HTMLSelectElement && event.target.id.endsWith('Unit')) {
                 explicitUnits.add(event.target);
             }
             captureBioageDraftEdit(controller, event.target);
-            syncBiomarkerCompletion(controller);
+            syncBiomarkerCompletion(controller, event.target);
             // A fresh link wins over an older draft. Once the first edit is saved,
             // Back and reload should resume it without replaying the link's values.
             if (prefilled && saveBioageDraft(controller)) {
@@ -1730,6 +1930,12 @@ interface Window {
                 awaitingEntry = !isCompleteBiomarkerInput(input);
                 expandBiomarkerCard(input);
                 ensureBioageControlVisible(input);
+                // At the end of the page, removing a hint, error or old result
+                // can clamp scrollY mid-keystroke. Reserve only this viewport
+                // for the duration of the edit, without measuring on input.
+                if (!controller.isUpdate) {
+                    document.documentElement.style.minHeight = `${window.scrollY + window.innerHeight}px`;
+                }
             });
             const unit = controller.form.querySelector<HTMLSelectElement>(`#${input.id}Unit`);
             unit?.addEventListener('focus', () => ensureBioageControlVisible(unit));
@@ -1752,10 +1958,17 @@ interface Window {
                     flyToDomainPip(input);
                 }
             });
-            input.addEventListener('blur', () => scheduleBioageDraftSave(controller));
+            input.addEventListener('blur', () => {
+                if (!controller.isUpdate) document.documentElement.style.removeProperty('min-height');
+                scheduleBioageDraftSave(controller);
+            });
             input.addEventListener('keydown', event => {
-                if (!bioageMobileMedia.matches) return;
+                if (event.isComposing) return;
+                if (!bioageMobileMedia.matches
+                    && !(event.key === 'Enter' && isLiveInstrumentBound() && isLivePanelReady(controller))) return;
                 if (event.key === 'Tab' && !event.shiftKey) {
+                    // Keep the unit and its confirmation in keyboard order on phones too.
+                    if (input.parentElement?.querySelector('.bioage-unit-suggestion:not([hidden])')) return;
                     const nextInput = getFollowingBiomarkerInput(controller, input);
                     if (!nextInput) return;
                     event.preventDefault();
@@ -2109,6 +2322,9 @@ interface Window {
         remove('chronoPhenoDifference');
         remove('chronoBortzDifference');
         remove('biomarkerDraftKey');
+        remove('biomarkerSheet');
+        remove('bioageResultPath');
+        remove('proofPagesReturn');
     }
 
     function updateCalculateButton(): void {
@@ -2537,6 +2753,13 @@ interface Window {
     function getBioageResultRevealScrollTop(resultElement: HTMLElement): number {
         const rect = resultElement.getBoundingClientRect();
         const viewportBounds = getBioageResultViewportBounds();
+        // A large heading and a tall dock can leave the age below the visible
+        // area in landscape. Keep the heading whenever both fit.
+        const figure = getBioageResultValueContainer(resultElement)?.getBoundingClientRect();
+        if (figure && figure.bottom - rect.top > viewportBounds.height) {
+            return Math.max(0, window.scrollY + figure.top - viewportBounds.top
+                + (figure.height - viewportBounds.height) / 2);
+        }
         // Align a pending rank near the top rather than centring its temporary
         // loading state. Later reader movement must retain its own position.
         const rankPending = resultElement.querySelector('[data-bioage-result-rank][aria-busy="true"]');
@@ -2567,6 +2790,8 @@ interface Window {
         if (revealOptions.userInitiated) {
             state.rankRevealCleanup?.();
             state.revealScrollTop = null;
+            resultElement.tabIndex = -1;
+            resultElement.focus({ preventScroll: true });
         }
         if (state.revealScrollTop !== null && Math.abs(window.scrollY - state.revealScrollTop) > 2) return;
         const rankPending = resultElement.querySelector('[data-bioage-result-rank][aria-busy="true"]');
@@ -2929,10 +3154,10 @@ interface Window {
         label.textContent = `${liveInstrumentOptions?.clock} age`;
         const value = document.createElement('span');
         value.className = 'bioage-live-readout__value';
-        const completion = document.createElement('span');
-        completion.className = 'bioage-live-readout__completion';
-        completion.setAttribute('aria-hidden', 'true');
-        button.append(label, value, completion);
+        const way = document.createElement('span');
+        way.className = 'bioage-live-readout__way';
+        way.setAttribute('aria-hidden', 'true');
+        button.append(label, value, way);
         button.addEventListener('click', () => {
             const resultElement = getShownBioageResultElement();
             if (button.getAttribute('aria-disabled') !== 'true' && resultElement) {
@@ -2941,6 +3166,18 @@ interface Window {
         });
         liveReadout = button;
         return button;
+    }
+
+    function syncLiveResultPlace(): void {
+        if (liveReadout?.dataset.complete !== 'true') return;
+        const result = getShownBioageResultElement();
+        const figure = result && getBioageResultValueContainer(result);
+        if (!figure) return;
+        const rect = figure.getBoundingClientRect();
+        const bounds = getBioageResultViewportBounds();
+        const middle = rect.top + rect.height / 2;
+        setAttributeIfChanged(liveReadout, 'data-result-place',
+            middle < bounds.top ? 'above' : middle > bounds.bottom ? 'below' : 'here');
     }
 
     function syncLiveReadout(direction: number): void {
@@ -2979,8 +3216,6 @@ interface Window {
             setTextIfChanged(valueElement, valueText);
             if (direction && !prefersReducedBioageResultMotion()) pulseClass(valueElement, 'bioage-live-readout__value--changed', 230);
         }
-        const completion = readout.querySelector<HTMLElement>('.bioage-live-readout__completion');
-        if (completion) setTextIfChanged(completion, complete ? `✓ ${completed} / ${total}` : '\u00a0');
         if (liveProgress) {
             liveProgress.style.setProperty('--bioage-entry-progress', `${completed / total * 100}%`);
             liveProgress.style.setProperty('--bioage-marker-count', String(total));
@@ -2993,7 +3228,7 @@ interface Window {
             : `${options.clock} age ${valueText} years, incomplete. ${completed} of ${total} biomarkers entered. Missing biomarkers use reference values.`);
     }
 
-    function morphUnitSelect(select: HTMLSelectElement, automatic: boolean): void {
+    function morphUnitSelect(select: HTMLSelectElement): void {
         const group = select.closest<HTMLElement>('.input-group');
         const input = group?.querySelector<HTMLInputElement>('input[type="text"]');
         if (prefersReducedBioageResultMotion() || !group) return;
@@ -3006,13 +3241,7 @@ interface Window {
             { transform: 'scale(0.96)', opacity: 0.35, filter: 'blur(1.5px)' },
             { transform: 'scale(1)', opacity: 1, filter: 'blur(0)' }
         ], { duration: 280, easing });
-        pulseClass(group, automatic ? 'bioage-unit--auto' : 'bioage-unit--morph', 700);
-    }
-
-    function readUnitValues(form: HTMLFormElement): Map<HTMLSelectElement, string> {
-        const values = new Map<HTMLSelectElement, string>();
-        form.querySelectorAll<HTMLSelectElement>('#lwc-step-2 select[id$="Unit"]').forEach(select => values.set(select, select.value + '|' + select.selectedIndex));
-        return values;
+        pulseClass(group, 'bioage-unit--morph', 700);
     }
 
     function readBioageDates(form: HTMLFormElement): { birth: Date; draw: Date } | null {
@@ -3031,6 +3260,52 @@ interface Window {
 
     function hasValidDates(form: HTMLFormElement): boolean {
         return readBioageDates(form) !== null;
+    }
+
+    // A date that stops Continue is marked in its own card, the way step 2 marks
+    // a biomarker. Where that card is out of sight, the dialog still says it.
+    function showDateError(control: HTMLInputElement | HTMLSelectElement, message: string): void {
+        const card = control.closest<HTMLElement>('form[data-bioage-dates] #lwc-step-1.lwc-step--active > fieldset');
+        const step = card?.parentElement;
+        if (!card || !step) {
+            void window.customAlert(message).then(() => control.focus());
+            return;
+        }
+
+        clearDateErrors(step);
+        const error = document.createElement('p');
+        error.id = `${control.id}-error`;
+        error.className = 'bioage-biomarker-error bioage-date-error';
+        error.setAttribute('role', 'alert');
+        error.textContent = message;
+        // Directly after the control, so it stays under it when the strip stacks.
+        if (control.parentElement === card) control.after(error);
+        else card.append(error);
+        card.classList.add('has-date-error');
+        control.setAttribute('aria-invalid', 'true');
+        control.setAttribute('aria-describedby', error.id);
+        control.focus();
+        getFlowActionDock()?.ensureClear?.(control, { feedback: error, margin: 16, behavior: 'instant' });
+        pulseClass(card, 'bioage-date--nudge', 460);
+        step.addEventListener('input', onDateEdit);
+        step.addEventListener('change', onDateEdit);
+    }
+
+    // A single listener pair even when Continue is pressed repeatedly.
+    function onDateEdit(this: HTMLElement): void {
+        this.removeEventListener('input', onDateEdit);
+        this.removeEventListener('change', onDateEdit);
+        clearDateErrors(this);
+    }
+
+    function clearDateErrors(step: HTMLElement): void {
+        step.querySelectorAll('.bioage-date-error').forEach(error => {
+            const control = step.querySelector(`[aria-describedby="${error.id}"]`);
+            control?.removeAttribute('aria-invalid');
+            control?.removeAttribute('aria-describedby');
+            error.closest('fieldset')?.classList.remove('has-date-error');
+            error.remove();
+        });
     }
 
     function readChronologicalAge(form: HTMLFormElement): number {
@@ -3068,14 +3343,6 @@ interface Window {
         if (!controller || !resultElement) return false;
 
         const shown = resultElement.classList.contains('show');
-        const unitsBefore = readUnitValues(controller.form);
-        options.prepare();
-        unitsBefore.forEach((before, select) => {
-            if (select.value + '|' + select.selectedIndex !== before) {
-                morphUnitSelect(select, true);
-                scheduleBioageDraftSave(controller);
-            }
-        });
         if (!isLivePanelReady(controller)) {
             const previous = livePartialAge;
             livePartialAge = calculateIncompleteAge(controller);
@@ -3162,7 +3429,7 @@ interface Window {
                 return;
             }
             if (event.target instanceof HTMLSelectElement && /Unit$/.test(event.target.id)) {
-                morphUnitSelect(event.target, false);
+                morphUnitSelect(event.target);
             }
             scheduleLiveInstrument(true);
         });
@@ -3197,7 +3464,6 @@ interface Window {
     window.LwcBioageFlow = {
         beginCalculation,
         flushLiveInstrument,
-        canAutoCorrectUnit,
         bindLiveInstrument,
         isLiveInstrumentBound,
         readBiomarkerModelValue,
@@ -3209,6 +3475,7 @@ interface Window {
         readCrpEntry,
         restoreReportedCrp,
         hasValidDates,
+        showDateError,
         announceBioageResult,
         animateBioageResult,
         bindBiomarkerComparison,
@@ -3218,6 +3485,10 @@ interface Window {
         expandBiomarkerCard,
         getDraftStep,
         getActiveBioageDraftKey,
+        readBiomarkerSheet,
+        resumeBioageResult,
+        prepareProofReturn,
+        hasStoredBioageResult,
         shouldReloadBioageUpdate,
         getLatestBiomarkerEntry,
         getLatestBiomarkerValue,

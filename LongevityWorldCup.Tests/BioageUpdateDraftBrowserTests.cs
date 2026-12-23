@@ -100,7 +100,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
     }
 
     [Fact]
-    public async Task PrefilledCalculator_KeepsCanonicalUnitsAndStillDetectsUntouchedUnits()
+    public async Task PrefilledCalculator_KeepsCanonicalUnitsAndOffersOtherUnitsForNewEntries()
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         var page = await context.NewPageAsync();
@@ -108,6 +108,9 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await page.GotoAsync("/bortz-age?update=1&ShbgNmolL=4.5&Date=2026-09-01");
         await WaitForEntryAsync(page);
         await FillMarkerAsync(page, "albumin", "45");
+        await Assertions.Expect(page.Locator("#shbg-unit-suggestion")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#albuminUnit option:checked")).ToHaveTextAsync("g/dL");
+        await page.Locator("#albumin-unit-suggestion").ClickAsync();
         await page.Locator("#calculateBioageButton").ClickAsync();
         await Assertions.Expect(page.Locator(".bioage-partial-review")).ToBeVisibleAsync();
         await ContinueToProofsAsync(page);
@@ -306,6 +309,9 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await Assertions.Expect(page.Locator($"#{clock}AgeResult.show")).ToBeVisibleAsync();
         await ContinueToProofsAsync(page);
 
+        // Back from proofs returns to the result it left; the result's Back leads to the dashboard.
+        await page.GetByRole(AriaRole.Button, new() { Name = "Back", Exact = true }).ClickAsync();
+        await Assertions.Expect(page.Locator($"#{clock}AgeResult.show")).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Back", Exact = true }).ClickAsync();
         await page.Locator($"[data-dashboard-destination='/{otherClock}-age']").ClickAsync();
         await WaitForEntryAsync(page);
@@ -592,6 +598,232 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await page.ReloadAsync();
         await WaitForEntryAsync(page);
         await Assertions.Expect(page.Locator("#wbc")).ToHaveValueAsync("7.3");
+    }
+
+    [Theory]
+    [InlineData("pheno", 390)]
+    [InlineData("bortz", 1280)]
+    public async Task CachedProofReturn_ResumesTheResultAcrossTheRequiredReload(string clock, int width)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await SelectAthleteAsync(page);
+        await OpenCalculatorAsync(page, clock);
+        await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-09-01");
+        await FillMarkerAsync(page, "wbc", "5.2");
+        await page.Locator("#calculateBioageButton").ClickAsync();
+        await Assertions.Expect(page.Locator($"#{clock}AgeResult.show")).ToBeVisibleAsync();
+        // Let Next write its real handoff while retaining the calculated
+        // document, as a browser returning from the back/forward cache does.
+        await page.RouteAsync("**/proofs", route => route.FulfillAsync(new() { Status = 204 }));
+        await page.RunAndWaitForResponseAsync(
+            () => page.Locator("#continueButton").ClickAsync(new() { Scroll = ScrollMode.None }),
+            response => new Uri(response.Url).AbsolutePath == "/proofs");
+        await RunCachedReturnAsync(page, () => page.EvaluateAsync("""
+            () => {
+                window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}));
+                window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));
+            }
+            """));
+        await WaitForEntryAsync(page);
+        await Assertions.Expect(page.Locator($"#{clock}AgeResult.show")).ToBeVisibleAsync();
+        Assert.Null(await page.EvaluateAsync<string?>("() => sessionStorage.getItem('bioageResumeResult')"));
+    }
+
+    [Theory]
+    [InlineData("pheno", "lymphocyte")]
+    [InlineData("bortz", "lymphocyte_percentage")]
+    public async Task ProofReturn_UsesTheSelectedDifferentialUntilItsSuggestionIsAccepted(string clock, string id)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await SelectAthleteAsync(page);
+        await OpenCalculatorAsync(page, clock);
+        await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-09-01");
+        await FillMarkerAsync(page, "wbc", "6.1");
+        await FillMarkerAsync(page, id, "3.5");
+        var suggestion = page.Locator($"#{id}-unit-suggestion");
+        await Assertions.Expect(suggestion).ToHaveTextAsync("Use 10⁹/L");
+
+        foreach (var unit in new[] { "%", "10⁹/L" })
+        {
+            if (unit != "%") await suggestion.ClickAsync();
+            await page.Locator("#calculateBioageButton").ClickAsync();
+            await ContinueToProofsAsync(page);
+            var panel = await page.EvaluateAsync<JsonElement>("() => JSON.parse(sessionStorage.biomarkerData).Biomarkers[0]");
+            Assert.Equal(unit == "%" ? 3.5 : 3.5 / 6.1 * 100, panel.GetProperty("LymPc").GetDouble(), 10);
+            if (unit == "%") await ProofReviewWorkspaceBrowserTests.UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(1));
+            await Assertions.Expect(page.Locator(".biomarker-item").Filter(new() { HasText = "Lymphocytes" })
+                .Locator(".proof-tracker-value")).ToHaveTextAsync($"3.5 {unit}");
+            await Assertions.Expect(page.Locator(".biomarker-checkbox:checked")).ToHaveCountAsync(0);
+            await page.Locator(".biomarker-checkbox").First.CheckAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Back", Exact = true }).ClickAsync();
+            await Assertions.Expect(page.Locator(".bioage-partial-review")).ToBeInViewportAsync();
+            await Assertions.Expect(page.Locator($"#{id}Unit option:checked")).ToHaveTextAsync(unit);
+        }
+    }
+
+    [Fact]
+    public async Task ProofReturn_UsesConfirmedUnitsAndKeepsPagesOnlyForTheReturningTab()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true, HasTouch = true,
+            Locale = "en-US", TimezoneId = "America/Los_Angeles", ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await SelectAthleteAsync(page);
+        await OpenCalculatorAsync(page, "bortz");
+        await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-09-01");
+        await Assertions.Expect(page.Locator("#hba1cUnit")).ToHaveValueAsync("0.0915");
+        await FillMarkerAsync(page, "hba1c", "36");
+        await FillMarkerAsync(page, "crp", "<0.3 mg/dL");
+        await Assertions.Expect(page.Locator("#hba1cUnit option:checked")).ToHaveTextAsync("%");
+        await page.Locator("#hba1c-unit-suggestion").TapAsync();
+        await Assertions.Expect(page.Locator("#hba1cUnit option:checked")).ToHaveTextAsync("mmol/mol (IFCC)");
+        await page.Locator("#calculateBioageButton").ClickAsync();
+        await Assertions.Expect(page.Locator("#hba1cUnit")).ToHaveValueAsync("1");
+        await ContinueToProofsAsync(page);
+        var panel = await page.EvaluateAsync<JsonElement>("() => JSON.parse(sessionStorage.biomarkerData).Biomarkers[0]");
+        Assert.Equal(36, panel.GetProperty("Hba1cMmolMol").GetDouble());
+        Assert.Equal(3, panel.GetProperty("CrpMgL").GetDouble());
+        await ProofReviewWorkspaceBrowserTests.UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(2));
+        await Assertions.Expect(page.Locator(".proof-tracker-value")).ToHaveTextAsync(["Sep 1, 2026", "36 mmol/mol (IFCC)", "<0.3 mg/dL"]);
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        Assert.True(await page.EvaluateAsync<bool>("() => [...document.querySelectorAll('.biomarker-item')].every(row => row.scrollWidth <= row.clientWidth + 1)"));
+        await page.EvaluateAsync("document.documentElement.style.fontSize = ''");
+        var boxes = page.Locator(".biomarker-checkbox");
+        await boxes.First.CheckAsync();
+        await boxes.Nth(2).CheckAsync();
+        var sources = await page.EvaluateAsync<string[]>("() => proofPics");
+        page.Dialog += async (_, dialog) => await dialog.AcceptAsync();
+        var entries = await page.EvaluateAsync<int>("history.length");
+        for (var refresh = 0; refresh < 2; refresh++)
+        {
+            await page.ReloadAsync();
+            await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+            await Assertions.Expect(page.Locator(".biomarker-checkbox:checked")).ToHaveCountAsync(2);
+            Assert.Equal(sources, await page.EvaluateAsync<string[]>("() => proofPics"));
+            Assert.Equal(entries, await page.EvaluateAsync<int>("history.length"));
+        }
+        var duplicate = await page.RunAndWaitForPopupAsync(() => page.EvaluateAsync("() => void window.open('/proofs', '_blank')"));
+        await duplicate.WaitForLoadStateAsync();
+        await duplicate.ReloadAsync();
+        await duplicate.Locator("#proofPicInput[data-listener]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        await Assertions.Expect(duplicate.Locator(".proof-page-card")).ToHaveCountAsync(0);
+        await duplicate.CloseAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Back", Exact = true }).ClickAsync();
+        await Assertions.Expect(page.Locator(".bioage-partial-review")).ToBeInViewportAsync();
+        await Assertions.Expect(page.Locator("#hba1cUnit")).ToHaveValueAsync("1");
+
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator(".bioage-partial-review")).ToBeInViewportAsync();
+        // Opening from this document copies sessionStorage, unlike context.NewPageAsync.
+        var copy = await page.RunAndWaitForPopupAsync(() => page.EvaluateAsync("() => void window.open('/proofs', '_blank')"));
+        await copy.Locator("#proofPicInput[data-listener]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        await Assertions.Expect(copy.Locator(".proof-page-card")).ToHaveCountAsync(0);
+        await copy.CloseAsync();
+        await ContinueToProofsAsync(page);
+        await Assertions.Expect(page.Locator(".biomarker-checkbox:checked")).ToHaveCountAsync(2);
+        Assert.Equal(sources, await page.EvaluateAsync<string[]>("() => proofPics"));
+
+        // A second, immediate history return must not depend on a delayed save.
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator(".bioage-partial-review")).ToBeInViewportAsync();
+        await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-09-02");
+        await page.ReloadAsync();
+        await WaitForEntryAsync(page);
+        await Assertions.Expect(page.Locator("#blood-draw-date")).ToHaveValueAsync("2026-09-02");
+        await page.Locator("#calculateBioageButton").ClickAsync();
+        await ContinueToProofsAsync(page);
+        await Assertions.Expect(page.Locator(".proof-tracker-value").First).ToHaveTextAsync("Sep 2, 2026");
+        await Assertions.Expect(page.Locator(".biomarker-checkbox:checked")).ToHaveCountAsync(0);
+        Assert.Equal(sources, await page.EvaluateAsync<string[]>("() => proofPics"));
+    }
+
+    [Fact]
+    public async Task LeavingResult_DiscardsPagesEvenWhenStorageWasTemporarilyUnavailable()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await SelectAthleteAsync(page);
+        await OpenCalculatorAsync(page, "pheno");
+        await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-09-01");
+        await FillMarkerAsync(page, "wbc", "6.1");
+        await page.Locator("#calculateBioageButton").ClickAsync();
+        await ContinueToProofsAsync(page);
+        await ProofReviewWorkspaceBrowserTests.UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(1));
+        await page.AddInitScriptAsync("""
+            if (location.pathname === '/pheno-age' && sessionStorage.proofReturn) {
+                const open = indexedDB.open.bind(indexedDB);
+                indexedDB.open = (...args) => {
+                    if (args[0] === 'lwc-proof-keep') throw new Error('Storage is temporarily unavailable');
+                    return open(...args);
+                };
+            }
+            """);
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator(".bioage-partial-review")).ToBeInViewportAsync();
+        await page.GotoAsync("/dashboard");
+        await page.WaitForFunctionAsync("() => !sessionStorage.getItem('abandonedProofId')");
+        Assert.Equal(0, await page.EvaluateAsync<int>(ProofRecordCount));
+    }
+
+    [Fact]
+    public async Task ClosingRefreshedProofs_RemovesTheEncryptedPages()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var observer = await context.NewPageAsync();
+        await observer.GotoAsync("/health");
+        var page = await context.NewPageAsync();
+        await SelectAthleteAsync(page);
+        await page.GotoAsync("/proofs");
+        await page.Locator("#proofPicInput[data-listener]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        await ProofReviewWorkspaceBrowserTests.UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(2));
+        page.Dialog += async (_, dialog) => await dialog.AcceptAsync();
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+        Assert.Equal(1, await observer.EvaluateAsync<int>(ProofRecordCount));
+        await page.CloseAsync(new() { RunBeforeUnload = true });
+        await observer.WaitForFunctionAsync("async () => (await (" + ProofRecordCount + ")()) === 0");
+    }
+
+    private const string ProofRecordCount = """
+        () => new Promise((resolve, reject) => {
+            const open = indexedDB.open('lwc-proof-keep');
+            open.onsuccess = () => {
+                const count = open.result.transaction('pages').objectStore('pages').count();
+                count.onsuccess = () => resolve(count.result);
+                count.onerror = () => reject(count.error);
+                open.result.close();
+            };
+            open.onerror = () => reject(open.error);
+        })
+        """;
+
+    [Fact]
+    public async Task KeptProofPages_AreConsumedOnlyByTheirTabAndScope()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var first = await context.NewPageAsync();
+        var second = await context.NewPageAsync();
+        foreach (var tab in new[] { first, second })
+        {
+            await SelectAthleteAsync(tab);
+            await tab.GotoAsync("/proofs");
+            await tab.WaitForFunctionAsync("() => typeof window.keepProofPages === 'function'");
+        }
+        const string put = "image => window.keepProofPages('result:one', [image])";
+        const string take = "() => window.takeKeptProofPages('result:one')";
+        Assert.True(await first.EvaluateAsync<bool>(put, "data:image/png;base64,AAAA"));
+        Assert.True(await second.EvaluateAsync<bool>(put, "data:image/png;base64,BBBB"));
+        Assert.Empty(await first.EvaluateAsync<string[]>("() => window.takeKeptProofPages('result:other')"));
+        Assert.Equal("data:image/png;base64,AAAA", Assert.Single(await first.EvaluateAsync<string[]>(take)));
+        Assert.Empty(await first.EvaluateAsync<string[]>(take));
+        Assert.Equal("data:image/png;base64,BBBB", Assert.Single(await second.EvaluateAsync<string[]>(take)));
     }
 
     private static async Task SelectAthleteAsync(IPage page)

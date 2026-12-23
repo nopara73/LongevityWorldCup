@@ -1067,6 +1067,8 @@
             }
         }
 
+        let resumingBioageResult = false;
+
         function storePhenoResultForNextStep(biomarkerData, chronoPhenoDifference) {
             let serializedPaymentOffer = null;
             if (!isUpdate && !hasUsablePendingPaymentOffer('amateur', ['join-game', 'direct-pheno-age'])) {
@@ -1107,9 +1109,10 @@
                 && setSessionItem('bioageClock', 'pheno')
                 && (!Number.isFinite(chronoPhenoDifference) || setSessionItem('chronoPhenoDifference', chronoPhenoDifference.toFixed(2)))
                 && setSessionItem('biomarkerData', serializedBiomarkerData)
+                && setSessionItem('biomarkerSheet', bioageFlow.readBiomarkerSheet('pheno'))
                 && (!draftKey || setSessionItem('biomarkerDraftKey', draftKey))
                 && (!serializedPaymentOffer || setSessionItem(PENDING_PAYMENT_OFFER_KEY, serializedPaymentOffer))
-                && (isUpdate || window.beginApplicationEntry());
+                && (isUpdate ? bioageFlow.prepareProofReturn() : window.beginApplicationEntry());
 
             if (!stored) {
                 clearStoredBiomarkerHandoff();
@@ -1474,10 +1477,7 @@
 
             const rawValue = bloodDrawDateInput.value;
             if (!rawValue) {
-                if (!silent) {
-                    customAlert('Please enter the date when your blood was drawn.')
-                        .then(() => bloodDrawDateInput.focus());
-                }
+                if (!silent) bioageFlow.showDateError(bloodDrawDateInput, 'Please enter the date when your blood was drawn.');
                 return null;
             }
 
@@ -1485,10 +1485,7 @@
             const maxDate = bloodDrawDateInput.max ? new Date(`${bloodDrawDateInput.max}T00:00:00`) : null;
 
             if (maxDate && selectedDate > maxDate) {
-                if (!silent) {
-                    customAlert('Blood draw date cannot be in the future.')
-                        .then(() => bloodDrawDateInput.focus());
-                }
+                if (!silent) bioageFlow.showDateError(bloodDrawDateInput, 'Blood draw date cannot be in the future.');
                 return null;
             }
 
@@ -1514,51 +1511,6 @@
         function calculateResultIfResultAlreadyCalculated() {
             // The live instrument recalculates (or dims) the result itself.
             if (isResultCalculated && !bioageFlow.isLiveInstrumentBound()) hideCalculatedResult();
-        }
-
-        function correctCorrectableUnits() {
-            const parse = (id) => parseBiomarkerInput(document.getElementById(id).value);
-            const setUnit = (id, val) => {
-                const unitEl = document.getElementById(id);
-                if (!unitEl || !bioageFlow.canAutoCorrectUnit(unitEl)) return;
-
-                unitEl.value = String(val);
-                bioageFlow.updateBiomarkerExamplePlaceholder(unitEl);
-            };
-
-            // Albumin
-            const albuminValue = parse('albumin');
-            const albuminUnit = parseFloat(document.getElementById('albuminUnit').value);
-            if (albuminUnit != 0.1 && albuminValue < 6) {
-                console.warn("Albumin is too low. Correcting the unit.");
-                setUnit('albuminUnit', 0.1);
-            }
-            else if (albuminUnit != 1 && albuminValue > 10 && albuminValue < 60) {
-                console.warn("Albumin range suggests g/L.");
-                setUnit('albuminUnit', 1);
-            }
-
-            // Creatinine
-            const creatinineValue = parse('creatinine');
-            const creatinineUnit = parseFloat(document.getElementById('creatinineUnit').value);
-            if (!isNaN(creatinineValue) && creatinineUnit === 0.0113 && creatinineValue > 20) {
-                console.warn("Creatinine value suggests µmol/L. Correcting the unit.");
-                setUnit('creatinineUnit', 1);
-            } else if (!isNaN(creatinineValue) && creatinineUnit === 1 && creatinineValue < 2 && creatinineValue > 0) {
-                console.warn("Creatinine value suggests mg/dL. Correcting the unit.");
-                setUnit('creatinineUnit', 0.0113);
-            }
-
-            // Glucose
-            const glucoseValue = parse('glucose');
-            const glucoseUnit = parseFloat(document.getElementById('glucoseUnit').value);
-            if (!isNaN(glucoseValue) && glucoseUnit === 1 && glucoseValue > 30) {
-                console.warn("Glucose value suggests mg/dL. Correcting the unit.");
-                setUnit('glucoseUnit', 18.016);
-            } else if (!isNaN(glucoseValue) && glucoseUnit === 18.016 && glucoseValue < 30 && glucoseValue > 0) {
-                console.warn("Glucose value suggests mmol/L. Correcting the unit.");
-                setUnit('glucoseUnit', 1);
-            }
         }
 
         function calculateResult() {
@@ -1604,7 +1556,6 @@
                 return;
             }
 
-            correctCorrectableUnits();
             const panel = bioageFlow.readMeasuredPanel('pheno', chronologicalAgeAtTimeOfTest);
             if (!panel) return;
             const { phenoAge } = panel;
@@ -1680,7 +1631,8 @@
             document.getElementById('continueButton').classList.add('show');
             document.getElementById('continueButton').disabled = false;
             updateCalculateButton();
-            bioageFlow.animateBioageResult(resultElement, phenoAge);
+            // A result the athlete returns to is already known: it stands, without counting up again.
+            bioageFlow.animateBioageResult(resultElement, phenoAge, { instant: resumingBioageResult });
 
             isResultCalculated = true;
         }
@@ -1896,17 +1848,13 @@
             const yearSelect = document.getElementById('dob-year');
             const yearVal = yearSelect.value;
             if (!yearVal) {
-                if (!silent) {
-                    customAlert('Please select your birth year.')
-                        .then(() => yearSelect.focus());
-                }
+                if (!silent) bioageFlow.showDateError(yearSelect, 'Please select your birth year.');
                 return false;
             }
             const bd = getValidatedBloodDrawDate(silent);
             if (!bd) return false;
             if (!bioageFlow.hasValidDates(document.getElementById('phenoAgeForm'))) {
-                if (!silent) customAlert('Your birth date must be on or before your blood draw date.')
-                    .then(() => yearSelect.focus());
+                if (!silent) bioageFlow.showDateError(yearSelect, 'Your birth date must be on or before your blood draw date.');
                 return false;
             }
             return true;
@@ -2042,7 +1990,6 @@
             bioageFlow.bindLiveInstrument({
                 clock: 'pheno',
                 calculate: calculateResult,
-                prepare: correctCorrectableUnits,
                 hide: hideCalculatedResult,
                 getStep: () => lwcCurrentStep
             });
@@ -2058,6 +2005,10 @@
                     lwcSetStep(1, { focus: false });
                 }
             }
+            if (isUpdate && hasSelectedAthlete && bioageFlow.resumeBioageResult('pheno', () => {
+                resumingBioageResult = true;
+                try { calculateResult(); } finally { resumingBioageResult = false; }
+            })) return;
             bioageFlow.completeInitialView();
             if (isUpdate && hasSelectedAthlete) bioageFlow.resetUpdateModeScroll();
         }));
@@ -2093,6 +2044,8 @@
 
         window.addEventListener('pageshow', event => {
             if (event.persisted && bioageFlow.shouldReloadBioageUpdate('pheno')) {
+                // The replacement document sees a reload, not the history traversal.
+                if (bioageFlow.hasStoredBioageResult('pheno')) setSessionItem('bioageResumeResult', '1');
                 window.LwcInitialView.reload();
                 return;
             }
@@ -2130,8 +2083,6 @@
             if (!bloodDrawDate) {
                 return;
             }
-
-            correctCorrectableUnits();
 
             const year = yearInput ? parseInt(yearInput) : null;
             const month = monthInput ? parseInt(monthInput) - 1 : 11; // Convert to 0-based index
