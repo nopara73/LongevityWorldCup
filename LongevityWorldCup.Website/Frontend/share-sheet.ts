@@ -112,6 +112,7 @@ interface Window {
     function cardKind(url: URL, image: string | null, leaderboard: boolean): string {
         if (image?.startsWith("/og/athlete/")) return "athlete";
         if (image?.startsWith("/og/page/")) return "page";
+        if (image?.startsWith("/og/result/")) return "result";
         if (!image?.startsWith("/og/leaderboard.png") && !image?.startsWith("/og/league/")) return "generic";
         const emblem = leaderboard ? document.querySelector(".league-emblem") : null;
         if (emblem) return emblem.getAttribute("data-share-card") || "board";
@@ -737,7 +738,7 @@ interface Window {
     // ---- Entry points ---------------------------------------------------------
 
     function open(trigger: HTMLElement): void {
-        if (pendingNative?.trigger === trigger) return;
+        if (trigger.matches(':disabled') || pendingNative?.trigger === trigger) return;
         if (current?.trigger === trigger && sheet && !sheet.hidden) {
             close(true);
             return;
@@ -769,6 +770,9 @@ interface Window {
     }
 
     function preparePageShare(trigger: HTMLElement): void {
+        // A calculator preview sends a personal result. Only openSheet may
+        // request it, after a click or keyboard activation (never on hover).
+        if (trigger.classList.contains("bioage-result-share")) return;
         onIntent(trigger, () => {
             const payload = readPayload(trigger);
             if (payload.image && !wantsNative(payload)) void warm(payload.image).catch(() => {});

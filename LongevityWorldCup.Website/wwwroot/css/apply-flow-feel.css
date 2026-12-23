@@ -490,3 +490,39 @@ body[data-convergence-stage] #biomarker-checklist .biomarker-item > span {
     35% { transform: scale(1.22) rotate(-8deg); }
     100% { transform: none; }
 }
+
+/* ---------- A proof file that cannot be used ---------- */
+
+/* One line for each reason, under the buttons that picked the files. */
+#proofUploadSection > .upload-problem:not(:empty) {
+    margin-top: var(--lwc-space-3);
+    white-space: pre-line;
+}
+
+/* ---------- The problem field keeps its mark while it has focus ---------- */
+
+/* The last step opens the first field that needs a fix and focuses it. */
+#inputForm label:has(+ :is(input, select, textarea)[aria-invalid="true"]:focus),
+#inputForm label:has(+ .autocomplete-container input[aria-invalid="true"]:focus) {
+    color: var(--lwc-danger);
+}
+
+#inputForm :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]), select, textarea)[aria-invalid="true"]:focus {
+    border-color: var(--lwc-danger);
+    outline-color: var(--lwc-danger);
+    box-shadow: 0 0 0 3px var(--lwc-danger-soft);
+}
+
+/* Leave room between the sticky progress bar and actions for a control
+   and two lines of feedback, including at enlarged text sizes. */
+@media (max-height: 360px) and (orientation: landscape) {
+    body[data-convergence-stage] > .convergence-actions.flow-action-stack--docked {
+        padding-block: 6px calc(6px + env(safe-area-inset-bottom));
+    }
+
+    body[data-convergence-stage] > .convergence-actions.flow-action-stack--docked > .flow-action,
+    #profileUploadSection .flow-action {
+        min-height: 44px;
+        padding-block: 6px;
+    }
+}

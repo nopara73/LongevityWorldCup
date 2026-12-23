@@ -380,6 +380,53 @@ public sealed class FlowActionDockBrowserTests(
         Assert.Empty(errors);
     }
 
+    [Fact]
+    public async Task ReviewPage_KeepsHomeUnderThePointerUntilRelease()
+    {
+        await using var context = await Browser.NewContextAsync(new()
+        {
+            BaseURL = App.BaseAddress.ToString(), ViewportSize = new() { Width = 1240, Height = 520 }
+        });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/review");
+        await page.EvaluateAsync("() => document.fonts.ready");
+        const string stack = ".application-review-actions";
+        await ExpectActionStackDockedInViewportAsync(page, stack);
+        var home = page.Locator(stack + " .back-button");
+        var box = (await home.BoundingBoxAsync())!;
+        var x = box.X + box.Width / 2;
+        var y = box.Y + box.Height / 2;
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.EvaluateAsync("""
+            () => {
+                scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' });
+                window.LwcFlowActionDock.refreshNow();
+            }
+            """);
+        Assert.True(await home.EvaluateAsync<bool>("(el, p) => el.contains(document.elementFromPoint(p.x, p.y))", new { x, y }));
+
+        // Dragging out still cancels the click and releases the deferred layout.
+        await page.Mouse.MoveAsync(10, 100);
+        await page.Mouse.UpAsync();
+        await Assertions.Expect(page.Locator(stack + ":not(.flow-action-stack--docked)")).ToBeVisibleAsync();
+        Assert.Equal("/review", new Uri(page.Url).AbsolutePath);
+
+        // When the same button docks again, even its first frame should have
+        // the final hit area. Finish any entry transition before the next paint.
+        var firstBottom = await home.EvaluateAsync<double>("""
+            button => {
+                button.blur();
+                scrollTo({ top: 0, behavior: 'instant' });
+                window.LwcFlowActionDock.refreshNow();
+                for (const animation of button.parentElement.getAnimations()) animation.finish();
+                return button.getBoundingClientRect().bottom;
+            }
+            """);
+        Assert.Equal(box.Y + box.Height, firstBottom);
+    }
+
     [Theory]
     [InlineData(390, 844, 190, 860d / 721d)]
     [InlineData(1280, 720, 130, 1722d / 360d)]
