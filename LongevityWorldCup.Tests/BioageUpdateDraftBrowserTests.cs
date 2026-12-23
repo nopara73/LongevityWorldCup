@@ -100,7 +100,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
     }
 
     [Fact]
-    public async Task PrefilledCalculator_KeepsCanonicalUnitsAndStillDetectsUntouchedUnits()
+    public async Task PrefilledCalculator_KeepsCanonicalUnitsAndOffersOtherUnitsForNewEntries()
     {
         await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
         var page = await context.NewPageAsync();
@@ -108,6 +108,9 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await page.GotoAsync("/bortz-age?update=1&ShbgNmolL=4.5&Date=2026-09-01");
         await WaitForEntryAsync(page);
         await FillMarkerAsync(page, "albumin", "45");
+        await Assertions.Expect(page.Locator("#shbg-unit-suggestion")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#albuminUnit option:checked")).ToHaveTextAsync("g/dL");
+        await page.Locator("#albumin-unit-suggestion").ClickAsync();
         await page.Locator("#calculateBioageButton").ClickAsync();
         await Assertions.Expect(page.Locator(".bioage-partial-review")).ToBeVisibleAsync();
         await ContinueToProofsAsync(page);
@@ -630,8 +633,41 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         Assert.Null(await page.EvaluateAsync<string?>("() => sessionStorage.getItem('bioageResumeResult')"));
     }
 
+    [Theory]
+    [InlineData("pheno", "lymphocyte")]
+    [InlineData("bortz", "lymphocyte_percentage")]
+    public async Task ProofReturn_UsesTheSelectedDifferentialUntilItsSuggestionIsAccepted(string clock, string id)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await SelectAthleteAsync(page);
+        await OpenCalculatorAsync(page, clock);
+        await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-09-01");
+        await FillMarkerAsync(page, "wbc", "6.1");
+        await FillMarkerAsync(page, id, "3.5");
+        var suggestion = page.Locator($"#{id}-unit-suggestion");
+        await Assertions.Expect(suggestion).ToHaveTextAsync("Use 10⁹/L");
+
+        foreach (var unit in new[] { "%", "10⁹/L" })
+        {
+            if (unit != "%") await suggestion.ClickAsync();
+            await page.Locator("#calculateBioageButton").ClickAsync();
+            await ContinueToProofsAsync(page);
+            var panel = await page.EvaluateAsync<JsonElement>("() => JSON.parse(sessionStorage.biomarkerData).Biomarkers[0]");
+            Assert.Equal(unit == "%" ? 3.5 : 3.5 / 6.1 * 100, panel.GetProperty("LymPc").GetDouble(), 10);
+            if (unit == "%") await ProofReviewWorkspaceBrowserTests.UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(1));
+            await Assertions.Expect(page.Locator(".biomarker-item").Filter(new() { HasText = "Lymphocytes" })
+                .Locator(".proof-tracker-value")).ToHaveTextAsync($"3.5 {unit}");
+            await Assertions.Expect(page.Locator(".biomarker-checkbox:checked")).ToHaveCountAsync(0);
+            await page.Locator(".biomarker-checkbox").First.CheckAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Back", Exact = true }).ClickAsync();
+            await Assertions.Expect(page.Locator(".bioage-partial-review")).ToBeInViewportAsync();
+            await Assertions.Expect(page.Locator($"#{id}Unit option:checked")).ToHaveTextAsync(unit);
+        }
+    }
+
     [Fact]
-    public async Task ProofReturn_UsesCorrectedUnitsAndKeepsPagesOnlyForTheReturningTab()
+    public async Task ProofReturn_UsesConfirmedUnitsAndKeepsPagesOnlyForTheReturningTab()
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -645,6 +681,9 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await Assertions.Expect(page.Locator("#hba1cUnit")).ToHaveValueAsync("0.0915");
         await FillMarkerAsync(page, "hba1c", "36");
         await FillMarkerAsync(page, "crp", "<0.3 mg/dL");
+        await Assertions.Expect(page.Locator("#hba1cUnit option:checked")).ToHaveTextAsync("%");
+        await page.Locator("#hba1c-unit-suggestion").TapAsync();
+        await Assertions.Expect(page.Locator("#hba1cUnit option:checked")).ToHaveTextAsync("mmol/mol (IFCC)");
         await page.Locator("#calculateBioageButton").ClickAsync();
         await Assertions.Expect(page.Locator("#hba1cUnit")).ToHaveValueAsync("1");
         await ContinueToProofsAsync(page);

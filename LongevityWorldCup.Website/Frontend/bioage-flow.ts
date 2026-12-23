@@ -117,7 +117,6 @@ interface BioageBiomarkerEntryController {
 interface BioageLiveInstrumentOptions {
     clock: BioageClock;
     calculate: () => void;
-    prepare: () => void;
     hide: () => void;
     getStep: () => number;
 }
@@ -134,7 +133,6 @@ interface LwcBioageFlowApi {
     restoreReportedCrp: (report: unknown) => void;
     beginCalculation: () => void;
     flushLiveInstrument: () => boolean;
-    correctUnit: (select: HTMLSelectElement, value: number) => void;
     bindLiveInstrument: (options: BioageLiveInstrumentOptions) => void;
     isLiveInstrumentBound: () => boolean;
     readBiomarkerModelValue: (inputId: string, clock: BioageClock, useReference?: boolean) => number;
@@ -344,24 +342,101 @@ interface Window {
         fillPanelValues(clock, key => params.get(key));
     }
 
-    // A supplied panel or an explicit selection takes precedence over unit guesses.
+    // A supplied panel or an explicit selection owns its unit, including on reload.
     const explicitUnits = new WeakSet<HTMLSelectElement>();
 
-    function canAutoCorrectUnit(select: HTMLSelectElement): boolean {
-        return !explicitUnits.has(select);
+    // Display hints only. Neither scoring nor submission infers a unit from a number.
+    type BioageUnitBand = readonly [units: readonly string[], low: number, high: number, suggest?: false];
+    const BIOAGE_COUNT_UNITS = ['10⁹/L', '10³/µL'];
+    const bioageUnitBands: Readonly<Record<string, readonly BioageUnitBand[]>> = {
+        wbc: [[BIOAGE_COUNT_UNITS, 1, 50]],
+        lymphocyte: [[['%'], 5, 80], [BIOAGE_COUNT_UNITS, 0.1, 10]],
+        neutrophil_percentage: [[['%'], 15, 95], [BIOAGE_COUNT_UNITS, 0.3, 30]],
+        monocyte_percentage: [[['%'], 1.5, 30], [BIOAGE_COUNT_UNITS, 0.02, 3]],
+        rbc: [[['10¹²/L', '10⁶/µL'], 2, 8]],
+        mcv: [[['fL'], 50, 150]],
+        mch: [[['pg'], 15, 50]],
+        rdw: [[['%'], 8, 30]],
+        albumin: [[['g/L'], 10, 69], [['g/dL'], 1, 6.9]],
+        alt: [[['U/L'], 4, 2000], [['µkat/L'], 0.05, 3]],
+        alp: [[['U/L'], 15, 2000], [['µkat/L'], 0.2, 5]],
+        ggt: [[['U/L'], 3, 2000], [['µkat/L'], 0.03, 2.9]],
+        urea: [[['Urea (mmol/L)'], 1, 40], [['Urea (mg/dL)'], 10, 240], [['BUN (mg/dL)'], 7.5, 110]],
+        creatinine: [[['µmol/L'], 20, 1500], [['mg/dL'], 0.2, 15]],
+        cystatin_c: [[['mg/L'], 0.3, 8], [['mg/dL'], 0.02, 0.29]],
+        glucose: [[['mmol/L'], 2, 30], [['mg/dL'], 30, 600]],
+        hba1c: [[['mmol/mol (IFCC)'], 15, 200], [['%'], 3, 20], [['eAG (mmol/L)'], 3, 30, false], [['eAG (mg/dL)'], 50, 500, false]],
+        cholesterol: [[['mmol/L'], 1, 15], [['mg/dL'], 50, 600]],
+        apoa1: [[['g/L'], 0.3, 4], [['mg/dL'], 30, 400]],
+        crp: [[['mg/L'], 0.01, 300], [['mg/dL'], 0.001, 30]],
+        shbg: [[['nmol/L'], 5, 250], [['µg/dL'], 0.15, 8]],
+        vitamin_d: [[['nmol/L'], 10, 400], [['ng/mL', 'µg/L'], 4, 160]]
+    };
+    const bioageUnitBandAliases: Readonly<Record<string, string>> = { lymphocyte_percentage: 'lymphocyte', ap: 'alp', rcdw: 'rdw' };
+    const BIOAGE_DIFFERENTIALS = new Set(['lymphocyte', 'neutrophil_percentage', 'monocyte_percentage']);
+
+    function unitHint(input: HTMLInputElement, select: HTMLSelectElement): HTMLOptionElement | 'far' | null {
+        const field = bioageUnitBandAliases[input.id] ?? input.id;
+        const bands = bioageUnitBands[field];
+        const text = input.value.trim();
+        const value = parseBiomarkerInput(text);
+        if (!bands || !Number.isFinite(value) || !value || /[.,]$/.test(text)) return null;
+
+        const label = select.selectedOptions[0]?.text;
+        const selected = bands.find(([units]) => units.includes(label ?? ''));
+        if (!selected) return null;
+        const differential = BIOAGE_DIFFERENTIALS.has(field);
+        const wbc = differential ? document.querySelector<HTMLInputElement>('#wbc')?.value.trim() : undefined;
+        const total = parseBiomarkerInput(wbc);
+        const fits = ([units, low, high]: BioageUnitBand) => value >= low && value <= high
+            && !(differential && units === BIOAGE_COUNT_UNITS && total > 0 && value >= total);
+        if (fits(selected)) return null;
+        if (explicitUnits.has(select)) return 'far';
+
+        const alternatives = bands.filter(fits);
+        const candidate = alternatives[0];
+        if (!candidate || alternatives.length !== 1 || candidate[3] === false) return 'far';
+        const [units] = candidate;
+        // Counts need a total from this draw. Match its notation, since both
+        // count options and % have the same numeric option value.
+        if (differential && units === BIOAGE_COUNT_UNITS) {
+            if (!wbc || /[.,]$/.test(wbc) || !(total > value)) return 'far';
+            const notation = document.querySelector<HTMLSelectElement>('#wbcUnit')?.selectedOptions[0]?.text;
+            return Array.from(select.options).find(option => option.text === notation) ?? 'far';
+        }
+        if (units.length !== 1) return 'far';
+        return Array.from(select.options).find(option => option.text === units[0]) ?? 'far';
     }
 
-    function correctUnit(select: HTMLSelectElement, value: number): void {
-        if (!canAutoCorrectUnit(select)) return;
-        select.value = String(value);
-        updateBiomarkerExamplePlaceholder(select);
-        // Automatic corrections do not fire change. Save only this unit, without
-        // marking it as a manual choice or copying calculated values into blanks.
-        for (const controller of biomarkerEntryControllers.values()) {
-            if (!controller.isUpdate || controller.form !== select.form) continue;
-            controller.draftFields[select.id] = { value: select.value, selectedIndex: select.selectedIndex };
-            scheduleBioageDraftSave(controller);
+    function syncUnitSuggestion(input: HTMLInputElement, select: HTMLSelectElement, option: HTMLOptionElement | null): void {
+        const id = input.id + '-unit-suggestion';
+        let button = document.getElementById(id) as HTMLButtonElement | null;
+        if (!option) {
+            if (button && !button.hidden) button.hidden = true;
+            return;
         }
+        if (!button) {
+            button = document.createElement('button');
+            button.type = 'button';
+            button.id = id;
+            button.className = 'bioage-unit-suggestion';
+            button.addEventListener('focus', function () { ensureBioageControlVisible(this); });
+            button.addEventListener('click', function () {
+                const current = unitHint(input, select);
+                if (!(current instanceof HTMLOptionElement) || current.text !== this.value) return;
+                select.selectedIndex = current.index;
+                select.dispatchEvent(new Event('input', { bubbles: true }));
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+                select.focus({ preventScroll: true });
+            });
+            select.after(button);
+        }
+        if (button.value !== option.text) {
+            button.value = option.text;
+            button.textContent = 'Use ' + option.text;
+            button.setAttribute('aria-label', button.textContent + ' for ' + getBiomarkerLabel(input));
+        }
+        if (button.hidden) button.hidden = false;
     }
 
     function fillPanelValues(clock: BioageClock, read: (key: string) => unknown): void {
@@ -1026,7 +1101,7 @@ interface Window {
         return biomarkerEntryControllers.get(clock)?.draftKey || null;
     }
 
-    // Use the same field map as readMeasuredPanel, after any unit correction.
+    // Use the same field map as readMeasuredPanel, with the selected unit.
     // Keep the spelling on the report (including CRP bounds and decimal commas).
     function readBiomarkerSheet(clock: BioageClock): string {
         const fields: Record<string, string> = {};
@@ -1249,7 +1324,10 @@ interface Window {
         if (!field || !control || !form.contains(control)) return;
 
         if (control instanceof HTMLSelectElement) {
+            // The raw draft supersedes the canonical proof handoff, including
+            // whether the athlete had actually chosen this unit.
             if (field.manualUnit === true) explicitUnits.add(control);
+            else explicitUnits.delete(control);
             const selectedIndex = Number(field.selectedIndex);
             // Unit labels can share a value. Retain the exact option when it
             // still matches, and follow the saved value when options move.
@@ -1464,33 +1542,21 @@ interface Window {
         });
     }
 
-    // A value far from the lab's usual range for the chosen unit is usually a
-    // unit mix-up, so the field nudges its unit cap instead of scolding.
-    const BIOAGE_FAR_RANGE_FACTOR: Record<string, number> = { crp: 60 };
-    function isBiomarkerValueFarFromExample(input: HTMLInputElement): boolean {
-        const raw = input.value.trim();
-        if (raw === '') return false;
-        const value = Number(raw);
-        if (!Number.isFinite(value)) return false;
-        if (value < 0) return true;
-        const example = Number.parseFloat(input.placeholder || '');
-        if (!Number.isFinite(example) || example <= 0 || value === 0) return false;
-        const factor = BIOAGE_FAR_RANGE_FACTOR[input.id] ?? 10;
-        const ratio = value / example;
-        return ratio > factor || ratio < 1 / factor;
-    }
-
     function pulseClass(element: Element, className: string, durationMs: number): void {
-        if (prefersReducedBioageResultMotion()) return;
-        element.classList.remove(className);
-        // Restart the animation when the same reaction repeats.
-        void (element as HTMLElement).offsetWidth;
+        // One WBC edit can change several differential hints. Let active
+        // pulses finish instead of forcing a layout to restart each one.
+        if (prefersReducedBioageResultMotion() || element.classList.contains(className)) return;
         element.classList.add(className);
         window.setTimeout(() => element.classList.remove(className), durationMs);
     }
 
-    function syncBiomarkerFieldFeel(card: HTMLElement, input: HTMLInputElement, justCompleted: boolean): void {
-        const far = isBiomarkerValueFarFromExample(input);
+    function syncBiomarkerFieldFeel(card: HTMLElement, input: HTMLInputElement, justCompleted: boolean, isUpdate: boolean): void {
+        const select = document.getElementById(input.id + 'Unit');
+        if (!(select instanceof HTMLSelectElement)) return;
+        const hint = unitHint(input, select);
+        syncUnitSuggestion(input, select, hint instanceof HTMLOptionElement ? hint : null);
+        if (isUpdate) return;
+        const far = hint === 'far';
         const wasFar = card.dataset.bioageRange === 'far';
         if (far) setAttributeIfChanged(card, 'data-bioage-range', 'far');
         else delete card.dataset.bioageRange;
@@ -1564,7 +1630,7 @@ interface Window {
         start();
     }
 
-    function ensureBioageControlVisible(input: HTMLInputElement | HTMLSelectElement, immediate = false): void {
+    function ensureBioageControlVisible(input: HTMLInputElement | HTMLSelectElement | HTMLButtonElement, immediate = false): void {
         const reveal = () => {
             if (document.activeElement !== input || !input.isConnected) return;
             const dock = getFlowActionDock();
@@ -1652,7 +1718,9 @@ interface Window {
         });
     }
 
-    function syncBiomarkerCompletion(controller: BioageBiomarkerEntryController): void {
+    function syncBiomarkerCompletion(controller: BioageBiomarkerEntryController, edit?: EventTarget | null): void {
+        const changed = edit instanceof HTMLSelectElement ? getBiomarkerInputForUnitSelect(edit) : edit;
+        const wbcChanged = changed instanceof HTMLInputElement && changed.id === 'wbc';
         let completed = 0;
         const incompleteInputs: HTMLInputElement[] = [];
         controller.inputs.forEach(input => {
@@ -1662,8 +1730,9 @@ interface Window {
             setAttributeIfChanged(input, 'data-bioage-complete', String(isComplete));
             const card = input.closest<HTMLElement>('.biomarker-card');
             card?.classList.toggle('biomarker-card--complete', isComplete);
-            if (card && !controller.isUpdate && !controller.restoring) {
-                syncBiomarkerFieldFeel(card, input, primedBiomarkerControllers.has(controller) && isComplete && !wasComplete);
+            const checkUnit = !edit || changed === input || (wbcChanged && BIOAGE_DIFFERENTIALS.has(bioageUnitBandAliases[input.id] ?? input.id));
+            if (card && !controller.restoring && checkUnit) {
+                syncBiomarkerFieldFeel(card, input, primedBiomarkerControllers.has(controller) && isComplete && !wasComplete, controller.isUpdate);
             }
             if (isComplete) {
                 completed += 1;
@@ -1725,7 +1794,7 @@ interface Window {
     }
 
     function refreshAllBiomarkerCompletion(): void {
-        biomarkerEntryControllers.forEach(syncBiomarkerCompletion);
+        biomarkerEntryControllers.forEach(controller => syncBiomarkerCompletion(controller));
     }
 
     function focusBiomarkerInput(input: HTMLInputElement): void {
@@ -1812,7 +1881,7 @@ interface Window {
                 explicitUnits.add(event.target);
             }
             captureBioageDraftEdit(controller, event.target);
-            syncBiomarkerCompletion(controller);
+            syncBiomarkerCompletion(controller, event.target);
             // A fresh link wins over an older draft. Once the first edit is saved,
             // Back and reload should resume it without replaying the link's values.
             if (prefilled && saveBioageDraft(controller)) {
@@ -1860,6 +1929,8 @@ interface Window {
             input.addEventListener('keydown', event => {
                 if (!bioageMobileMedia.matches) return;
                 if (event.key === 'Tab' && !event.shiftKey) {
+                    // Keep the unit and its confirmation in keyboard order on phones too.
+                    if (input.parentElement?.querySelector('.bioage-unit-suggestion:not([hidden])')) return;
                     const nextInput = getFollowingBiomarkerInput(controller, input);
                     if (!nextInput) return;
                     event.preventDefault();
@@ -3064,7 +3135,7 @@ interface Window {
             : `${options.clock} age ${valueText} years, incomplete. ${completed} of ${total} biomarkers entered. Missing biomarkers use reference values.`);
     }
 
-    function morphUnitSelect(select: HTMLSelectElement, automatic: boolean): void {
+    function morphUnitSelect(select: HTMLSelectElement): void {
         const group = select.closest<HTMLElement>('.input-group');
         const input = group?.querySelector<HTMLInputElement>('input[type="text"]');
         if (prefersReducedBioageResultMotion() || !group) return;
@@ -3077,13 +3148,7 @@ interface Window {
             { transform: 'scale(0.96)', opacity: 0.35, filter: 'blur(1.5px)' },
             { transform: 'scale(1)', opacity: 1, filter: 'blur(0)' }
         ], { duration: 280, easing });
-        pulseClass(group, automatic ? 'bioage-unit--auto' : 'bioage-unit--morph', 700);
-    }
-
-    function readUnitValues(form: HTMLFormElement): Map<HTMLSelectElement, string> {
-        const values = new Map<HTMLSelectElement, string>();
-        form.querySelectorAll<HTMLSelectElement>('#lwc-step-2 select[id$="Unit"]').forEach(select => values.set(select, select.value + '|' + select.selectedIndex));
-        return values;
+        pulseClass(group, 'bioage-unit--morph', 700);
     }
 
     function readBioageDates(form: HTMLFormElement): { birth: Date; draw: Date } | null {
@@ -3139,14 +3204,6 @@ interface Window {
         if (!controller || !resultElement) return false;
 
         const shown = resultElement.classList.contains('show');
-        const unitsBefore = readUnitValues(controller.form);
-        options.prepare();
-        unitsBefore.forEach((before, select) => {
-            if (select.value + '|' + select.selectedIndex !== before) {
-                morphUnitSelect(select, true);
-                scheduleBioageDraftSave(controller);
-            }
-        });
         if (!isLivePanelReady(controller)) {
             const previous = livePartialAge;
             livePartialAge = calculateIncompleteAge(controller);
@@ -3233,7 +3290,7 @@ interface Window {
                 return;
             }
             if (event.target instanceof HTMLSelectElement && /Unit$/.test(event.target.id)) {
-                morphUnitSelect(event.target, false);
+                morphUnitSelect(event.target);
             }
             scheduleLiveInstrument(true);
         });
@@ -3268,7 +3325,6 @@ interface Window {
     window.LwcBioageFlow = {
         beginCalculation,
         flushLiveInstrument,
-        correctUnit,
         bindLiveInstrument,
         isLiveInstrumentBound,
         readBiomarkerModelValue,
