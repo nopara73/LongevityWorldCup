@@ -1129,14 +1129,23 @@ interface Window {
 
     function resumeBioageResult(clock: BioageClock, calculate: () => void): boolean {
         const historyReturn = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+        const reload = historyReturn?.type === 'reload' && getSessionItem('proofReloadPath') === location.pathname + location.search;
+        const pages = getSessionItem(reload ? 'proofReload' : 'proofReturn');
         const resume = hasStoredBioageResult(clock)
-            && (getSessionItem('bioageResumeResult') === '1' || historyReturn?.type === 'back_forward');
-        const pages = getSessionItem('proofReturn');
+            && (getSessionItem('bioageResumeResult') === '1' || historyReturn?.type === 'back_forward' || (reload && !!pages));
         removeSessionItem('proofReturn');
         removeSessionItem('bioageResumeResult');
+        if (reload) {
+            removeSessionItem('proofReload');
+            removeSessionItem('proofReloadPath');
+        }
+        // Editing a number invalidates the result, but the pages still belong to
+        // this draft. Keep them through a refresh while the athlete is checking it.
+        if (pages && (resume || reload)) {
+            returningPages = pages;
+            discardAbandonedProofs(pages);
+        }
         if (!resume) return false;
-        returningPages = pages;
-        if (pages) discardAbandonedProofs(pages);
         calculate();
         completeInitialView();
         const result = document.getElementById(clock + 'AgeResult');
@@ -1155,10 +1164,14 @@ interface Window {
             const id: unknown = JSON.parse(pages)?.id;
             if (typeof id !== 'string') return;
             let db: IDBDatabase | undefined;
+            let refreshing = !('onpageswap' in window);
+            window.addEventListener('pageswap', event => { refreshing = event.activation?.navigationType === 'reload'; });
             window.addEventListener('pagehide', () => {
                 returningPages = null;
                 try {
                     if (getSessionItem('proofPagesReturn') === pages) return;
+                    if (refreshing && setSessionItem('proofReloadPath', location.pathname + location.search)
+                        && setSessionItem('proofReload', pages)) return;
                     removeSessionItem('proofTrackerTicks');
                     // The next document can finish an interrupted delete with
                     // this opaque ID alone. Never carry the key on abandonment.

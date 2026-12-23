@@ -106,7 +106,9 @@ declare const applicationProfilePending: boolean;
     // Keep proof and portrait files in the same document when the browser's
     // Back button is used. Never replay a stage from an earlier application.
     function bindProofHistory(current: () => number, move: (stage: number) => void): void {
-        const id = performance.timeOrigin;
+        // A restored application still owns the adjacent photo and proof entries.
+        const id = current() >= 4 && history.state?.stage === current() && history.state?.application
+            ? history.state.application : performance.timeOrigin;
         const next = document.getElementById('nextButton') as HTMLButtonElement;
         next.addEventListener('click', () => {
             const stage = current();

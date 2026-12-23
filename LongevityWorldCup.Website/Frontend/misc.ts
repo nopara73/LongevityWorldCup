@@ -2,6 +2,17 @@
 // or closed before its transaction committed. A normal visit never opens a DB.
 function finishAbandonedProofDeletion(): void {
     try {
+        // Only a reload of the same screen may claim a refresh handoff.
+        const path = sessionStorage.getItem('proofReloadPath');
+        if (path && (path !== location.pathname + location.search
+            || (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type !== 'reload')) {
+            const raw = sessionStorage.getItem('proofReload');
+            sessionStorage.removeItem('proofReload');
+            sessionStorage.removeItem('proofReloadPath');
+            sessionStorage.removeItem('proofTrackerTicks');
+            const abandoned = JSON.parse(raw || 'null')?.id;
+            if (typeof abandoned === 'string') sessionStorage.setItem('abandonedProofId', abandoned);
+        }
         const id = sessionStorage.getItem('abandonedProofId');
         if (!id) return;
         const done = () => {

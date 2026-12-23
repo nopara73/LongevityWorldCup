@@ -1,7 +1,10 @@
 interface ResultProofReturn {
     labels: string[];
     checked: string[];
-    changed: (labels: Map<string, string>) => void;
+    portrait?: string | undefined;
+    stage: number;
+    save: () => Promise<boolean>;
+    changed: (labels: Map<string, string>) => Promise<boolean>;
     hasUnsubmittedProofs: () => boolean;
     finish: () => void;
 }
@@ -62,8 +65,10 @@ interface ProofHelpersWindowApi {
     getSubProofInstructionsInnerHTML: () => string;
     isAthletePro: (athlete: unknown) => boolean;
     getProofChecklistLabelsFromSession: () => string[];
-    keepProofPages: (scope: string, pages: readonly string[], labels?: readonly string[]) => Promise<boolean>;
+    keepProofPages: (scope: string, pages: readonly string[], labels?: readonly string[], portrait?: string) => Promise<boolean>;
     prepareResultProofs: (name: string, images: string[], tracker: HTMLElement, submit: HTMLButtonElement) => Promise<ResultProofReturn>;
+    prepareApplicationProofs: (images: string[], tracker: HTMLElement, submit: HTMLButtonElement,
+        application: { portrait: () => string | null; stage: () => number }) => Promise<ResultProofReturn>;
     returnFromProofs?: () => Promise<void>;
     takeKeptProofPages: (scope: string, labels?: string[]) => Promise<string[]>;
     setupProofUploadHTML: (
@@ -428,14 +433,23 @@ window.clearProofRedactionDraft = async scope => {
     try { sessionStorage.removeItem(await proofMaskStorageKey(scope)); } catch { /* Storage may be disabled. */ }
 };
 
-// The page list can exceed sessionStorage by many megabytes. Store only the
-// current, flattened images. The random key stays in the owning document except
-// for the two navigation handoffs. Duplicating either open tab cannot claim it.
+// Each image is sealed separately. Keep one encrypted record per draft, so
+// changing a mask does not re-encode the other pages. Only pass its key to
+// the next document as the owning document leaves, never to an opener's copy.
 interface ProofTicket { id: string; secret: number[]; }
-interface ProofSnapshot { pages: string[]; labels: string[]; }
-const tickets = new Map<string, ProofTicket>();
+interface ProofSnapshot { pages: string[]; labels: string[]; portrait?: string | undefined; }
+interface SealedProofs { pages: Blob[]; portrait?: Blob; }
+interface ProofBackup {
+    ticket: ProofTicket;
+    snapshot: ProofSnapshot;
+    sealed?: SealedProofs;
+    ready: Promise<boolean>;
+}
+const backups = new Map<string, ProofBackup>();
 const proofKeepLifetime = 60 * 60 * 1000;
 
+// An open connection lets the tab start a synchronous delete when closed.
+let proofConnection: IDBDatabase | undefined;
 function openProofKeep(): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
         const request = indexedDB.open('lwc-proof-keep', 1);
@@ -455,8 +469,8 @@ function openProofKeep(): Promise<IDBDatabase> {
     });
 }
 
-async function proofStore(action: (store: IDBObjectStore) => IDBRequest | void): Promise<unknown> {
-    const db = await openProofKeep();
+async function proofStore(action: (store: IDBObjectStore) => IDBRequest | void, restoring = false): Promise<unknown> {
+    const db = proofConnection || await openProofKeep();
     try {
         const transaction = db.transaction('pages', 'readwrite');
         const store = transaction.objectStore('pages');
@@ -477,65 +491,141 @@ async function proofStore(action: (store: IDBObjectStore) => IDBRequest | void):
             };
         });
     } finally {
-        db.close();
+        // A restore registers its backup only after the read and decryption.
+        if ((!backups.size && !restoring) || (proofConnection && proofConnection !== db)) {
+            if (proofConnection === db) proofConnection = undefined;
+            db.close();
+        } else if (!proofConnection) {
+            proofConnection = db;
+            db.onversionchange = db.onclose = () => {
+                if (proofConnection === db) proofConnection = undefined;
+                db.close();
+            };
+        }
     }
 }
 
+function deleteProofRecord(id: string): void {
+    // A last-page removal or successful submission can be followed immediately
+    // by navigation. Let the next document finish the delete if necessary.
+    try { sessionStorage.setItem('abandonedProofId', id); } catch { /* Best effort. */ }
+    void proofStore(store => store.delete(id)).then(() => {
+        if (getProofSessionItem('abandonedProofId') === id) sessionStorage.removeItem('abandonedProofId');
+    }).catch(() => { /* The next page will retry. */ });
+}
+
 function discardProofPages(scope: string): void {
-    const ticket = tickets.get(scope);
-    tickets.delete(scope);
-    if (ticket) void proofStore(store => store.delete(ticket.id)).catch(() => {});
+    const backup = backups.get(scope);
+    backups.delete(scope);
+    if (backup) deleteProofRecord(backup.ticket.id);
 }
 
-function proofCipher(scope: string, ticket: ProofTicket) {
-    // Every snapshot gets a fresh key and nonce. Neither owner nor file names
-    // appear in the database, and a different athlete cannot open this snapshot.
-    const algorithm = { name: 'AES-GCM', iv: new TextEncoder().encode(ticket.id),
-        additionalData: new TextEncoder().encode(scope) };
-    const key = crypto.subtle.importKey('raw', new Uint8Array(ticket.secret), 'AES-GCM', false, ['encrypt', 'decrypt']);
-    return { algorithm, key };
+async function proofCipher(scope: string, ticket: ProofTicket) {
+    const key = await crypto.subtle.importKey('raw', new Uint8Array(ticket.secret), 'AES-GCM', false, ['encrypt', 'decrypt']);
+    const additionalData = new TextEncoder().encode(scope);
+    return {
+        async seal(page: string, label: string): Promise<Blob> {
+            const iv = crypto.getRandomValues(new Uint8Array(12));
+            const bytes = new TextEncoder().encode(JSON.stringify([page, label]));
+            const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, key, bytes);
+            return new Blob([iv, encrypted]);
+        },
+        async open(blob: Blob): Promise<[string, string]> {
+            const data = await blob.arrayBuffer();
+            const bytes = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(0, 12), additionalData }, key, data.slice(12));
+            const [source, label] = JSON.parse(new TextDecoder().decode(bytes));
+            if (typeof source !== 'string' || !source.startsWith('data:image/') || typeof label !== 'string') throw new Error('Invalid proof');
+            return [source, label];
+        }
+    };
 }
 
-window.keepProofPages = async (scope, pages, labels = []) => {
-    discardProofPages(scope);
-    if (!pages.length) return false;
+window.keepProofPages = async (scope, pages, labels = [], portrait) => {
+    if (!pages.length) {
+        discardProofPages(scope);
+        return false;
+    }
+    const previous = backups.get(scope);
+    if (previous && previous.snapshot.portrait === portrait && previous.snapshot.pages.length === pages.length
+        && pages.every((page, i) => previous.snapshot.pages[i] === page && previous.snapshot.labels[i] === labels[i])) return previous.ready;
     try {
-        const ticket = { id: Date.now() + ':' + crypto.randomUUID(),
+        const ticket = previous?.ticket || { id: Date.now() + ':' + crypto.randomUUID(),
             secret: Array.from(crypto.getRandomValues(new Uint8Array(32))) };
-        tickets.set(scope, ticket);
-        const { algorithm, key } = proofCipher(scope, ticket);
-        const bytes = new TextEncoder().encode(JSON.stringify({ pages, labels }));
-        const ciphertext = await crypto.subtle.encrypt(algorithm, await key, bytes);
-        // A removal, new mask or successful submit invalidates pending saves.
-        if (tickets.get(scope) !== ticket) return false;
-        await proofStore(store => tickets.get(scope) === ticket ? store.put(ciphertext, ticket.id) : undefined);
-        return tickets.get(scope) === ticket;
+        const snapshot = { pages: [...pages], labels: [...labels], portrait };
+        const backup: ProofBackup = { ticket, snapshot, ready: Promise.resolve(false) };
+        backups.set(scope, backup);
+        backup.ready = (async () => {
+            const cipher = await proofCipher(scope, ticket);
+            const sealed: SealedProofs = { pages: [] };
+            // Work one page at a time even for a large PDF.
+            for (const [i, source] of snapshot.pages.entries()) {
+                if (backups.get(scope) !== backup) return false;
+                const index = previous?.snapshot.pages.indexOf(source) ?? -1;
+                const cached = previous?.snapshot.labels[index] === labels[i] && previous?.sealed?.pages[index];
+                sealed.pages.push(cached || await cipher.seal(source, labels[i] || ''));
+            }
+            if (portrait) sealed.portrait = (previous?.snapshot.portrait === portrait && previous.sealed?.portrait)
+                || await cipher.seal(portrait, '');
+            if (backups.get(scope) !== backup) return false;
+            await proofStore(store => backups.get(scope) === backup ? store.put(sealed, ticket.id) : undefined);
+            if (backups.get(scope) !== backup) return false;
+            backup.sealed = sealed;
+            return true;
+        })().catch(() => {
+            if (backups.get(scope) === backup) discardProofPages(scope);
+            return false;
+        });
+        return backup.ready;
     } catch {
+        discardProofPages(scope);
         return false;
     }
 };
 
-async function readProofPages(scope: string, ticket: ProofTicket): Promise<ProofSnapshot | null> {
+async function readProofPages(scope: string, ticket: ProofTicket, consume: boolean): Promise<ProofSnapshot | null> {
     if (typeof ticket.id !== 'string' || !Array.isArray(ticket.secret) || ticket.secret.length !== 32) return null;
-    const ciphertext = await proofStore(store => {
+    const record = await proofStore(store => {
         const request = store.get(ticket.id);
-        store.delete(ticket.id);
+        if (consume) store.delete(ticket.id);
         return request;
-    });
-    if (!(ciphertext instanceof ArrayBuffer)) return null;
-    const { algorithm, key } = proofCipher(scope, ticket);
-    const bytes = await crypto.subtle.decrypt(algorithm, await key, ciphertext);
-    const snapshot: ProofSnapshot = JSON.parse(new TextDecoder().decode(bytes));
-    if (!Array.isArray(snapshot.pages) || snapshot.pages.length > maxProofImages
-        || !snapshot.pages.every(page => typeof page === 'string' && page.startsWith('data:image/'))) return null;
-    return snapshot;
+    }, !consume);
+    if (!record) return null;
+    try {
+        // Accept an in-progress Back handoff created before refresh support.
+        if (record instanceof ArrayBuffer) {
+            const key = await crypto.subtle.importKey('raw', new Uint8Array(ticket.secret), 'AES-GCM', false, ['decrypt']);
+            const bytes = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: new TextEncoder().encode(ticket.id),
+                additionalData: new TextEncoder().encode(scope) }, key, record);
+            const old: ProofSnapshot = JSON.parse(new TextDecoder().decode(bytes));
+            if (!Array.isArray(old.pages) || old.pages.length > maxProofImages
+                || !old.pages.every(page => typeof page === 'string' && page.startsWith('data:image/'))) return null;
+            return old;
+        }
+        const sealed = record as SealedProofs;
+        if (!Array.isArray(sealed.pages) || sealed.pages.length > maxProofImages) return null;
+        const cipher = await proofCipher(scope, ticket);
+        const snapshot: ProofSnapshot = { pages: [], labels: [] };
+        for (const page of sealed.pages) {
+            const [source, label] = await cipher.open(page);
+            snapshot.pages.push(source);
+            snapshot.labels.push(label);
+        }
+        if (sealed.portrait) snapshot.portrait = (await cipher.open(sealed.portrait))[0];
+        if (!consume) backups.set(scope, { ticket, sealed, snapshot, ready: Promise.resolve(true) });
+        return snapshot;
+    } catch {
+        // A changed identity or draft must never adopt someone else's pages.
+        return null;
+    } finally {
+        if (!consume && !backups.has(scope)) deleteProofRecord(ticket.id);
+    }
 }
 
 window.takeKeptProofPages = async (scope, labels) => {
-    const ticket = tickets.get(scope);
-    if (!ticket) return [];
-    tickets.delete(scope);
-    const snapshot = await readProofPages(scope, ticket);
+    const backup = backups.get(scope);
+    if (!backup || !await backup.ready || backups.get(scope) !== backup) return [];
+    backups.delete(scope);
+    const snapshot = await readProofPages(scope, backup.ticket, true);
     if (!snapshot) return [];
     labels?.push(...snapshot.labels);
     return snapshot.pages;
@@ -558,21 +648,26 @@ function rememberTicks(tracker: HTMLElement): void {
     } catch { /* A full session must not block file handling. */ }
 }
 
-window.prepareResultProofs = async (name, images, tracker, submit) => {
-    const path = proofResultPath(name);
-    const scope = getProofSessionItem('biomarkerDraftKey') || 'result:' + name;
-    const raw = getProofSessionItem('proofPagesReturn');
-    const labels: string[] = [];
+// A duplicate can inherit sessionStorage at any time. Publish the ticket only
+// on pagehide, after a cancelled refresh can no longer interrupt the owner.
+async function prepareProofDraft(scope: string, images: string[], tracker: HTMLElement, submit: HTMLButtonElement,
+    application?: { portrait: () => string | null; stage: () => number }): Promise<ResultProofReturn> {
+    const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+    const path = location.pathname + location.search;
+    const reload = navigation?.type === 'reload' && getProofSessionItem('proofReloadPath') === path;
+    const raw = reload ? getProofSessionItem('proofReload') : !application && getProofSessionItem('proofPagesReturn');
+    let restored: ProofSnapshot | null = null;
     let checked: string[] = [];
-    // Next writes this only for a return. Consume it before enabling the form.
-    // Leave the ticket available to InitialView's Retry if the read itself fails.
-    if (raw && path) {
-        let ticket: ProofTicket | null = null;
+    let stage = 0;
+    if (raw) {
+        let ticket: (ProofTicket & { stage?: number }) | null = null;
         try { ticket = JSON.parse(raw); } catch { /* Ignore invalid session data. */ }
         if (ticket) {
-            tickets.set(scope, ticket);
-            images.push(...await window.takeKeptProofPages(scope, labels));
-            if (images.length) {
+            // Keep the handoff available for InitialView's Retry on a storage error.
+            restored = await readProofPages(scope, ticket, false);
+            if (restored) {
+                stage = ticket.stage || 0;
+                images.push(...restored.pages);
                 try {
                     const ticks = JSON.parse(getProofSessionItem('proofTrackerTicks') || 'null');
                     if (ticks?.sheet === getProofSessionItem('biomarkerSheet') && Array.isArray(ticks.ids)) checked = ticks.ids;
@@ -581,36 +676,85 @@ window.prepareResultProofs = async (name, images, tracker, submit) => {
         }
     }
     try {
+        sessionStorage.removeItem('proofReload');
+        sessionStorage.removeItem('proofReloadPath');
         sessionStorage.removeItem('proofPagesReturn');
         sessionStorage.removeItem('proofReturn');
         if (!checked.length) sessionStorage.removeItem('proofTrackerTicks');
     } catch { /* The form can still be used without saved pages. */ }
     tracker.addEventListener('change', () => rememberTicks(tracker));
 
-    let leaving = false;
     let completed = false;
-    let saving = false;
     let pageLabels = new Map<string, string>();
-    // One same-document history step lets the phone Back gesture use the
-    // same asynchronous save as the button. Nothing is written while uploading,
-    // ticking, removing or masking. Close and refresh keep their normal guard.
+    const save = () => {
+        if (completed) return Promise.resolve(false);
+        return window.keepProofPages(scope, images, images.map(page => pageLabels.get(page) || ''), application?.portrait() || undefined);
+    };
+    // Older browsers can only identify a reload in the incoming document.
+    let refreshing = !('onpageswap' in window);
+    window.addEventListener('pageswap', event => { refreshing = event.activation?.navigationType === 'reload'; });
+    window.addEventListener('pagehide', () => {
+        const backup = backups.get(scope);
+        backups.delete(scope);
+        try {
+            if (!backup || completed || getProofSessionItem('proofReturn')) return;
+            // Never revive an earlier version while a new redaction is encoding.
+            if (refreshing && backup.sealed && !proofProcessingButtons.has(submit)
+                && images.length === backup.snapshot.pages.length && images.every((x, i) => backup.snapshot.pages[i] === x)) {
+                sessionStorage.setItem('proofReloadPath', path);
+                sessionStorage.setItem('proofReload', JSON.stringify({ ...backup.ticket, stage: application?.stage() }));
+                return;
+            }
+            sessionStorage.setItem('abandonedProofId', backup.ticket.id);
+            const transaction = proofConnection?.transaction('pages', 'readwrite');
+            transaction?.objectStore('pages').delete(backup.ticket.id);
+            transaction?.commit();
+        } catch { /* The existing unsaved-file warning remains in effect. */ }
+        finally {
+            proofConnection?.close();
+            proofConnection = undefined;
+        }
+    });
+    return {
+        labels: restored?.labels || [], checked, portrait: restored?.portrait, stage,
+        changed: labels => { pageLabels = labels; return save(); },
+        save,
+        hasUnsubmittedProofs: () => images.length > 0 && !completed,
+        finish: () => {
+            completed = true;
+            discardProofPages(scope);
+        }
+    };
+}
+
+window.prepareApplicationProofs = (images, tracker, submit, application) =>
+    prepareProofDraft('application:' + (getProofSessionItem('applicationEntryId') || 'direct'), images, tracker, submit, application);
+
+window.prepareResultProofs = async (name, images, tracker, submit) => {
+    const path = proofResultPath(name);
+    const scope = path ? getProofSessionItem('biomarkerDraftKey')! : 'result:' + name + ':' + getProofSessionItem('biomarkerData');
+    const draft = await prepareProofDraft(scope, images, tracker, submit);
+    let leaving = false;
+    let saving = false;
+    // Reload preserves a same-document Back step. Reuse it rather than
+    // inserting another entry or mistaking the proof screen for the result.
+    let attached = history.state?.proofPages === true;
     const previous = window.navigation?.entries().find(entry =>
-        entry.index === (window.navigation.currentEntry?.index ?? 0) - 1);
+        entry.index === (window.navigation.currentEntry?.index ?? 0) - (attached ? 2 : 1));
     const previousUrl = window.navigation ? previous?.url : history.length > 1 ? document.referrer : '';
-    const fromResult = !!path && previousUrl === new URL(path, location.href).href;
-    let attached = false;
-    function changed(currentLabels: Map<string, string>): void {
-        pageLabels = currentLabels;
+    const fromResult = !!path && (attached || previousUrl === new URL(path, location.href).href);
+    function changed(labels: Map<string, string>): Promise<boolean> {
         if (!images.length) {
             const problem = document.getElementById('proofUploadError');
             if (problem && document.querySelector('.back-button[aria-invalid="true"]')) window.clearUploadProblem(problem);
+        } else if (!attached && fromResult) {
+            history.pushState({ ...history.state, proofPages: true }, '');
+            attached = true;
         }
-        if (!images.length || attached || !fromResult || completed) return;
-        history.pushState({ ...history.state, proofPages: true }, '');
-        attached = true;
+        return draft.changed(labels);
     }
     async function back(): Promise<void> {
-        if (saving || completed || leaving) return;
+        if (saving || leaving) return;
         if (proofProcessingButtons.has(submit)) {
             window.navigateToFlowDestination(path || '/dashboard');
             return;
@@ -622,20 +766,19 @@ window.prepareResultProofs = async (name, images, tracker, submit) => {
         const snapshot = images.slice();
         if (snapshot.length) {
             saving = true;
-            const ok = await window.keepProofPages(scope, snapshot, snapshot.map(page => pageLabels.get(page) || ''));
+            const ok = await draft.save();
             saving = false;
-            if (completed || proofProcessingButtons.has(submit) || images.length !== snapshot.length
-                || !snapshot.every((page, i) => images[i] === page)) {
-                discardProofPages(scope);
-                return;
-            }
-            const ticket = tickets.get(scope);
+            if (!draft.hasUnsubmittedProofs() || proofProcessingButtons.has(submit) || images.length !== snapshot.length
+                || !snapshot.every((page, i) => images[i] === page)) return;
+            const backup = backups.get(scope);
             try {
-                if (!ok || !ticket) throw new Error('Storage unavailable');
-                sessionStorage.setItem('proofReturn', JSON.stringify(ticket));
+                if (!ok || !backup?.sealed) throw new Error('Storage unavailable');
+                sessionStorage.setItem('proofReturn', JSON.stringify(backup.ticket));
             } catch {
-                discardProofPages(scope);
-                changed(pageLabels);
+                if (!attached && fromResult) {
+                    history.pushState({ ...history.state, proofPages: true }, '');
+                    attached = true;
+                }
                 const problem = document.getElementById('proofUploadError');
                 const button = document.querySelector<HTMLElement>('.proof-upload-final-actions .back-button');
                 if (button && problem) window.showUploadProblem(button, problem,
@@ -652,21 +795,14 @@ window.prepareResultProofs = async (name, images, tracker, submit) => {
     }
     window.returnFromProofs = back;
     window.addEventListener('popstate', event => {
-        if (!attached || event.state?.proofPages || completed) return;
+        if (!attached || event.state?.proofPages || leaving) return;
         attached = false;
         void back();
     });
     window.addEventListener('pageshow', event => {
         if (event.persisted) location.reload();
     });
-    return {
-        labels, checked, changed,
-        hasUnsubmittedProofs: () => images.length > 0 && !leaving && !completed,
-        finish: () => {
-            completed = true;
-            discardProofPages(scope);
-        }
-    };
+    return { ...draft, changed, hasUnsubmittedProofs: () => !leaving && draft.hasUnsubmittedProofs() };
 };
 
 class ProofMaskDraft {
@@ -1625,7 +1761,7 @@ class ProofReview {
     private container: HTMLElement;
     private uploadButton: HTMLButtonElement;
     private images: string[];
-    private changed: () => void;
+    private changed: () => Promise<boolean> | undefined;
     private hasUnsubmittedProofs: () => boolean;
     private warnBeforeLeaving = (event: BeforeUnloadEvent): void => {
         if (!this.progress && !this.hasUnsubmittedProofs()) return;
@@ -1633,7 +1769,7 @@ class ProofReview {
         event.returnValue = '';
     };
 
-    constructor(container: HTMLElement, uploadButton: HTMLButtonElement, images: string[], changed: () => void, hasUnsubmittedProofs: () => boolean,
+    constructor(container: HTMLElement, uploadButton: HTMLButtonElement, images: string[], changed: () => Promise<boolean> | undefined, hasUnsubmittedProofs: () => boolean,
         replaceSources: (replacements: Map<string, string>) => Promise<void>, editingPending: (pending: boolean) => void,
         maskDraft: ProofMaskDraft, trackerItems: HTMLFieldSetElement | null) {
         this.container = container;
@@ -2229,8 +2365,9 @@ class ProofReview {
                     break;
                 }
             }
-        }).finally(() => {
+        }).finally(async () => {
             this.saveTask = null;
+            if (!this.pendingPages().length) await this.changed();
             this.editingPending(this.pendingPages().length > 0);
             this.editor?.render();
             const active = document.activeElement;
@@ -2244,7 +2381,6 @@ class ProofReview {
                     : this.container.querySelector<HTMLButtonElement>('.proof-save-retry');
                 (target || this.tiles[this.viewerIndex]?.preview || this.uploadButton).focus({ preventScroll: this.tiles.length > 0 });
             }
-            this.changed();
         });
         return this.saveTask;
     }
@@ -2299,7 +2435,7 @@ window.setupProofUploadHTML = function (
     const review = new ProofReview(proofImageContainer, uploadProofButton, proofPics,
         () => {
             checkProofImages(nextButton, proofPics, uploadProofButton, cameraButton, biomarkerChecklistContainer);
-            options?.resultReturn?.changed(review.labels);
+            return options?.resultReturn?.changed(review.labels);
         },
         options?.hasUnsubmittedProofs || (() => proofPics.length > 0),
         async replacements => {
@@ -2633,9 +2769,9 @@ window.setupProofUploadHTML = function (
                 await handleProofFiles(selection.files, null, selection.retryButton);
             }
         } finally {
+            await options?.resultReturn?.changed(review.labels);
             isProofUploadProcessing = false;
             review.setProgress(null);
-            options?.resultReturn?.changed(review.labels);
             updateProcessing();
             // A picker or password dialog can return focus while the upload button is disabled.
             if (document.activeElement === document.body && options?.isActive?.() !== false) {

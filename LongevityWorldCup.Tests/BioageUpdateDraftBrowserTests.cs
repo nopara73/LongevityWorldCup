@@ -699,10 +699,28 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await boxes.First.CheckAsync();
         await boxes.Nth(2).CheckAsync();
         var sources = await page.EvaluateAsync<string[]>("() => proofPics");
+        page.Dialog += async (_, dialog) => await dialog.AcceptAsync();
+        var entries = await page.EvaluateAsync<int>("history.length");
+        for (var refresh = 0; refresh < 2; refresh++)
+        {
+            await page.ReloadAsync();
+            await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+            await Assertions.Expect(page.Locator(".biomarker-checkbox:checked")).ToHaveCountAsync(2);
+            Assert.Equal(sources, await page.EvaluateAsync<string[]>("() => proofPics"));
+            Assert.Equal(entries, await page.EvaluateAsync<int>("history.length"));
+        }
+        var duplicate = await page.RunAndWaitForPopupAsync(() => page.EvaluateAsync("() => void window.open('/proofs', '_blank')"));
+        await duplicate.WaitForLoadStateAsync();
+        await duplicate.ReloadAsync();
+        await duplicate.Locator("#proofPicInput[data-listener]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        await Assertions.Expect(duplicate.Locator(".proof-page-card")).ToHaveCountAsync(0);
+        await duplicate.CloseAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Back", Exact = true }).ClickAsync();
         await Assertions.Expect(page.Locator(".bioage-partial-review")).ToBeInViewportAsync();
         await Assertions.Expect(page.Locator("#hba1cUnit")).ToHaveValueAsync("1");
 
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator(".bioage-partial-review")).ToBeInViewportAsync();
         // Opening from this document copies sessionStorage, unlike context.NewPageAsync.
         var copy = await page.RunAndWaitForPopupAsync(() => page.EvaluateAsync("() => void window.open('/proofs', '_blank')"));
         await copy.Locator("#proofPicInput[data-listener]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
@@ -716,6 +734,9 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await page.GoBackAsync();
         await Assertions.Expect(page.Locator(".bioage-partial-review")).ToBeInViewportAsync();
         await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-09-02");
+        await page.ReloadAsync();
+        await WaitForEntryAsync(page);
+        await Assertions.Expect(page.Locator("#blood-draw-date")).ToHaveValueAsync("2026-09-02");
         await page.Locator("#calculateBioageButton").ClickAsync();
         await ContinueToProofsAsync(page);
         await Assertions.Expect(page.Locator(".proof-tracker-value").First).ToHaveTextAsync("Sep 2, 2026");
@@ -748,19 +769,40 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await Assertions.Expect(page.Locator(".bioage-partial-review")).ToBeInViewportAsync();
         await page.GotoAsync("/dashboard");
         await page.WaitForFunctionAsync("() => !sessionStorage.getItem('abandonedProofId')");
-        Assert.Equal(0, await page.EvaluateAsync<int>("""
-            () => new Promise((resolve, reject) => {
-                const open = indexedDB.open('lwc-proof-keep');
-                open.onsuccess = () => {
-                    const count = open.result.transaction('pages').objectStore('pages').count();
-                    count.onsuccess = () => resolve(count.result);
-                    count.onerror = () => reject(count.error);
-                    open.result.close();
-                };
-                open.onerror = () => reject(open.error);
-            })
-            """));
+        Assert.Equal(0, await page.EvaluateAsync<int>(ProofRecordCount));
     }
+
+    [Fact]
+    public async Task ClosingRefreshedProofs_RemovesTheEncryptedPages()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var observer = await context.NewPageAsync();
+        await observer.GotoAsync("/health");
+        var page = await context.NewPageAsync();
+        await SelectAthleteAsync(page);
+        await page.GotoAsync("/proofs");
+        await page.Locator("#proofPicInput[data-listener]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        await ProofReviewWorkspaceBrowserTests.UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(2));
+        page.Dialog += async (_, dialog) => await dialog.AcceptAsync();
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+        Assert.Equal(1, await observer.EvaluateAsync<int>(ProofRecordCount));
+        await page.CloseAsync(new() { RunBeforeUnload = true });
+        await observer.WaitForFunctionAsync("async () => (await (" + ProofRecordCount + ")()) === 0");
+    }
+
+    private const string ProofRecordCount = """
+        () => new Promise((resolve, reject) => {
+            const open = indexedDB.open('lwc-proof-keep');
+            open.onsuccess = () => {
+                const count = open.result.transaction('pages').objectStore('pages').count();
+                count.onsuccess = () => resolve(count.result);
+                count.onerror = () => reject(count.error);
+                open.result.close();
+            };
+            open.onerror = () => reject(open.error);
+        })
+        """;
 
     [Fact]
     public async Task KeptProofPages_AreConsumedOnlyByTheirTabAndScope()

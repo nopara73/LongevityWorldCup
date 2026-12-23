@@ -91,6 +91,8 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         AssertFlattened(original[1], redacted[1]);
         await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await page.WaitForFunctionAsync("() => document.querySelector('#proofPicInput')?.hasAttribute('data-listener')");
+        Assert.Equal(redacted, await SourcesAsync(page));
+        await RemoveAttachedPagesAsync(page);
         await ReportsAsync(page, pdf: true);
         // Both files reuse the original PDF identifiers and have an identical second page.
         FilePayload Copy(byte variant) => new() { Name = report.Name, MimeType = report.MimeType, Buffer = [.. report.Buffer, variant] };
@@ -129,7 +131,7 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         await SavedAsync(page);
         await DrawAsync(page, 60, 510, 500, 65);
         await SavedAsync(page);
-        await RefreshProofStepAsync(page, onboarding);
+        await RefreshProofStepAsync(page, onboarding, expectSavedPages: true);
         await ReportsAsync(page, pdf: true);
 
         var dialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Keep earlier redactions?" });
@@ -149,12 +151,12 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         await SavedAsync(page);
 
         // A confirmed reprint must not give another file with identical pixels the same decision.
-        await RefreshProofStepAsync(page, onboarding);
+        await RefreshProofStepAsync(page, onboarding, expectSavedPages: true);
         await ReportsAsync(page, pdf: true);
         await page.Locator("#proofPicInput").SetInputFilesAsync([sharedSheet]);
         await dialog.GetByRole(AriaRole.Button, new() { Name = "Different report" }).ClickAsync();
         await SavedAsync(page);
-        await RefreshProofStepAsync(page, onboarding);
+        await RefreshProofStepAsync(page, onboarding, expectSavedPages: true);
         await ReportsAsync(page, pdf: true);
         await UploadAsync(page, [other, sharedSheet, reprint]);
         var expected = new[] { clean[0], clean[1], applied };
@@ -179,8 +181,16 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         Assert.Equal(new Rgba32(0, 0, 0, 255), masked[500, 600]);
     }
 
-    private static async Task RefreshProofStepAsync(IPage page, bool onboarding)
+    private static async Task RemoveAttachedPagesAsync(IPage page)
     {
+        var remove = page.Locator(".proof-page-remove");
+        while (await remove.CountAsync() > 0) await remove.First.ClickAsync();
+        Assert.Empty(await SourcesAsync(page));
+    }
+
+    private static async Task RefreshProofStepAsync(IPage page, bool onboarding, bool expectSavedPages = false)
+    {
+        var before = await SourcesAsync(page);
         await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         if (onboarding)
         {
@@ -190,9 +200,16 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
                 await page.GetByRole(AriaRole.Heading, new() { Name = heading, Exact = true }).WaitForAsync();
             }
             // The sample application adds its own proof, independently of uploaded files.
-            while (await page.Locator(".proof-page-remove").CountAsync() > 0) await page.Locator(".proof-page-remove").First.ClickAsync();
+            await RemoveAttachedPagesAsync(page);
         }
         await page.WaitForFunctionAsync("() => document.querySelector('#proofPicInput')?.hasAttribute('data-listener')");
+        if (expectSavedPages && !onboarding)
+        {
+            // First verify the exact flattened pages, then exercise manual reattachment.
+            Assert.Equal(before, await SourcesAsync(page));
+            await RemoveAttachedPagesAsync(page);
+        }
+        // A refresh in the middle of redaction must never restore the earlier pixels.
         Assert.Empty(await SourcesAsync(page));
     }
 
