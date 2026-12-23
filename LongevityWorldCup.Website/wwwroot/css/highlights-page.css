@@ -633,6 +633,43 @@ main.event-board-page {
     }
 }
 
+/* A linked batch opens in context, clear of the sticky month. */
+.event-board-page #eventsTable #linked-highlight:has(.linked-badges) {
+    scroll-margin-block-start: max(calc(var(--event-month-height, 40px) + 12px), min(18svh, 112px));
+}
+
+.event-board-page .linked-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-block: 8px;
+    --badge-size: 32px;
+    --badge-icon-size: 16px;
+    --badge-inline-gap: 0px;
+}
+
+@media (max-width: 600px) {
+    .event-board-page .linked-badges {
+        column-gap: 5px;
+        --badge-size: 29px;
+    }
+}
+
+/* A group of badges shares through the share sheet; its glyph answers a copy as the sheet's own trigger does. */
+.event-board-page .events-board .event-permalink[data-lwc-share] > i {
+    grid-area: 1 / 1;
+    transition: opacity var(--lwc-motion-fast, 140ms) ease;
+}
+
+.event-board-page .events-board .event-permalink[data-lwc-share].is-copied > .lwc-share-trigger__share {
+    opacity: 0;
+}
+
+.event-board-page .events-board .event-permalink[data-lwc-share].is-copied > .lwc-share-trigger__done {
+    opacity: 1;
+    transform: none;
+}
+
 /* The story reads straight down the message column. */
 .event-board-page .events-board tbody tr.custom-event-details,
 .event-board-page .events-board tbody tr.custom-event-row.is-open + tr.custom-event-details {
@@ -1723,6 +1760,11 @@ main.event-board-page:has(> .shared-highlight) { display: flow-root; }
     text-align: left;
 }
 
+.shared-highlight > .shared-highlight-awards {
+    grid-column: 1 / -1;
+    margin: var(--lwc-space-4, 16px) 0 0;
+}
+
 .shared-highlight h2 {
     margin-top: var(--lwc-space-4, 16px);
     color: var(--lwc-ink);
@@ -1756,6 +1798,24 @@ main.event-board-page:has(> .shared-highlight) { display: flow-root; }
     margin-top: var(--lwc-space-3, 12px);
     color: var(--lwc-muted);
     line-height: 1.5;
+}
+
+.shared-highlight-awards {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 0;
+    list-style: none;
+}
+
+.shared-highlight-awards li { display: flex; }
+
+.shared-highlight-awards .badge-class {
+    width: 40px;
+    height: 40px;
+    font-size: 20px;
+    padding: 0;
+    cursor: pointer !important;
 }
 
 .shared-highlight-portrait {
@@ -1846,6 +1906,9 @@ main.event-board-page:has(> .shared-highlight) { display: flow-root; }
 }
 
 @media (scripting: none) {
+    .shared-highlight-awards { display: grid; }
+    .shared-highlight-awards li { display: list-item; }
+    .shared-highlight-awards .badge-class,
     .shared-highlight [data-lwc-share],
     .shared-highlight ~ .event-board-heading .event-board-below,
     .shared-highlight ~ :is(.event-pulse-rail, .events-board, .options-container) { display: none; }
@@ -1884,7 +1947,8 @@ main.event-board-page:has(> .shared-highlight) { display: flow-root; }
         align-self: start;
     }
 
-    .shared-highlight > :is(h2, p) { grid-column: 2; }
+    .shared-highlight > :is(h2, p),
+    .shared-highlight > .shared-highlight-awards { grid-column: 2; }
     .shared-highlight h2 { margin-top: var(--lwc-space-1, 4px); }
 }
 

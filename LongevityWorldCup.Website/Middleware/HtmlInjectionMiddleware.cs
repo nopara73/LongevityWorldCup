@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 
 namespace LongevityWorldCup.Website.Middleware
 {
-    public class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, SitemapService sitemap, PageStructuredData pageStructuredData, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots, HighlightOgImageService highlightImages, IConfiguration configuration, WebPushTransport webPush)
+    public class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, SitemapService sitemap, PageStructuredData pageStructuredData, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots, HighlightOgImageService highlightImages, BadgeBurstOgImageService badgeImages, IConfiguration configuration, WebPushTransport webPush)
     {
         private readonly RequestDelegate _next = next;
         private readonly AthleteOgImageService _athleteOgImages = athleteOgImages;
@@ -1071,7 +1071,9 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     OgTitle = shared.Headline,
                     OgDescription = shared.Description,
                     OgUrl = SiteBaseUrl + shared.Path,
-                    OgImageUrl = highlightImages.BuildVersionedImageUrl(SiteBaseUrl, shared) ?? baseSeo.OgImageUrl
+                    OgImageUrl = (shared.Group is null
+                        ? highlightImages.BuildVersionedImageUrl(SiteBaseUrl, shared)
+                        : badgeImages.BuildVersionedImageUrl(SiteBaseUrl, shared)) ?? baseSeo.OgImageUrl
                 };
 
             // Only the empty calculator is a search destination. Query strings can contain

@@ -106,6 +106,6 @@ internal static class EventFeedText
     private static bool TryInt(string raw, string key, out int value) =>
         int.TryParse(Token(raw, key), NumberStyles.None, CultureInfo.InvariantCulture, out value);
 
-    private static string Ordinal(int value) => value.ToString(CultureInfo.InvariantCulture) +
+    internal static string Ordinal(int value) => value.ToString(CultureInfo.InvariantCulture) +
         ((value % 100) is 11 or 12 or 13 ? "th" : (value % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" });
 }

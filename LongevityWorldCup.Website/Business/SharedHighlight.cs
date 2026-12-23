@@ -5,11 +5,12 @@ using LongevityWorldCup.Website.Tools;
 
 namespace LongevityWorldCup.Website.Business;
 
-/// <summary>One public event, using the same wording as its feed entry.</summary>
+/// <summary>A public highlight, using the same wording as its feed entry.</summary>
 internal sealed partial record SharedHighlight(string Id, EventType Type, DateTime OccurredAtUtc, string Sentence)
 {
     internal sealed record Athlete(string Slug, string Name, bool HasProfile, string? Portrait, string? Thumbnail);
-    internal string Path => "/events?event=" + Uri.EscapeDataString(Id);
+    internal BadgeBurst? Group { get; init; }
+    internal string Path => Group?.Path ?? "/events?event=" + Uri.EscapeDataString(Id);
     internal string Date => OccurredAtUtc.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
     internal string Headline => Format(Sentence, athlete => athlete.Name);
     internal string Description => string.Join(" · ", new[] { Date + " UTC" }.Concat(Details));
@@ -32,6 +33,30 @@ internal sealed partial record SharedHighlight(string Id, EventType Type, DateTi
         return index < Mentions.Count ? render(Mentions[index]) : match.Value;
     });
 
+    private static Athlete Resolve(string key, JsonObject? profile)
+    {
+        var name = profile?["DisplayName"]?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(name)) name = profile?["Name"]?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(name)) name = EventFeedText.AthleteNames([])(key);
+        var portrait = profile?["ProfilePic"]?.GetValue<string>();
+        var thumbnail = profile?["ProfilePicLeaderboardThumb"]?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(thumbnail)) thumbnail = profile?["ProfilePicThumb"]?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(thumbnail)) thumbnail = portrait;
+        return new(key, name.Trim(), profile is not null, portrait, thumbnail);
+    }
+
+    internal static SharedHighlight Create(BadgeBurst group, JsonObject profile)
+    {
+        var actor = Resolve(group.AthleteSlug, profile);
+        return new(group.Id, EventType.BadgeAward, group.OccurredAtUtc, group.Headline("\uE0000\uE001"))
+        {
+            Group = group,
+            Actor = actor,
+            Mentions = [actor],
+            Details = group.Awards.Select(award => award.Description).ToArray()
+        };
+    }
+
     internal static SharedHighlight? Create(EventItem item, Func<string, JsonObject?> profileFor)
     {
         if (!item.VisibleOnWebsite || item.Type is EventType.General or EventType.CustomEvent) return null;
@@ -40,14 +65,7 @@ internal sealed partial record SharedHighlight(string Id, EventType Type, DateTi
         {
             var key = AthleteSlug.Normalize(mention);
             var profile = profileFor(key);
-            var name = profile?["DisplayName"]?.GetValue<string>();
-            if (string.IsNullOrWhiteSpace(name)) name = profile?["Name"]?.GetValue<string>();
-            if (string.IsNullOrWhiteSpace(name)) name = EventFeedText.AthleteNames([])(key);
-            var portrait = profile?["ProfilePic"]?.GetValue<string>();
-            var thumbnail = profile?["ProfilePicLeaderboardThumb"]?.GetValue<string>();
-            if (string.IsNullOrWhiteSpace(thumbnail)) thumbnail = profile?["ProfilePicThumb"]?.GetValue<string>();
-            if (string.IsNullOrWhiteSpace(thumbnail)) thumbnail = portrait;
-            mentions.Add(new(key, name.Trim(), profile is not null, portrait, thumbnail));
+            mentions.Add(Resolve(key, profile));
             return $"\uE000{mentions.Count - 1}\uE001";
         });
         var lines = (text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
