@@ -192,6 +192,10 @@
                 padding-top: var(--edit-portrait-overhang);
             }
 
+            #changeProfilePicButtonError {
+                justify-self: start;
+            }
+
             .edit-profile-head > .edit-profile-title {
                 margin-top: 0.85rem;
             }
@@ -237,6 +241,10 @@
                     "title"
                     "photo";
                 padding-top: var(--edit-portrait-overhang);
+            }
+
+            #changeProfilePicButtonError {
+                justify-self: start;
             }
 
             .edit-profile-head > .edit-profile-title {
@@ -786,7 +794,6 @@
 
         /* ===== Cropper: a small card in the same language ===== */
         #changeProfileCropperModal {
-            display: none;
             position: fixed;
             top: 50%;
             left: 50%;
@@ -806,6 +813,10 @@
             align-items: stretch;
             gap: 0;
             overscroll-behavior: contain;
+        }
+
+        #changeProfileCropperModal:not([hidden]) {
+            display: flex;
         }
 
         .cropper-dialog-title {
@@ -864,7 +875,7 @@
 
         #changeProfileCropperModal .options-container {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, max(10rem, 40%)), 1fr));
             gap: 0.65rem;
             width: 100%;
             max-width: none;
@@ -902,17 +913,50 @@
             }
         }
 
-        @media (min-width: 640px) and (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {
-            #changeProfileCropperModal {
-                max-height: calc(100dvh - 0.75rem);
+        @media (max-width: 240px) {
+            #changeProfileCropperModal .cropper-dialog-title,
+            #changeProfileCropperModal .options-container {
+                padding: 8px;
             }
 
-            .cropper-dialog-title {
-                padding-block: 0.6rem;
+            #changeProfileCropperModal .option-button {
+                min-height: 44px;
+                padding: 6px 8px;
+            }
+        }
+
+        @media (min-width: 480px) and (max-height: 480px) and (orientation: landscape) {
+            /* Keep the photo and controls side by side when height is scarce. */
+            #changeProfileCropperModal:not([hidden]) {
+                display: grid;
+                grid-template-columns: 45% 55%;
+                grid-template-rows: auto minmax(100px, 1fr);
+                width: min(100% - 12px, 720px);
+                height: min(100dvh - 12px, 400px);
+                max-height: none;
+            }
+
+            #changeProfileCropperModal .cropper-dialog-title {
+                padding: 8px;
+            }
+
+            #changeProfileCropperModal:not([hidden]) .profile-crop-stage {
+                height: auto;
             }
 
             #changeProfileCropperModal .options-container {
-                padding-block: 0.6rem;
+                grid-area: 1 / 2 / 3 / 3;
+                grid-template-columns: 1fr;
+                align-content: safe center;
+                gap: 8px;
+                padding: 8px;
+                border-top: 0;
+                border-left: 1px solid var(--lwc-border);
+            }
+
+            #changeProfileCropperModal .option-button {
+                min-height: 44px;
+                padding: 6px 8px;
             }
         }
 
@@ -1030,7 +1074,7 @@
             <div class="edit-profile-head">
                 <h1 id="character-title" class="edit-profile-title">Edit athlete profile</h1>
                 <div id="changeProfilePicWrapper" class="options-container flow-action-stack flow-action-stack--flush">
-                    <button type="button" id="takeProfileSelfieButton" class="option-button grey flow-action flow-action--secondary">
+                    <button type="button" id="takeProfileSelfieButton" class="option-button grey flow-action flow-action--secondary" aria-describedby="changeProfilePicButtonError">
                         <span class="flow-action__label">Take selfie</span><i class="fa fa-camera" aria-hidden="true"></i>
                     </button>
                     <span class="upload-choice-divider" aria-hidden="true">or</span>
@@ -1043,7 +1087,7 @@
                         <i class="fas fa-undo" aria-hidden="true"></i>
                     </button>
                 </div>
-                <span id="changeProfilePicButtonError" class="error-message" aria-live="polite" hidden></span>
+                <span id="changeProfilePicButtonError" class="error-message upload-problem" aria-live="polite" hidden></span>
             </div>
             <div class="edit-profile-body">
                 <div id="editOptionsGroup">
@@ -1153,7 +1197,8 @@
             <span class="crop-loading" aria-hidden="true"><i class="fas fa-spinner fa-spin"></i></span>
         </div>
         <div class="options-container flow-action-stack flow-action-stack--flush">
-            <button type="button" id="changeProfileCropButton" class="option-button green flow-action">
+            <span id="changeProfileCropError" class="error-message upload-problem" aria-live="polite" hidden></span>
+            <button type="button" id="changeProfileCropButton" class="option-button green flow-action" aria-describedby="changeProfileCropError">
                 <span class="flow-action__label">Crop and save</span>
             </button>
             <button type="button" id="changeProfileCancelButton" class="option-button grey flow-action flow-action--secondary">
@@ -1772,6 +1817,7 @@
             const restoreButton = document.getElementById('restoreProfilePicButton');
             if (document.activeElement === restoreButton) changeProfileBtn.focus({ preventScroll: true });
             restoreButton.style.display = 'none';
+            setProfileFieldError('changeProfilePicButton', '');
             // go back to “nothing changed,” so disable submit again
             updateSubmitButtonState();
         }
@@ -1940,6 +1986,8 @@
         const modalOverlay = document.getElementById('modalOverlay');
         const cropBtn = document.getElementById('changeProfileCropButton');
         const cancelBtn = document.getElementById('changeProfileCancelButton');
+        const pictureError = document.getElementById('changeProfilePicButtonError');
+        const cropError = document.getElementById('changeProfileCropError');
         const profileCropperBackgroundState = new Map();
         let profileCropperReturnFocus = changeProfileBtn;
         let isChangeProfileCropProcessing = false;
@@ -1996,7 +2044,6 @@
 
         function openChangeProfileCropperDialog() {
             cropperModal.hidden = false;
-            cropperModal.style.display = 'flex';
             modalOverlay.hidden = false;
             modalOverlay.style.display = 'block';
             document.body.classList.add('no-scroll');
@@ -2012,13 +2059,13 @@
         function closeChangeProfileCropperDialog({ destroyCropper = true, restoreFocus = true } = {}) {
             ++profilePictureReadVersion;
             cropperImage.onerror = null;
+            window.clearUploadProblem(cropError);
             if (destroyCropper && window.changeProfileCropper) {
                 try { window.changeProfileCropper.destroy(); } catch (_) { }
             }
             window.changeProfileCropper = null;
             LwcUploadPhoto.setCropImage(cropperImage, null);
             cropperModal.hidden = true;
-            cropperModal.style.display = 'none';
             cropperModal.removeAttribute('aria-busy');
             cropperStage.removeAttribute('aria-busy');
             modalOverlay.hidden = true;
@@ -2097,19 +2144,19 @@
             profileCropperReturnFocus = input === profileCameraInput ? takeProfileSelfieBtn : changeProfileBtn;
             input.value = '';
             if (!isSupportedProfilePictureFile(file)) {
-                customAlert('Profile picture must be an image file.')
-                    .then(restoreProfileCropperFocus);
+                window.showUploadProblem(profileCropperReturnFocus, pictureError, 'Profile picture must be an image file.');
                 return;
             }
 
             if (isChangeProfileCropProcessing || isEditProfileSubmitting) return;
+            // A picture the site rejected still has to be replaced.
+            setProfileFieldError('changeProfilePicButton', rejectedProfilePicture === null ? '' : 'Please choose your photo again.');
             const version = ++profilePictureReadVersion;
             const failProfilePicture = () => {
                 if (version !== profilePictureReadVersion) return;
                 closeChangeProfileCropperDialog({ restoreFocus: false });
-                const failedVersion = profilePictureReadVersion;
-                customAlert(LwcUploadPhoto.isHeic(file) ? LwcUploadPhoto.recovery : 'Profile picture upload failed. Please try another image.')
-                    .then(() => { if (failedVersion === profilePictureReadVersion) restoreProfileCropperFocus(); });
+                window.showUploadProblem(profileCropperReturnFocus, pictureError,
+                    LwcUploadPhoto.isHeic(file) ? LwcUploadPhoto.recovery : 'Profile picture upload failed. Please try another image.');
             };
             try {
                 // Claim the edit before decoding a phone photo. The previous
@@ -2156,8 +2203,10 @@
             const activeCropper = window.changeProfileCropper;
             if (isChangeProfileCropProcessing || !activeCropper?.ready) return;
             const version = profilePictureReadVersion;
+            let cropFailed = false;
 
             isChangeProfileCropProcessing = true;
+            window.clearUploadProblem(cropError);
             cropperModal.setAttribute('aria-busy', 'true');
             cropBtn.disabled = true;
             cancelBtn.disabled = true;
@@ -2169,9 +2218,7 @@
                 });
                 if (version !== profilePictureReadVersion || window.changeProfileCropper !== activeCropper) return;
                 if (!canvas || canvas.width <= 0 || canvas.height <= 0) {
-                    closeChangeProfileCropperDialog({ restoreFocus: false });
-                    customAlert('Profile picture crop failed. Please try another image.')
-                        .then(restoreProfileCropperFocus);
+                    cropFailed = true;
                     return;
                 }
                 const raw = canvas.toDataURL('image/png');
@@ -2198,14 +2245,17 @@
                 LwcPortraitCropper.land(cropWindow, newSrc, imgEl);
             } catch (_) {
                 if (version !== profilePictureReadVersion || window.changeProfileCropper !== activeCropper) return;
-                closeChangeProfileCropperDialog({ restoreFocus: false });
-                customAlert('Profile picture crop failed. Please try another image.')
-                    .then(restoreProfileCropperFocus);
+                cropFailed = true;
             } finally {
                 isChangeProfileCropProcessing = false;
                 cropperModal.removeAttribute('aria-busy');
                 cropBtn.disabled = false;
                 cancelBtn.disabled = false;
+                if (cropFailed) {
+                    // Keep the framing: the crop can be tried again or cancelled here.
+                    activeCropper.enable();
+                    window.showUploadProblem(cropBtn, cropError, 'Profile picture crop failed. Please try another image.');
+                }
             }
         });
         cancelBtn.addEventListener('click', () => {
@@ -2344,6 +2394,7 @@
         function setProfileFieldError(id, message) {
             const input = document.getElementById(id);
             const feedback = document.getElementById(id + 'Error');
+            if (id === 'changeProfilePicButton') window.clearUploadProblem(feedback);
             input.setAttribute('aria-invalid', message ? 'true' : 'false');
             feedback.hidden = !message;
             if (feedback.textContent !== message) feedback.textContent = message;

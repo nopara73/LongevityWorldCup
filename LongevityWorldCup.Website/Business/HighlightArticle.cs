@@ -21,6 +21,10 @@ public sealed class HighlightCatalog(EventDataService events, IAthleteSnapshotPr
 {
     internal string? SlugFor(string id) => events.PublicFeed.SlugsById.GetValueOrDefault(id);
 
+    internal SharedHighlight? FindShared(string id) =>
+        events.PublicFeed.Items.FirstOrDefault(item => item.Id == id) is { } item
+            ? SharedHighlight.Create(item, key => athletes.GetAthleteSnapshot(key) ?? athletes.GetArchivedProfile(key)) : null;
+
     internal HighlightArticle? Find(string slug)
     {
         var feed = events.PublicFeed;
