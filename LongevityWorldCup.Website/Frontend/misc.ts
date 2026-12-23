@@ -1410,18 +1410,20 @@ window.focusProfileImageRecovery = async function (control, feedback) {
 
 // A picture or proof file that cannot be used is marked on the control that
 // picked it, with the reason beside it, as an invalid field is.
-window.showUploadProblem = function (control, feedback, message) {
+window.showUploadProblem = function (control, feedback, message, focus = true) {
     window.clearUploadProblem(feedback);
     // Making the same mistake again marks the control again.
     control.setAttribute('aria-invalid', 'true');
     feedback.hidden = false;
     feedback.textContent = message;
+    if (!focus) return;
     control.focus({ preventScroll: true });
     void revealUploadProblem(control, feedback);
 };
 
 window.clearUploadProblem = function (feedback) {
-    document.querySelectorAll(`[aria-describedby~="${feedback.id}"]`)
+    if (feedback.hidden && !feedback.textContent) return;
+    document.querySelectorAll(`[aria-invalid="true"][aria-describedby~="${feedback.id}"]`)
         .forEach(control => control.setAttribute('aria-invalid', 'false'));
     feedback.textContent = '';
     feedback.hidden = true;
@@ -1439,15 +1441,8 @@ async function revealUploadProblem(control: HTMLElement, feedback: HTMLElement):
     await Promise.allSettled([control, feedback].flatMap(element => element.getAnimations())
         .map(animation => animation.finished));
     if (document.activeElement !== control || feedback.hidden || Math.abs(window.scrollY - startedAt) > 1) return;
-    const root = getComputedStyle(document.documentElement);
-    const inset = (name: string): number => (parseFloat(root.getPropertyValue(name)) || 0) + 16;
-    const above = control.getBoundingClientRect().top - inset('--site-sticky-height');
-    const below = feedback.getBoundingClientRect().bottom
-        - ((window.visualViewport?.height ?? window.innerHeight) - inset('--flow-action-dock-height'));
-    const distance = below > 0 ? Math.min(below, Math.max(above, 0)) : Math.min(above, 0);
-    if (!distance) return;
-    window.scrollBy({
-        top: distance,
+    window.LwcFlowActionDock?.ensureClear?.(control, {
+        feedback,
         behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
     });
 }

@@ -120,6 +120,7 @@ interface PlayAthleteFlowApi {
 interface LwcFlowActionDockApi {
     refreshNow?: (() => void) | undefined;
     ensureClear?: ((element: Element | null | undefined, options?: {
+        feedback?: HTMLElement;
         followingVisibleSiblingCount?: number;
         includeNextVisibleSibling?: boolean;
         margin?: number;

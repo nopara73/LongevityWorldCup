@@ -1284,7 +1284,8 @@
         const isFake = urlParams.get('fake') === '1';
         const proofRedactionScope = isFake ? 'application-preview' : 'application';
         const APPLICATION_DRAFT_KEY = 'applicationDetailsDraft:v1';
-        const applicationDraftFields = ['name', 'division', 'flag', 'why', 'personalLink', 'mediaContact', 'accountEmail'];
+        const applicationFieldStages = { name: 1, division: 1, flag: 1, why: 2, personalLink: 6, mediaContact: 6, accountEmail: 7 };
+        const applicationDraftFields = Object.keys(applicationFieldStages);
         let applicationDraftDivision = '';
         let applicationDraftCompleted = false;
         let applicationDraftUnsaved = false;
@@ -1398,7 +1399,7 @@
             cropAndSaveButton.classList.toggle('green', required);
         }
 
-        function recoverApplicationProfilePicture() {
+        function recoverApplicationProfilePicture({ openStep = true } = {}) {
             isApplicationSubmitting = false;
             profilePic = null;
             applicationProfilePending = false;
@@ -1407,11 +1408,11 @@
             document.getElementById('accountEmail').disabled = false;
             document.body.classList.remove('convergence-has-portrait');
             const error = document.getElementById('profilePictureError');
-            error.textContent = 'Please choose your photo again.';
-            error.hidden = false;
+            const upload = document.getElementById('uploadButton');
+            window.showUploadProblem(upload, error, 'Please choose your photo again.', false);
+            if (!openStep) return;
             currentStage = 4;
             goToStage(4);
-            const upload = document.getElementById('uploadButton');
             void window.focusProfileImageRecovery(upload, error);
         }
 
@@ -1614,11 +1615,15 @@
 
         // Marks every field the application still needs, then opens the first one.
         function showApplicationFieldProblems() {
-            const problems = [['name', 1], ['division', 1], ['flag', 1], ['personalLink', 6], ['accountEmail', 7]]
-                .filter(([id]) => !applicationFieldValidation.get(id).validate());
-            if (!problems.length) return false;
+            const [id] = applicationDraftFields.filter(id => !applicationFieldValidation.get(id).validate());
+            const stage = applicationFieldStages[id];
+            if (!window.isProfileImageDataUrl(profilePic)) {
+                const openStep = !id || stage > 4;
+                recoverApplicationProfilePicture({ openStep });
+                if (openStep) return true;
+            }
+            if (!id) return false;
 
-            const [id, stage] = problems[0];
             if (stage !== currentStage) {
                 currentStage = stage;
                 goToStage(stage);
@@ -1626,7 +1631,7 @@
             const field = document.getElementById(id);
             field.focus();
             // An open keyboard leaves little room: keep the reason above the actions.
-            window.LwcFlowActionDock?.ensureClear?.(field, { behavior: 'auto', includeNextVisibleSibling: true });
+            window.LwcFlowActionDock?.ensureClear?.(field, { behavior: 'instant', feedback: document.getElementById(id + 'Error') });
             return true;
         }
 
@@ -2038,8 +2043,9 @@
             const previousStage = Number(document.body.dataset.convergenceStage) || 0;
             const finishStageMotion = window.LwcApplyFeel?.beginStage(previousStage, stage);
             document.body.dataset.convergenceStage = String(stage);
-            // Moving on with a saved picture leaves a rejected replacement behind.
-            if (stage !== 4 && profilePic) window.clearUploadProblem(document.getElementById('profilePictureError'));
+            // Moving on with the saved files dismisses a rejected replacement.
+            if (previousStage === 4 && stage > 4 && profilePic) window.clearUploadProblem(document.getElementById('profilePictureError'));
+            if (previousStage === 5 && stage > 5 && proofPics.length) window.clearUploadProblem(document.getElementById('proofUploadError'));
             document.getElementById('descriptionForm').style.display = '';
 
             // Clear visibility on all main form sections
@@ -2286,8 +2292,11 @@
                     target = cropButton.disabled ? document.querySelector('#croppingPart [role="dialog"]') : cropButton;
                 }
                 target?.focus({ preventScroll: true });
-                if (stage === 4 && target?.id === 'uploadButton') {
-                    window.LwcFlowActionDock?.ensureClear(target, { behavior: 'instant' });
+                if (target?.id === 'uploadButton' || target?.id === 'uploadProofButton') {
+                    const feedback = document.getElementById(target.getAttribute('aria-describedby'));
+                    if (!feedback.hidden || stage === 4) {
+                        window.LwcFlowActionDock?.ensureClear?.(target, { behavior: 'instant', feedback });
+                    }
                 }
             }
         }
@@ -2484,10 +2493,6 @@
                 currentStage++;
                 goToStage(currentStage, { focus: true });
             } else {
-                if (!window.isProfileImageDataUrl(profilePic)) {
-                    recoverApplicationProfilePicture();
-                    return;
-                }
                 if (showApplicationFieldProblems()) return;
 
                 const accountEmailInput = document.getElementById('accountEmail');
@@ -2747,12 +2752,7 @@
                 closeProfileCrop();
                 if (currentStage === 4) document.getElementById('nextButton').disabled = !profilePic;
                 updateUploadButtons();
-                showPictureProblem(message);
-            }
-
-            // After Back, the photo step shows it when the applicant returns.
-            function showPictureProblem(message) {
-                window.showUploadProblem(cropReturnFocus, pictureError, message);
+                window.showUploadProblem(cropReturnFocus, pictureError, message, currentStage === 4);
             }
 
             function failProfileCrop() {
@@ -2800,7 +2800,8 @@
                 if (file) {
                     cropReturnFocus = input === profileCameraInput ? takeProfileSelfieButton : uploadButton;
                     if (!isSupportedProfilePictureFile(file)) {
-                        showPictureProblem('Profile picture must be an image file.');
+                        // A newer selection supersedes an in-flight read even when rejected.
+                        failProfileUpload(profileReadVersion, 'Profile picture must be an image file.');
                         return;
                     }
 
@@ -2952,7 +2953,7 @@
                 ['name', validateName],
                 ['flag', validateFlag],
                 ['division', value => ({ valid: !!value.trim(), error: 'Please select a division.' })],
-                ['why', value => ({ valid: value.length >= 30 && value.length <= 250,
+                ['why', value => ({ valid: validMotivation(value),
                     error: 'Motivation must be between 30 and 250 characters long.' })],
                 ['personalLink', value => ({ valid: isOptionalUrl(value),
                     error: 'Enter a valid website address, such as example.com.' })],
@@ -2970,6 +2971,10 @@
                     clear: () => setApplicationFieldError(input, '')
                 }));
             });
+        }
+
+        function validMotivation(value) {
+            return value.length >= 30 && value.length <= 250 && !!value.trim();
         }
 
         function checkFormValidityStage2() {
@@ -3004,11 +3009,7 @@
             }
 
             // Enable or disable the Next button based on validity
-            if (charCount >= 30 && charCount <= 250) {
-                nextButton.disabled = false;
-            } else {
-                nextButton.disabled = true;
-            }
+            nextButton.disabled = !validMotivation(whyValue);
 
             // A paste can grow the field and dock the actions in the same edit.
             // Reconcile their final layout before clearing the focused field.

@@ -1988,8 +1988,6 @@ window.setupProofUploadHTML = function (
     const existingReview = proofReviews.get(proofImageContainer);
     if (existingReview) {
         proofImageContainer.style.display = 'block';
-        // Proofs already here make an earlier rejected file old news.
-        if (proofPics.length && fileProblem) window.clearUploadProblem(fileProblem);
         existingReview.render();
         checkProofImages(nextButton, proofPics, uploadProofButton, cameraButton, biomarkerChecklistContainer);
         return;
@@ -2069,8 +2067,10 @@ window.setupProofUploadHTML = function (
             // A newer selection reports its own files.
             if (problems !== fileProblems || isProofUploadProcessing) return;
         }
-        if (options?.isActive?.() === false) review.announce(problems.messages.join(' '));
-        else if (fileProblem) window.showUploadProblem(problems.retryButton || uploadProofButton, fileProblem, problems.messages.join('\n'));
+        // A late failure belongs to the proof step, even after Back. Keep
+        // both reasons there without moving focus on the current step.
+        if (fileProblem) window.showUploadProblem(problems.retryButton || uploadProofButton,
+            fileProblem, problems.messages.join('\n'), options?.isActive?.() !== false);
     };
 
     const showProofUploadNotice: (message: string) => void = message => {
@@ -2293,8 +2293,7 @@ window.setupProofUploadHTML = function (
                 trackProofFileRejected('client_processing_failed', failedFileSamples);
                 const message = failedFileSamples.some(LwcUploadPhoto.isHeic) ? LwcUploadPhoto.recovery
                     : 'Some proof files could not be processed. Please try them again as images or PDFs.';
-                if (options?.isActive?.() === false) uploadNotices.push(message);
-                else reportFileProblem(message, retryButton);
+                reportFileProblem(message, retryButton);
             }
             if (duplicateProofs > 0) {
                 uploadNotices.push('Duplicate proof images were skipped.');
