@@ -83,12 +83,17 @@ function prepareResume(raw = outgoingProof?.(), activeDraft?: string | null): Pr
         const draft = activeDraft ?? sessionStorage.getItem('biomarkerDraftKey');
         const fields = Object.fromEntries(resumeKeys(application, draft).map(key => [key, sessionStorage.getItem(key)]));
         const form = { route, fields, draft, ticket };
-        const source = JSON.stringify(form);
+        // Contact and calculator views can restore a draft before its checklist
+        // exists. Once it renders, include newly selectable rows as well.
+        let ids = Array.from(document.querySelectorAll('.biomarker-checkbox'), box => box.id);
+        if (!ids.length) {
+            const ticks = JSON.parse(sessionStorage.getItem('proofTrackerTicks') || 'null');
+            if (ticks?.id === ticket.id && ticks.sheet === fields.biomarkerSheet && Array.isArray(ticks.ids)) ids = ticks.ids;
+        }
+        const source = JSON.stringify({ ...form, ids });
         if (preparedResume?.source === source) return preparedResume.ready;
         // Seal the possible checks once. Selecting a row needs no encryption,
         // and even the last click before closing can be saved synchronously.
-        const ids: string[] = calculator ? JSON.parse(sessionStorage.getItem('proofTrackerTicks') || 'null')?.ids || []
-            : Array.from(document.querySelectorAll('.biomarker-checkbox'), box => box.id);
         const checks = Object.fromEntries(ids.map(id => [crypto.randomUUID(), id]));
         const entry: ResumeSnapshot = { id: ticket.id, raw, source, checks, sheet: fields.biomarkerSheet ?? null, ready: Promise.resolve() };
         preparedResume = entry;

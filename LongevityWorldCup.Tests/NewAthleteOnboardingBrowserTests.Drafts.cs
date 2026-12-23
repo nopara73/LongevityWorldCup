@@ -269,22 +269,67 @@ public sealed partial class NewAthleteOnboardingBrowserTests
         });
     }
 
+    private static async Task<string[]> AttachApplicationDraftProofsAsync(IPage page)
+    {
+        await CompleteAmateurHandoffToApplicationAsync(page, DateTime.UtcNow.AddDays(-9).ToString("yyyy-MM-dd"));
+        await FillApplicationIdentityDraftAsync(page);
+        await page.Locator("#nextButton").ClickAsync();
+        await page.Locator("#why").FillAsync(DraftMotivation);
+        await page.Locator("#nextButton").ClickAsync();
+        await page.Locator("#nextButton").ClickAsync();
+        await page.EvaluateAsync("image => { profilePic = image; goToStage(4); }", DraftImage);
+        await page.Locator("#nextButton").ClickAsync();
+        await ProofReviewWorkspaceBrowserTests.UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(2));
+        await page.Locator(".biomarker-checkbox").First.CheckAsync();
+        return await page.EvaluateAsync<string[]>("() => proofPics");
+    }
+
+    [Fact]
+    public async Task ResumeProofUpload_ChecksSurviveRepeatedVisitsToTheContactStep()
+    {
+        await RunOnboardingBrowserAsync(async (page, errors) =>
+        {
+            var pages = await AttachApplicationDraftProofsAsync(page);
+            await page.Locator("#nextButton").ClickAsync();
+            await page.Locator("#mediaContact").FillAsync("reach@example.test");
+            await page.Locator("#nextButton").ClickAsync();
+            await page.Locator("#accountEmail").FillAsync("private@example.test");
+            await page.Locator("#accountEmail").BlurAsync();
+
+            async Task<IPage> ResumeAsync(IPage current)
+            {
+                await current.GotoAsync("/play");
+                var next = await current.Context.NewPageAsync();
+                await next.GotoAsync("/play");
+                await next.Locator(".proof-resume").ClickAsync();
+                await next.WaitForURLAsync("**/apply");
+                return next;
+            }
+
+            for (var visit = 0; visit < 2; visit++)
+            {
+                page = await ResumeAsync(page);
+                await Assertions.Expect(page.Locator("#accountEmail")).ToBeVisibleAsync();
+                await Assertions.Expect(page.Locator("#accountEmail")).ToHaveValueAsync("private@example.test");
+            }
+            await page.Locator("#backButton").ClickAsync();
+            await page.Locator("#backButton").ClickAsync();
+            await Assertions.Expect(page.Locator(".biomarker-checkbox").First).ToBeCheckedAsync();
+            await page.Locator(".biomarker-checkbox").Nth(1).CheckAsync();
+            page = await ResumeAsync(page);
+            await Assertions.Expect(page.Locator(".biomarker-checkbox:checked")).ToHaveCountAsync(2);
+            Assert.Equal(DraftImage, await page.EvaluateAsync<string>("() => profilePic"));
+            Assert.Equal(pages, await page.EvaluateAsync<string[]>("() => proofPics"));
+            Assert.Empty(errors);
+        });
+    }
+
     [Fact]
     public async Task ApplicationDraft_RefreshKeepsTheCurrentPortraitAndProofsUntilRemoved()
     {
         await RunOnboardingBrowserAsync(async (page, errors) =>
         {
-            await CompleteAmateurHandoffToApplicationAsync(page, DateTime.UtcNow.AddDays(-9).ToString("yyyy-MM-dd"));
-            await FillApplicationIdentityDraftAsync(page);
-            await page.Locator("#nextButton").ClickAsync();
-            await page.Locator("#why").FillAsync(DraftMotivation);
-            await page.Locator("#nextButton").ClickAsync();
-            await page.Locator("#nextButton").ClickAsync();
-            await page.EvaluateAsync("image => { profilePic = image; goToStage(4); }", DraftImage);
-            await page.Locator("#nextButton").ClickAsync();
-            await ProofReviewWorkspaceBrowserTests.UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(2));
-            await page.Locator(".biomarker-checkbox").First.CheckAsync();
-            var pages = await page.EvaluateAsync<string[]>("() => proofPics");
+            var pages = await AttachApplicationDraftProofsAsync(page);
             var dialogs = new List<string>();
             page.Dialog += async (_, dialog) => { dialogs.Add(dialog.Type); await dialog.AcceptAsync(); };
             await page.ReloadAsync();
