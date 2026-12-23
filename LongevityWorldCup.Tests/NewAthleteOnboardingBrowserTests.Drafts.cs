@@ -285,7 +285,8 @@ public sealed partial class NewAthleteOnboardingBrowserTests
             await ProofReviewWorkspaceBrowserTests.UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(2));
             await page.Locator(".biomarker-checkbox").First.CheckAsync();
             var pages = await page.EvaluateAsync<string[]>("() => proofPics");
-            page.Dialog += async (_, dialog) => await dialog.AcceptAsync();
+            var dialogs = new List<string>();
+            page.Dialog += async (_, dialog) => { dialogs.Add(dialog.Type); await dialog.AcceptAsync(); };
             await page.ReloadAsync();
             await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
             await Assertions.Expect(page.Locator(".biomarker-checkbox").First).ToBeCheckedAsync();
@@ -313,8 +314,11 @@ public sealed partial class NewAthleteOnboardingBrowserTests
             await page.ReloadAsync();
             await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(1);
             Assert.Equal(pages[1], Assert.Single(await page.EvaluateAsync<string[]>("() => proofPics")));
+            Assert.Empty(dialogs);
             await page.Locator(".proof-page-remove").ClickAsync();
+            // Removing the last page also removes the backup of the portrait.
             await page.ReloadAsync();
+            Assert.Equal("beforeunload", Assert.Single(dialogs));
             await Assertions.Expect(page.Locator("#name")).ToHaveValueAsync("Alex River");
             Assert.Empty(await page.EvaluateAsync<string[]>("() => proofPics"));
             Assert.Empty(errors);

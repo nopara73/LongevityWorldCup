@@ -1102,7 +1102,9 @@
                 cameraButton: takeProofPhotoButton,
                 cameraInput: proofCameraInput,
                 resultReturn: proofReturn,
-                hasUnsubmittedProofs: proofReturn?.hasUnsubmittedProofs || (() => proofPics.length > 0)
+                shouldWarnBeforeLeaving: () => proofReturn
+                    ? proofReturn.hasUnsubmittedProofs() && (isResultUploadSubmitting || !proofReturn.canReload())
+                    : proofPics.length > 0
             });
         }
 

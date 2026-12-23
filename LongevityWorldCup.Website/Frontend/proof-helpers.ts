@@ -6,6 +6,7 @@ interface ResultProofReturn {
     save: () => Promise<boolean>;
     changed: (labels: Map<string, string>) => Promise<boolean>;
     hasUnsubmittedProofs: () => boolean;
+    canReload: () => boolean;
     finish: () => void;
 }
 
@@ -15,7 +16,7 @@ interface ProofUploadSetupOptions {
     cameraButton?: HTMLButtonElement | null;
     cameraInput?: HTMLInputElement | null;
     isActive?: () => boolean;
-    hasUnsubmittedProofs?: () => boolean;
+    shouldWarnBeforeLeaving?: () => boolean;
 }
 
 interface ProofFileRejectedTrackOptions {
@@ -646,12 +647,13 @@ function proofResultPath(athleteName: string): string | null {
     return path;
 }
 
-function rememberTicks(tracker: HTMLElement): void {
+function rememberTicks(tracker: HTMLElement): boolean {
     const ids = Array.from(tracker.querySelectorAll<HTMLInputElement>('.biomarker-checkbox:checked'), box => box.id);
     try {
         if (ids.length) sessionStorage.setItem('proofTrackerTicks', JSON.stringify({ ids, sheet: getProofSessionItem('biomarkerSheet') }));
         else sessionStorage.removeItem('proofTrackerTicks');
-    } catch { /* A full session must not block file handling. */ }
+        return true;
+    } catch { return false; }
 }
 
 // A duplicate can inherit sessionStorage at any time. Publish the ticket only
@@ -688,7 +690,8 @@ async function prepareProofDraft(scope: string, images: string[], tracker: HTMLE
         sessionStorage.removeItem('proofReturn');
         if (!checked.length) sessionStorage.removeItem('proofTrackerTicks');
     } catch { /* The form can still be used without saved pages. */ }
-    tracker.addEventListener('change', () => rememberTicks(tracker));
+    let ticksSaved = true;
+    tracker.addEventListener('change', () => { ticksSaved = rememberTicks(tracker); });
 
     let completed = false;
     let pageLabels = new Map<string, string>();
@@ -696,19 +699,67 @@ async function prepareProofDraft(scope: string, images: string[], tracker: HTMLE
         if (completed) return Promise.resolve(false);
         return window.keepProofPages(scope, images, images.map(page => pageLabels.get(page) || ''), application?.portrait() || undefined);
     };
+    // A browser-initiated reload can fire beforeunload before pageswap tells us
+    // its destination. Guard known exits separately from unsaved work.
+    let departing = false;
+    if (window.navigation) {
+        window.navigation.addEventListener('navigate', event => {
+            departing = event.navigationType !== 'reload' && !event.destination.sameDocument
+                && !event.downloadRequest && !event.defaultPrevented;
+        });
+        window.navigation.addEventListener('navigateerror', () => { departing = false; });
+    } else {
+        window.addEventListener('click', event => {
+            const link = event.target instanceof Element && event.target.closest('a[href]');
+            if (!link || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey
+                || event.altKey || link.hasAttribute('download') || link.getAttribute('target')) return;
+            departing = true;
+            window.setTimeout(() => { departing = false; }, 0);
+        });
+    }
+
+    function matches(backup: ProofBackup): boolean {
+        return !!backup.sealed && !proofProcessingButtons.has(submit)
+            && images.length === backup.snapshot.pages.length && images.every((x, i) => backup.snapshot.pages[i] === x)
+            && backup.snapshot.portrait === (application?.portrait() || undefined);
+    }
+    function reloadTicket(backup: ProofBackup): string {
+        return JSON.stringify({ ...backup.ticket, stage: application?.stage() });
+    }
+    function canReload(): boolean {
+        const backup = backups.get(scope);
+        if (departing || !backup || !matches(backup) || !ticksSaved
+            || Date.now() - Number(backup.ticket.id.split(':')[0]) >= proofKeepLifetime) return false;
+        // Check the space for both handoff entries without exposing a key to a
+        // duplicate tab if the user cancels or the navigation never commits.
+        try {
+            sessionStorage.setItem('proofReloadPath', path);
+            sessionStorage.setItem('proofReload', '0'.repeat(reloadTicket(backup).length));
+            return true;
+        } catch { return false; }
+        finally {
+            try {
+                sessionStorage.removeItem('proofReload');
+                sessionStorage.removeItem('proofReloadPath');
+            } catch { /* Storage is blocked. */ }
+        }
+    }
+
     // Older browsers can only identify a reload in the incoming document.
     let refreshing = !('onpageswap' in window);
-    window.addEventListener('pageswap', event => { refreshing = event.activation?.navigationType === 'reload'; });
+    window.addEventListener('pageswap', event => {
+        // WebKit can send pageswap without the Navigation API. The new page checks the path and reload type.
+        refreshing = event.activation?.navigationType === 'reload' || (!window.navigation && !event.activation);
+    });
     window.addEventListener('pagehide', () => {
         const backup = backups.get(scope);
         backups.delete(scope);
         try {
             if (!backup || completed || getProofSessionItem('proofReturn')) return;
             // Never revive an earlier version while a new redaction is encoding.
-            if (refreshing && backup.sealed && !proofProcessingButtons.has(submit)
-                && images.length === backup.snapshot.pages.length && images.every((x, i) => backup.snapshot.pages[i] === x)) {
+            if (refreshing && matches(backup)) {
                 sessionStorage.setItem('proofReloadPath', path);
-                sessionStorage.setItem('proofReload', JSON.stringify({ ...backup.ticket, stage: application?.stage() }));
+                sessionStorage.setItem('proofReload', reloadTicket(backup));
                 return;
             }
             sessionStorage.setItem('abandonedProofId', backup.ticket.id);
@@ -724,7 +775,7 @@ async function prepareProofDraft(scope: string, images: string[], tracker: HTMLE
     return {
         labels: restored?.labels || [], checked, portrait: restored?.portrait, stage,
         changed: labels => { pageLabels = labels; return save(); },
-        save,
+        save, canReload,
         hasUnsubmittedProofs: () => images.length > 0 && !completed,
         finish: () => {
             completed = true;
@@ -1768,21 +1819,21 @@ class ProofReview {
     private uploadButton: HTMLButtonElement;
     private images: string[];
     private changed: () => Promise<boolean> | undefined;
-    private hasUnsubmittedProofs: () => boolean;
+    private shouldWarnBeforeLeaving: () => boolean;
     private warnBeforeLeaving = (event: BeforeUnloadEvent): void => {
-        if (!this.progress && !this.hasUnsubmittedProofs()) return;
+        if (!this.progress && !this.shouldWarnBeforeLeaving()) return;
         event.preventDefault();
         event.returnValue = '';
     };
 
-    constructor(container: HTMLElement, uploadButton: HTMLButtonElement, images: string[], changed: () => Promise<boolean> | undefined, hasUnsubmittedProofs: () => boolean,
+    constructor(container: HTMLElement, uploadButton: HTMLButtonElement, images: string[], changed: () => Promise<boolean> | undefined, shouldWarnBeforeLeaving: () => boolean,
         replaceSources: (replacements: Map<string, string>) => Promise<void>, editingPending: (pending: boolean) => void,
         maskDraft: ProofMaskDraft, trackerItems: HTMLFieldSetElement | null) {
         this.container = container;
         this.uploadButton = uploadButton;
         this.images = images;
         this.changed = changed;
-        this.hasUnsubmittedProofs = hasUnsubmittedProofs;
+        this.shouldWarnBeforeLeaving = shouldWarnBeforeLeaving;
         this.replaceSources = replaceSources;
         this.editingPending = editingPending;
         this.maskDraft = maskDraft;
@@ -1813,7 +1864,7 @@ class ProofReview {
     }
 
     render(): void {
-        if (this.progress || this.hasUnsubmittedProofs()) {
+        if (this.progress || this.images.length) {
             window.addEventListener('beforeunload', this.warnBeforeLeaving);
         } else {
             window.removeEventListener('beforeunload', this.warnBeforeLeaving);
@@ -2443,7 +2494,7 @@ window.setupProofUploadHTML = function (
             checkProofImages(nextButton, proofPics, uploadProofButton, cameraButton, biomarkerChecklistContainer);
             return options?.resultReturn?.changed(review.labels);
         },
-        options?.hasUnsubmittedProofs || (() => proofPics.length > 0),
+        options?.shouldWarnBeforeLeaving || (() => proofPics.length > 0),
         async replacements => {
             // Complete all fallible work before changing any page or cache.
             const fingerprints = await Promise.all([...replacements].map(async ([source, replacement]) => [await imageFingerprint(source), replacement] as const));
