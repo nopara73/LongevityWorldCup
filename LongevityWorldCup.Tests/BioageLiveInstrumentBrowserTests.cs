@@ -701,6 +701,56 @@ public sealed class BioageLiveInstrumentBrowserTests(
     [Theory]
     [InlineData("pheno", "lymphocyte")]
     [InlineData("bortz", "lymphocyte_percentage")]
+    [InlineData("bortz", "neutrophil_percentage")]
+    [InlineData("bortz", "monocyte_percentage")]
+    public async Task DifferentialAboveWbc_BlocksFullAndPartialReadingsUntilCorrected(string clock, string id)
+    {
+        await using var context = await NewContextAsync(width: 390, height: 844);
+        var page = await context.NewPageAsync();
+        await OpenPanelAsync(page, clock);
+        var wbc = page.Locator("#wbc");
+        var count = page.Locator($"#{id}");
+        var unit = page.Locator($"#{id}Unit");
+        var next = page.Locator("#continueButton");
+        await wbc.FillAsync("6.1");
+        await count.FillAsync("3,5");
+        await unit.SelectOptionAsync(new SelectOptionValue { Label = "10³/µL" });
+        await Assertions.Expect(next).ToBeEnabledAsync();
+
+        await wbc.FillAsync("3");
+        Assert.Equal("—", await page.Locator(".bioage-live-readout__value").InnerTextAsync());
+        Assert.False(await page.EvaluateAsync<bool>("() => LwcBioageFlow.flushLiveInstrument()"));
+        await Assertions.Expect(wbc).ToBeFocusedAsync();
+        await Assertions.Expect(next).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator(".bioage-live-readout__value")).ToHaveTextAsync("—");
+        await Assertions.Expect(count).ToHaveValueAsync("3,5");
+        await Assertions.Expect(unit.Locator("option:checked")).ToHaveTextAsync("10³/µL");
+        await Assertions.Expect(page.Locator($"#{id}-entry-error")).ToContainTextAsync("WBC");
+        await page.EvaluateAsync("() => proceedToNextPage()");
+        Assert.Null(await page.EvaluateAsync<string?>("sessionStorage.getItem('biomarkerData')"));
+
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator($"#{id}-entry-error")).ToBeVisibleAsync();
+        await Assertions.Expect(count).ToHaveValueAsync("3,5");
+        await Assertions.Expect(unit.Locator("option:checked")).ToHaveTextAsync("10³/µL");
+        await page.Locator("#albumin").FillAsync("");
+        await page.EvaluateAsync("() => LwcBioageFlow.flushLiveInstrument()");
+        await Assertions.Expect(page.Locator(".bioage-live-readout__value")).ToHaveTextAsync("—");
+        await count.FillAsync("9");
+        await wbc.FillAsync("");
+        await page.EvaluateAsync("() => LwcBioageFlow.flushLiveInstrument()");
+        await Assertions.Expect(page.Locator(".bioage-live-readout__value")).ToHaveTextAsync("—");
+        await Assertions.Expect(count).ToHaveValueAsync("9");
+        await unit.SelectOptionAsync(new SelectOptionValue { Label = "%" });
+        await Assertions.Expect(page.Locator($"#{id}-entry-error")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator(".bioage-live-readout__value")).Not.ToHaveTextAsync("—");
+        await count.FillAsync("101");
+        await Assertions.Expect(page.Locator(".bioage-live-readout__value")).ToHaveTextAsync("—");
+    }
+
+    [Theory]
+    [InlineData("pheno", "lymphocyte")]
+    [InlineData("bortz", "lymphocyte_percentage")]
     public async Task DifferentialCount_OnlyChangesTheReadingAfterConfirmation(string clock, string id)
     {
         await using var context = await NewContextAsync(width: 390, height: 844);
