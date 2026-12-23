@@ -43,6 +43,7 @@ interface FlowActionDockApi {
     const keyboardMedia = window.matchMedia('(max-width: 760px), (pointer: coarse)');
     const reducedMotionMedia = window.matchMedia('(prefers-reduced-motion: reduce)');
     const states = new Map<HTMLElement, DockState>();
+    let pressedPointer: number | null = null;
     let refreshFrame = 0;
     let resizeObserver: ResizeObserver | null = null;
     let registrationObserver: MutationObserver | null = null;
@@ -286,10 +287,8 @@ interface FlowActionDockApi {
         if (!transitionsReady || reducedMotionMedia.matches || element.contains(document.activeElement)) return;
         element.classList.add(dockEnteringClass);
         state.enterFrame = window.requestAnimationFrame(() => {
-            state.enterFrame = window.requestAnimationFrame(() => {
-                element.classList.remove(dockEnteringClass);
-                state.enterFrame = 0;
-            });
+            element.classList.remove(dockEnteringClass);
+            state.enterFrame = 0;
         });
     }
 
@@ -465,6 +464,9 @@ interface FlowActionDockApi {
 
     function refresh(): void {
         refreshFrame = 0;
+        // Reparenting a pressed action can cancel its native click even if the
+        // new button position overlaps the old one. Recheck after release.
+        if (pressedPointer !== null) return;
         // A page animating a whole screen into place holds dock decisions, so
         // transformed, mid-motion geometry never docks or releases its actions.
         // It refreshes again when the motion settles.
@@ -641,6 +643,12 @@ interface FlowActionDockApi {
         });
     }
 
+    function releasePress(event: Event): void {
+        if (pressedPointer === null || ('pointerId' in event && event.pointerId !== pressedPointer)) return;
+        pressedPointer = null;
+        scheduleRefresh();
+    }
+
     function init(): void {
         document.removeEventListener('lwc:flow-actions-ready', init);
         document.removeEventListener('DOMContentLoaded', init);
@@ -668,6 +676,15 @@ interface FlowActionDockApi {
         window.addEventListener('resize', scheduleFocusedControlClearance);
         window.addEventListener('orientationchange', scheduleFocusedControlClearance);
         window.addEventListener('scroll', scheduleRefresh, { passive: true });
+        document.addEventListener('pointerdown', event => {
+            if (event.isPrimary && event.button <= 1 && event.target instanceof Element && event.target.closest(dockSelector)) {
+                pressedPointer = event.pointerId;
+            }
+        }, true);
+        window.addEventListener('pointerup', releasePress, true);
+        window.addEventListener('pointercancel', releasePress, true);
+        window.addEventListener('blur', releasePress);
+        window.addEventListener('pagehide', releasePress);
         window.addEventListener('wheel', cancelDeferredElementClearance, { passive: true });
         window.addEventListener('touchmove', cancelDeferredElementClearance, { passive: true });
         window.addEventListener('load', scheduleRefresh);
