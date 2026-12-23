@@ -133,21 +133,12 @@ body.play-route-pending {
     }
 }
 
-/* 5) The command bar settles inside the screen: its buttons stay visible and
-   clickable throughout. The start menu keeps its own intro (play-menu.css). */
+/* 5) The command bar is clickable from its first frame. Keep its buttons still. */
 @media (prefers-reduced-motion: no-preference) {
-    body.play-flow-route:not(.play-start-active) .flow-action-stack.flow-action-stack--docked {
+    body.play-flow-route:not(.play-start-active) .flow-action-stack.flow-action-stack--docked:not(.flow-action-stack--dock-entering) {
         transition:
             opacity var(--play-motion-fast) var(--play-ease-standard),
-            transform var(--play-motion-move) var(--play-ease-enter);
-    }
-
-    body.play-flow-route:not(.play-start-active) .flow-action-stack.flow-action-stack--docked.flow-action-stack--dock-entering {
-        opacity: 1;
-        transform: translateY(6px) !important;
-        /* Establish the first frame immediately; removing the entry class
-           then transitions toward the dock's resting position. */
-        transition: none;
+            box-shadow var(--play-motion-move) var(--play-ease-enter);
     }
 }
 

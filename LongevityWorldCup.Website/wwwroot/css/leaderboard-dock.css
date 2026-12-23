@@ -14,7 +14,8 @@
     background: var(--lwc-surface);
     border-radius: 0 0 var(--lwc-radius-lg) var(--lwc-radius-lg);
     box-shadow: 0 0 0 1px var(--lwc-border), var(--lwc-shadow-md);
-    transition: translate 220ms var(--lwc-ease-standard, ease), opacity 160ms ease, visibility 0s;
+    /* Returning controls are interactive immediately. Show them in place over the rows. */
+    transition: none;
 }
 
 /* Phones dock the tools row alone (the rankings row has already passed under

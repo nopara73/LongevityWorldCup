@@ -484,6 +484,35 @@ public sealed class WorldCupPluginTests
     }
 
     [Fact]
+    public async Task MarkerReferenceReturnsTheCompetitionListsWithoutAssessingAPanel()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        var tools = (await Rpc(client, "tools/list", new { }))["tools"]!.AsArray();
+        var guide = tools.Single(t => t!["name"]!.ToString() == "get_guide")!;
+        Assert.Null(guide["_meta"]!["ui"]);
+        Assert.Null(guide["_meta"]!["openai/outputTemplate"]);
+        Assert.Contains(guide["inputSchema"]!["properties"]!["topic"]!["enum"]!.AsArray(), v => v!.ToString() == "markers");
+
+        var data = Data(await Call(client, "get_guide", new { topic = "markers" }));
+        Assert.Equal(PluginHost.Site + "/ruleset", data["source"]!.ToString());
+        Assert.Null(data["kind"]);
+        Assert.DoesNotContain("missing", data.ToString(), StringComparison.OrdinalIgnoreCase);
+        var sections = data["sections"]!.AsArray();
+        foreach (var (track, panel, calculator) in new[] {
+            ("Amateur", BiomarkerPanelRequirements.Pheno, PluginEntry.Amateur),
+            ("Pro", BiomarkerPanelRequirements.Bortz, PluginEntry.Pro) })
+        {
+            var list = sections.Single(s => s!.ToString().StartsWith(track, StringComparison.Ordinal))!.ToString();
+            Assert.Contains($"{panel.Count} markers", list);
+            Assert.Contains(calculator + PluginEntry.Import, list);
+            foreach (var marker in panel) Assert.Contains($"({marker.Id})", list);
+        }
+        var invalid = await Call(client, "get_guide", new { topic = "markers", markers = new[] { "albumin" } });
+        Assert.True(invalid["isError"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public async Task CheckEntryRequiresOnePanelAndOnlyAcceptsMarkerIds()
     {
         await using var factory = new TestWebApplicationFactory();

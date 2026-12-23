@@ -302,7 +302,14 @@ public sealed class EventBoardBrowserTests(
         page.PageError += (_, error) => errors.Add(error);
 
         const string embedUrl = "/event-board-embed.html?athlete=majoros_gabor&rows=all&viewAll=false&linkNames=false&theme=dark&embed=1";
+        // A profile can receive Shift+Tab before the embedded board hydrates.
+        await page.AddInitScriptAsync("""
+            document.addEventListener('DOMContentLoaded', () => {
+                window.viewAllWasVisible = !!document.getElementById('eventsViewAll')?.getClientRects().length;
+            }, { once: true });
+            """);
         await page.GotoAsync(embedUrl, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        Assert.False(await page.EvaluateAsync<bool>("window.viewAllWasVisible"));
         var standalone = page.Locator(".event-message-cell .name-and-rank.is-self").First;
         await Assertions.Expect(standalone).ToBeVisibleAsync();
         await Assertions.Expect(standalone.Locator("a.placement-link")).ToBeVisibleAsync();

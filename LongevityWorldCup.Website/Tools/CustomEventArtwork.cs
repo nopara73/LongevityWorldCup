@@ -76,6 +76,11 @@ public sealed record CustomEventArtwork(string AssetPath, string AltText, string
                 PreviewTitle: "How I became #1 on The Longevity World Cup",
                 InstagramAssetPath: "assets/social/valerie-orsoni-raadfest-20261217-v2-instagram.png",
                 Credit: new("RAADfest", XHandle: "@raadfest (@rlecoalition)", InstagramHandle: "RAADfest (@rlecoalition)", ThreadsHandle: "RAADfest (@rlecoalition)")),
+            ("www.youtube.com", "/watch") when link.Query == "?v=m173Vo8mbc8" => new("assets/social/anna-buky-bab-20261221.png",
+                "Anna Büky and Ádám Ficsór in a dark studio. See you in 2045. BAB Podcast #15 × Longevity World Cup.",
+                InstagramAssetPath: "assets/social/anna-buky-bab-20261221-instagram.png",
+                Credit: new("Ádám Ficsór", XHandle: "@nopara73", InstagramHandle: "@nopara73",
+                    NostrPublicKey: "001892e9b48b430d7e37c27051ff7bf414cbc52a7f48f451d857409ce7839dde")),
             ("www.linkedin.com", "/posts/drujhelyinelli_longevity-biologicalage-healthspan-activity-7539384132813053952-BQ4L") => new("assets/social/nelli-ujhelyi-linkedin-20261217.png",
                 "Nelli Ujhelyi in a white blazer. The Longevity World Cup cover reads “−14 years” and “Age 33 / Pheno Age 18.9”.",
                 InstagramAssetPath: "assets/social/nelli-ujhelyi-linkedin-20261217-instagram.png"),
@@ -84,4 +89,16 @@ public sealed record CustomEventArtwork(string AssetPath, string AltText, string
     }
 }
 
-public sealed record CustomEventCredit(string Name, string? XHandle = null, string? InstagramHandle = null, string? ThreadsHandle = null);
+public sealed record CustomEventCredit(string Name, string? XHandle = null, string? InstagramHandle = null,
+    string? ThreadsHandle = null, string? NostrPublicKey = null)
+{
+    internal string ApplyNostrMention(string text, List<string[]> tags)
+    {
+        if (NostrPublicKey is null || !text.Contains(Name, StringComparison.Ordinal))
+            return text;
+
+        var mention = "nostr:" + NostrProtocol.EncodeIdentifier(NostrPublicKey, "npub");
+        tags.Add(["p", NostrPublicKey]);
+        return text.Replace(Name, mention, StringComparison.Ordinal);
+    }
+}

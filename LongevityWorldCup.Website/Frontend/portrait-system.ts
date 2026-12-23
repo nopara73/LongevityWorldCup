@@ -73,7 +73,7 @@ interface Window {
     const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
     const known = new WeakSet<HTMLImageElement>();
     const adopted = new WeakSet<HTMLImageElement>();
-    const tracked = new WeakMap<HTMLImageElement, { source: string; version: number; timer?: number; decoding?: boolean }>();
+    const tracked = new WeakMap<HTMLImageElement, { source: string; version: number; timer?: number; decoding?: { src: string } }>();
     const failedThumbs = new WeakMap<HTMLImageElement, string>();
     const ownSrcset = new WeakMap<HTMLImageElement, string>();
     const ownMonogram = new WeakMap<HTMLImageElement, { source: string; url: string }>();
@@ -277,14 +277,19 @@ interface Window {
 
     function finishDecode(img: HTMLImageElement, instant = false): void {
         const state = tracked.get(img);
-        if (!state || state.decoding || !loaded(img) || !isAthletePortrait(img)) return;
+        if (!state || !loaded(img) || !isAthletePortrait(img)) return;
+        // Measuring a slot can select a new thumbnail without changing src or srcset.
+        // Its load must be able to start a decode even if the old one is still pending.
+        if (state.decoding?.src === img.currentSrc) return;
         const version = state.version;
         const source = signature(img);
-        state.decoding = true;
+        const decoding = { src: img.currentSrc };
+        state.decoding = decoding;
         void img.decode().then(() => {
+            if (state.decoding !== decoding) return;
+            delete state.decoding;
             if (!img.isConnected || tracked.get(img) !== state || state.version !== version
-                || signature(img) !== source || !loaded(img) || !isAthletePortrait(img)) return;
-            state.decoding = false;
+                || signature(img) !== source || img.currentSrc !== decoding.src || !loaded(img) || !isAthletePortrait(img)) return;
             setState(img, instant || reduced.matches ? "ready" : "developing");
             if (!instant && !reduced.matches) {
                 state.timer = window.setTimeout(() => {
@@ -292,7 +297,7 @@ interface Window {
                 }, 400);
             }
         }, () => {
-            if (tracked.get(img) === state) state.decoding = false;
+            if (state.decoding === decoding) delete state.decoding;
         });
     }
 

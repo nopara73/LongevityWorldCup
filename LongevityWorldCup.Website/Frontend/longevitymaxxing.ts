@@ -1122,6 +1122,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         refreshSignupCompletion();
         wireSignInForm();
 
+        // The selector displays a name, but the chosen profile is identified by its slug.
+        const signupDraft = () => JSON.stringify([...new FormData(signupForm), requiredInput("lmxSignupAthlete").dataset.athleteSlug]);
         signupForm.addEventListener("submit", async event => {
             event.preventDefault();
             accessTab = "signup";
@@ -1135,13 +1137,15 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                     timeZoneId: requiredSelect("lmxSignupTimeZone").value,
                     athleteLink: getIdentityAthletePayload("signup")
                 };
+                const submitted = signupDraft();
+                setStatus("lmxSignupStatus", "", false);
                 await postJson(`${API}/signup`, payload);
                 window.LwcSiteStats?.trackGoogleKeyEvent?.("challenge_signup_succeeded");
-                setStatus("lmxSignupStatus", "", false);
-                signupForm.reset();
-                clearAthleteSelector("lmxSignupAthlete");
-                setIdentityMode("signup", "participant");
-                setDefaultTimezone(requiredSelect("lmxSignupTimeZone"));
+                if (signupDraft() !== submitted) {
+                    setStatus("lmxSignupStatus", `Check ${signupEmail} for the link. Your changes haven’t been sent.`, false);
+                    return;
+                }
+                // Edit signup reopens this form, including the selected athlete and timezone.
                 signupSubmitted = true;
                 renderAll();
                 window.LwcCelebrate?.play(document.querySelector("#lmxSignupDonePanel .lmx-card-head"), { level: "rise", tone: "success", delay: 120 });
@@ -1865,13 +1869,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             : "participant";
     }
 
-    function setIdentityMode(scope: IdentityScope, mode: IdentityMode): void {
-        const value = mode === "athlete" ? "athlete" : "participant";
-        const radio = document.querySelector<HTMLInputElement>(`input[name="${identityRadioName(scope)}"][value="${value}"]`);
-        if (radio) radio.checked = true;
-        updateIdentityScope(scope);
-    }
-
     function updateIdentityScope(scope: IdentityScope): void {
         const prefix = identityPrefix(scope);
         const athleteMode = getIdentityMode(scope) === "athlete";
@@ -2136,8 +2133,12 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const eligibleKeys = new Set(state.eligibleDays.map(day => checkInDraftKey(day, state.participant.id)));
         if (discussionFeedOwner === state.participant.id)
             for (const form of discussionPostEditors.values()) eligibleKeys.add(checkInDayKey(form));
+        const sameParticipant = participantState?.participant.id === state.participant.id;
         for (const key of new Set([...checkInDrafts.keys(), ...pendingNotePhotos.keys(), ...checkInResetUndo.keys(), ...checkInErrors.keys(), ...checkInSubmissions.keys()])) {
             if (eligibleKeys.has(key)) continue;
+            // A timezone change can temporarily hide a day. Its draft, photos and
+            // retry state still belong to that participant and date until they return.
+            if (sameParticipant && (checkInDrafts.has(key) || checkInResetUndo.has(key) || checkInSubmissions.has(key))) continue;
             checkInDrafts.delete(key);
             checkInResetUndo.delete(key);
             checkInErrors.delete(key);
@@ -7304,7 +7305,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 const retained = note.images.filter(image => !removed.includes(photoName(image)));
                 if (result.participant.id !== note.participantId ||
                     (updated && (updated.participantId !== note.participantId || updated.challengeDay !== note.challengeDay)) ||
-                    textareaText(updated?.note) !== body ||
+                    (updated ? !confirmsDiscussionCaption(original, body, updated.note) : !!body) ||
                     !confirmsDiscussionPhotos(updated?.images, retained.length + files.length, removed)) {
                     throw new Error("Couldn’t confirm the changes. Your draft is kept.");
                 }
@@ -7363,6 +7364,11 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             data.append("photos", photo, photo.name);
         });
         return data;
+    }
+
+    function confirmsDiscussionCaption(original: string, submitted: string, saved: string | null): boolean {
+        // For a photo-only edit the server keeps any newer caption from another tab.
+        return submitted === original || textareaText(saved) === submitted;
     }
 
     function confirmsDiscussionPhotos(images: CheckInImage[] = [], minimum: number, removed: string[] = []): boolean {
@@ -7883,12 +7889,11 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 const draft = readStoredDiscussionDraft(value, owner);
                 if (!draft) continue;
                 const saved = findDiscussionReply(draft.editReplyId || draft.replyId);
-                if (saved && textareaText(saved.body) === draft.body.trim()) {
-                    if (draft.editReplyId) {
-                        const removalPending = saved.images?.some(image => draft.removedPhotoNames?.includes(photoName(image)));
-                        if (!draft.needsPhotos && !removalPending) continue;
-                    } else if ((saved.replyToId || null) === draft.replyToId) continue;
-                }
+                if (saved && draft.editReplyId) {
+                    const removalPending = saved.images?.some(image => draft.removedPhotoNames?.includes(photoName(image)));
+                    if (!draft.needsPhotos && !removalPending &&
+                        confirmsDiscussionCaption(draft.originalBody, draft.body.trim(), saved.body)) continue;
+                } else if (saved && textareaText(saved.body) === draft.body.trim() && (saved.replyToId || null) === draft.replyToId) continue;
                 discussionDrafts.set(draft.key, draft);
             }
             const active = typeof stored.active === "string" ? discussionDrafts.get(stored.active) : null;
@@ -8882,7 +8887,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 } else updated = await postJson(`${API}/discussion/replies/edit`, payload);
                 if (accessToken !== currentAccessToken || participantState?.participant.id !== draft.participantId) return;
                 if (updated.id !== draft.editReplyId || updated.participantId !== draft.participantId || updated.isDeleted ||
-                    textareaText(updated.body) !== body ||
+                    !confirmsDiscussionCaption(draft.originalBody, body, updated.body) ||
                     !confirmsDiscussionPhotos(updated.images, keptReplyPhotos(draft).length + (draft.photos?.length || 0), draft.removedPhotoNames)) {
                     throw invalidApiResponse(`${API}/discussion/replies/edit`);
                 }
@@ -10144,21 +10149,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
 
         const input = optionalInput(id);
         if (input) input.value = value || "";
-    }
-
-    function clearAthleteSelector(id: string): void {
-        const selector = athleteSelectors.get(id);
-        if (selector) {
-            selector.clear();
-            return;
-        }
-
-        const input = optionalInput(id);
-        if (!input) return;
-        input.value = "";
-        delete input.dataset.athleteSlug;
-        delete input.dataset.athleteName;
-        input.setCustomValidity?.("");
     }
 
     function normalizeAthleteSlug(value: unknown): string {
