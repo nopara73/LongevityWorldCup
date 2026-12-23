@@ -1067,6 +1067,8 @@
             }
         }
 
+        let resumingBioageResult = false;
+
         function storePhenoResultForNextStep(biomarkerData, chronoPhenoDifference) {
             let serializedPaymentOffer = null;
             if (!isUpdate && !hasUsablePendingPaymentOffer('amateur', ['join-game', 'direct-pheno-age'])) {
@@ -1107,9 +1109,10 @@
                 && setSessionItem('bioageClock', 'pheno')
                 && (!Number.isFinite(chronoPhenoDifference) || setSessionItem('chronoPhenoDifference', chronoPhenoDifference.toFixed(2)))
                 && setSessionItem('biomarkerData', serializedBiomarkerData)
+                && setSessionItem('biomarkerSheet', bioageFlow.readBiomarkerSheet('pheno'))
                 && (!draftKey || setSessionItem('biomarkerDraftKey', draftKey))
                 && (!serializedPaymentOffer || setSessionItem(PENDING_PAYMENT_OFFER_KEY, serializedPaymentOffer))
-                && (isUpdate || window.beginApplicationEntry());
+                && (isUpdate ? bioageFlow.prepareProofReturn() : window.beginApplicationEntry());
 
             if (!stored) {
                 clearStoredBiomarkerHandoff();
@@ -1516,11 +1519,6 @@
             if (isResultCalculated && !bioageFlow.isLiveInstrumentBound()) hideCalculatedResult();
         }
 
-        // Every unit control follows the same check, shared by both calculators.
-        function correctCorrectableUnits() {
-            bioageFlow.correctBiomarkerUnits();
-        }
-
         function calculateResult() {
             bioageFlow.beginCalculation();
             lastCalculatedPhenoAge = NaN;
@@ -1564,7 +1562,6 @@
                 return;
             }
 
-            correctCorrectableUnits();
             const panel = bioageFlow.readMeasuredPanel('pheno', chronologicalAgeAtTimeOfTest);
             if (!panel) return;
             const { phenoAge } = panel;
@@ -1640,7 +1637,8 @@
             document.getElementById('continueButton').classList.add('show');
             document.getElementById('continueButton').disabled = false;
             updateCalculateButton();
-            bioageFlow.animateBioageResult(resultElement, phenoAge);
+            // A result the athlete returns to is already known: it stands, without counting up again.
+            bioageFlow.animateBioageResult(resultElement, phenoAge, { instant: resumingBioageResult });
 
             isResultCalculated = true;
         }
@@ -2002,7 +2000,6 @@
             bioageFlow.bindLiveInstrument({
                 clock: 'pheno',
                 calculate: calculateResult,
-                prepare: correctCorrectableUnits,
                 hide: hideCalculatedResult,
                 getStep: () => lwcCurrentStep
             });
@@ -2018,6 +2015,10 @@
                     lwcSetStep(1, { focus: false });
                 }
             }
+            if (isUpdate && hasSelectedAthlete && bioageFlow.resumeBioageResult('pheno', () => {
+                resumingBioageResult = true;
+                try { calculateResult(); } finally { resumingBioageResult = false; }
+            })) return;
             bioageFlow.completeInitialView();
             if (isUpdate && hasSelectedAthlete) bioageFlow.resetUpdateModeScroll();
         }));
@@ -2053,6 +2054,8 @@
 
         window.addEventListener('pageshow', event => {
             if (event.persisted && bioageFlow.shouldReloadBioageUpdate('pheno')) {
+                // The replacement document sees a reload, not the history traversal.
+                if (bioageFlow.hasStoredBioageResult('pheno')) setSessionItem('bioageResumeResult', '1');
                 window.LwcInitialView.reload();
                 return;
             }
@@ -2090,8 +2093,6 @@
             if (!bloodDrawDate) {
                 return;
             }
-
-            correctCorrectableUnits();
 
             const year = yearInput ? parseInt(yearInput) : null;
             const month = monthInput ? parseInt(monthInput) - 1 : 11; // Convert to 0-based index

@@ -2715,8 +2715,8 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
 }
 
 :is(#phenoAgeForm, #bortzAgeForm).bioage-live-instrument #lwc-step-2 .biomarker-card[data-bioage-range="far"] .input-group :is(select, .bioage-fixed-unit) {
-    background: var(--lwc-warning-soft, #fff4d6);
-    color: var(--lwc-warning, #9a6700);
+    background-color: var(--lwc-warning-soft, #fff4d6);
+    color: color-mix(in srgb, var(--lwc-warning, #9a6700) 85%, var(--lwc-ink, #17212b));
     box-shadow: inset 0 -3px 0 var(--lwc-warning, #9a6700) !important;
 }
 
@@ -2741,18 +2741,40 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--lwc-accent, #087685) 22%, transparent);
 }
 
-:is(#phenoAgeForm, #bortzAgeForm).bioage-live-instrument #lwc-step-2 .input-group.bioage-unit--auto :is(select, .bioage-fixed-unit) {
-    background: var(--lwc-accent, #087685);
-    color: var(--lwc-on-accent, #fff);
+/* The selected unit stays visible alongside a separate, explicit action. */
+.bioage-biomarker-entry-ready .input-group .bioage-unit-suggestion {
+    grid-column: 1 / -1;
+    min-height: 44px;
+    min-width: 0;
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border: 0;
+    border-radius: 0;
+    background-color: var(--lwc-warning-soft, #fff4d6);
+    color: color-mix(in srgb, var(--lwc-warning, #9a6700) 85%, var(--lwc-ink, #17212b));
+    font: inherit;
+    font-size: var(--lwc-type-sm, 0.875rem);
+    font-weight: 700;
+    overflow-wrap: anywhere;
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+    cursor: pointer;
 }
 
-/* A unit the calculator moved to keeps saying so until it is chosen by hand:
-   the cap stays tinted and underlined, the way an unlikely unit is in amber. */
-:is(#phenoAgeForm, #bortzAgeForm).bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-content .input-group[data-bioage-unit="auto"] select {
-    background-color: color-mix(in srgb, var(--lwc-accent, #087685) 14%, var(--bioage-band));
-    color: var(--lwc-accent-hover, #065d68);
-    box-shadow: inset 0 -3px 0 var(--lwc-accent, #087685) !important;
-    transition: background-color var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), color var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
+.bioage-unit-suggestion:focus-visible {
+    outline: 3px solid currentColor;
+    outline-offset: -4px;
+}
+
+/* Leave long labels and enlarged type a full row. */
+@container bioage-entry (min-width: 18rem) {
+    :is(#phenoAgeForm, #bortzAgeForm).bioage-biomarker-entry-ready #lwc-step-2 .biomarker-card-content .input-group:has(.bioage-unit-suggestion:not([hidden])):not(:has(#urea, #hba1c)) {
+        grid-template-columns: minmax(0, 1fr) 6.5rem auto;
+    }
+
+    .input-group:not(:has(#urea, #hba1c)) .bioage-unit-suggestion {
+        grid-column: auto;
+    }
 }
 
 /* ---- Result as a live readout ------------------------------------------ */
@@ -3356,10 +3378,6 @@ body.bioage-result-ready > .lwc-share:not(.is-sheet) > .lwc-share__preview {
     :is(#phenoAgeForm, #bortzAgeForm).bioage-live-instrument #lwc-step-2 > fieldset.bioage-domain--waking > .biomarker-card:nth-of-type(3) { animation-delay: 100ms; }
     :is(#phenoAgeForm, #bortzAgeForm).bioage-live-instrument #lwc-step-2 > fieldset.bioage-domain--waking > .biomarker-card:nth-of-type(n+4) { animation-delay: 150ms; }
 
-    :is(#phenoAgeForm, #bortzAgeForm).bioage-live-instrument #lwc-step-2 .input-group.bioage-unit--auto {
-        animation: bioage-unit-auto 700ms var(--lwc-ease, ease);
-    }
-
     /* The card drops in and settles, then the rolling number takes over. */
     body:has(.bioage-live-instrument) :is(#phenoAgeResult, #bortzAgeResult).show {
         animation: bioage-card-settle 640ms cubic-bezier(0.22, 1.25, 0.36, 1) backwards;
@@ -3433,11 +3451,6 @@ body.bioage-result-ready > .lwc-share:not(.is-sheet) > .lwc-share__preview {
 @keyframes bioage-domain-wake {
     from { opacity: 0.4; transform: translateY(10px); }
     to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes bioage-unit-auto {
-    0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--lwc-accent, #087685) 45%, transparent); }
-    100% { box-shadow: 0 0 0 10px transparent; }
 }
 
 @keyframes bioage-card-settle {

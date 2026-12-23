@@ -828,6 +828,13 @@
         [
             'biomarkerData',
             'bioageClock',
+            'biomarkerDraftKey',
+            'biomarkerSheet',
+            'bioageResultPath',
+            'proofPagesReturn',
+            'proofReturn',
+            'proofTrackerTicks',
+            'bioageResumeResult',
             'chronoPhenoDifference',
             'chronoBortzDifference'
         ].forEach(key => playFlow.removeSessionItem(key));

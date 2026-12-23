@@ -1725,27 +1725,28 @@
         }
 
         function applySlackMarkupToHtml(value) {
-            let html = escapeHtml(String(value || ""));
-
-            html = html.replace(/\[strong\]\(([^()]*)\)/gi, (_match, inner) => `<strong><em>${inner}</em></strong>`);
-            html = html.replace(/\[bold\]\(([^()]*)\)/gi, (_match, inner) => `<strong>${inner}</strong>`);
-            html = html.replace(/\[mention\]\(([^()]*)\)/gi, (_match, slug) => {
-                const normalized = String(slug || "").trim();
-                if (!normalized) {
-                    return "";
+            // Parse the original text. Auto-linking rendered HTML can turn a domain
+            // in a link label into a second link, or escape a query string twice.
+            const text = String(value || "");
+            const markup = /\[(strong|bold|mention)\]\(([^()]*)\)|\[([^\[\]]+)\]\((https?:[^)\s]+)\)/gi;
+            const link = (label, href) => `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`;
+            let html = "";
+            let cursor = 0;
+            for (const match of text.matchAll(markup)) {
+                html += formatPlainPostTextToHtml(text.slice(cursor, match.index));
+                const [, kind, inner, label, href] = match;
+                if (href) {
+                    html += link(label, href);
+                } else if (kind.toLowerCase() === "mention") {
+                    const slug = inner.trim();
+                    if (slug) html += link(resolveMentionDisplayName(slug), buildAthleteProfileUrl(slug));
+                } else {
+                    const body = formatPlainPostTextToHtml(inner);
+                    html += kind.toLowerCase() === "strong" ? `<strong><em>${body}</em></strong>` : `<strong>${body}</strong>`;
                 }
-
-                const href = escapeHtml(buildAthleteProfileUrl(normalized));
-                const label = escapeHtml(resolveMentionDisplayName(normalized));
-                return `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`;
-            });
-            html = html.replace(/\[([^\[\]]+)\]\((https?:[^)\s]+)\)/gi, (_match, label, href) => {
-                return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`;
-            });
-            html = html.replace(/(?<!["'=])(https?:\/\/[^\s<>|]+)/gi, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
-            html = html.replace(/(^|[\s(>])((?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<]*)?)/gim, '$1<a href="https://$2" target="_blank" rel="noopener noreferrer">$2</a>');
-
-            return html;
+                cursor = match.index + match[0].length;
+            }
+            return html + formatPlainPostTextToHtml(text.slice(cursor));
         }
 
         function applySlackMarkupToText(value) {
@@ -2945,8 +2946,9 @@
         window.LwcFieldValidation.bind(titleInput, {
             validate: () => {
                 titleValidationRevealed = true;
-                update();
-                return !!titleInput.value.trim();
+                const valid = !!titleInput.value.trim();
+                if (!valid) update();
+                return valid;
             },
             clear: () => {
                 titleValidationRevealed = false;
@@ -2955,16 +2957,18 @@
             }
         });
 
-        [titleInput, contentInput, sendWebpage, sendSlack, sendX, sendThreads, sendFacebook, sendMastodon, sendNostr, sendReddit, sendBluesky, sendWebPush, sendInstagram, sendTelegram].forEach(el => {
-            el.addEventListener("input", event => {
-                if (event.target === titleInput || event.target === contentInput) {
-                    updateMentionSuggestions(event.target);
-                }
+        // Text fields also fire change on blur. Rebuilding the preview there
+        // removes the pressed link or copy button before it receives the click.
+        [titleInput, contentInput].forEach(el => {
+            el.addEventListener("input", () => {
+                updateMentionSuggestions(el);
                 clearCleanupCommand();
                 update();
             });
+        });
+        [sendWebpage, sendSlack, sendX, sendThreads, sendFacebook, sendMastodon, sendNostr, sendReddit, sendBluesky, sendWebPush, sendInstagram, sendTelegram].forEach(el => {
             el.addEventListener("change", () => {
-                if (el.type === "checkbox") destinationValidationRevealed = true;
+                destinationValidationRevealed = true;
                 clearCleanupCommand();
                 update();
             });

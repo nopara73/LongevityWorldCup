@@ -34,6 +34,13 @@ public sealed partial class NewAthleteOnboardingBrowserTests
             await Assertions.Expect(page.Locator("#uploadButton")).ToBeFocusedAsync();
             await page.Locator("#nextButton").ClickAsync();
             await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
+            await ProofReviewWorkspaceBrowserTests.UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(2));
+            var reports = await page.EvaluateAsync<string[]>("() => proofPics");
+            await page.GoBackAsync();
+            await Assertions.Expect(page.Locator("#uploadButton")).ToBeFocusedAsync();
+            await page.Locator("#nextButton").ClickAsync();
+            await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
+            Assert.Equal(reports, await page.EvaluateAsync<string[]>("() => proofPics"));
             await page.Locator("#nextButton").ClickAsync();
             await Assertions.Expect(page.Locator("#personalLink")).ToBeFocusedAsync();
             await page.Locator("#nextButton").ClickAsync();

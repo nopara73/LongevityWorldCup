@@ -439,6 +439,7 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         await UploadAsync(page, await ReportsAsync(page, false));
         var original = await SourcesAsync(page);
         await page.Locator(".biomarker-checkbox").First.CheckAsync();
+        Assert.NotNull(await page.EvaluateAsync<string?>("() => sessionStorage.getItem('proofTrackerTicks')"));
         await page.Locator(".proof-page-preview").First.ClickAsync();
         await ReadyAsync(page);
         await page.EvaluateAsync("""
@@ -467,6 +468,7 @@ public sealed class ProofRedactionBrowserTests(PlaywrightBrowserFixture browserF
         var applied = await SourcesAsync(page);
         for (var index = 0; index < applied.Length; index++) AssertFlattened(original[index], applied[index]);
         Assert.False(await page.Locator(".biomarker-checkbox").First.IsCheckedAsync());
+        Assert.Null(await page.EvaluateAsync<string?>("() => sessionStorage.getItem('proofTrackerTicks')"));
     }
 
     [Theory]
