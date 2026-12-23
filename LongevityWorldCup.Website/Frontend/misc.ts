@@ -1,6 +1,36 @@
+// Finish a proof deletion if the outgoing calculator lost access to storage
+// or closed before its transaction committed. A normal visit never opens a DB.
+function finishAbandonedProofDeletion(): void {
+    try {
+        const id = sessionStorage.getItem('abandonedProofId');
+        if (!id) return;
+        const done = () => {
+            try {
+                if (sessionStorage.getItem('abandonedProofId') === id) sessionStorage.removeItem('abandonedProofId');
+            } catch { /* Retrying a delete is harmless. */ }
+        };
+        const request = indexedDB.open('lwc-proof-keep');
+        request.onupgradeneeded = () => {
+            // Clearing site data may already have removed the entire database.
+            request.transaction?.abort();
+            done();
+        };
+        request.onsuccess = () => {
+            const db = request.result;
+            try {
+                const transaction = db.transaction('pages', 'readwrite');
+                transaction.objectStore('pages').delete(id);
+                transaction.oncomplete = done;
+            } catch { /* Leave the ID for a later visit. */ }
+            finally { db.close(); }
+        };
+    } catch { /* Storage may still be unavailable. */ }
+}
+
 (() => {
     if (window.__lwcPlayFlowScrollInitialized) return;
     window.__lwcPlayFlowScrollInitialized = true;
+    finishAbandonedProofDeletion();
 
     function isPlayFlowRoute() {
         return !!document.body?.classList.contains('play-flow-route');
@@ -26,9 +56,16 @@
         // Only a restored document has an old scroll position to discard.
         const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
         const reset = restored || navigation?.type === 'reload' || navigation?.type === 'back_forward';
-        if (reset) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+        // A resumed result may already have taken focus between these two
+        // passes. Its own reveal owns the scroll position from then on.
+        const resetScroll = () => {
+            if (reset && !window.location.hash && !document.activeElement?.matches('#phenoAgeResult, #bortzAgeResult')) {
+                window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+            }
+        };
+        resetScroll();
         window.requestAnimationFrame(() => {
-            if (reset && !window.location.hash) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+            resetScroll();
             window.LwcFlowActionDock?.refresh?.();
         });
     }
@@ -41,6 +78,7 @@
 
     window.addEventListener('pageshow', event => {
         if (event.persisted) {
+            finishAbandonedProofDeletion();
             initializePlayFlowScroll(true);
         } else {
             setManualFlowScrollRestoration();

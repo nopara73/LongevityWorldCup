@@ -1283,6 +1283,8 @@
             }
         }
 
+        let resumingBioageResult = false;
+
         function storeBortzResultForNextStep(biomarkerData, chronoBortzDifference, chronoPhenoDifference) {
             let serializedPaymentOffer = null;
             const paymentOfferRequired = !isUpdate || (isUpgrade && Number.isFinite(chronoBortzDifference));
@@ -1326,9 +1328,10 @@
                 && (!Number.isFinite(chronoBortzDifference) || setSessionItem('chronoBortzDifference', chronoBortzDifference.toFixed(2)))
                 && (!Number.isFinite(chronoPhenoDifference) || setSessionItem('chronoPhenoDifference', chronoPhenoDifference.toFixed(2)))
                 && setSessionItem('biomarkerData', serializedBiomarkerData)
+                && setSessionItem('biomarkerSheet', bioageFlow.readBiomarkerSheet('bortz'))
                 && (!draftKey || setSessionItem('biomarkerDraftKey', draftKey))
                 && (!serializedPaymentOffer || setSessionItem(PENDING_PAYMENT_OFFER_KEY, serializedPaymentOffer))
-                && (isUpdate || window.beginApplicationEntry());
+                && (isUpdate ? bioageFlow.prepareProofReturn() : window.beginApplicationEntry());
 
             if (!stored) {
                 clearStoredBiomarkerHandoff();
@@ -1897,10 +1900,7 @@
         function correctCorrectableUnits() {
             const parse = (el) => (el ? parseBiomarkerInput(el.value) : NaN);
             const setUnit = (unitEl, val) => {
-                if (!unitEl || !bioageFlow.canAutoCorrectUnit(unitEl)) return;
-
-                unitEl.value = String(val);
-                bioageFlow.updateBiomarkerExamplePlaceholder(unitEl);
+                if (unitEl) bioageFlow.correctUnit(unitEl, val);
             };
 
             // Albumin (match pheno age)
@@ -2182,7 +2182,8 @@
             document.getElementById('continueButton').classList.add('show');
             document.getElementById('continueButton').disabled = false;
             updateCalculateButton();
-            bioageFlow.animateBioageResult(resultElement, bortzAge);
+            // A result the athlete returns to is already known: it stands, without counting up again.
+            bioageFlow.animateBioageResult(resultElement, bortzAge, { instant: resumingBioageResult });
 
             isResultCalculated = true;
         }
@@ -2455,6 +2456,10 @@
                     lwcSetStep(1, { focus: false });
                 }
             }
+            if (isUpdate && hasSelectedAthlete && bioageFlow.resumeBioageResult('bortz', () => {
+                resumingBioageResult = true;
+                try { calculateResult(); } finally { resumingBioageResult = false; }
+            })) return;
             bioageFlow.completeInitialView();
             if (isUpdate && hasSelectedAthlete) bioageFlow.resetUpdateModeScroll();
         }));
@@ -2492,6 +2497,8 @@
 
         window.addEventListener('pageshow', event => {
             if (event.persisted && bioageFlow.shouldReloadBioageUpdate('bortz')) {
+                // The replacement document sees a reload, not the history traversal.
+                if (bioageFlow.hasStoredBioageResult('bortz')) setSessionItem('bioageResumeResult', '1');
                 window.LwcInitialView.reload();
                 return;
             }

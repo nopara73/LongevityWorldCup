@@ -1641,6 +1641,12 @@
             removeSessionItem('chronoPhenoDifference');
             removeSessionItem('chronoBortzDifference');
             removeSessionItem('biomarkerDraftKey');
+            removeSessionItem('biomarkerSheet');
+            removeSessionItem('bioageResultPath');
+            removeSessionItem('proofPagesReturn');
+            removeSessionItem('proofReturn');
+            removeSessionItem('proofTrackerTicks');
+            removeSessionItem('bioageResumeResult');
         }
 
         function clearCompletedBioageState() {
@@ -2362,6 +2368,12 @@
                 }
                 hideLoading();
             }
+
+            window.LwcApplyFeel?.bindProofHistory(() => currentStage, stage => {
+                if (applicationDraftCompleted || isApplicationSubmitting) return;
+                currentStage = stage;
+                goToStage(stage, { focus: true });
+            });
 
             // Initialize the first stage
             initializeApplicationFieldValidation();

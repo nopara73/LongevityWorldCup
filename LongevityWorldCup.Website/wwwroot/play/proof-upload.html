@@ -589,10 +589,11 @@
                 grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
             }
 
+            /* Wide enough for a marker's name and its entered value on one line. */
             body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-workspace #biomarker-checklist {
-                flex: 1 0 17rem;
+                flex: 1 0 22rem;
                 width: auto;
-                max-width: 20rem;
+                max-width: 27rem;
                 margin: 0;
             }
         }
@@ -682,7 +683,7 @@
         </div>
 
         <div class="options-container proof-upload-final-actions flow-action-stack flow-action-stack--hide-disabled-primary" data-flow-dock="auto" data-flow-dock-inline-back-first data-flow-dock-max-height-ratio="0.3" data-flow-dock-when="body.proof-upload-has-proofs, body.proof-upload-preparing" data-aos="fade" data-aos-duration="700" data-aos-delay="450">
-            <button type="button" class="option-button back-button flow-action flow-action--secondary flow-action--icon-left" onclick="window.navigateToFlowDestination('/dashboard')">
+            <button type="button" class="option-button back-button flow-action flow-action--secondary flow-action--icon-left" aria-describedby="proofUploadError" onclick="window.returnFromProofs ? window.returnFromProofs() : window.navigateToFlowDestination('/dashboard')">
                 <i class="fas fa-arrow-left" aria-hidden="true"></i><span class="flow-action__label">Back</span>
             </button>
             <button id="submitButton" type="submit" class="option-button green flow-action"><span class="flow-action__label">Submit new results</span><i class="fa fa-rocket" aria-hidden="true"></i></button>
@@ -708,6 +709,7 @@
         }
 
         let proofPics = [];
+        let proofReturn = null;
         let isResultUploadSubmitting = false;
         const PENDING_PAYMENT_OFFER_KEY = 'pendingPaymentOffer';
         const PENDING_PAYMENT_INVOICE_KEY = 'pendingPaymentInvoice';
@@ -799,6 +801,12 @@
             removeSessionItem('chronoPhenoDifference');
             removeSessionItem('chronoBortzDifference');
             removeSessionItem('biomarkerDraftKey');
+            removeSessionItem('biomarkerSheet');
+            removeSessionItem('bioageResultPath');
+            removeSessionItem('proofPagesReturn');
+            removeSessionItem('proofReturn');
+            removeSessionItem('proofTrackerTicks');
+            removeSessionItem('bioageResumeResult');
         }
 
         function clearCompletedBioageState() {
@@ -976,6 +984,7 @@
         async function finishResultSubmission(submitResult, submissionContext) {
             window.LwcInitialView.hold();
             await window.clearProofRedactionDraft?.('result:' + (submissionContext.applicantName || athlete.Name));
+            proofReturn?.finish();
             const checkoutLink = window.getApplicationCheckoutLink(submitResult);
             const invoiceId = getInvoiceId(submitResult);
             const paymentRequired = isPaymentRequired(submitResult);
@@ -1092,7 +1101,8 @@
                 redactionScope: 'result:' + athlete.Name,
                 cameraButton: takeProofPhotoButton,
                 cameraInput: proofCameraInput,
-                hasUnsubmittedProofs: () => proofPics.length > 0
+                resultReturn: proofReturn,
+                hasUnsubmittedProofs: proofReturn?.hasUnsubmittedProofs || (() => proofPics.length > 0)
             });
         }
 
@@ -1129,6 +1139,14 @@
             const proofCameraInput = document.getElementById('proofCameraInput');
             const proofImageContainer = document.getElementById('proofImageContainer');
             const biomarkerChecklistContainer = document.getElementById('biomarker-checklist');
+
+            const draftKey = getSessionItem('biomarkerDraftKey');
+            if (draftKey && getSessionItem('bioageResultPath') && !draftKey.includes(':update:' + encodeURIComponent(athlete.Name) + ':')) {
+                clearStoredBiomarkerHandoff();
+                window.navigateToFlowDestination('/dashboard');
+                return;
+            }
+            proofReturn = await window.prepareResultProofs?.(athlete.Name, proofPics, biomarkerChecklistContainer, submitButton);
 
             setupProofUploadControls(
                 submitButton,
@@ -1274,7 +1292,14 @@
                         });
                     });
             });
-            if (isValidSelectedAthlete(athlete)) window.LwcInitialView.complete();
+            if (isValidSelectedAthlete(athlete)) {
+                window.LwcInitialView.complete();
+                if (proofPics.length) {
+                    const first = proofImageContainer.querySelector('.proof-page-preview');
+                    first?.focus({ preventScroll: true });
+                    first?.scrollIntoView({ block: 'center', behavior: 'instant' });
+                }
+            }
         }));
 
         function setSubmitButtonLabel() {
