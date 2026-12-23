@@ -292,6 +292,35 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
     }
 
     [Theory]
+    [InlineData("edit-profile", 390)]
+    [InlineData("proof-upload", 1440)]
+    public async Task Review_NewApplicationChecksPaymentAfterAnInterruptedConfirmation(string previousSource, int width)
+    {
+        await using var context = await NewReviewContextAsync(width, 844, "light");
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/health");
+        // Leaving the earlier success alert before dismissing it skips its visit to /review.
+        await page.EvaluateAsync("""
+            ([source, invoice]) => {
+                sessionStorage.setItem('came-from', source);
+                sessionStorage.setItem('reviewSubmission', JSON.stringify({kind:'application', id:'sub-81'}));
+                sessionStorage.setItem('pendingPaymentInvoice', invoice);
+            }
+            """, new[] { previousSource, PendingInvoice });
+        await page.RouteAsync("**/api/application/payment-status", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """{"checkedInvoice":true,"isPaid":true}"""
+        }));
+
+        await NavigateAndSettleAsync(page, "/review");
+        await Assertions.Expect(page.Locator("#appReviewText")).ToHaveTextAsync("Application review");
+        await Assertions.Expect(page.Locator("[data-step='payment']")).ToHaveClassAsync("is-done");
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("review@example.test");
+        Assert.Null(await page.EvaluateAsync<string?>("sessionStorage.getItem('came-from')"));
+        Assert.Null(await page.EvaluateAsync<string?>("sessionStorage.getItem('pendingPaymentInvoice')"));
+    }
+
+    [Theory]
     [InlineData("application", "Application review")]
     [InlineData("result", "Result review")]
     public async Task Review_RefreshAfterPaymentKeepsTheContactWithoutReopeningCheckout(string kind, string title)

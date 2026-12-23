@@ -665,13 +665,14 @@
             <div class="options-container proof-upload-primary-action flow-action-stack" data-aos="fade" data-aos-duration="700" data-aos-delay="450">
                 <input type="file" id="proofPicInput" accept="image/*,application/pdf,.heic,.heif,.pdf" style="display: none;" multiple>
                 <input type="file" id="proofCameraInput" accept="image/*,.heic,.heif" capture="environment" style="display: none;">
-                <button type="button" id="takeProofPhotoButton" class="option-button flow-action flow-action--secondary camera-capture-action">
+                <button type="button" id="takeProofPhotoButton" class="option-button flow-action flow-action--secondary camera-capture-action" aria-describedby="proofUploadError">
                     <span class="flow-action__label">Take proof photo</span><i class="fa fa-camera" aria-hidden="true"></i>
                 </button>
                 <span class="upload-choice-divider" aria-hidden="true">or</span>
-                <button type="button" id="uploadProofButton" class="option-button green flow-action">
+                <button type="button" id="uploadProofButton" class="option-button green flow-action" aria-describedby="proofUploadError">
                     <span class="flow-action__label">Upload proofs</span><i class="fa fa-file-upload" aria-hidden="true"></i>
                 </button>
+                <span id="proofUploadError" class="error-message upload-problem" aria-live="polite" hidden></span>
             </div>
         </div>
 
@@ -681,7 +682,7 @@
             <div id="biomarker-checklist"></div>
         </div>
 
-        <div class="options-container proof-upload-final-actions flow-action-stack flow-action-stack--hide-disabled-primary" data-flow-dock="auto" data-flow-dock-inline-back-first data-flow-dock-max-height-ratio="0.4" data-flow-dock-when="body.proof-upload-has-proofs, body.proof-upload-preparing" data-aos="fade" data-aos-duration="700" data-aos-delay="450">
+        <div class="options-container proof-upload-final-actions flow-action-stack flow-action-stack--hide-disabled-primary" data-flow-dock="auto" data-flow-dock-inline-back-first data-flow-dock-max-height-ratio="0.3" data-flow-dock-when="body.proof-upload-has-proofs, body.proof-upload-preparing" data-aos="fade" data-aos-duration="700" data-aos-delay="450">
             <button type="button" class="option-button back-button flow-action flow-action--secondary flow-action--icon-left" onclick="window.returnFromProofs ? window.returnFromProofs() : window.navigateToFlowDestination('/dashboard')">
                 <i class="fas fa-arrow-left" aria-hidden="true"></i><span class="flow-action__label">Back</span>
             </button>
