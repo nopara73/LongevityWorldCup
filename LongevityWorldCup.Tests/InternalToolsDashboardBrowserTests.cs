@@ -631,6 +631,38 @@ public sealed class InternalToolsDashboardBrowserTests(
     }
 
     [Fact]
+    public async Task Statistics_CondensingTheHeaderKeepsTheReadingPosition()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1440, Height = 980 },
+            ReducedMotion = ReducedMotion.NoPreference
+        });
+        var page = await context.NewPageAsync();
+        await RouteDashboardAsync(page, DashboardPayload(diagnostics: false));
+        await page.GotoAsync(Statistics);
+        await Assertions.Expect(page.Locator(".stats-page")).ToHaveAttributeAsync("aria-busy", "false");
+        await WaitForFiniteAnimationsAsync(page);
+
+        // Changing the header's height must not move a click target between press and release.
+        Task<double> ContentTopAsync() => page.Locator("#statsTabs").EvaluateAsync<double>(
+            "tabs => tabs.getBoundingClientRect().top + scrollY");
+        var contentTop = await ContentTopAsync();
+        await page.EvaluateAsync("scrollTo({ top: 48, behavior: 'instant' })");
+        var header = page.Locator(".stats-header");
+        await Assertions.Expect(header).ToHaveAttributeAsync("data-condensed", "");
+        await WaitForFiniteAnimationsAsync(page, ".stats-header, .stats-header *");
+        Assert.Equal(48, await page.EvaluateAsync<int>("scrollY"));
+        await Assertions.Expect(header).ToHaveAttributeAsync("data-condensed", "");
+        Assert.Equal(contentTop, await ContentTopAsync());
+
+        await page.EvaluateAsync("scrollTo({ top: 0, behavior: 'instant' })");
+        await Assertions.Expect(header).Not.ToHaveAttributeAsync("data-condensed", "");
+        await WaitForFiniteAnimationsAsync(page, ".stats-header, .stats-header *");
+        Assert.Equal(contentTop, await ContentTopAsync());
+    }
+
+    [Fact]
     public async Task Statistics_CondensedHeaderKeepsTabletTouchTargets()
     {
         await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()

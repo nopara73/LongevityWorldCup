@@ -297,6 +297,12 @@
 [data-card="page"] .lwc-share__ghost > span:nth-child(1) { display: block; left: 5.3%; top: 45.7%; width: 10%; height: 1.2%; border: 0; background: rgba(255, 255, 255, 0.22); }
 [data-card="page"] .lwc-share__ghost > span:nth-child(2) { display: block; left: 5.3%; top: 53%; width: 62%; height: 11%; border-radius: 3px; }
 
+/* A calculator result: its label, its number, the years beside it and the age lane. */
+[data-card="result"] .lwc-share__ghost > span:nth-child(1) { display: block; left: 41%; top: 23.6%; width: 18%; height: 4.4%; border-radius: 3px; }
+[data-card="result"] .lwc-share__ghost > span:nth-child(2) { display: block; left: 31%; top: 33.5%; width: 38%; height: 23%; }
+[data-card="result"] .lwc-share__ghost > span:nth-child(3) { display: block; left: 35%; top: 60.4%; width: 30%; height: 11.4%; border-radius: 999px; }
+[data-card="result"] .lwc-share__ghost > span:nth-child(4) { display: block; left: 18.3%; top: 82%; width: 63.4%; height: 0.8%; border: 0; background: rgba(255, 255, 255, 0.18); }
+
 /* A single glint crosses the finished card, once. */
 .lwc-share__glint {
     position: absolute;
@@ -743,19 +749,48 @@
     to { opacity: 1; transform: none; }
 }
 
-/* 8) Calculator outcome: the share button rides the result card's top corner. */
+/* The recipient sees the same card as in chat, separate from their own result. */
+.bioage-shared-result {
+    width: min(100%, 440px);
+    margin: var(--lwc-space-4, 1rem) auto var(--lwc-space-5, 1.5rem);
+}
+.bioage-shared-result figcaption {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--lwc-space-2, .5rem);
+    margin-bottom: var(--lwc-space-2, .5rem);
+    font-weight: 600;
+}
+.bioage-shared-result figcaption i { color: var(--lwc-accent); }
+.bioage-shared-result img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: var(--lwc-radius-md, 10px);
+}
+.bioage-shared-result:has(~ .bioageform > #lwc-step-2.lwc-step--active) { display: none; }
+
+/* 8) Calculator outcome: the share button closes the result card's heading band. */
 .bioageform:has(> .bioage-result-share) {
     position: relative;
 }
 
 .bioageform > .bioage-result-share {
     position: absolute;
-    top: 0.75rem;
-    right: 0.75rem;
+    top: 2px;
+    right: var(--lwc-space-2, 0.5rem);
     z-index: 2;
+    box-shadow: none;
 }
 
-body:not(.bioage-result-ready) .bioageform > .bioage-result-share {
+.bioageform > .bioage-result-share:not(:hover, [aria-expanded="true"]) {
+    border-color: transparent;
+    background: transparent;
+}
+
+body:not(.bioage-result-ready) .bioageform > .bioage-result-share,
+.bioageform > .bioage-result-share:disabled {
     visibility: hidden;
 }
 

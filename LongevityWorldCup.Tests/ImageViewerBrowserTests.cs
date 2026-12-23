@@ -574,7 +574,8 @@ public sealed class ImageViewerBrowserTests(
         }
         await page.GotoAsync("/");
         var qr = page.Locator("img.qr-code-img");
-        await qr.EvaluateAsync("async e=>{await document.fonts.ready; e.scrollIntoView({block:'center',behavior:'instant'}); await e.decode();}");
+        await page.EvaluateAsync("() => document.fonts.ready");
+        await ScrollToAndDecodeImageAsync(qr);
         await qr.ClickAsync();
         var qrViewer = page.Locator("dialog.lwc-viewer");
         await Assertions.Expect(qrViewer).ToHaveAttributeAsync("data-state", "open");

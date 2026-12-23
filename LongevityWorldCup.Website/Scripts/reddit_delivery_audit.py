@@ -58,14 +58,15 @@ def scan(db, now, limit=12):
     checks = {r["EventId"]: dict(r) for r in db.execute("SELECT * FROM RedditDeliveryChecks")} if "RedditDeliveryChecks" in tables else {}
     candidates = []
     notices = [dict(r) for r in db.execute("SELECT * FROM RedditDeliveryNotices WHERE NotifiedAtUtc IS NULL ORDER BY CreatedAtUtc")] if "RedditDeliveryNotices" in tables else []
+    # A matched subreddit receipt and a verified visibility check both set 'sent'.
+    # This is final even if a historical recheck overwrote the last observation.
     for row in db.execute("""SELECT d.EventId,d.RecordKey,d.Status,d.LastErrorCode,d.RemoteUri,d.RemoteCid,
             d.FirstAttemptAtUtc,d.UpdatedAtUtc,d.RecordJson,e.Text,e.Type,e.OccurredAt
-            FROM SocialDeliveries d JOIN Events e ON e.Id=d.EventId WHERE d.Platform='reddit'
+            FROM SocialDeliveries d JOIN Events e ON e.Id=d.EventId WHERE d.Platform='reddit' AND d.Status<>'sent'
             AND (d.FirstAttemptAtUtc IS NOT NULL OR d.LastErrorCode='BlockedLink')"""):
         item = dict(row)
         check = checks.get(item["EventId"])
         age = now - timestamp(item["FirstAttemptAtUtc"] or item["OccurredAt"])
-        # Keep observing sent posts: removal can happen after a successful receipt.
         interval = dt.timedelta(minutes=30) if item["Status"] in ("pending", "review") or age < dt.timedelta(days=1) else dt.timedelta(hours=6) if age < dt.timedelta(days=7) else dt.timedelta(days=1)
         if check and check["Outcome"] in ("removed", "rejected", "blocked"):
             interval = dt.timedelta(days=7)
@@ -100,6 +101,8 @@ def observe(db, observation, now):
         row = db.execute("SELECT * FROM SocialDeliveries WHERE EventId=? AND Platform='reddit'", (event_id,)).fetchone()
         if not row or row["RecordKey"] != observation.get("recordKey") or row["Status"] != observation["expectedStatus"]:
             raise ValueError("Delivery changed; rescan before recording an observation")
+        if row["Status"] == "sent":
+            raise ValueError("Reddit delivery already confirmed")
         if not row["FirstAttemptAtUtc"] and not (outcome == "blocked" and row["LastErrorCode"] == "BlockedLink"):
             raise ValueError("No submission attempt or blocked-link skip exists")
         if outcome == "unconfirmed" and now - timestamp(row["FirstAttemptAtUtc"]) < dt.timedelta(hours=2):
@@ -146,7 +149,7 @@ def observe(db, observation, now):
             db.execute("""UPDATE SocialDeliveries SET Status='failed',LastErrorCode=?,RemoteUri=COALESCE(?,RemoteUri),
                 RemoteCid=COALESCE(?,RemoteCid),NextAttemptAtUtc=NULL,UpdatedAtUtc=? WHERE EventId=? AND Platform='reddit'""",
                        (code, post_url, cid, now.isoformat(), event_id))
-        elif outcome == "visible" and status != "sent":
+        elif outcome == "visible":
             if db.execute("SELECT 1 FROM SocialDeliveries WHERE Platform='reddit' AND RemoteCid=? AND EventId<>?", (cid, event_id)).fetchone():
                 raise ValueError("Post already belongs to another Event")
             status = "sent"

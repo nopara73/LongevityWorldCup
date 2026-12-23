@@ -43,14 +43,19 @@ public sealed class WorldCupPluginParityTests
             .ToDictionary(t => t!["name"]!.ToString(), t => t!["inputSchema"]!["properties"]!.AsObject());
         foreach (var tool in map.Values) Assert.Contains(tool, tools.Keys);
         Assert.Empty(tools["open_calculator"]);
-        Assert.Empty(tools["censor_proof"]);
-        var privacy = await Read(client, "censor_proof", new { });
+        Assert.DoesNotContain("censor_proof", tools.Keys);
+        Assert.Empty(tools["get_proof_redaction_guide"]);
+        var privacy = await Read(client, "get_proof_redaction_guide", new { });
+        Assert.True(JsonNode.DeepEquals(privacy, await Read(client, "censor_proof", new { })));
         Assert.Equal("https://longevityworldcup.com/plugin/censor", privacy["source"]!.ToString());
         Assert.Contains("December 31", privacy["rules"]!["identity"]!.ToString());
         Assert.Contains("QR codes", privacy["rules"]!["hide"]!.ToString());
-        var rejected = await Call(client, "censor_proof", new { file = "synthetic-private-input" });
-        Assert.True(rejected["isError"]!.GetValue<bool>());
-        Assert.DoesNotContain("synthetic-private-input", rejected.ToString());
+        foreach (var name in new[] { "get_proof_redaction_guide", "censor_proof" })
+        {
+            var rejected = await Call(client, name, new { file = "synthetic-private-input" });
+            Assert.True(rejected["isError"]!.GetValue<bool>());
+            Assert.DoesNotContain("synthetic-private-input", rejected.ToString());
+        }
         Assert.Equal(["clock", "difference"], tools["preview_rank"].Select(p => p.Key).Order());
         Assert.All(PluginDirectory.Sorts, key => Assert.Null(LeaderboardOrdering.Find(key)!.SourceKey));
         foreach (var input in new[] { "glucose", "age", "birthDate", "MediaContact", "Proofs", "albumin", "email" })
@@ -82,6 +87,73 @@ public sealed class WorldCupPluginParityTests
         Assert.Equal(api.AgeDifference, preview.AgeDifference);
         Assert.Equal(api.Nearby.Select(r => (r.Rank, r.Category, r.AgeDifference, r.IsHypothetical)),
             preview.Nearby.Select(r => (r.Rank, r.Category, r.AgeDifference, r.IsHypothetical)));
+    }
+
+    [Fact]
+    public async Task ExplicitLeaguesCannotBeWidenedByFiltersAndCategoryAliasesMatchTheWebsite()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        foreach (var (view, filters) in new[] { ("amateur", "Pro"), ("womens", "Men's"), ("gen-x", "millennials") })
+        {
+            var error = await Call(client, "get_standings", new { view, filters });
+            Assert.True(error["isError"]!.GetValue<bool>());
+            Assert.Contains("conflict", error["content"]![0]!["text"]!.ToString());
+        }
+        var canonical = await Read(client, "get_standings", new { filters = "Women's,United States" });
+        Assert.NotEmpty(Rows(canonical));
+        foreach (var filters in new[] { "women,usa", "Women’s,United-States", "womens,United States" })
+        {
+            var board = await Read(client, "get_standings", new { filters });
+            Assert.True(JsonNode.DeepEquals(canonical, board));
+            var summary = await Read(client, "get_field_summary", new { filters });
+            var roster = await Read(client, "list_athletes", new { filters });
+            Assert.Equal(canonical["total"]!.GetValue<int>(), summary["total"]!.GetValue<int>());
+            Assert.Equal(canonical["total"]!.GetValue<int>(), roster["total"]!.GetValue<int>());
+        }
+        var genX = await Read(client, "get_standings", new { view = "gen-x" });
+        var alias = await Read(client, "get_standings", new { filters = "gen-x" });
+        Assert.True(JsonNode.DeepEquals(genX["rows"], alias["rows"]));
+        var mixed = await Read(client, "get_standings", new { filters = "women,men" });
+        var men = await Read(client, "get_standings", new { view = "mens" });
+        var women = await Read(client, "get_standings", new { view = "womens", filters = "women" });
+        Assert.Equal(women["total"]!.GetValue<int>() + men["total"]!.GetValue<int>(), mixed["total"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task TargetsUseTheSelectedLeagueAndFullPrecisionEvenOutsideTheFirstPage()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        var board = await Read(client, "get_standings", new { view = "pheno", filters = "USA", offset = 10 });
+        var cutoff = board["rows"]![0]!;
+        var current = board["rows"]![5]!;
+        var target = await Read(client, "get_rank_target", new { view = "pheno", filters = "USA", place = 11, athlete = current["slug"]!.ToString() });
+        Assert.True(JsonNode.DeepEquals(cutoff, target["cutoff"]));
+        Assert.True(JsonNode.DeepEquals(current, target["current"]));
+        Assert.Equal(board["source"]!.ToString(), target["source"]!.ToString());
+        Assert.Equal(5, target["placesToGain"]!.GetValue<int>());
+        Assert.Equal(current["score"]!.GetValue<double>() - cutoff["score"]!.GetValue<double>(), target["yearsToTie"]!.GetValue<double>());
+        var leader = await Read(client, "get_rank_target", new { place = 1 });
+        var inside = await Read(client, "get_rank_target", new { place = 10, athlete = leader["cutoff"]!["name"]!.ToString() });
+        Assert.Equal("alreadyInside", inside["status"]!.ToString());
+        Assert.Equal(0, inside["placesToGain"]!.GetValue<int>());
+        Assert.Null(inside["yearsToTie"]);
+        var amateur = (await Read(client, "get_standings", new { view = "amateur" }))["rows"]![0]!;
+        var blocked = await Read(client, "get_rank_target", new { place = 1, athlete = amateur["slug"]!.ToString() });
+        Assert.Equal("trackChangeRequired", blocked["status"]!.ToString());
+        Assert.Null(blocked["yearsToTie"]);
+        var improvement = await Read(client, "get_standings", new { view = "improvement", year = 2025 });
+        var podium = await Read(client, "get_rank_target", new { place = 3, view = "improvement", year = 2025 });
+        Assert.Equal(improvement["total"]!.GetValue<int>(), podium["total"]!.GetValue<int>());
+        Assert.True(JsonNode.DeepEquals(improvement["rows"]!.AsArray().ElementAtOrDefault(2), podium["cutoff"]));
+        var empty = await Read(client, "get_rank_target", new { place = 1, view = "16th-century" });
+        Assert.Equal("unfilled", empty["status"]!.ToString());
+        Assert.Null(empty["cutoff"]);
+        foreach (var args in new object[] { new { place = 0 }, new { place = 1, byFlag = true },
+            new { place = 1, athlete = "duncan-macleod" }, new { place = 1, view = "amateur", filters = "Pro" },
+            new { place = 1, year = 2025 }, new { place = 1, difference = -8 } })
+            Assert.True((await Call(client, "get_rank_target", args))["isError"]!.GetValue<bool>());
     }
 
     [Fact]
@@ -144,11 +216,84 @@ public sealed class WorldCupPluginParityTests
             var expected = field.Select(view.HtmlPath, flagsQuery).FlagTeams.FirstOrDefault(t => t.Flag.Name == "United States");
             Assert.Equal(expected?.Rank, comp["rank"]?.GetValue<int>());
             Assert.Equal(expected?.Score, comp["score"]?.GetValue<double>());
+            Assert.Equal(expected?.EligibleAthletes ?? 0, comp["eligible"]!.GetValue<int>());
+            Assert.Equal(3 - (expected?.Athletes.Count ?? 0), comp["scorersNeeded"]!.GetValue<int>());
             Assert.Equal(expected?.Athletes.Select(a => a.RouteSlug) ?? [], comp["members"]!.AsArray().Select(a => a!["slug"]!.ToString()));
         }
         var single = all.First(f => f.Athletes == 1);
         var incomplete = await Read(client, "get_flag_team", new { flag = single.Name });
         Assert.All(incomplete["competitions"]!.AsArray(), row => Assert.Null(row!["rank"]));
+    }
+
+    [Fact]
+    public async Task FlagQualificationFiltersKeepOfficialRanksAndCountBeforePaging()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        var field = new PublicLeaderboardSnapshot((await Public(client, "/api/data/athletes"))!, DateTime.UtcNow.Date);
+        var teams = FlagLeaderboard.Build(field.Athletes, "ultimate");
+        var ranked = teams.Where(t => t.Rank.HasValue).ToArray();
+        var oneShort = teams.Where(t => t.Athletes.Count == 2).ToArray();
+        var twoShort = teams.Where(t => t.Athletes.Count == 1).ToArray();
+        Assert.NotEmpty(oneShort);
+        Assert.NotEmpty(twoShort);
+        foreach (var (teamStatus, expected) in new[] { ("ranked", ranked), ("oneShort", oneShort), ("twoShort", twoShort),
+            ("incomplete", teams.Where(t => !t.Rank.HasValue).ToArray()) })
+        {
+            var result = await Read(client, "get_standings", new { byFlag = true, teamStatus, offset = 1 });
+            Assert.Equal(expected.Length, result["total"]!.GetValue<int>());
+            var counts = result["qualification"]!;
+            Assert.Equal(ranked.Length, counts["ranked"]!.GetValue<int>());
+            Assert.Equal(oneShort.Length, counts["oneShort"]!.GetValue<int>());
+            Assert.Equal(twoShort.Length, counts["twoShort"]!.GetValue<int>());
+            Assert.Equal(expected.Skip(1).Take(10).Select(t => (t.Flag.Name, t.Rank, t.EligibleAthletes, t.ScorersNeeded)),
+                Rows(result).Select(r => (r["name"]!.ToString(), r["rank"]?.GetValue<int>(), r["eligible"]!.GetValue<int>(), r["scorersNeeded"]!.GetValue<int>())));
+        }
+        Assert.True((await Call(client, "get_standings", new { teamStatus = "ranked" }))["isError"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task FlagComparisonsMatchTeamsAndNeverTreatPartialScoresAsRanked()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        var us = await Read(client, "get_flag_team", new { flag = "United States" });
+        var hu = await Read(client, "get_flag_team", new { flag = "Hungary" });
+        var pair = await Read(client, "compare_flags", new { flag = "USA", opponent = "Magyarország" });
+        var matches = pair["competitions"]!.AsArray();
+        Assert.Equal(PublicLeaderboardSnapshot.Views, matches.Select(row => row!["view"]!.ToString()));
+        for (int i = 0; i < matches.Count; i++)
+        {
+            var match = matches[i]!;
+            var left = us["competitions"]![i]!;
+            var right = hu["competitions"]![i]!;
+            foreach (var (side, single) in new[] { (match["teams"]![0]!, left), (match["teams"]![1]!, right) })
+            {
+                foreach (var key in new[] { "rank", "clock", "eligible", "scorersNeeded" })
+                    Assert.True(JsonNode.DeepEquals(single[key], side[key]));
+                Assert.True(JsonNode.DeepEquals(single["rank"] == null ? null : single["score"], side["score"]));
+            }
+            if (left["rank"] == null || right["rank"] == null)
+            {
+                Assert.Equal("incomplete", match["status"]!.ToString());
+                Assert.Null(match["ahead"]);
+                Assert.Null(match["placesApart"]);
+                Assert.Null(match["yearsToTie"]);
+            }
+            else if (left["clock"]!.ToString() == right["clock"]!.ToString())
+            {
+                Assert.Equal(Math.Abs(left["score"]!.GetValue<double>() - right["score"]!.GetValue<double>()), match["yearsToTie"]!.GetValue<double>());
+                Assert.Equal(Math.Abs(left["rank"]!.GetValue<int>() - right["rank"]!.GetValue<int>()), match["placesApart"]!.GetValue<int>());
+            }
+        }
+        var filtered = await Read(client, "compare_flags", new { flag = "USA", opponent = "Hungary", view = "improvement", year = 2025, filters = "Women" });
+        var comp = Assert.Single(filtered["competitions"]!.AsArray())!;
+        var standings = await Read(client, "get_standings", new { byFlag = true, view = "improvement", year = 2025, filters = "Women's" });
+        Assert.Equal(standings["source"]!.ToString(), comp["url"]!.ToString());
+        Assert.Equal(standings["qualification"]!["ranked"]!.GetValue<int>(), comp["rankedTeams"]!.GetValue<int>());
+        foreach (var args in new object[] { new { flag = "USA", opponent = "U.S." }, new { flag = "USA", opponent = "unknown example" },
+            new { flag = "USA", opponent = "Hungary", filters = "Australia" }, new { flag = "USA", opponent = "Hungary", year = 2025 } })
+            Assert.True((await Call(client, "compare_flags", args))["isError"]!.GetValue<bool>());
     }
 
     [Fact]

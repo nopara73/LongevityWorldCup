@@ -24,6 +24,8 @@ public sealed class FlagLeaderboardTests
         Assert.Equal([1, 2, (int?)null], teams.Select(t => t.Rank));
         Assert.Equal(["b1", "b2", "b3"], teams[0].Athletes.Select(a => a.Slug));
         Assert.Equal(4, teams[0].TotalAthletes);
+        Assert.Equal([4, 3, 2], teams.Select(t => t.EligibleAthletes));
+        Assert.Equal([0, 0, 1], teams.Select(t => t.ScorersNeeded));
     }
 
     [Fact]
@@ -35,6 +37,8 @@ public sealed class FlagLeaderboardTests
         ], "pheno");
         var team = Assert.Single(teams);
         Assert.Equal(-30, team.Score);
+        Assert.Equal(4, team.TotalAthletes);
+        Assert.Equal(3, team.EligibleAthletes);
         Assert.Equal(["third", "amateur", "pro"], team.Athletes.Select(a => a.Slug));
         Assert.Equal([-15d, -10d, -5d], team.Athletes.Select(a => a.EffectiveAgeReductionYears));
     }
@@ -107,7 +111,7 @@ public sealed class FlagLeaderboardTests
         Assert.DoesNotContain("avg.", html);
     }
 
-    private static PublicAthlete Athlete(string name, string flag, double? pheno, double? bortz = null, double crowd = -10, int count = 100)
+    internal static PublicAthlete Athlete(string name, string flag, double? pheno, double? bortz = null, double crowd = -10, int count = 100)
     {
         var row = new LeaderboardSnapshotRow(1, name, name, name, "/athlete/" + Uri.EscapeDataString(name), "", bortz.HasValue ? "Pro" : "Amateur",
             bortz.HasValue ? "pro" : "amateur", bortz ?? pheno, null, null, 50, "Open", "Gen X", flag, "", "", null);

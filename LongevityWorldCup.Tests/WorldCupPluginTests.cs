@@ -19,14 +19,19 @@ public sealed class WorldCupPluginTests
         BaseAddress = new Uri(PluginHost.Site), AllowAutoRedirect = false, HandleCookies = true
     });
 
-    internal static async Task<JsonNode> Rpc(HttpClient client, string method, object input)
+    private static async Task<HttpResponseMessage> PostRpc(HttpClient client, object message)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
         {
-            Content = JsonContent.Create(new { jsonrpc = "2.0", id = 1, method, @params = input })
+            Content = JsonContent.Create(message)
         };
         request.Headers.Accept.ParseAdd("application/json, text/event-stream");
-        using var response = await client.SendAsync(request);
+        return await client.SendAsync(request);
+    }
+
+    internal static async Task<JsonNode> Rpc(HttpClient client, string method, object input)
+    {
+        using var response = await PostRpc(client, new { jsonrpc = "2.0", id = 1, method, @params = input });
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode} {body[..Math.Min(body.Length, 500)]}");
         if (body.StartsWith("event:") || body.StartsWith("data:"))
@@ -55,16 +60,151 @@ public sealed class WorldCupPluginTests
         => Assert.Empty(HtmlInjectionMiddleware.PluginDirectoryLink(url));
 
     [Fact]
-    public async Task ConfiguredPluginLinkUsesTheDirectoryAndTheLocalMark()
+    public async Task ConfiguredPluginLinkUsesTheDirectoryAndTheWorldCupPhoenix()
     {
         const string listing = "https://chatgpt.com/plugins/lwc-test";
         await using var factory = new TestWebApplicationFactory(builder => builder.UseSetting("WorldCupPlugin:ListingUrl", listing));
         using var client = Client(factory);
         var html = await client.GetStringAsync("/ruleset");
-        Assert.Contains($"href=\"{listing}\"", html);
-        Assert.Contains("/assets/openai-blossom-white.svg?v=", html);
+        var start = html.IndexOf($"href=\"{listing}\"", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var link = html[start..html.IndexOf("</a>", start, StringComparison.Ordinal)];
+        Assert.Contains("/assets/favicon-dark-192x192.png?v=", link);
+        Assert.Contains(">ChatGPT</span>", link);
         Assert.Contains($"data-mcp-url=\"{PluginHost.McpUrl}\"", html);
         Assert.DoesNotContain("{{ASSET_", html);
+    }
+
+    [Fact]
+    public async Task BrowserNavigationOffersSetupWithoutRedirectingStreamableHttpClients()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        using var browser = new HttpRequestMessage(HttpMethod.Get, "/mcp");
+        browser.Headers.Accept.ParseAdd("text/html,application/xhtml+xml,*/*;q=0.8");
+        using var redirect = await client.SendAsync(browser);
+        Assert.Equal(HttpStatusCode.Found, redirect.StatusCode);
+        Assert.Equal("/plugin/support#mcp", redirect.Headers.Location?.ToString());
+        Assert.Contains(PluginHost.McpUrl, await client.GetStringAsync(redirect.Headers.Location));
+        using var stream = new HttpRequestMessage(HttpMethod.Get, "/mcp");
+        stream.Headers.Accept.ParseAdd("text/event-stream");
+        using var response = await client.SendAsync(stream);
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, response.StatusCode);
+        Assert.Contains("/mcp/server-card", string.Join(",", response.Headers.GetValues("Link")));
+    }
+
+    [Fact]
+    public async Task InvalidInitializeParamsReturnBadRequestWithTheOriginalId()
+    {
+        var probe = new LogProbe();
+        await using var factory = new TestWebApplicationFactory(b => b.ConfigureLogging(l => l.AddProvider(probe)));
+        factory.UseKestrel(0);
+        using var client = factory.CreateClient();
+        var empty = new { jsonrpc = "2.0", id = 7, method = "initialize", @params = new { } };
+        using var noAccept = await client.PostAsJsonAsync("/mcp", empty);
+        Assert.Equal(HttpStatusCode.NotAcceptable, noAccept.StatusCode);
+
+        foreach (var message in new object[]
+        {
+            empty,
+            new { jsonrpc = "2.0", id = "init", method = "initialize",
+                @params = new { protocolVersion = "2025-11-25", capabilities = new { }, clientInfo = new { name = "private-client" } } },
+            new { jsonrpc = "2.0", id = 8, method = "initialize" },
+            new { jsonrpc = "2.0", id = 9, method = "initialize", @params = (object?)null },
+            new { jsonrpc = "2.0", id = 10, method = "initialize",
+                @params = new { protocolVersion = "2025-11-25", capabilities = (object?)null, clientInfo = new { name = "test", version = "1" } } }
+        })
+        {
+            using var response = await PostRpc(client, message);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+            var error = await response.Content.ReadFromJsonAsync<JsonNode>();
+            Assert.Equal("2.0", error!["jsonrpc"]!.GetValue<string>());
+            Assert.True(JsonNode.DeepEquals(JsonSerializer.SerializeToNode(message)!["id"], error["id"]));
+            Assert.Equal(-32602, error["error"]!["code"]!.GetValue<int>());
+            Assert.DoesNotContain("private-client", error.ToString());
+        }
+        Assert.DoesNotContain(probe.Messages, line => line.Contains("JsonException") || line.Contains("private-client"));
+        var valid = await Rpc(client, "initialize", new
+        {
+            protocolVersion = "2025-11-25", capabilities = new { }, clientInfo = new { name = "test", version = "1" }
+        });
+        Assert.Equal(PluginHost.ServerName, valid["serverInfo"]!["name"]!.ToString());
+    }
+
+    [Fact]
+    public async Task InitializeStaysRemovedForTheHandshakeFreeProtocol()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        client.DefaultRequestHeaders.Add("MCP-Protocol-Version", "2026-07-28");
+        client.DefaultRequestHeaders.Add("Mcp-Method", "initialize");
+        var meta = new JsonObject
+        {
+            ["io.modelcontextprotocol/protocolVersion"] = "2026-07-28",
+            ["io.modelcontextprotocol/clientInfo"] = new JsonObject { ["name"] = "test", ["version"] = "1" },
+            ["io.modelcontextprotocol/clientCapabilities"] = new JsonObject()
+        };
+        using var response = await PostRpc(client, new { jsonrpc = "2.0", id = 1, method = "initialize", @params = new { _meta = meta } });
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var error = await response.Content.ReadFromJsonAsync<JsonNode>();
+        Assert.Equal(-32601, error!["error"]!["code"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task DiscoveryLinksLeadToTheRunningServerAndItsCurrentTools()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        var home = await client.GetStringAsync("/");
+        Assert.Contains("rel=\"llms\" href=\"/llms.txt\"", home);
+        Assert.Contains($"rel=\"mcp\" href=\"{PluginHost.McpUrl}\"", home);
+        Assert.Contains($"href=\"{PluginHost.McpUrl}/server-card\"", home);
+        Assert.DoesNotContain("{{MCP_URL}}", home);
+        foreach (var path in new[] { "/llms.txt", "/llms-full.txt", "/ai/index.md" })
+        {
+            var text = await client.GetStringAsync(path);
+            Assert.Contains($"({PluginHost.McpUrl})", text);
+            Assert.Contains("Streamable HTTP", text);
+            Assert.Contains("tools/list", text);
+            Assert.Contains("/plugin/support#mcp", text);
+        }
+        var agent = JsonNode.Parse(await client.GetStringAsync("/.well-known/agent-card.json"))!;
+        var mcp = agent["mcp"]!;
+        Assert.Equal(PluginHost.McpUrl, agent["resources"]!["mcp"]!.ToString());
+        Assert.Equal(PluginHost.McpUrl, mcp["url"]!.ToString());
+        Assert.Equal("none", mcp["authentication"]!.ToString());
+        using var catalog = await client.GetAsync("/.well-known/ai-catalog.json");
+        Assert.Equal("application/ai-catalog+json", catalog.Content.Headers.ContentType!.MediaType);
+        var entry = Assert.Single(JsonNode.Parse(await catalog.Content.ReadAsStringAsync())!["entries"]!.AsArray())!;
+        Assert.Equal(mcp["serverCard"]!.ToString(), entry["url"]!.ToString());
+        using var response = await client.GetAsync(entry["url"]!.ToString());
+        Assert.Equal("application/mcp-server-card+json", response.Content.Headers.ContentType!.MediaType);
+        Assert.Equal(response.Content.Headers.ContentType.MediaType, entry["type"]!.ToString());
+        var card = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        var registry = JsonNode.Parse(await client.GetStringAsync("/server.json"))!;
+        Assert.True(JsonNode.DeepEquals(registry, JsonNode.Parse(await client.GetStringAsync("/.well-known/mcp.json"))));
+        Assert.NotEqual(registry["$schema"]!.ToString(), card["$schema"]!.ToString());
+        Assert.True(JsonNode.DeepEquals(registry["remotes"], card["remotes"]));
+        var remote = Assert.Single(card["remotes"]!.AsArray())!;
+        Assert.Equal("streamable-http", remote["type"]!.ToString());
+        Assert.Equal(PluginHost.McpUrl, remote["url"]!.ToString());
+        var init = await Rpc(client, "initialize", new { protocolVersion = "2025-11-25", capabilities = new { }, clientInfo = new { name = "discovery", version = "1" } });
+        var info = init["serverInfo"]!;
+        Assert.EndsWith("/" + info["name"], card["name"]!.ToString());
+        foreach (var field in new[] { "title", "version", "description", "websiteUrl", "icons" })
+        {
+            Assert.NotNull(info[field]);
+            Assert.True(JsonNode.DeepEquals(card[field], info[field]), $"Mismatched serverInfo.{field}");
+        }
+        var tools = (await Rpc(client, "tools/list", new { }))["tools"]!.AsArray().Select(t => t!["name"]!.ToString()).ToArray();
+        Assert.Equal(tools, mcp["tools"]!.AsArray().Select(t => t!.ToString()));
+        var full = await client.GetStringAsync("/llms-full.txt");
+        Assert.All(tools, name => Assert.Contains($"`{name}`", full));
+        var sitemap = await client.GetStringAsync("/sitemap.xml");
+        Assert.Contains(entry["url"]!.ToString(), sitemap);
+        Assert.Contains(PluginHost.Site + "/plugin/support", sitemap);
+        Assert.DoesNotContain($">{PluginHost.McpUrl}<", sitemap);
     }
 
     [Fact]
@@ -84,6 +224,25 @@ public sealed class WorldCupPluginTests
             Assert.Equal("object", tool["outputSchema"]!["type"]!.ToString());
             Assert.NotNull(tool["outputSchema"]!["properties"]!["source"]);
         }
+        JsonNode Tool(string name) => tools.Single(t => t!["name"]!.ToString() == name)!;
+        foreach (var (name, list, expected) in new[]
+        {
+            ("find_athletes", "rows", "archived"), ("get_standings", "rows", "members"),
+            ("compare_athletes", "athletes", "rankedTestDate"), ("get_challenge", "rows", "checkedInDays")
+        })
+        {
+            var items = Tool(name)["outputSchema"]!["properties"]![list]!["items"];
+            Assert.Contains(expected, items!.ToString());
+        }
+        var days = Tool("get_highlights")["inputSchema"]!["properties"]!["days"]!;
+        Assert.Equal(1, days["minimum"]!.GetValue<int>());
+        Assert.Equal(365, days["maximum"]!.GetValue<int>());
+        var badDays = await Call(client, "get_highlights", new { days = 366 });
+        Assert.True(badDays["isError"]!.GetValue<bool>());
+        Assert.Contains("days", badDays["content"]![0]!["text"]!.ToString());
+        var badClock = await Call(client, "preview_rank", new { clock = "oops", difference = -5 });
+        Assert.Contains("pheno", badClock.ToString());
+        Assert.DoesNotContain("oops", badClock.ToString());
         foreach (var name in new[] { "get_my_progress", "preview_join", "get_discussions", "confirm_check_in", "preview_guess" })
             Assert.True((await Call(client, name, new { }))["isError"]!.GetValue<bool>());
         var invalid = await Call(client, "preview_rank", new { clock = "pheno", difference = -5, birthDay = 12 });
@@ -103,8 +262,12 @@ public sealed class WorldCupPluginTests
         Assert.Equal(0, Data(await Call(client, "get_season", new { year = 2099 }))["total"]!.GetValue<int>());
         var profiles = Data(await Call(client, "find_athletes", new { name = "MacLeod" }))["rows"]!.AsArray();
         Assert.Contains(profiles, r => r!["archived"]?.GetValue<bool>() == true && r["rank"] == null);
-        foreach (var topic in new[] { "history", "rules", "rejuvenation-olympics", "challenge" })
+        foreach (var topic in new[] { "history", "rules", "challenge" })
             Assert.NotEmpty(Data(await Call(client, "get_guide", new { topic }))["sections"]!.AsArray());
+        var transition = Data(await Call(client, "get_guide", new { topic = "rejuvenation-olympics" }))["sections"]!
+            .AsArray().Select(section => section!.GetValue<string>()).ToArray();
+        Assert.Contains("This is blood sport.", transition);
+        Assert.Contains("Coming from the Rejuvenation Olympics?", transition);
         foreach (var page in new[] { "/plugin/terms", "/plugin/support" })
             Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(page)).StatusCode);
         foreach (var page in new[] { "/oauth/authorize", "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-authorization-server" })
@@ -117,6 +280,99 @@ public sealed class WorldCupPluginTests
         Assert.DoesNotContain("Private competition news", news.ToString());
         Assert.DoesNotContain("TestResultAccepted", news.ToString());
         Assert.NotNull(Data(await Call(client, "get_challenge", new { }))["scoringWindow"]);
+    }
+
+    [Fact]
+    public async Task SearchAndAthleteToolsAgreeOnPublicNamesAndRouteSlugs()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        async Task<JsonNode> Read(string tool, object input) => Data(await Call(client, tool, input));
+
+        var search = await Read("find_athletes", new { name = "Lustgarten,   Michael" });
+        var slug = Assert.Single(search["rows"]!.AsArray())!["slug"]!.ToString();
+        Assert.Equal("michael-lustgarten", slug);
+        var exact = await Read("find_athletes", new { name = "David" });
+        Assert.Equal("david", exact["rows"]![0]!["slug"]!.ToString());
+        var alias = await Read("find_athletes", new { name = "Duncan McLeod" });
+        var archived = Assert.Single(alias["rows"]!.AsArray())!;
+        Assert.Equal("duncan-macleod", archived["slug"]!.ToString());
+        Assert.True(archived["archived"]!.GetValue<bool>());
+        Assert.Null(archived["rank"]);
+
+        var comparison = await Read("compare_athletes", new { athlete = "Michael Lustgarten", opponent = "Siim Land" });
+        var bySlug = await Read("compare_athletes", new { athlete = slug, opponent = "siim_land" });
+        Assert.True(JsonNode.DeepEquals(bySlug, comparison));
+        Assert.Equal(slug, (await Read("get_standings", new { around = "Michael Lustgarten, PhD" }))["around"]!.ToString());
+        Assert.Equal(slug, (await Read("get_rank_changes", new { athlete = "Lustgarten, Michael" }))["rows"]![0]!["slug"]!.ToString());
+        Assert.EndsWith("/athlete/" + slug, (await Read("list_events", new { athlete = "Michael Lustgarten" }))["source"]!.ToString());
+        var finish = await Read("get_season", new { year = 2025, athlete = "Michael Lustgarten" });
+        var winner = Assert.Single(finish["rows"]!.AsArray())!;
+        Assert.Equal(1, winner["rank"]!.GetValue<int>());
+        Assert.Equal(slug, winner["slug"]!.ToString());
+        Assert.Equal(PluginHost.Site + "/athlete/" + slug, winner["url"]!.ToString());
+        var archive = await Read("compare_athletes", new { athlete = "Duncan MacLeod" });
+        Assert.True(JsonNode.DeepEquals(archived, archive["athletes"]![0]));
+        Assert.Empty(archive["headToHead"]!.AsArray());
+        var partial = await Call(client, "compare_athletes", new { athlete = "Michael" });
+        Assert.True(partial["isError"]!.GetValue<bool>());
+        Assert.Contains("find_athletes", partial["content"]![0]!["text"]!.ToString());
+        var duplicate = await Call(client, "compare_athletes", new { athlete = "Michael Lustgarten", opponent = slug });
+        Assert.True(duplicate["isError"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public void AmbiguousFoldedNamesRequireAChoiceButSlugsRemainDefinitive()
+    {
+        PluginAthleteQuery.Identity[] people = [new("rene_one", "René García"), new("rene_two", "Rene Garcia")];
+        Assert.Throws<PluginInputException>(() => new PluginAthleteQuery("Garcia, Rene").Resolve(people));
+        Assert.Equal("rene_two", new PluginAthleteQuery("rene-two").Resolve(people));
+        Assert.Equal("rene_one", new PluginAthleteQuery("Rene Garcia").Resolve(people.Take(1)));
+    }
+
+    [Fact]
+    public async Task ComparisonUsesRankedTestsAndOnlyReportsGapsBetweenComparableScores()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        var provider = factory.Services.GetRequiredService<IAthleteSnapshotProvider>();
+        var field = new PublicLeaderboardSnapshot(provider.GetAthletesSnapshot(), DateTime.UtcNow.Date);
+        var pro = field.Athletes.First(a => a.IsPro && a.Stats.PhenoRankResult != null);
+        var amateur = field.Athletes.First(a => !a.IsPro && a.Stats.PhenoRankResult != null);
+        var pair = Data(await Call(client, "compare_athletes", new { athlete = amateur.Row.RouteSlug, opponent = pro.Row.RouteSlug }));
+        var first = pair["athletes"]![0]!;
+        Assert.Equal(amateur.Stats.PhenoRankResult!.DateUtc.ToString("yyyy-MM-dd"), first["rankedTestDate"]!["pheno"]!.ToString());
+        Assert.Null(first["rankedTestDate"]!["bortz"]);
+        Assert.Equal(pro.Stats.BortzRankResult!.DateUtc.ToString("yyyy-MM-dd"), pair["athletes"]![1]!["rankedTestDate"]!["bortz"]!.ToString());
+        var gaps = pair["headToHead"]!.AsArray().OfType<JsonObject>().ToDictionary(g => g["league"]!.ToString());
+        Assert.DoesNotContain("bortz", gaps.Keys);
+        var ultimate = gaps["ultimate"];
+        Assert.Equal(pro.Row.RouteSlug, ultimate["aheadSlug"]!.ToString());
+        Assert.Equal(amateur.Row.Rank - pro.Row.Rank, ultimate["placesApart"]!.GetValue<int>());
+        Assert.True(ultimate["decidedByTrack"]!.GetValue<bool>());
+        Assert.Null(ultimate["yearsToTie"]);
+        var pheno = gaps["pheno"];
+        Assert.False(pheno["decidedByTrack"]!.GetValue<bool>());
+        Assert.Equal(Math.Abs(pro.Stats.PhenoRankResult!.AgeReduction - amateur.Stats.PhenoRankResult.AgeReduction),
+            pheno["yearsToTie"]!.GetValue<double>());
+    }
+
+    [Fact]
+    public void FlagGapsPreserveSharedRanksAndNeverSubtractDifferentClocks()
+    {
+        var teams = FlagLeaderboard.Build(new[] { "Australia", "Hungary", "Germany" }.SelectMany(flag =>
+            Enumerable.Range(1, 3).Select(n => FlagLeaderboardTests.Athlete(flag + n, flag, -20, flag == "Germany" ? null : -10))), "ultimate");
+        var field = new PluginQueries.FlagField("ultimate", "Ultimate", "/leaderboard?group=flags", teams);
+        var tie = field.Compare(teams[1].Flag, teams[0].Flag);
+        Assert.Equal("tied", tie.Status);
+        Assert.Equal(0, tie.PlacesApart);
+        Assert.Equal(0d, tie.YearsToTie);
+        Assert.Null(tie.Ahead);
+        var different = field.Compare(teams[2].Flag, teams[0].Flag);
+        Assert.Equal("clockPriority", different.Status);
+        Assert.Equal("Australia", different.Ahead);
+        Assert.Equal(2, different.PlacesApart);
+        Assert.Null(different.YearsToTie);
     }
 
     [Fact]
@@ -162,6 +418,22 @@ public sealed class WorldCupPluginTests
         Assert.True(last["yearsToTie"]!.GetValue<double>() > 0);
         Assert.Equal(field.Athletes.Last().Row.RouteSlug, last["nextAhead"]!["slug"]!.ToString());
         Assert.True(pheno["last"]!.GetValue<int>() > amateur.Row.Rank);
+        foreach (var clock in new[] { "pheno", "bortz" })
+        {
+            var rows = field.Select(LeaderboardViewCatalog.Find(clock)!.HtmlPath, Microsoft.AspNetCore.Http.QueryCollection.Empty).Snapshot.Rows;
+            var difference = rows[rows.Count / 2].EffectiveAgeReductionYears!.Value;
+            var projected = Data(await Call(client, "preview_rank", new { clock, difference }));
+            var league = projected["clockLeague"]!;
+            var first = rows.First(r => r.EffectiveAgeReductionYears == difference).Rank;
+            var lastEqual = rows.Last(r => r.EffectiveAgeReductionYears == difference).Rank;
+            Assert.Equal(first, league["first"]!.GetValue<int>());
+            Assert.Equal(lastEqual + 1, league["last"]!.GetValue<int>());
+            Assert.Equal(rows.Count + 1, league["total"]!.GetValue<int>());
+            Assert.Equal(rows[first - 2].RouteSlug, league["nextAhead"]!["slug"]!.ToString());
+            Assert.Equal(difference - rows[first - 2].EffectiveAgeReductionYears, league["yearsToTie"]!.GetValue<double>());
+            if (clock == "pheno") Assert.True(league["total"]!.GetValue<int>() > projected["trackTotal"]!.GetValue<int>());
+            else Assert.Equal(projected["trackFirst"]!.GetValue<int>(), first);
+        }
         var women = Data(await Call(client, "get_standings", new { filters = "Women's", region = "Europe" }));
         Assert.InRange(women["total"]!.GetValue<int>(), 1, field.Athletes.Count - 1);
         foreach (var view in new[] { "improvement", "bortz-improvement" })
@@ -170,6 +442,74 @@ public sealed class WorldCupPluginTests
             Assert.Equal(2025, calendar["year"]!.GetValue<int>());
             Assert.DoesNotContain("macleod", calendar.ToString(), StringComparison.OrdinalIgnoreCase);
         }
+    }
+
+    [Fact]
+    public async Task OnlySuccessfulToolCallsContributeToAnonymousMcpCounts()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        var stats = factory.Services.GetRequiredService<SiteStatisticsService>();
+        await Rpc(client, "tools/list", new { });
+        await Rpc(client, "resources/read", new { uri = PluginTool.PreviousResource });
+        Assert.True((await Call(client, "not_a_tool", new { }))["isError"]!.GetValue<bool>());
+        Assert.True((await Call(client, "preview_rank", new { clock = "invalid" }))["isError"]!.GetValue<bool>());
+        Assert.True((await Call(client, "check_entry", new { drawYear = 9999 }))["isError"]!.GetValue<bool>());
+        Assert.Empty((await stats.GetDashboardAsync(new())).AiReferrals.McpUsage.ByTool);
+
+        async Task<JsonNode> Run(string agent, string name, object input)
+        {
+            client.DefaultRequestHeaders.UserAgent.Clear();
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(agent);
+            return Data(await Call(client, name, input));
+        }
+        var rank = await Run("Example-Private/2.0", "preview_rank", new { clock = "bortz", difference = -2.3456 });
+        Assert.Equal("https://longevityworldcup.com/bortz-age?utm_source=mcp#import-results", rank["import"]!.ToString());
+        Assert.Contains("Join the leaderboard", rank["next"]!.ToString());
+        await Run("LWC-Release-Check/1", "check_entry", new { });
+        await Run("ProofBench/1", "check_entry", new { });
+        await Run("codex_cli_rs/1", "censor_proof", new { });
+        var dashboard = await stats.GetDashboardAsync(new());
+        Assert.Empty(dashboard.Events);
+        var usage = dashboard.AiReferrals.McpUsage;
+        Assert.Equal(new McpCounts("Total", 1, 1, 1, 1), usage.Totals);
+        Assert.Contains(new McpCounts("get_proof_redaction_guide", 0, 1, 0, 0), usage.ByTool);
+        Assert.Contains(new McpCounts("check_entry", 0, 0, 1, 1), usage.ByTool);
+        Assert.Equal(1, usage.ByDay.Sum(d => d.Other));
+        var raw = JsonSerializer.Serialize(usage);
+        Assert.DoesNotContain("2.3456", raw);
+        Assert.DoesNotContain("Example-Private", raw);
+        Assert.DoesNotContain("bortz", raw);
+        Assert.Equal(usage.Totals, (await stats.GetDashboardAsync(new())).AiReferrals.McpUsage.Totals);
+    }
+
+    [Fact]
+    public async Task MarkerReferenceReturnsTheCompetitionListsWithoutAssessingAPanel()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        var tools = (await Rpc(client, "tools/list", new { }))["tools"]!.AsArray();
+        var guide = tools.Single(t => t!["name"]!.ToString() == "get_guide")!;
+        Assert.Null(guide["_meta"]!["ui"]);
+        Assert.Null(guide["_meta"]!["openai/outputTemplate"]);
+        Assert.Contains(guide["inputSchema"]!["properties"]!["topic"]!["enum"]!.AsArray(), v => v!.ToString() == "markers");
+
+        var data = Data(await Call(client, "get_guide", new { topic = "markers" }));
+        Assert.Equal(PluginHost.Site + "/ruleset", data["source"]!.ToString());
+        Assert.Null(data["kind"]);
+        Assert.DoesNotContain("missing", data.ToString(), StringComparison.OrdinalIgnoreCase);
+        var sections = data["sections"]!.AsArray();
+        foreach (var (track, panel, calculator) in new[] {
+            ("Amateur", BiomarkerPanelRequirements.Pheno, PluginEntry.Amateur),
+            ("Pro", BiomarkerPanelRequirements.Bortz, PluginEntry.Pro) })
+        {
+            var list = sections.Single(s => s!.ToString().StartsWith(track, StringComparison.Ordinal))!.ToString();
+            Assert.Contains($"{panel.Count} markers", list);
+            Assert.Contains(calculator + PluginEntry.Import, list);
+            foreach (var marker in panel) Assert.Contains($"({marker.Id})", list);
+        }
+        var invalid = await Call(client, "get_guide", new { topic = "markers", markers = new[] { "albumin" } });
+        Assert.True(invalid["isError"]!.GetValue<bool>());
     }
 
     [Fact]
@@ -188,7 +528,7 @@ public sealed class WorldCupPluginTests
         var full = Data(await Call(client, "check_entry", new { markers = pheno }));
         Assert.Equal("panelReady", full["amateur"]!["status"]!.ToString());
         Assert.Equal(13, full["pro"]!["missing"]!.AsArray().Count);
-        Assert.Equal("https://longevityworldcup.com/pheno-age#import-results", full["amateur"]!["import"]!.ToString());
+        Assert.Equal("https://longevityworldcup.com/pheno-age?utm_source=mcp#import-results", full["amateur"]!["import"]!.ToString());
         foreach (var invalid in new object[] { new { markers = new[] { "albumin", "albumin" } },
             new { markers = new[] { "creatinine 74" } }, new { markers = new[] { "age" } },
             new { markers = new[] { pheno, pheno } }, new { drawYear = 9999 }, new { birthDate = "1973-04-05" } })

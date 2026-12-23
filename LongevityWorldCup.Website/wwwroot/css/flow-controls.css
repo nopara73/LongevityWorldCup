@@ -67,14 +67,13 @@ body.play-flow-route > main {
     box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
     opacity: 1;
     transform: translateY(0) !important;
-    transition: opacity var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), transform var(--lwc-duration-normal, 220ms) var(--lwc-ease, cubic-bezier(0.2, 0, 0, 1));
-    will-change: transform, opacity;
+    transition: opacity var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease), box-shadow var(--lwc-duration-normal, 220ms) var(--lwc-ease, cubic-bezier(0.2, 0, 0, 1));
 }
 
+/* The commands are live immediately. Only their shadow settles in. */
 .flow-action-stack.flow-action-stack--docked.flow-action-stack--dock-entering {
-    /* Docking changes placement, not availability. Keep the commands inside
-       the bottom padding and usable while they settle into their final place. */
-    transform: translateY(6px) !important;
+    box-shadow: none;
+    transition: none;
 }
 
 .flow-action-stack.flow-action-stack--docked .flow-action {

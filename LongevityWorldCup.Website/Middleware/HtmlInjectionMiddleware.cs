@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 
 namespace LongevityWorldCup.Website.Middleware
 {
-    public class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, SitemapService sitemap, PageStructuredData pageStructuredData, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots, HighlightOgImageService highlightImages, IConfiguration configuration)
+    public class HtmlInjectionMiddleware(RequestDelegate next, AthleteOgImageService athleteOgImages, LeagueOgImageService leagueOgImages, PageOgImageService pageOgImages, AssetVersionProvider assetVersionProvider, SitemapService sitemap, PageStructuredData pageStructuredData, ILogger<HtmlInjectionMiddleware> logger, IWebHostEnvironment environment, IAthleteSnapshotProvider athleteSnapshots, HighlightOgImageService highlightImages, IConfiguration configuration, WebPushTransport webPush)
     {
         private readonly RequestDelegate _next = next;
         private readonly AthleteOgImageService _athleteOgImages = athleteOgImages;
@@ -19,6 +19,12 @@ namespace LongevityWorldCup.Website.Middleware
         private readonly ILogger<HtmlInjectionMiddleware> _logger = logger;
         private readonly string _webRootPath = ResolveWebRootPath(environment);
         private readonly string _pluginLink = PluginDirectoryLink(configuration["WorldCupPlugin:ListingUrl"]);
+        // The server loads its signing configuration once. Validate it once too, not on every page view.
+        private readonly Lazy<string> _pushLink = new(() => webPush.IsConfigured ? """
+            <a href="/events#webPushToggle" class="footer-link footer-icon-link footer-push-link" title="Browser notifications" aria-label="Get browser notifications on Highlights" hidden>
+                <i class="fas fa-bell" aria-hidden="true"></i>
+            </a>
+            """ : string.Empty);
         private const string SiteBaseUrl = "https://longevityworldcup.com";
         private const string DefaultOgImagePath = "/assets/og-image.png";
         private const string LeaderboardRowsStartMarker = "<!--LEADERBOARD-TBODY-ROWS-START-->";
@@ -100,8 +106,9 @@ namespace LongevityWorldCup.Website.Middleware
                 return string.Empty;
 
             return $$$"""
-                <a href="{{{System.Net.WebUtility.HtmlEncode(listing.AbsoluteUri)}}}" class="footer-link" target="_blank" rel="noopener" title="ChatGPT plugin" aria-label="Open the Longevity World Cup plugin in ChatGPT">
-                    <img src="{{ASSET_OPENAI_BLOSSOM}}" width="44" height="44" alt="">
+                <a href="{{{System.Net.WebUtility.HtmlEncode(listing.AbsoluteUri)}}}" class="footer-link footer-plugin" target="_blank" rel="noopener" title="ChatGPT plugin" aria-label="Open the Longevity World Cup plugin in ChatGPT">
+                    <img src="{{ASSET_FAVICON_DARK_192}}" width="24" height="24" alt="">
+                    <span>ChatGPT</span>
                 </a>
                 """;
         }
@@ -136,9 +143,9 @@ namespace LongevityWorldCup.Website.Middleware
                     // Read only the fragments this page uses, including nested dialog content.
                     var head = await ReadPartialAsync("head.html", usesSharedHead);
                     var header = await ReadPartialAsync("header.html", bodyContent.Contains("<!--HEADER-->", StringComparison.Ordinal));
-                    var footer = (await ReadPartialAsync("footer.html", bodyContent.Contains("<!--FOOTER-->", StringComparison.Ordinal)))
-                        .Replace("<!--CHATGPT-PLUGIN-->", _pluginLink)
-                        .Replace("{{MCP_URL}}", PluginHost.McpUrl);
+                    var footer = CompactStaticMarkup(await ReadPartialAsync("footer.html", bodyContent.Contains("<!--FOOTER-->", StringComparison.Ordinal)));
+                    if (footer.Length > 0)
+                        footer = footer.Replace("<!--CHATGPT-PLUGIN-->", _pluginLink).Replace("<!--WEB-PUSH-->", _pushLink.Value);
                     var progressBar = await ReadPartialAsync("main-progress-bar.html", bodyContent.Contains("<!--MAIN-PROGRESS-BAR-->", StringComparison.Ordinal));
                     var subProgressBar = await ReadPartialAsync("sub-progress-bar.html", bodyContent.Contains("<!--SUB-PROGRESS-BAR-->", StringComparison.Ordinal));
                     var needsAthleteDialogRuntime = !containsLeaderboardContent && ShouldInjectAthleteDialogRuntime(path);
@@ -173,6 +180,17 @@ namespace LongevityWorldCup.Website.Middleware
                     var ageVisualization = await ReadPartialAsync("age-visualization.html",
                         bodyContent.Contains("<!--AGE-VISUALIZATION-->", StringComparison.Ordinal) || leaderboardContent.Contains("<!--AGE-VISUALIZATION-->", StringComparison.Ordinal));
                     var seo = GetSeoMeta(context);
+                    if (seo.SharedResult is { } result)
+                    {
+                        var alt = result.PhenoLine is { } pheno ? $"{result.Title} · {pheno}" : result.Title;
+                        var card = $"""
+                            <figure class="bioage-shared-result">
+                                <figcaption><i class="fa-solid fa-share-nodes" aria-hidden="true"></i> Shared result</figcaption>
+                                <img width="1200" height="630" src="{EncodeMeta(seo.OgImageUrl[SiteBaseUrl.Length..])}" alt="{EncodeMeta(alt)}" referrerpolicy="no-referrer">
+                            </figure>
+                            """;
+                        bodyContent = bodyContent.Replace("<!--SHARED-BIOAGE-RESULT-->", card, StringComparison.Ordinal);
+                    }
                     var leaderboardPath = GetRequestCanonicalPath(context);
                     PublicLeaderboardSelection? pageSelection = null;
                     if (leaderboardPath == "/leaderboard" || IsLeagueRoute(leaderboardPath) || IsFlagRoute(leaderboardPath)
@@ -287,6 +305,7 @@ namespace LongevityWorldCup.Website.Middleware
                         .Replace("<!--HOMEPAGE-SECTION-STYLES-->", championPortrait is null ? HomepagePodiumAssets.SectionStyles : string.Empty)
                         .Replace("<!--HEADER-->", header)
                         .Replace("<!--FOOTER-->", footer)
+                        .Replace("{{MCP_URL}}", PluginHost.McpUrl)
                         .Replace("<!--MAIN-PROGRESS-BAR-->", progressBar)
                         .Replace("<!--SUB-PROGRESS-BAR-->", subProgressBar)
                         .Replace("<!--LEADERBOARD-CONTENT-->", leaderboardContent)
@@ -972,6 +991,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         "/js/misc.js",
                         "/js/flags.js",
                         "/js/pheno-age.js",
+                        "/js/bortz-age.js",
                         "/js/bioage-rank-preview.js"
                     ],
                     BlockingScriptPaths: ["/js/flow-action-dock.js", "/js/bioage-flow.js"]),
@@ -1045,6 +1065,19 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             // dates of birth, laboratory results, or instructions for an existing athlete's flow.
             if (CalculatorPages.ContainsKey(baseSeo.CanonicalPath) && context.Request.QueryString.HasValue)
             {
+                // A shared result carries only its outcome, so its preview can show it.
+                var resultCards = context.RequestServices.GetService<BioageResultOgImageService>();
+                var query = context.Request.Query;
+                if (!query.ContainsKey("update") && !query.ContainsKey("fake")
+                    && resultCards is { IsConfigured: true } && BioageResultCard.TryRead(baseSeo.CanonicalPath, query, out var result))
+                    return baseSeo with
+                    {
+                        Robots = "noindex, nofollow",
+                        OgTitle = result.Title,
+                        OgImageUrl = resultCards.ImageUrl(SiteBaseUrl, result),
+                        OgUrl = SiteBaseUrl + result.Path,
+                        SharedResult = result
+                    };
                 return baseSeo with { Robots = "noindex, nofollow" };
             }
 
@@ -2042,6 +2075,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
         )
         {
             public string? OgUrl { get; init; }
+            public BioageResultCard? SharedResult { get; init; }
         }
 
         private sealed record LeaderboardViewSeo(string Title, string Description);

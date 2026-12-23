@@ -24,6 +24,8 @@ public sealed class CustomEventArtworkTests(TestWebApplicationFactory factory)
     [InlineData("https://longevityclinic.guide/how-to-lower-biological-age/", "clinic-guide-athlete-comparison-20261208")]
     [InlineData(OrsoniInterview, "valerie-orsoni-lepetitjournal-20261216")]
     [InlineData(OrsoniTalk, "valerie-orsoni-raadfest-20261217-v2")]
+    [InlineData("https://www.youtube.com/watch?v=m173Vo8mbc8", "anna-buky-bab-20261221")]
+    [InlineData("https://www.linkedin.com/posts/drujhelyinelli_longevity-biologicalage-healthspan-activity-7539384132813053952-BQ4L", "nelli-ujhelyi-linkedin-20261217")]
     public void CoverageAnnouncement_UsesBothApprovedArtworkFormatsAndKeepsItsSource(string source, string file)
     {
         var raw = $"[Original article]({source})";
@@ -35,6 +37,24 @@ public sealed class CustomEventArtworkTests(TestWebApplicationFactory factory)
         Assert.Equal(CustomEventPostMode.Artwork, plan.Mode);
         Assert.Equal(source, plan.EventUrl);
         Assert.Equal($"Original article\n\n{source}", plan.PostText);
+    }
+
+    [Fact]
+    public void PodcastCredit_TagsOnlyTheNamedGuestOnSupportedDestinations()
+    {
+        const string url = "https://www.youtube.com/watch?v=m173Vo8mbc8";
+        var raw = $"[“Live for today and see you in 2045!”]({url}) [mention](anna_buky) and Ádám Ficsór on the Longevity World Cup. 🇭🇺";
+        string Caption(string host, string guest) => $"“Live for today and see you in 2045!” {host} and {guest} on the Longevity World Cup. 🇭🇺\n\n{url}";
+        Assert.Equal(Caption("@anna_buky", "@nopara73"), XCustomEventPost.BuildPlan("event", raw, _ => "@anna_buky", includeEventUrl: false).PostText);
+        Assert.Equal(Caption("Anna Büky", "@nopara73"), InstagramPost.BuildPlan("event", raw, _ => "Anna Büky", visibleOnWebsite: false).PostText);
+        var text = CustomEventSocialComposer.BuildThreadsPlan("event", raw, _ => "Anna Büky", includeEventUrl: false).PostText;
+        Assert.Equal(Caption("Anna Büky", "Ádám Ficsór"), text);
+        var credit = Assert.IsType<CustomEventCredit>(CustomEventArtwork.ForLinkedPage(raw)?.Credit);
+        var tags = new List<string[]>();
+        Assert.Equal("No credit", credit.ApplyNostrMention("No credit", tags));
+        Assert.Empty(tags);
+        Assert.Equal(Caption("Anna Büky", "nostr:npub1qqvf96d53dps6l3hcfc9rlmm7s2vh3f20ay0g5wc2aqfeeurnh0q580c3j"), credit.ApplyNostrMention(text, tags));
+        Assert.Equal(new[] { "p", credit.NostrPublicKey }, Assert.Single(tags));
     }
 
     [Fact]

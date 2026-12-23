@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Xml;
+using LongevityWorldCup.Website.ChatGpt;
 
 namespace LongevityWorldCup.Website.Business;
 
@@ -27,6 +28,10 @@ public sealed class SitemapService(LeaderboardFactsService leaderboardFacts, Pub
         new("/llms.txt", null, "weekly", 0.2m),
         new("/llms-full.txt", null, "weekly", 0.2m),
         new("/.well-known/agent-card.json", null, "weekly", 0.2m),
+        new(McpDiscovery.CatalogPath, null, "weekly", 0.2m),
+        new(McpDiscovery.CardPath, null, "weekly", 0.2m),
+        new(McpDiscovery.ManifestPath, null, "weekly", 0.2m),
+        new("/plugin/support", null, "monthly", 0.3m),
         new("/ai/index.md", null, "weekly", 0.2m),
         new("/ai/leaderboard.md", null, "daily", 0.5m),
         new("/ai/athlete-names.md", null, "daily", 0.4m),

@@ -76,7 +76,8 @@ internal sealed partial class PluginDirectory
         var direction = args.Optional("direction");
         if (athlete != null && (direction != null || args.TryGetProperty("offset", out _)))
             throw new PluginInputException("Choose an athlete or a direction and page.");
-        var moves = snapshot.Athletes.Where(a => athlete == null || a.Row.Slug == AthleteSlug.Normalize(athlete))
+        var slug = athlete == null ? null : new PluginAthleteQuery(athlete).Resolve(snapshot);
+        var moves = snapshot.Athletes.Where(a => slug == null || a.Row.Slug == slug)
             .Select(a =>
             {
                 var previous = PublicStandingsService.PreviousPlacement(a.Source, saved);
@@ -113,7 +114,6 @@ internal sealed partial class PluginDirectory
         var label = args.Text("label").Trim();
         var league = args.Optional("league")?.Trim();
         int? place = args.TryGetProperty("place", out var value) ? value.GetInt32() : null;
-        if (place <= 0) throw new PluginInputException("Badge places start at one.");
         bool Matches(BadgeInfo b) => label.Equals(b.Label, StringComparison.OrdinalIgnoreCase)
             && (league == null || league.Equals(b.Category, StringComparison.OrdinalIgnoreCase) || league.Equals(b.League, StringComparison.OrdinalIgnoreCase))
             && (place == null || b.Place == place);

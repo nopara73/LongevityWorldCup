@@ -346,6 +346,53 @@ public sealed class PortraitSystemBrowserTests(
         await ReadyAsync(page);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResponsivePortrait_DecodesTheMeasuredCandidateEvenWhenTheFirstDecodeIsPending(bool finishSmallFirst)
+    {
+        await using var context = await ContextAsync();
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/first_thumb_md_abcdef.webp", async route =>
+        {
+            requested.TrySetResult();
+            await release.Task;
+            await route.FulfillAsync(new() { ContentType = "image/svg+xml", Body = Svg });
+        });
+        var page = await OpenAsync(context);
+        try
+        {
+            await page.EvaluateAsync("""
+                src => {
+                    const img = new Image();
+                    img.id = 'testPortrait';
+                    img.className = 'portrait';
+                    img.style.width = '58px';
+                    const decode = img.decode.bind(img);
+                    img.decode = () => {
+                        const key = img.currentSrc.includes('_sm_') ? 'finishSmall' : 'finishMedium';
+                        return decode().then(() => new Promise(resolve => { window[key] = resolve; }));
+                    };
+                    img.src = src;
+                    document.body.append(img);
+                }
+                """, Photo);
+            await page.WaitForFunctionAsync("() => !!window.finishSmall");
+            await page.EvaluateAsync("() => { testPortrait.style.width = '120px'; }");
+            await requested.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            if (finishSmallFirst) await page.EvaluateAsync("() => finishSmall()");
+            release.TrySetResult();
+            await page.WaitForFunctionAsync("() => testPortrait.complete && testPortrait.currentSrc.includes('_md_')");
+            if (!finishSmallFirst) await page.EvaluateAsync("() => finishSmall()");
+            await page.WaitForFunctionAsync("() => !!window.finishMedium");
+            await Assertions.Expect(page.Locator("#testPortrait")).ToHaveAttributeAsync("data-lwc-portrait-state", "loading");
+            await page.EvaluateAsync("() => finishMedium()");
+            await ReadyAsync(page);
+        }
+        finally { release.TrySetResult(); }
+    }
+
     [Fact]
     public async Task RecycledPortrait_WaitsForCurrentDecodeAndNeverOverlaysThePreviousAthlete()
     {

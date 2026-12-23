@@ -117,6 +117,28 @@ let condenseProgress = 0;
 let condenseTarget = 0;
 let condenseFrame = 0;
 let lastCondenseTime = 0;
+let headerPress = null;
+
+// A click needs the same control on press and release. Hold either header
+// even if scrolling starts after the press. Dragging off still cancels.
+function holdHeader(event) {
+    if (!condenseFit || !event.isPrimary || event.button > 1 || !event.target.closest('a[href], button')) return;
+    cancelAnimationFrame(condenseFrame);
+    condenseFrame = 0;
+    headerPress = event.pointerId;
+}
+function resumeHeader(event) {
+    if (headerPress === null || (event.pointerId != null && event.pointerId !== headerPress)) return;
+    headerPress = null;
+    requestAnimationFrame(() => followHeaderScroll(window.scrollY));
+}
+mainSiteHeader?.addEventListener('pointerdown', holdHeader);
+stickySiteHeader?.addEventListener('pointerdown', holdHeader);
+window.addEventListener('pointerup', resumeHeader, true);
+window.addEventListener('pointercancel', resumeHeader, true);
+window.addEventListener('blur', resumeHeader);
+window.addEventListener('pagehide', resumeHeader);
+
 function arrivedFromHistory() {
     return window.navigation?.activation?.navigationType === 'traverse'
         || performance.getEntriesByType('navigation')[0]?.type === 'back_forward';
@@ -221,6 +243,7 @@ function handleScroll(scrollPos) {
 // Small steps meet the finger directly. Reversals continue from the last paint.
 function followHeaderScroll(scrollPos, fitted = false) {
     if (!Number.isFinite(stickyVisibilityThreshold)) return;
+    if (headerPress !== null && condenseFit) return;
     condenseTarget = condenseFit ? Math.min(1, Math.max(0, scrollPos / condenseFit.travel)) : 0;
     // A viewport resize (including mobile browser chrome) can refit mid-flight.
     // Keep the painted position while motion is still available.

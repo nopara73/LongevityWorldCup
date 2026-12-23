@@ -1338,6 +1338,9 @@ public sealed class AestheticSystemBrowserTests(
                 case "css/highlights-page.css":
                     await HighlightsEnlargedTextBrowserTests.AssertLinkBoundariesAsync(page, source.ToArray());
                     break;
+                case "css/site-statistics.css":
+                    await SiteStatisticsDashboardBrowserTests.AssertMcpTableBoundaryAsync(page, Assert.Single(source));
+                    break;
                 case "css/ruleset-figures.css":
                     await RulesetFiguresBrowserTests.AssertContainerBoundariesAsync(page, source.ToArray());
                     break;
@@ -2671,40 +2674,61 @@ public sealed class AestheticSystemBrowserTests(
 
             if (condition.Name == "bioage-entry")
             {
-                Assert.Equal("max", condition.Bound);
-                Assert.Contains(condition.Value, new[] { 18.5, 14.5 });
+                var withSuggestion = condition.Bound == "min";
+                if (withSuggestion) Assert.Equal(18, condition.Value);
+                else
+                {
+                    Assert.Equal("max", condition.Bound);
+                    Assert.Contains(condition.Value, new[] { 18.5, 14.5 });
+                }
                 Assert.Equal("rem", condition.Unit);
                 await NavigateAndSettleAsync(page, route);
                 await FlowActionDockBrowserTests.FillBioageStepOneAsync(
                     page, DateTime.UtcNow.Date.AddDays(-9).ToString("yyyy-MM-dd"));
+                if (withSuggestion)
+                {
+                    await page.Locator("#wbc").FillAsync("6.1");
+                    await page.Locator("#lymphocyte, #lymphocyte_percentage").FillAsync("3.5");
+                    await Assertions.Expect(page.Locator(".bioage-unit-suggestion")).ToBeVisibleAsync();
+                }
                 var entryThreshold = condition.Value * rootFontSize;
                 foreach (var delta in new[] { -1, 0, 1, 0, -1 })
                 {
                     var inlineSize = entryThreshold + delta;
                     var diagnostics = await page.EvaluateAsync<ContainerQueryDiagnostics>(
                         """
-                        async width => {
-                            const entry = document.querySelector('#wbc').closest('.biomarker-card-content');
+                        async ({ width, withSuggestion }) => {
+                            const control = document.querySelector(withSuggestion ? '.bioage-unit-suggestion' : '#wbc');
+                            const entry = control.closest('.biomarker-card-content');
                             entry.style.boxSizing = 'content-box';
                             entry.style.inlineSize = `${width}px`;
                             entry.style.maxInlineSize = 'none';
                             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                             const input = entry.querySelector('input').getBoundingClientRect();
                             const unit = entry.querySelector('select').getBoundingClientRect();
+                            let compact = input.height >= 44 && unit.height >= 44 && unit.top >= input.bottom - 1;
+                            if (withSuggestion) {
+                                const button = control.getBoundingClientRect();
+                                compact = button.top >= unit.bottom - 1;
+                                const beside = button.left >= unit.right - 1 && Math.abs(button.top - unit.top) <= 1;
+                                if ((!compact && !beside) || button.height < 44 || button.width < 44 ||
+                                    control.scrollHeight > control.clientHeight + 1 || control.scrollWidth > control.clientWidth + 1)
+                                    throw new Error('Unit suggestion overlaps or clips at ' + width + 'px');
+                            }
                             return {
                                 ContainerWidth: parseFloat(getComputedStyle(entry).width),
-                                IsCompact: input.height >= 44 && unit.height >= 44 && unit.top >= input.bottom - 1,
+                                IsCompact: compact,
                                 HorizontalOverflow: Math.max(0, entry.scrollWidth - entry.clientWidth)
                             };
                         }
-                        """, inlineSize);
+                        """, new { width = inlineSize, withSuggestion });
                     Assert.Equal(inlineSize, diagnostics.ContainerWidth, 1);
                     // The original 18.5rem rule remains for shared forms; the
                     // calculators' unified measurement overrides it and stacks
-                    // at 14.5rem. Exercise both declared boundaries in both
-                    // directions, including the overridden rule.
-                    Assert.True(diagnostics.IsCompact == (inlineSize <= 14.5 * rootFontSize),
-                        $"{route} measurement did not use its 14.5rem boundary at {inlineSize}px (declared query: {condition.Value}rem).");
+                    // at 14.5rem. The suggestion gets its own row below 18rem.
+                    var compact = withSuggestion ? inlineSize < entryThreshold : inlineSize <= 14.5 * rootFontSize;
+                    Assert.True(diagnostics.IsCompact == compact,
+                        $"{route} unexpected biomarker layout at {inlineSize}px (declared query: {condition.Bound} {condition.Value}rem).");
                     Assert.True(diagnostics.HorizontalOverflow <= 1,
                         $"{route} biomarker entry overflowed at {inlineSize}px.");
                 }
@@ -2718,24 +2742,32 @@ public sealed class AestheticSystemBrowserTests(
             {
                 await NavigateAndSettleAsync(page, route);
                 Assert.Equal("em", condition.Unit);
-                Assert.Contains(condition.Value, new[] { 19.0, 38.0 });
+                Assert.Contains(condition.Value, new[] { 12.0, 19.0, 38.0 });
+                Assert.Equal(condition.Value == 38 ? "min" : "max", condition.Bound);
                 await page.Locator("form.bioageform").EvaluateAsync("form => form.style.fontSize = '20px'");
                 foreach (var delta in new[] { -1, 0, 1, 0, -1 })
                 {
                     var width = condition.Value * 20 + delta;
-                    var paired = condition.Value == 38;
                     var result = await page.EvaluateAsync<bool>(
                         """
-                        async ({ width, paired }) => {
+                        async ({ width, boundary }) => {
                             const form = document.querySelector('form.bioageform');
                             form.style.boxSizing = 'content-box'; form.style.inlineSize = `${width}px`; form.style.maxInlineSize = 'none';
                             await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                            if (boundary === 12) {
+                                // At the narrowest size the native date expands into the form's insets.
+                                const date = form.querySelector('#blood-draw-date').getBoundingClientRect();
+                                const bounds = form.getBoundingClientRect();
+                                if (date.left < bounds.left - 1 || date.right > bounds.right + 1)
+                                    throw new Error('Draw date exceeds the form at ' + width + 'px');
+                                return date.width >= width - 1;
+                            }
                             const dob = form.querySelector('#dobFieldset');
-                            return paired ? form.querySelector('#lwc-step-1 > fieldset:nth-of-type(2)').getBoundingClientRect().left > dob.getBoundingClientRect().left
+                            return boundary === 38 ? form.querySelector('#lwc-step-1 > fieldset:nth-of-type(2)').getBoundingClientRect().left > dob.getBoundingClientRect().left
                                 : getComputedStyle(dob).display === 'block';
                         }
-                        """, new { width, paired });
-                    Assert.Equal(paired ? delta >= 0 : delta <= 0, result);
+                        """, new { width, boundary = condition.Value });
+                    Assert.Equal(condition.Bound == "min" ? delta >= 0 : delta <= 0, result);
                 }
                 continue;
             }

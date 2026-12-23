@@ -143,9 +143,9 @@ const eventsPageAssets = document.currentScript.dataset;
     function slugifyLocal(s){return(s||"").toString().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").replace(/-+/g,"-");}
     function normalizeLinkId(id){return String(id).replace(/_/g,"-");}
     function esc(s){
-        return String(s).replace(/[&<>"']/g, c => (
-            {"&":"&amp;","<":"&lt;","~":"&gt;",'"':"&quot;","'":"&#39;"}[c]
-        ).replace("~",">"));
+        return String(s).replace(/[&<>"']/g, c => ({
+            "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+        })[c]);
     }
     function initialsFromName(n){const parts=String(n).trim().split(/[\s_-]+/).slice(0,2);return parts.map(p=>p.charAt(0)).join("").toUpperCase()||"?";}
 

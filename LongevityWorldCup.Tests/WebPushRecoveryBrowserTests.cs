@@ -1,6 +1,4 @@
 using System.Text.Json;
-using LongevityWorldCup.Website;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using Xunit;
 
@@ -102,11 +100,7 @@ public sealed class WebPushRecoveryBrowserTests(PlaywrightBrowserFixture browser
     public async Task Bell_ReportsFailedSyncRecoversOnReconnectAndKeepsOptOutAcrossReload(int width)
     {
         await using var app = await BrowserTestApp.StartAsync();
-        var config = app.Services.GetRequiredService<Config>();
-        var signing = WebPushTests.Configured();
-        config.WebPushVapidSubject = signing.WebPushVapidSubject;
-        config.WebPushVapidPublicKey = signing.WebPushVapidPublicKey;
-        config.WebPushVapidPrivateKey = signing.WebPushVapidPrivateKey;
+        app.ConfigureWebPush();
         await using var context = await Browser.NewContextAsync(new()
         {
             ViewportSize = new() { Width = width, Height = 850 }, ReducedMotion = ReducedMotion.Reduce
