@@ -743,16 +743,22 @@
     to { opacity: 1; transform: none; }
 }
 
-/* 8) Calculator outcome: the share button rides the result card's top corner. */
+/* 8) Calculator outcome: the share button closes the result card's heading band. */
 .bioageform:has(> .bioage-result-share) {
     position: relative;
 }
 
 .bioageform > .bioage-result-share {
     position: absolute;
-    top: 0.75rem;
-    right: 0.75rem;
+    top: 2px;
+    right: var(--lwc-space-2, 0.5rem);
     z-index: 2;
+    box-shadow: none;
+}
+
+.bioageform > .bioage-result-share:not(:hover, [aria-expanded="true"]) {
+    border-color: transparent;
+    background: transparent;
 }
 
 body:not(.bioage-result-ready) .bioageform > .bioage-result-share {

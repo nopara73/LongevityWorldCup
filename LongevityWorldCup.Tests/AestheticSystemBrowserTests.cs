@@ -2742,24 +2742,32 @@ public sealed class AestheticSystemBrowserTests(
             {
                 await NavigateAndSettleAsync(page, route);
                 Assert.Equal("em", condition.Unit);
-                Assert.Contains(condition.Value, new[] { 19.0, 38.0 });
+                Assert.Contains(condition.Value, new[] { 12.0, 19.0, 38.0 });
+                Assert.Equal(condition.Value == 38 ? "min" : "max", condition.Bound);
                 await page.Locator("form.bioageform").EvaluateAsync("form => form.style.fontSize = '20px'");
                 foreach (var delta in new[] { -1, 0, 1, 0, -1 })
                 {
                     var width = condition.Value * 20 + delta;
-                    var paired = condition.Value == 38;
                     var result = await page.EvaluateAsync<bool>(
                         """
-                        async ({ width, paired }) => {
+                        async ({ width, boundary }) => {
                             const form = document.querySelector('form.bioageform');
                             form.style.boxSizing = 'content-box'; form.style.inlineSize = `${width}px`; form.style.maxInlineSize = 'none';
                             await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                            if (boundary === 12) {
+                                // At the narrowest size the native date expands into the form's insets.
+                                const date = form.querySelector('#blood-draw-date').getBoundingClientRect();
+                                const bounds = form.getBoundingClientRect();
+                                if (date.left < bounds.left - 1 || date.right > bounds.right + 1)
+                                    throw new Error('Draw date exceeds the form at ' + width + 'px');
+                                return date.width >= width - 1;
+                            }
                             const dob = form.querySelector('#dobFieldset');
-                            return paired ? form.querySelector('#lwc-step-1 > fieldset:nth-of-type(2)').getBoundingClientRect().left > dob.getBoundingClientRect().left
+                            return boundary === 38 ? form.querySelector('#lwc-step-1 > fieldset:nth-of-type(2)').getBoundingClientRect().left > dob.getBoundingClientRect().left
                                 : getComputedStyle(dob).display === 'block';
                         }
-                        """, new { width, paired });
-                    Assert.Equal(paired ? delta >= 0 : delta <= 0, result);
+                        """, new { width, boundary = condition.Value });
+                    Assert.Equal(condition.Bound == "min" ? delta >= 0 : delta <= 0, result);
                 }
                 continue;
             }

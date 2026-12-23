@@ -138,6 +138,8 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
     [InlineData("/bortz-age", 390, 844, 100)]
     [InlineData("/pheno-age", 1440, 900, 200)]
     [InlineData("/bortz-age", 1024, 768, 200)]
+    [InlineData("/pheno-age", 320, 568, 200)]
+    [InlineData("/bortz-age", 844, 390, 200)]
     public async Task SharingAnActualCalculatedResult_PreservesInputsAndResults(string path, int width, int height, int textPercent)
     {
         await using var context = await ContextAsync(width, height);

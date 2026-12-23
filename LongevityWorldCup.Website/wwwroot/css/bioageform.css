@@ -831,7 +831,8 @@ html body .bioageform .lwc-wizard-nav .lwc-dot[aria-disabled="true"] {
     display: none;
 }
 
-.biomarker-card-content:has(#crp:focus:placeholder-shown) #crp-entry-help {
+/* The last row must keep its height while the lab result is being typed. */
+.biomarker-card-content:has(#crp:focus) #crp-entry-help {
     display: block;
 }
 
@@ -2022,6 +2023,9 @@ body.bioage-result-ready :is(#phenoAgeResult, #bortzAgeResult) #validAgeInput > 
     /* Equal gutters centre the clock name until the Share button needs its space. */
     display: grid;
     grid-template-columns: minmax(var(--bioage-pad-x), 1fr) auto minmax(max(3.5rem, 44px + 1rem), 1fr);
+    align-items: center;
+    min-height: calc(max(44px, 2.5rem) + 5px);
+    box-sizing: border-box;
     padding-inline: 0;
 }
 
@@ -2983,7 +2987,7 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     min-height: 68px;
     margin: 0;
     padding: 0.15rem 0;
-    border: 0;
+    border: 1px solid transparent;
     border-inline: 1px solid var(--lwc-border, #d7e0e6);
     border-radius: 0;
     background: transparent;
@@ -3020,25 +3024,72 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
     outline-offset: 2px;
 }
 
-.bioage-live-readout__label,
-.bioage-live-readout__completion {
+.bioage-live-readout__label {
     font-size: 0.75rem;
     line-height: 1.2;
     font-weight: 500;
+    color: var(--lwc-ink, #18212a);
 }
 
-.bioage-live-readout__label {
-    color: var(--lwc-ink, #18212a);
+/* Once every value is in, the number is the way to the full result: a button
+   that points at the result card while its figure is off screen, and rests as a
+   plain reading while it is in view. The pointer keeps its line throughout, so
+   the dock never changes size. */
+.bioage-live-readout__way {
+    display: grid;
+    place-items: center;
+    height: 0.7rem;
+    opacity: 0;
+}
+
+.bioage-live-readout__way::before {
+    content: "";
+    width: 0.45rem;
+    height: 0.45rem;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-25%) rotate(45deg);
+}
+
+.bioage-live-readout :is(.bioage-live-readout__label, .bioage-live-readout__value) {
+    translate: 0 0.35rem;
+}
+
+.bioage-live-actions .bioage-live-readout[data-complete="true"]:not([data-result-place="here"]) {
+    border: 1px solid color-mix(in srgb, var(--bioage-readout-color) 45%, var(--lwc-border, #d7e0e6));
+    border-radius: var(--lwc-radius-md, 10px);
+    background: var(--lwc-surface, #fff);
+}
+
+.bioage-live-readout[data-complete="true"]:not([data-result-place="here"]) :is(.bioage-live-readout__label, .bioage-live-readout__value) {
+    translate: none;
+}
+
+.bioage-live-readout[data-complete="true"]:not([data-result-place="here"]) .bioage-live-readout__way {
+    opacity: 1;
+}
+
+.bioage-live-readout[data-result-place="above"] .bioage-live-readout__way::before {
+    transform: translateY(25%) rotate(225deg);
+}
+
+@media (hover: hover) {
+    .bioage-live-actions .bioage-live-readout[data-complete="true"]:not([data-result-place="here"]):hover {
+        border-color: var(--bioage-readout-color);
+        background: color-mix(in srgb, var(--bioage-readout-color) 8%, var(--lwc-surface, #fff));
+    }
 }
 
 .bioage-live-readout__value {
     display: block;
     font-size: clamp(1.4rem, 7.5vw, 2rem);
     font-weight: 800;
-    line-height: 1.15;
+    line-height: 1.2;
     color: transparent;
     -webkit-text-stroke: 0.8px var(--bioage-readout-color);
-    background: linear-gradient(to top, var(--bioage-readout-color) var(--bioage-number-fill, 0%), transparent var(--bioage-number-fill, 0%));
+    /* A tint, so the level rises inside the outline without striking the digits through. */
+    --bioage-number-tint: color-mix(in srgb, var(--bioage-readout-color) 26%, transparent);
+    background: linear-gradient(to top, var(--bioage-number-tint) var(--bioage-number-fill, 0%), transparent var(--bioage-number-fill, 0%));
     background-clip: text;
     -webkit-background-clip: text;
 }
@@ -3079,22 +3130,24 @@ body :is(#phenoAgeResult, #bortzAgeResult) #ensureCorrectInputSuggestion i {
         display: none;
     }
     .flow-action-stack.bioage-live-actions[data-flow-dock] {
-        grid-template-columns: 2rem minmax(0, 1fr) minmax(0, 1.2fr) !important;
+        grid-template-columns: max(44px, 2rem) minmax(0, 1fr) minmax(0, 1.2fr) !important;
         gap: 0.25rem;
     }
     .flow-action-stack.bioage-live-actions[data-flow-dock] > .flow-action {
         padding-inline: 0.15rem;
         font-size: 0.75rem;
     }
-    .bioage-live-readout__label,
-    .bioage-live-readout__completion {
+    .bioage-live-readout__label {
         font-size: 0.65rem;
     }
 }
 
 @media (prefers-reduced-motion: no-preference) {
     .bioage-live-readout {
-        transition: --bioage-number-fill 260ms ease-out;
+        transition: --bioage-number-fill 260ms ease-out, background-color 160ms ease, border-color 160ms ease;
+    }
+    .bioage-live-readout > * {
+        transition: translate 180ms var(--lwc-ease, ease), opacity 180ms var(--lwc-ease, ease);
     }
     .bioage-live-readout__value--changed {
         animation: bioage-reading-change 230ms ease-out;
@@ -3304,6 +3357,38 @@ body.bioage-result-ready > .lwc-share:not(.is-sheet) > .lwc-share__preview {
     box-sizing: border-box;
 }
 
+/* The result dock and the share panel can both be tall at enlarged text
+   sizes. Conserve space between controls and keep the preview proportional. */
+@media (max-height: 600px) {
+    body > .bioage-live-actions.flow-action-stack--docked {
+        padding-block: 8px calc(8px + env(safe-area-inset-bottom));
+    }
+    body.bioage-result-ready > .lwc-share {
+        gap: 6px;
+        padding-block: 6px max(6px, env(safe-area-inset-bottom));
+    }
+    body.bioage-result-ready > .lwc-share .lwc-share__copy {
+        padding-block: 2px;
+    }
+    body.bioage-result-ready > .lwc-share .lwc-share__destinations {
+        gap: 6px;
+    }
+    body.bioage-result-ready > .lwc-share .lwc-share__destination {
+        gap: 2px;
+        padding-block: 2px;
+    }
+    body.bioage-result-ready > .lwc-share .lwc-share__destination-icon {
+        width: min(2.1rem, 36px);
+        height: min(2.1rem, 36px);
+    }
+}
+
+@media (601px <= width <= 932px) and (max-height: 480px) {
+    body.bioage-result-ready > .lwc-share:not(.is-sheet, .is-recovering):has(.lwc-share__preview:not([hidden])) {
+        grid-template-columns: minmax(0, min(40%, 62vh)) minmax(0, 1fr);
+    }
+}
+
 @media (forced-colors: active) {
     .bioage-age-lane {
         --lane-tone: Highlight;
@@ -3395,9 +3480,10 @@ body.bioage-result-ready > .lwc-share:not(.is-sheet) > .lwc-share__preview {
         animation: bioage-result-track-lock 520ms var(--lwc-ease, ease) both;
     }
 
-    /* Path onward: the result actions rise in and the primary one calls once. */
-    body:has(.bioage-live-instrument) #continueButton.show {
-        animation: bioage-next-call 1400ms var(--lwc-ease, ease) 420ms 1 backwards;
+    /* Stay attached to the result actions through pending edits. The reading's
+       data-complete flag also changes on every recalculation. */
+    body.bioage-result-ready .bioage-live-actions .bioage-live-readout {
+        animation: bioage-result-call 1400ms var(--lwc-ease, ease) 420ms 1 backwards;
     }
 }
 
@@ -3469,11 +3555,11 @@ body.bioage-result-ready > .lwc-share:not(.is-sheet) > .lwc-share__preview {
     to { opacity: 1; transform: translateY(0); }
 }
 
-@keyframes bioage-next-call {
-    0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--lwc-success, #1f7a38) 55%, transparent); }
-    50% { box-shadow: 0 0 0 12px transparent; }
-    51% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--lwc-success, #1f7a38) 40%, transparent); }
-    100% { box-shadow: 0 0 0 12px transparent; }
+@keyframes bioage-result-call {
+    0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--bioage-readout-color) 55%, transparent); }
+    50% { box-shadow: 0 0 0 10px transparent; }
+    51% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--bioage-readout-color) 40%, transparent); }
+    100% { box-shadow: 0 0 0 10px transparent; }
 }
 
 
