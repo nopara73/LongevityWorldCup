@@ -6,6 +6,7 @@ declare const EMBEDDED_CLOCK_UNITS: Readonly<Record<string, readonly [string, nu
 
 interface BioageMeasuredPanel {
     values: Record<string, number>;
+    submitted: Record<string, number>;
     count: number;
     complete: boolean;
     phenoCount: number;
@@ -71,6 +72,7 @@ interface BioageResultAnimationState {
 interface BioageBiomarkerEntryOptions {
     clock: BioageClock;
     form: HTMLFormElement;
+    refreshPlaceholders?: () => void;
     isUpdate?: boolean;
     restoreDraft?: boolean;
 }
@@ -98,6 +100,9 @@ interface BioageDraft {
 
 interface BioageBiomarkerEntryController {
     athleteName: string | null;
+    approvedDraws: Map<string, Record<string, number>>;
+    refreshPlaceholders: (() => void) | undefined;
+    displayedDraw: Record<string, number> | undefined;
     clock: BioageClock;
     draftFields: Record<string, BioageDraftField>;
     draftKey: string | null;
@@ -161,7 +166,7 @@ interface LwcBioageFlowApi {
         displayValueForUnit?: BioageUnitDisplayValue
     ) => object | null;
     getLatestBiomarkerEntry: (athlete: unknown, fieldNames?: string | readonly string[]) => object | null;
-    getLatestBiomarkerValue: (athlete: unknown, fieldNames: string | readonly string[]) => BioageLatestBiomarkerValue | null;
+    getLatestBiomarkerValue: (athlete: unknown, fieldNames: string | readonly string[], preferDraw?: BioageClock) => BioageLatestBiomarkerValue | null;
     getBackDestination: (isUpdate: boolean) => '/dashboard' | '/join';
     getBrowserStorageItem: (storageName: BioageBrowserStorageName, key: string) => string | null;
     getLocalItem: BioageStorageGetter;
@@ -315,9 +320,50 @@ interface Window {
         CystatinCMgL: 'cystatin_c', Hba1cMmolMol: 'hba1c', CholesterolMmolL: 'cholesterol',
         ApoA1GL: 'apoa1', ShbgNmolL: 'shbg', VitaminDNmolL: 'vitamin_d'
     };
+    const keyByInput = new Map([...Object.entries(phenoFields), ...Object.entries(bortzFields)]
+        .map(([key, id]) => [id, key]));
 
     function panelFields(clock: BioageClock): Record<string, string> {
         return clock === 'pheno' ? phenoFields : bortzFields;
+    }
+
+    // Build this once per selected athlete. A date input only yields a valid
+    // calendar date or an empty string. Never use "last measured" as a fallback.
+    function indexApprovedDraws(athlete: BioageSelectedAthlete | null): Map<string, Record<string, number>> {
+        const draws = new Map<string, Record<string, number>>();
+        if (!Array.isArray(athlete?.Biomarkers)) return draws;
+        for (const entry of athlete.Biomarkers) {
+            if (!isObject(entry)) continue;
+            const date = Reflect.get(entry, 'Date');
+            if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+            const values = draws.get(date) ?? {};
+            for (const key of Object.keys(bortzFields)) {
+                const value = readBiomarkerValue(entry, key);
+                if (value !== null) values[key] = value;
+            }
+            draws.set(date, values);
+        }
+        return draws;
+    }
+
+    function approvedDraw(clock: BioageClock): Record<string, number> | undefined {
+        const draws = biomarkerEntryControllers.get(clock)?.approvedDraws;
+        if (!draws?.size) return undefined;
+        const date = document.querySelector<HTMLInputElement>('#blood-draw-date')?.value;
+        return date ? draws.get(date) : undefined;
+    }
+
+    function drawForInput(input: HTMLInputElement): Record<string, number> | undefined {
+        for (const controller of biomarkerEntryControllers.values()) {
+            if (controller.form === input.form) return approvedDraw(controller.clock);
+        }
+        return undefined;
+    }
+
+    function drawWbc(): string {
+        const input = document.querySelector<HTMLInputElement>('#wbc');
+        if (!input) return '';
+        return input.value.trim() || String(drawForInput(input)?.Wbc1000cellsuL ?? '');
     }
 
     function panelPrefillKeys(clock: BioageClock): string[] {
@@ -390,17 +436,23 @@ interface Window {
         if (select.selectedOptions[0]?.text === '%') {
             return value > 100 ? 'Percentage cannot exceed 100%.' : '';
         }
-        const total = parseBiomarkerInput(document.querySelector<HTMLInputElement>('#wbc')?.value);
+        const total = parseBiomarkerInput(drawWbc());
         return value > total ? 'Count cannot exceed WBC.' : '';
     }
 
     function excessiveDifferentials(clock: BioageClock): string[] | null {
-        if (clock !== 'bortz') return null;
-        // Only include this draw's measurements. The submission conversion
-        // expresses all three as percentages, including Bortz's two count features.
+        const saved = approvedDraw(clock);
+        if (clock !== 'bortz' && !saved) return null;
+        // All stored differentials are percentages. A typed value replaces its
+        // own saved measurement, including when entered as an absolute count.
         let total = 0;
         const contributors: string[] = [];
-        for (const id of BORTZ_DIFFERENTIALS) {
+        for (const key of ['LymPc', 'NeutrophilPc', 'MonocytePc']) {
+            const id = panelFields(clock)[key];
+            if (!id || !document.querySelector<HTMLInputElement>('#' + id)?.value.trim()) {
+                total += Math.max(0, saved?.[key] ?? 0);
+                continue;
+            }
             const percent = readConvertedBiomarkerValue(id, clock, 'submission');
             if (!(percent > 0)) continue;
             total += percent;
@@ -408,7 +460,8 @@ interface Window {
         }
         // Allow only floating-point error in the conversions and sum. For
         // example, 2.1 + 2.2 + 0.7 of 5 can convert to 100.00000000000001%.
-        return total > 100 + 2 * Number.EPSILON * 100 ? contributors : null;
+        if (total <= 100 + 2 * Number.EPSILON * 100) return null;
+        return contributors.length ? contributors : [panelFields(clock).LymPc!];
     }
 
     function unitHint(input: HTMLInputElement, select: HTMLSelectElement): HTMLOptionElement | 'far' | null {
@@ -423,7 +476,7 @@ interface Window {
         if (!selected) return null;
         const differential = BIOAGE_DIFFERENTIALS.has(input.id);
         if (differential && input.validity.customError) return null;
-        const wbc = differential ? document.querySelector<HTMLInputElement>('#wbc')?.value.trim() : undefined;
+        const wbc = differential ? drawWbc() : undefined;
         const total = parseBiomarkerInput(wbc);
         const fits = ([units, low, high]: BioageUnitBand) => value >= low && value <= high
             && !(differential && units === BIOAGE_COUNT_UNITS && total > 0 && value >= total);
@@ -596,14 +649,14 @@ interface Window {
         window.addEventListener('hashchange', syncImport);
     }
 
-    // Scoring and submission use the same draw. Historical values are comparison hints only.
+    // Only the fresh measurements go to proof. Score the union for this exact draw.
     function readMeasuredPanel(clock: BioageClock, age: number): BioageMeasuredPanel | null {
         const excess = excessiveDifferentials(clock);
         if (excess) {
             document.getElementById(excess.at(-1)!)?.focus();
             return null;
         }
-        const values: Record<string, number> = {};
+        const submitted: Record<string, number> = {};
         const fields = panelFields(clock);
         for (const [key, id] of Object.entries(fields)) {
             const input = document.querySelector<HTMLInputElement>(`#${id}`);
@@ -625,12 +678,15 @@ interface Window {
                 void window.customAlert(message).then(() => target?.focus());
                 return null;
             }
-            values[key] = value;
+            submitted[key] = value;
         }
 
+        if (!Object.keys(submitted).length) return null;
+        const draw = { ...approvedDraw(clock), ...submitted };
+        const values = Object.fromEntries(Object.keys(fields).filter(key => key in draw).map(key => [key, draw[key]!]));
         const count = Object.keys(values).length;
         const complete = count === Object.keys(fields).length;
-        if (!count || (!complete && !isUpdateMode())) return null;
+        if (!complete && !isUpdateMode()) return null;
 
         const phenoKeys = Object.keys(phenoFields);
         const pheno = window.PhenoAge;
@@ -643,11 +699,16 @@ interface Window {
                 values.Wbc1000cellsuL!, values.LymPc!, values.McvFL!, values.RdwPc!, values.AlpUL!
             ])
             : NaN;
-        const bortzAge = clock === 'bortz' && bortz && complete
-            ? bortz.calculateBortzAge([age, ...bortz.features.slice(1)
-                .map(marker => readBiomarkerModelValue(marker.id, clock))])
-            : NaN;
-        return { values, count, complete, phenoCount, phenoAge, bortzAge };
+        let bortzAge = NaN;
+        if (bortz && Object.keys(bortzFields).every(key => key in draw)) {
+            const model = new Map(Object.entries(bortzFields).map(([key, id]) => [id, draw[key]!]));
+            // Bortz takes these two as counts, even when the WBC and the
+            // percentages came from separate reports for the same draw.
+            model.set(bortzFields.MonocytePc, draw.Wbc1000cellsuL! * draw.MonocytePc! / 100);
+            model.set(bortzFields.NeutrophilPc, draw.Wbc1000cellsuL! * draw.NeutrophilPc! / 100);
+            bortzAge = bortz.calculateBortzAge([age, ...bortz.features.slice(1).map(marker => model.get(marker.id)!)]);
+        }
+        return { values, submitted, count, complete, phenoCount, phenoAge, bortzAge };
     }
 
     function showPartialReview(clock: BioageClock, panel: BioageMeasuredPanel): void {
@@ -698,6 +759,9 @@ interface Window {
         const input = document.getElementById(inputId);
         const unit = document.getElementById(`${inputId}Unit`);
         if (!(input instanceof HTMLInputElement) || !(unit instanceof HTMLSelectElement)) return NaN;
+        if (inputId === 'wbc' && !input.value.trim() && !input.validity.badInput && !useReference) {
+            return approvedDraw(clock)?.Wbc1000cellsuL ?? NaN;
+        }
         if (!input.value.trim() && !input.validity.badInput && useReference) {
             if (clock === 'pheno' || inputId === 'wbc') return phenoReferenceValues[inputId] ?? NaN;
             const feature = window.BortzAge?.features.find(candidate => candidate.id === inputId);
@@ -853,8 +917,16 @@ interface Window {
 
     function getLatestBiomarkerValue(
         athlete: unknown,
-        fieldNames: string | readonly string[]
+        fieldNames: string | readonly string[],
+        preferDraw?: BioageClock
     ): BioageLatestBiomarkerValue | null {
+        // Placeholders show what's used for scoring. Comparison chips still
+        // compare to the last available measurement, regardless of draw date.
+        const saved = preferDraw && approvedDraw(preferDraw);
+        if (saved) {
+            const value = readBiomarkerValue(saved, fieldNames);
+            if (value !== null) return { entry: saved, value };
+        }
         const entry = getLatestBiomarkerEntry(athlete, fieldNames);
         if (!entry) return null;
         const value = readBiomarkerValue(entry, fieldNames);
@@ -1116,7 +1188,9 @@ interface Window {
         const example = typeof candidateExample === 'string' ? candidateExample : null;
 
         if (example) {
-            input.placeholder = isUpdateMode() ? `${submittedExample ? 'Last' : 'e.g.'} ${example}` : example;
+            const saved = drawForInput(input)?.[keyByInput.get(input.id)!] !== undefined;
+            const prefix = submittedExample ? (saved ? 'Saved' : 'Last') : 'e.g.';
+            input.placeholder = isUpdateMode() ? `${prefix} ${example}` : example;
         } else {
             input.removeAttribute('placeholder');
         }
@@ -1794,12 +1868,19 @@ interface Window {
 
     function syncBiomarkerCompletion(controller: BioageBiomarkerEntryController, edit?: EventTarget | null): void {
         const changed = edit instanceof HTMLSelectElement ? getBiomarkerInputForUnitSelect(edit) : edit;
-        const wbcChanged = changed instanceof HTMLInputElement && changed.id === 'wbc';
+        const wbcChanged = changed instanceof HTMLInputElement && (changed.id === 'wbc' || changed.id === 'blood-draw-date');
         const excess = excessiveDifferentials(controller.clock);
-        if (controller.clock === 'bortz') syncDifferentialTotalError(excess);
+        syncDifferentialTotalError(excess);
+        const saved = approvedDraw(controller.clock);
+        if (controller.displayedDraw !== saved) {
+            controller.displayedDraw = saved;
+            controller.refreshPlaceholders?.();
+        }
+        let onFile = 0;
         let completed = 0;
         const incompleteInputs: HTMLInputElement[] = [];
         controller.inputs.forEach(input => {
+            if (saved && !input.value.trim() && keyByInput.get(input.id)! in saved) onFile++;
             const combined = excess?.includes(input.id) ?? false;
             if (combined) setAttributeIfChanged(input, 'aria-errormessage', DIFFERENTIAL_TOTAL_ERROR_ID);
             else if (input.getAttribute('aria-errormessage') === DIFFERENTIAL_TOTAL_ERROR_ID) input.removeAttribute('aria-errormessage');
@@ -1847,10 +1928,11 @@ interface Window {
         const bloodDrawDate = controller.form.querySelector<HTMLInputElement>('#blood-draw-date');
         const hasBloodDrawDate = !!bloodDrawDate?.value && bloodDrawDate.validity.valid;
         const ready = controller.isUpdate
-            ? completed > 0 && hasBloodDrawDate && controller.inputs.every(input => !input.value.trim() || isCompleteBiomarkerInput(input))
+            ? !excess && completed > 0 && hasBloodDrawDate && controller.inputs.every(input => !input.value.trim() || isCompleteBiomarkerInput(input))
             : total > 0 && completed === total;
         setTextIfChanged(controller.progress, controller.isUpdate
-            ? `${completed} new biomarker${completed === 1 ? '' : 's'}${completed > 0 && !hasBloodDrawDate ? ' · blood draw date required' : ''}`
+            ? `${completed} new biomarker${completed === 1 ? '' : 's'}` +
+                (completed > 0 && !hasBloodDrawDate ? ' · blood draw date required' : onFile ? ` · ${onFile} on file for this draw` : '')
             : `${completed} of ${total} biomarkers entered`);
         controller.progress.classList.toggle('bioage-biomarker-progress--complete', ready);
         if (controller.isUpdate) setAttributeIfChanged(controller.progress, 'data-updates', String(completed));
@@ -1864,7 +1946,7 @@ interface Window {
             setAttributeIfChanged(calculateButton, 'aria-describedby', controller.progress.id);
             if (controller.isUpdate) {
                 const label = calculateButton.querySelector('.flow-action__label');
-                const action = completed === total ? 'Calculate' : 'Review results';
+                const action = completed + onFile === total ? 'Calculate' : 'Review results';
                 if (label) setTextIfChanged(label, action);
                 setAttributeIfChanged(calculateButton, 'aria-label', action);
                 setAttributeIfChanged(calculateButton, 'data-flow-dock-label', action);
@@ -2211,6 +2293,9 @@ interface Window {
         const athleteName = updateAthlete?.Name ?? null;
         const controller: BioageBiomarkerEntryController = {
             athleteName,
+            approvedDraws: indexApprovedDraws(updateAthlete),
+            displayedDraw: undefined,
+            refreshPlaceholders: options.refreshPlaceholders,
             clock: options.clock,
             draftFields: {},
             draftKey: options.isUpdate && !athleteName ? null : getBioageDraftKey(options.clock, athleteName),

@@ -850,10 +850,13 @@
 
             if (!requiredKeys) return hasStoredBiomarkerValues(biomarkerData);
 
-            return biomarkerData
-                && Array.isArray(biomarkerData.Biomarkers)
-                && biomarkerData.Biomarkers.every(entry => entry
-                    && requiredKeys.every(key => hasStoredBiomarkerValue(entry[key])));
+            // Proofs still cover only the new values. A score can also use
+            // approved measurements for this athlete on the exact draw date.
+            const approved = Array.isArray(athlete?.Biomarkers) ? athlete.Biomarkers : [];
+            return biomarkerData && Array.isArray(biomarkerData.Biomarkers)
+                && biomarkerData.Biomarkers.every(entry => entry && hasStoredBiomarkerDate(entry.Date)
+                    && requiredKeys.every(key => hasStoredBiomarkerValue(entry[key])
+                        || approved.some(previous => previous?.Date === entry.Date && hasStoredBiomarkerValue(previous[key]))));
         }
 
         function hasStoredBiomarkerValue(value) {
@@ -1181,7 +1184,8 @@
                     biomarkerData,
                     chronoPhenoDifference,
                     chronoBortzDifference);
-                if (bioageClock === 'pheno') chronoBortzDifference = null;
+                const completeBortz = hasCompleteSubmittedBiomarkerValues(biomarkerData, 'bortz');
+                if (bioageClock === 'pheno' && !completeBortz) chronoBortzDifference = null;
                 const isLegacyUnclockedResult = !bioageClock
                     && getSessionItem('bioageClock') === null
                     && chronoPhenoDifference === null
@@ -1189,7 +1193,7 @@
                     && hasStoredBiomarkerValues(biomarkerData);
                 // The source form identifies the draft. Each clock qualifies independently.
                 const scoresMatch = (chronoPhenoDifference !== null) === hasCompleteSubmittedBiomarkerValues(biomarkerData, 'pheno')
-                    && (chronoBortzDifference !== null) === hasCompleteSubmittedBiomarkerValues(biomarkerData, 'bortz');
+                    && (chronoBortzDifference !== null) === completeBortz;
                 if ((!isLegacyUnclockedResult && (!bioageClock || !scoresMatch))
                     || !biomarkerData?.Biomarkers?.length || !hasStoredBiomarkerDates(biomarkerData)
                     || !hasStoredBiomarkerValues(biomarkerData)) {

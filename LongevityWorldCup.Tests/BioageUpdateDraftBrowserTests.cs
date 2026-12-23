@@ -633,6 +633,76 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         Assert.Null(await page.EvaluateAsync<string?>("() => sessionStorage.getItem('bioageResumeResult')"));
     }
 
+    [Theory]
+    [InlineData("pheno", "lymphocyte", 390)]
+    [InlineData("bortz", "lymphocyte_percentage", 1280)]
+    public async Task SameDraw_UsesApprovedValuesForScoresButOnlyNewOnesForProofs(string clock, string id, int width)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.Reduce });
+        await context.RouteAsync("**/api/application/application", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """{"success":true,"paymentRequired":false}"""
+        }));
+        var page = await context.NewPageAsync();
+        await SelectAthleteAsync(page);
+        await page.EvaluateAsync("""
+            clock => {
+                const athlete = JSON.parse(sessionStorage.selectedAthlete);
+                const draw = athlete.Biomarkers[0];
+                delete draw.LymPc;
+                draw.Wbc1000cellsuL = 5;
+                draw.NeutrophilPc = 55;
+                draw.MonocytePc = 5;
+                if (clock === 'pheno') delete draw.VitaminDNmolL;
+                athlete.Biomarkers.push({ Date: '2026-06-02', Wbc1000cellsuL: 10, LymPc: 20 });
+                sessionStorage.selectedAthlete = JSON.stringify(athlete);
+            }
+            """, clock);
+        await OpenCalculatorAsync(page, clock);
+        await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-06-01");
+        var calculate = page.Locator("#calculateBioageButton");
+        await Assertions.Expect(page.Locator("#wbc")).ToHaveAttributeAsync("placeholder", "Saved 5");
+        await Assertions.Expect(page.Locator("#wbc")).ToHaveValueAsync("");
+        await Assertions.Expect(calculate).ToBeDisabledAsync();
+        await FillMarkerAsync(page, id, "2.1", "10⁹/L");
+        await Assertions.Expect(calculate).ToBeDisabledAsync();
+        await Assertions.Expect(page.Locator("#differential-total-error")).ToBeVisibleAsync();
+        await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-06-02");
+        await Assertions.Expect(page.Locator("#wbc")).ToHaveAttributeAsync("placeholder", "Saved 10");
+        await Assertions.Expect(calculate).ToBeEnabledAsync();
+        await calculate.ClickAsync();
+        await Assertions.Expect(page.Locator(".bioage-partial-review")).ToContainTextAsync("2 / 9 markers");
+        await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-06-01");
+        await Assertions.Expect(calculate).ToBeDisabledAsync();
+        await Assertions.Expect(page.Locator("#continueButton")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#" + id)).ToHaveValueAsync("2.1");
+        await FillMarkerAsync(page, id, "2");
+        await Assertions.Expect(page.Locator("#" + id + "Unit option:checked")).ToHaveTextAsync("10⁹/L");
+        await calculate.ClickAsync();
+        await Assertions.Expect(page.Locator("#animatedAge")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".bioage-partial-review")).ToHaveCountAsync(0);
+        await ContinueToProofsAsync(page);
+        await Assertions.Expect(page.Locator(".biomarker-checkbox")).ToHaveCountAsync(3);
+        Assert.True(await page.EvaluateAsync<bool>("""
+            clock => {
+                const [entry] = JSON.parse(sessionStorage.biomarkerData).Biomarkers;
+                return Object.keys(entry).length === 2 && entry.Date === '2026-06-01' && entry.LymPc === 40
+                    && !!sessionStorage.chronoPhenoDifference && !!sessionStorage.chronoBortzDifference === (clock === 'bortz');
+            }
+            """, clock));
+        await ProofReviewWorkspaceBrowserTests.UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(1));
+        foreach (var box in await page.Locator(".biomarker-checkbox").AllAsync()) await box.CheckAsync();
+        var request = await page.RunAndWaitForRequestAsync(
+            () => page.Locator("#submitButton").ClickAsync(), "**/api/application/application");
+        using var payload = JsonDocument.Parse(request.PostData!);
+        var entry = Assert.Single(payload.RootElement.GetProperty("biomarkers").EnumerateArray());
+        Assert.Equal(2, entry.EnumerateObject().Count());
+        Assert.Equal(40, entry.GetProperty("LymPc").GetDouble());
+        Assert.Equal("2026-06-01", entry.GetProperty("Date").GetString());
+        Assert.NotNull(payload.RootElement.GetProperty("chronoPhenoDifference").GetString());
+        Assert.Equal(clock == "bortz", payload.RootElement.GetProperty("chronoBortzDifference").GetString() is not null);
+    }
+
     [Fact]
     public async Task CombinedDifferentials_BlockReviewUntilCorrectedAndKeepTheDraft()
     {

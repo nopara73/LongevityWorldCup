@@ -1070,7 +1070,7 @@
 
         let resumingBioageResult = false;
 
-        function storePhenoResultForNextStep(biomarkerData, chronoPhenoDifference) {
+        function storePhenoResultForNextStep(biomarkerData, chronoPhenoDifference, chronoBortzDifference) {
             let serializedPaymentOffer = null;
             if (!isUpdate && !hasUsablePendingPaymentOffer('amateur', ['join-game', 'direct-pheno-age'])) {
                 const paymentOffer = {
@@ -1109,6 +1109,7 @@
                 !!serializedBiomarkerData
                 && setSessionItem('bioageClock', 'pheno')
                 && (!Number.isFinite(chronoPhenoDifference) || setSessionItem('chronoPhenoDifference', chronoPhenoDifference.toFixed(2)))
+                && (!Number.isFinite(chronoBortzDifference) || setSessionItem('chronoBortzDifference', chronoBortzDifference.toFixed(2)))
                 && setSessionItem('biomarkerData', serializedBiomarkerData)
                 && setSessionItem('biomarkerSheet', bioageFlow.readBiomarkerSheet('pheno'))
                 && (!draftKey || setSessionItem('biomarkerDraftKey', draftKey))
@@ -1288,7 +1289,7 @@
         }
 
         function addSubmittedBiomarkerPlaceholder(placeholders, inputId, fieldNames, displayValueForUnit) {
-            const latest = bioageFlow.getLatestBiomarkerValue(athlete, fieldNames);
+            const latest = bioageFlow.getLatestBiomarkerValue(athlete, fieldNames, 'pheno');
             if (!latest) return null;
 
             const unitPlaceholders = bioageFlow.buildUnitSpecificBiomarkerPlaceholders(
@@ -1301,7 +1302,7 @@
         }
 
         function addSubmittedDifferentialPlaceholder(placeholders, inputId, fieldNames) {
-            const latest = bioageFlow.getLatestBiomarkerValue(athlete, fieldNames);
+            const latest = bioageFlow.getLatestBiomarkerValue(athlete, fieldNames, 'pheno');
             if (!latest) return;
 
             const wbcValue = bioageFlow.readBiomarkerValue(latest.entry, 'Wbc1000cellsuL');
@@ -1350,12 +1351,6 @@
             return unitEl && unitValue !== null ? { unitEl, unitValue, unitText } : null;
         }
 
-        function getCurrentGenericCanonical(inputId) {
-            const raw = bioageFlow.toFiniteBiomarkerNumber(document.getElementById(inputId)?.value);
-            const unit = getBiomarkerUnitState(inputId);
-            return raw === null || !unit ? null : raw / unit.unitValue;
-        }
-
         const phenoBiomarkerScore = {
             wbc: value => Math.max(value, 3.5) * 0.0554,
             lymphocyte: value => Math.min(value, 60) * -0.012,
@@ -1400,7 +1395,7 @@
 
                 let currentPercentage = currentDisplay;
                 if (unit.unitText !== '%') {
-                    const wbcCurrent = getCurrentGenericCanonical('wbc');
+                    const wbcCurrent = bioageFlow.toFiniteBiomarkerNumber(bioageFlow.readBiomarkerModelValue('wbc', 'pheno'));
                     if (wbcCurrent === null || wbcCurrent <= 0) return null;
                     currentPercentage = (currentDisplay / unit.unitValue / wbcCurrent) * 100;
                 }
@@ -1458,6 +1453,7 @@
                 wbc.dataset.bioageComparisonDependentsBound = 'true';
                 const refreshDifferentials = () => bioageFlow.updateBiomarkerComparison('lymphocyte');
                 wbc.addEventListener('input', refreshDifferentials);
+                bloodDrawDateInput?.addEventListener('input', refreshDifferentials);
                 document.getElementById('wbcUnit')?.addEventListener('change', refreshDifferentials);
             }
         }
@@ -1984,6 +1980,7 @@
             bioageFlow.syncBiomarkerExamplePlaceholders();
             const biomarkerEntry = bioageFlow.initializeBiomarkerEntry({
                 clock: 'pheno',
+                refreshPlaceholders: applyPhenoSubmittedBiomarkerPlaceholders,
                 form: document.getElementById('phenoAgeForm'),
                 isUpdate,
                 restoreDraft: !isFake && !hasExplicitBiomarkerPrefill
@@ -2093,7 +2090,7 @@
             const panel = bioageFlow.readMeasuredPanel('pheno', chronoAgeAtTimeOfTest);
             if (!panel) return;
             const crp = bioageFlow.readCrpEntry();
-            const entry = { Date: bloodDrawDate, ...panel.values };
+            const entry = { Date: bloodDrawDate, ...panel.submitted };
 
             const biomarkerData = {
                 DateOfBirth: {
@@ -2106,7 +2103,7 @@
             if (crp.report) biomarkerData.CrpReports = { [entry.Date]: crp.report };
 
             const chronoPhenoDifference = panel.phenoAge - chronoAgeAtTimeOfTest;
-            if (!storePhenoResultForNextStep(biomarkerData, chronoPhenoDifference)) return;
+            if (!storePhenoResultForNextStep(biomarkerData, chronoPhenoDifference, panel.bortzAge - chronoAgeAtTimeOfTest)) return;
 
              if (isUpdate) {
                  window.location.href = '/proofs';

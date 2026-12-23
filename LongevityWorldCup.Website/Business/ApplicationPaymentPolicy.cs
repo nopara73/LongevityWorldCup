@@ -82,10 +82,11 @@ internal static partial class ApplicationPaymentPolicy
                 isUpgrade: false);
     }
 
-    public static bool HasCompleteBortzPanelWithoutResult(ApplicantData applicantData)
+    public static bool HasCompleteBortzPanelWithoutResult(
+        ApplicantData applicantData, IReadOnlyList<BiomarkerData>? scoringPanels = null)
     {
         return string.IsNullOrWhiteSpace(applicantData.ChronoBortzDifference)
-            && applicantData.Biomarkers?.Any(BiomarkerPanelRequirements.HasCompleteBortzPanel) is true;
+            && (scoringPanels ?? applicantData.Biomarkers)?.Any(BiomarkerPanelRequirements.HasCompleteBortzPanel) is true;
     }
 
     private static ApplicationPaymentDecision CreateAmateurDecision(ApplicantData applicantData)
@@ -171,25 +172,32 @@ internal static partial class ApplicationPaymentPolicy
             : fallback;
     }
 
-    private static bool ExistingAthleteHasBortz(
-        IReadOnlyDictionary<string, string?> existingAthleteFields,
-        JsonObject? existingAthlete)
+    internal static IReadOnlyList<BiomarkerData> ApprovedBiomarkers(IReadOnlyDictionary<string, string?> existingAthleteFields)
     {
         if (existingAthleteFields.TryGetValue("Biomarkers", out var serializedBiomarkers)
             && !string.IsNullOrWhiteSpace(serializedBiomarkers))
         {
             try
             {
-                var biomarkers = JsonSerializer.Deserialize<List<BiomarkerData>>(serializedBiomarkers, AthleteJsonOptions);
-                if (biomarkers?.Any(BiomarkerPanelRequirements.HasCompleteBortzPanel) is true)
-                    return true;
+                return JsonSerializer.Deserialize<List<BiomarkerData>>(serializedBiomarkers, AthleteJsonOptions)?
+                    .Where(draw => draw is not null).ToArray() ?? [];
             }
             catch (JsonException)
             {
             }
         }
 
-        return TryReadFiniteNumber(existingAthlete, "LowestBortzAge", out _)
+        return [];
+    }
+
+    private static bool ExistingAthleteHasBortz(
+        IReadOnlyDictionary<string, string?> existingAthleteFields,
+        JsonObject? existingAthlete)
+    {
+        var approved = ApprovedBiomarkers(existingAthleteFields);
+        return BiomarkerDraws.ForSubmission(approved).Any(draw =>
+                BiomarkerPanelRequirements.HasCompleteBortzPanel(draw) && !BiomarkerDraws.HasExcessDifferentials(draw))
+            || TryReadFiniteNumber(existingAthlete, "LowestBortzAge", out _)
             || TryReadFiniteNumber(existingAthlete, "BortzAgeDifference", out _)
             || TryReadFiniteNumber(existingAthlete, "BortzAgeDiffFromBaseline", out _);
     }

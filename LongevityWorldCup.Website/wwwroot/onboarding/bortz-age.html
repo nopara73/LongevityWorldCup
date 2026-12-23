@@ -1554,7 +1554,7 @@
         const bortzFieldIds = ['lymphocyte_percentage', 'neutrophil_percentage', 'monocyte_percentage', 'rbc', 'mcv', 'mch', 'rdw', 'albumin', 'urea', 'creatinine', 'cystatin_c', 'glucose', 'hba1c', 'cholesterol', 'apoa1', 'alt', 'alp', 'ggt', 'crp', 'shbg', 'vitamin_d'];
 
         function addSubmittedBiomarkerPlaceholder(placeholders, inputId, fieldNames, displayValueForUnit) {
-            const latest = bioageFlow.getLatestBiomarkerValue(athlete, fieldNames);
+            const latest = bioageFlow.getLatestBiomarkerValue(athlete, fieldNames, 'bortz');
             if (!latest) return null;
 
             const unitPlaceholders = bioageFlow.buildUnitSpecificBiomarkerPlaceholders(
@@ -1567,7 +1567,7 @@
         }
 
         function addSubmittedDifferentialPlaceholder(placeholders, inputId, fieldNames) {
-            const latest = bioageFlow.getLatestBiomarkerValue(athlete, fieldNames);
+            const latest = bioageFlow.getLatestBiomarkerValue(athlete, fieldNames, 'bortz');
             if (!latest) return;
 
             const wbcValue = bioageFlow.readBiomarkerValue(latest.entry, 'Wbc1000cellsuL');
@@ -1638,12 +1638,6 @@
             const unitValue = bioageFlow.toFiniteBiomarkerNumber(unitEl?.value);
             const unitText = unitEl ? unitEl.options[unitEl.selectedIndex]?.text.trim() : '';
             return unitEl && unitValue !== null ? { unitEl, unitValue, unitText } : null;
-        }
-
-        function getCurrentGenericCanonical(inputId) {
-            const raw = bioageFlow.toFiniteBiomarkerNumber(document.getElementById(inputId)?.value);
-            const unit = getBiomarkerUnitState(inputId);
-            return raw === null || !unit ? null : raw / unit.unitValue;
         }
 
         const bortzNeutralComparisonFields = new Set(['urea', 'cholesterol', 'creatinine', 'alt', 'shbg', 'mch']);
@@ -1773,7 +1767,7 @@
                 const unit = getBiomarkerUnitState(inputId);
                 if (currentDisplay === null || !unit) return null;
 
-                const currentWbc = getCurrentGenericCanonical('wbc');
+                const currentWbc = bioageFlow.toFiniteBiomarkerNumber(bioageFlow.readBiomarkerModelValue('wbc', 'bortz'));
                 const previousWbc = bioageFlow.readBiomarkerValue(latest.entry, 'Wbc1000cellsuL');
                 if (previousWbc === null) return null;
                 if ((featureIndex === bortzFeatureIndexByInput.neutrophil_percentage || featureIndex === bortzFeatureIndexByInput.monocyte_percentage)
@@ -1835,6 +1829,7 @@
                     bioageFlow.updateBiomarkerComparison('monocyte_percentage');
                 };
                 wbc.addEventListener('input', refreshDifferentials);
+                bloodDrawDateInput?.addEventListener('input', refreshDifferentials);
                 document.getElementById('wbcUnit')?.addEventListener('change', refreshDifferentials);
             }
         }
@@ -2277,6 +2272,7 @@
             bioageFlow.syncBiomarkerExamplePlaceholders();
             const biomarkerEntry = bioageFlow.initializeBiomarkerEntry({
                 clock: 'bortz',
+                refreshPlaceholders: applyBortzSubmittedBiomarkerPlaceholders,
                 form: document.getElementById('bortzAgeForm'),
                 isUpdate,
                 restoreDraft: !isFake && !hasExplicitBiomarkerPrefill
@@ -2388,7 +2384,7 @@
             const panel = bioageFlow.readMeasuredPanel('bortz', chronoAgeAtTimeOfTest);
             if (!panel) return;
             const crp = bioageFlow.readCrpEntry();
-            const entry = { Date: bloodDrawDate, ...panel.values };
+            const entry = { Date: bloodDrawDate, ...panel.submitted };
 
             const biomarkerData = {
                 DateOfBirth: {

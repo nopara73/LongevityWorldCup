@@ -991,6 +991,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         "/js/misc.js",
                         "/js/flags.js",
                         "/js/pheno-age.js",
+                        "/js/bortz-age.js",
                         "/js/bioage-rank-preview.js"
                     ],
                     BlockingScriptPaths: ["/js/flow-action-dock.js", "/js/bioage-flow.js"]),
