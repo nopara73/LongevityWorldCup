@@ -170,6 +170,7 @@ function persistSelectedAthlete(athlete: PlayAthlete | null): boolean {
 
     const prevName = getStoredSelectedAthlete()?.Name || getLocalItem("selectedAthleteName");
     if (!isAthleteInputValue(athlete, prevName)) {
+        window.proofRecovery?.discard();
         removeSessionItem("biomarkerData");
         removeSessionItem("bioageClock");
         removeSessionItem("chronoPhenoDifference");

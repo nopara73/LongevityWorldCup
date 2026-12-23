@@ -1152,21 +1152,17 @@ interface Window {
 
     function resumeBioageResult(clock: BioageClock, calculate: () => void): boolean {
         const historyReturn = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
-        const reload = historyReturn?.type === 'reload' && getSessionItem('proofReloadPath') === location.pathname + location.search;
-        const pages = getSessionItem(reload ? 'proofReload' : 'proofReturn');
+        const recovered = window.proofRecovery?.read();
+        const pages = recovered || getSessionItem('proofReturn');
         const resume = hasStoredBioageResult(clock)
-            && (getSessionItem('bioageResumeResult') === '1' || historyReturn?.type === 'back_forward' || (reload && !!pages));
+            && (getSessionItem('bioageResumeResult') === '1' || historyReturn?.type === 'back_forward' || !!recovered);
         removeSessionItem('proofReturn');
         removeSessionItem('bioageResumeResult');
-        if (reload) {
-            removeSessionItem('proofReload');
-            removeSessionItem('proofReloadPath');
-        }
         // Editing a number invalidates the result, but the pages still belong to
         // this draft. Keep them through a refresh while the athlete is checking it.
-        if (pages && (resume || reload)) {
+        if (pages && (resume || recovered)) {
             returningPages = pages;
-            discardAbandonedProofs(pages);
+            preserveReturningProofs(pages);
         }
         if (!resume) return false;
         calculate();
@@ -1178,46 +1174,29 @@ interface Window {
         return true;
     }
 
-    // Next claims the snapshot. Close tries to discard it immediately, even if
-    // the outgoing document will not get another turn of the event loop.
-    function discardAbandonedProofs(pages: string): void {
-        try {
-            const id: unknown = JSON.parse(pages)?.id;
-            if (typeof id !== 'string') return;
-            let db: IDBDatabase | undefined;
-            let refreshing = !('onpageswap' in window);
-            window.addEventListener('pageswap', event => {
-                // WebKit can send pageswap without the Navigation API. The new page checks the path and reload type.
-                refreshing = event.activation?.navigationType === 'reload' || (!window.navigation && !event.activation);
-            });
-            window.addEventListener('pagehide', () => {
-                returningPages = null;
+    // Publish the key only as this document leaves. Next has its own handoff.
+    function preserveReturningProofs(pages: string): void {
+        window.proofRecovery.track(() => returningPages);
+        window.addEventListener('beforeunload', event => {
+            if (!returningPages || getSessionItem('proofPagesReturn') === pages || window.proofRecovery.save(pages, true)) return;
+            event.preventDefault();
+            event.returnValue = '';
+        });
+        window.addEventListener('pagehide', () => {
+            returningPages = null;
+            if (getSessionItem('proofPagesReturn') === pages) return;
+            if (!window.proofRecovery.save(pages)) {
+                removeSessionItem('proofTrackerTicks');
                 try {
-                    if (getSessionItem('proofPagesReturn') === pages) return;
-                    if (refreshing && setSessionItem('proofReloadPath', location.pathname + location.search)
-                        && setSessionItem('proofReload', pages)) return;
-                    removeSessionItem('proofTrackerTicks');
-                    // The next document can finish an interrupted delete with
-                    // this opaque ID alone. Never carry the key on abandonment.
-                    setSessionItem('abandonedProofId', id);
-                    if (!db) return;
-                    const transaction = db.transaction('pages', 'readwrite');
-                    transaction.objectStore('pages').delete(id);
-                    transaction.commit();
-                } catch { /* Storage may be unavailable during navigation. */ }
-                finally { db?.close(); }
-            }, { once: true });
-            const request = indexedDB.open('lwc-proof-keep', 1);
-            request.onsuccess = () => {
-                const connection = request.result;
-                if (!returningPages) return connection.close();
-                connection.onversionchange = () => connection.close();
-                db = connection;
-            };
-        } catch { /* Expired entries are also swept on the next write. */ }
+                    const id: unknown = JSON.parse(pages)?.id;
+                    if (typeof id === 'string') setSessionItem('abandonedProofId', id);
+                } catch { /* Invalid handoffs cannot be restored. */ }
+            }
+        }, { once: true });
     }
 
     function prepareProofReturn(): boolean {
+        if (!returningPages) window.proofRecovery?.discard();
         return setSessionItem('bioageResultPath', location.pathname + location.search)
             && (!returningPages || setSessionItem('proofPagesReturn', returningPages));
     }

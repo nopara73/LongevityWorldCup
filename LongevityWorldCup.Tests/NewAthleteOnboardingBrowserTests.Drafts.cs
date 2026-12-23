@@ -291,6 +291,12 @@ public sealed partial class NewAthleteOnboardingBrowserTests
             await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
             await Assertions.Expect(page.Locator(".biomarker-checkbox").First).ToBeCheckedAsync();
             Assert.Equal(pages, await page.EvaluateAsync<string[]>("() => proofPics"));
+            await page.GotoAsync("/play");
+            await page.GoBackAsync();
+            await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+            await Assertions.Expect(page.Locator(".biomarker-checkbox").First).ToBeCheckedAsync();
+            Assert.Equal(DraftImage, await page.EvaluateAsync<string>("() => profilePic"));
+            Assert.Equal(pages, await page.EvaluateAsync<string[]>("() => proofPics"));
             await page.GoBackAsync();
             await Assertions.Expect(page.Locator("#uploadButton")).ToBeVisibleAsync();
             Assert.Equal(DraftImage, await page.EvaluateAsync<string>("() => profilePic"));

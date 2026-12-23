@@ -1144,6 +1144,7 @@
 
             const draftKey = getSessionItem('biomarkerDraftKey');
             if (draftKey && getSessionItem('bioageResultPath') && !draftKey.includes(':update:' + encodeURIComponent(athlete.Name) + ':')) {
+                window.proofRecovery?.discard();
                 clearStoredBiomarkerHandoff();
                 window.navigateToFlowDestination('/dashboard');
                 return;

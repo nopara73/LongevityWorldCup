@@ -152,6 +152,26 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         Assert.Empty(dialogs);
         Assert.Equal(original, await ReadSourcesAsync(page));
         await Assertions.Expect(page.Locator(".biomarker-checkbox").First).ToBeCheckedAsync();
+
+        var proofUrl = page.Url;
+        await page.GotoAsync("/dashboard");
+        await page.WaitForFunctionAsync("() => !!window.proofRecovery");
+        Assert.True(await page.EvaluateAsync<bool>("() => !sessionStorage.proofReload && !sessionStorage.proofReloadPath"));
+        var copy = await page.RunAndWaitForPopupAsync(() => page.EvaluateAsync("() => void window.open('/proofs', '_blank')"));
+        await copy.Locator("#proofPicInput[data-listener]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        await Assertions.Expect(copy.Locator(".proof-page-card")).ToHaveCountAsync(0);
+        await copy.CloseAsync();
+        await page.GotoAsync(proofUrl);
+        await page.Locator("#proofPicInput[data-listener]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(0);
+        await page.GoBackAsync();
+        await page.WaitForFunctionAsync("() => !!window.proofRecovery");
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+        Assert.Equal(original, await ReadSourcesAsync(page));
+        await Assertions.Expect(page.Locator(".biomarker-checkbox").First).ToBeCheckedAsync();
+        Assert.Empty(dialogs);
+
         await page.EvaluateAsync("""
             () => {
                 const set = Storage.prototype.setItem;
@@ -909,9 +929,15 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         page.Dialog += CancelExit;
         try
         {
-            // A real link would discard the pages even if a refresh could restore them.
+            // If tab storage is unavailable the link would lose these files.
             await page.EvaluateAsync("""
                 () => {
+                    const set = Storage.prototype.setItem;
+                    Storage.prototype.setItem = function(key, value) {
+                        if (key === 'proofReload') throw new DOMException('Full', 'QuotaExceededError');
+                        set.call(this, key, value);
+                    };
+                    window.restoreStorage = () => { Storage.prototype.setItem = set; };
                     const link = document.createElement('a');
                     link.href = '/dashboard';
                     document.body.append(link);
@@ -921,7 +947,11 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
                 """);
             await warned.Task.WaitAsync(TimeSpan.FromSeconds(5));
         }
-        finally { page.Dialog -= CancelExit; }
+        finally
+        {
+            page.Dialog -= CancelExit;
+            await page.EvaluateAsync("restoreStorage()");
+        }
     }
 
     private static Task<bool> WouldWarnOnExitAsync(IPage page) =>

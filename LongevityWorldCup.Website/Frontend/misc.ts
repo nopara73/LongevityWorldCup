@@ -1,23 +1,194 @@
-// Finish a proof deletion if the outgoing calculator lost access to storage
-// or closed before its transaction committed. A normal visit never opens a DB.
-function finishAbandonedProofDeletion(): void {
+// Only the tab's original history entry can reclaim a proof draft. A URL alone
+// isn't an identity. Browsers without navigation.currentEntry get an opaque
+// entry marker in history.state. Neither the key nor report data goes there.
+type ProofVisit = { path: string; raw: string; id: string };
+let parkedProof: ProofVisit | null = null;
+const proofLifetime = 60 * 60 * 1000;
+
+function proofLocation(mark = false): string {
+    let entry = window.navigation?.currentEntry?.key || history.state?.proofVisit;
+    if (!entry && mark) {
+        entry = crypto.randomUUID();
+        history.replaceState({ ...history.state, proofVisit: entry }, '');
+    }
+    return location.pathname + location.search + '#' + (entry || '');
+}
+
+function proofExpires(id: string): number {
+    return Number(id.split(':')[0]) + proofLifetime;
+}
+
+// A closed tab can't run a timer. Keep just the next cleanup deadline in
+// shared storage so any later visit can remove expired ciphertext.
+const cleanupKey = 'proofCleanupAfter';
+function noteProofExpiry(id: string): void {
     try {
-        // Only a reload of the same screen may claim a refresh handoff.
+        const next = Number(localStorage.getItem(cleanupKey));
+        const deadline = proofExpires(id);
+        if (!next || deadline < next) localStorage.setItem(cleanupKey, String(deadline));
+    } catch { /* Every access to the proof store also sweeps expired records. */ }
+}
+
+function sweepProofs(store: IDBObjectStore): void {
+    store.delete(IDBKeyRange.upperBound(String(Date.now() - proofLifetime) + ':~'));
+}
+
+let expiryTimer: number | undefined;
+
+function releaseProofVisit(): void {
+    parkedProof = null;
+    window.clearTimeout(expiryTimer);
+}
+
+function discardParkedProof(): void {
+    if (!parkedProof) return;
+    const { id } = parkedProof;
+    releaseProofVisit();
+    try {
+        sessionStorage.removeItem('proofTrackerTicks');
+        sessionStorage.setItem('abandonedProofId', id);
+        finishAbandonedProofDeletion();
+    } catch { /* The store sweeps expired records on the next access. */ }
+}
+
+function clearProofVisit(): void {
+    sessionStorage.removeItem('proofReload');
+    sessionStorage.removeItem('proofReloadPath');
+}
+
+function writeProofVisit(path: string, raw: string, probe = false): boolean {
+    try {
+        if (probe && sessionStorage.getItem('proofReload') === raw && sessionStorage.getItem('proofReloadPath') === path) return true;
+        sessionStorage.setItem('proofReloadPath', path);
+        sessionStorage.setItem('proofReload', probe ? '0'.repeat(raw.length) : raw);
+        if (probe) clearProofVisit();
+        return true;
+    } catch {
+        try { clearProofVisit(); } catch { /* Storage is blocked. */ }
+        return false;
+    }
+}
+
+function receiveProofVisit(): void {
+    try {
         const path = sessionStorage.getItem('proofReloadPath');
-        if (path && (path !== location.pathname + location.search
-            || (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type !== 'reload')) {
-            const raw = sessionStorage.getItem('proofReload');
-            sessionStorage.removeItem('proofReload');
-            sessionStorage.removeItem('proofReloadPath');
-            sessionStorage.removeItem('proofTrackerTicks');
-            const abandoned = JSON.parse(raw || 'null')?.id;
-            if (typeof abandoned === 'string') sessionStorage.setItem('abandonedProofId', abandoned);
-        }
-        const id = sessionStorage.getItem('abandonedProofId');
-        if (!id) return;
-        const done = () => {
+        const raw = sessionStorage.getItem('proofReload');
+        if (!path && !raw) return;
+        // Don't let a popup or duplicate inherit the key, even on intervening
+        // pages or while the proof screen is waiting for storage to recover.
+        clearProofVisit();
+        if (!path || !raw) return;
+        const id: unknown = JSON.parse(raw)?.id;
+        if (typeof id !== 'string') return;
+        // A reload from the previous release has only a path.
+        const legacy = path === location.pathname + location.search
+            && (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload';
+        parkedProof = { id, path: legacy ? proofLocation(true) : path, raw };
+        const remaining = proofExpires(id) - Date.now();
+        if (!(remaining > 0 && remaining <= proofLifetime)) return discardParkedProof();
+        expiryTimer = window.setTimeout(discardParkedProof, remaining);
+        watchExternalExit();
+        window.addEventListener('pagehide', () => {
+            if (!parkedProof) return;
+            if (passParkedProof()) releaseProofVisit();
+            else discardParkedProof();
+        }, { once: true });
+    } catch { /* Browsing without tab storage is still supported. */ }
+}
+
+function passParkedProof(): boolean {
+    return !!parkedProof && proofExpires(parkedProof.id) > Date.now()
+        && writeProofVisit(parkedProof.path, parkedProof.raw);
+}
+
+let outgoingProof: (() => string | null) | undefined;
+let watchingExternalExit = false;
+
+// Browsers without the full pageswap/navigation handoff can snapshot tab
+// storage before pagehide on a cross-site process swap. Stage only for a
+// link out. A slow site can take any amount of time to respond, so undo the
+// handoff on cancellation or renewed interaction instead of guessing a delay.
+function watchExternalExit(): void {
+    if (watchingExternalExit || (window.navigation && 'onpageswap' in window)) return;
+    watchingExternalExit = true;
+    let pending: AbortController | undefined;
+    function cancel(): void {
+        if (!pending) return;
+        pending.abort();
+        pending = undefined;
+        try { clearProofVisit(); } catch { /* Storage is blocked. */ }
+    }
+    function stage(url: string, navigation?: AbortSignal): void {
+        cancel();
+        if (!url || new URL(url, location.href).origin === location.origin) return;
+        const raw = outgoingProof?.();
+        if (!(raw ? window.proofRecovery.save(raw) : passParkedProof())) return;
+        pending = new AbortController();
+        const { signal } = pending;
+        navigation?.addEventListener('abort', cancel, { signal });
+        window.addEventListener('pointerdown', cancel, { signal, capture: true });
+        window.addEventListener('keydown', cancel, { signal, capture: true });
+        window.addEventListener('pagehide', () => {
+            pending?.abort();
+            pending = undefined;
+        }, { signal });
+    }
+    if (window.navigation) {
+        window.navigation.addEventListener('navigate', event => {
+            if (!event.defaultPrevented && !event.downloadRequest && event.navigationType !== 'replace') {
+                stage(event.destination.url, event.signal);
+            }
+        });
+    } else {
+        window.addEventListener('click', event => {
+            const link = event.target instanceof Element && event.target.closest('a[href]');
+            if (!(link instanceof HTMLAnchorElement) || event.defaultPrevented || event.button || event.ctrlKey
+                || event.metaKey || event.shiftKey || event.altKey || link.hasAttribute('download')
+                || (link.target && link.target !== '_self') || !/^https?:$/.test(link.protocol)) return;
+            stage(link.href);
+        });
+    }
+}
+
+window.proofRecovery = {
+    noteExpiry: noteProofExpiry,
+    sweep: sweepProofs,
+    read(): string | null {
+        return parkedProof?.path === proofLocation() && proofExpires(parkedProof.id) > Date.now() ? parkedProof.raw : null;
+    },
+    track(current: () => string | null): void {
+        if (parkedProof?.path === proofLocation()) releaseProofVisit();
+        outgoingProof = current;
+        watchExternalExit();
+    },
+    discard: discardParkedProof,
+    save(raw: string, probe = false): boolean {
+        try {
+            const id: unknown = JSON.parse(raw)?.id;
+            if (typeof id !== 'string' || !(proofExpires(id) > Date.now())) return false;
+            if (!probe) discardParkedProof();
+            return writeProofVisit(proofLocation(true), raw, probe);
+        } catch { return false; }
+    }
+};
+
+// Retry interrupted deletes and sweep expired drafts without reading images.
+// Visits with no pending work don't open a database.
+function finishAbandonedProofDeletion(): void {
+    let id: string | null = null;
+    let deadline = 0;
+    try { id = sessionStorage.getItem('abandonedProofId'); } catch { /* Tab storage is blocked. */ }
+    try { deadline = Number(localStorage.getItem(cleanupKey)); } catch { /* Storage is blocked. */ }
+    const due = deadline > 0 && deadline <= Date.now();
+    if (!id && !due) return;
+    try {
+        const done = (next?: IDBCursor | null) => {
             try {
-                if (sessionStorage.getItem('abandonedProofId') === id) sessionStorage.removeItem('abandonedProofId');
+                if (id && sessionStorage.getItem('abandonedProofId') === id) sessionStorage.removeItem('abandonedProofId');
+                if (due && Number(localStorage.getItem(cleanupKey)) === deadline) {
+                    localStorage.removeItem(cleanupKey);
+                    if (typeof next?.key === 'string') noteProofExpiry(next.key);
+                }
             } catch { /* Retrying a delete is harmless. */ }
         };
         const request = indexedDB.open('lwc-proof-keep');
@@ -30,8 +201,11 @@ function finishAbandonedProofDeletion(): void {
             const db = request.result;
             try {
                 const transaction = db.transaction('pages', 'readwrite');
-                transaction.objectStore('pages').delete(id);
-                transaction.oncomplete = done;
+                const store = transaction.objectStore('pages');
+                if (id) store.delete(id);
+                if (due) sweepProofs(store);
+                const next = due ? store.openKeyCursor() : null;
+                transaction.oncomplete = () => done(next?.result);
             } catch { /* Leave the ID for a later visit. */ }
             finally { db.close(); }
         };
@@ -42,6 +216,10 @@ function finishAbandonedProofDeletion(): void {
     if (window.__lwcPlayFlowScrollInitialized) return;
     window.__lwcPlayFlowScrollInitialized = true;
     finishAbandonedProofDeletion();
+    receiveProofVisit();
+    window.addEventListener('pageshow', event => {
+        if (event.persisted) receiveProofVisit();
+    });
 
     function isPlayFlowRoute() {
         return !!document.body?.classList.contains('play-flow-route');
@@ -1085,6 +1263,7 @@ window.beginApplicationEntry = function (): boolean {
         || `entry-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
     try {
         window.sessionStorage.setItem(APPLICATION_ENTRY_STORAGE_KEY, entryId);
+        discardParkedProof();
         delete window.__pendingApplicationSubmissionId;
         delete window.__pendingApplicationSubmissionFingerprint;
         return window.sessionStorage.getItem(APPLICATION_ENTRY_STORAGE_KEY) === entryId;

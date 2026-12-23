@@ -784,7 +784,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
     }
 
     [Fact]
-    public async Task LeavingResult_DiscardsPagesEvenWhenStorageWasTemporarilyUnavailable()
+    public async Task LeavingResult_BackRestoresPagesAfterTemporaryStorageFailure()
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var page = await context.NewPageAsync();
@@ -807,12 +807,19 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await page.GoBackAsync();
         await Assertions.Expect(page.Locator(".bioage-partial-review")).ToBeInViewportAsync();
         await page.GotoAsync("/dashboard");
-        await page.WaitForFunctionAsync("() => !sessionStorage.getItem('abandonedProofId')");
-        Assert.Equal(0, await page.EvaluateAsync<int>(ProofRecordCount));
+        await page.WaitForFunctionAsync("() => !!window.proofRecovery");
+        Assert.True(await page.EvaluateAsync<bool>("() => !sessionStorage.proofReload && !sessionStorage.proofReloadPath"));
+        Assert.Equal(1, await page.EvaluateAsync<int>(ProofRecordCount));
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator(".bioage-partial-review")).ToBeInViewportAsync();
+        await ContinueToProofsAsync(page);
+        await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(1);
+        await page.Locator(".proof-page-remove").ClickAsync();
+        await page.WaitForFunctionAsync("async () => (await (" + ProofRecordCount + ")()) === 0");
     }
 
     [Fact]
-    public async Task ClosingRefreshedProofs_RemovesTheEncryptedPages()
+    public async Task ClosingRefreshedProofs_KeepsOnePrivateRecordUntilExpiry()
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var observer = await context.NewPageAsync();
@@ -826,7 +833,21 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await page.ReloadAsync();
         await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
         Assert.Equal(1, await observer.EvaluateAsync<int>(ProofRecordCount));
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        page.Close += (_, _) => closed.TrySetResult();
         await page.CloseAsync(new() { RunBeforeUnload = true });
+        await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(1, await observer.EvaluateAsync<int>(ProofRecordCount));
+
+        // A separate visit by the same athlete cannot recover the closed tab.
+        await SelectAthleteAsync(observer);
+        await observer.GotoAsync("/proofs");
+        await observer.Locator("#proofPicInput[data-listener]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        await Assertions.Expect(observer.Locator(".proof-page-card")).ToHaveCountAsync(0);
+
+        // Cleanup must not require reopening proofs or starting another upload.
+        await observer.AddInitScriptAsync("{ const now = Date.now(); Date.now = () => now + 3600001; }");
+        await observer.GotoAsync("/play");
         await observer.WaitForFunctionAsync("async () => (await (" + ProofRecordCount + ")()) === 0");
     }
 

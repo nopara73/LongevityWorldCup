@@ -1151,7 +1151,7 @@
     <!--FOOTER-->
     <!-- JavaScript -->
     <script defer>
-        history.replaceState({}, '', '/bortz-age' + (window.location.search || '') + (window.location.hash || ''));
+        history.replaceState(history.state, '', '/bortz-age' + (window.location.search || '') + (window.location.hash || ''));
 
         // Check if the URL has the query parameter "fake=1"
         const urlParams = new URLSearchParams(window.location.search);

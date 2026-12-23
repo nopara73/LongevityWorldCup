@@ -825,6 +825,7 @@
     }
 
     function clearCompletedBioageHandoff(playFlow: PlayAthleteFlowApi): void {
+        window.proofRecovery?.discard();
         [
             'biomarkerData',
             'bioageClock',

@@ -970,7 +970,7 @@
     <!--FOOTER-->
     <!-- JavaScript -->
     <script defer>
-        history.replaceState({}, '', '/pheno-age' + (window.location.search || '') + (window.location.hash || ''));
+        history.replaceState(history.state, '', '/pheno-age' + (window.location.search || '') + (window.location.hash || ''));
 
         // Check if the URL has the query parameter "fake=1"
         const urlParams = new URLSearchParams(window.location.search);

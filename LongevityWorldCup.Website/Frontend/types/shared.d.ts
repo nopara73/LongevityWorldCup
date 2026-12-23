@@ -509,6 +509,14 @@ interface Window {
     __pendingApplicationSubmissionFingerprint?: string;
     createApplicationSubmissionPayloadKey(applicantData: unknown): string;
     createApplicationSubmissionId(payloadFingerprint?: string): string;
+    proofRecovery: {
+        noteExpiry(id: string): void;
+        sweep(store: IDBObjectStore): void;
+        read(): string | null;
+        track(current: () => string | null): void;
+        save(raw: string, probe?: boolean): boolean;
+        discard(): void;
+    };
     beginApplicationEntry(): boolean;
     rememberPendingApplicationSubmission(details: PendingApplicationSubmissionDetails): void;
     getPendingApplicationSubmission(submissionKind?: string): PendingApplicationSubmission | null;
