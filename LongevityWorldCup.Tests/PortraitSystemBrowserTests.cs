@@ -542,7 +542,8 @@ public sealed class PortraitSystemBrowserTests(
                 document.body.innerHTML='<style>.avatar-fallback{background:orange;color:navy;font-weight:400;box-shadow:0 0 6px orange}</style>'
                     +['brand','organization','illustration','badge','unknown','athlete'].map(role=>
                         `<div id="${role}" class="avatar-fallback" data-lwc-image-role="${role}">FA</div>`).join('');
-                document.querySelector('link[href*=portrait-system]').disabled=true;
+                // Toggle the loaded CSSOM sheet. Re-enabling its link can start another request.
+                document.querySelector('link[href*=portrait-system]').sheet.disabled=true;
                 window.fallbackStyles=()=>['brand','organization','illustration','badge','unknown'].map(id=>{
                     const s=getComputedStyle(document.getElementById(id));
                     return JSON.stringify([s.backgroundImage,s.backgroundColor,s.color,s.fontWeight,s.boxShadow,s.textShadow,s.letterSpacing]);
@@ -551,8 +552,10 @@ public sealed class PortraitSystemBrowserTests(
             }
             """);
         var after = await page.EvaluateAsync<string[]>("""
-            async () => {document.querySelector('link[href*=portrait-system]').disabled=false;
-                await new Promise(requestAnimationFrame);return fallbackStyles();}
+            () => {
+                document.querySelector('link[href*=portrait-system]').sheet.disabled=false;
+                return fallbackStyles();
+            }
             """);
         Assert.Equal(before, after);
         Assert.Contains("gradient", await page.Locator("#athlete").EvaluateAsync<string>("e=>getComputedStyle(e).backgroundImage"));
