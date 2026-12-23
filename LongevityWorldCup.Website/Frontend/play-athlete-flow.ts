@@ -168,13 +168,19 @@ function clearStaleTempAthlete(selectedAthleteName: string): void {
 function persistSelectedAthlete(athlete: PlayAthlete | null): boolean {
     if (!athlete || !athlete.Name) return false;
 
-    const prevName = getLocalItem("selectedAthleteName");
+    const prevName = getStoredSelectedAthlete()?.Name || getLocalItem("selectedAthleteName");
     if (!isAthleteInputValue(athlete, prevName)) {
         removeSessionItem("biomarkerData");
         removeSessionItem("bioageClock");
         removeSessionItem("chronoPhenoDifference");
         removeSessionItem("chronoBortzDifference");
         removeSessionItem("biomarkerDraftKey");
+        removeSessionItem("biomarkerSheet");
+        removeSessionItem("bioageResultPath");
+        removeSessionItem("proofPagesReturn");
+        removeSessionItem("proofReturn");
+        removeSessionItem("proofTrackerTicks");
+        removeSessionItem("bioageResumeResult");
         removeSessionItem("contactEmail");
         removeLocalItem("contactEmail");
     }

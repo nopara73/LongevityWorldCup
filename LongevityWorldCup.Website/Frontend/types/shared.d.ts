@@ -513,6 +513,7 @@ interface Window {
     rememberPendingApplicationSubmission(details: PendingApplicationSubmissionDetails): void;
     getPendingApplicationSubmission(submissionKind?: string): PendingApplicationSubmission | null;
     clearPendingApplicationSubmission(submissionId?: string): void;
+    clearPaymentInvoiceForSubmission(submissionId: string): void;
     tryRecoverPendingApplicationSubmission(submissionKind: string): Promise<RecoveredApplicationSubmission | null>;
     submitApplicationWithRecovery(applicantData: unknown, timeoutMs?: number): Promise<ApplicationSubmissionAttempt>;
     getApplicationCheckoutLink(result: unknown): string | null;
@@ -523,6 +524,8 @@ interface Window {
     readApplicationError(response: Response | null | undefined): Promise<{ message: string; field: 'profilePic' | null }>;
     isProfileImageDataUrl(value: unknown): value is string;
     focusProfileImageRecovery(control: HTMLElement, feedback: HTMLElement): Promise<void>;
+    showUploadProblem(control: HTMLElement, feedback: HTMLElement, message: string, focus?: boolean): void;
+    clearUploadProblem(feedback: HTMLElement): void;
     extractApplicationErrorMessage(text: unknown, fallback?: string): string;
     buildApplicationSubmissionReport(
         applicantData: unknown,

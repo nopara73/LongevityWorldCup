@@ -1531,6 +1531,9 @@ select:focus-visible,
 }
 
 @media (min-width: 901px) {
+    /* Anchoring the content below the shrinking header can scroll it back across its own threshold. */
+    .stats-page { overflow-anchor: none; }
+
     .stats-header {
         position: sticky;
         top: 10px;

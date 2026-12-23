@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Playwright;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
@@ -13,6 +14,7 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
     [Theory]
     [InlineData(1440, 900, 100, false)]
     [InlineData(390, 844, 100, true)]
+    [InlineData(320, 680, 150, false)]
     [InlineData(320, 640, 200, false)]
     [InlineData(195, 422, 100, true)]
     public async Task Review_LongFileNamesRemainVisibleAndAccessible(int width, int height, int textPercent, bool dark)
@@ -35,6 +37,12 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await Assertions.Expect(title).ToHaveAttributeAsync("title", files[0].Name);
         Assert.True(await title.EvaluateAsync<bool>("e => e.clientWidth > 40 && e.clientHeight >= parseFloat(getComputedStyle(e).fontSize) && e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1"),
             "The full filename should fit in the editor header, including on touch screens.");
+        if (height >= 680)
+        {
+            Assert.True(await page.Locator(".proof-review-dialog").EvaluateAsync<bool>(
+                "d => d.scrollHeight <= d.clientHeight + 1 && d.scrollWidth <= d.clientWidth + 1"),
+                "The filename should use the available width before pushing the report controls out of view.");
+        }
         await page.Locator(".proof-review-close").FocusAsync();
         await page.Keyboard.PressAsync("Enter");
         await Assertions.Expect(page.Locator(".proof-page-preview").First).ToBeFocusedAsync();
@@ -131,6 +139,36 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         Assert.False(await WouldWarnOnExitAsync(page));
         await UploadAsync(page, files);
         Assert.True(await WouldWarnOnExitAsync(page));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FreeSubmission_PreservesAnotherTabsCheckoutForItsReturn(bool onboarding)
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await PrepareAsync(context, onboarding);
+        await page.EvaluateAsync("""
+            async onboarding => {
+                localStorage.setItem('pendingPaymentInvoicePersistent', JSON.stringify({
+                    invoiceId:'upgrade-invoice', submissionId:'upgrade', submissionType:'result', accountEmail:'upgrade@example.test'
+                }));
+                const finish = onboarding ? finishFullApplicationSubmission : finishResultSubmission;
+                await finish({paymentRequired:false}, {applicantName:'Proof Review Test', accountEmail:'free@example.test', submissionId:'free'});
+            }
+            """, onboarding);
+        await page.Locator("#custom-alert-close").ClickAsync();
+        await page.WaitForURLAsync(url => new Uri(url).AbsolutePath == "/review");
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("free@example.test");
+        await Assertions.Expect(page.Locator("[data-step='payment']")).ToBeHiddenAsync();
+
+        var checkout = await context.NewPageAsync();
+        await checkout.RouteAsync("**/api/application/payment-status", route =>
+            route.FulfillAsync(new() { ContentType = "application/json", Body = """{"checkedInvoice":true,"isPaid":true}""" }));
+        await checkout.GotoAsync("/review?from=proof-upload");
+        await Assertions.Expect(checkout.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("upgrade@example.test");
+        await Assertions.Expect(checkout.Locator("[data-step='payment']")).ToHaveClassAsync("is-done");
+        Assert.Null(await checkout.EvaluateAsync<string?>("localStorage.getItem('pendingPaymentInvoicePersistent')"));
     }
 
     [Theory]
@@ -494,8 +532,8 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
             }
             """);
         await UploadAsync(page, [new() { Name = "notes.txt", MimeType = "text/plain", Buffer = [1, 2, 3] }]);
-        await Assertions.Expect(page.Locator("#custom-alert-message")).ToHaveTextAsync("Proof files must be images or PDFs.");
-        await page.Locator("#custom-alert-close").ClickAsync();
+        await Assertions.Expect(page.Locator("#proofUploadError")).ToHaveTextAsync("Proof files must be images or PDFs.");
+        await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
         Assert.False(await page.EvaluateAsync<bool>("window.__unexpectedProofPreparation"));
         Assert.Equal(original, await ReadSourcesAsync(page));
@@ -529,9 +567,13 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await Assertions.Expect(page.Locator("#proofPicInput")).ToBeEnabledAsync();
         await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
         await page.Locator("#nextButton").ClickAsync();
-        await Assertions.Expect(page.Locator(".proof-upload-notice")).ToContainTextAsync("could not be processed");
+        var problem = page.Locator("#proofUploadError");
+        await Assertions.Expect(problem).ToBeVisibleAsync();
+        await Assertions.Expect(problem).ToHaveTextAsync("Some proof files could not be processed. Please try them again as images or PDFs.");
+        await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
         Assert.Equal(original, await ReadSourcesAsync(page));
         await UploadAsync(page, await CreatePagesAsync(1));
+        await Assertions.Expect(problem).ToBeHiddenAsync();
 
         await page.Locator("#proofPicInput").SetInputFilesAsync(pdf);
         var requestedAgain = await retry.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -615,8 +657,8 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
             window.pdfjsLib = { getDocument: () => ({ promise: Promise.reject(new Error('Unreadable PDF')) }) };
             """);
         await UploadAsync(page, [new() { Name = "broken.pdf", MimeType = "application/pdf", Buffer = [1, 2, 3] }, files[1]]);
-        await Assertions.Expect(page.Locator("#custom-alert-message")).ToHaveTextAsync("Some proof files could not be processed. Please try them again as images or PDFs.");
-        await page.Locator("#custom-alert-close").ClickAsync();
+        await Assertions.Expect(page.Locator("#proofUploadError")).ToHaveTextAsync("Some proof files could not be processed. Please try them again as images or PDFs.");
+        await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
         var sources = await ReadSourcesAsync(page);
         Assert.Equal(2, sources.Length);
         Assert.Equal(original[0], sources[0]);
@@ -702,6 +744,25 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
     {
         await page.Locator("#proofPicInput").SetInputFilesAsync(files);
         await page.WaitForFunctionAsync("() => !document.querySelector('#proofPicInput').disabled");
+    }
+
+    [Fact]
+    public async Task ResultUpload_DoesNotAdoptAnotherAthletesReviewEmail()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await PrepareAsync(context, onboarding: false);
+        await context.RouteAsync("**/api/application/application", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """{"success":true,"paymentRequired":false}"""
+        }));
+        await page.EvaluateAsync("sessionStorage.setItem('contactEmail', 'earlier@example.test')");
+        await UploadAsync(page, await CreatePagesAsync(1));
+        var request = await page.RunAndWaitForRequestAsync(() => page.Locator("#submitButton").ClickAsync(), "**/api/application/application");
+        using var payload = JsonDocument.Parse(request.PostData!);
+        Assert.Null(payload.RootElement.GetProperty("accountEmail").GetString());
+        await page.Locator("#custom-alert-close").ClickAsync();
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("the email address you provided");
+        Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('contactEmailFor:Proof Review Test')"));
     }
 
     [Theory]

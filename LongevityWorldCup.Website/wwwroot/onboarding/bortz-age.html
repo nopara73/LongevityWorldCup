@@ -1283,6 +1283,8 @@
             }
         }
 
+        let resumingBioageResult = false;
+
         function storeBortzResultForNextStep(biomarkerData, chronoBortzDifference, chronoPhenoDifference) {
             let serializedPaymentOffer = null;
             const paymentOfferRequired = !isUpdate || (isUpgrade && Number.isFinite(chronoBortzDifference));
@@ -1326,9 +1328,10 @@
                 && (!Number.isFinite(chronoBortzDifference) || setSessionItem('chronoBortzDifference', chronoBortzDifference.toFixed(2)))
                 && (!Number.isFinite(chronoPhenoDifference) || setSessionItem('chronoPhenoDifference', chronoPhenoDifference.toFixed(2)))
                 && setSessionItem('biomarkerData', serializedBiomarkerData)
+                && setSessionItem('biomarkerSheet', bioageFlow.readBiomarkerSheet('bortz'))
                 && (!draftKey || setSessionItem('biomarkerDraftKey', draftKey))
                 && (!serializedPaymentOffer || setSessionItem(PENDING_PAYMENT_OFFER_KEY, serializedPaymentOffer))
-                && (isUpdate || window.beginApplicationEntry());
+                && (isUpdate ? bioageFlow.prepareProofReturn() : window.beginApplicationEntry());
 
             if (!stored) {
                 clearStoredBiomarkerHandoff();
@@ -1888,155 +1891,6 @@
             if (isResultCalculated && !bioageFlow.isLiveInstrumentBound()) hideCalculatedResult();
         }
 
-        function correctCorrectableUnits() {
-            const parse = (el) => (el ? parseBiomarkerInput(el.value) : NaN);
-            const setUnit = (unitEl, val) => {
-                if (!unitEl || !bioageFlow.canAutoCorrectUnit(unitEl)) return;
-
-                unitEl.value = String(val);
-                bioageFlow.updateBiomarkerExamplePlaceholder(unitEl);
-            };
-
-            // Albumin (match pheno age)
-            const albuminEl = document.getElementById('albumin');
-            const albuminUnitEl = document.getElementById('albuminUnit');
-            if (albuminEl && albuminUnitEl) {
-                const v = parse(albuminEl);
-                const u = parseFloat(albuminUnitEl.value);
-                if (!isNaN(v) && u !== 0.1 && v < 6) {
-                    console.warn("Albumin is too low. Correcting the unit.");
-                    setUnit(albuminUnitEl, 0.1);
-                } else if (!isNaN(v) && u !== 1 && v > 10 && v < 60) {
-                    console.warn("Albumin range suggests g/L.");
-                    setUnit(albuminUnitEl, 1);
-                }
-            }
-
-            // Creatinine: µmol/L typical 50–120, mg/dL 0.6–1.4
-            const creatEl = document.getElementById('creatinine');
-            const creatUnitEl = document.getElementById('creatinineUnit');
-            if (creatEl && creatUnitEl) {
-                const v = parse(creatEl);
-                const u = parseFloat(creatUnitEl.value);
-                if (!isNaN(v) && u === 0.0113 && v > 20) {
-                    console.warn("Creatinine value suggests µmol/L. Correcting the unit.");
-                    setUnit(creatUnitEl, 1);
-                } else if (!isNaN(v) && u === 1 && v < 2 && v > 0) {
-                    console.warn("Creatinine value suggests mg/dL. Correcting the unit.");
-                    setUnit(creatUnitEl, 0.0113);
-                }
-            }
-
-            // Glucose: mmol/L typical 3.5–6, mg/dL 70–110
-            const gluEl = document.getElementById('glucose');
-            const gluUnitEl = document.getElementById('glucoseUnit');
-            if (gluEl && gluUnitEl) {
-                const v = parse(gluEl);
-                const u = parseFloat(gluUnitEl.value);
-                if (!isNaN(v) && u === 1 && v > 30) {
-                    console.warn("Glucose value suggests mg/dL. Correcting the unit.");
-                    setUnit(gluUnitEl, 18.016);
-                } else if (!isNaN(v) && u === 18.016 && v < 30 && v > 0) {
-                    console.warn("Glucose value suggests mmol/L. Correcting the unit.");
-                    setUnit(gluUnitEl, 1);
-                }
-            }
-
-            // Urea/BUN: mmol/L typical 2.5–7.5, BUN mg/dL 7–20
-            const ureaEl = document.getElementById('urea');
-            const ureaUnitEl = document.getElementById('ureaUnit');
-            if (ureaEl && ureaUnitEl) {
-                const v = parse(ureaEl);
-                const u = parseFloat(ureaUnitEl.value);
-                if (!isNaN(v) && u === 1 && v > 40) {
-                    console.warn("Urea value suggests BUN (mg/dL). Correcting the unit.");
-                    setUnit(ureaUnitEl, 2.801);
-                } else if (!isNaN(v) && u === 2.801 && v < 7.5 && v > 0) {
-                    console.warn("Urea value suggests mmol/L. Correcting the unit.");
-                    setUnit(ureaUnitEl, 1);
-                }
-            }
-
-            // Cystatin C: mg/L typical ~0.6-1.2; mg/dL entries are ~0.06-0.12.
-            const cystatinEl = document.getElementById('cystatin_c');
-            const cystatinUnitEl = document.getElementById('cystatin_cUnit');
-            if (cystatinEl && cystatinUnitEl) {
-                const v = parse(cystatinEl);
-                const u = parseFloat(cystatinUnitEl.value);
-                if (!isNaN(v) && u === 0.1 && v > 0.3 && v < 3) {
-                    console.warn("Cystatin C value suggests mg/L. Correcting the unit.");
-                    setUnit(cystatinUnitEl, 1);
-                } else if (!isNaN(v) && u === 1 && v > 0 && v < 0.3) {
-                    console.warn("Cystatin C value suggests mg/dL. Correcting the unit.");
-                    setUnit(cystatinUnitEl, 0.1);
-                }
-            }
-
-            // Cholesterol: mmol/L typical 3–7 (< 15), mg/dL 115–270 (> 40–50). Only treat as mg/dL when value > 50 so e.g. 130 mg/dL is not mis-read as mmol/L.
-            const cholEl = document.getElementById('cholesterol');
-            const cholUnitEl = document.getElementById('cholesterolUnit');
-            if (cholEl && cholUnitEl) {
-                const v = parse(cholEl);
-                const u = parseFloat(cholUnitEl.value);
-                if (!isNaN(v) && u === 1 && v > 50) {
-                    console.warn("Cholesterol value suggests mg/dL. Correcting the unit.");
-                    setUnit(cholUnitEl, 38.67);
-                } else if (!isNaN(v) && u === 38.67 && v < 15 && v > 0) {
-                    console.warn("Cholesterol value suggests mmol/L. Correcting the unit.");
-                    setUnit(cholUnitEl, 1);
-                }
-            }
-
-            // ApoA1: g/L typical ~1-2; mg/dL entries often appear as 100+.
-            const apoa1El = document.getElementById('apoa1');
-            const apoa1UnitEl = document.getElementById('apoa1Unit');
-            if (apoa1El && apoa1UnitEl) {
-                const v = parse(apoa1El);
-                const u = parseFloat(apoa1UnitEl.value);
-                if (!isNaN(v) && u === 1 && v > 10) {
-                    console.warn("ApoA1 value suggests mg/dL. Correcting the unit.");
-                    setUnit(apoa1UnitEl, 100);
-                } else if (!isNaN(v) && u === 100 && v < 10 && v > 0) {
-                    console.warn("ApoA1 value suggests g/L. Correcting the unit.");
-                    setUnit(apoa1UnitEl, 1);
-                }
-            }
-
-            // SHBG: nmol/L typical ~10-100; µg/dL values are only a few units.
-            const shbgEl = document.getElementById('shbg');
-            const shbgUnitEl = document.getElementById('shbgUnit');
-            if (shbgEl && shbgUnitEl) {
-                const v = parse(shbgEl);
-                const u = parseFloat(shbgUnitEl.value);
-                if (!isNaN(v) && u === 0.0347 && v >= 10 && v < 200) {
-                    console.warn("SHBG value suggests nmol/L. Correcting the unit.");
-                    setUnit(shbgUnitEl, 1);
-                } else if (!isNaN(v) && u === 1 && v > 0 && v < 5) {
-                    console.warn("SHBG value suggests µg/dL. Correcting the unit.");
-                    setUnit(shbgUnitEl, 0.0347);
-                }
-            }
-
-            // HbA1c: mmol/mol typical 20-50, max plausible ~140 (~15%); % commonly lands around 4-6; eAG uses value 1.
-            const hba1cEl = document.getElementById('hba1c');
-            const hba1cUnitEl = document.getElementById('hba1cUnit');
-            if (hba1cEl && hba1cUnitEl) {
-                const v = parse(hba1cEl);
-                const u = parseFloat(hba1cUnitEl.value);
-                const unitText = hba1cUnitEl.options[hba1cUnitEl.selectedIndex].text;
-                const isPct = unitText.indexOf('%') !== -1;
-                const isEAG = unitText.indexOf('eAG') !== -1;
-                if (!isNaN(v) && !isPct && !isEAG && u === 1 && v > 0 && v < 15) {
-                    console.warn("HbA1c value suggests %. Correcting the unit.");
-                    setUnit(hba1cUnitEl, 0.0915);
-                } else if (!isNaN(v) && isPct && v > 15) {
-                    console.warn("HbA1c value suggests mmol/mol. Correcting the unit.");
-                    setUnit(hba1cUnitEl, 1);
-                }
-            }
-
-        }
-
         function calculateResult() {
             bioageFlow.beginCalculation();
             lastCalculatedBortzAge = NaN;
@@ -2081,7 +1935,6 @@
                 return;
             }
 
-            correctCorrectableUnits();
             const panel = bioageFlow.readMeasuredPanel('bortz', chronologicalAgeAtTimeOfTest);
             if (!panel) return;
             const { bortzAge, phenoAge } = panel;
@@ -2176,7 +2029,8 @@
             document.getElementById('continueButton').classList.add('show');
             document.getElementById('continueButton').disabled = false;
             updateCalculateButton();
-            bioageFlow.animateBioageResult(resultElement, bortzAge);
+            // A result the athlete returns to is already known: it stands, without counting up again.
+            bioageFlow.animateBioageResult(resultElement, bortzAge, { instant: resumingBioageResult });
 
             isResultCalculated = true;
         }
@@ -2429,7 +2283,6 @@
             bioageFlow.bindLiveInstrument({
                 clock: 'bortz',
                 calculate: calculateResult,
-                prepare: correctCorrectableUnits,
                 hide: hideCalculatedResult,
                 getStep: () => lwcCurrentStep
             });
@@ -2445,6 +2298,10 @@
                     lwcSetStep(1, { focus: false });
                 }
             }
+            if (isUpdate && hasSelectedAthlete && bioageFlow.resumeBioageResult('bortz', () => {
+                resumingBioageResult = true;
+                try { calculateResult(); } finally { resumingBioageResult = false; }
+            })) return;
             bioageFlow.completeInitialView();
             if (isUpdate && hasSelectedAthlete) bioageFlow.resetUpdateModeScroll();
         }));
@@ -2482,6 +2339,8 @@
 
         window.addEventListener('pageshow', event => {
             if (event.persisted && bioageFlow.shouldReloadBioageUpdate('bortz')) {
+                // The replacement document sees a reload, not the history traversal.
+                if (bioageFlow.hasStoredBioageResult('bortz')) setSessionItem('bioageResumeResult', '1');
                 window.LwcInitialView.reload();
                 return;
             }
@@ -2519,8 +2378,6 @@
             if (!bloodDrawDate) {
                 return;
             }
-
-            correctCorrectableUnits();
 
             const year = yearInput ? parseInt(yearInput) : null;
             const month = monthInput ? parseInt(monthInput) - 1 : 11; // Convert to 0-based index

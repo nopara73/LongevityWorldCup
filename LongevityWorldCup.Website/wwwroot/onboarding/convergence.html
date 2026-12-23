@@ -1106,7 +1106,7 @@
                         <div class="convergence-upload-action flow-action-stack">
                             <input type="file" id="profilePicInput" accept="image/*,.heic,.heif" style="display: none;">
                             <input type="file" id="profileCameraInput" accept="image/*,.heic,.heif" capture="user" style="display: none;">
-                            <button type="button" id="takeProfileSelfieButton" class="option-button grey flow-action flow-action--secondary">
+                            <button type="button" id="takeProfileSelfieButton" class="option-button grey flow-action flow-action--secondary" aria-describedby="profilePictureError">
                                 <span class="flow-action__label">Take selfie</span><i class="fa fa-camera" aria-hidden="true"></i>
                             </button>
                             <span class="upload-choice-divider" aria-hidden="true">or</span>
@@ -1114,21 +1114,22 @@
                                 <span class="flow-action__label">Upload profile picture</span><i class="fa fa-image" aria-hidden="true"></i>
                             </button>
                         </div>
-                        <span id="profilePictureError" class="error-message" aria-live="polite" hidden></span>
+                        <span id="profilePictureError" class="error-message upload-problem" aria-live="polite" hidden></span>
                     </div>
                 </fieldset>
                 <fieldset id="proofUploadSection">
                     <div class="convergence-upload-action flow-action-stack">
                         <input type="file" id="proofPicInput" accept="image/*,application/pdf,.heic,.heif,.pdf" style="display: none;" multiple>
                         <input type="file" id="proofCameraInput" accept="image/*,.heic,.heif" capture="environment" style="display: none;">
-                        <button type="button" id="takeProofPhotoButton" class="option-button grey flow-action flow-action--secondary camera-capture-action">
+                        <button type="button" id="takeProofPhotoButton" class="option-button grey flow-action flow-action--secondary camera-capture-action" aria-describedby="proofUploadError">
                             <span class="flow-action__label">Take proof photo</span><i class="fa fa-camera" aria-hidden="true"></i>
                         </button>
                         <span class="upload-choice-divider" aria-hidden="true">or</span>
-                        <button type="button" id="uploadProofButton" class="option-button grey flow-action flow-action--secondary">
+                        <button type="button" id="uploadProofButton" class="option-button grey flow-action flow-action--secondary" aria-describedby="proofUploadError">
                             <span class="flow-action__label">Upload proofs</span><i class="fa fa-file-upload" aria-hidden="true"></i>
                         </button>
                     </div>
+                    <span id="proofUploadError" class="error-message upload-problem" aria-live="polite" hidden></span>
                     <!-- Proof Image Container -->
                     <div id="proofImageContainer"></div>
                     <div id="biomarker-checklist"></div>
@@ -1193,7 +1194,8 @@
                 </div>
             </div>
             <div class="convergence-upload-action flow-action-stack">
-                <button type="button" id="cropButton" class="option-button flow-action">
+                <span id="profileCropError" class="error-message upload-problem" aria-live="polite" hidden></span>
+                <button type="button" id="cropButton" class="option-button flow-action" aria-describedby="profileCropError">
                     <span class="flow-action__label">Crop and save</span>
                 </button>
                 <button type="button" id="cancelProfileCropButton" class="option-button grey flow-action flow-action--secondary">
@@ -1208,6 +1210,7 @@
         var currentStage = 1;
         let profilePic = null;
         let proofPics = [];
+        let proofDraft = null;
         let isApplicationSubmitting = false;
         const applyCard = document.querySelector('.apply-card');
         const cardPortrait = applyCard.querySelector('.apply-card-portrait img');
@@ -1282,7 +1285,8 @@
         const isFake = urlParams.get('fake') === '1';
         const proofRedactionScope = isFake ? 'application-preview' : 'application';
         const APPLICATION_DRAFT_KEY = 'applicationDetailsDraft:v1';
-        const applicationDraftFields = ['name', 'division', 'flag', 'why', 'personalLink', 'mediaContact', 'accountEmail'];
+        const applicationFieldStages = { name: 1, division: 1, flag: 1, why: 2, personalLink: 6, mediaContact: 6, accountEmail: 7 };
+        const applicationDraftFields = Object.keys(applicationFieldStages);
         let applicationDraftDivision = '';
         let applicationDraftCompleted = false;
         let applicationDraftUnsaved = false;
@@ -1396,20 +1400,21 @@
             cropAndSaveButton.classList.toggle('green', required);
         }
 
-        function recoverApplicationProfilePicture() {
+        function recoverApplicationProfilePicture({ openStep = true } = {}) {
             isApplicationSubmitting = false;
             profilePic = null;
+            if (proofPics.length) void proofDraft?.save();
             applicationProfilePending = false;
             document.getElementById('profilePicInput').value = '';
             document.getElementById('profileCameraInput').value = '';
             document.getElementById('accountEmail').disabled = false;
             document.body.classList.remove('convergence-has-portrait');
             const error = document.getElementById('profilePictureError');
-            error.textContent = 'Please choose your photo again.';
-            error.hidden = false;
+            const upload = document.getElementById('uploadButton');
+            window.showUploadProblem(upload, error, 'Please choose your photo again.', false);
+            if (!openStep) return;
             currentStage = 4;
             goToStage(4);
-            const upload = document.getElementById('uploadButton');
             void window.focusProfileImageRecovery(upload, error);
         }
 
@@ -1610,53 +1615,26 @@
                 || extension === 'heif';
         }
 
-        function validateApplicationIdentity() {
-            const nameValidationResult = validateName(document.getElementById('name').value);
-            if (!nameValidationResult.valid) {
-                return {
-                    valid: false,
-                    stage: 1,
-                    inputId: 'name',
-                    errorId: 'nameError',
-                    error: nameValidationResult.error
-                };
+        // Marks every field the application still needs, then opens the first one.
+        function showApplicationFieldProblems() {
+            const [id] = applicationDraftFields.filter(id => !applicationFieldValidation.get(id).validate());
+            const stage = applicationFieldStages[id];
+            if (!window.isProfileImageDataUrl(profilePic)) {
+                const openStep = !id || stage > 4;
+                recoverApplicationProfilePicture({ openStep });
+                if (openStep) return true;
             }
+            if (!id) return false;
 
-            const flagValidationResult = validateFlag(document.getElementById('flag').value);
-            if (!flagValidationResult.valid) {
-                return {
-                    valid: false,
-                    stage: 1,
-                    inputId: 'flag',
-                    errorId: 'flagError',
-                    error: flagValidationResult.error
-                };
+            if (stage !== currentStage) {
+                currentStage = stage;
+                goToStage(stage);
             }
-
-            const divisionSelect = document.getElementById('division');
-            if (!divisionSelect || !divisionSelect.value.trim()) {
-                return {
-                    valid: false,
-                    stage: 1,
-                    inputId: 'division',
-                    errorId: 'divisionError',
-                    error: 'Please select a division.'
-                };
-            }
-
-            return { valid: true };
-        }
-
-        function showApplicationIdentityIssue(validationResult) {
-            currentStage = validationResult.stage;
-            goToStage(validationResult.stage);
-
-            if (validationResult.errorId) {
-                setApplicationFieldError(document.getElementById(validationResult.inputId), validationResult.error);
-            }
-
-            const input = document.getElementById(validationResult.inputId);
-            if (input) input.focus();
+            const field = document.getElementById(id);
+            field.focus();
+            // An open keyboard leaves little room: keep the reason above the actions.
+            window.LwcFlowActionDock?.ensureClear?.(field, { behavior: 'instant', feedback: document.getElementById(id + 'Error') });
+            return true;
         }
 
         function clearStoredBiomarkerHandoff() {
@@ -1665,6 +1643,12 @@
             removeSessionItem('chronoPhenoDifference');
             removeSessionItem('chronoBortzDifference');
             removeSessionItem('biomarkerDraftKey');
+            removeSessionItem('biomarkerSheet');
+            removeSessionItem('bioageResultPath');
+            removeSessionItem('proofPagesReturn');
+            removeSessionItem('proofReturn');
+            removeSessionItem('proofTrackerTicks');
+            removeSessionItem('bioageResumeResult');
         }
 
         function clearCompletedBioageState() {
@@ -1885,6 +1869,7 @@
         async function finishFullApplicationSubmission(submitResult, submissionContext) {
             applyCard.classList.add('is-stamped');
             window.LwcInitialView.hold();
+            proofDraft?.finish();
             await window.clearProofRedactionDraft?.(proofRedactionScope);
             const checkoutLink = window.getApplicationCheckoutLink(submitResult);
             const invoiceId = getInvoiceId(submitResult);
@@ -1928,8 +1913,7 @@
             }
 
             window.clearPendingApplicationSubmission(submissionId);
-            removeSessionItem(PENDING_PAYMENT_INVOICE_KEY);
-            removeLocalItem(PENDING_PAYMENT_INVOICE_STORAGE_KEY);
+            window.clearPaymentInvoiceForSubmission(submissionId);
             const nextStepMessage = paymentUnavailable
                 ? 'Your application was received, but the payment page could not be created. We will follow up by email.'
                 : paymentRequired
@@ -2068,6 +2052,9 @@
             const previousStage = Number(document.body.dataset.convergenceStage) || 0;
             const finishStageMotion = window.LwcApplyFeel?.beginStage(previousStage, stage);
             document.body.dataset.convergenceStage = String(stage);
+            // Moving on with the saved files dismisses a rejected replacement.
+            if (previousStage === 4 && stage > 4 && profilePic) window.clearUploadProblem(document.getElementById('profilePictureError'));
+            if (previousStage === 5 && stage > 5 && proofPics.length) window.clearUploadProblem(document.getElementById('proofUploadError'));
             document.getElementById('descriptionForm').style.display = '';
 
             // Clear visibility on all main form sections
@@ -2314,8 +2301,11 @@
                     target = cropButton.disabled ? document.querySelector('#croppingPart [role="dialog"]') : cropButton;
                 }
                 target?.focus({ preventScroll: true });
-                if (stage === 4 && target?.id === 'uploadButton') {
-                    window.LwcFlowActionDock?.ensureClear(target, { behavior: 'instant' });
+                if (target?.id === 'uploadButton' || target?.id === 'uploadProofButton') {
+                    const feedback = document.getElementById(target.getAttribute('aria-describedby'));
+                    if (!feedback.hidden || stage === 4) {
+                        window.LwcFlowActionDock?.ensureClear?.(target, { behavior: 'instant', feedback });
+                    }
                 }
             }
         }
@@ -2353,7 +2343,8 @@
                 {
                     cameraButton: takeProofPhotoButton,
                     cameraInput: proofCameraInput,
-                    hasUnsubmittedProofs: () => proofPics.length > 0,
+                    resultReturn: proofDraft,
+                    hasUnsubmittedProofs: proofDraft?.hasUnsubmittedProofs || (() => proofPics.length > 0),
                     redactionScope: proofRedactionScope,
                     isActive: () => currentStage === 5
                 }
@@ -2381,6 +2372,22 @@
                 }
                 hideLoading();
             }
+
+            if (!isFake && window.prepareApplicationProofs) {
+                proofDraft = await window.prepareApplicationProofs(proofPics, document.getElementById('biomarker-checklist'),
+                    document.getElementById('nextButton'), { portrait: () => profilePic, stage: () => currentStage });
+                if (proofPics.length && window.isProfileImageDataUrl(proofDraft.portrait)) {
+                    profilePic = proofDraft.portrait;
+                    // Applicants can go back to edit the first steps after attaching proof.
+                    currentStage = Number.isInteger(proofDraft.stage) && proofDraft.stage >= 1 && proofDraft.stage <= 7
+                        ? proofDraft.stage : 5;
+                }
+            }
+            window.LwcApplyFeel?.bindProofHistory(() => currentStage, stage => {
+                if (applicationDraftCompleted || isApplicationSubmitting) return;
+                currentStage = stage;
+                goToStage(stage, { focus: true });
+            });
 
             // Initialize the first stage
             initializeApplicationFieldValidation();
@@ -2512,37 +2519,12 @@
                 currentStage++;
                 goToStage(currentStage, { focus: true });
             } else {
-                if (!window.isProfileImageDataUrl(profilePic)) {
-                    recoverApplicationProfilePicture();
-                    return;
-                }
-                const identityValidationResult = validateApplicationIdentity();
-                if (!identityValidationResult.valid) {
-                    customAlert(identityValidationResult.error).then(() => {
-                        showApplicationIdentityIssue(identityValidationResult);
-                    });
-                    return;
-                }
+                if (showApplicationFieldProblems()) return;
 
-                // Final stage requires accountEmail
                 const accountEmailInput = document.getElementById('accountEmail');
                 const personalLinkInput = document.getElementById('personalLink');
-                const rawAccountEmail = accountEmailInput.value.trim();
                 const accountEmail = normalizeContactEmail(accountEmailInput.value);
                 const personalLink = normalizeOptionalUrl(personalLinkInput.value);
-
-                if (!rawAccountEmail) {
-                    customAlert('Please enter your email.').then(() => accountEmailInput.focus());
-                    return;
-                } else if (!accountEmail) {
-                    customAlert('Please enter a valid email address.').then(() => accountEmailInput.focus());
-                    return;
-                }
-
-                if (!isOptionalUrl(personalLink)) {
-                    customAlert('Please enter a valid URL for your personal link.').then(() => personalLinkInput.focus());
-                    return;
-                }
 
                 accountEmailInput.value = accountEmail;
                 personalLinkInput.value = personalLink;
@@ -2696,11 +2678,13 @@
             let cropReturnFocus = uploadButton;
             // The crop stays open while another stage shows, and returns with it.
             let profileCropOpen = false;
+            const pictureError = document.getElementById('profilePictureError');
+            const cropError = document.getElementById('profileCropError');
 
             function setCropBackgroundInert(inert) {
                 if (inert) {
                     for (const element of document.body.children) {
-                        // The site alert can report a failed crop over the dialog.
+                        // A site alert can still open over the dialog.
                         if (element === croppingPart || element.id === 'custom-alert' || element.id === 'loading-dialog'
                             || element.tagName === 'SCRIPT' || element.tagName === 'STYLE') continue;
                         cropBackgroundInert.set(element, element.inert);
@@ -2731,6 +2715,7 @@
 
             function closeProfileCrop() {
                 profileCropOpen = false;
+                window.clearUploadProblem(cropError);
                 syncProfileCropDialog();
             }
 
@@ -2786,15 +2771,19 @@
 
             function failProfileUpload(version, message = 'Profile picture upload failed. Please try another image.') {
                 if (version !== profileReadVersion) return;
-                const failedVersion = ++profileReadVersion;
+                ++profileReadVersion;
                 applicationProfilePending = false;
                 pendingProfileSource = null;
                 clearCropper();
                 closeProfileCrop();
                 if (currentStage === 4) document.getElementById('nextButton').disabled = !profilePic;
                 updateUploadButtons();
-                customAlert(message)
-                    .then(() => { if (failedVersion === profileReadVersion && currentStage === 4) restoreCropFocus(); });
+                window.showUploadProblem(cropReturnFocus, pictureError, message, currentStage === 4);
+            }
+
+            function failProfileCrop() {
+                syncProfileCropLayout();
+                window.showUploadProblem(document.getElementById('cropButton'), cropError, 'Profile picture crop failed. Please try another image.');
             }
 
             function showProfileCrop(source) {
@@ -2837,11 +2826,12 @@
                 if (file) {
                     cropReturnFocus = input === profileCameraInput ? takeProfileSelfieButton : uploadButton;
                     if (!isSupportedProfilePictureFile(file)) {
-                        customAlert('Profile picture must be an image file.')
-                            .then(() => restoreCropFocus());
+                        // A newer selection supersedes an in-flight read even when rejected.
+                        failProfileUpload(profileReadVersion, 'Profile picture must be an image file.');
                         return;
                     }
 
+                    window.clearUploadProblem(pictureError);
                     applicationProfilePending = true;
                     if (currentStage === 4) document.getElementById('nextButton').disabled = true;
                     const version = ++profileReadVersion;
@@ -2868,7 +2858,9 @@
                     if (encodingCropper || !activeCropper?.ready) return;
                     const version = profileReadVersion;
 
+                    let cropFailed = false;
                     encodingCropper = activeCropper;
+                    window.clearUploadProblem(cropError);
                     cropButton.disabled = true;
                     cancelProfileCropButton.disabled = true;
                     try {
@@ -2879,8 +2871,7 @@
                         });
                         if (version !== profileReadVersion || cropper !== activeCropper) return;
                         if (!croppedCanvas || croppedCanvas.width <= 0 || croppedCanvas.height <= 0) {
-                            customAlert('Profile picture crop failed. Please try another image.')
-                                .then(() => cropButton.focus());
+                            cropFailed = true;
                             return;
                         }
 
@@ -2904,9 +2895,9 @@
                         }
 
                         profilePic = croppedImageDataURL;
+                        if (proofPics.length) void proofDraft?.save();
                         updateCardPortrait();
-                        document.getElementById('profilePictureError').textContent = '';
-                        document.getElementById('profilePictureError').hidden = true;
+                        window.clearUploadProblem(pictureError);
                         applicationProfilePending = false;
                         pendingProfileSource = null;
                         ++profileReadVersion;
@@ -2924,11 +2915,11 @@
                         }
                     } catch (_) {
                         if (version !== profileReadVersion || cropper !== activeCropper) return;
-                        customAlert('Profile picture crop failed. Please try another image.')
-                            .then(() => cropButton.focus());
+                        cropFailed = true;
                     } finally {
                         encodingCropper = null;
-                        syncProfileCropLayout();
+                        if (cropFailed) failProfileCrop();
+                        else syncProfileCropLayout();
                     }
                 });
 
@@ -2989,7 +2980,7 @@
                 ['name', validateName],
                 ['flag', validateFlag],
                 ['division', value => ({ valid: !!value.trim(), error: 'Please select a division.' })],
-                ['why', value => ({ valid: value.length >= 30 && value.length <= 250,
+                ['why', value => ({ valid: validMotivation(value),
                     error: 'Motivation must be between 30 and 250 characters long.' })],
                 ['personalLink', value => ({ valid: isOptionalUrl(value),
                     error: 'Enter a valid website address, such as example.com.' })],
@@ -3007,6 +2998,10 @@
                     clear: () => setApplicationFieldError(input, '')
                 }));
             });
+        }
+
+        function validMotivation(value) {
+            return value.length >= 30 && value.length <= 250 && !!value.trim();
         }
 
         function checkFormValidityStage2() {
@@ -3041,11 +3036,7 @@
             }
 
             // Enable or disable the Next button based on validity
-            if (charCount >= 30 && charCount <= 250) {
-                nextButton.disabled = false;
-            } else {
-                nextButton.disabled = true;
-            }
+            nextButton.disabled = !validMotivation(whyValue);
 
             // A paste can grow the field and dock the actions in the same edit.
             // Reconcile their final layout before clearing the focused field.

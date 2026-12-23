@@ -2395,6 +2395,9 @@ function getAthleteModalFocusables(root = modal) {
         .flatMap(element => {
             if (element.tagName !== 'IFRAME') return [element];
             try {
+                // The frame can expose links while images and fonts still delay load.
+                // Bind its current document before handing keyboard focus to it.
+                bindAthleteModalFrame(element);
                 const controls = element.contentDocument && getAthleteModalFocusables(element.contentDocument);
                 // An empty same-origin frame has no keyboard destination.
                 return controls ?? [element];

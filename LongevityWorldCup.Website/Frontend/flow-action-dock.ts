@@ -1,4 +1,5 @@
 interface FlowActionDockEnsureClearOptions {
+    feedback?: HTMLElement;
     followingVisibleSiblingCount?: number;
     includeNextVisibleSibling?: boolean;
     margin?: number;
@@ -582,11 +583,19 @@ interface FlowActionDockApi {
 
         const dockHeight = parseFloat(getComputedStyle(document.documentElement)
             .getPropertyValue('--flow-action-dock-height')) || 0;
-        if (!dockHeight && !isKeyboardOpen) return null;
+        if (!dockHeight && !isKeyboardOpen && !options.feedback) return null;
 
         const requestedMargin = options.margin;
         const rect = getClearanceRect(element, options);
         const viewport = getInputViewportBounds();
+        // Upload buttons and their feedback can live in different containers.
+        // When the whole group cannot fit, keep the focused control in reach.
+        if (options.feedback && !options.feedback.hidden) {
+            const error = options.feedback.getBoundingClientRect();
+            if (error.bottom - rect.top <= viewport.height - dockHeight) {
+                rect.bottom = Math.max(rect.bottom, error.bottom);
+            }
+        }
         const desiredMargin = typeof requestedMargin === 'number' && Number.isFinite(requestedMargin) ? requestedMargin : 16;
         // Keep both ends visible when a field and its counter nearly fill the viewport.
         const availableMargin = Math.max(0, (viewport.height - dockHeight - (rect.bottom - rect.top)) / 2);

@@ -12,6 +12,43 @@ public sealed class SocialContactPreviewBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    [Fact]
+    public async Task SlackPreview_KeepsLinkLabelsAndDestinationsIntact()
+    {
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        await context.RouteAsync("**/api/custom-event-preview/**", route => route.FulfillAsync(new() { Status = 503 }));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/internal/custom-event-designer.html");
+        const string standings = "https://longevityworldcup.com/league/pheno?sort=age&dir=desc&then=name";
+        await page.Locator("#titleInput").FillAsync($"[Age & name]({standings})");
+        await page.Locator("#contentInput").FillAsync($"[longevityworldcup.com]({standings}) or {standings}.");
+
+        var links = page.Locator(".slack-text a");
+        Assert.Equal(new[] { "Age & name", "longevityworldcup.com", standings }, await links.AllTextContentsAsync());
+        Assert.All(await links.EvaluateAllAsync<string[]>("links => links.map(link => link.href)"),
+            href => Assert.Equal(standings, href));
+    }
+
+    [Fact]
+    public async Task SocialPreview_FirstPressAfterTypingCopiesTheEditedText()
+    {
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        await context.RouteAsync("**/api/custom-event-preview/**", route => route.FulfillAsync(new() { Status = 503 }));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/internal/custom-event-designer.html");
+        await page.EvaluateAsync("""
+            () => Object.defineProperty(navigator, 'clipboard', { value: {
+                async writeText(text) { window.copiedText = text; }
+            }})
+            """);
+        await page.Locator("#titleInput").FillAsync("Standings");
+        await page.Locator("#contentInput").FillAsync("New results");
+        await page.Locator(".preview-block:has(.slack-shell) .preview-copy-btn").ClickAsync();
+        Assert.Equal("Standings\n\nNew results", await page.EvaluateAsync<string?>("window.copiedText"));
+    }
+
     [Theory]
     [InlineData(1280)]
     [InlineData(390)]
@@ -293,7 +330,7 @@ public sealed class SocialContactPreviewBrowserTests(
         Assert.True(box.X >= 0 && box.X + box.Width <= width);
         Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
         Assert.Equal("/feeds/events.rss", await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Subscribe to Longevity World Cup via RSS", Exact = true }).GetAttributeAsync("href"));
-        Assert.Equal("/events#eventBoardTitle", await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Get browser notifications on Highlights", Exact = true }).GetAttributeAsync("href"));
+        Assert.Equal("/events#webPushToggle", await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Get browser notifications on Highlights", Exact = true }).GetAttributeAsync("href"));
         var captures = Environment.GetEnvironmentVariable("LWC_BLUESKY_SCREENSHOT_DIRECTORY");
         if (!string.IsNullOrWhiteSpace(captures))
         {
