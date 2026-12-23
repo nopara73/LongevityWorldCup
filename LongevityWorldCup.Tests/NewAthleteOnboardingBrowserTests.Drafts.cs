@@ -293,7 +293,22 @@ public sealed partial class NewAthleteOnboardingBrowserTests
             await page.GoBackAsync();
             await Assertions.Expect(page.Locator("#uploadButton")).ToBeVisibleAsync();
             Assert.Equal(DraftImage, await page.EvaluateAsync<string>("() => profilePic"));
+
+            // Revisit an earlier answer with proofs already attached.
+            await page.Locator("#backButton").ClickAsync();
+            await page.Locator("#backButton").ClickAsync();
+            await page.Locator("#why").FillAsync("More");
+            await page.ReloadAsync();
+            await Assertions.Expect(page.Locator("#why")).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("#why")).ToHaveValueAsync("More");
+            await Assertions.Expect(page.Locator("#nextButton")).ToBeDisabledAsync();
+            await page.Locator("#why").FillAsync(DraftMotivation);
             await page.Locator("#nextButton").ClickAsync();
+            await page.Locator("#nextButton").ClickAsync();
+            await Assertions.Expect(page.Locator("#uploadButton")).ToBeVisibleAsync();
+            await page.Locator("#nextButton").ClickAsync();
+            await Assertions.Expect(page.Locator(".biomarker-checkbox").First).ToBeCheckedAsync();
+            Assert.Equal(pages, await page.EvaluateAsync<string[]>("() => proofPics"));
             await page.Locator(".proof-page-remove").First.ClickAsync();
             await page.ReloadAsync();
             await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(1);

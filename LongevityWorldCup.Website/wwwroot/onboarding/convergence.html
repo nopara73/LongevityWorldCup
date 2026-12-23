@@ -2378,7 +2378,9 @@
                     document.getElementById('nextButton'), { portrait: () => profilePic, stage: () => currentStage });
                 if (proofPics.length && window.isProfileImageDataUrl(proofDraft.portrait)) {
                     profilePic = proofDraft.portrait;
-                    currentStage = proofDraft.stage >= 4 && proofDraft.stage <= 7 ? proofDraft.stage : 5;
+                    // Applicants can go back to edit the first steps after attaching proof.
+                    currentStage = Number.isInteger(proofDraft.stage) && proofDraft.stage >= 1 && proofDraft.stage <= 7
+                        ? proofDraft.stage : 5;
                 }
             }
             window.LwcApplyFeel?.bindProofHistory(() => currentStage, stage => {

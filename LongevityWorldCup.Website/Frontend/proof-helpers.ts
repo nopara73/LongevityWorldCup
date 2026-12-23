@@ -438,7 +438,10 @@ window.clearProofRedactionDraft = async scope => {
 // the next document as the owning document leaves, never to an opener's copy.
 interface ProofTicket { id: string; secret: number[]; }
 interface ProofSnapshot { pages: string[]; labels: string[]; portrait?: string | undefined; }
-interface SealedProofs { pages: Blob[]; portrait?: Blob; }
+// Private WebKit sessions can reject Blob writes in IndexedDB. Keep
+// reading existing drafts, but store new pages and portraits as bytes.
+type SealedProofPage = ArrayBuffer | Blob;
+interface SealedProofs { pages: SealedProofPage[]; portrait?: SealedProofPage; }
 interface ProofBackup {
     ticket: ProofTicket;
     snapshot: ProofSnapshot;
@@ -524,14 +527,17 @@ async function proofCipher(scope: string, ticket: ProofTicket) {
     const key = await crypto.subtle.importKey('raw', new Uint8Array(ticket.secret), 'AES-GCM', false, ['encrypt', 'decrypt']);
     const additionalData = new TextEncoder().encode(scope);
     return {
-        async seal(page: string, label: string): Promise<Blob> {
+        async seal(page: string, label: string): Promise<ArrayBuffer> {
             const iv = crypto.getRandomValues(new Uint8Array(12));
             const bytes = new TextEncoder().encode(JSON.stringify([page, label]));
             const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, key, bytes);
-            return new Blob([iv, encrypted]);
+            const data = new Uint8Array(iv.length + encrypted.byteLength);
+            data.set(iv);
+            data.set(new Uint8Array(encrypted), iv.length);
+            return data.buffer;
         },
-        async open(blob: Blob): Promise<[string, string]> {
-            const data = await blob.arrayBuffer();
+        async open(page: SealedProofPage): Promise<[string, string]> {
+            const data = page instanceof Blob ? await page.arrayBuffer() : page;
             const bytes = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(0, 12), additionalData }, key, data.slice(12));
             const [source, label] = JSON.parse(new TextDecoder().decode(bytes));
             if (typeof source !== 'string' || !source.startsWith('data:image/') || typeof label !== 'string') throw new Error('Invalid proof');
