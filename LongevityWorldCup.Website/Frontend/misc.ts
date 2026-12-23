@@ -1,4 +1,4 @@
-// Only the tab's original history entry can reclaim a proof draft. A URL alone
+// Only the original history entry can automatically reclaim a draft. A URL alone
 // isn't an identity. Browsers without navigation.currentEntry get an opaque
 // entry marker in history.state. Neither the key nor report data goes there.
 type ProofVisit = { path: string; raw: string; id: string };
@@ -19,7 +19,7 @@ function proofExpires(id: string): number {
     return Number(id.split(':')[0]) + proofLifetime;
 }
 
-// A closed tab can't run a timer. Keep just the next cleanup deadline in
+// A closed tab can't run a timer. Keep the next cleanup deadline in
 // shared storage so any later visit can remove expired ciphertext.
 const cleanupKey = 'proofCleanupAfter';
 function noteProofExpiry(id: string): void {
@@ -32,6 +32,196 @@ function noteProofExpiry(id: string): void {
 
 function sweepProofs(store: IDBObjectStore): void {
     store.delete(IDBKeyRange.upperBound(String(Date.now() - proofLifetime) + ':~'));
+}
+
+// Only these fields travel with a report. Keep unrelated athletes, payment
+// receipts, login state, tracking and other drafts out of the recovery data.
+const proofResumePrefix = 'proofResume:';
+const closingPrefix = 'proofClosing:';
+const proofResultFields = ['bioageClock', 'biomarkerDraftKey', 'biomarkerData', 'biomarkerSheet',
+    'chronoPhenoDifference', 'chronoBortzDifference', 'bioageResultPath'];
+const proofApplicationFields = ['applicationEntryId', 'applicationDetailsDraft:v1', 'pendingPaymentOffer'];
+interface ResumeSnapshot {
+    id: string;
+    raw: string;
+    source: string;
+    sheet: string | null;
+    checks: Record<string, string>;
+    packet?: string;
+    ready: Promise<void>;
+}
+let preparedResume: ResumeSnapshot | undefined;
+
+function forgetResume(id: string): void {
+    if (preparedResume?.id === id) preparedResume = undefined;
+    try {
+        localStorage.removeItem(proofResumePrefix + id);
+        localStorage.removeItem(closingPrefix + id);
+    } catch { /* Browser storage is optional. */ }
+}
+
+function resumeKeys(application: boolean, draftKey: string | null): string[] {
+    const keys = [...proofResultFields, ...(application ? proofApplicationFields : ['selectedAthlete'])];
+    if (draftKey && /^bioageDraft:(pheno|bortz)(:update:[^:]+)?:v1$/.test(draftKey)) keys.push(draftKey);
+    return keys;
+}
+
+// Prepare only the small form data. The report and portrait stay in their
+// existing encrypted record. Nothing is offered to another tab while editing.
+function prepareResume(raw = outgoingProof?.(), activeDraft?: string | null): Promise<void> {
+    if (!raw) return Promise.resolve();
+    try {
+        const { resumeKey, ...ticket } = JSON.parse(raw);
+        if (!Array.isArray(resumeKey)) return Promise.resolve();
+        const path = location.pathname;
+        const calculator = path === '/pheno-age' || path === '/bortz-age';
+        const application = path === '/apply' || path.endsWith('/convergence.html');
+        const route = calculator ? path + '?update=1' + (new URLSearchParams(location.search).get('upgrade') === '1' ? '&upgrade=1' : '')
+            : application ? '/apply' : '/proofs';
+        // An edit invalidates the result handoff. The calculator still owns
+        // the same input draft, including after multiple closes and resumes.
+        const draft = activeDraft ?? sessionStorage.getItem('biomarkerDraftKey');
+        const fields = Object.fromEntries(resumeKeys(application, draft).map(key => [key, sessionStorage.getItem(key)]));
+        const form = { route, fields, draft, ticket };
+        const source = JSON.stringify(form);
+        if (preparedResume?.source === source) return preparedResume.ready;
+        // Seal the possible checks once. Selecting a row needs no encryption,
+        // and even the last click before closing can be saved synchronously.
+        const ids: string[] = calculator ? JSON.parse(sessionStorage.getItem('proofTrackerTicks') || 'null')?.ids || []
+            : Array.from(document.querySelectorAll('.biomarker-checkbox'), box => box.id);
+        const checks = Object.fromEntries(ids.map(id => [crypto.randomUUID(), id]));
+        const entry: ResumeSnapshot = { id: ticket.id, raw, source, checks, sheet: fields.biomarkerSheet ?? null, ready: Promise.resolve() };
+        preparedResume = entry;
+        entry.ready = (async () => {
+            const key = await crypto.subtle.importKey('raw', new Uint8Array(resumeKey), 'AES-GCM', false, ['encrypt']);
+            const iv = crypto.getRandomValues(new Uint8Array(12));
+            const bytes = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(ticket.id) },
+                key, new TextEncoder().encode(JSON.stringify({ ...form, checks })));
+            if (preparedResume !== entry) return;
+            const encrypted = new Uint8Array(bytes);
+            let binary = String.fromCharCode(...iv);
+            for (let i = 0; i < encrypted.length; i += 16384) binary += String.fromCharCode(...encrypted.subarray(i, i + 16384));
+            entry.packet = btoa(binary);
+        })().catch(() => { /* The original history handoff is independent. */ });
+        return entry.ready;
+    } catch { return Promise.resolve(); }
+}
+
+// WebKit can close a tab after beforeunload without sending pagehide. Hold
+// this provisional handoff under a browser lock. Play can take it only if
+// the sender disappeared. A normal pagehide or a cancelled exit removes it.
+function stageClosingProof(id: string, packet: string): void {
+    if (!navigator.locks) return;
+    const key = closingPrefix + id;
+    const events = new AbortController();
+    const cancel = () => events.abort();
+    const options = { signal: events.signal, capture: true };
+    for (const event of ['pagehide', 'pageshow', 'pointerdown', 'keydown', 'input']) {
+        window.addEventListener(event, cancel, options);
+    }
+    window.navigation?.addEventListener('navigateerror', cancel, options);
+    const pending = new Promise<void>(resolve => {
+        events.signal.addEventListener('abort', () => {
+            try { localStorage.removeItem(key); } catch { /* Storage was disabled. */ }
+            resolve();
+        });
+    });
+    void navigator.locks.request(key, () => pending).catch(cancel);
+    try { localStorage.setItem(key, packet); } catch { cancel(); }
+}
+
+function recoverClosedProofs(refresh: () => void, changed?: string): void {
+    try {
+        if (!navigator.locks || !localStorage.getItem(cleanupKey)) return;
+        const keys = changed ? [changed] : Object.keys(localStorage);
+        for (const key of keys) {
+            if (!key.startsWith(closingPrefix)) continue;
+            // Each report can finish independently while another exit is pending.
+            void navigator.locks.request(key, () => {
+                const id = key.slice(closingPrefix.length);
+                const packet = localStorage.getItem(key);
+                if (!packet) return;
+                if (proofExpires(id) > Date.now()) localStorage.setItem(proofResumePrefix + id, packet);
+                localStorage.removeItem(key);
+                refresh();
+            }).catch(() => { /* The normal pagehide handoff works without locks. */ });
+        }
+    } catch { /* Browser storage is optional. */ }
+}
+
+function offerResume(id: string, raw: string, closing: boolean): void {
+    try {
+        const entry = preparedResume;
+        if (entry?.raw !== raw || !entry.packet || entry.sheet !== sessionStorage.getItem('biomarkerSheet')) return;
+        const ticks = JSON.parse(sessionStorage.getItem('proofTrackerTicks') || 'null');
+        const checked = ticks?.id === id && ticks.sheet === entry.sheet && Array.isArray(ticks.ids)
+            ? Object.keys(entry.checks).filter(token => ticks.ids.includes(entry.checks[token])) : [];
+        const packet = JSON.stringify({ cipher: entry.packet, checked });
+        if (closing) stageClosingProof(id, packet);
+        else localStorage.setItem(proofResumePrefix + id, packet);
+    } catch { /* The original tab can still restore its session. */ }
+}
+
+function availableResumes(): string[] {
+    try {
+        if (!localStorage.getItem(cleanupKey)) return [];
+        const ids = Object.keys(localStorage).filter(key => key.startsWith(proofResumePrefix))
+            .map(key => key.slice(proofResumePrefix.length));
+        return ids.filter(id => {
+            if (proofExpires(id) > Date.now()) return true;
+            forgetResume(id);
+            return false;
+        }).sort().reverse();
+    } catch { return []; }
+}
+
+async function claimResume(id: string, unlock: CryptoKey,
+    move: (newId: string, key: number[], stillAvailable: () => boolean) => Promise<boolean>): Promise<void> {
+    const storageKey = proofResumePrefix + id;
+    const packet = localStorage.getItem(storageKey);
+    if (!packet || proofExpires(id) <= Date.now()) throw new Error('Draft unavailable');
+    const { cipher, checked } = JSON.parse(packet);
+    const bytes = Uint8Array.from(atob(cipher), character => character.charCodeAt(0));
+    const data = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12),
+        additionalData: new TextEncoder().encode(id) }, unlock, bytes.slice(12));
+    const { route, fields, draft, ticket, checks } = JSON.parse(new TextDecoder().decode(data));
+    if (ticket?.id !== id || !/^\/(?:apply|proofs|(?:pheno|bortz)-age\?update=1(?:&upgrade=1)?)$/.test(route)) {
+        throw new Error('Invalid draft');
+    }
+    // Preserve the original deadline. A new identity prevents an old history
+    // entry from editing or deleting the report after an explicit transfer.
+    const nextId = id.split(':')[0] + ':' + crypto.randomUUID();
+    const resumeKey = Array.from(crypto.getRandomValues(new Uint8Array(32)));
+    const previous = new Map<string, string | null>();
+    function set(key: string, value: string | null): void {
+        previous.set(key, sessionStorage.getItem(key));
+        if (value === null) sessionStorage.removeItem(key);
+        else sessionStorage.setItem(key, value);
+    }
+    try {
+        for (const key of resumeKeys(route === '/apply', draft)) {
+            const value = fields[key];
+            set(key, typeof value === 'string' ? value : null);
+        }
+        const ids = checked.map((token: string) => checks[token]).filter((value: unknown) => typeof value === 'string');
+        set('proofTrackerTicks', ids.length ? JSON.stringify({ id: nextId, ids, sheet: fields.biomarkerSheet }) : null);
+        const from = window.navigation?.currentEntry?.key;
+        set('proofReloadPath', from ? JSON.stringify({ path: route, from }) : route);
+        set('proofReload', JSON.stringify({ ...ticket, id: nextId, resumeKey }));
+        const moved = await move(nextId, resumeKey, () => proofExpires(id) > Date.now() && localStorage.getItem(storageKey) === packet);
+        if (!moved) throw new Error('Draft already resumed');
+    } catch (error) {
+        for (const [key, value] of previous) {
+            try {
+                if (value === null) sessionStorage.removeItem(key);
+                else sessionStorage.setItem(key, value);
+            } catch { /* Browser storage may have become unavailable. */ }
+        }
+        throw error;
+    }
+    releaseProofVisit();
+    forgetResume(id);
+    location.assign(route);
 }
 
 let expiryTimer: number | undefined;
@@ -100,9 +290,8 @@ function receiveProofVisit(): void {
         }
         const id: unknown = JSON.parse(raw)?.id;
         if (typeof id !== 'string') return;
-        // A reload from the previous release has only a path.
-        const legacy = path === location.pathname + location.search
-            && (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload';
+        // A fresh resume and older reloads have a path but no entry key yet.
+        const legacy = path === location.pathname + location.search;
         parkedProof = { id, path: legacy ? proofLocation(true) : path, raw };
         const remaining = proofExpires(id) - Date.now();
         if (!(remaining > 0 && remaining <= proofLifetime)) return discardParkedProof();
@@ -147,7 +336,7 @@ function watchProofExit(): void {
         cancel();
         if (!url || new URL(url, location.href).origin === location.origin) return;
         const raw = outgoingProof?.();
-        if (!(raw ? window.proofRecovery.save(raw) : passParkedProof())) return;
+        if (!(raw ? window.proofRecovery.save(raw, false, true) : passParkedProof())) return;
         pending = new AbortController();
         const { signal } = pending;
         navigation?.addEventListener('abort', cancel, { signal });
@@ -181,22 +370,32 @@ function watchProofExit(): void {
 
 window.proofRecovery = {
     noteExpiry: noteProofExpiry,
+    prepareResume,
+    availableResumes,
+    recoverClosedProofs,
+    claimResume,
+    forgetResume,
     sweep: sweepProofs,
     read(): string | null {
         return parkedProof?.path === proofLocation() && proofExpires(parkedProof.id) > Date.now() ? parkedProof.raw : null;
     },
     track(current: () => string | null): void {
-        if (parkedProof?.path === proofLocation()) releaseProofVisit();
+        if (parkedProof?.path === proofLocation()) {
+            forgetResume(parkedProof.id);
+            releaseProofVisit();
+        }
         outgoingProof = current;
         watchProofExit();
     },
     discard: discardParkedProof,
-    save(raw: string, probe = false): boolean {
+    save(raw: string, probe = false, staging = false): boolean {
         try {
             const id: unknown = JSON.parse(raw)?.id;
             if (typeof id !== 'string' || !(proofExpires(id) > Date.now())) return false;
             if (!probe) discardParkedProof();
-            return writeProofVisit(proofLocation(true), raw, probe);
+            const saved = writeProofVisit(proofLocation(true), raw, probe);
+            if (saved && !staging) offerResume(id, raw, probe);
+            return saved;
         } catch { return false; }
     }
 };
@@ -210,6 +409,15 @@ function finishAbandonedProofDeletion(): void {
     try { deadline = Number(localStorage.getItem(cleanupKey)); } catch { /* Storage is blocked. */ }
     const due = deadline > 0 && deadline <= Date.now();
     if (!id && !due) return;
+    if (id) forgetResume(id);
+    if (due) {
+        availableResumes();
+        try {
+            for (const key of Object.keys(localStorage)) {
+                if (key.startsWith(closingPrefix) && proofExpires(key.slice(closingPrefix.length)) <= Date.now()) localStorage.removeItem(key);
+            }
+        } catch { /* Browser storage is optional. */ }
+    }
     try {
         const done = (next?: IDBCursor | null) => {
             try {

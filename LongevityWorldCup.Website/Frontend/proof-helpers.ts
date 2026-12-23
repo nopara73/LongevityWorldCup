@@ -72,6 +72,7 @@ interface ProofHelpersWindowApi {
         application: { portrait: () => string | null; stage: () => number }) => Promise<ResultProofReturn>;
     returnFromProofs?: () => Promise<void>;
     takeKeptProofPages: (scope: string, labels?: string[]) => Promise<string[]>;
+    resumeProofUpload(id: string): Promise<void>;
     setupProofUploadHTML: (
         nextButton: HTMLButtonElement,
         uploadProofButton: HTMLButtonElement,
@@ -440,13 +441,14 @@ window.clearProofRedactionDraft = async scope => {
 interface ProofTicket {
     id: string;
     secret: number[];
+    resumeKey?: number[];
     removals?: [previousCount: number, index: number][];
 }
 interface ProofSnapshot { pages: string[]; labels: string[]; portrait?: string | undefined; }
 // Private WebKit sessions can reject Blob writes in IndexedDB. Keep
 // reading existing drafts, but store new pages and portraits as bytes.
 type SealedProofPage = ArrayBuffer | Blob;
-interface SealedProofs { pages: SealedProofPage[]; portrait?: SealedProofPage; }
+interface SealedProofs { pages: SealedProofPage[]; portrait?: SealedProofPage; unlock?: CryptoKey; }
 interface ProofBackup {
     ticket: ProofTicket;
     snapshot: ProofSnapshot;
@@ -513,6 +515,7 @@ async function proofStore(action: (store: IDBObjectStore) => IDBRequest | void, 
 }
 
 function deleteProofRecord(id: string): void {
+    window.proofRecovery.forgetResume(id);
     // A last-page removal or successful submission can be followed immediately
     // by navigation. Let the next document finish the delete if necessary.
     try { sessionStorage.setItem('abandonedProofId', id); } catch { /* Best effort. */ }
@@ -550,6 +553,34 @@ async function proofCipher(scope: string, ticket: ProofTicket) {
     };
 }
 
+function importResumeKey(bytes: number[]): Promise<CryptoKey> {
+    return crypto.subtle.importKey('raw', new Uint8Array(bytes), 'AES-GCM', false, ['decrypt']);
+}
+
+window.resumeProofUpload = async id => {
+    const record = await proofStore(store => store.get(id)) as SealedProofs | undefined;
+    if (!record?.unlock) {
+        window.proofRecovery.forgetResume(id);
+        throw new Error('This report is no longer available.');
+    }
+    await window.proofRecovery.claimResume(id, record.unlock, async (newId, key, stillAvailable) => {
+        const unlock = await importResumeKey(key);
+        let moved = false;
+        await proofStore(store => {
+            const exists = store.getKey(id);
+            exists.onsuccess = () => {
+                if (!exists.result || !stillAvailable()) return;
+                // Move instead of cloning. A second tab racing the same button
+                // cannot claim the old ID after this transaction commits.
+                store.delete(id);
+                store.add({ ...record, unlock }, newId);
+                moved = true;
+            };
+        });
+        return moved;
+    });
+};
+
 window.keepProofPages = async (scope, pages, labels = [], portrait) => {
     if (!pages.length) {
         discardProofPages(scope);
@@ -562,6 +593,7 @@ window.keepProofPages = async (scope, pages, labels = [], portrait) => {
         const ticket: ProofTicket = previous
             ? { id: previous.ticket.id, secret: previous.ticket.secret }
             : { id: Date.now() + ':' + crypto.randomUUID(), secret: Array.from(crypto.getRandomValues(new Uint8Array(32))) };
+        ticket.resumeKey = previous?.ticket.resumeKey || Array.from(crypto.getRandomValues(new Uint8Array(32)));
         const snapshot = { pages: [...pages], labels: [...labels], portrait };
         const backup: ProofBackup = { ticket, snapshot, ready: Promise.resolve(false) };
         // Removing a page leaves the other pages safely stored. A refresh can
@@ -593,7 +625,16 @@ window.keepProofPages = async (scope, pages, labels = [], portrait) => {
                     || await cipher.seal(portrait, '');
             }
             if (backups.get(scope) !== backup) return false;
-            await proofStore(store => backups.get(scope) === backup ? store.put(sealed, ticket.id) : undefined);
+            if (!sealed.unlock && ticket.resumeKey) sealed.unlock = previous?.sealed?.unlock || await importResumeKey(ticket.resumeKey);
+            try {
+                await proofStore(store => backups.get(scope) === backup ? store.put(sealed, ticket.id) : undefined);
+            } catch (error) {
+                if (!(error instanceof DOMException && error.name === 'DataCloneError' && sealed.unlock)) throw error;
+                // Some private stores cannot persist CryptoKeys. Keep tab recovery.
+                delete sealed.unlock;
+                delete ticket.resumeKey;
+                await proofStore(store => backups.get(scope) === backup ? store.put(sealed, ticket.id) : undefined);
+            }
             if (backups.get(scope) !== backup) return false;
             if (!previous) window.proofRecovery.noteExpiry(ticket.id);
             backup.sealed = sealed;
@@ -727,7 +768,12 @@ async function prepareProofDraft(scope: string, images: string[], tracker: HTMLE
     const save = () => {
         if (completed) return Promise.resolve(false);
         if (images.length) window.proofRecovery.discard();
-        return window.keepProofPages(scope, images, images.map(page => pageLabels.get(page) || ''), application?.portrait() || undefined);
+        return window.keepProofPages(scope, images, images.map(page => pageLabels.get(page) || ''), application?.portrait() || undefined)
+            .then(async saved => {
+                const backup = backups.get(scope);
+                if (saved && backup?.sealed?.unlock) await window.proofRecovery.prepareResume(reloadTicket(backup));
+                return saved;
+            });
     };
     // A replacement removes the history entry needed for recovery.
     let replacing = false;

@@ -832,6 +832,136 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         Assert.Equal(sources, await page.EvaluateAsync<string[]>("() => proofPics"));
     }
 
+    [Theory]
+    [InlineData(740, 360, 100)]
+    [InlineData(320, 640, 150)]
+    public async Task ResumeProofUpload_MultipleReportsLeaveRoomForBothPlayActions(int width, int height, int fontPercent)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = height } });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/health");
+        await page.EvaluateAsync("""
+            () => {
+                localStorage.proofCleanupAfter = String(Date.now() + 3600000);
+                for (const time of [Date.now(), Date.now() - 60000])
+                    localStorage.setItem('proofResume:' + time + ':' + crypto.randomUUID(), 'fixture');
+            }
+            """);
+        await page.GotoAsync("/play");
+        await page.AddStyleTagAsync(new() { Content = $"html {{ font-size: {fontPercent}% !important; }}" });
+        await Assertions.Expect(page.Locator(".proof-resume")).ToHaveCountAsync(2);
+        await page.Locator(".proof-resume").First.FocusAsync();
+        await page.EvaluateAsync("async () => { await document.fonts.ready; window.LwcFlowActionDock?.refreshNow?.(); }");
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => [...document.querySelectorAll('.play-menu-actions button')].every(button => {
+                const rect = button.getBoundingClientRect();
+                return rect.height >= 44 && rect.top >= 0 && rect.bottom <= innerHeight
+                    && rect.left >= 0 && rect.right <= innerWidth
+                    && button.scrollWidth <= button.clientWidth && button.scrollHeight <= button.clientHeight;
+            })
+            """));
+    }
+
+    [Fact]
+    public async Task ResumeProofUpload_RepeatedVisitsKeepTheEditedDateAndClearOldChecks()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await SelectAthleteAsync(page);
+        await OpenCalculatorAsync(page, "pheno");
+        await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-09-01");
+        await FillMarkerAsync(page, "wbc", "6.1");
+        await page.Locator("#calculateBioageButton").ClickAsync();
+        await ContinueToProofsAsync(page);
+        await ProofReviewWorkspaceBrowserTests.UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(2));
+        await page.Locator(".biomarker-checkbox").First.CheckAsync();
+        var pages = await page.EvaluateAsync<string[]>("() => proofPics");
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator(".bioage-partial-review")).ToBeInViewportAsync();
+        await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-09-02");
+        await page.Locator("#blood-draw-date").BlurAsync();
+        await page.WaitForFunctionAsync("""
+            () => !sessionStorage.biomarkerData && Object.entries(sessionStorage)
+                .some(([key, value]) => key.startsWith('bioageDraft:pheno:update:') && value.includes('2026-09-02'))
+            """);
+        for (var visit = 0; visit < 2; visit++)
+        {
+            await page.GotoAsync("/dashboard");
+            page = await context.NewPageAsync();
+            await page.GotoAsync("/play");
+            await page.Locator(".proof-resume").ClickAsync();
+            await page.WaitForURLAsync("**/pheno-age?update=1");
+            await WaitForEntryAsync(page);
+            await Assertions.Expect(page.Locator("#blood-draw-date")).ToHaveValueAsync("2026-09-02");
+        }
+        await page.Locator("#calculateBioageButton").ClickAsync();
+        await ContinueToProofsAsync(page);
+        await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator(".biomarker-checkbox:checked")).ToHaveCountAsync(0);
+        Assert.Equal(pages, await page.EvaluateAsync<string[]>("() => proofPics"));
+    }
+
+    [Fact]
+    public async Task ResumeProofUpload_ExplicitlyMovesOneDraftToAFreshTab()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await SelectAthleteAsync(page);
+        await OpenCalculatorAsync(page, "pheno");
+        await FlowActionDockBrowserTests.FillBloodDrawDateAsync(page, "2026-09-01");
+        await FillMarkerAsync(page, "wbc", "6.1");
+        await page.Locator("#calculateBioageButton").ClickAsync();
+        await ContinueToProofsAsync(page);
+        await ProofReviewWorkspaceBrowserTests.UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(2));
+        await page.Locator(".biomarker-checkbox").First.CheckAsync();
+        var pages = await page.EvaluateAsync<string[]>("() => proofPics");
+        var result = await page.EvaluateAsync<string>("() => sessionStorage.biomarkerData");
+        var fresh = await context.NewPageAsync();
+        await fresh.GotoAsync("/play");
+        await Assertions.Expect(fresh.Locator("#newGameBtn")).ToBeVisibleAsync();
+        var resume = fresh.Locator(".proof-resume");
+        await Assertions.Expect(resume).ToHaveCountAsync(0);
+
+        await page.GotoAsync("/dashboard");
+        await page.WaitForFunctionAsync("() => !!window.proofRecovery");
+        await Assertions.Expect(resume).ToBeVisibleAsync();
+        Assert.True(await fresh.EvaluateAsync<bool>("""
+            () => !sessionStorage.selectedAthlete && !sessionStorage.biomarkerData &&
+                !/Draft Test Athlete|draft@example|data:image|biomarkerData|secret|resumeKey/.test(JSON.stringify(localStorage))
+            """));
+
+        // A storage failure must leave the offer and the prior tab state intact.
+        await fresh.EvaluateAsync("""
+            () => {
+                const set = Storage.prototype.setItem;
+                Storage.prototype.setItem = function (key, value) {
+                    if (key === 'proofReload') {
+                        Storage.prototype.setItem = set;
+                        throw new Error('Temporarily full');
+                    }
+                    return set.call(this, key, value);
+                };
+            }
+            """);
+        await resume.ClickAsync();
+        await Assertions.Expect(fresh.GetByText("Couldn’t restore the pages. Try again.")).ToBeVisibleAsync();
+        Assert.True(await fresh.EvaluateAsync<bool>("() => !sessionStorage.selectedAthlete && !sessionStorage.biomarkerData"));
+        await fresh.ReloadAsync();
+        await resume.PressAsync("Enter");
+        await Assertions.Expect(fresh.Locator(".proof-page-card")).ToHaveCountAsync(2);
+        await Assertions.Expect(fresh.Locator(".biomarker-checkbox:checked")).ToHaveCountAsync(1);
+        Assert.Equal(pages, await fresh.EvaluateAsync<string[]>("() => proofPics"));
+        Assert.Equal(result, await fresh.EvaluateAsync<string>("() => sessionStorage.biomarkerData"));
+        Assert.Equal(1, await fresh.EvaluateAsync<int>(ProofRecordCount));
+        Assert.True(await fresh.EvaluateAsync<bool>("() => !window.proofRecovery.availableResumes().length"));
+
+        await page.GoBackAsync();
+        await page.Locator("#proofPicInput[data-listener]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(0);
+        await fresh.ReloadAsync();
+        await Assertions.Expect(fresh.Locator(".proof-page-card")).ToHaveCountAsync(2);
+    }
+
     [Fact]
     public async Task LeavingResult_BackRestoresPagesAfterTemporaryStorageFailure()
     {
@@ -868,6 +998,41 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
     }
 
     [Fact]
+    public async Task ResumeProofUpload_CloseWithoutPageHideStillRequiresTheOriginalTabToExit()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await SelectAthleteAsync(page);
+        // WebKit can close after beforeunload without delivering pagehide.
+        await page.AddInitScriptAsync("window.addEventListener('pagehide', e => e.stopImmediatePropagation(), true)");
+        await page.GotoAsync("/proofs");
+        await page.Locator("#proofPicInput[data-listener]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        await ProofReviewWorkspaceBrowserTests.UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(2));
+        var pictures = await page.EvaluateAsync<string[]>("() => proofPics");
+        await page.EvaluateAsync("() => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))");
+        var observer = await context.NewPageAsync();
+        await observer.GotoAsync("/play");
+        await Assertions.Expect(observer.Locator("#newGameBtn")).ToBeVisibleAsync();
+        Assert.True(await observer.EvaluateAsync<bool>("""
+            async () => (await navigator.locks.query()).held.some(lock => lock.name.startsWith('proofClosing:'))
+            """));
+        await Assertions.Expect(observer.Locator(".proof-resume")).ToHaveCountAsync(0);
+        // The first exit was cancelled. Renewed interaction withdraws the offer.
+        await page.Locator(".proof-page-remove").First.FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        Assert.False(await observer.EvaluateAsync<bool>("() => Object.keys(localStorage).some(key => key.startsWith('proofClosing:'))"));
+        await Assertions.Expect(observer.Locator(".proof-resume")).ToHaveCountAsync(0);
+
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        page.Close += (_, _) => closed.TrySetResult();
+        await page.CloseAsync(new() { RunBeforeUnload = true });
+        await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await observer.Locator(".proof-resume").ClickAsync();
+        await Assertions.Expect(observer.Locator(".proof-page-card")).ToHaveCountAsync(2);
+        Assert.Equal(pictures, await observer.EvaluateAsync<string[]>("() => proofPics"));
+    }
+
+    [Fact]
     public async Task ClosingRefreshedProofs_KeepsOnePrivateRecordUntilExpiry()
     {
         await using var context = await NewContextAsync(Browser, App, new());
@@ -888,7 +1053,8 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(1, await observer.EvaluateAsync<int>(ProofRecordCount));
 
-        // A separate visit by the same athlete cannot recover the closed tab.
+        // Only an explicit choice on Play can resume the closed tab in a new visit.
+        Assert.True(await observer.EvaluateAsync<bool>("() => Object.keys(localStorage).some(key => key.startsWith('proofResume:'))"));
         await SelectAthleteAsync(observer);
         await observer.GotoAsync("/proofs");
         await observer.Locator("#proofPicInput[data-listener]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
@@ -898,6 +1064,8 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await observer.AddInitScriptAsync("{ const now = Date.now(); Date.now = () => now + 3600001; }");
         await observer.GotoAsync("/play");
         await observer.WaitForFunctionAsync("async () => (await (" + ProofRecordCount + ")()) === 0");
+        await Assertions.Expect(observer.Locator(".proof-resume")).ToHaveCountAsync(0);
+        Assert.False(await observer.EvaluateAsync<bool>("() => Object.keys(localStorage).some(key => key.startsWith('proofResume:'))"));
     }
 
     private const string ProofRecordCount = """
