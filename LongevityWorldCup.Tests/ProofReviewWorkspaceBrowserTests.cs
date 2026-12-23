@@ -216,10 +216,8 @@ public sealed class ProofReviewWorkspaceBrowserTests(PlaywrightBrowserFixture br
         await Assertions.Expect(input).ToBeEnabledAsync();
         await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
         await viewer.GetByRole(AriaRole.Button, new() { Name = "Close", Exact = true }).ClickAsync();
-        await Assertions.Expect(page.Locator("#custom-alert-message")).ToContainTextAsync("could not be processed");
-        var dismiss = page.Locator("#custom-alert-close");
-        await Assertions.Expect(dismiss).ToBeFocusedAsync();
-        await dismiss.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#proofUploadError")).ToContainTextAsync("could not be processed");
+        await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(1);
     }
