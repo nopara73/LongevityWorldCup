@@ -190,6 +190,42 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         Assert.True(await WouldWarnOnExitAsync(page));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CopyOpenedDuringNavigation_CannotTakeOrDiscardTheOriginalReport(bool navigationApi)
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        if (!navigationApi)
+            await context.AddInitScriptAsync("Object.defineProperty(window, 'navigation', { value: undefined });");
+        var page = await PrepareAsync(context, onboarding: false);
+        await UploadAsync(page, await CreatePagesAsync(2));
+        await page.Locator(".biomarker-checkbox").First.CheckAsync();
+        var original = await ReadSourcesAsync(page);
+
+        // Copy the tab storage before the dashboard has even loaded its scripts.
+        await context.AddInitScriptAsync("""
+            if (window.opener && sessionStorage.proofReload) window.inheritedProof = true;
+            """);
+        await page.AddInitScriptAsync("""
+            if (location.pathname === '/dashboard' && sessionStorage.proofReload) window.open('/dashboard', '_blank');
+            """);
+        var copy = await page.RunAndWaitForPopupAsync(() => page.GotoAsync("/dashboard"));
+        await copy.WaitForFunctionAsync("() => !!window.proofRecovery");
+        Assert.True(await copy.EvaluateAsync<bool>("() => !!window.inheritedProof"));
+        Assert.True(await copy.EvaluateAsync<bool>("() => !sessionStorage.proofReload && !sessionStorage.proofReloadPath"));
+        // A new application discards a parked draft only if this tab owns it.
+        Assert.True(await copy.EvaluateAsync<bool>("() => beginApplicationEntry()"));
+        await copy.WaitForFunctionAsync("() => !sessionStorage.abandonedProofId");
+        await copy.CloseAsync();
+
+        await page.WaitForFunctionAsync("() => !!window.proofRecovery");
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+        Assert.Equal(original, await ReadSourcesAsync(page));
+        await Assertions.Expect(page.Locator(".biomarker-checkbox").First).ToBeCheckedAsync();
+    }
+
     [Fact]
     public async Task RefreshDuringRemoval_RestoresOnlyThePagesStillAttached()
     {

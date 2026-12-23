@@ -2,6 +2,7 @@
 // isn't an identity. Browsers without navigation.currentEntry get an opaque
 // entry marker in history.state. Neither the key nor report data goes there.
 type ProofVisit = { path: string; raw: string; id: string };
+let proofSender: string | undefined;
 let parkedProof: ProofVisit | null = null;
 const proofLifetime = 60 * 60 * 1000;
 
@@ -59,7 +60,10 @@ function clearProofVisit(): void {
 function writeProofVisit(path: string, raw: string, probe = false): boolean {
     try {
         if (probe && sessionStorage.getItem('proofReload') === raw && sessionStorage.getItem('proofReloadPath') === path) return true;
-        sessionStorage.setItem('proofReloadPath', path);
+        // A clone of a still-loading page inherits sessionStorage and history
+        // keys, but did not navigate here from the sending entry.
+        const from = probe ? window.navigation?.currentEntry?.key : proofSender;
+        sessionStorage.setItem('proofReloadPath', from ? JSON.stringify({ path, from }) : path);
         sessionStorage.setItem('proofReload', probe ? '0'.repeat(raw.length) : raw);
         if (probe) clearProofVisit();
         return true;
@@ -71,13 +75,29 @@ function writeProofVisit(path: string, raw: string, probe = false): boolean {
 
 function receiveProofVisit(): void {
     try {
-        const path = sessionStorage.getItem('proofReloadPath');
+        const activation = window.navigation?.activation;
+        const newPopup = !activation && window.opener && history.length === 1 && !history.state?.proofVisit;
+        if (newPopup || (activation && !activation.from)) {
+            // Back and Next are always same-origin transfers, never direct visits.
+            sessionStorage.removeItem('proofReturn');
+            sessionStorage.removeItem('proofPagesReturn');
+        }
+        let path = sessionStorage.getItem('proofReloadPath');
         const raw = sessionStorage.getItem('proofReload');
         if (!path && !raw) return;
         // Don't let a popup or duplicate inherit the key, even on intervening
         // pages or while the proof screen is waiting for storage to recover.
         clearProofVisit();
-        if (!path || !raw) return;
+        if (newPopup || !path || !raw) return;
+        if (path.startsWith('{')) {
+            const route: { path?: unknown; from?: unknown } = JSON.parse(path);
+            if (!activation?.from || typeof route.path !== 'string') return;
+            // A cached page can reload itself before receiving storage. Fast
+            // Back can also skip an intervening page's scripts altogether.
+            if (route.from !== activation.from.key
+                && !window.navigation.entries().some(entry => entry.key === route.from)) return;
+            path = route.path;
+        }
         const id: unknown = JSON.parse(raw)?.id;
         if (typeof id !== 'string') return;
         // A reload from the previous release has only a path.
@@ -87,7 +107,7 @@ function receiveProofVisit(): void {
         const remaining = proofExpires(id) - Date.now();
         if (!(remaining > 0 && remaining <= proofLifetime)) return discardParkedProof();
         expiryTimer = window.setTimeout(discardParkedProof, remaining);
-        watchExternalExit();
+        watchProofExit();
         window.addEventListener('pagehide', () => {
             if (!parkedProof) return;
             if (passParkedProof()) releaseProofVisit();
@@ -102,15 +122,20 @@ function passParkedProof(): boolean {
 }
 
 let outgoingProof: (() => string | null) | undefined;
-let watchingExternalExit = false;
+let watchingProofExit = false;
 
-// Browsers without the full pageswap/navigation handoff can snapshot tab
-// storage before pagehide on a cross-site process swap. Stage only for a
-// link out. A slow site can take any amount of time to respond, so undo the
-// handoff on cancellation or renewed interaction instead of guessing a delay.
-function watchExternalExit(): void {
-    if (watchingExternalExit || (window.navigation && 'onpageswap' in window)) return;
-    watchingExternalExit = true;
+function watchProofExit(): void {
+    if (watchingProofExit) return;
+    watchingProofExit = true;
+    if (window.navigation && 'onpageswap' in window) {
+        // A close has no swap, and a cross-origin swap has no activation.
+        // In both cases the original entry can still be reopened.
+        window.addEventListener('pageswap', event => { proofSender = event.activation?.from?.key; });
+        window.addEventListener('pageshow', () => { proofSender = undefined; });
+        return;
+    }
+    // Other browsers can snapshot tab storage before pagehide on a cross-site
+    // swap. Undo that early handoff on cancellation or renewed interaction.
     let pending: AbortController | undefined;
     function cancel(): void {
         if (!pending) return;
@@ -134,8 +159,12 @@ function watchExternalExit(): void {
         }, { signal });
     }
     if (window.navigation) {
+        window.navigation.addEventListener('navigateerror', () => { proofSender = undefined; });
         window.navigation.addEventListener('navigate', event => {
+            if (event.destination.sameDocument) return;
             if (!event.defaultPrevented && !event.downloadRequest && event.navigationType !== 'replace') {
+                proofSender = event.destination.url && new URL(event.destination.url).origin === location.origin
+                    ? window.navigation.currentEntry?.key : undefined;
                 stage(event.destination.url, event.signal);
             }
         });
@@ -159,7 +188,7 @@ window.proofRecovery = {
     track(current: () => string | null): void {
         if (parkedProof?.path === proofLocation()) releaseProofVisit();
         outgoingProof = current;
-        watchExternalExit();
+        watchProofExit();
     },
     discard: discardParkedProof,
     save(raw: string, probe = false): boolean {
