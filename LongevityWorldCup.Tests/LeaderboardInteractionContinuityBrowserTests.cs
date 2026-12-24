@@ -186,6 +186,7 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         // Clipping a row alone leaves an empty stop in a screen reader's table.
         var input = page.Locator("#athleteSearch");
         var body = page.Locator("#athleteLeaderboard > table > tbody");
+        var fullCount = await body.GetByRole(AriaRole.Row).CountAsync();
         await input.FillAsync("si");
         await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.get('search') === 'si'");
         var matching = await body.Locator("tr:visible").CountAsync();
@@ -193,6 +194,17 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         await Assertions.Expect(body.GetByRole(AriaRole.Row)).ToHaveCountAsync(matching);
         await input.FillAsync("siim land");
         await Assertions.Expect(body.GetByRole(AriaRole.Row)).ToHaveCountAsync(1);
+
+        // A phone can hit-test again between touchend and click. Press feedback
+        // must leave the clear button under the finger, even over a focused input.
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+        await input.PressAsync("End");
+        await input.EvaluateAsync("el => el.addEventListener('blur', () => el.dataset.blurred = 'true', { once: true })");
+        await page.Locator(".search-container .clear-icon.visible").TapAsync();
+        await Assertions.Expect(input).ToHaveValueAsync("");
+        Assert.Null(await input.GetAttributeAsync("data-blurred"));
+        await Assertions.Expect(input).ToBeFocusedAsync();
+        await Assertions.Expect(body.GetByRole(AriaRole.Row)).ToHaveCountAsync(fullCount);
     }
 
     [Fact]

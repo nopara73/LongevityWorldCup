@@ -311,10 +311,10 @@
 }
 
 /* Keyboard visitors see the row they are in even when the pointer is elsewhere. */
-:root[data-lwc-input="keyboard"] :is(.leaderboard, .events-board, .archive-table) tbody tr:focus-within > td {
+:root :is(.leaderboard, .events-board, .archive-table) tbody tr[data-lwc-keyboard-row]:focus-within > td {
     background-color: var(--lwc-hover-tint);
 }
 
-:root[data-lwc-input="keyboard"] [id="events-root-index"] .events-board table tbody tr.main-row:focus-within > td:first-child {
+:root [id="events-root-index"] .events-board table tbody tr.main-row[data-lwc-keyboard-row]:focus-within > td:first-child {
     box-shadow: inset 3px 0 0 var(--lwc-accent, #087685);
 }

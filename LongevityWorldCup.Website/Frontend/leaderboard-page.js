@@ -5450,9 +5450,14 @@ searchInput?.addEventListener('compositionend', applySearchInput);
 searchInput?.addEventListener('input', applySearchInput);
 
 const clearSearchButton = runtimeRoot.querySelector('.clear-icon');
+// Keep the keyboard and caret in place. Moving focus to the clear button
+// and back would force layout while the ranked field is being restored.
+clearSearchButton?.addEventListener('mousedown', event => {
+    if (event.button === 0 && document.activeElement === searchInput) event.preventDefault();
+});
 clearSearchButton?.addEventListener('click', function () {
     clearSearch();
-    getRuntimeElementById('athleteSearch')?.focus({ preventScroll: true });
+    if (document.activeElement !== searchInput) searchInput?.focus({ preventScroll: true });
 });
 clearSearchButton?.addEventListener('keydown', function (event) {
     if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') {
