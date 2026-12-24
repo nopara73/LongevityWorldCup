@@ -545,6 +545,16 @@ function createAthleteSelectionController(
     let pendingPreview: PlayAthlete | null = null;
     let directory: PlayAthlete[] = [];
     let athletes: PlayAthlete[] = [];
+    let searchDirectory: ReturnType<typeof searchEntry>[] = [];
+
+    function searchEntry(athlete: PlayAthlete) {
+        const name = getAthleteCanonicalName(athlete);
+        const displayName = getAthleteDisplayName(athlete);
+        const canonical = normalizeAthleteSearch(name);
+        const display = normalizeAthleteSearch(displayName);
+        const text = canonical + " " + display;
+        return { athlete, name, displayName, canonical, display, matches: (term: string) => text.includes(term) };
+    }
     let activeOption: HTMLDivElement | null = null;
     const sharedDisplayNames = new Set<string>();
     let athleteAutocompleteReady = false;
@@ -829,25 +839,19 @@ function createAthleteSelectionController(
         if (currentAthlete && isAthleteInputValue(currentAthlete, input.value)) return closeMatches();
         if (!terms.length) return closeMatches();
 
-        const matches: PlayAthlete[] = [];
-        for (const athlete of athletes) {
-            if (matches.length >= maxItems) break;
-            if (!getAthleteCanonicalName(athlete)) continue;
-            if (terms.every(term => getAthleteSearchText(athlete).includes(term))) matches.push(athlete);
-        }
-        // Nobody matches as typed: offer the names it comes closest to.
+        // A full name must still be offered if five partial matches came first.
+        const ordinary = searchDirectory.filter(person => terms.every(person.matches));
+        const exact = (person: typeof ordinary[number]) => person.canonical === query || person.display === query;
+        const matches = ordinary.filter(exact).concat(ordinary.filter(person => !exact(person)))
+            .slice(0, maxItems).map(person => person.athlete);
         const similarWords = new Map<PlayAthlete, readonly string[]>();
         if (!matches.length) {
-            const people = athletes.filter(getAthleteCanonicalName);
-            const similar = window.findSimilarNames?.(query, people.map(athlete => ({
-                name: `${getAthleteCanonicalName(athlete)} ${getAthleteDisplayName(athlete)}`,
-                matches: term => getAthleteSearchText(athlete).includes(term)
-            }))) ?? [];
+            const similar = window.findSimilarNames?.(query, searchDirectory) ?? [];
             for (const { index, words } of similar.slice(0, maxItems)) {
-                const athlete = people[index];
-                if (!athlete) continue;
-                matches.push(athlete);
-                similarWords.set(athlete, words);
+                const person = searchDirectory[index];
+                if (!person) continue;
+                matches.push(person.athlete);
+                similarWords.set(person.athlete, words);
             }
         }
 
@@ -898,9 +902,12 @@ function createAthleteSelectionController(
             item.classList.remove("autocomplete-active");
             item.setAttribute("aria-selected", "false");
             const name = item.querySelector<HTMLElement>(".athlete-option-name");
-            if (name) {
+            const highlights = similarWords.get(athlete) ?? terms;
+            const key = highlights.join(" ");
+            if (name && name.dataset.highlights !== key) {
                 name.replaceChildren();
-                appendHighlightedText(name, getAthleteDisplayName(athlete), [...(similarWords.get(athlete) ?? terms)]);
+                appendHighlightedText(name, getAthleteDisplayName(athlete), [...highlights]);
+                name.dataset.highlights = key;
             }
             return item;
         });
@@ -1033,6 +1040,7 @@ function createAthleteSelectionController(
 
                 directory = data;
                 athletes = directory.filter(isValidSelectedAthlete);
+                searchDirectory = athletes.filter(getAthleteCanonicalName).map(searchEntry);
                 const seen = new Set<string>();
                 for (const athlete of athletes) {
                     const name = normalizeAthleteSearch(getAthleteDisplayName(athlete));

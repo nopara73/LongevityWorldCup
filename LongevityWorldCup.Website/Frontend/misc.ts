@@ -1012,6 +1012,8 @@ function getNameWords(name: string): readonly NameWord[] {
 
 /** Edits between a typed word and a name, plus a quarter when it only starts a longer name still being typed. */
 function countEdits(typed: string, name: string, limit: number): number {
+    if (typed.length > name.length + limit) return Infinity;
+    if (name.startsWith(typed)) return typed === name ? 0 : 0.25;
     const width = Math.min(name.length, typed.length + limit);
     let earlier: number[] = [];
     let row = Array.from({ length: width + 1 }, (_, index) => index);
@@ -1031,20 +1033,27 @@ function countEdits(typed: string, name: string, limit: number): number {
 
 window.findSimilarNames = function (query, people) {
     const terms = [...new Set(normalizeString(query).split(/\s+/).filter(Boolean))];
+    if (!terms.some(term => /\p{L}/u.test(term))) return [];
+    const spellings = terms.map(term => ({ term, typed: spellPlainly(term) }));
     const found: Array<{ index: number; words: string[]; cost: number }> = [];
     people.forEach((person, index) => {
         const words: string[] = [];
         let cost = 0;
-        for (const term of terms) {
+        for (const { term, typed } of spellings) {
             if (person.matches(term)) {
                 words.push(term);
                 continue;
             }
-            const typed = spellPlainly(term);
-            if (typed.length < 3 || /^\d+$/.test(typed)) return;
+            // A short or numeric term can qualify literally alongside a name.
+            if (typed.length < 3 || /\p{N}/u.test(typed) || (typed.length === 3 && terms.length === 1)) return;
             let best = Infinity;
             let shown: readonly string[] = [];
-            for (const word of getNameWords(person.name)) {
+            // Keep the two identities separate. Joining the last and first
+            // words across aliases manufactures matches such as "landsiim".
+            const candidates = getNameWords(person.name);
+            const display = person.displayName;
+            const variants = display && display !== person.name ? candidates.concat(getNameWords(display)) : candidates;
+            for (const word of variants) {
                 const sameStart = typed[0] === word.spelling[0];
                 // Short words resemble too much unless their first letters agree.
                 if (typed.length < 5 && !sameStart && typed[0] !== word.spelling[1]) continue;
@@ -1063,7 +1072,7 @@ window.findSimilarNames = function (query, people) {
     });
     // Offer only the closest reading, with near ties.
     const closest = Math.min(...found.map(match => match.cost));
-    return found.filter(match => match.cost <= closest + 0.5).sort((a, b) => a.cost - b.cost);
+    return found.filter(match => match.cost <= (closest === 0 ? 0 : closest + 0.5)).sort((a, b) => a.cost - b.cost);
 };
 
 function escapeHTML(string: string | null): string {
@@ -1311,8 +1320,8 @@ function setAthleteNameHtml(element: Element, html: string): void {
     element.replaceChildren(content);
 }
 
-window.removeAllHighlights = function () {
-    document.querySelectorAll('.athlete-name').forEach(element => {
+window.removeAllHighlights = function (root = document) {
+    root.querySelectorAll('.athlete-name').forEach(element => {
         if (!element.querySelector('.highlight')) return;
         setAthleteNameHtml(element, escapeHTML(element.textContent));
     });

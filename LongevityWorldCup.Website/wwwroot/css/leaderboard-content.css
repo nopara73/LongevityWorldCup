@@ -984,7 +984,7 @@
  }
  /* The pinned buttons sit inside the reserved space. Shift their scroll
     targets below it so focusing one leaves the reader in place. */
- #detailsModal .modal-sticky-header button{
+ #detailsModal .modal-sticky-header :is(button, [role="button"]){
      scroll-margin-block:calc(-1 * var(--athlete-header-clearance, 0px)) var(--athlete-header-clearance, 0px);
  }
  .modal-sticky-header.visible{
@@ -5495,6 +5495,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     flex:0 0 auto;
     gap:.4rem;
 }
+#detailsModal .athlete-step[hidden],
 #detailsModal .athlete-steps[hidden],
 #detailsModal .modal-content.guess-mode .athlete-steps{ display:none; }
 #detailsModal #closeAthleteDetailsModal,
@@ -5560,7 +5561,8 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     position:relative;
     flex:0 0 auto;
     width:max(44px, calc(var(--athlete-face) + var(--athlete-face-peek)));
-    min-width:0;
+    min-width:max(44px, calc(var(--athlete-face) + var(--athlete-face-peek)));
+    max-width:none;
     height:max(44px, var(--athlete-face));
     min-height:0;
     margin-inline-end:calc(-1 * var(--athlete-face) - .65rem);
@@ -5575,6 +5577,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     inset:calc(50% - var(--athlete-face) / 2) auto auto 0;
     box-sizing:border-box;
     width:var(--athlete-face);
+    max-width:none;
     height:var(--athlete-face);
     border:2px solid rgba(246,244,237,.4);
     opacity:.8;
@@ -5583,6 +5586,8 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 #detailsModal .sticky-header-left:has(> .athlete-return:not([hidden])) .sticky-athlete-portrait{ position:relative; pointer-events:none; }
 /* The pinned name opens the list. Its mark follows the name and is the first to go when room is short. */
 #detailsModal .sticky-header-left:has(> [aria-haspopup]){ align-self:stretch; min-height:44px; cursor:pointer; }
+#detailsModal .sticky-athlete-name[aria-haspopup]{ white-space:normal; overflow-wrap:anywhere; }
+#detailsModal .sticky-athlete-name[aria-haspopup]:focus-visible{ outline:2px solid var(--athlete-modal-accent); outline-offset:2px; }
 #detailsModal .sticky-athlete-name[aria-haspopup]::after{
     content:"\f002";
     content:"\f002" / "";
@@ -5602,6 +5607,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     width:var(--finder-width);
     height:auto;
     max-height:var(--finder-height);
+    container:finder / inline-size;
     margin:0;
     padding:0;
     border:1px solid var(--athlete-modal-border);
@@ -5612,22 +5618,22 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     overflow:hidden;
 }
 #detailsModal .athlete-finder:popover-open{ display:flex; flex-direction:column; }
-#detailsModal .athlete-finder::backdrop{ background:rgba(0,0,0,.45); }
+#detailsModal .athlete-finder::backdrop{ background:rgba(0,0,0,.45); pointer-events:auto; }
 #detailsModal .athlete-finder-field{
     --athlete-frame-control:44px;
     display:flex;
     flex:0 0 auto;
     align-items:center;
-    gap:.5rem;
+    gap:8px;
     padding:.75rem 1.4rem;
     border-bottom:1px solid var(--athlete-modal-border);
 }
 #detailsModal #athleteFinderSearch{
     flex:1 1 auto;
     min-width:0;
-    height:44px;
+    height:max(44px, 1.5rem);
     margin:0;
-    padding:0 1rem;
+    padding:0 min(1rem, 4cqi);
     border:1px solid var(--athlete-modal-border);
     border-radius:22px;
     background:rgba(255,255,255,.06);
@@ -5646,6 +5652,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     min-height:0;
     max-height:none;
     overflow-y:auto;
+    overflow-anchor:none;
     overscroll-behavior:contain;
     padding:.4rem .75rem .75rem;
     scrollbar-width:thin;
@@ -5675,7 +5682,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     color:inherit;
     box-shadow:inset 0 -.12em 0 var(--athlete-modal-accent, #7bdde3);
 }
-#detailsModal .athlete-finder-metric{ margin-inline-start:auto; color:rgba(255,255,255,.72); font-size:.9rem; font-variant-numeric:tabular-nums; white-space:nowrap; }
+#detailsModal .athlete-finder-metric{ margin-inline-start:auto; color:rgba(255,255,255,.72); font-size:.9rem; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
 #detailsModal .athlete-finder-row.is-active{ background:rgba(246,244,237,.12); }
 #detailsModal .athlete-finder-row[aria-selected="true"]{
     background:color-mix(in srgb, var(--athlete-modal-accent, #7bdde3) 14%, transparent);
@@ -5686,10 +5693,17 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     #detailsModal .athlete-finder-row:hover{ background:rgba(246,244,237,.09); }
 }
 @media (max-width:768px){
-    #detailsModal .athlete-finder{ height:var(--finder-height); border-width:0; border-radius:0; box-shadow:none; }
+    #detailsModal .athlete-finder{ border-width:0; border-radius:0 0 16px 16px; }
     #detailsModal .athlete-finder-field{ padding:max(.6rem, env(safe-area-inset-top)) 14px .6rem; }
-    #detailsModal .athlete-finder-list{ padding-inline:8px; padding-bottom:env(safe-area-inset-bottom); }
+    #detailsModal .athlete-finder-list{ padding-inline:8px; padding-bottom:max(8px, env(safe-area-inset-bottom)); }
     #detailsModal .athlete-finder-row{ column-gap:.6rem; grid-template-columns:2.1rem 40px minmax(0, 1fr); }
+}
+/* Give enlarged names the full line under the rank and portrait. */
+@container finder (max-width:17em){
+    #detailsModal .athlete-finder-row{ grid-template-columns:auto 40px 1fr; gap:4px 10px; padding:8px; contain-intrinsic-block-size:auto 7em; }
+    #detailsModal .athlete-finder-text{ grid-column:1 / -1; }
+    #detailsModal .athlete-finder-field{ padding-inline:6px; gap:4px; }
+    #detailsModal #athleteFinderSearch{ padding-inline:8px; }
 }
 @media (prefers-reduced-motion:no-preference){
     #detailsModal .athlete-finder:popover-open{ animation:athlete-finder-in 180ms var(--lwc-ease, ease) both; }
@@ -5794,7 +5808,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
         padding-block:min(.6rem, 8px);
         row-gap:4px;
     }
-    #detailsModal .modal-sticky-header .sticky-athlete-name{ white-space:nowrap; }
+    #detailsModal .modal-sticky-header .sticky-athlete-name:not([aria-haspopup]){ white-space:nowrap; }
 }
 
 /* Leave room for the quote and the result on short screens. */
@@ -6027,8 +6041,15 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     #detailsModal .modal-content:not(.guess-mode) #athlete-profile{ padding-top:0; }
 }
 @media (max-width: 280px){
-    /* The pinned header still offers the other athlete. */
-    #detailsModal .modal-content > .athlete-steps > .athlete-return{ display:none; }
+    /* Keep search and comparison reachable at 200% zoom. When arrows
+       are present they get their own line above the main portrait. */
+    #detailsModal .modal-content > .athlete-steps{ gap:4px; }
+    #detailsModal .modal-content:not(.guess-mode) > .athlete-steps:not([hidden]):has(.athlete-find):has(.athlete-step:not([hidden])){
+        display:grid;
+        grid-template-columns:repeat(2, 44px);
+    }
+    #detailsModal .modal-content > .athlete-steps .athlete-find{ grid-column:2; }
+    #detailsModal .modal-content:not(.guess-mode):has(> .athlete-steps .athlete-find):has(.athlete-step:not([hidden])) #athlete-profile{ padding-top:100px; }
     /* At browser zoom, keep the portrait/name intact below the control row. */
     #detailsModal .modal-sticky-header{
         display:grid;
@@ -6046,8 +6067,14 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
         justify-content:center;
     }
 }
-@media (max-width: 230px){
-    #detailsModal .athlete-find{ display:none; }
+@media (max-width:230px){
+    #detailsModal .modal-content > .athlete-steps{ right:6px; }
+    #detailsModal #closeAthleteDetailsModal{ left:6px; }
+    #detailsModal .athlete-finder-field{ flex-wrap:wrap; }
+    #detailsModal #athleteFinderSearch{ order:1; flex-basis:100%; box-sizing:border-box; }
+    #detailsModal .athlete-finder-clear{ margin-inline-start:auto; }
+    #detailsModal .modal-content:not(.guess-mode) #athlete-profile{ padding-top:56px; }
+    #detailsModal .athlete-finder-empty{ margin:1rem 0; }
 }
 @media (prefers-reduced-motion: reduce){
     #detailsModal .modal-content,

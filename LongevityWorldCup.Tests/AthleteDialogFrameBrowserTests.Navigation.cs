@@ -124,6 +124,26 @@ public sealed partial class AthleteDialogFrameBrowserTests
     }
 
     [Fact]
+    public async Task Steps_StayWithinAnIndividualMemberSearchOnTheFlagBoard()
+    {
+        await using var context = await NewContextAsync(1280, 860, dark: true);
+        var page = await context.NewPageAsync();
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, "/leaderboard?group=flags");
+        var team = page.Locator("#flagLeaderboard .flag-team").First;
+        var member = team.Locator(".flag-athlete-link").First;
+        var path = await member.GetAttributeAsync("href");
+        var name = await member.Locator(".flag-athlete-name").EvaluateAsync<string>("e => e.firstChild.textContent");
+        await page.Locator("#athleteSearch").FillAsync(name);
+        await Assertions.Expect(team.Locator(".search-reason")).ToBeVisibleAsync();
+        await team.Locator("summary").ClickAsync();
+        await Assertions.Expect(member).ToHaveAttributeAsync("href", path!);
+        await member.ClickAsync();
+        await WaitForProfileAsync(page);
+        await Assertions.Expect(page.Locator("#detailsModal .athlete-step:visible")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator(".athlete-find")).ToBeVisibleAsync();
+    }
+
+    [Fact]
     public async Task Steps_FollowTheExpandedFlagTeamAndStopAtItsBoundary()
     {
         await using var context = await NewContextAsync(1280, 860, dark: true);
@@ -171,23 +191,59 @@ public sealed partial class AthleteDialogFrameBrowserTests
         await opener.ClickAsync();
         await WaitForProfileAsync(page);
         var controls = page.Locator(".modal-content > .athlete-steps");
-        await Assertions.Expect(controls.Locator("[data-step=next]")).ToBeEnabledAsync();
+        var arrows = page.Locator("#detailsModal .athlete-step:visible");
+        await Assertions.Expect(arrows).ToHaveCountAsync(0);
+        await page.Keyboard.PressAsync("ArrowRight");
+        await Assertions.Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/athlete/siim-land$"));
         await Assertions.Expect(controls.Locator(".athlete-return")).ToBeHiddenAsync();
 
         await controls.Locator(".athlete-find").ClickAsync();
         await Assertions.Expect(page.Locator("#athleteFinderSearch")).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator(".athlete-finder-row[aria-selected=true]")).ToContainTextAsync("Siim Land");
         await Assertions.Expect(page.Locator(".athlete-finder-row[aria-selected=true]")).ToBeInViewportAsync();
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(page.Locator(".athlete-finder-back")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(page.Locator("#athleteFinderSearch")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator(".athlete-finder-back")).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(page.Locator("#athleteFinder")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeVisibleAsync();
 
         await controls.Locator(".athlete-find").ClickAsync();
-        await page.Locator("#athleteFinderSearch").FillAsync("lustgarden");
+        var search = page.Locator("#athleteFinderSearch");
+        await search.FillAsync("michael");
+        await search.PressAsync("Enter");
+        await Assertions.Expect(search).ToBeFocusedAsync();
+        await search.FillAsync("lustgardn");
+        await Assertions.Expect(page.Locator(".athlete-finder-row")).ToHaveCountAsync(1);
+        await page.EvaluateAsync("""
+            () => {
+                window.removedOptions = 0;
+                new MutationObserver(records => {
+                    for (const change of records) window.removedOptions += change.removedNodes.length;
+                }).observe(document.getElementById('athleteFinderList'), { childList: true });
+            }
+            """);
+        await search.FillAsync("lustgarden");
+        Assert.Equal(0, await page.EvaluateAsync<int>("window.removedOptions"));
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => {
+                const list = document.getElementById('athleteFinderList');
+                const row = list.querySelector('.athlete-finder-row');
+                return list.scrollHeight <= list.clientHeight + 1 && list.scrollWidth <= list.clientWidth + 1
+                    && list.clientHeight <= row.offsetHeight + 32;
+            }
+            """));
         await page.Keyboard.PressAsync("Enter");
         await page.WaitForURLAsync("**/athlete/michael-lustgarten");
         await WaitForProfileAsync(page);
         Assert.False(await page.Locator("#detailsModal .modal-content").EvaluateAsync<bool>("content => content.classList.contains('guess-mode')"));
+
+        await Assertions.Expect(arrows).ToHaveCountAsync(0);
+        await page.Keyboard.PressAsync("ArrowLeft");
+        await Assertions.Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/athlete/michael-lustgarten$"));
 
         // Read partway into the results.
         await page.Locator("#detailsModal .modal-content").EvaluateAsync("content => content.scrollTop = document.getElementById('athlete-biomarkers').offsetTop - 70");
@@ -212,6 +268,39 @@ public sealed partial class AthleteDialogFrameBrowserTests
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
         Assert.Equal("/leaderboard?search=siim%20land", new Uri(page.Url).PathAndQuery);
         await Assertions.Expect(opener).ToBeFocusedAsync();
+        await opener.ClickAsync();
+        await WaitForProfileAsync(page);
+        await Assertions.Expect(controls.Locator(".athlete-return")).ToBeHiddenAsync();
+    }
+
+    [Theory]
+    [InlineData(195, 422, 100)]
+    [InlineData(320, 640, 200)]
+    public async Task Finder_NarrowViewportKeepsSearchAndReturnReachable(int width, int height, int textPercent)
+    {
+        await using var context = await NewContextAsync(width, height, dark: true);
+        var page = await OpenProfileAsync(context, Profile, "michael-lustgarten");
+        await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + '%'", textPercent);
+        var find = page.Locator(".modal-content > .athlete-steps .athlete-find");
+        await Assertions.Expect(find).ToBeVisibleAsync();
+        await find.ClickAsync();
+        await page.Locator("#athleteFinderSearch").FillAsync("siim lands");
+        var option = page.Locator(".athlete-finder-row");
+        await Assertions.Expect(option).ToHaveCountAsync(1);
+        Assert.True(await option.EvaluateAsync<bool>("""
+            option => [option, option.parentElement, option.closest('.athlete-finder')].every(element =>
+                element.scrollHeight <= element.clientHeight + 1 && element.scrollWidth <= element.clientWidth + 1)
+            """));
+        await option.ClickAsync();
+        await page.WaitForURLAsync("**/athlete/siim-land");
+        await WaitForProfileAsync(page);
+        await page.Locator("#detailsModal .modal-content").EvaluateAsync("el => el.scrollTop = el.scrollHeight / 2");
+        var flip = page.Locator("#modalStickyHeader .athlete-return");
+        await Assertions.Expect(flip).ToBeVisibleAsync();
+        Assert.True(await flip.EvaluateAsync<bool>("el => el.offsetWidth >= 44 && el.offsetHeight >= 44"));
+        await flip.ClickAsync();
+        await page.WaitForURLAsync("**/athlete/michael-lustgarten");
+        await Assertions.Expect(page.Locator("#athleteFinder")).ToBeHiddenAsync();
     }
 
     [Theory]
