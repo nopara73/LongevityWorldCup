@@ -1207,6 +1207,7 @@
         </div>
     </div>
     <!--FOOTER-->
+    <script src="{{ASSET_EDIT_PROFILE_TARGET_JS}}"></script>
     <script>
         let isEditProfileSubmitting = false;
         const profileFieldValidation = new Map();
@@ -1376,21 +1377,7 @@
             void window.focusProfileImageRecovery(upload, document.getElementById('changeProfilePicButtonError'));
         }
 
-        try {
-            const selectedAthleteJson = getSessionItem('selectedAthlete');
-            originalAthlete = selectedAthleteJson ? JSON.parse(selectedAthleteJson) : null;
-        } catch {
-            originalAthlete = null;
-        }
-
-        if (!isValidSelectedAthlete(originalAthlete)) {
-            removeSessionItem('selectedAthlete');
-            clearProfileDraft();
-            window.location.replace('/select-athlete');
-            originalAthlete = {};
-        }
-
-        const athlete = restoreProfileDraft(originalAthlete);
+        let athlete;
 
         function getAthleteDisplayName() {
             if (typeof athlete?.DisplayName === 'string' && athlete.DisplayName.trim()) {
@@ -1399,13 +1386,6 @@
 
             return typeof athlete?.Name === 'string' ? athlete.Name : '';
         }
-
-        // now that athlete is chosen, normalize PersonalLink on each
-        [originalAthlete, athlete].forEach(a => {
-            if (a.PersonalLink === null || a.PersonalLink === 'null') {
-                a.PersonalLink = '';
-            }
-        });
 
         function profileRequest(accountEmail) {
             return {
@@ -1466,6 +1446,16 @@
 
         document.addEventListener('DOMContentLoaded', () => window.LwcInitialView.run(async function () {
             await window.modulesReady;
+            originalAthlete = await resolveEditProfileAthlete();
+            if (!isValidSelectedAthlete(originalAthlete)) {
+                window.location.replace('/select-athlete');
+                return;
+            }
+            athlete = restoreProfileDraft(originalAthlete);
+            for (const profile of [originalAthlete, athlete]) {
+                if (profile.PersonalLink === null || profile.PersonalLink === 'null') profile.PersonalLink = '';
+            }
+
             const pendingSubmission = window.getPendingApplicationSubmission('edit-request');
             if (pendingSubmission && pendingSubmission.applicantName === originalAthlete.Name) {
                 showLoading();
