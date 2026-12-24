@@ -101,10 +101,15 @@ public sealed class WebPushShortcutBrowserTests(PlaywrightBrowserFixture browser
             }});
             """);
         var page = await context.NewPageAsync();
+        // Keep the cached switch actionable. After the initial grace period the slow
+        // check intentionally replaces it with a disabled spinner.
+        await page.Clock.InstallAsync();
+        await PauseBrowserClockAsync(page);
         await page.GotoAsync(App.BaseAddress + "events#webPushToggle");
         await page.WaitForFunctionAsync("() => !!window.release");
         var bell = page.Locator("#webPushToggle");
         await Assertions.Expect(bell).ToHaveAttributeAsync("aria-pressed", "true");
+        await Assertions.Expect(bell).ToBeEnabledAsync();
         await page.EvaluateAsync("""
             enabled => LwcWebPush.state(value => { value.enabled = enabled; value.revision++; })
             """, stillEnabled);
@@ -114,6 +119,7 @@ public sealed class WebPushShortcutBrowserTests(PlaywrightBrowserFixture browser
         await page.WaitForFunctionAsync("async () => (await LwcWebPush.state()).enabled === false",
             null, new() { Timeout = 5000 });
         Assert.Equal("off", await page.EvaluateAsync<string>("localStorage.lwcPush"));
+        await page.Clock.ResumeAsync();
         await page.EvaluateAsync("window.release()");
         await Assertions.Expect(bell).ToHaveAttributeAsync("aria-busy", "false");
         Assert.Equal(0, await page.EvaluateAsync<int>("window.subscribes"));

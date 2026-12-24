@@ -89,11 +89,12 @@ function canonicalizeBadgeLabel(label: unknown): string {
 
     const aliases: Readonly<Record<string, string>> = {
         'Age Reduction': 'Age reduction',
-        'Chronological Age - Oldest': 'Chronological age - oldest',
-        'Chronological Age - Youngest': 'Chronological age - youngest',
-        'PhenoAge - Lowest': 'Pheno Age - lowest',
+        'Chronological Age - Oldest': 'Chronological age – oldest',
+        'Chronological Age - Youngest': 'Chronological age – youngest',
+        'PhenoAge - Lowest': 'Pheno Age – lowest',
+        'PhenoAge - lowest': 'Pheno Age – lowest',
         'PhenoAge Best Improvement': 'Pheno Age best improvement',
-        'Bortz Age - Lowest': 'Bortz Age - lowest',
+        'Bortz Age - Lowest': 'Bortz Age – lowest',
         'Bortz Age Best Improvement': 'Bortz Age best improvement',
         'Pheno Pace of Aging': 'Pheno pace of aging',
         'Bortz Pace of Aging': 'Bortz pace of aging',
@@ -104,6 +105,7 @@ function canonicalizeBadgeLabel(label: unknown): string {
         'Crowd - Age Gap (Chrono−Crowd)': 'Crowd – age gap (chrono−crowd)',
         'Crowd Age - lowest': 'Crowd Age – lowest',
         'Crowd Age - Lowest': 'Crowd Age – lowest',
+        'Crowd - Lowest Crowd Age': 'Crowd Age – lowest',
         'Crowd - lowest crowd age': 'Crowd Age – lowest',
         'First Applicants': 'First applicants',
         'Perfect Application': 'Perfect application'
@@ -1192,10 +1194,10 @@ function placeBadgeTip(tip: HTMLElement, badge: HTMLElement): void {
     const belowRoom = bottomEdge - belowTop - edge;
     const below = tipRect.height > aboveRoom && belowRoom > aboveRoom;
     const room = below ? belowRoom : aboveRoom;
-    // A keyboard, bottom inset or clipped profile can leave more room beside the badge.
+    // A short viewport can leave more room beside the badge, including at page zoom.
     const deviceLimitsBottom = bottomEdge < view.bottom
         || (window.visualViewport?.height ?? window.innerHeight) < window.innerHeight - 0.5;
-    if ((frame || deviceLimitsBottom) && badgeTipMode === 'card' && tipRect.height > room) {
+    if (badgeTipMode === 'card' && tipRect.height > room) {
         const rightSpace = rightEdge - rect.right - gap;
         const leftSpace = rect.left - gap - leftEdge;
         const onRight = rightSpace >= tipRect.width || (leftSpace < tipRect.width && rightSpace >= leftSpace);

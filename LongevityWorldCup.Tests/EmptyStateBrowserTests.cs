@@ -98,7 +98,6 @@ public sealed class EmptyStateBrowserTests(PlaywrightBrowserFixture browserFixtu
             }); }
             """;
         const string arrival = "() => Promise.race([window.reviewArrival, new Promise((_, reject) => setTimeout(() => reject(new Error('No empty state arrived.')), 15000))])";
-        const string gesturesOnBody = "e => e.querySelector('.lwc-empty__float').getAnimations().filter(a => !(a instanceof CSSAnimation || a instanceof CSSTransition)).length";
         for (var i = 0; i < 3; i++)
         {
             await page.EvaluateAsync(watchArrival, new[] { ".no-results-empty-state", ".no-results-empty-state .show-all-athletes-btn" });
@@ -117,8 +116,12 @@ public sealed class EmptyStateBrowserTests(PlaywrightBrowserFixture browserFixtu
                 }
                 """);
             await search.PressSequentiallyAsync("qq");
-            await page.WaitForFunctionAsync("() => document.querySelector('.no-results-empty-state .lwc-empty__float').getAnimations().some(a => !(a instanceof CSSAnimation || a instanceof CSSTransition))");
-            Assert.Equal(1, await host.EvaluateAsync<int>(gesturesOnBody));
+            // Count in the frame that sees the shake. It can finish before another browser round trip.
+            await using var gestures = await page.WaitForFunctionAsync("""
+                () => window.reviewEmptyHost.querySelector('.lwc-empty__float').getAnimations()
+                    .filter(a => !(a instanceof CSSAnimation || a instanceof CSSTransition)).length
+                """);
+            Assert.Equal(1, await gestures.JsonValueAsync<int>());
             Assert.Equal(1, await page.EvaluateAsync<int>("window.shakeCount"));
             Assert.True(await host.EvaluateAsync<bool>("e => e === window.reviewEmptyHost && !e.classList.contains('lwc-empty--enter')"));
             // The button leaves with the empty state; the keyboard continues from the search.

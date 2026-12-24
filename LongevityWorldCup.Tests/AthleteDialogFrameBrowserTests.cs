@@ -134,6 +134,34 @@ public sealed partial class AthleteDialogFrameBrowserTests(
     }
 
     [Fact]
+    public async Task EditLink_FollowsTheRememberedProfileAcrossStepsAndTabs()
+    {
+        await using var context = await NewContextAsync(390, 844, dark: true);
+        var page = await context.NewPageAsync();
+        await page.AddInitScriptAsync("localStorage.selectedAthleteName = 'Michael Lustgarten'");
+        await page.GotoAsync("/athlete/michael-lustgarten");
+        await WaitForProfileAsync(page);
+        var edit = page.Locator("#editOwnProfile");
+        await Assertions.Expect(edit).ToBeVisibleAsync();
+        await Assertions.Expect(edit).ToHaveAttributeAsync("href", "/edit-profile#athlete=michael_lustgarten");
+        await page.Keyboard.PressAsync("ArrowRight");
+        await Assertions.Expect(edit).ToBeHiddenAsync();
+        await WaitForProfileAsync(page);
+        await Assertions.Expect(edit).ToBeHiddenAsync();
+        await page.Keyboard.PressAsync("ArrowLeft");
+        await Assertions.Expect(edit).ToBeVisibleAsync();
+
+        var other = await context.NewPageAsync();
+        await other.GotoAsync("/health");
+        await other.EvaluateAsync("localStorage.selectedAthleteName = 'Aaron'");
+        await Assertions.Expect(edit).ToBeHiddenAsync();
+        await other.EvaluateAsync("localStorage.selectedAthleteName = 'Michael Lustgarten'");
+        await Assertions.Expect(edit).ToBeVisibleAsync();
+        await other.EvaluateAsync("localStorage.removeItem('selectedAthleteName')");
+        await Assertions.Expect(edit).ToBeHiddenAsync();
+    }
+
+    [Fact]
     public async Task Steps_StayOutOfTheGuessingGame()
     {
         var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
