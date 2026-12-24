@@ -5852,6 +5852,8 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     outline:none;
     box-shadow:0 0 0 3px rgba(246,244,237,.28), 0 6px 16px rgba(0,0,0,.42);
 }
+/* Keep the link's hit area without a second frame around the dashed flag. */
+#detailsModal .portrait-flag:has(> .fi-cyberspace){ border-color:transparent; }
 
 #detailsModal #athleteName{ margin-top:1.35rem; }
 
