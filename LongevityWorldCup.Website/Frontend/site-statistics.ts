@@ -2318,7 +2318,7 @@
         }
         if (tab === challengeDiagnosticsTab) return events.filter(e => e.flow === "challenge");
         if (tab === reliabilityDiagnosticsTab) return frictionEvents(events);
-        if (tab === reviewDiagnosticsTab) return events.filter(e => e.flow === "application" || /application|payment|review/.test(e.eventName));
+        if (tab === reviewDiagnosticsTab) return events.filter(e => e.flow === "application" || /(?:^|_)(?:application|payment|review)(?:_|$)/.test(e.eventName));
         if (tab === publicEventsDiagnosticsTab) return events.filter(e => /event|highlight|athlete_profile|league/.test(e.eventName));
         return events;
     }

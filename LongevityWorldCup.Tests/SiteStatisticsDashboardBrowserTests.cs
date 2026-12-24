@@ -329,6 +329,26 @@ public sealed class SiteStatisticsDashboardBrowserTests(
     }
 
     [Fact]
+    public async Task Dashboard_ReviewQueueExcludesCalculatorRankPreviewsFromSessionsAndExport()
+    {
+        using var client = new HttpClient { BaseAddress = App.BaseAddress };
+        await PostEventAsync(client, "rank_preview_requested", "pheno", "calculator-only", "/pheno-age", "rank_preview", "requested");
+        await PostEventAsync(client, "rank_preview_rendered", "bortz", "applicant", "/bortz-age", "rank_preview", "rendered");
+        await PostEventAsync(client, "application_review_opened", "application", "applicant", "/review", "application_review", "opened");
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString(), AcceptDownloads = true });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/internal/site-statistics.html?tab=Review+Queue+Diagnostics");
+
+        var details = page.Locator("#detailSections");
+        await Assertions.Expect(details).ToContainTextAsync("application_review_opened");
+        await Assertions.Expect(details).Not.ToContainTextAsync("rank_preview");
+        var download = await page.RunAndWaitForDownloadAsync(() => page.Locator("#statsExport").ClickAsync());
+        var rows = await File.ReadAllLinesAsync((await download.PathAsync())!);
+        Assert.Equal("application_review_opened", Assert.Single(rows.Skip(1)).Split(',')[3]);
+    }
+
+    [Fact]
     public async Task Dashboard_FrictionRowKeepsItsStepAcrossSamplesLinksAndExport()
     {
         using var client = new HttpClient { BaseAddress = App.BaseAddress };
