@@ -26,7 +26,8 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         await page.Keyboard.PressAsync("Escape");
         await page.EvaluateAsync("() => history.replaceState({}, '', '/league/pheno')");
         await page.Locator("#leaderboardTitle [data-lwc-share]").ClickAsync();
-        Assert.StartsWith(view == "pheno" ? "/og/league/pheno.png?v=" : "/og/leaderboard.png?path=%2Fleague%2Fpheno", await page.Locator(".lwc-share__preview img").GetAttributeAsync("src"));
+        await ExpectPreviewAsync(page);
+        Assert.StartsWith("/og/league/pheno.png?v=", await page.Locator(".lwc-share__preview img").GetAttributeAsync("src"));
         Assert.Equal("https://longevityworldcup.com/league/pheno", await SharedUrlAsync(page));
     }
 
@@ -35,14 +36,23 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
     {
         await using var context = await ContextAsync();
         var page = await context.NewPageAsync();
-        await OpenPageAsync(page, "/leaderboard");
-        foreach (var selection in new[] { "league", "flag", "view", "search" })
+        var previews = new List<Uri>();
+        page.Request += (_, request) =>
         {
+            var uri = new Uri(request.Url);
+            if (uri.AbsolutePath == "/og/leaderboard/preview") previews.Add(uri);
+        };
+        await OpenPageAsync(page, "/leaderboard");
+        Assert.Empty(previews);
+        foreach (var selection in new[] { "league", "flag", "view", "search", "multi" })
+        {
+            previews.Clear();
             await page.EvaluateAsync("""
                 selection => {
                     for (const input of document.querySelectorAll('.filter-section input[type=checkbox]')) input.checked = false;
                     if (selection === 'league') [...document.querySelectorAll('input[name=division]')].find(e => e.value.toLowerCase().startsWith('women')).checked = true;
-                    if (selection === 'flag') document.querySelector('input[name=flag][value=Hungary]').checked = true;
+                    if (selection === 'flag' || selection === 'multi') document.querySelector('input[name=flag][value=Hungary]').checked = true;
+                    if (selection === 'multi') document.querySelector('input[name=flag][value=Germany]').checked = true;
                     const radio = document.querySelector('input[name=leaderboardView][value=' + (selection === 'view' ? 'pheno' : 'ultimate') + ']');
                     radio.checked = true;
                     document.getElementById('athleteSearch').value = selection === 'search' ? 'Michael & PhD' : '';
@@ -53,6 +63,13 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
             Assert.NotEqual("/leaderboard", path);
             await page.Locator("#leaderboardTitle [data-lwc-share]").ClickAsync();
             Assert.Equal("https://longevityworldcup.com" + path, await SharedUrlAsync(page));
+            await AssertPageImageAsync(page, path);
+            var preview = Assert.Single(previews);
+            if (selection == "search")
+            {
+                Assert.Contains("preview=neutral", preview.Query);
+                Assert.DoesNotContain("Michael", preview.Query);
+            }
             var title = await page.TitleAsync();
             Assert.Equal(title, await page.Locator(".lwc-share__destination[data-network=email]").EvaluateAsync<string>("a => new URL(a.href).searchParams.get('subject')"));
             await page.Keyboard.PressAsync("Escape");
@@ -161,6 +178,7 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         var sharedResult = shared.Query.TrimStart('?').Split('&').Select(pair => pair.Split('=')).ToDictionary(pair => pair[0], pair => pair[1]);
         Assert.Equal(path == "/pheno-age" ? new[] { "age", "gap" } : new[] { "age", "gap", "pheno", "phenoGap" }, sharedResult.Keys);
         Assert.Equal((await page.Locator("#animatedAge").InnerTextAsync()).Trim(), sharedResult["age"]);
+        await AssertPageImageAsync(page, shared.PathAndQuery);
         Assert.StartsWith("/og/result" + path + ".png?" + shared.Query.TrimStart('?'),
             await page.Locator(".lwc-share__preview img").GetAttributeAsync("src"));
         await ExpectPreviewAsync(page);
@@ -222,6 +240,7 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         await ExpectPreviewAsync(page);
         Assert.Equal(1, requests);
         var first = await SharedUrlAsync(page);
+        await AssertPageImageAsync(page, new Uri(first).PathAndQuery);
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(share).ToBeFocusedAsync();
         Assert.True(await page.EvaluateAsync<bool>("""
@@ -237,7 +256,9 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         await Assertions.Expect(share).ToBeEnabledAsync();
         await share.ClickAsync();
         await ExpectPreviewAsync(page);
-        Assert.NotEqual(first, await SharedUrlAsync(page));
+        var second = await SharedUrlAsync(page);
+        Assert.NotEqual(first, second);
+        await AssertPageImageAsync(page, new Uri(second).PathAndQuery);
         Assert.Equal(2, requests);
     }
 
@@ -638,6 +659,18 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         await page.BringToFrontAsync();
         await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, path);
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+    }
+
+    private async Task AssertPageImageAsync(IPage page, string path)
+    {
+        using var client = App.CreateClient();
+        var html = await client.GetStringAsync(path);
+        var tag = System.Text.RegularExpressions.Regex.Match(html, """<meta property="og:image" content="([^"]+)"\s*/?>""");
+        Assert.True(tag.Success);
+        var image = new Uri(System.Net.WebUtility.HtmlDecode(tag.Groups[1].Value));
+        Assert.Contains("v=", image.Query);
+        await Assertions.Expect(page.Locator(".lwc-share__preview.is-loaded img")).ToHaveAttributeAsync("src", image.PathAndQuery,
+            new() { Timeout = 30000 });
     }
 
     private static Task ExpectPreviewAsync(IPage page) => page.WaitForFunctionAsync(

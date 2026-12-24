@@ -38,6 +38,24 @@ public sealed class BioageResultCardTests(TestWebApplicationFactory factory)
         Assert.Equal((1200, 630), (info.Width, info.Height));
     }
 
+    [Fact]
+    public async Task SharedArtworkRevisionKeepsDifferentResultsSeparate()
+    {
+        using var client = factory.CreateClient();
+        var first = new Uri(Meta(await client.GetStringAsync("/pheno-age?age=31.8&gap=-9.2"), "og:image"));
+        var second = new Uri(Meta(await client.GetStringAsync("/pheno-age?age=32.8&gap=-8.2"), "og:image"));
+        var revision = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(first.Query)["v"].ToString();
+        Assert.NotEmpty(revision);
+        var calculator = await client.GetStringAsync("/pheno-age");
+        Assert.Contains($"data-result-version=\"{revision}\"", calculator);
+        Assert.EndsWith("&v=" + revision, second.Query);
+        var firstImage = await client.GetByteArrayAsync(first.PathAndQuery);
+        Assert.NotEqual(firstImage, await client.GetByteArrayAsync(second.PathAndQuery));
+        Assert.Equal(firstImage, await client.GetByteArrayAsync(first.PathAndQuery));
+        using var stale = await client.GetAsync(first.PathAndQuery.Replace(revision, "stale"));
+        Assert.True(stale.Headers.CacheControl?.MustRevalidate);
+    }
+
     [Theory]
     [InlineData("/pheno-age?age=31.8")]
     [InlineData("/pheno-age?age=abc&gap=1")]

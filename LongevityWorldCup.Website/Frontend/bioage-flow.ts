@@ -3253,7 +3253,7 @@ interface Window {
         }
         const years = resultElement.querySelector<HTMLElement>('[data-bioage-result-difference]')?.textContent?.trim() || 'years';
         setAttributeIfChanged(trigger, 'data-share-url', `${page}?${query}`);
-        setAttributeIfChanged(trigger, 'data-share-image', `/og/result/${clock}-age.png?${query}`);
+        setAttributeIfChanged(trigger, 'data-share-image', `/og/result/${clock}-age.png?${query}&v=${trigger.dataset['resultVersion']}`);
         setAttributeIfChanged(trigger, 'data-share-title', `${clock === 'pheno' ? 'Pheno Age' : 'Bortz Age'} ${age.toFixed(1)} · ${years}`);
         if (trigger.disabled) trigger.disabled = false;
     }

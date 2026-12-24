@@ -93,15 +93,22 @@ interface Window {
 
     const boardParameters = new Set(["filters", "view", "search", "group", "sort", "dir", "then", "thenDir", "redact", "redacted", "guessmyage"]);
 
-    function imageForUrl(url: URL): string | null {
+    const boardPreview = "/og/leaderboard/preview?";
+
+    function previewForUrl(url: URL): string | null {
         const path = url.pathname;
         const athlete = path.match(/^\/athlete\/([^/]+)$/);
         if (athlete) return `/og/athlete/${athlete[1]}.png`;
         if (path === "/leaderboard" || path.startsWith("/league/") || path.startsWith("/flag/")
             || (path === "/" && [...url.searchParams.keys()].some(key => boardParameters.has(key)))) {
             const query = new URLSearchParams({ path });
-            for (const [key, value] of url.searchParams) if (boardParameters.has(key)) query.set(key, value);
-            return "/og/leaderboard.png?" + query.toString();
+            for (const [key, value] of url.searchParams) {
+                // A search always uses neutral artwork. Keep the text out of preview requests.
+                if (key === "search") {
+                    if (value.trim()) query.set("preview", "neutral");
+                } else if (boardParameters.has(key)) query.set(key, value);
+            }
+            return boardPreview + query.toString();
         }
         if (path === "/pheno-age" || path === "/bortz-age") return `/og/page${path}.png`;
         if (path === "/") return "/og/page/home.png";
@@ -109,13 +116,13 @@ interface Window {
     }
 
     // History changes when filters change. The server metadata belongs to the original navigation.
-    const documentImage = imageForUrl(new URL(performance.getEntriesByType("navigation")[0]?.name || window.location.href));
+    const documentPreview = previewForUrl(new URL(performance.getEntriesByType("navigation")[0]?.name || window.location.href));
 
     function cardKind(url: URL, image: string | null, leaderboard: boolean): string {
         if (image?.startsWith("/og/athlete/")) return "athlete";
         if (image?.startsWith("/og/page/")) return "page";
         if (image?.startsWith("/og/result/")) return "result";
-        if (!image?.startsWith("/og/leaderboard.png") && !image?.startsWith("/og/league/")) return "generic";
+        if (!image?.startsWith(boardPreview) && !image?.startsWith("/og/leaderboard.png") && !image?.startsWith("/og/league/")) return "generic";
         const emblem = leaderboard ? document.querySelector(".league-emblem") : null;
         if (emblem) return emblem.getAttribute("data-share-card") || "board";
         return url.pathname.startsWith("/flag/") ? "flag" : "board";
@@ -139,12 +146,12 @@ interface Window {
         }
 
         const title = data["shareTitle"] || (leaderboard ? document.title : meta("og:title")) || document.title;
-        const routeImage = imageForUrl(url);
+        const routeImage = previewForUrl(url);
         const metadataImage = localImage(meta("og:image"));
         // Keep the server's signed card when it still represents this selection.
         const originalShareUrl = new URL(meta("og:url") || canonical || window.location.pathname, canonicalOrigin());
         const sameSelection = (originalShareUrl.pathname === url.pathname && originalShareUrl.search === url.search)
-            || (leaderboard && routeImage === documentImage);
+            || (leaderboard && routeImage === documentPreview);
         const selectedImage = metadataImage && (sameSelection || !routeImage) ? metadataImage : routeImage;
         const image = localImage(data["shareImage"] || "") || selectedImage;
         return {
@@ -381,27 +388,34 @@ interface Window {
 
     // ---- Preview --------------------------------------------------------------
 
-    // Resolve only the requested row. The press and the sheet share one lookup,
-    // while a later opening can pick up a correction at the same public URL.
-    const pendingPreviews = new WeakMap<HTMLElement, Promise<string>>();
+    // One lookup per interaction. Leaderboard filters can change on the same button.
+    const pendingPreviews = new WeakMap<HTMLElement, { lookup: string; request: Promise<string> }>();
 
-    async function currentImage(base: string): Promise<string> {
-        if (!base.startsWith("/og/")) throw new Error("Invalid preview");
-        const response = await fetch(base + "/preview", { cache: "no-store", signal: AbortSignal.timeout(10000) });
+    async function currentImage(lookup: string): Promise<string> {
+        if (!lookup.startsWith("/og/")) throw new Error("Invalid preview");
+        const response = await fetch(lookup, { cache: "no-store", signal: AbortSignal.timeout(10000) });
         if (!response.ok) throw new Error("Preview unavailable");
         const { imageUrl } = await response.json();
         const url = new URL(imageUrl, location.origin);
-        if (url.origin !== location.origin || url.pathname !== base + ".png" || !url.searchParams.get("v"))
+        const validPath = lookup.startsWith(boardPreview)
+            ? url.pathname === "/og/leaderboard.png" || url.pathname === "/assets/og-image.png" || /^\/og\/league\/[\w-]+\.png$/.test(url.pathname)
+            : url.pathname === lookup.replace(/\/preview$/, ".png");
+        if (url.origin !== location.origin || !validPath || !url.searchParams.get("v"))
             throw new Error("Invalid preview");
         return url.pathname + url.search;
     }
 
     function previewImage(trigger: HTMLElement, payload: LwcSharePayload, opening: boolean): string | Promise<string> | null {
         const base = trigger.dataset["sharePreview"];
-        if (!base) return payload.image;
-        const request = pendingPreviews.get(trigger) ?? currentImage(base);
+        const lookup = base ? base + "/preview" : payload.image?.startsWith(boardPreview) ? payload.image : null;
+        if (!lookup) {
+            pendingPreviews.delete(trigger);
+            return payload.image;
+        }
+        const pending = pendingPreviews.get(trigger);
+        const request = pending?.lookup === lookup ? pending.request : currentImage(lookup);
         if (opening) pendingPreviews.delete(trigger);
-        else pendingPreviews.set(trigger, request);
+        else pendingPreviews.set(trigger, { lookup, request });
         return request;
     }
 
@@ -817,7 +831,7 @@ interface Window {
             const image = previewImage(trigger, payload, false);
             if (typeof image === "string") void warm(image).catch(() => {});
             else if (image) void image.then(warm).catch(() => {
-                if (pendingPreviews.get(trigger) === image) pendingPreviews.delete(trigger);
+                if (pendingPreviews.get(trigger)?.request === image) pendingPreviews.delete(trigger);
             });
         });
     }

@@ -53,16 +53,19 @@ public sealed class BioageResultOgImageService
 
     public bool IsConfigured => File.Exists(_logoPath) && _fonts.Exist;
 
-    public string Version(BioageResultCard card)
+    // The URL already contains every displayed value. Expose the artwork revision to
+    // the calculator so it can share that exact URL without sending a lookup first.
+    public string ArtworkVersion()
     {
         var logoTicks = File.Exists(_logoPath) ? File.GetLastWriteTimeUtc(_logoPath).Ticks : 0L;
-        var raw = string.Join("|", "bioage-result-v2", card.Path,
-            logoTicks.ToString(CultureInfo.InvariantCulture), _fonts.Ticks);
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant()[..12];
+        return Hash(string.Join("|", "bioage-result-v2", logoTicks.ToString(CultureInfo.InvariantCulture), _fonts.Ticks));
     }
 
+    private static string Hash(string value) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant()[..12];
+
     public string ImageUrl(string siteBaseUrl, BioageResultCard card) =>
-        $"{siteBaseUrl}/og/result/{card.Slug}.png?{card.Query}&v={Version(card)}";
+        $"{siteBaseUrl}/og/result/{card.Slug}.png?{card.Query}&v={ArtworkVersion()}";
 
     public async Task<string?> EnsureRenderedImageAsync(BioageResultCard card, CancellationToken ct = default)
     {
@@ -70,7 +73,7 @@ public sealed class BioageResultOgImageService
             return null;
 
         Directory.CreateDirectory(_outputDir);
-        var outputPath = IOPath.Combine(_outputDir, $"{card.Slug}-{Version(card)}.png");
+        var outputPath = IOPath.Combine(_outputDir, $"{card.Slug}-{Hash(ImageUrl("", card))}.png");
         if (File.Exists(outputPath))
             return outputPath;
 

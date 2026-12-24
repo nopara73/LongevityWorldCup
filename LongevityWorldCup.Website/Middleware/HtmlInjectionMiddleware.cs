@@ -180,6 +180,11 @@ namespace LongevityWorldCup.Website.Middleware
                     var ageVisualization = await ReadPartialAsync("age-visualization.html",
                         bodyContent.Contains("<!--AGE-VISUALIZATION-->", StringComparison.Ordinal) || leaderboardContent.Contains("<!--AGE-VISUALIZATION-->", StringComparison.Ordinal));
                     var seo = GetSeoMeta(context);
+                    if (CalculatorPages.ContainsKey(seo.CanonicalPath))
+                    {
+                        var cards = context.RequestServices.GetRequiredService<BioageResultOgImageService>();
+                        bodyContent = bodyContent.Replace("{{BIOAGE_RESULT_VERSION}}", cards.ArtworkVersion(), StringComparison.Ordinal);
+                    }
                     if (seo.SharedResult is { } result)
                     {
                         var alt = result.PhenoLine is { } pheno ? $"{result.Title} · {pheno}" : result.Title;

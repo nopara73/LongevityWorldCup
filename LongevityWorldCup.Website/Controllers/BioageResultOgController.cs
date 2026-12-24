@@ -23,7 +23,7 @@ public sealed class BioageResultOgController(BioageResultOgImageService cards) :
         if (string.IsNullOrWhiteSpace(path) || !System.IO.File.Exists(path))
             return NotFound();
 
-        Response.Headers.CacheControl = Request.Query["v"] == cards.Version(card)
+        Response.Headers.CacheControl = Request.Query["v"] == cards.ArtworkVersion()
             ? "public, max-age=31536000, immutable"
             : "public, max-age=0, must-revalidate";
         return PhysicalFile(path, "image/png");
