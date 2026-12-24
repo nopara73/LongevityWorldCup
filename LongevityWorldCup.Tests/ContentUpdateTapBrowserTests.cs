@@ -70,6 +70,52 @@ public sealed class ContentUpdateTapBrowserTests(PlaywrightBrowserFixture browse
         await Assertions.Expect(preview).ToBeHiddenAsync();
     }
 
+    [Fact]
+    public async Task FailedPortraitAndFallbackDoNotDisplaceAPressedRank()
+    {
+        await using var context = await ContextAsync();
+        await RouteAthleteFixtureAsync(context, athletes =>
+        {
+            // Established athletes without a rank marker have no extra image wrapper.
+            foreach (var athlete in athletes.OfType<System.Text.Json.Nodes.JsonObject>())
+            {
+                athlete["IsNew"] = false;
+                athlete["Placements"] = null;
+                athlete["ProfilePicLeaderboardThumb"] = athlete["ProfilePicThumb"] = null;
+                athlete["ProfilePic"] = "/delayed-portrait.webp";
+            }
+        });
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/delayed-portrait.webp", async route =>
+        {
+            await release.Task;
+            await route.AbortAsync();
+        });
+        await context.RouteAsync("**/assets/HdLogo_thumb_sm.png*", route => route.AbortAsync());
+        try
+        {
+            var page = await context.NewPageAsync();
+            await page.GotoAsync("/leaderboard", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+            var rows = page.Locator("tr[data-athlete-name]:visible");
+            var photo = rows.First.Locator("img.portrait");
+            var row = rows.Nth(4);
+            var href = await row.Locator(".athlete-name").EvaluateAsync<string>("e => e.href");
+            await row.EvaluateAsync("async e => { await document.fonts.ready; e.scrollIntoView({block:'center', behavior:'instant'}); }");
+            var before = (await photo.BoundingBoxAsync())!;
+            await TapDuringUpdateAsync(row.Locator(".rank-td"), async () =>
+            {
+                release.TrySetResult();
+                await page.WaitForFunctionAsync("""
+                    img => img.classList.contains('portrait-fallback') && img.complete && !img.naturalWidth
+                    """, await photo.ElementHandleAsync());
+            });
+            await Assertions.Expect(page.Locator("#leaderboard-peek .lb-peek-top")).ToHaveAttributeAsync("href", href);
+            Assert.Equal(before.Height, (await photo.BoundingBoxAsync())!.Height);
+        }
+        finally { release.TrySetResult(); }
+    }
+
     [Theory]
     [InlineData("/leaderboard", "**/api/data/athletes")]
     [InlineData("/events", "**/api/events")]
