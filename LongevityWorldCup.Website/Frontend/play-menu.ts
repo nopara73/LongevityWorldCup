@@ -1195,7 +1195,18 @@
             window.addEventListener('storage', event => {
                 if (!event.key || event.key === 'selectedAthleteName' || event.key === 'hasApplication') refreshPlayStart();
             });
-            window.addEventListener('pageshow', event => { if (event.persisted) refreshPlayStart(); });
+            window.addEventListener('pageshow', event => {
+                if (!event.persisted) return;
+                refreshPlayStart();
+                // Back can restore an older dashboard without a popstate. Its commands
+                // use this tab's confirmed athlete, even if another tab changed PLAY.
+                if (activePlayPanelName === 'dashboard' && getPlayPanelNameForPath() === 'dashboard') {
+                    const confirmed = flow.getStoredSelectedAthlete();
+                    if (!confirmed || confirmed.Name !== requireAthleteSelection().getCurrentAthlete()?.Name) {
+                        showPanelForCurrentUrl();
+                    }
+                }
+            });
             window.LwcFlowActionDock?.refreshNow?.();
 
             newBtn.addEventListener('click', () => showPlayPanel('join', { historyMode: 'push' }));
