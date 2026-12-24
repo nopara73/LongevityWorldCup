@@ -114,6 +114,16 @@ public sealed class EditProfileApplyFamilyBrowserTests(
         Assert.True(layout[5] <= 1 && layout[6] > 0, $"{scenario}: Back and Submit should share one row, Back first.");
         Assert.True(layout[8] - layout[7] is >= 14 and <= 30, $"{scenario}: Submit should run to the band's inner edge ({layout[8] - layout[7]}px).");
         await ExpectNoHorizontalOverflowAsync(page);
+
+        if (width == 1440)
+        {
+            await page.Locator("#flagDisplayInput").FillAsync("Canada");
+            await RefreshDockAsync(page);
+            Assert.True(await page.EvaluateAsync<bool>("""
+                () => document.documentElement.scrollHeight <= innerHeight + 1
+                    && !document.querySelector('.edit-profile-actions').classList.contains('flow-action-stack--docked')
+                """), "The flag and a short motivation should fit with both previous values and the actions in the card.");
+        }
     }
 
     [Theory]
