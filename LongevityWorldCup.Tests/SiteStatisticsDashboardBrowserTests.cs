@@ -329,6 +329,26 @@ public sealed class SiteStatisticsDashboardBrowserTests(
     }
 
     [Fact]
+    public async Task Dashboard_ReviewQueueExcludesCalculatorRankPreviewsFromSessionsAndExport()
+    {
+        using var client = new HttpClient { BaseAddress = App.BaseAddress };
+        await PostEventAsync(client, "rank_preview_requested", "pheno", "calculator-only", "/pheno-age", "rank_preview", "requested");
+        await PostEventAsync(client, "rank_preview_rendered", "bortz", "applicant", "/bortz-age", "rank_preview", "rendered");
+        await PostEventAsync(client, "application_review_opened", "application", "applicant", "/review", "application_review", "opened");
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString(), AcceptDownloads = true });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/internal/site-statistics.html?tab=Review+Queue+Diagnostics");
+
+        var details = page.Locator("#detailSections");
+        await Assertions.Expect(details).ToContainTextAsync("application_review_opened");
+        await Assertions.Expect(details).Not.ToContainTextAsync("rank_preview");
+        var download = await page.RunAndWaitForDownloadAsync(() => page.Locator("#statsExport").ClickAsync());
+        var rows = await File.ReadAllLinesAsync((await download.PathAsync())!);
+        Assert.Equal("application_review_opened", Assert.Single(rows.Skip(1)).Split(',')[3]);
+    }
+
+    [Fact]
     public async Task Dashboard_FrictionRowKeepsItsStepAcrossSamplesLinksAndExport()
     {
         using var client = new HttpClient { BaseAddress = App.BaseAddress };
@@ -390,6 +410,34 @@ public sealed class SiteStatisticsDashboardBrowserTests(
         await Assertions.Expect(samples).ToContainTextAsync("onboarding_page_viewed");
         await Assertions.Expect(page.Locator("#sessionTimeline")).ToContainTextAsync("calculator_started");
         Assert.Equal("onboarding_page_viewed", await ExportSingleEventAsync());
+    }
+
+    [Fact]
+    public async Task Dashboard_OnlyOnboardingUsesItsRememberedCalculatorForTheDrilldown()
+    {
+        using var client = new HttpClient { BaseAddress = App.BaseAddress };
+        await PostEventAsync(client, "calculator_validation_failed", "pheno", "pheno-session", "/pheno-age", "calculator", "failed", step: "glucose");
+        await using var context = await Browser.NewContextAsync(new() { BaseURL = App.BaseAddress.ToString() });
+        await BrowserTestApp.RouteExternalResourcesAsync(context);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/internal/site-statistics.html?tab=Onboarding+Diagnostics&selectedFlow=bortz");
+        var breadcrumb = page.Locator("#drilldownBreadcrumb");
+        await Assertions.Expect(breadcrumb).ToContainTextAsync("bortz age");
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Reliability Diagnostics" }).ClickAsync();
+        await page.Locator("#primaryFunnel").GetByText("Calculator validation").ClickAsync();
+        await Assertions.Expect(breadcrumb).ToHaveTextAsync("Reliability Diagnostics / Calculator validation");
+        await page.Locator("#statsFlow").SelectOptionAsync("pheno");
+        await Assertions.Expect(breadcrumb).ToHaveTextAsync("Reliability Diagnostics / pheno age / Calculator validation");
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator("#eventSamples")).ToContainTextAsync("glucose");
+        await Assertions.Expect(breadcrumb).ToHaveTextAsync("Reliability Diagnostics / pheno age / Calculator validation");
+
+        await page.Locator("#statsFlow").SelectOptionAsync("all");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Challenge Diagnostics" }).ClickAsync();
+        await Assertions.Expect(breadcrumb).ToHaveTextAsync("Challenge Diagnostics / all events");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Onboarding Diagnostics" }).ClickAsync();
+        await Assertions.Expect(breadcrumb).ToHaveTextAsync("Onboarding Diagnostics / bortz age / all events");
     }
 
     [Fact]
