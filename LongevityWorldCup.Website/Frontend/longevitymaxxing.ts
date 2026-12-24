@@ -9092,6 +9092,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         athleteDirectoryState = "loading";
         athleteSelectors.forEach(selector => selector.refreshDirectory());
         athleteDirectoryPromise = requestJson("/api/data/athletes", { headers: { "Accept": "application/json" } })
+            .finally(() => window.LwcTouch?.waitForPress?.())
             .then(data => {
                 if (!Array.isArray(data)) throw new Error("Invalid athlete directory");
                 return data;

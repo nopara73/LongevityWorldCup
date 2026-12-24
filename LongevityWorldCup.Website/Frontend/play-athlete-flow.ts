@@ -1032,6 +1032,12 @@ function createAthleteSelectionController(
         }, 30_000);
         const request = fetch(athleteApiPath, { signal: controller.signal })
             .then(response => response.ok ? response.json() : Promise.reject(new Error("Athlete list request failed")))
+            .finally(() => {
+                // The network deadline ends with the body, even if a finger is
+                // still down where the suggestions or retry button will appear.
+                window.clearTimeout(deadline);
+                return window.LwcTouch?.waitForPress?.();
+            })
             .then((data: unknown) => {
                 if (controller.signal.aborted) return athletes;
                 if (!Array.isArray(data)) {
@@ -1078,7 +1084,6 @@ function createAthleteSelectionController(
                 throw error;
             })
             .finally(() => {
-                window.clearTimeout(deadline);
                 if (athleteLoadPromise === request) athleteLoadPromise = null;
                 if (athleteLoadController === controller) athleteLoadController = null;
             });
