@@ -33,17 +33,40 @@ public sealed partial class HighlightsTimelineBrowserTests
             }));
         await context.RouteAsync("**/api/events", route => route.FulfillAsync(new() { ContentType = "application/json", Body = JsonSerializer.Serialize(events) }));
         await context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new() { ContentType = "application/json", Body = Athletes }));
+        var lookups = 0;
+        var unversioned = 0;
+        await context.RouteAsync("**/og/badges/group-first/preview", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = JsonSerializer.Serialize(new { imageUrl = $"/og/badges/group-first.png?v={++lookups}" })
+        }));
+        await context.RouteAsync("**/og/badges/group-first.png*", route =>
+        {
+            if (new Uri(route.Request.Url).Query.Length == 0) unversioned++;
+            return route.FulfillAsync(new() { ContentType = "image/svg+xml", Body = "<svg xmlns='http://www.w3.org/2000/svg' width='1200' height='630'/>" });
+        });
         var page = await context.NewPageAsync();
         var row = page.Locator("tr.main-row[data-event-id='group-first']");
 
         await page.GotoAsync("/events", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         var share = row.Locator(".event-permalink");
         await Assertions.Expect(share).ToHaveAttributeAsync("href", "/events?badges=group-first");
-        await Assertions.Expect(share).ToHaveAttributeAsync("data-share-image", "/og/badges/group-first.png");
-        await share.ClickAsync();
+        Assert.Equal(0, lookups);
+        if (width < 600) await share.TapAsync();
+        else await share.PressAsync("Enter");
+        var image = page.Locator(".lwc-share__preview.is-loaded img");
+        await Assertions.Expect(image).ToHaveAttributeAsync("src", "/og/badges/group-first.png?v=1");
+        Assert.Equal(0, unversioned);
         await Assertions.Expect(page.Locator(".lwc-share")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator(".lwc-share__destination[data-network=email]")).ToHaveAttributeAsync("href",
             new Regex(@"subject=Ada%20Timeline%20bagged%206%20new%20badges&.*events%3Fbadges%3Dgroup-first"));
+
+        await page.Keyboard.PressAsync("Escape");
+        if (width < 600) await share.TapAsync();
+        else await share.PressAsync("Enter");
+        await Assertions.Expect(image).ToHaveAttributeAsync("src", "/og/badges/group-first.png?v=2");
+        Assert.Equal(2, lookups);
+        Assert.Equal(0, unversioned);
 
         await page.GotoAsync("/events?badges=group-first", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await Assertions.Expect(row).ToBeInViewportAsync();
