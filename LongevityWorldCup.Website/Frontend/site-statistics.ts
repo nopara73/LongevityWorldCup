@@ -1963,11 +1963,10 @@
                 if (tab === trafficOverviewTab) picker.open = false;
                 selectedDecision = null;
                 state.tab = tab;
-                if (tab === challengeDiagnosticsTab) state.selectedFlow = "challenge";
                 if (tab === onboardingDiagnosticsTab && state.selectedFlow === "challenge") state.selectedFlow = "pheno";
                 state.selectedFilter = null;
                 state.selectedSession = null;
-                state.selectedLabel = `${tab} / all events`;
+                state.selectedLabel = "all events";
                 placeTabIndicator();
                 if (dashboardLoadState === "unavailable" || needsDiagnosticEventReload()) loadDashboard();
                 else void travel(() => {
@@ -2224,7 +2223,9 @@
             state.selectedSession = null;
         const session = state.selectedSession || selected[0]?.sessionHash;
         el("drilldownTitle").textContent = state.selectedLabel || "Drilldown";
-        el("drilldownBreadcrumb").textContent = `${state.tab} / ${flowLabel(state.selectedFlow)} / ${state.selectedLabel || "all events"}`;
+        const flow = state.tab === onboardingDiagnosticsTab && !action ? state.selectedFlow : state.flow;
+        el("drilldownBreadcrumb").textContent = [state.tab, flow === "all" ? "" : flowLabel(flow), state.selectedLabel || "all events"]
+            .filter(Boolean).join(" / ");
         renderSummary(selected);
         renderSamples(selected);
         renderTimeline(session, action?.events ?? state.events);
