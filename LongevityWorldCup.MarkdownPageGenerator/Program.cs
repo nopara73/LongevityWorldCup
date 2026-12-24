@@ -11,7 +11,7 @@ var websiteRoot = args.Length > 1
     ? Path.GetFullPath(args[1])
     : Path.Combine(repoRoot, "LongevityWorldCup.Website");
 
-VersionedImageReferences.Generate(websiteRoot);
+VersionedAssetReferences.Generate(websiteRoot);
 ScopedStylesheetGenerator.Generate(websiteRoot);
 ReadingFeel.Generate(websiteRoot);
 
