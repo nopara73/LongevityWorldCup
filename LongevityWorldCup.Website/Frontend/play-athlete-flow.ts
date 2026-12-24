@@ -554,7 +554,9 @@ function createAthleteSelectionController(
     let isBound = false;
     let hasUserEditedInput = false;
     let restoreSavedSelection = false;
-    const fitMatches = () => positionAthleteMatches(true);
+    // The keyboard may close while Back is still pressed. Fit the list, but
+    // don't scroll the search field back over the action under the finger.
+    const fitMatches = () => positionAthleteMatches(!window.LwcTouch?.isKeyboardTapActive());
     const geometryObserver = new ResizeObserver(fitMatches);
 
     const autocompleteListId = `${input.id}-autocomplete-list`;

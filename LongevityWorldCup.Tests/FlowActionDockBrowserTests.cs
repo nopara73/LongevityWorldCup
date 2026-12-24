@@ -271,28 +271,7 @@ public sealed class FlowActionDockBrowserTests(
                 }
             }
             """, from == 844 ? to : 0);
-        var box = (await button.BoundingBoxAsync())!;
-        var x = box.X + box.Width / 2;
-        var y = box.Y + (nearBottomEdge ? box.Height - 3 : box.Height / 2);
-        Assert.InRange(y, 0, Math.Min(from, to));
-        var cdp = await page.Context.NewCDPSessionAsync(page);
-        await cdp.SendAsync("Input.dispatchTouchEvent", new Dictionary<string, object>
-        {
-            ["type"] = "touchStart", ["touchPoints"] = new[] { new { x, y, id = 1 } }
-        });
-        await page.SetViewportSizeAsync(390, to);
-        var held = await button.EvaluateAsync<bool>("""
-            async (el, p) => {
-                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                return el.contains(document.elementFromPoint(p.x, p.y));
-            }
-            """, new { x, y });
-        await cdp.SendAsync("Input.dispatchTouchEvent", new Dictionary<string, object>
-        {
-            ["type"] = held ? "touchEnd" : "touchCancel", ["touchPoints"] = Array.Empty<object>()
-        });
-        await cdp.DetachAsync();
-        Assert.True(held, $"{selector} left the original touch point ({x}, {y}) during the keyboard resize.");
+        await PhoneKeyboardTapBrowserTests.TapAcrossResizeAsync(button, to, nearBottomEdge);
     }
 
     [Fact]
