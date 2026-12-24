@@ -62,24 +62,36 @@ public sealed class DocumentationMotionBrowserTests(PlaywrightBrowserFixture bro
     [Fact]
     public async Task Rules_InitializeOnceReverseFoldsAndKeepTheirAccessibleState()
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.NoPreference });
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/ruleset");
         await page.EvaluateAsync("document.dispatchEvent(new Event('DOMContentLoaded'))");
         Assert.Equal(5, await page.Locator(".ruleset-rule-toggle").CountAsync());
         var rule = page.Locator(".ruleset-rule").First;
         var toggle = rule.Locator(".ruleset-rule-toggle");
+        var body = rule.Locator(".ruleset-rule-body");
         var heading = rule.Locator("h2");
         Assert.Equal(await heading.GetAttributeAsync("id"), await toggle.GetAttributeAsync("aria-labelledby"));
         await toggle.FocusAsync();
+        // Hold the close halfway through so Space always reverses a moving fold.
+        await rule.EvaluateAsync("""
+            rule => rule.addEventListener('click', () => {
+                const body = rule.querySelector('.ruleset-rule-body');
+                const fold = body.getAnimations().find(a => a.id === 'documentation-fold');
+                if (!fold) return;
+                fold.pause();
+                fold.currentTime = fold.effect.getComputedTiming().duration / 2;
+            }, { once: true })
+            """);
         await page.Keyboard.PressAsync("Enter");
         Assert.Equal("false", await toggle.GetAttributeAsync("aria-expanded"));
-        await page.EvaluateAsync("() => new Promise(r => requestAnimationFrame(r))");
+        Assert.True(await body.EvaluateAsync<bool>("e => { const opacity = Number(getComputedStyle(e).opacity); return opacity > 0 && opacity < 1; }"),
+            "The rule should be partway through closing before it is reopened.");
         await page.Keyboard.PressAsync("Space");
         await WaitForFoldsAsync(page);
         Assert.Equal("true", await toggle.GetAttributeAsync("aria-expanded"));
-        Assert.Null(await rule.Locator(".ruleset-rule-body").GetAttributeAsync("hidden"));
-        Assert.Equal("1", await rule.Locator(".ruleset-rule-body").EvaluateAsync<string>("e => getComputedStyle(e).opacity"));
+        Assert.Null(await body.GetAttributeAsync("hidden"));
+        Assert.Equal("1", await body.EvaluateAsync<string>("e => getComputedStyle(e).opacity"));
         Assert.True(await toggle.EvaluateAsync<bool>("e => e === document.activeElement"));
     }
 
