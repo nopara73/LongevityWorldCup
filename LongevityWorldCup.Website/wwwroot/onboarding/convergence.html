@@ -1330,7 +1330,6 @@
                     sessionStorage.removeItem(APPLICATION_DRAFT_KEY);
                 }
                 applicationDraftUnsaved = false;
-                if (proofDraft?.hasUnsubmittedProofs()) void window.proofRecovery.prepareResume();
             } catch (_) {
                 applicationDraftUnsaved = hasDetails || applicationDraftEdited;
             }
@@ -2078,7 +2077,6 @@
             const previousStage = Number(document.body.dataset.convergenceStage) || 0;
             const finishStageMotion = window.LwcApplyFeel?.beginStage(previousStage, stage);
             document.body.dataset.convergenceStage = String(stage);
-            if (proofDraft?.hasUnsubmittedProofs()) void window.proofRecovery.prepareResume();
             // Moving on with the saved files dismisses a rejected replacement.
             if (previousStage === 4 && stage > 4 && profilePic) window.clearUploadProblem(document.getElementById('profilePictureError'));
             if (previousStage === 5 && stage > 5 && proofPics.length) window.clearUploadProblem(document.getElementById('proofUploadError'));
