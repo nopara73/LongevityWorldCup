@@ -177,8 +177,15 @@ public sealed class PhoneKeyboardTapBrowserTests(PlaywrightBrowserFixture browse
 
     // A locator tap would wait for stability and hit the new position. Split a native
     // touch so that both hit testing and activation must agree at the original point.
-    internal static async Task TapAcrossResizeAsync(ILocator button, int to = 844,
+    internal static Task TapAcrossResizeAsync(ILocator button, int to = 844,
         bool nearBottomEdge = false, bool visualOnly = false, bool cancel = false, float? topInset = null)
+        => TapDuringUpdateAsync(button, () => visualOnly
+            ? SetKeyboardViewportAsync(button.Page, to)
+            : button.Page.SetViewportSizeAsync(button.Page.ViewportSize!.Width, to),
+            cancel, to, nearBottomEdge, topInset);
+
+    internal static async Task TapDuringUpdateAsync(ILocator button, Func<Task> update,
+        bool cancel = false, int to = int.MaxValue, bool nearBottomEdge = false, float? topInset = null)
     {
         var page = button.Page;
         await button.EvaluateAsync("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
@@ -192,8 +199,7 @@ public sealed class PhoneKeyboardTapBrowserTests(PlaywrightBrowserFixture browse
         {
             ["type"] = "touchStart", ["touchPoints"] = new[] { new { x, y, id = 1 } }
         });
-        if (visualOnly) await SetKeyboardViewportAsync(page, to);
-        else await page.SetViewportSizeAsync(page.ViewportSize!.Width, to);
+        await update();
         var held = await button.EvaluateAsync<bool>("""
             async (el, p) => {
                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -211,6 +217,6 @@ public sealed class PhoneKeyboardTapBrowserTests(PlaywrightBrowserFixture browse
             ["type"] = held && !cancel ? "touchEnd" : "touchCancel", ["touchPoints"] = Array.Empty<object>()
         });
         await cdp.DetachAsync();
-        Assert.True(held, $"{button} left the original touch point ({x}, {y}) during the viewport resize.");
+        Assert.True(held, $"{button} left the original touch point ({x}, {y}) before release.");
     }
 }
