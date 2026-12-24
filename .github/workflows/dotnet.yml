@@ -144,6 +144,7 @@ jobs:
         test -s "$source_manifest"
 
         # Prove Node-free publishing recreates ignored assets in a clean checkout.
+        mv LongevityWorldCup.Website/wwwroot/versioned "$RUNNER_TEMP/versioned-before-publish"
         rm -f LongevityWorldCup.Website/wwwroot/css/athlete-dialog/*.css
         rm -f LongevityWorldCup.Website/wwwroot/css/documentation-reading.css
         rm -f LongevityWorldCup.Website/wwwroot/assets/media-kit/MediaKit.zip
@@ -171,6 +172,9 @@ jobs:
         for stylesheet in leaderboard-content guess-my-age age-visualization; do
           cmp "LongevityWorldCup.Website/wwwroot/css/athlete-dialog/$stylesheet.css" \
               "$publish_output/wwwroot/css/athlete-dialog/$stylesheet.css"
+        done
+        for asset in css/icons.css vendor/flag-icons/css/flag-icons.min.css assets/site.webmanifest assets/site-dark.webmanifest; do
+          cmp "$RUNNER_TEMP/versioned-before-publish/$asset" "$publish_output/wwwroot/versioned/$asset"
         done
         cmp LongevityWorldCup.Website/wwwroot/css/documentation-reading.css \
             "$publish_output/wwwroot/css/documentation-reading.css"
@@ -248,6 +252,7 @@ jobs:
           LongevityWorldCup.Tests \
           LongevityWorldCup.Website/obj/Debug/net10.0/compressed \
           LongevityWorldCup.Website/wwwroot/js \
+          LongevityWorldCup.Website/wwwroot/versioned \
           LongevityWorldCup.Website/wwwroot/css/athlete-dialog \
           LongevityWorldCup.Website/wwwroot/css/documentation-reading.css \
           LongevityWorldCup.Website/wwwroot/assets/media-kit/MediaKit.zip \

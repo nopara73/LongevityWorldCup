@@ -56,8 +56,8 @@
             margin: 0;
             border-radius: calc(var(--edit-card-radius) - 1px) calc(var(--edit-card-radius) - 1px) 0 0;
             background-color: var(--lwc-surface-muted, #eef2f5);
-            background-image: url("/assets/content-images/apply-reveal.jpg");
-            background-image: image-set(url("/assets/content-images/apply-reveal.webp") type("image/webp"), url("/assets/content-images/apply-reveal.jpg") type("image/jpeg"));
+            background-image: url("{{ASSET_APPLY_REVEAL_JPEG}}");
+            background-image: image-set(url("{{ASSET_APPLY_REVEAL_WEBP}}") type("image/webp"), url("{{ASSET_APPLY_REVEAL_JPEG}}") type("image/jpeg"));
             background-position: center 35%;
             background-repeat: no-repeat;
             background-size: cover;

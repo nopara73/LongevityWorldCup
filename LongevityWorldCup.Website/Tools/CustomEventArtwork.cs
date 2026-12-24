@@ -5,7 +5,12 @@ public sealed record CustomEventArtwork(string AssetPath, string AltText, string
     string? PreviewTitle = null, string? PreviewDescription = null, string? InstagramAssetPath = null,
     CustomEventCredit? Credit = null)
 {
-    public string PublicUrl => "https://longevityworldcup.com/" + AssetPath;
+    public string PublicUrl(AssetVersionProvider? versions)
+    {
+        var path = "/" + AssetPath;
+        return "https://longevityworldcup.com" + (versions?.AppendVersion(path) ?? path);
+    }
+
     public string FullPath(string webRoot) => Path.Combine(webRoot, AssetPath.Replace('/', Path.DirectorySeparatorChar));
 
     public static CustomEventArtwork? ForLinkedPage(string rawText)
