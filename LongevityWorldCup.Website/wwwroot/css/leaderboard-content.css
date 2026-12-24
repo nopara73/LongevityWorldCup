@@ -5781,6 +5781,11 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
         justify-content:center;
     }
     #detailsModal .modal-sticky-header .athlete-steps{ order:1; }
+    /* Let the nested share dialog use the second row on short screens.
+       A wrapped duplicate name can otherwise leave less than one link visible. */
+    @media (max-height:480px){
+        #detailsModal .modal-content:has(#athleteShareMenu:not([hidden])) .modal-sticky-header .sticky-header-left{ display:none; }
+    }
 }
 @container athlete-header (max-width:12em){
     #detailsModal .modal-sticky-header .sticky-header-left{

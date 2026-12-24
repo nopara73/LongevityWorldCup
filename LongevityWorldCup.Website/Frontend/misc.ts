@@ -1012,9 +1012,11 @@ function getNameWords(name: string): readonly NameWord[] {
 
 /** Edits between a typed word and a name, plus a quarter when it only starts a longer name still being typed. */
 function countEdits(typed: string, name: string, limit: number): number {
-    if (typed.length > name.length + limit) return Infinity;
     if (name.startsWith(typed)) return typed === name ? 0 : 0.25;
-    const width = Math.min(name.length, typed.length + limit);
+    // A literal prefix is useful while typing. For a correction, don't
+    // forgive an arbitrarily long missing suffix as well as the typo.
+    if (Math.abs(typed.length - name.length) > limit) return Infinity;
+    const width = name.length;
     let earlier: number[] = [];
     let row = Array.from({ length: width + 1 }, (_, index) => index);
     for (let i = 1; i <= typed.length; i++) {
@@ -1028,7 +1030,7 @@ function countEdits(typed: string, name: string, limit: number): number {
         earlier = row;
         row = next;
     }
-    return Math.min(row[width]! + name.length - width, Math.min(...row) + 0.25);
+    return Math.min(row[width]!, Math.min(...row) + 0.25);
 }
 
 window.findSimilarNames = function (query, people) {

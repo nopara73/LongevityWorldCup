@@ -402,10 +402,12 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         Assert.Equal(before, await page.EvaluateAsync<double[]>(position));
     }
 
-    [Fact]
-    public async Task EnlargedAthleteShare_RevealsTheSelectedLinkInsideTheShortMenu()
+    [Theory]
+    [InlineData(390)]
+    [InlineData(320)]
+    public async Task EnlargedAthleteShare_RevealsTheSelectedLinkInsideTheShortMenu(int width)
     {
-        await using var context = await ContextAsync(390, 316);
+        await using var context = await ContextAsync(width, 316);
         await context.AddInitScriptAsync("navigator.clipboard.writeText = async () => { throw new Error('denied'); }");
         var page = await context.NewPageAsync();
         await page.BringToFrontAsync();
