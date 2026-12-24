@@ -379,6 +379,15 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     finePointer.addEventListener("change", hidePeek);
     document.addEventListener("lwc:standings-ready", event => {
         if ((event as CustomEvent<{ selectionChanged: boolean }>).detail?.selectionChanged) { hidePeek(); return; }
+        // A pull refresh replaces the rows. Keep a touch preview attached to
+        // the same athlete, even when someone else now occupies that rank.
+        if (peekRow && !peekRow.isConnected && document.documentElement.dataset["lwcInput"] === "touch") {
+            const name = peekRow.dataset["athleteName"];
+            const replacement = name && body.querySelector<HTMLTableRowElement>(`tr[data-athlete-name="${CSS.escape(name)}"]`);
+            if (replacement) showPeek(replacement);
+            else hidePeek();
+            return;
+        }
         checkRows();
         if (peekRow) {
             if (!fillPeek(peekRow)) { closeCard(); return; }
