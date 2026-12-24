@@ -24,3 +24,14 @@ async function resolveEditProfileAthlete() {
     clearProfileDraft();
     return null;
 }
+
+// Another page in this tab can switch athletes or replace the draft while the
+// browser keeps this editor in history. Reuse the form only if it is still current.
+window.addEventListener('pagehide', event => {
+    if (!event.persisted || !profileEditorReady) return;
+    const keys = ['selectedAthlete', 'tempAthlete', 'tempAthleteEdits'];
+    const saved = keys.map(getSessionItem);
+    window.addEventListener('pageshow', () => {
+        if (keys.some((key, i) => getSessionItem(key) !== saved[i])) window.LwcInitialView.reload();
+    }, { once: true });
+});

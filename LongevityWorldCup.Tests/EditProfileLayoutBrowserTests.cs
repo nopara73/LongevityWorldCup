@@ -313,7 +313,7 @@ public sealed class EditProfileLayoutBrowserTests(
                 if (!card) return [];
                 const portrait = document.querySelector('.edit-profile-visual').getBoundingClientRect();
                 const action = document.getElementById('takeProfileSelfieButton').getBoundingClientRect();
-                const title = document.getElementById('character-title').getBoundingClientRect();
+                const title = (document.querySelector('.edit-profile-quote:not([hidden])') || document.getElementById('character-title')).getBoundingClientRect();
                 const fields = document.getElementById('editOptionsGroup').getBoundingClientRect();
                 return [portrait.top - card.top, action.top - title.bottom, fields.top - action.bottom,
                     card.left, innerWidth - card.right, portrait.width / portrait.height];
@@ -321,7 +321,7 @@ public sealed class EditProfileLayoutBrowserTests(
             """);
         Assert.True(layout.Length > 0, $"{width}px: the editor should be one .edit-profile-card.");
         Assert.InRange(layout[0], 0, 2);
-        Assert.True(layout[1] is > 0 and < 32, $"{width}px: Take selfie should sit directly under the athlete's name.");
+        Assert.True(layout[1] is > 0 and < 32, $"{width}px: Take selfie should sit directly under the athlete's name and quote.");
         Assert.True(layout[2] > 0, $"{width}px: the fields should follow the picture's actions.");
         Assert.True(layout[3] >= 8 && layout[4] >= 8, $"{width}px: the card should keep a gutter.");
         Assert.True(layout[5] > 1.3, $"{width}px: the banner should be a wide header, not a tall square ({layout[5]:F2}).");
