@@ -381,7 +381,31 @@ interface Window {
 
     // ---- Preview --------------------------------------------------------------
 
-    function loadPreview(root: HTMLElement, image: string | null, kind: string, openVersion: number): void {
+    // Resolve only the requested row. The press and the sheet share one lookup,
+    // while a later opening can pick up a correction at the same public URL.
+    const pendingPreviews = new WeakMap<HTMLElement, Promise<string>>();
+
+    async function currentImage(base: string): Promise<string> {
+        if (!base.startsWith("/og/")) throw new Error("Invalid preview");
+        const response = await fetch(base + "/preview", { cache: "no-store", signal: AbortSignal.timeout(10000) });
+        if (!response.ok) throw new Error("Preview unavailable");
+        const { imageUrl } = await response.json();
+        const url = new URL(imageUrl, location.origin);
+        if (url.origin !== location.origin || url.pathname !== base + ".png" || !url.searchParams.get("v"))
+            throw new Error("Invalid preview");
+        return url.pathname + url.search;
+    }
+
+    function previewImage(trigger: HTMLElement, payload: LwcSharePayload, opening: boolean): string | Promise<string> | null {
+        const base = trigger.dataset["sharePreview"];
+        if (!base) return payload.image;
+        const request = pendingPreviews.get(trigger) ?? currentImage(base);
+        if (opening) pendingPreviews.delete(trigger);
+        else pendingPreviews.set(trigger, request);
+        return request;
+    }
+
+    function loadPreview(root: HTMLElement, image: string | Promise<string> | null, kind: string, openVersion: number): void {
         const figure = root.querySelector<HTMLElement>(".lwc-share__preview");
         if (!figure) return;
         figure.querySelector("img")?.remove();
@@ -514,7 +538,7 @@ interface Window {
         const manual = root.querySelector<HTMLInputElement>(".lwc-share__manual");
         if (manual) manual.hidden = true;
         links(root, payload);
-        loadPreview(root, payload.image, payload.card, version);
+        loadPreview(root, previewImage(trigger, payload, true), payload.card, version);
 
         root.inert = false;
         root.hidden = false;
@@ -766,7 +790,11 @@ interface Window {
                 if (trigger.matches(":hover") && trigger.getAttribute("aria-expanded") !== "true") prepare(false);
             }, 180);
         };
-        trigger.onpointerleave = cancelHover;
+        trigger.onpointerleave = event => {
+            cancelHover();
+            // A tap leaves before its click. Only a mouse can abandon a hover.
+            if (event.pointerType === "mouse") pendingPreviews.delete(trigger);
+        };
         trigger.onpointerdown = event => { if (event.isPrimary && event.button === 0) press(); };
         trigger.onkeydown = event => { if (!event.repeat && (event.key === "Enter" || event.key === " ")) press(); };
     }
@@ -774,6 +802,7 @@ interface Window {
     // Live content can change while its public URL stays the same.
     function discard(trigger: HTMLElement): void {
         if (current?.trigger === trigger || pendingNative?.trigger === trigger) close(false, true);
+        pendingPreviews.delete(trigger);
         const image = localImage(trigger.dataset["shareImage"] || "");
         if (image) cards.delete(image);
     }
@@ -784,7 +813,12 @@ interface Window {
         if (trigger.classList.contains("bioage-result-share")) return;
         onIntent(trigger, () => {
             const payload = readPayload(trigger);
-            if (payload.image && !wantsNative(payload)) void warm(payload.image).catch(() => {});
+            if (wantsNative(payload)) return;
+            const image = previewImage(trigger, payload, false);
+            if (typeof image === "string") void warm(image).catch(() => {});
+            else if (image) void image.then(warm).catch(() => {
+                if (pendingPreviews.get(trigger) === image) pendingPreviews.delete(trigger);
+            });
         });
     }
 

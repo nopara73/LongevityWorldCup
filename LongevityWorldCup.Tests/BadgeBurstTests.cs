@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using LongevityWorldCup.Website.Business;
 using LongevityWorldCup.Website.Tools;
@@ -113,6 +114,13 @@ public sealed class BadgeBurstTests
         Assert.Contains("15 October 2026", body);
         var png = WebUtility.HtmlDecode(html.Split("property=\"og:image\" content=\"")[1].Split('"')[0]);
         Assert.StartsWith($"https://longevityworldcup.com/og/badges/{id}.png?v=", png);
+        var preview = $"/og/badges/{id}/preview";
+        using var lookup = await client.GetAsync(preview);
+        lookup.EnsureSuccessStatusCode();
+        Assert.True(lookup.Headers.CacheControl?.NoStore);
+        var image = await lookup.Content.ReadFromJsonAsync<JsonObject>();
+        Assert.Equal(new Uri(png).PathAndQuery, image!["imageUrl"]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/og/badges/{group[1].Id}/preview")).StatusCode);
         using var response = await client.GetAsync(png);
         response.EnsureSuccessStatusCode();
         Assert.Contains("immutable", response.Headers.CacheControl!.ToString());
@@ -123,14 +131,25 @@ public sealed class BadgeBurstTests
         Assert.DoesNotContain("/og/badges/", await client.GetStringAsync(url + "&BADGES=" + id));
         Assert.DoesNotContain("/og/badges/", await client.GetStringAsync("/events?badges=" + group[1].Id));
         Assert.Contains("/og/event.png?event=" + id, await client.GetStringAsync(url + "&event=" + id));
-        factory.Services.GetRequiredService<DatabaseManager>().Run(sqlite =>
+
+        void Hide(string awardId) => factory.Services.GetRequiredService<DatabaseManager>().Run(sqlite =>
         {
             using var cmd = sqlite.CreateCommand();
             cmd.CommandText = "UPDATE Events SET VisibleOnWebsite = 0 WHERE Id = @id";
-            cmd.Parameters.AddWithValue("@id", id);
+            cmd.Parameters.AddWithValue("@id", awardId);
             Assert.Equal(1, cmd.ExecuteNonQuery());
         });
+
+        Hide(group[2].Id);
         events.ReloadIntoCache();
+        var revised = (await client.GetFromJsonAsync<JsonObject>(preview))!["imageUrl"]!.GetValue<string>();
+        Assert.StartsWith($"/og/badges/{id}.png?v=", revised);
+        Assert.NotEqual(new Uri(png).PathAndQuery, revised);
+        Assert.Contains($"property=\"og:image\" content=\"https://longevityworldcup.com{revised}\"", await client.GetStringAsync(url));
+
+        Hide(id);
+        events.ReloadIntoCache();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(preview)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(png)).StatusCode);
         Assert.DoesNotContain("/og/badges/", await client.GetStringAsync(url));
     }

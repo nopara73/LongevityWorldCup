@@ -10,6 +10,17 @@ namespace LongevityWorldCup.Website.Controllers;
 [RequestTimeout(PublicRequestTimeoutPolicies.PublicWork)]
 public sealed class BadgeBurstOgController(HighlightCatalog highlights, BadgeBurstOgImageService images) : ControllerBase
 {
+    // Timeline rows need the same current image URL as the public group page.
+    [HttpGet("{id}/preview")]
+    public IActionResult GetSharePreview(string id)
+    {
+        Response.Headers.CacheControl = "no-store";
+        if (highlights.FindGroup(id) is not { } group || images.BuildVersionedImageUrl("", group) is not { } imageUrl)
+            return NotFound();
+
+        return Ok(new { imageUrl });
+    }
+
     [HttpGet("{id}.png")]
     [HttpHead("{id}.png")]
     public async Task<IActionResult> Preview(string id, CancellationToken ct)

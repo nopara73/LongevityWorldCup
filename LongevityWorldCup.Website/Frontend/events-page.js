@@ -195,9 +195,12 @@ const eventsPageAssets = document.currentScript.dataset;
         }, 1800);
     }
     // A group of badges shares as the group: its own link, card and sentence.
-    function shareGroup(id, title) {
+    function shareGroup(id, title, usePageCard) {
         const path = '/events?badges=' + encodeURIComponent(id);
-        return `<a class="event-permalink" href="${esc(path)}" target="_top" data-lwc-share data-share-url="${esc(path)}" data-share-title="${esc(title)}" data-share-image="${esc('/og/badges/' + encodeURIComponent(id) + '.png')}" aria-label="Share" aria-haspopup="dialog" aria-expanded="false"><i class="fa-solid fa-share-nodes lwc-share-trigger__share" aria-hidden="true"></i><i class="fa-solid fa-check lwc-share-trigger__done" aria-hidden="true"></i></a>`;
+        // The matching server card already supplied og:image. Other rows and
+        // corrected groups resolve their own version only on share intent.
+        const preview = usePageCard ? '' : ' data-share-preview="' + esc('/og/badges/' + encodeURIComponent(id)) + '"';
+        return `<a class="event-permalink" href="${esc(path)}" target="_top" data-lwc-share data-share-url="${esc(path)}" data-share-title="${esc(title)}"${preview} aria-label="Share" aria-haspopup="dialog" aria-expanded="false"><i class="fa-solid fa-share-nodes lwc-share-trigger__share" aria-hidden="true"></i><i class="fa-solid fa-check lwc-share-trigger__done" aria-hidden="true"></i></a>`;
     }
     function renderCustomMarkupWithBreaks(text){return window.CustomEventMarkup.renderWebpageMarkupWithBreaks(text, eventBoardMarkupOptions);}
     function startOfLocalDay(d){return new Date(d.getFullYear(),d.getMonth(),d.getDate());}
@@ -2416,7 +2419,7 @@ const eventsPageAssets = document.currentScript.dataset;
                     }else{
                         const awards = r.linkedGroup ? `<span class="linked-badges">${icons}</span>` : icons + moreLink;
                         msgHtml = `${nameWithRank} bagged <strong class="count-accent">${totalCount}</strong> new badges: ${awards}`;
-                        if (r.shareable && a) groupShare = shareGroup(r.id, `${name} bagged ${totalCount} new badges`);
+                        if (r.shareable && a) groupShare = shareGroup(r.id, `${name} bagged ${totalCount} new badges`, r.linkedGroup && !!sharedDate);
                     }
                 } else {
                     if(isSolo){
