@@ -80,8 +80,8 @@
     <Exec Command="dotnet build &quot;$(DocumentationPageGeneratorProject)&quot; --configuration &quot;$(Configuration)&quot;" />
     <Exec Command="dotnet &quot;$(DocumentationPageGeneratorDll)&quot; &quot;$(RepositoryRoot)&quot; &quot;$(MSBuildProjectDirectory)&quot;" />
     <ItemGroup>
-      <Content Remove="wwwroot/css/athlete-dialog/*.css" />
-      <Content Include="wwwroot/css/athlete-dialog/*.css" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <Content Remove="wwwroot/css/athlete-dialog/*.css;wwwroot/versioned/**/*;wwwroot/error/50?.html" />
+      <Content Include="wwwroot/css/athlete-dialog/*.css;wwwroot/versioned/**/*;wwwroot/error/50?.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>
   </Target>
 

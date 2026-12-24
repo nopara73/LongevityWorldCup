@@ -62,6 +62,42 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     }
 
     [Fact]
+    public async Task DiscussionFeed_NewPostsButtonDoesNotTakeAPressedReply()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true, IsMobile = true,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var state = LargeDiscussionFeedState(9);
+        var page = await OpenDiscussionFeedAsync(context, state);
+        var post = page.Locator("#lmxNotes > article").Nth(2);
+        var reply = post.Locator("[data-discussion-reply]").First;
+        await reply.EvaluateAsync("""
+            async button => {
+                await document.fonts.ready;
+                const r = button.getBoundingClientRect();
+                scrollBy({ top: r.top + r.height / 2 - 80, behavior: 'instant' });
+            }
+            """);
+        foreach (var notes in new[] { state["notes"]!.AsArray(), state["public"]!["notes"]!.AsArray() })
+        {
+            var fresh = notes[0]!.DeepClone();
+            fresh["participantId"] = "new-runner";
+            fresh["displayName"] = "New Runner";
+            notes.Insert(0, fresh);
+        }
+        await PhoneKeyboardTapBrowserTests.TapDuringUpdateAsync(reply, async () =>
+        {
+            var response = await page.RunAndWaitForResponseAsync(() => page.Clock.FastForwardAsync(61_000),
+                r => r.Url.EndsWith("/participant", StringComparison.Ordinal));
+            await response.FinishedAsync();
+        });
+        await Assertions.Expect(post.Locator("textarea")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#lmxFeedNew")).ToHaveTextAsync("New posts · 1");
+    }
+
+    [Fact]
     public async Task DiscussionFeed_StagesNewActivityWithoutMovingTheReaderOrTheirDraft()
     {
         await using var context = await NewContextAsync(Browser, App, new());

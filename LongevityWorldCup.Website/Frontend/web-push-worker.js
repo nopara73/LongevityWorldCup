@@ -1,4 +1,5 @@
 /* Push-only worker: no fetch handler or page cache. Each message displays a visible notification. */
+// The frontend build adds the sync script's content hash to this URL.
 importScripts('/js/web-push-sync.js');
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));

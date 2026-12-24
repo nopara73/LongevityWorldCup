@@ -1,6 +1,467 @@
+// Only the original history entry can automatically reclaim a draft. A URL alone
+// isn't an identity. Browsers without navigation.currentEntry get an opaque
+// entry marker in history.state. Neither the key nor report data goes there.
+type ProofVisit = { path: string; raw: string; id: string };
+let proofSender: string | undefined;
+let parkedProof: ProofVisit | null = null;
+const proofLifetime = 60 * 60 * 1000;
+
+function proofLocation(mark = false): string {
+    let entry = window.navigation?.currentEntry?.key || history.state?.proofVisit;
+    if (!entry && mark) {
+        entry = crypto.randomUUID();
+        history.replaceState({ ...history.state, proofVisit: entry }, '');
+    }
+    return location.pathname + location.search + '#' + (entry || '');
+}
+
+function proofExpires(id: string): number {
+    return Number(id.split(':')[0]) + proofLifetime;
+}
+
+// A closed tab can't run a timer. Keep the next cleanup deadline in
+// shared storage so any later visit can remove expired ciphertext.
+const cleanupKey = 'proofCleanupAfter';
+function noteProofExpiry(id: string): void {
+    try {
+        const next = Number(localStorage.getItem(cleanupKey));
+        const deadline = proofExpires(id);
+        if (!next || deadline < next) localStorage.setItem(cleanupKey, String(deadline));
+    } catch { /* Every access to the proof store also sweeps expired records. */ }
+}
+
+function sweepProofs(store: IDBObjectStore): void {
+    store.delete(IDBKeyRange.upperBound(String(Date.now() - proofLifetime) + ':~'));
+}
+
+// Only these fields travel with a report. Keep unrelated athletes, payment
+// receipts, login state, tracking and other drafts out of the recovery data.
+const proofResumePrefix = 'proofResume:';
+const closingPrefix = 'proofClosing:';
+const proofResultFields = ['bioageClock', 'biomarkerDraftKey', 'biomarkerData', 'biomarkerSheet',
+    'chronoPhenoDifference', 'chronoBortzDifference', 'bioageResultPath'];
+const proofApplicationFields = ['applicationEntryId', 'applicationDetailsDraft:v1', 'pendingPaymentOffer'];
+interface ResumeSnapshot {
+    id: string;
+    raw: string;
+    source: string;
+    sheet: string | null;
+    checks: Record<string, string>;
+    packet?: string;
+    ready: Promise<void>;
+}
+let preparedResume: ResumeSnapshot | undefined;
+
+function forgetResume(id: string): void {
+    if (preparedResume?.id === id) preparedResume = undefined;
+    try {
+        localStorage.removeItem(proofResumePrefix + id);
+        localStorage.removeItem(closingPrefix + id);
+    } catch { /* Browser storage is optional. */ }
+}
+
+function resumeKeys(application: boolean, draftKey: string | null): string[] {
+    const keys = [...proofResultFields, ...(application ? proofApplicationFields : ['selectedAthlete'])];
+    if (draftKey && /^bioageDraft:(pheno|bortz)(:update:[^:]+)?:v1$/.test(draftKey)) keys.push(draftKey);
+    return keys;
+}
+
+// Prepare only the small form data. The report and portrait stay in their
+// existing encrypted record. Nothing is offered to another tab while editing.
+function prepareResume(raw = outgoingProof?.(), activeDraft?: string | null): Promise<void> {
+    if (!raw) return Promise.resolve();
+    try {
+        const { resumeKey, ...ticket } = JSON.parse(raw);
+        if (!Array.isArray(resumeKey)) return Promise.resolve();
+        const path = location.pathname;
+        const calculator = path === '/pheno-age' || path === '/bortz-age';
+        const application = path === '/apply' || path.endsWith('/convergence.html');
+        const route = calculator ? path + '?update=1' + (new URLSearchParams(location.search).get('upgrade') === '1' ? '&upgrade=1' : '')
+            : application ? '/apply' : '/proofs';
+        // An edit invalidates the result handoff. The calculator still owns
+        // the same input draft, including after multiple closes and resumes.
+        const draft = activeDraft ?? sessionStorage.getItem('biomarkerDraftKey');
+        const fields = Object.fromEntries(resumeKeys(application, draft).map(key => [key, sessionStorage.getItem(key)]));
+        const form = { route, fields, draft, ticket };
+        // Contact and calculator views can restore a draft before its checklist
+        // exists. Once it renders, include newly selectable rows as well.
+        let ids = Array.from(document.querySelectorAll('.biomarker-checkbox'), box => box.id);
+        if (!ids.length) {
+            const ticks = JSON.parse(sessionStorage.getItem('proofTrackerTicks') || 'null');
+            if (ticks?.id === ticket.id && ticks.sheet === fields.biomarkerSheet && Array.isArray(ticks.ids)) ids = ticks.ids;
+        }
+        const source = JSON.stringify({ ...form, ids });
+        if (preparedResume?.source === source) return preparedResume.ready;
+        // Seal the possible checks once. Selecting a row needs no encryption,
+        // and even the last click before closing can be saved synchronously.
+        const checks = Object.fromEntries(ids.map(id => [crypto.randomUUID(), id]));
+        const entry: ResumeSnapshot = { id: ticket.id, raw, source, checks, sheet: fields.biomarkerSheet ?? null, ready: Promise.resolve() };
+        preparedResume = entry;
+        entry.ready = (async () => {
+            const key = await crypto.subtle.importKey('raw', new Uint8Array(resumeKey), 'AES-GCM', false, ['encrypt']);
+            const iv = crypto.getRandomValues(new Uint8Array(12));
+            const bytes = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(ticket.id) },
+                key, new TextEncoder().encode(JSON.stringify({ ...form, checks })));
+            if (preparedResume !== entry) return;
+            const encrypted = new Uint8Array(bytes);
+            let binary = String.fromCharCode(...iv);
+            for (let i = 0; i < encrypted.length; i += 16384) binary += String.fromCharCode(...encrypted.subarray(i, i + 16384));
+            entry.packet = btoa(binary);
+        })().catch(() => { /* The original history handoff is independent. */ });
+        return entry.ready;
+    } catch { return Promise.resolve(); }
+}
+
+// WebKit can close a tab after beforeunload without sending pagehide. Hold
+// this provisional handoff under a browser lock. Play can take it only if
+// the sender disappeared. A normal pagehide or a cancelled exit removes it.
+function stageClosingProof(id: string, packet: string): void {
+    if (!navigator.locks) return;
+    const key = closingPrefix + id;
+    const events = new AbortController();
+    const cancel = () => events.abort();
+    const options = { signal: events.signal, capture: true };
+    for (const event of ['pagehide', 'pageshow', 'pointerdown', 'keydown', 'input']) {
+        window.addEventListener(event, cancel, options);
+    }
+    window.navigation?.addEventListener('navigateerror', cancel, options);
+    const pending = new Promise<void>(resolve => {
+        events.signal.addEventListener('abort', () => {
+            try { localStorage.removeItem(key); } catch { /* Storage was disabled. */ }
+            resolve();
+        });
+    });
+    void navigator.locks.request(key, () => pending).catch(cancel);
+    try { localStorage.setItem(key, packet); } catch { cancel(); }
+}
+
+function recoverClosedProofs(refresh: () => void, changed?: string): void {
+    try {
+        if (!navigator.locks || !localStorage.getItem(cleanupKey)) return;
+        const keys = changed ? [changed] : Object.keys(localStorage);
+        for (const key of keys) {
+            if (!key.startsWith(closingPrefix)) continue;
+            // Each report can finish independently while another exit is pending.
+            void navigator.locks.request(key, () => {
+                const id = key.slice(closingPrefix.length);
+                const packet = localStorage.getItem(key);
+                if (!packet) return;
+                if (proofExpires(id) > Date.now()) localStorage.setItem(proofResumePrefix + id, packet);
+                localStorage.removeItem(key);
+                refresh();
+            }).catch(() => { /* The normal pagehide handoff works without locks. */ });
+        }
+    } catch { /* Browser storage is optional. */ }
+}
+
+function offerResume(id: string, raw: string, closing: boolean): void {
+    try {
+        const entry = preparedResume;
+        if (entry?.raw !== raw || !entry.packet || entry.sheet !== sessionStorage.getItem('biomarkerSheet')) return;
+        const ticks = JSON.parse(sessionStorage.getItem('proofTrackerTicks') || 'null');
+        const checked = ticks?.id === id && ticks.sheet === entry.sheet && Array.isArray(ticks.ids)
+            ? Object.keys(entry.checks).filter(token => ticks.ids.includes(entry.checks[token])) : [];
+        const packet = JSON.stringify({ cipher: entry.packet, checked });
+        if (closing) stageClosingProof(id, packet);
+        else localStorage.setItem(proofResumePrefix + id, packet);
+    } catch { /* The original tab can still restore its session. */ }
+}
+
+function availableResumes(): string[] {
+    try {
+        if (!localStorage.getItem(cleanupKey)) return [];
+        const ids = Object.keys(localStorage).filter(key => key.startsWith(proofResumePrefix))
+            .map(key => key.slice(proofResumePrefix.length));
+        return ids.filter(id => {
+            if (proofExpires(id) > Date.now()) return true;
+            forgetResume(id);
+            return false;
+        }).sort().reverse();
+    } catch { return []; }
+}
+
+async function claimResume(id: string, unlock: CryptoKey,
+    move: (newId: string, key: number[], stillAvailable: () => boolean) => Promise<boolean>): Promise<void> {
+    const storageKey = proofResumePrefix + id;
+    const packet = localStorage.getItem(storageKey);
+    if (!packet || proofExpires(id) <= Date.now()) throw new Error('Draft unavailable');
+    const { cipher, checked } = JSON.parse(packet);
+    const bytes = Uint8Array.from(atob(cipher), character => character.charCodeAt(0));
+    const data = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12),
+        additionalData: new TextEncoder().encode(id) }, unlock, bytes.slice(12));
+    const { route, fields, draft, ticket, checks } = JSON.parse(new TextDecoder().decode(data));
+    if (ticket?.id !== id || !/^\/(?:apply|proofs|(?:pheno|bortz)-age\?update=1(?:&upgrade=1)?)$/.test(route)) {
+        throw new Error('Invalid draft');
+    }
+    // Preserve the original deadline. A new identity prevents an old history
+    // entry from editing or deleting the report after an explicit transfer.
+    const nextId = id.split(':')[0] + ':' + crypto.randomUUID();
+    const resumeKey = Array.from(crypto.getRandomValues(new Uint8Array(32)));
+    const previous = new Map<string, string | null>();
+    function set(key: string, value: string | null): void {
+        previous.set(key, sessionStorage.getItem(key));
+        if (value === null) sessionStorage.removeItem(key);
+        else sessionStorage.setItem(key, value);
+    }
+    try {
+        for (const key of resumeKeys(route === '/apply', draft)) {
+            const value = fields[key];
+            set(key, typeof value === 'string' ? value : null);
+        }
+        const ids = checked.map((token: string) => checks[token]).filter((value: unknown) => typeof value === 'string');
+        set('proofTrackerTicks', ids.length ? JSON.stringify({ id: nextId, ids, sheet: fields.biomarkerSheet }) : null);
+        const from = window.navigation?.currentEntry?.key;
+        set('proofReloadPath', from ? JSON.stringify({ path: route, from }) : route);
+        set('proofReload', JSON.stringify({ ...ticket, id: nextId, resumeKey }));
+        const moved = await move(nextId, resumeKey, () => proofExpires(id) > Date.now() && localStorage.getItem(storageKey) === packet);
+        if (!moved) throw new Error('Draft already resumed');
+    } catch (error) {
+        for (const [key, value] of previous) {
+            try {
+                if (value === null) sessionStorage.removeItem(key);
+                else sessionStorage.setItem(key, value);
+            } catch { /* Browser storage may have become unavailable. */ }
+        }
+        throw error;
+    }
+    releaseProofVisit();
+    forgetResume(id);
+    location.assign(route);
+}
+
+let expiryTimer: number | undefined;
+
+function releaseProofVisit(): void {
+    parkedProof = null;
+    window.clearTimeout(expiryTimer);
+}
+
+function discardParkedProof(): void {
+    if (!parkedProof) return;
+    const { id } = parkedProof;
+    releaseProofVisit();
+    try {
+        sessionStorage.removeItem('proofTrackerTicks');
+        sessionStorage.setItem('abandonedProofId', id);
+        finishAbandonedProofDeletion();
+    } catch { /* The store sweeps expired records on the next access. */ }
+}
+
+function clearProofVisit(): void {
+    sessionStorage.removeItem('proofReload');
+    sessionStorage.removeItem('proofReloadPath');
+}
+
+function writeProofVisit(path: string, raw: string, probe = false): boolean {
+    try {
+        if (probe && sessionStorage.getItem('proofReload') === raw && sessionStorage.getItem('proofReloadPath') === path) return true;
+        // A clone of a still-loading page inherits sessionStorage and history
+        // keys, but did not navigate here from the sending entry.
+        const from = probe ? window.navigation?.currentEntry?.key : proofSender;
+        sessionStorage.setItem('proofReloadPath', from ? JSON.stringify({ path, from }) : path);
+        sessionStorage.setItem('proofReload', probe ? '0'.repeat(raw.length) : raw);
+        if (probe) clearProofVisit();
+        return true;
+    } catch {
+        try { clearProofVisit(); } catch { /* Storage is blocked. */ }
+        return false;
+    }
+}
+
+function receiveProofVisit(): void {
+    try {
+        const activation = window.navigation?.activation;
+        const newPopup = !activation && window.opener && history.length === 1 && !history.state?.proofVisit;
+        if (newPopup || (activation && !activation.from)) {
+            // Back and Next are always same-origin transfers, never direct visits.
+            sessionStorage.removeItem('proofReturn');
+            sessionStorage.removeItem('proofPagesReturn');
+        }
+        let path = sessionStorage.getItem('proofReloadPath');
+        const raw = sessionStorage.getItem('proofReload');
+        if (!path && !raw) return;
+        // Don't let a popup or duplicate inherit the key, even on intervening
+        // pages or while the proof screen is waiting for storage to recover.
+        clearProofVisit();
+        if (newPopup || !path || !raw) return;
+        if (path.startsWith('{')) {
+            const route: { path?: unknown; from?: unknown } = JSON.parse(path);
+            if (!activation?.from || typeof route.path !== 'string') return;
+            // A cached page can reload itself before receiving storage. Fast
+            // Back can also skip an intervening page's scripts altogether.
+            if (route.from !== activation.from.key
+                && !window.navigation.entries().some(entry => entry.key === route.from)) return;
+            path = route.path;
+        }
+        const id: unknown = JSON.parse(raw)?.id;
+        if (typeof id !== 'string') return;
+        // A fresh resume and older reloads have a path but no entry key yet.
+        const legacy = path === location.pathname + location.search;
+        parkedProof = { id, path: legacy ? proofLocation(true) : path, raw };
+        const remaining = proofExpires(id) - Date.now();
+        if (!(remaining > 0 && remaining <= proofLifetime)) return discardParkedProof();
+        expiryTimer = window.setTimeout(discardParkedProof, remaining);
+        watchProofExit();
+        window.addEventListener('pagehide', () => {
+            if (!parkedProof) return;
+            if (passParkedProof()) releaseProofVisit();
+            else discardParkedProof();
+        }, { once: true });
+    } catch { /* Browsing without tab storage is still supported. */ }
+}
+
+function passParkedProof(): boolean {
+    return !!parkedProof && proofExpires(parkedProof.id) > Date.now()
+        && writeProofVisit(parkedProof.path, parkedProof.raw);
+}
+
+let outgoingProof: (() => string | null) | undefined;
+let watchingProofExit = false;
+
+function watchProofExit(): void {
+    if (watchingProofExit) return;
+    watchingProofExit = true;
+    if (window.navigation && 'onpageswap' in window) {
+        // A close has no swap, and a cross-origin swap has no activation.
+        // In both cases the original entry can still be reopened.
+        window.addEventListener('pageswap', event => { proofSender = event.activation?.from?.key; });
+        window.addEventListener('pageshow', () => { proofSender = undefined; });
+        return;
+    }
+    // Other browsers can snapshot tab storage before pagehide on a cross-site
+    // swap. Undo that early handoff on cancellation or renewed interaction.
+    let pending: AbortController | undefined;
+    function cancel(): void {
+        if (!pending) return;
+        pending.abort();
+        pending = undefined;
+        try { clearProofVisit(); } catch { /* Storage is blocked. */ }
+    }
+    function stage(url: string, navigation?: AbortSignal): void {
+        cancel();
+        if (!url || new URL(url, location.href).origin === location.origin) return;
+        const raw = outgoingProof?.();
+        if (!(raw ? window.proofRecovery.save(raw, false, true) : passParkedProof())) return;
+        pending = new AbortController();
+        const { signal } = pending;
+        navigation?.addEventListener('abort', cancel, { signal });
+        window.addEventListener('pointerdown', cancel, { signal, capture: true });
+        window.addEventListener('keydown', cancel, { signal, capture: true });
+        window.addEventListener('pagehide', () => {
+            pending?.abort();
+            pending = undefined;
+        }, { signal });
+    }
+    if (window.navigation) {
+        window.navigation.addEventListener('navigateerror', () => { proofSender = undefined; });
+        window.navigation.addEventListener('navigate', event => {
+            if (event.destination.sameDocument) return;
+            if (!event.defaultPrevented && !event.downloadRequest && event.navigationType !== 'replace') {
+                proofSender = event.destination.url && new URL(event.destination.url).origin === location.origin
+                    ? window.navigation.currentEntry?.key : undefined;
+                stage(event.destination.url, event.signal);
+            }
+        });
+    } else {
+        window.addEventListener('click', event => {
+            const link = event.target instanceof Element && event.target.closest('a[href]');
+            if (!(link instanceof HTMLAnchorElement) || event.defaultPrevented || event.button || event.ctrlKey
+                || event.metaKey || event.shiftKey || event.altKey || link.hasAttribute('download')
+                || (link.target && link.target !== '_self') || !/^https?:$/.test(link.protocol)) return;
+            stage(link.href);
+        });
+    }
+}
+
+window.proofRecovery = {
+    noteExpiry: noteProofExpiry,
+    prepareResume,
+    availableResumes,
+    recoverClosedProofs,
+    claimResume,
+    forgetResume,
+    sweep: sweepProofs,
+    read(): string | null {
+        return parkedProof?.path === proofLocation() && proofExpires(parkedProof.id) > Date.now() ? parkedProof.raw : null;
+    },
+    track(current: () => string | null): void {
+        if (parkedProof?.path === proofLocation()) {
+            forgetResume(parkedProof.id);
+            releaseProofVisit();
+        }
+        outgoingProof = current;
+        watchProofExit();
+    },
+    discard: discardParkedProof,
+    save(raw: string, probe = false, staging = false): boolean {
+        try {
+            const id: unknown = JSON.parse(raw)?.id;
+            if (typeof id !== 'string' || !(proofExpires(id) > Date.now())) return false;
+            if (!probe) discardParkedProof();
+            const saved = writeProofVisit(proofLocation(true), raw, probe);
+            if (saved && !staging) offerResume(id, raw, probe);
+            return saved;
+        } catch { return false; }
+    }
+};
+
+// Retry interrupted deletes and sweep expired drafts without reading images.
+// Visits with no pending work don't open a database.
+function finishAbandonedProofDeletion(): void {
+    let id: string | null = null;
+    let deadline = 0;
+    try { id = sessionStorage.getItem('abandonedProofId'); } catch { /* Tab storage is blocked. */ }
+    try { deadline = Number(localStorage.getItem(cleanupKey)); } catch { /* Storage is blocked. */ }
+    const due = deadline > 0 && deadline <= Date.now();
+    if (!id && !due) return;
+    if (id) forgetResume(id);
+    if (due) {
+        availableResumes();
+        try {
+            for (const key of Object.keys(localStorage)) {
+                if (key.startsWith(closingPrefix) && proofExpires(key.slice(closingPrefix.length)) <= Date.now()) localStorage.removeItem(key);
+            }
+        } catch { /* Browser storage is optional. */ }
+    }
+    try {
+        const done = (next?: IDBCursor | null) => {
+            try {
+                if (id && sessionStorage.getItem('abandonedProofId') === id) sessionStorage.removeItem('abandonedProofId');
+                if (due && Number(localStorage.getItem(cleanupKey)) === deadline) {
+                    localStorage.removeItem(cleanupKey);
+                    if (typeof next?.key === 'string') noteProofExpiry(next.key);
+                }
+            } catch { /* Retrying a delete is harmless. */ }
+        };
+        const request = indexedDB.open('lwc-proof-keep');
+        request.onupgradeneeded = () => {
+            // Clearing site data may already have removed the entire database.
+            request.transaction?.abort();
+            done();
+        };
+        request.onsuccess = () => {
+            const db = request.result;
+            try {
+                const transaction = db.transaction('pages', 'readwrite');
+                const store = transaction.objectStore('pages');
+                if (id) store.delete(id);
+                if (due) sweepProofs(store);
+                const next = due ? store.openKeyCursor() : null;
+                transaction.oncomplete = () => done(next?.result);
+            } catch { /* Leave the ID for a later visit. */ }
+            finally { db.close(); }
+        };
+    } catch { /* Storage may still be unavailable. */ }
+}
+
 (() => {
     if (window.__lwcPlayFlowScrollInitialized) return;
     window.__lwcPlayFlowScrollInitialized = true;
+    finishAbandonedProofDeletion();
+    receiveProofVisit();
+    window.addEventListener('pageshow', event => {
+        if (event.persisted) receiveProofVisit();
+    });
 
     function isPlayFlowRoute() {
         return !!document.body?.classList.contains('play-flow-route');
@@ -26,9 +487,16 @@
         // Only a restored document has an old scroll position to discard.
         const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
         const reset = restored || navigation?.type === 'reload' || navigation?.type === 'back_forward';
-        if (reset) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+        // A resumed result may already have taken focus between these two
+        // passes. Its own reveal owns the scroll position from then on.
+        const resetScroll = () => {
+            if (reset && !window.location.hash && !document.activeElement?.matches('#phenoAgeResult, #bortzAgeResult')) {
+                window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+            }
+        };
+        resetScroll();
         window.requestAnimationFrame(() => {
-            if (reset && !window.location.hash) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+            resetScroll();
             window.LwcFlowActionDock?.refresh?.();
         });
     }
@@ -41,6 +509,7 @@
 
     window.addEventListener('pageshow', event => {
         if (event.persisted) {
+            finishAbandonedProofDeletion();
             initializePlayFlowScroll(true);
         } else {
             setManualFlowScrollRestoration();
@@ -374,6 +843,21 @@ function migrateGuessState(
     };
 }
 
+// Resolve a whole leaderboard against one snapshot. Legacy slug and portrait
+// migrations still apply in order, with at most one write for the batch.
+function readGuessStates(athletes: readonly unknown[]): (GuessMyAgeState | null)[] {
+    const store = readGuessStateStore();
+    if (athletes.length > 1 && !Object.keys(store).length) return athletes.map(() => null);
+    let changed = false;
+    const states = athletes.map(athlete => {
+        const migration = migrateGuessState(store, athlete);
+        if (migration.changed) changed = true;
+        return isRecord(migration.state) ? migration.state as unknown as GuessMyAgeState : null;
+    });
+    if (changed) writeGuessStateStore(store);
+    return states;
+}
+
 window.LwcGuessState = {
     shouldSkipAll() {
         try {
@@ -406,15 +890,9 @@ window.LwcGuessState = {
         return getGuessStateIdentity(athleteOrSlug).profileImageId;
     },
     get(athleteOrSlug) {
-        const store = readGuessStateStore();
-        const migration = migrateGuessState(store, athleteOrSlug);
-        if (migration.changed) {
-            writeGuessStateStore(store);
-        }
-        return isRecord(migration.state)
-            ? migration.state as unknown as GuessMyAgeState
-            : null;
+        return readGuessStates([athleteOrSlug])[0] ?? null;
     },
+    getMany: readGuessStates,
     set(athleteOrSlug, state) {
         const store = readGuessStateStore();
         const migration = migrateGuessState(store, athleteOrSlug);
@@ -516,12 +994,153 @@ function normalizeString(str: string): string {
 }
 window.normalizeString = normalizeString;
 
+// A forgiving second reading of a name search, for when nothing matches as typed.
+// Every word may miss a name by a letter: missing, extra, wrong or swapped with
+// its neighbour. Long words may miss by two. Numbers are never guessed at.
+const UNMARKED_LETTERS: Readonly<Record<string, string>> = {
+    "ł": "l", "ø": "o", "đ": "d", "ð": "d", "ı": "i", "ß": "ss", "æ": "ae", "œ": "oe", "þ": "th"
+};
+interface NameWord { readonly spelling: string; readonly shown: readonly string[] }
+const nameWords = new Map<string, readonly NameWord[]>();
+
+function spellPlainly(text: string): string {
+    return text.replace(/[łøđðıßæœþ]/g, letter => UNMARKED_LETTERS[letter] ?? letter).replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+function getNameWords(name: string): readonly NameWord[] {
+    let words = nameWords.get(name);
+    if (!words) {
+        const parts = normalizeString(name).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+        // "siimland" and "nofone" skip a space or a hyphen.
+        const joined = parts.slice(1).map((part, index) => [parts[index] ?? "", part]);
+        words = [...parts.map(part => [part]), ...joined].map(shown => ({ spelling: spellPlainly(shown.join("")), shown }));
+        nameWords.set(name, words);
+    }
+    return words;
+}
+
+/** Edits between a typed word and a name, plus a quarter when it only starts a longer name still being typed. */
+function countEdits(typed: string, name: string, limit: number): number {
+    if (name.startsWith(typed)) return typed === name ? 0 : 0.25;
+    // A literal prefix is useful while typing. For a correction, don't
+    // forgive an arbitrarily long missing suffix as well as the typo.
+    if (Math.abs(typed.length - name.length) > limit) return Infinity;
+    const width = name.length;
+    let earlier: number[] = [];
+    let row = Array.from({ length: width + 1 }, (_, index) => index);
+    for (let i = 1; i <= typed.length; i++) {
+        const next = [i];
+        for (let j = 1; j <= width; j++) {
+            let cost = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (typed[i - 1] === name[j - 1] ? 0 : 1));
+            if (i > 1 && j > 1 && typed[i - 1] === name[j - 2] && typed[i - 2] === name[j - 1]) cost = Math.min(cost, earlier[j - 2]! + 1);
+            next.push(cost);
+        }
+        if (Math.min(...next) > limit) return Infinity;
+        earlier = row;
+        row = next;
+    }
+    return Math.min(row[width]!, Math.min(...row) + 0.25);
+}
+
+window.findSimilarNames = function (query, people) {
+    const terms = [...new Set(normalizeString(query).split(/\s+/).filter(Boolean))];
+    if (!terms.some(term => /\p{L}/u.test(term))) return [];
+    const spellings = terms.map(term => ({ term, typed: spellPlainly(term) }));
+    const found: Array<{ index: number; words: string[]; cost: number }> = [];
+    people.forEach((person, index) => {
+        const words: string[] = [];
+        let cost = 0;
+        for (const { term, typed } of spellings) {
+            if (person.matches(term)) {
+                words.push(term);
+                continue;
+            }
+            // A short or numeric term can qualify literally alongside a name.
+            if (typed.length < 3 || /\p{N}/u.test(typed) || (typed.length === 3 && terms.length === 1)) return;
+            let best = Infinity;
+            let shown: readonly string[] = [];
+            // Keep the two identities separate. Joining the last and first
+            // words across aliases manufactures matches such as "landsiim".
+            const candidates = getNameWords(person.name);
+            const display = person.displayName;
+            const variants = display && display !== person.name ? candidates.concat(getNameWords(display)) : candidates;
+            for (const word of variants) {
+                const sameStart = typed[0] === word.spelling[0];
+                // Short words resemble too much unless their first letters agree.
+                if (typed.length < 5 && !sameStart && typed[0] !== word.spelling[1]) continue;
+                const limit = typed.length >= 7 && sameStart ? 2 : 1;
+                const edits = countEdits(typed, word.spelling, limit);
+                if (Math.floor(edits) <= limit && edits < best) {
+                    best = edits;
+                    shown = word.shown;
+                }
+            }
+            if (best === Infinity) return;
+            cost += best;
+            words.push(...shown);
+        }
+        found.push({ index, words, cost });
+    });
+    // Offer only the closest reading, with near ties.
+    const closest = Math.min(...found.map(match => match.cost));
+    return found.filter(match => match.cost <= (closest === 0 ? 0 : closest + 0.5)).sort((a, b) => a.cost - b.cost);
+};
+
 function escapeHTML(string: string | null): string {
     const div = document.createElement('div');
     div.textContent = string;
     return div.innerHTML;
 }
 window.escapeHTML = escapeHTML;
+
+// PLAY stores the canonical name. Display names and folded search matches
+// are useful in the picker, but cannot identify someone without a choice.
+window.resolveRememberedAthlete = function (athletes) {
+    let saved;
+    try { saved = localStorage.getItem('selectedAthleteName')?.trim(); }
+    catch { return null; }
+    if (!saved) return null;
+    let match: PlayAthlete | null = null;
+    for (const athlete of athletes) {
+        if (athlete?.Name !== saved) continue;
+        if (match || athlete.Disqualification) return null;
+        match = athlete;
+    }
+    return match;
+};
+
+// A profile link can enter an existing tab with a different athlete's work.
+// Use the same handoff as Select, including its draft and proof boundaries.
+window.persistSelectedAthlete = function (athlete) {
+    if (!athlete?.Name || athlete.Disqualification) return false;
+    let previous: string | undefined;
+    try { previous = JSON.parse(sessionStorage.getItem('selectedAthlete') || 'null')?.Name; }
+    catch { /* Ignore an invalid selection. */ }
+    try { previous ||= localStorage.getItem('selectedAthleteName') || undefined; }
+    catch { /* Session-only selection still works. */ }
+    try {
+        // A quota failure must leave the current athlete and draft together.
+        sessionStorage.setItem('selectedAthlete', JSON.stringify(athlete));
+    } catch { return false; }
+
+    if (previous !== athlete.Name) {
+        window.proofRecovery.discard();
+        for (const key of [...proofResultFields, 'proofPagesReturn', 'proofReturn', 'proofTrackerTicks', 'bioageResumeResult', 'contactEmail']) {
+            sessionStorage.removeItem(key);
+        }
+        try { localStorage.removeItem('contactEmail'); } catch { /* Storage is blocked. */ }
+    }
+    let draftName;
+    try { draftName = JSON.parse(sessionStorage.getItem('tempAthlete') || 'null')?.Name; }
+    catch { /* Discard malformed drafts. */ }
+    if (draftName !== athlete.Name) {
+        sessionStorage.removeItem('tempAthlete');
+        sessionStorage.removeItem('tempAthleteEdits');
+    }
+    try { localStorage.setItem('selectedAthleteName', athlete.Name); }
+    catch { /* Session-only selection still works. */ }
+    return true;
+};
 
 /**
  * Comparator function to rank athletes based on competition rules.
@@ -704,18 +1323,53 @@ window.calculateCompletedYearsAtDate = function (birthDate, atDate) {
     return year - birthDate.getUTCFullYear() - (atDate.getTime() < birthdayThisYear ? 1 : 0);
 }
 
-function setAthleteNameHtml(element: Element, html: string): void {
-    // Keep text and highlights in one inline formatting context inside the flex link.
+function setAthleteNameHighlights(element: Element, text: string, matches: { start: number; end: number }[]) {
+    // Keep the name in a single inline formatting context inside the flex link.
+    // Alternate plain text and highlights, including empty ends. Extending a
+    // match can then move its boundary without replacing any elements.
+    const parts: string[] = [];
+    let offset = 0;
+    for (const { start, end } of matches) {
+        parts.push(text.slice(offset, start), text.slice(start, end));
+        offset = end;
+    }
+    parts.push(text.slice(offset));
+
+    const current = element.firstElementChild;
+    if (element.childNodes.length === 1 && current?.classList.contains('athlete-name-content')
+        && current.childNodes.length === parts.length) {
+        const nodes = Array.from(current.childNodes, (part, i) => {
+            if (i % 2 === 0) return part;
+            return part instanceof Element && part.matches('span.highlight') && part.childNodes.length === 1
+                ? part.firstChild : null;
+        });
+        if (nodes.every((node): node is Text => node instanceof Text)) {
+            nodes.forEach((node, i) => {
+                const value = parts[i] ?? '';
+                if (node.data !== value) node.data = value;
+            });
+            return;
+        }
+    }
+
     const content = document.createElement('span');
     content.className = 'athlete-name-content';
-    content.innerHTML = html;
+    parts.forEach((value, i) => {
+        if (i % 2 === 0) content.append(document.createTextNode(value));
+        else {
+            const mark = document.createElement('span');
+            mark.className = 'highlight';
+            mark.textContent = value;
+            content.append(mark);
+        }
+    });
     element.replaceChildren(content);
 }
 
-window.removeAllHighlights = function () {
-    document.querySelectorAll('.athlete-name').forEach(element => {
+window.removeAllHighlights = function (root = document) {
+    root.querySelectorAll('.athlete-name').forEach(element => {
         if (!element.querySelector('.highlight')) return;
-        setAthleteNameHtml(element, escapeHTML(element.textContent));
+        setAthleteNameHighlights(element, element.textContent ?? '', []);
     });
 }
 
@@ -781,26 +1435,7 @@ window.highlightText = function (element, searchTerms) {
         }
     });
 
-    // Build the highlighted HTML
-    let highlightedHTML = '';
-    let currentIndex = 0;
-
-    mergedIndices.forEach(match => {
-        // Append text before the match
-        highlightedHTML += escapeHTML(originalText.slice(currentIndex, match.start));
-
-        // Append the matched text with highlight
-        highlightedHTML += '<span class="highlight">' +
-            escapeHTML(originalText.slice(match.start, match.end)) +
-            '</span>';
-
-        currentIndex = match.end;
-    });
-
-    // Append any remaining text
-    highlightedHTML += escapeHTML(originalText.slice(currentIndex));
-
-    setAthleteNameHtml(element, highlightedHTML);
+    setAthleteNameHighlights(element, originalText, mergedIndices);
 }
 
 window.goBackOrHome = function () {
@@ -1036,6 +1671,7 @@ window.beginApplicationEntry = function (): boolean {
         || `entry-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
     try {
         window.sessionStorage.setItem(APPLICATION_ENTRY_STORAGE_KEY, entryId);
+        discardParkedProof();
         delete window.__pendingApplicationSubmissionId;
         delete window.__pendingApplicationSubmissionFingerprint;
         return window.sessionStorage.getItem(APPLICATION_ENTRY_STORAGE_KEY) === entryId;
@@ -1407,6 +2043,45 @@ window.focusProfileImageRecovery = async function (control, feedback) {
         events.forEach(event => window.removeEventListener(event, cancel));
     }
 };
+
+// A picture or proof file that cannot be used is marked on the control that
+// picked it, with the reason beside it, as an invalid field is.
+window.showUploadProblem = function (control, feedback, message, focus = true) {
+    window.clearUploadProblem(feedback);
+    // Making the same mistake again marks the control again.
+    control.setAttribute('aria-invalid', 'true');
+    feedback.hidden = false;
+    feedback.textContent = message;
+    if (!focus) return;
+    control.focus({ preventScroll: true });
+    void revealUploadProblem(control, feedback);
+};
+
+window.clearUploadProblem = function (feedback) {
+    if (feedback.hidden && !feedback.textContent) return;
+    document.querySelectorAll(`[aria-invalid="true"][aria-describedby~="${feedback.id}"]`)
+        .forEach(control => control.setAttribute('aria-invalid', 'false'));
+    feedback.textContent = '';
+    feedback.hidden = true;
+};
+
+async function revealUploadProblem(control: HTMLElement, feedback: HTMLElement): Promise<void> {
+    if (control.closest('[role="dialog"]')) {
+        // A short crop dialog scrolls by itself; the page behind it stays put.
+        feedback.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+        control.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+        return;
+    }
+    const startedAt = window.scrollY;
+    // The sentence opens its own space, which can also move the action dock.
+    await Promise.allSettled([control, feedback].flatMap(element => element.getAnimations())
+        .map(animation => animation.finished));
+    if (document.activeElement !== control || feedback.hidden || Math.abs(window.scrollY - startedAt) > 1) return;
+    window.LwcFlowActionDock?.ensureClear?.(control, {
+        feedback,
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+    });
+}
 
 window.readApplicationError = async function (response) {
     // Proxies can return an HTML 413 instead of the application's JSON response.

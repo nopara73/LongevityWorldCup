@@ -34,6 +34,13 @@ public sealed partial class NewAthleteOnboardingBrowserTests
             await Assertions.Expect(page.Locator("#uploadButton")).ToBeFocusedAsync();
             await page.Locator("#nextButton").ClickAsync();
             await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
+            await ProofReviewWorkspaceBrowserTests.UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(2));
+            var reports = await page.EvaluateAsync<string[]>("() => proofPics");
+            await page.GoBackAsync();
+            await Assertions.Expect(page.Locator("#uploadButton")).ToBeFocusedAsync();
+            await page.Locator("#nextButton").ClickAsync();
+            await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
+            Assert.Equal(reports, await page.EvaluateAsync<string[]>("() => proofPics"));
             await page.Locator("#nextButton").ClickAsync();
             await Assertions.Expect(page.Locator("#personalLink")).ToBeFocusedAsync();
             await page.Locator("#nextButton").ClickAsync();
@@ -262,6 +269,117 @@ public sealed partial class NewAthleteOnboardingBrowserTests
         });
     }
 
+    private static async Task<string[]> AttachApplicationDraftProofsAsync(IPage page)
+    {
+        await CompleteAmateurHandoffToApplicationAsync(page, DateTime.UtcNow.AddDays(-9).ToString("yyyy-MM-dd"));
+        await FillApplicationIdentityDraftAsync(page);
+        await page.Locator("#nextButton").ClickAsync();
+        await page.Locator("#why").FillAsync(DraftMotivation);
+        await page.Locator("#nextButton").ClickAsync();
+        await page.Locator("#nextButton").ClickAsync();
+        await page.EvaluateAsync("image => { profilePic = image; goToStage(4); }", DraftImage);
+        await page.Locator("#nextButton").ClickAsync();
+        await ProofReviewWorkspaceBrowserTests.UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(2));
+        await page.Locator(".biomarker-checkbox").First.CheckAsync();
+        return await page.EvaluateAsync<string[]>("() => proofPics");
+    }
+
+    [Fact]
+    public async Task ResumeProofUpload_ChecksSurviveRepeatedVisitsToTheContactStep()
+    {
+        await RunOnboardingBrowserAsync(async (page, errors) =>
+        {
+            var pages = await AttachApplicationDraftProofsAsync(page);
+            await page.Locator("#nextButton").ClickAsync();
+            await page.Locator("#mediaContact").FillAsync("reach@example.test");
+            await page.Locator("#nextButton").ClickAsync();
+            await page.Locator("#accountEmail").FillAsync("private@example.test");
+            await page.Locator("#accountEmail").BlurAsync();
+
+            async Task<IPage> ResumeAsync(IPage current)
+            {
+                await current.GotoAsync("/play");
+                var next = await current.Context.NewPageAsync();
+                await next.GotoAsync("/play");
+                await next.Locator(".proof-resume").ClickAsync();
+                await next.WaitForURLAsync("**/apply");
+                return next;
+            }
+
+            for (var visit = 0; visit < 2; visit++)
+            {
+                page = await ResumeAsync(page);
+                await Assertions.Expect(page.Locator("#accountEmail")).ToBeVisibleAsync();
+                await Assertions.Expect(page.Locator("#accountEmail")).ToHaveValueAsync("private@example.test");
+                await AssertApplicationStopsAsync(page, photo: true, proof: true);
+            }
+            await page.Locator("#backButton").ClickAsync();
+            await page.Locator("#backButton").ClickAsync();
+            await Assertions.Expect(page.Locator(".biomarker-checkbox").First).ToBeCheckedAsync();
+            await page.Locator(".biomarker-checkbox").Nth(1).CheckAsync();
+            page = await ResumeAsync(page);
+            await Assertions.Expect(page.Locator(".biomarker-checkbox:checked")).ToHaveCountAsync(2);
+            Assert.Equal(DraftImage, await page.EvaluateAsync<string>("() => profilePic"));
+            Assert.Equal(pages, await page.EvaluateAsync<string[]>("() => proofPics"));
+            Assert.Empty(errors);
+        });
+    }
+
+    [Fact]
+    public async Task ApplicationDraft_RefreshKeepsTheCurrentPortraitAndProofsUntilRemoved()
+    {
+        await RunOnboardingBrowserAsync(async (page, errors) =>
+        {
+            var pages = await AttachApplicationDraftProofsAsync(page);
+            var dialogs = new List<string>();
+            page.Dialog += async (_, dialog) => { dialogs.Add(dialog.Type); await dialog.AcceptAsync(); };
+            await page.ReloadAsync();
+            await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+            await Assertions.Expect(page.Locator(".biomarker-checkbox").First).ToBeCheckedAsync();
+            Assert.Equal(pages, await page.EvaluateAsync<string[]>("() => proofPics"));
+            await page.GotoAsync("/play");
+            await page.GoBackAsync();
+            await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+            await Assertions.Expect(page.Locator(".biomarker-checkbox").First).ToBeCheckedAsync();
+            Assert.Equal(DraftImage, await page.EvaluateAsync<string>("() => profilePic"));
+            Assert.Equal(pages, await page.EvaluateAsync<string[]>("() => proofPics"));
+            await page.GoBackAsync();
+            await Assertions.Expect(page.Locator("#uploadButton")).ToBeVisibleAsync();
+            Assert.Equal(DraftImage, await page.EvaluateAsync<string>("() => profilePic"));
+
+            // Revisit an earlier answer with proofs already attached.
+            await page.Locator("#backButton").ClickAsync();
+            await page.Locator("#backButton").ClickAsync();
+            await page.Locator("#why").FillAsync("More");
+            await page.ReloadAsync();
+            await Assertions.Expect(page.Locator("#why")).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("#why")).ToHaveValueAsync("More");
+            await AssertApplicationStopsAsync(page, photo: true, proof: true);
+            await Assertions.Expect(page.Locator("#nextButton")).ToBeDisabledAsync();
+            await page.Locator("#why").FillAsync(DraftMotivation);
+            await page.Locator("#nextButton").ClickAsync();
+            await page.Locator("#nextButton").ClickAsync();
+            await Assertions.Expect(page.Locator("#uploadButton")).ToBeVisibleAsync();
+            await page.Locator("#nextButton").ClickAsync();
+            await Assertions.Expect(page.Locator(".biomarker-checkbox").First).ToBeCheckedAsync();
+            Assert.Equal(pages, await page.EvaluateAsync<string[]>("() => proofPics"));
+            await page.Locator(".proof-page-remove").First.ClickAsync();
+            await page.ReloadAsync();
+            await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(1);
+            Assert.Equal(pages[1], Assert.Single(await page.EvaluateAsync<string[]>("() => proofPics")));
+            Assert.Empty(dialogs);
+            await page.Locator(".proof-page-remove").ClickAsync();
+            // Removing the last page also removes the backup of the portrait.
+            await AssertApplicationStopsAsync(page, photo: true, proof: false);
+            await page.ReloadAsync();
+            Assert.Equal("beforeunload", Assert.Single(dialogs));
+            await Assertions.Expect(page.Locator("#name")).ToHaveValueAsync("Alex River");
+            Assert.Empty(await page.EvaluateAsync<string[]>("() => proofPics"));
+            await AssertApplicationStopsAsync(page, photo: false, proof: false);
+            Assert.Empty(errors);
+        });
+    }
+
     [Fact]
     public async Task ApplicationDraft_ProfileSelectionWarnsBeforeExitAndCancelClearsTheWarning()
     {
@@ -281,11 +399,13 @@ public sealed partial class NewAthleteOnboardingBrowserTests
             await Assertions.Expect(page.Locator("#croppingPart")).ToBeVisibleAsync();
             Assert.True(await ApplicationExitIsProtectedAsync(page));
             await page.Locator("#cancelProfileCropButton").ClickAsync();
+            await AssertApplicationStopsAsync(page, photo: false, proof: false);
             Assert.False(await ApplicationExitIsProtectedAsync(page));
             await page.Locator("#profilePicInput").SetInputFilesAsync(photo);
             await Assertions.Expect(page.Locator("#croppingPart")).ToBeVisibleAsync();
             await page.Locator("#cropButton").ClickAsync();
             await Assertions.Expect(page.Locator("#nextButton")).ToBeEnabledAsync();
+            await AssertApplicationStopsAsync(page, photo: true, proof: false);
             Assert.True(await ApplicationExitIsProtectedAsync(page));
             Assert.Empty(errors);
         });
@@ -304,6 +424,52 @@ public sealed partial class NewAthleteOnboardingBrowserTests
             await AssertApplicationIdentityDraftAsync(page);
             Assert.Empty(errors);
         });
+    }
+
+    [Fact]
+    public async Task ApplicationMeter_FirstProofCanFinishAfterBackWithoutChangingTheCurrentAction()
+    {
+        await RunOnboardingBrowserAsync(async (page, errors) =>
+        {
+            await page.GotoAsync("/apply");
+            await FillApplicationIdentityDraftAsync(page);
+            await page.EvaluateAsync("image => { profilePic = image; currentStage = 4; goToStage(4); }", DraftImage);
+            await page.Locator("#nextButton").ClickAsync();
+            await page.EvaluateAsync("""
+                () => {
+                    const optimize = window.optimizeImageClient;
+                    window.optimizeImageClient = async (...args) => {
+                        await new Promise(resolve => window.finishProof = resolve);
+                        return optimize(...args);
+                    };
+                }
+                """);
+            var input = page.Locator("#proofPicInput");
+            await input.SetInputFilesAsync(ProofReviewWorkspaceBrowserTests.CreatePages(1));
+            await page.WaitForFunctionAsync("() => !!window.finishProof");
+            await page.Locator("#backButton").ClickAsync();
+            await Assertions.Expect(page.Locator("#uploadButton")).ToBeVisibleAsync();
+            await AssertApplicationStopsAsync(page, photo: true, proof: false);
+            await page.EvaluateAsync("window.finishProof()");
+            await Assertions.Expect(input).ToBeEnabledAsync();
+            await Assertions.Expect(page.Locator("#nextButton")).ToBeEnabledAsync();
+            await AssertApplicationStopsAsync(page, photo: true, proof: true);
+            await page.EvaluateAsync("recoverApplicationProfilePicture()");
+            await Assertions.Expect(page.Locator("#nextButton")).ToBeDisabledAsync();
+            await AssertApplicationStopsAsync(page, photo: false, proof: true);
+            Assert.Empty(errors);
+        });
+    }
+
+    private static async Task AssertApplicationStopsAsync(IPage page, bool photo, bool proof)
+    {
+        var ticks = await page.EvaluateAsync<bool[]>("""
+            () => ['photo', 'proof'].flatMap(kind => [
+                document.querySelector(`[data-kit="${kind}"] .sub-progress-kit`),
+                document.querySelector(`.sticky-kit-stop[data-kit="${kind}"]`)
+            ].map(stop => getComputedStyle(stop, '::after').content.includes('✓')))
+            """);
+        Assert.Equal(new[] { photo, photo, proof, proof }, ticks);
     }
 
     private static async Task FillApplicationIdentityDraftAsync(IPage page)

@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Microsoft.Playwright;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 using Xunit;
 using Xunit.Abstractions;
 using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
@@ -12,6 +14,146 @@ public sealed class ProfileDraftBrowserTests(
     BrowserTestAppFixture appFixture,
     ITestOutputHelper output) : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    [Fact]
+    public async Task OneTapDashboard_PreviewsOnlyTheConfirmedAthleteAndTheirEdits()
+    {
+        await using var context = await CreateContextAsync(390);
+        await context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """
+                [{"Name":"Alex Morgan","Flag":"United Kingdom","Why":"Climb higher.","Division":"Open","ProfilePic":"/assets/favicon-512x512.png","Biomarkers":[]},
+                 {"Name":"Avery West","Flag":"Canada","Why":"Hike farther.","Division":"Open","ProfilePic":"/assets/favicon-512x512.png","Biomarkers":[]}]
+                """
+        }));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/play");
+        await Assertions.Expect(page.Locator(".play-crest-portrait")).ToHaveAttributeAsync("data-athlete", "Alex Morgan");
+        await page.Locator("#continueGameBtn").PressAsync("Enter");
+        var edit = page.Locator("[data-dashboard-destination='/edit-profile']");
+        var quote = page.Locator(".edit-profile-quote");
+        await Assertions.Expect(edit).ToBeFocusedAsync();
+        await edit.PressAsync("Enter");
+        await Assertions.Expect(quote).ToHaveTextAsync("Climb higher.");
+        await page.Locator("#whyDisplayInput").FillAsync("Climb together.");
+        await page.Locator("button.back-button").ClickAsync();
+        await edit.ClickAsync();
+        await Assertions.Expect(quote).ToHaveTextAsync("Climb together.");
+        await page.GoBackAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Change athlete" }).ClickAsync();
+        await page.Locator("#playAthleteInput").FillAsync("Avery");
+        await page.GetByRole(AriaRole.Option, new() { Name = "Avery West" }).ClickAsync();
+        await page.Locator("#playConfirmAthleteBtn").ClickAsync();
+        await Assertions.Expect(page.Locator("#athleteDashboardTitle")).ToHaveTextAsync("Avery West");
+        await edit.ClickAsync();
+        await Assertions.Expect(page.Locator("#character-title")).ToHaveTextAsync("Avery West");
+        await Assertions.Expect(page.Locator(".edit-profile-flag .fi-ca")).ToBeVisibleAsync();
+        await Assertions.Expect(quote).ToHaveTextAsync("Hike farther.");
+        await Assertions.Expect(page.Locator("#submitButton")).ToBeDisabledAsync();
+    }
+
+    [Fact]
+    public async Task CachedDashboardAndEditor_FollowTheCurrentTabAfterSwitchingAthletes()
+    {
+        await using var context = await CreateContextAsync(390);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/dashboard");
+        var title = page.Locator("#athleteDashboardTitle");
+        await Assertions.Expect(title).ToHaveTextAsync("Alex Morgan");
+        await page.EvaluateAsync("""
+            () => {
+                dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+                const alex = JSON.parse(sessionStorage.selectedAthlete);
+                window.persistSelectedAthlete({ ...alex, Name: 'Avery West', DisplayName: 'Avery West', Why: 'Hike farther.' });
+                dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+            }
+            """);
+        await Assertions.Expect(title).ToHaveTextAsync("Avery West");
+        await page.Locator("[data-dashboard-destination='/edit-profile']").ClickAsync();
+        var quote = page.Locator(".edit-profile-quote");
+        await Assertions.Expect(quote).ToHaveTextAsync("Hike farther.");
+        await page.Locator("#whyDisplayInput").FillAsync("Avery's draft");
+        await page.EvaluateAsync("""
+            () => {
+                dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+                const avery = JSON.parse(sessionStorage.selectedAthlete);
+                window.persistSelectedAthlete({ ...avery, Name: 'Alex Morgan', DisplayName: 'Alex Morgan' });
+                sessionStorage.tempAthlete = JSON.stringify({ Name: 'Alex Morgan', Why: 'Climb together.' });
+                dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+            }
+            """);
+        await Assertions.Expect(page.Locator("#character-title")).ToHaveTextAsync("Alex Morgan");
+        await Assertions.Expect(quote).ToHaveTextAsync("Climb together.");
+        await Assertions.Expect(page.Locator("#whyDisplayInput")).ToHaveValueAsync("Climb together.");
+    }
+
+    [Fact]
+    public async Task ProfilePreview_FollowsPicksTypingResetAndUndoWithoutRenderingAnUnchangedFlag()
+    {
+        await using var context = await CreateContextAsync(390);
+        await context.RouteAsync("**/api/data/flags", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """["Canada","United Kingdom"]"""
+        }));
+        await context.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = "[]"
+        }));
+        var page = await OpenEditorAsync(context);
+        var quote = page.Locator(".edit-profile-quote");
+        var flag = page.Locator("#flagDisplayInput");
+        var motivation = page.Locator("#whyDisplayInput");
+        const string original = "Training for a longer, healthier life.";
+        await Assertions.Expect(quote).ToHaveTextAsync(original);
+        await flag.FillAsync("Can");
+        await page.GetByRole(AriaRole.Option, new() { Name = "Canada" }).ClickAsync();
+        await Assertions.Expect(page.Locator(".edit-profile-flag .fi-ca")).ToBeVisibleAsync();
+        await page.EvaluateAsync("""
+            () => {
+                const render = window.LwcFlags.renderFlagIcon;
+                window.flagRenders = 0;
+                window.LwcFlags.renderFlagIcon = (...args) => {
+                    window.flagRenders++;
+                    return render(...args);
+                };
+            }
+            """);
+        await motivation.FillAsync("More hikes");
+        await Assertions.Expect(quote).ToHaveTextAsync("More hikes");
+        await page.Locator("#personalLinkInput").FillAsync("https://example.com/hike");
+        Assert.Equal(0, await page.EvaluateAsync<int>("window.flagRenders"));
+        Assert.True(await quote.EvaluateAsync<bool>("q => q.scrollHeight <= q.clientHeight + 1"));
+
+        await page.Locator("#resetProfileDraftButton").ClickAsync();
+        await Assertions.Expect(quote).ToHaveTextAsync(original);
+        await Assertions.Expect(page.Locator(".edit-profile-flag .fi-gb")).ToBeVisibleAsync();
+        await page.Locator("#undoProfileDraftButton").ClickAsync();
+        await Assertions.Expect(quote).ToHaveTextAsync("More hikes");
+        await Assertions.Expect(page.Locator(".edit-profile-flag .fi-ca")).ToBeVisibleAsync();
+        await flag.FillAsync("Cyberspace");
+        var tile = page.Locator(".edit-profile-flag .fi-cyberspace");
+        await Assertions.Expect(tile).ToHaveCSSAsync("background-image", new System.Text.RegularExpressions.Regex(@"/assets/flags/cyberspace\.svg\?v=[a-f0-9]{16}"));
+        await Assertions.Expect(tile).ToHaveCSSAsync("opacity", "1");
+        // A white margin separates the dashed line from the portrait, even at preview size.
+        using var artwork = Image.Load<Rgba32>(await tile.ScreenshotAsync());
+        FlagFieldBrowserTests.AssertFreeFlag(artwork);
+        var columns = Enumerable.Range(artwork.Width / 4, artwork.Width / 2);
+        Assert.All(columns, x => Assert.Equal(new Rgba32(255, 255, 255), artwork[x, 0]));
+        Assert.Contains(Enumerable.Range(1, artwork.Height / 5), y =>
+            columns.Any(x => artwork[x, y].R < 220) && columns.Any(x => artwork[x, y].R > 245));
+        await motivation.FillAsync("");
+        await flag.FillAsync("Neverland");
+        await Assertions.Expect(quote).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator(".edit-profile-flag")).ToBeHiddenAsync();
+        await page.Locator("#restoreFlagBtn").ClickAsync();
+        await page.Locator("#restoreWhyDisplayBtn").ClickAsync();
+        await Assertions.Expect(quote).ToHaveTextAsync(original);
+        await Assertions.Expect(page.Locator(".edit-profile-flag .fi-gb")).ToBeVisibleAsync();
+        await page.AddStyleTagAsync(new() { Content = "html { font-size: 200% !important; }" });
+        Assert.True(await page.Locator(".edit-profile-flag").EvaluateAsync<bool>(
+            "flag => flag.scrollHeight <= flag.clientHeight + 1 && flag.scrollWidth <= flag.clientWidth + 1"));
+    }
+
     [Fact]
     public async Task TypingWithACroppedPortraitKeepsWritesSmallAndRestoresTheWholeDraft()
     {

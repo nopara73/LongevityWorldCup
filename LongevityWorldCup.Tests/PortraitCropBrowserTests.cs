@@ -58,6 +58,89 @@ public sealed class PortraitCropBrowserTests(PlaywrightBrowserFixture browserFix
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task SavedPortrait_ReusesItsOwnPreparedPhotoAndLastSavedFraming(bool apply)
+    {
+        await using var context = await ContextAsync();
+        var page = await PrepareAsync(context, apply);
+        var image = apply ? "cropperImage" : "changeProfileCropperImage";
+        var save = page.Locator(apply ? "#cropButton" : "#changeProfileCropButton");
+        var portrait = page.Locator(".lwc-crop-adjust");
+        await Assertions.Expect(save).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await page.EvaluateAsync("""
+            apply => {
+                const prepare = LwcUploadPhoto.prepareCrop;
+                window.preparations = 0;
+                LwcUploadPhoto.prepareCrop = async file => {
+                    ++window.preparations;
+                    const source = await prepare(file);
+                    if (apply) {
+                        // Another file selection while this photo prepares must never own its crop.
+                        const proof = document.getElementById('proofPicInput');
+                        const transfer = new DataTransfer();
+                        transfer.items.add(new File(['test'], 'proof.pdf', {type:'application/pdf'}));
+                        proof.files = transfer.files;
+                        proof.dispatchEvent(new Event('change', {bubbles:true}));
+                    }
+                    return source;
+                };
+            }
+            """, apply);
+        await ChoosePhotoAsync(page, apply, 1600, 900);
+        await page.EvaluateAsync("id => document.getElementById(id).cropper.setData({x:115,y:80,width:660})", image);
+        var saved = await DataAsync(page, image);
+        await save.ClickAsync();
+        await Assertions.Expect(portrait).ToBeVisibleAsync();
+        await page.EvaluateAsync("""
+            () => {
+                window.replayed = [];
+                document.addEventListener('change', e => {
+                    if (e.target.type === 'file') window.replayed.push(e.target.id);
+                }, true);
+            }
+            """);
+
+        async Task ReopenAsync()
+        {
+            await portrait.PressAsync("Enter");
+            Assert.Empty(await page.EvaluateAsync<string[]>("() => window.replayed"));
+            Assert.Equal(1, await page.EvaluateAsync<int>("() => window.preparations"));
+            await Assertions.Expect(save).ToBeFocusedAsync();
+            var actual = await DataAsync(page, image);
+            for (var i = 0; i < saved.Length; i++) Assert.Equal(saved[i], actual[i], 3);
+        }
+
+        await page.SetViewportSizeAsync(844, 390);
+        var preview = page.Locator(apply ? "#profileImage" : ".edit-profile-visual .illustration");
+        var savedSrc = await preview.GetAttributeAsync("src");
+        await ReopenAsync();
+        await page.EvaluateAsync("id => document.getElementById(id).cropper.zoomBy(1.5)", image);
+        await page.Keyboard.PressAsync("Escape");
+        Assert.Empty(await page.Locator(".lwc-crop-flight").AllAsync());
+        Assert.Equal(savedSrc, await preview.GetAttributeAsync("src"));
+        await Assertions.Expect(portrait).ToBeFocusedAsync();
+        await ReopenAsync();
+        await page.EvaluateAsync("id => document.getElementById(id).cropper.pan(15, 10)", image);
+        saved = await DataAsync(page, image);
+        await save.ClickAsync();
+        await Assertions.Expect(portrait).ToBeFocusedAsync();
+        await ReopenAsync();
+
+        // Moving on immediately after Cancel must win over any pending focus restoration.
+        var picker = page.Locator(apply ? "#uploadButton" : "#changeProfilePicButton");
+        await picker.EvaluateAsync("""
+            async button => {
+                document.querySelector('#cancelProfileCropButton, #changeProfileCancelButton').click();
+                button.focus();
+                await new Promise(requestAnimationFrame);
+            }
+            """);
+        await Assertions.Expect(picker).ToBeFocusedAsync();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task FixedWindow_PhotoMovesBeneathItAndAlwaysCoversIt(bool apply)
     {
         await using var context = await ContextAsync();

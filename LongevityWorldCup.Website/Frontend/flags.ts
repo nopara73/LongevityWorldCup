@@ -617,7 +617,15 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         window.addEventListener("scroll", event => { if (event.target !== list) positionList(); }, true);
         window.visualViewport?.addEventListener("resize", resizeList);
         window.visualViewport?.addEventListener("scroll", positionList);
-        return { refresh() { if (wantsSuggestions && document.activeElement === input) render(); } };
+        // The directory can arrive as the user taps the field below the list.
+        // Recheck focus after that tap without delaying edits to the input.
+        function refresh(): void {
+            if (!wantsSuggestions || document.activeElement !== input) return;
+            const press = window.LwcTouch?.waitForPress?.();
+            if (press) void press.then(refresh);
+            else render();
+        }
+        return { refresh };
     }
 
     window.LwcFlags = {

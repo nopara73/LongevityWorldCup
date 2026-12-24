@@ -1047,7 +1047,20 @@ public sealed class SocialJobIntegrationTests
             Assert.Equal(imagePost ? "/v23.0/page-id/photos" : "/v23.0/page-id/feed", request.RequestUri?.AbsolutePath));
         var firstBody = await fixture.FacebookRequests[0].Content!.ReadAsStringAsync();
         Assert.Equal(firstBody, await fixture.FacebookRequests[1].Content!.ReadAsStringAsync());
-        Assert.Contains(imagePost ? "retry-image.png" : "message=Keep+the+original+caption", firstBody, StringComparison.Ordinal);
+        if (imagePost)
+        {
+            var directory = Path.Combine(fixture.Env.WebRootPath, "generated", "custom-events");
+            var path = Assert.Single(Directory.GetFiles(directory, "retry-image-*.png"));
+            var png = await File.ReadAllBytesAsync(path);
+            var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(png));
+            Assert.Equal($"retry-image-{hash}.png", Path.GetFileName(path));
+            var fields = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(firstBody);
+            Assert.Equal($"https://longevityworldcup.com/generated/custom-events/retry-image-{hash}.png", fields["url"].ToString());
+        }
+        else
+        {
+            Assert.Contains("message=Keep+the+original+caption", firstBody, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

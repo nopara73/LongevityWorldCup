@@ -125,6 +125,49 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         await Assertions.Expect(rows.Locator(".rank")).ToHaveTextAsync("1");
     }
 
+    [Fact]
+    public async Task MobileSearch_ReadsGuessHistoryOnceAndLeavesSortingControlsAlone()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true, IsMobile = true,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var counts = await page.EvaluateAsync<int[]>("""
+            async () => {
+                const input = document.getElementById('athleteSearch');
+                const root = document.getElementById('athleteDialogRuntime');
+                const label = document.querySelector('#leaderboardOrderPanel .order-selected-value');
+                const selected = label.firstChild;
+                const getItem = Storage.prototype.getItem;
+                const query = root.querySelectorAll;
+                let reads = 0, scans = 0;
+                Storage.prototype.getItem = function (key) {
+                    if (key === 'gmaAllGuesses') reads++;
+                    return getItem.call(this, key);
+                };
+                root.querySelectorAll = function (selector) {
+                    if (selector.includes(':checked')) scans++;
+                    return query.call(this, selector);
+                };
+                try {
+                    input.value = 'zzzz-no-athlete';
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                    await new Promise(requestAnimationFrame);
+                    return [reads, scans, Number(selected && selected === label.firstChild)];
+                } finally {
+                    Storage.prototype.getItem = getItem;
+                    delete root.querySelectorAll;
+                }
+            }
+            """);
+        await Assertions.Expect(page.Locator(".no-results")).ToBeVisibleAsync();
+        Assert.Equal([1, 0, 1], counts);
+    }
+
     [Theory]
     [InlineData("/", 390)]
     [InlineData("/leaderboard", 1440)]

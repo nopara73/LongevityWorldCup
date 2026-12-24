@@ -177,6 +177,33 @@ public sealed class WebPushTests
     }
 
     [Fact]
+    public async Task CustomAnnouncement_MentionsUseTheDisplayNameInThePreview()
+    {
+        using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create(seedLeaderboardAssets: true);
+        fixture.Athletes.Dispose(); // Finish the startup rescan before changing the test profile.
+        fixture.Athletes.UpdateAthletesJsonInPlace(athlete =>
+        {
+            if ((string?)athlete["AthleteSlug"] == "benjamin_garden") athlete["DisplayName"] = "Bénji Garden Jr.";
+        });
+        var store = new WebPushStore(fixture.Database);
+        var now = new Clock(DateTimeOffset.UtcNow);
+        store.Subscribe(Subscription(), now.GetUtcNow().AddMinutes(-1));
+        fixture.Events.CreateCustomEvent("[bold]([mention](benjamin_garden)) won",
+            "Read about [mention](benjamin_garden) in the [standings](https://longevityworldcup.com/) with [mention](new_visitor).",
+            deliveryTargets: new(false, false, false, false, false, SendToWebPush: true));
+
+        // Leave the first delivery pending so we can inspect the exact payload saved for retries.
+        var transport = Transport(Configured(), _ => new(HttpStatusCode.ServiceUnavailable));
+        var service = new WebPushAnnouncementService(fixture.Events, store, transport, new(fixture.Database), new(fixture.Env),
+            NullLogger<WebPushAnnouncementService>.Instance, now, fixture.Athletes, fixture.ThreadsEvents);
+        await service.DispatchAsync();
+
+        using var payload = JsonDocument.Parse(Assert.Single(store.Pending()).Payload!);
+        Assert.Equal("Bénji Garden Jr. won", payload.RootElement.GetProperty("title").GetString());
+        Assert.Equal("Read about Bénji Garden Jr. in the standings with New Visitor.", payload.RootElement.GetProperty("body").GetString());
+    }
+
+    [Fact]
     public async Task Dispatch_FreezeRecipientsAndRetryOnlyFailedDevicesAcrossServiceRestart()
     {
         using var fixture = SocialJobIntegrationTests.SocialJobFixture.Create();

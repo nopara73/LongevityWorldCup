@@ -10,6 +10,20 @@ namespace LongevityWorldCup.Tests;
 [Collection(HttpTestCollections.ReadOnly)]
 public sealed class SharePreviewMetadataTests(TestWebApplicationFactory sharedFactory)
 {
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/leaderboard")]
+    [InlineData("/join")]
+    [InlineData("/pheno-age?update=1")]
+    [InlineData("/bortz-age?update=1")]
+    public async Task ResultPreviews_StayOnPublicCalculators(string path)
+    {
+        using var client = sharedFactory.CreateClient();
+        var html = await client.GetStringAsync(path + (path.Contains('?') ? "&" : "?") + "age=31.8&gap=-9.2");
+        Assert.DoesNotContain("/og/result/", html);
+        Assert.DoesNotContain("class=\"bioage-shared-result\"", html);
+    }
+
     [Fact]
     public async Task ShareSheetMetadata_UsesTheCanonicalProfilesCurrentCardWithoutCaching()
     {

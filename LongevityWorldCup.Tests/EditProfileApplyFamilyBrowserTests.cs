@@ -6,7 +6,7 @@ using static LongevityWorldCup.Tests.FlowActionDockBrowserTests;
 namespace LongevityWorldCup.Tests;
 
 // /edit-profile is the same card as the /apply journey: banner with the portrait on its
-// lower edge, a left-aligned name, and the muted foot band that closes every apply stage.
+// lower edge, a name aligned with it, and the muted foot band that closes every apply stage.
 [Collection(BrowserTestCollections.WorkloadB)]
 public sealed class EditProfileApplyFamilyBrowserTests(
     PlaywrightBrowserFixture browserFixture,
@@ -46,7 +46,9 @@ public sealed class EditProfileApplyFamilyBrowserTests(
                     p.bottom - b.bottom, p.left - c.left,
                     titleStyle.textAlign === 'left' || titleStyle.textAlign === 'start' ? 1 : 0,
                     titleStyle.color === ink ? 1 : 0,
-                    t.top - b.bottom, t.left - p.right, t.top - p.bottom
+                    t.top - b.bottom, t.left - p.right, t.top - p.bottom,
+                    (p.left + p.width / 2) - (c.left + c.width / 2),
+                    titleStyle.textAlign === 'center' ? 1 : 0
                 ];
             }
             """);
@@ -58,8 +60,11 @@ public sealed class EditProfileApplyFamilyBrowserTests(
         Assert.True(layout[4] is >= 111 and <= 113 && Math.Abs(layout[4] - layout[5]) <= 1, $"{scenario}: the portrait should be the apply flow's 112px avatar ({layout[4]}x{layout[5]}).");
         Assert.True(layout[6] >= layout[4] / 2 - 1, $"{scenario}: the portrait should be a circle.");
         Assert.InRange(layout[7], 46, 50);
-        Assert.InRange(layout[8], 15, 30);
-        Assert.True(layout[9] == 1 && layout[10] == 1, $"{scenario}: the name should be the card's left-aligned ink title, not a caption over the picture.");
+        // Stacked heads centre the profile. Wide heads keep it on the left pad.
+        var centred = Math.Abs(layout[14]) <= 2;
+        Assert.True(centred == (width < 960), $"{scenario}: the portrait should be centred only over a stacked head ({layout[14]:0}px off centre).");
+        Assert.True(centred || layout[8] is >= 15 and <= 30, $"{scenario}: a wide head should keep the portrait on the card's left pad ({layout[8]}px).");
+        Assert.True(layout[10] == 1 && (centred ? layout[15] == 1 : layout[9] == 1), $"{scenario}: the name should be the card's ink title, aligned with the portrait, not a caption over the picture.");
         Assert.True(layout[11] > 0, $"{scenario}: the name should sit below the banner.");
         Assert.True(layout[12] >= 8 || layout[13] >= 4, $"{scenario}: the name should sit beside or below the portrait, never under it.");
         await ExpectNoHorizontalOverflowAsync(page);
@@ -109,6 +114,16 @@ public sealed class EditProfileApplyFamilyBrowserTests(
         Assert.True(layout[5] <= 1 && layout[6] > 0, $"{scenario}: Back and Submit should share one row, Back first.");
         Assert.True(layout[8] - layout[7] is >= 14 and <= 30, $"{scenario}: Submit should run to the band's inner edge ({layout[8] - layout[7]}px).");
         await ExpectNoHorizontalOverflowAsync(page);
+
+        if (width == 1440)
+        {
+            await page.Locator("#flagDisplayInput").FillAsync("Canada");
+            await RefreshDockAsync(page);
+            Assert.True(await page.EvaluateAsync<bool>("""
+                () => document.documentElement.scrollHeight <= innerHeight + 1
+                    && !document.querySelector('.edit-profile-actions').classList.contains('flow-action-stack--docked')
+                """), "The flag and a short motivation should fit with both previous values and the actions in the card.");
+        }
     }
 
     [Theory]
@@ -199,6 +214,35 @@ public sealed class EditProfileApplyFamilyBrowserTests(
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         }
         """);
+
+    [Theory]
+    [InlineData(390, false)]
+    [InlineData(1280, true)]
+    public async Task ProfileLink_ResolvesTheIntendedAthleteInANewTab(int width, bool staleSelection)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 844 } });
+        var page = await context.NewPageAsync();
+        await page.AddInitScriptAsync("localStorage.setItem('selectedAthleteName', 'Sam Taylor')");
+        await page.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
+        {
+            Json = new[] { new {
+                Name = "Sam Taylor", AthleteSlug = "sam-taylor", Division = "Men's", Flag = "United Kingdom",
+                ProfilePic = "/assets/content-images/play-athlete-placeholder.jpg", MediaContact = "sam@example.com",
+                Why = "For more adventures.", Biomarkers = Array.Empty<object>()
+            } }
+        }));
+        if (staleSelection)
+            await page.AddInitScriptAsync("""
+                sessionStorage.selectedAthlete = JSON.stringify({Name: 'Other athlete'});
+                sessionStorage.biomarkerData = 'previous athlete';
+                sessionStorage.proofPagesReturn = 'previous upload';
+                sessionStorage.contactEmail = 'other@example.com';
+                """);
+        await page.GotoAsync("/edit-profile#athlete=sam-taylor");
+        await Microsoft.Playwright.Assertions.Expect(page.Locator("#mediaContactInput")).ToHaveValueAsync("sam@example.com");
+        Assert.Equal("Sam Taylor", await page.EvaluateAsync<string>("() => JSON.parse(sessionStorage.selectedAthlete).Name"));
+        Assert.False(await page.EvaluateAsync<bool>("() => !!(sessionStorage.biomarkerData || sessionStorage.proofPagesReturn || sessionStorage.contactEmail)"));
+    }
 
     private async Task<IBrowserContext> CreateContextAsync(int width, int height, bool dark)
     {
