@@ -2377,11 +2377,11 @@ public sealed class AestheticSystemBrowserTests(
         foreach (var condition in conditions)
         {
             Assert.Equal("em", condition.Unit);
-            Assert.Contains(condition.Name, new[] { "league-filters", "league-status", "podium", "athlete-stats", "athlete-proofs", "athlete-results", "athlete-header", "leaderboard" });
+            Assert.Contains(condition.Name, new[] { "league-filters", "league-status", "podium", "athlete-stats", "athlete-proofs", "athlete-results", "athlete-header", "finder", "leaderboard" });
             var desktop = condition.Name == "league-filters" || condition.Name == "podium" && condition.Value == 32;
             var route = condition.Name == "podium" ? "/"
                 : condition.Name == "athlete-header" ? "/athlete/benjamin-garden"
-                : condition.Name is "athlete-stats" or "athlete-proofs" or "athlete-results" ? "/athlete/michael-lustgarten"
+                : condition.Name is "athlete-stats" or "athlete-proofs" or "athlete-results" or "finder" ? "/athlete/michael-lustgarten"
                 : "/leaderboard?filters=open,baby%20boomers";
             // Each width probe removes its clone, leaving the rendered page ready for the next threshold.
             if (loaded != (route, desktop))
@@ -2395,6 +2395,13 @@ public sealed class AestheticSystemBrowserTests(
                 await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
             if (condition.Name == "podium") await page.Locator(".podium-item.first").WaitForAsync();
             if (condition.Name == "athlete-results") await page.Locator(".biomarker-overview-table .result-summary").First.WaitForAsync();
+            if (condition.Name == "finder")
+            {
+                Assert.Equal("max", condition.Bound);
+                await page.Locator("#detailsModal .modal-content > .athlete-steps .athlete-find").ClickAsync();
+                await page.Locator("#athleteFinderSearch").FillAsync("lustgarden");
+                await Assertions.Expect(page.Locator(".athlete-finder-row")).ToHaveCountAsync(1);
+            }
             if (condition.Name == "athlete-header")
             {
                 Assert.Equal("max", condition.Bound);
@@ -2419,6 +2426,11 @@ public sealed class AestheticSystemBrowserTests(
                     probe.dataset.responsiveEmProbe = 'true';
                     probe.style.cssText += ';box-sizing:content-box;max-inline-size:none;min-inline-size:0;font-size:20px;flex:none;overflow:visible;scrollbar-gutter:auto;';
                     source.parentElement.append(probe);
+                    if (name === 'finder') {
+                        // Show the cloned popover without dismissing the original.
+                        probe.popover = 'manual';
+                        probe.showPopover();
+                    }
                     return parseFloat(getComputedStyle(probe).fontSize);
                 }
                 """, new { name = condition.Name, precisionLayout });
@@ -2450,6 +2462,11 @@ public sealed class AestheticSystemBrowserTests(
                         else if (arg.Name === 'athlete-results') applied = arg.Bound === 'min'
                             ? getComputedStyle(probe.querySelector('.biomarker-overview-trend')).gridTemplateColumns.split(' ').length === 2
                             : getComputedStyle(probe.querySelector('.result-summary')).display === 'grid';
+                        else if (arg.Name === 'finder') {
+                            const row = probe.querySelector('.athlete-finder-row');
+                            applied = row.querySelector('.athlete-finder-text').getBoundingClientRect().top
+                                >= row.querySelector('img').getBoundingClientRect().bottom - 1;
+                        }
                         else if (arg.Name === 'athlete-header') {
                             const identity = probe.querySelector('.sticky-header-left').getBoundingClientRect();
                             const close = probe.querySelector('.sticky-close-btn').getBoundingClientRect();
@@ -2477,6 +2494,7 @@ public sealed class AestheticSystemBrowserTests(
                     $"{condition.Name} did not cross {condition.Value}em at {width}px (applied={diagnostics[1]}).");
             }
             await page.Locator("[data-responsive-em-probe]").EvaluateAsync("probe => probe.remove()");
+            if (condition.Name == "finder") await page.Keyboard.PressAsync("Escape");
         }
     }
 
