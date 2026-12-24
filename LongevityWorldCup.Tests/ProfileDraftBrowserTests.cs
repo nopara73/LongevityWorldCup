@@ -134,12 +134,14 @@ public sealed class ProfileDraftBrowserTests(
         var tile = page.Locator(".edit-profile-flag .fi-cyberspace");
         await Assertions.Expect(tile).ToHaveCSSAsync("background-image", new System.Text.RegularExpressions.Regex(@"/assets/flags/cyberspace\.svg\?v=[a-f0-9]{16}"));
         await Assertions.Expect(tile).ToHaveCSSAsync("opacity", "1");
-        // The SVG draws the dashes and the opaque field over the portrait rim.
+        // A white margin separates the dashed line from the portrait, even at preview size.
         using var artwork = Image.Load<Rgba32>(await tile.ScreenshotAsync());
-        Assert.Equal(new Rgba32(255, 255, 255), artwork[artwork.Width / 2, artwork.Height / 2]);
-        var edge = Enumerable.Range(artwork.Width / 4, artwork.Width / 2).Select(x => artwork[x, 0]).ToArray();
-        Assert.Contains(edge, pixel => pixel.R < 200);
-        Assert.Contains(edge, pixel => pixel.R > 245);
+        var white = new Rgba32(255, 255, 255);
+        Assert.Equal(white, artwork[artwork.Width / 2, artwork.Height / 2]);
+        var columns = Enumerable.Range(artwork.Width / 4, artwork.Width / 2);
+        Assert.All(columns, x => Assert.Equal(white, artwork[x, 0]));
+        Assert.Contains(Enumerable.Range(1, artwork.Height / 5), y =>
+            columns.Any(x => artwork[x, y].R < 220) && columns.Any(x => artwork[x, y].R > 245));
         await motivation.FillAsync("");
         await flag.FillAsync("Neverland");
         await Assertions.Expect(quote).ToBeHiddenAsync();
