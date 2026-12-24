@@ -1139,6 +1139,8 @@ function syncLeaderboardRankTarget({ scroll = false } = {}) {
 let includePodiumGlobal = true
 let maxAthletesGlobal = Infinity;
 let athleteDialogBoardSequence = [];
+let flagDialogMembers = null;
+let flagFinderField = null;
 const CROWD_AGE_LEADERBOARD_MINIMUM_GUESS_COUNT = 100;
 
 function isCompleteBiomarkerSet(set) {
@@ -1570,8 +1572,9 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 archiveEntries = archiveRows.map(row => {
                     const { generation, flag, division, exclusiveLeague, track, aliases } = row.dataset;
                     const canonicalFlag = getCanonicalFlagName(flag);
-                    const athlete = { generation, canonicalFlag, flagFilterKey: getFlagFilterKey(flag), division, exclusiveLeague, track };
-                    const text = normalizeSearchText([row.querySelector('.archive-name').textContent,
+                    const name = row.querySelector('.archive-name').textContent;
+                    const athlete = { name, generation, canonicalFlag, flagFilterKey: getFlagFilterKey(flag), division, exclusiveLeague, track };
+                    const text = normalizeSearchText([name,
                         row.querySelector('small').textContent, canonicalFlag, aliases, 'Disqualified'].join(' '));
                     return { row, athlete, text };
                 });
@@ -2410,7 +2413,8 @@ function containAthleteModalFocus(event) {
     if (runtimeRoot.querySelector('.lwc-viewer[open]')) return;
     // The athlete share sheet lives inside this dialog, independently of the
     // site's shared sheet. Keep its keyboard loop above the profile controls.
-    const focusRoot = modal.querySelector('#athleteShareMenu:not([hidden])') || modal;
+    const focusRoot = isAthleteFinderOpen() ? athleteFinder.querySelector('.athlete-finder-field')
+        : modal.querySelector('#athleteShareMenu:not([hidden])') || modal;
     const controls = getAthleteModalFocusables(focusRoot);
     const active = event.target.ownerDocument.activeElement;
     const first = controls[0];
@@ -2938,7 +2942,7 @@ function getAthleteDialogBoardSequence() {
             .filter(link => link.checkVisibility?.() ?? (link.getClientRects().length > 0
                 && !link.closest('[hidden], details:not([open])')))
             .map(link => bySlug.get(getAthleteSlugFromProfileLink(link)))
-            .filter(Boolean);
+            .filter(athlete => athlete && (!flagDialogMembers || flagDialogMembers.has(athlete)));
     }
     // Retain the selected order before the page's display limit, including
     // podium athletes whose duplicate rows are hidden on the homepage.
@@ -2954,11 +2958,12 @@ function getAthleteDialogNeighbours(slug = modal.querySelector('.modal-content')
         const index = visible.findIndex(matches);
         if (index >= 0) return { previous: visible[index - 1] || null, next: visible[index + 1] || null };
     }
-    // A search that found one person still leaves their league to walk through.
-    for (const sequence of [getAthleteDialogBoardSequence(), getAthleteFinderField().map(entry => entry.athlete), athleteResults]) {
-        const index = sequence.findIndex(matches);
-        if (index >= 0 && sequence.length > 1) return { previous: sequence[index - 1] || null, next: sequence[index + 1] || null };
-    }
+    // A deliberate pick outside a filtered board has no neighbour on it.
+    // Standalone dialogs and direct links can start without a board.
+    const board = getAthleteDialogBoardSequence();
+    const sequence = board.length || (!isAthleteDialogOnlyRuntime && hasActiveLeaderboardState()) ? board : athleteResults;
+    const index = sequence.findIndex(matches);
+    if (index >= 0) return { previous: sequence[index - 1] || null, next: sequence[index + 1] || null };
     return { previous: null, next: null };
 }
 
@@ -2979,8 +2984,11 @@ function updateAthleteDialogSteps() {
     const neighbours = getAthleteDialogNeighbours();
     focusAvailableAthleteStep(neighbours);
     const available = !!(neighbours.previous || neighbours.next);
-    modal.querySelectorAll('.athlete-steps').forEach(group => { group.hidden = !available; });
+    modal.querySelectorAll('.athlete-steps').forEach(group => {
+        group.hidden = !available && !group.querySelector('.athlete-find');
+    });
     modal.querySelectorAll('.athlete-step').forEach(button => {
+        button.hidden = !available;
         const blocked = !neighbours[button.dataset.step];
         button.disabled = blocked;
     });
@@ -3004,7 +3012,7 @@ function preloadAthleteDialogNeighbours() {
 }
 
 function canLeaveAthleteProfile(modalContent) {
-    return !(!modalContent || modal.style.display !== 'block' || modal._historyClosePending
+    return !(!modalContent || modal.style.display !== 'block' || modal._historyClosePending || isAthleteFinderOpen()
         || modalContent.matches('.guess-mode, .has-load-error, [data-server-rendered-profile], [data-server-rendered-loading]')
         || (modalContent.classList.contains('is-loading') && !modalContent.dataset.athleteStep)
         || modal.classList.contains('fade-out')
@@ -3019,8 +3027,7 @@ function stepAthleteDialog(direction) {
     // Paging returns to the top, where the main buttons take over from the sticky header.
     const neighbours = getAthleteDialogNeighbours(normalizeAthleteSlugForLookup(target.athleteSlug || target.name));
     focusAvailableAthleteStep(neighbours, modalContent.querySelector(':scope > .athlete-steps'));
-    modalContent.dataset.athleteStep = direction;
-    fetchFullAthleteData(target.name, target, { suppressGuessMyAge: true, historyMode: 'step', paged: true });
+    goToAthlete(target, { direction, paged: true });
     return true;
 }
 
@@ -3055,30 +3062,38 @@ const isAthleteFinderOpen = () => !!athleteFinder?.matches(':popover-open');
 
 // The selected league as it stands, whatever name is being searched on the board.
 function getAthleteFinderField() {
-    return leaderboardOrderingSnapshot?.field?.length ? leaderboardOrderingSnapshot.field
-        : athleteResults.map(athlete => ({ athlete, rank: athlete.rank, metric: '' }));
+    if (leaderboardOrderingSnapshot) return window.LwcLeaderboardOrder.sort(leaderboardOrderingSnapshot.field);
+    if (flagFinderField) return flagFinderField;
+    return athleteResults.map(athlete => ({ athlete, rank: athlete.rank, metric: '' }));
 }
 
-function goToAthlete(target, { direction, place } = {}) {
+function goToAthlete(target, { direction, place, paged = false } = {}) {
     const modalContent = modal.querySelector('.modal-content');
-    if (!canLeaveAthleteProfile(modalContent)) return;
+    if (!target || !canLeaveAthleteProfile(modalContent)) return;
     if (direction) modalContent.dataset.athleteStep = direction;
-    fetchFullAthleteData(target.name, target, { suppressGuessMyAge: true, historyMode: 'step', place });
+    fetchFullAthleteData(target.name, target, { suppressGuessMyAge: true, historyMode: 'step', place, paged });
 }
 
 // Arrows walk on from the current athlete. Only opening someone by choice makes
 // the previous person the one to compare with.
-function rememberOtherAthlete(athlete, paged) {
-    if (shownAthlete && shownAthlete !== athlete && (!paged || otherAthlete === athlete)) otherAthlete = shownAthlete;
+function rememberOtherAthlete(athlete, options) {
+    if (options?.historyMode !== 'step') otherAthlete = null;
+    else if (shownAthlete && shownAthlete !== athlete && (!options.paged || otherAthlete === athlete)) otherAthlete = shownAthlete;
     shownAthlete = athlete;
     const shown = !!otherAthlete && otherAthlete !== athlete;
     if (shown && !modal.querySelector('.athlete-return')) addAthleteReturnButtons();
     modal.querySelectorAll('.athlete-return').forEach(button => {
         button.hidden = !shown;
         if (!shown) return;
-        const portrait = button.querySelector('img');
         const source = getAthletePortraitUrl(otherAthlete);
-        if (portrait.getAttribute('src') !== source) portrait.src = source;
+        if (button.querySelector('img')?.getAttribute('src') !== source) {
+            // A late response for the last pair must never label the new one.
+            const portrait = new Image();
+            portrait.alt = '';
+            portrait.src = source;
+            wirePortraitFallback(portrait, otherAthlete);
+            button.replaceChildren(portrait);
+        }
         button.setAttribute('aria-label', otherAthlete.displayName || otherAthlete.name);
         button.title = otherAthlete.displayName || otherAthlete.name;
     });
@@ -3089,7 +3104,6 @@ function addAthleteReturnButtons() {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'athlete-return';
-        button.append(Object.assign(document.createElement('img'), { alt: '' }));
         button.addEventListener('click', () => {
             const order = getAthleteFinderField().map(entry => entry.athlete);
             goToAthlete(otherAthlete, {
@@ -3116,20 +3130,27 @@ function getAthleteReadingPlace(modalContent) {
 // dialog does not anchor its scrolling. Keep the section in place until they
 // have, unless the reader moves first.
 function holdAthleteReadingPlace(modalContent, place) {
-    const slug = modalContent.dataset.athleteSlug;
     const inputs = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
     let timer = 0;
-    const observer = new ResizeObserver(() => {
-        if (modal.style.display !== 'block' || modalContent.dataset.athleteSlug !== slug) release();
-        else modalContent.scrollTo({ top: getLayoutTop(place.element) - place.offset, behavior: 'instant' });
-    });
+    function align() {
+        const top = getLayoutTop(place.element) - place.offset;
+        if (Math.abs(top - modalContent.scrollTop) > 1) modalContent.scrollTo({ top, behavior: 'instant' });
+    }
+    const observer = new ResizeObserver(align);
     function release() {
         observer.disconnect();
         clearTimeout(timer);
         inputs.forEach(type => modalContent.removeEventListener(type, release));
+        modal.removeEventListener('athlete-dialog-loading', release);
+        modal.removeEventListener('athlete-dialog-closing', release);
     }
-    modalContent.scrollTo({ top: getLayoutTop(place.element) - place.offset, behavior: 'instant' });
-    [...modalContent.children, ...(getRuntimeElementById('athlete-profile')?.children || [])].forEach(child => observer.observe(child));
+    align();
+    // Only preceding siblings can move the reading line.
+    for (let node = place.element; node && node !== modalContent; node = node.parentElement) {
+        for (let prior = node.previousElementSibling; prior; prior = prior.previousElementSibling) observer.observe(prior);
+    }
+    modal.addEventListener('athlete-dialog-loading', release);
+    modal.addEventListener('athlete-dialog-closing', release);
     inputs.forEach(type => modalContent.addEventListener(type, release, { passive: true }));
     timer = setTimeout(release, 1500);
 }
@@ -3167,6 +3188,7 @@ function getAthleteFinderRow({ athlete, rank, metric }) {
         portrait.loading = 'lazy';
         portrait.decoding = 'async';
         portrait.src = getAthletePortraitUrl(athlete);
+        wirePortraitFallback(portrait, athlete);
         const cells = ['rank', 'name', 'metric'].map(part => {
             const cell = document.createElement('span');
             cell.className = `athlete-finder-${part}`;
@@ -3186,36 +3208,56 @@ function getAthleteFinderRow({ athlete, rank, metric }) {
     return row;
 }
 
+let activeFinderRow = null;
 function setActiveAthleteFinderRow(row) {
-    athleteFinderList.querySelector('.is-active')?.classList.remove('is-active');
+    if (row === activeFinderRow) return;
+    activeFinderRow?.classList.remove('is-active');
+    activeFinderRow = row;
     row?.classList.add('is-active');
     if (row) athleteFinderSearch.setAttribute('aria-activedescendant', row.id);
     else athleteFinderSearch.removeAttribute('aria-activedescendant');
 }
 
+// The league, its ranks and the searchable directory are fixed for one opening.
+let finderField = [];
+let finderPeople = [];
+function prepareAthleteFinder() {
+    finderField = getAthleteFinderField();
+    const members = new Set(finderField.map(entry => entry.athlete));
+    const others = athleteResults.filter(athlete => !members.has(athlete)).map(athlete => ({ athlete, rank: '', metric: '' }));
+    finderPeople = finderField.concat(others).map(entry => {
+        const { name, displayName } = entry.athlete;
+        const canonical = normalizeSearchText(name);
+        const display = normalizeSearchText(displayName);
+        const text = canonical + ' ' + display;
+        return { entry, name, displayName, canonical, display, matches: term => text.includes(term) };
+    });
+}
+
 function renderAthleteFinder() {
     const query = normalizeSearchText(athleteFinderSearch.value.trim());
     const terms = [...new Set(query.split(/\s+/).filter(Boolean))];
-    const field = getAthleteFinderField();
-    let entries = field;
+    let entries = finderField;
     const words = new Map();
+    let active = null;
     if (terms.length) {
-        // Everyone can be found. People outside the selected league follow it, without a rank in it.
-        const members = new Set(field.map(entry => entry.athlete));
-        const everyone = field.concat(athleteResults.filter(athlete => !members.has(athlete)).map(athlete => ({ athlete, rank: '', metric: '' })));
-        const people = everyone.map(({ athlete }) => {
-            const name = `${athlete.name} ${athlete.displayName || ''}`;
-            const text = normalizeSearchText(name);
-            return { name, matches: term => text.includes(term) };
-        });
-        entries = everyone.filter((entry, index) => terms.every(people[index].matches));
+        const ordinary = finderPeople.filter(person => terms.every(person.matches));
+        const fullName = person => person.canonical === query || person.display === query;
+        const exact = ordinary.filter(fullName);
+        entries = (exact.length ? exact.concat(ordinary.filter(person => !fullName(person))) : ordinary)
+            .map(person => person.entry);
         if (!entries.length) {
-            entries = window.findSimilarNames(query, people).map(match => {
-                words.set(everyone[match.index].athlete, match.words);
-                return everyone[match.index];
+            entries = window.findSimilarNames(query, finderPeople).map(match => {
+                const { entry } = finderPeople[match.index];
+                words.set(entry.athlete, match.words);
+                return entry;
             });
         }
+        // A highlighted single result is an explicit Enter destination.
+        // Ambiguous results need a pointer or arrow-key choice.
+        active = exact.length === 1 ? exact[0].entry : entries.length === 1 ? entries[0] : null;
     }
+    const resetScroll = athleteFinderList.scrollTop !== 0;
     const rows = entries.map(entry => {
         const row = getAthleteFinderRow(entry);
         const name = row.children[2].firstElementChild;
@@ -3225,26 +3267,37 @@ function renderAthleteFinder() {
             name._lit = lit;
         }
         const current = entry.athlete === shownAthlete;
-        row.setAttribute('aria-selected', String(current));
+        if (row.getAttribute('aria-selected') !== String(current)) row.setAttribute('aria-selected', String(current));
         return row;
     });
-    if (rows.length) athleteFinderList.replaceChildren(...rows);
-    else {
+    // Leave surviving rows (and their touch targets and portraits) connected.
+    const keep = new Set(rows);
+    if (rows.length) {
+        for (const child of [...athleteFinderList.children]) {
+            if (!keep.has(child)) child.remove();
+        }
+        rows.forEach((row, index) => {
+            const here = athleteFinderList.children[index];
+            if (here !== row) athleteFinderList.insertBefore(row, here || null);
+        });
+    } else if (!athleteFinderList.querySelector('.athlete-finder-empty')) {
         const empty = document.createElement('p');
         empty.className = 'athlete-finder-empty';
         empty.textContent = 'No matching athlete.';
         athleteFinderList.replaceChildren(empty);
     }
-    athleteFinderClear.hidden = !athleteFinderSearch.value;
-    setActiveAthleteFinderRow(terms.length ? rows[0] : null);
-    const here = terms.length ? null : athleteFinderList.querySelector('[aria-selected="true"]');
-    athleteFinderList.scrollTop = here ? here.offsetTop - (athleteFinderList.clientHeight - here.offsetHeight) / 2 : 0;
+    const empty = !athleteFinderSearch.value;
+    if (athleteFinderClear.hidden !== empty) athleteFinderClear.hidden = empty;
+    setActiveAthleteFinderRow(active && athleteFinderRows.get(active.athlete));
+    const here = !terms.length && athleteFinderList.querySelector('[aria-selected="true"]');
+    if (here) athleteFinderList.scrollTop = here.offsetTop - (athleteFinderList.clientHeight - here.offsetHeight) / 2;
+    else if (resetScroll) athleteFinderList.scrollTop = 0;
 }
 
 function chooseFromAthleteFinder(row, keyboard) {
     const target = row?._athlete;
     if (!target) return;
-    const field = getAthleteFinderField().map(entry => entry.athlete);
+    const field = finderField.map(entry => entry.athlete);
     const earlier = field.includes(target) && field.indexOf(target) < field.indexOf(shownAthlete);
     athleteFinder.hidePopover();
     if (target === shownAthlete) return;
@@ -3264,10 +3317,11 @@ if (athleteFinder) {
     // The magnifier at the top of the profile is the keyboard's way in.
     const name = getRuntimeElementById('stickyAthleteName');
     name.setAttribute('role', 'button');
-    name.tabIndex = -1;
+    name.tabIndex = 0;
     const openers = [find, name];
     const openAthleteFinder = opener => {
         if (!canLeaveAthleteProfile(modal.querySelector('.modal-content'))) return;
+        prepareAthleteFinder();
         athleteFinderSearch.value = '';
         placeAthleteFinder();
         opener.focus({ preventScroll: true });
@@ -3281,7 +3335,10 @@ if (athleteFinder) {
         opener.setAttribute('aria-controls', 'athleteFinder');
     });
     find.addEventListener('click', () => openAthleteFinder(find));
-    name.parentElement.addEventListener('click', event => { if (!event.target.closest('button')) openAthleteFinder(name); });
+    name.parentElement.addEventListener('click', event => {
+        // A flip can replace its image before this click finishes bubbling.
+        if (!event.composedPath().some(node => node.matches?.('.athlete-return'))) openAthleteFinder(name);
+    });
     name.addEventListener('keydown', event => {
         if (event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault();
@@ -3290,7 +3347,12 @@ if (athleteFinder) {
     athleteFinder.addEventListener('toggle', event => {
         const open = event.newState === 'open';
         openers.forEach(opener => opener.setAttribute('aria-expanded', String(open)));
-        if (!open) athleteFinderList.replaceChildren();
+        if (!open) {
+            setActiveAthleteFinderRow(null);
+            finderField = [];
+            finderPeople = [];
+            athleteFinderList.replaceChildren();
+        }
     });
     athleteFinderSearch.addEventListener('input', event => { if (!event.isComposing) renderAthleteFinder(); });
     athleteFinderSearch.addEventListener('compositionend', renderAthleteFinder);
@@ -3300,17 +3362,19 @@ if (athleteFinder) {
         athleteFinderSearch.focus({ preventScroll: true });
     });
     athleteFinder.addEventListener('keydown', event => {
-        // The dialog has its own keys. None of them may reach it from here.
+        // Let the existing focus loop use the field as its temporary boundary.
+        if (event.key === 'Tab') return;
         event.stopPropagation();
+        if (event.isComposing || event.keyCode === 229) return;
         if (event.key === 'Escape') {
             event.preventDefault();
             athleteFinder.hidePopover();
             return;
         }
-        if (event.isComposing || event.target !== athleteFinderSearch) return;
-        const rows = [...athleteFinderList.querySelectorAll('.athlete-finder-row')];
-        const active = athleteFinderList.querySelector('.is-active');
+        if (event.target !== athleteFinderSearch || !['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return;
+        const active = activeFinderRow;
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            const rows = [...athleteFinderList.querySelectorAll('.athlete-finder-row')];
             event.preventDefault();
             const from = rows.indexOf(active || athleteFinderList.querySelector('[aria-selected="true"]'));
             const row = rows[Math.max(0, Math.min(rows.length - 1, from + (event.key === 'ArrowDown' ? 1 : -1)))];
@@ -3333,7 +3397,11 @@ if (athleteFinder) {
     const refit = () => { if (isAthleteFinderOpen()) placeAthleteFinder(); };
     window.addEventListener('resize', refit);
     window.visualViewport?.addEventListener('resize', refit);
-    modal.addEventListener('athlete-dialog-closing', () => { if (isAthleteFinderOpen()) athleteFinder.hidePopover(); });
+    window.visualViewport?.addEventListener('scroll', refit);
+    modal.addEventListener('athlete-dialog-closing', () => {
+        if (isAthleteFinderOpen()) athleteFinder.hidePopover();
+        shownAthlete = otherAthlete = null;
+    });
 }
 
 modal.querySelectorAll('.athlete-step').forEach(button => {
@@ -3780,7 +3848,7 @@ function showAllAthletes() {
     }
 
     runtimeRoot.querySelector('.clear-icon')?.classList.remove('visible');
-    window.removeAllHighlights();
+    window.removeAllHighlights(runtimeRoot);
     clearSidebarFilters();
 }
 
@@ -4456,12 +4524,15 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
             && (similarNames.has(athlete)
                 || uniqueSearchTerms.every(term => text.includes(term) || matchesFlag(athlete.flagFilterKey, term))));
     };
-    if (searchTextByAthlete.size && !searchEntries(getFieldEntries(selectedState), selectedState).length) {
-        const people = [...searchTextByAthlete].map(([athlete, text]) => ({ athlete, text })).concat(archiveEntries).map(({ athlete, text }) => ({
-            athlete,
-            name: `${athlete.name} ${athlete.displayName || ''}`,
-            matches: term => text.includes(term) || matchesFlag(athlete.flagFilterKey, term)
-        }));
+    // Reuse the initial pass for ordinary hits. A word matched in a different
+    // league still blocks any guessed substitute in the selected one.
+    const selectedEntries = orderingSnapshot?.entries ?? searchEntries(getFieldEntries(selectedState), selectedState);
+    if (searchTextByAthlete.size && !selectedEntries.length && /\p{L}/u.test(query)) {
+        const people = [...searchTextByAthlete, ...archiveEntries.map(({ athlete, text }) => [athlete, text])]
+            .map(([athlete, text]) => ({
+                athlete, name: athlete.name, displayName: athlete.displayName,
+                matches: term => text.includes(term) || matchesFlag(athlete.flagFilterKey, term)
+            }));
         if (!people.some(person => uniqueSearchTerms.every(person.matches))) {
             for (const { index, words } of window.findSimilarNames(query, people)) similarNames.set(people[index].athlete, words);
         }
@@ -4473,6 +4544,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     };
 
     updateFlagPageInvitation(selectedState, query, getFieldEntries);
+    flagFinderField = flagDialogMembers = null;
     if (selectedState.byFlag) {
         for (const row of archiveRows) row.hidden = true;
         leaderboardOrderingSnapshot = null;
@@ -4490,10 +4562,11 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
                     if (!athleteTerms.length) return [team];
 
                     // A flag can cover some terms. The rest must describe one athlete.
-                    const member = team.entries.find(({ athlete }) => similarNames.has(athlete)
-                        || athleteTerms.every(term => searchTextByAthlete.get(athlete).includes(term)));
+                    const matchesMember = ({ athlete }) => similarNames.has(athlete)
+                        || athleteTerms.every(term => searchTextByAthlete.get(athlete).includes(term));
+                    const member = team.entries.find(matchesMember);
                     return member ? [{ ...team, searchMatch: {
-                        athlete: member.athlete, typed: athleteTerms, terms: similarNames.get(member.athlete) || athleteTerms
+                        athlete: member.athlete, matchesMember, typed: athleteTerms, terms: similarNames.get(member.athlete) || athleteTerms
                     } }] : [];
                 });
                 matchingTeamsByState.set(key, { cohort: teams, matching });
@@ -4502,6 +4575,14 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         };
         const getMatchingFlagEntries = state => getMatchingFlagTeams(state).matching.flatMap(team => team.eligibleEntries);
         const { cohort, matching: matchingTeams } = getMatchingFlagTeams(selectedState);
+        flagFinderField = getFieldEntries(selectedState);
+        // A country search includes its team. A member search must not
+        // hand the arrows to unrelated members of that same team.
+        if (matchingTeams.some(team => team.searchMatch)) {
+            flagDialogMembers = new Set(matchingTeams.flatMap(team => team.entries
+                .filter(entry => !team.searchMatch || team.searchMatch.matchesMember(entry))
+                .map(entry => entry.athlete)));
+        }
         renderFlagTeams(matchingTeams.slice(0, maxAthletesGlobal), selectedState, cohort, searchOnly, revisedSearch);
         offerFirstFlag(getRuntimeElementById('flagLeaderboard'), selectedState, searchInput.value.trim(), cohort);
         markFlagSearchReasons(uniqueSearchTerms, matchingTeams);
@@ -4514,7 +4595,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     }
 
     const field = orderingSnapshot?.field ?? getFieldEntries(selectedState);
-    const cohortEntries = orderingSnapshot?.entries ?? searchEntries(field, selectedState);
+    const cohortEntries = similarNames.size ? searchEntries(field, selectedState) : selectedEntries;
     const archived = matchingArchive(selectedState);
     // Derive header visibility here. A table-wide :has() selector makes a
     // press on one athlete invalidate styles across the ordered standings.
@@ -4684,7 +4765,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
                 element._nameHighlights = key;
             });
         } else if (runtimeRoot.querySelector('.athlete-name .highlight')) {
-            window.removeAllHighlights();
+            window.removeAllHighlights(runtimeRoot);
         }
         markSearchReasons(uniqueSearchTerms, matchingEntries, currentLeaderboardView, matchesFlag);
         updateFilterCounts(selectedState, getMatchingEntries, archived.length ? matchingEntries.concat(archived) : matchingEntries);
@@ -4716,7 +4797,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         });
     }
 
-    if (!orderingSnapshot && typeof AOS !== 'undefined') {
+    if (!orderingSnapshot && !searchOnly && typeof AOS !== 'undefined') {
         AOS.refresh();
     }
 
@@ -6613,7 +6694,7 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
 
             // Initialize scroll progress indicator
             initializeScrollProgress(modalContent);
-            rememberOtherAthlete(athleteData, options?.paged);
+            rememberOtherAthlete(athleteData, options);
             updateAthleteDialogSteps();
             if (options?.place?.element.getClientRects().length) {
                 holdAthleteReadingPlace(modalContent, options.place);

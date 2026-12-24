@@ -489,7 +489,7 @@ interface Window {
     /** People whose names nearly match a search that found nobody. `words` are the parts of the name it was read as. */
     findSimilarNames?: ((
         query: string,
-        people: readonly { readonly name: string; readonly matches: (term: string) => boolean }[]
+        people: readonly { readonly name: string; readonly displayName?: string; readonly matches: (term: string) => boolean }[]
     ) => readonly { readonly index: number; readonly words: readonly string[] }[]) | undefined;
     escapeHTML?: ((value: string | null) => string) | undefined;
     compareAthleteRank(a: RankedAthlete, b: RankedAthlete): number;
@@ -501,7 +501,7 @@ interface Window {
     showWithDelay(element: HTMLElement): void;
     calculateAgeAtDate(birthDate: Date, atDate: Date): number;
     calculateCompletedYearsAtDate(birthDate: Date, atDate: Date): number;
-    removeAllHighlights(): void;
+    removeAllHighlights(root?: ParentNode): void;
     highlightText(element: HTMLElement, searchTerms: readonly string[]): void;
     goBackOrHome(): void;
     navigateToFlowDestination(destination: unknown): void;
