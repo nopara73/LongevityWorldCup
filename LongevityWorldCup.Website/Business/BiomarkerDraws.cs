@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -6,14 +5,8 @@ namespace LongevityWorldCup.Website.Business;
 
 internal static class BiomarkerDraws
 {
-    private static bool HasDate(string? date) =>
-        DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
-
-    // Counts are stored as percentages. Allow the rounding error from converting
-    // three counts, including 2.1 + 2.2 + 0.7 out of 5, just as on the form.
     internal static bool HasExcessDifferentials(BiomarkerData draw) =>
-        Math.Max(0, draw.LymPc ?? 0) + Math.Max(0, draw.NeutrophilPc ?? 0) + Math.Max(0, draw.MonocytePc ?? 0)
-            > 100 + 2 * (double.BitIncrement(1d) - 1d) * 100;
+        BloodDrawRules.HasExcessDifferentials(draw.LymPc, draw.NeutrophilPc, draw.MonocytePc);
 
     // An update replaces only the measurements it supplies. Preserve the
     // individual submissions for review and proof, and score a separate copy.
@@ -45,21 +38,8 @@ internal static class BiomarkerDraws
     };
 
     internal static IReadOnlyList<BiomarkerData> ForSubmission(
-        IReadOnlyList<BiomarkerData> submitted, IEnumerable<BiomarkerData>? approved = null)
-    {
-        if (submitted.Count == 0 || (submitted.Count == 1 && approved is null)) return submitted;
-        var draws = new Dictionary<string, BiomarkerData>(StringComparer.Ordinal);
-        foreach (var entry in (approved ?? []).Concat(submitted))
-        {
-            if (entry?.Date is not { } date || !HasDate(date)) continue;
-            draws[date] = draws.TryGetValue(date, out var prior) ? Overlay(prior, entry) : entry;
-        }
-
-        // Only report dates touched by this request. The last submitted date
-        // still determines the age difference shown on the review.
-        return submitted.Select(entry => entry.Date is { } date && draws.TryGetValue(date, out var draw)
-            ? draw : entry).ToArray();
-    }
+        IReadOnlyList<BiomarkerData> submitted, IEnumerable<BiomarkerData>? approved = null) =>
+        BloodDrawRules.ForSubmission(submitted, approved, entry => entry.Date, Overlay);
 
     // Most athletes have no repeated dates. Only materialize new panels for
     // matches, leaving source files and independently complete reports intact.
@@ -71,7 +51,7 @@ internal static class BiomarkerDraws
         for (var i = 0; i < records.Count; i++)
         {
             if (records[i] is not JsonObject entry || entry["Date"] is not JsonValue dateNode ||
-                !dateNode.TryGetValue<string>(out var date) || !HasDate(date)) continue;
+                !dateNode.TryGetValue<string>(out var date) || !BloodDrawRules.HasDate(date)) continue;
             if (byDate.TryGetValue(date, out var index))
             {
                 var prior = replacements.GetValueOrDefault(index) ?? records[index]!.Deserialize<BiomarkerData>()!;
