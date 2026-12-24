@@ -52,24 +52,39 @@ function initializeLeaderboardPodium(): void {
             rolls.set(rank, window.setTimeout(() => finishRoll(rank), 800));
         }
     }, { threshold: .6 }) : null;
+    const moves = new Map<HTMLTableRowElement, 'up' | 'down'>();
+    let paused = false;
     let needsSync = false;
     let rankedCues = false;
     function syncMoves(event?: Event): void {
         for (const rank of rolls.keys()) finishRoll(rank);
         if (body!.hasAttribute('data-search-paused')) {
+            // Only the unfiltered standings can carry movement marks. Keep the
+            // directions for clear without rescanning the field on each key.
+            if (!paused) {
+                for (const row of moves.keys()) row.removeAttribute('data-lb-moved');
+                paused = true;
+            }
             if (event?.type !== 'lwc:standings-ready') needsSync = true;
             return;
         }
-        // The same full field has returned with its original rank cues.
-        if (!needsSync && rankedCues && (event as CustomEvent | undefined)?.detail?.restoredField) return;
+        paused = false;
+        if (!needsSync && rankedCues && (event as CustomEvent | undefined)?.detail?.restoredField) {
+            for (const [row, direction] of moves) row.dataset['lbMoved'] = direction;
+            return;
+        }
         // Motion and pageshow events refresh cues without changing the field.
         if (event?.type === 'lwc:standings-ready') rankedCues = Boolean((event as CustomEvent).detail?.fullField);
         needsSync = false;
         watcher?.disconnect();
+        moves.clear();
         for (const row of rows()) {
             const move = movement(row);
-            if (move) row.dataset['lbMoved'] = move.from > move.to ? 'up' : 'down';
-            else delete row.dataset['lbMoved'];
+            if (move) {
+                const direction = move.from > move.to ? 'up' : 'down';
+                row.dataset['lbMoved'] = direction;
+                moves.set(row, direction);
+            } else delete row.dataset['lbMoved'];
             if (move && moving() && !cued.has(row.dataset['athleteName'] ?? '')) watcher?.observe(row);
         }
     }
