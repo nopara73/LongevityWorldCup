@@ -13,8 +13,9 @@ internal static class SubmittedAgeDifferenceCalculator
         bool includePheno,
         bool includeBortz)
     {
-        var biomarker = biomarkers?.LastOrDefault();
-        if (dateOfBirth is null || biomarker is null || string.IsNullOrWhiteSpace(biomarker.Date))
+        if (dateOfBirth is null || biomarkers is not { Count: > 0 }) return default;
+        var biomarker = BiomarkerDraws.ForSubmission(biomarkers)[^1];
+        if (string.IsNullOrWhiteSpace(biomarker.Date) || BiomarkerDraws.HasExcessDifferentials(biomarker))
             return default;
 
         DateTime birthDate;

@@ -1893,11 +1893,22 @@
     function wireFeel(): void {
         // The filter band tucks into a slim bar once the page scrolls.
         const header = document.querySelector<HTMLElement>(".stats-header");
-        if (header) {
+        const page = header?.parentElement;
+        if (header && page) {
             let ticking = false;
             const update = (): void => {
                 ticking = false;
-                header.toggleAttribute("data-condensed", window.scrollY > 24);
+                const condensed = window.scrollY > 24;
+                if (header.hasAttribute("data-condensed") === condensed) return;
+
+                // Reserve the expanded row before the sticky filters reflow. Otherwise a
+                // sample can move out from under the pointer between press and release.
+                if (condensed && getComputedStyle(header).position === "sticky") {
+                    page.style.setProperty("--stats-header-space", `${header.getBoundingClientRect().height}px`);
+                } else {
+                    page.style.removeProperty("--stats-header-space");
+                }
+                header.toggleAttribute("data-condensed", condensed);
             };
             window.addEventListener("scroll", () => {
                 if (ticking) return;

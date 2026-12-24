@@ -26,6 +26,8 @@ interface LwcShareApi {
     readonly open: (trigger: HTMLElement) => void;
     readonly close: (restoreFocus?: boolean) => void;
     readonly mount: (host: Element, position?: InsertPosition) => HTMLButtonElement;
+    readonly prepare: (trigger: HTMLElement) => void;
+    readonly discard: (trigger: HTMLElement) => void;
     readonly onIntent: (trigger: HTMLElement, prepare: (pressed: boolean) => void) => void;
     readonly warm: (image: string) => Promise<HTMLImageElement>;
     readonly show: (figure: HTMLElement, image: string | Promise<string>, isCurrent: () => boolean, kind: string, face?: string) => Promise<boolean>;
@@ -91,15 +93,22 @@ interface Window {
 
     const boardParameters = new Set(["filters", "view", "search", "group", "sort", "dir", "then", "thenDir", "redact", "redacted", "guessmyage"]);
 
-    function imageForUrl(url: URL): string | null {
+    const boardPreview = "/og/leaderboard/preview?";
+
+    function previewForUrl(url: URL): string | null {
         const path = url.pathname;
         const athlete = path.match(/^\/athlete\/([^/]+)$/);
         if (athlete) return `/og/athlete/${athlete[1]}.png`;
         if (path === "/leaderboard" || path.startsWith("/league/") || path.startsWith("/flag/")
             || (path === "/" && [...url.searchParams.keys()].some(key => boardParameters.has(key)))) {
             const query = new URLSearchParams({ path });
-            for (const [key, value] of url.searchParams) if (boardParameters.has(key)) query.set(key, value);
-            return "/og/leaderboard.png?" + query.toString();
+            for (const [key, value] of url.searchParams) {
+                // A search always uses neutral artwork. Keep the text out of preview requests.
+                if (key === "search") {
+                    if (value.trim()) query.set("preview", "neutral");
+                } else if (boardParameters.has(key)) query.set(key, value);
+            }
+            return boardPreview + query.toString();
         }
         if (path === "/pheno-age" || path === "/bortz-age") return `/og/page${path}.png`;
         if (path === "/") return "/og/page/home.png";
@@ -107,12 +116,13 @@ interface Window {
     }
 
     // History changes when filters change. The server metadata belongs to the original navigation.
-    const documentImage = imageForUrl(new URL(performance.getEntriesByType("navigation")[0]?.name || window.location.href));
+    const documentPreview = previewForUrl(new URL(performance.getEntriesByType("navigation")[0]?.name || window.location.href));
 
     function cardKind(url: URL, image: string | null, leaderboard: boolean): string {
         if (image?.startsWith("/og/athlete/")) return "athlete";
         if (image?.startsWith("/og/page/")) return "page";
-        if (!image?.startsWith("/og/leaderboard.png") && !image?.startsWith("/og/league/")) return "generic";
+        if (image?.startsWith("/og/result/")) return "result";
+        if (!image?.startsWith(boardPreview) && !image?.startsWith("/og/leaderboard.png") && !image?.startsWith("/og/league/")) return "generic";
         const emblem = leaderboard ? document.querySelector(".league-emblem") : null;
         if (emblem) return emblem.getAttribute("data-share-card") || "board";
         return url.pathname.startsWith("/flag/") ? "flag" : "board";
@@ -136,12 +146,12 @@ interface Window {
         }
 
         const title = data["shareTitle"] || (leaderboard ? document.title : meta("og:title")) || document.title;
-        const routeImage = imageForUrl(url);
+        const routeImage = previewForUrl(url);
         const metadataImage = localImage(meta("og:image"));
         // Keep the server's signed card when it still represents this selection.
         const originalShareUrl = new URL(meta("og:url") || canonical || window.location.pathname, canonicalOrigin());
         const sameSelection = (originalShareUrl.pathname === url.pathname && originalShareUrl.search === url.search)
-            || (leaderboard && routeImage === documentImage);
+            || (leaderboard && routeImage === documentPreview);
         const selectedImage = metadataImage && (sameSelection || !routeImage) ? metadataImage : routeImage;
         const image = localImage(data["shareImage"] || "") || selectedImage;
         return {
@@ -378,7 +388,38 @@ interface Window {
 
     // ---- Preview --------------------------------------------------------------
 
-    function loadPreview(root: HTMLElement, image: string | null, kind: string, openVersion: number): void {
+    // One lookup per interaction. Leaderboard filters can change on the same button.
+    const pendingPreviews = new WeakMap<HTMLElement, { lookup: string; request: Promise<string> }>();
+
+    async function currentImage(lookup: string): Promise<string> {
+        if (!lookup.startsWith("/og/")) throw new Error("Invalid preview");
+        const response = await fetch(lookup, { cache: "no-store", signal: AbortSignal.timeout(10000) });
+        if (!response.ok) throw new Error("Preview unavailable");
+        const { imageUrl } = await response.json();
+        const url = new URL(imageUrl, location.origin);
+        const validPath = lookup.startsWith(boardPreview)
+            ? url.pathname === "/og/leaderboard.png" || url.pathname === "/assets/og-image.png" || /^\/og\/league\/[\w-]+\.png$/.test(url.pathname)
+            : url.pathname === lookup.replace(/\/preview$/, ".png");
+        if (url.origin !== location.origin || !validPath || !url.searchParams.get("v"))
+            throw new Error("Invalid preview");
+        return url.pathname + url.search;
+    }
+
+    function previewImage(trigger: HTMLElement, payload: LwcSharePayload, opening: boolean): string | Promise<string> | null {
+        const base = trigger.dataset["sharePreview"];
+        const lookup = base ? base + "/preview" : payload.image?.startsWith(boardPreview) ? payload.image : null;
+        if (!lookup) {
+            pendingPreviews.delete(trigger);
+            return payload.image;
+        }
+        const pending = pendingPreviews.get(trigger);
+        const request = pending?.lookup === lookup ? pending.request : currentImage(lookup);
+        if (opening) pendingPreviews.delete(trigger);
+        else pendingPreviews.set(trigger, { lookup, request });
+        return request;
+    }
+
+    function loadPreview(root: HTMLElement, image: string | Promise<string> | null, kind: string, openVersion: number): void {
         const figure = root.querySelector<HTMLElement>(".lwc-share__preview");
         if (!figure) return;
         figure.querySelector("img")?.remove();
@@ -511,7 +552,7 @@ interface Window {
         const manual = root.querySelector<HTMLInputElement>(".lwc-share__manual");
         if (manual) manual.hidden = true;
         links(root, payload);
-        loadPreview(root, payload.image, payload.card, version);
+        loadPreview(root, previewImage(trigger, payload, true), payload.card, version);
 
         root.inert = false;
         root.hidden = false;
@@ -737,7 +778,7 @@ interface Window {
     // ---- Entry points ---------------------------------------------------------
 
     function open(trigger: HTMLElement): void {
-        if (pendingNative?.trigger === trigger) return;
+        if (trigger.matches(':disabled') || pendingNative?.trigger === trigger) return;
         if (current?.trigger === trigger && sheet && !sheet.hidden) {
             close(true);
             return;
@@ -763,15 +804,35 @@ interface Window {
                 if (trigger.matches(":hover") && trigger.getAttribute("aria-expanded") !== "true") prepare(false);
             }, 180);
         };
-        trigger.onpointerleave = cancelHover;
+        trigger.onpointerleave = event => {
+            cancelHover();
+            // A tap leaves before its click. Only a mouse can abandon a hover.
+            if (event.pointerType === "mouse") pendingPreviews.delete(trigger);
+        };
         trigger.onpointerdown = event => { if (event.isPrimary && event.button === 0) press(); };
         trigger.onkeydown = event => { if (!event.repeat && (event.key === "Enter" || event.key === " ")) press(); };
     }
 
+    // Live content can change while its public URL stays the same.
+    function discard(trigger: HTMLElement): void {
+        if (current?.trigger === trigger || pendingNative?.trigger === trigger) close(false, true);
+        pendingPreviews.delete(trigger);
+        const image = localImage(trigger.dataset["shareImage"] || "");
+        if (image) cards.delete(image);
+    }
+
     function preparePageShare(trigger: HTMLElement): void {
+        // A calculator preview sends a personal result. Only openSheet may
+        // request it, after a click or keyboard activation (never on hover).
+        if (trigger.classList.contains("bioage-result-share")) return;
         onIntent(trigger, () => {
             const payload = readPayload(trigger);
-            if (payload.image && !wantsNative(payload)) void warm(payload.image).catch(() => {});
+            if (wantsNative(payload)) return;
+            const image = previewImage(trigger, payload, false);
+            if (typeof image === "string") void warm(image).catch(() => {});
+            else if (image) void image.then(warm).catch(() => {
+                if (pendingPreviews.get(trigger)?.request === image) pendingPreviews.delete(trigger);
+            });
         });
     }
 
@@ -843,7 +904,7 @@ interface Window {
         }
     }
 
-    window.LwcShare = { open, close, mount, onIntent, warm, show };
+    window.LwcShare = { open, close, mount, prepare: preparePageShare, discard, onIntent, warm, show };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mountPageEntries, { once: true });
     else mountPageEntries();
 })();

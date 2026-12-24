@@ -198,9 +198,11 @@ public sealed class SharedInteractionFeelBrowserTests(
                 const pending = [];
                 window.requestAnimationFrame = callback => { pending.push(callback); return pending.length; };
                 try {
+                    const ready = playAthleteFlow.replaceAthletePictureImmediately(frame, image, image.src);
+                    // Assigning src again can start another request. Measure readiness from that decode.
+                    await image.decode();
                     return await Promise.race([
-                        playAthleteFlow.replaceAthletePictureImmediately(frame, image, image.src)
-                            .then(() => frame.firstElementChild === image && image.complete && image.naturalWidth > 0),
+                        ready.then(() => frame.firstElementChild === image && image.complete && image.naturalWidth > 0),
                         new Promise(resolve => setTimeout(() => resolve(false), 150))
                     ]);
                 } finally {

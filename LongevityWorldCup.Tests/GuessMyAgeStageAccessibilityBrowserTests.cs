@@ -501,12 +501,13 @@ public sealed class GuessMyAgeStageAccessibilityBrowserTests(
         await page.EvaluateAsync(
             """
             () => {
-                const refresh = window.refreshAthleteAfterStaleGuess;
-                window.__staleRefreshCalled = false;
-                window.refreshAthleteAfterStaleGuess = (...args) => {
-                    window.__staleRefreshCalled = true;
-                    return refresh(...args);
+                const begin = window.beginFormSubmission;
+                window.beginFormSubmission = async (...args) => {
+                    const attempt = await begin(...args);
+                    return { ...attempt, post: (...params) => window.__guessPost = attempt.post(...params) };
                 };
+                const refresh = window.refreshAthleteAfterStaleGuess;
+                window.refreshAthleteAfterStaleGuess = (...args) => window.__staleRefresh = refresh(...args);
             }
             """);
         await page.Locator("#gmaRange").FillAsync("33");
@@ -514,12 +515,12 @@ public sealed class GuessMyAgeStageAccessibilityBrowserTests(
         var pending = await request.Task.WaitAsync(TimeSpan.FromSeconds(15));
         await page.EvaluateAsync("() => window.openAthleteModalBySlug('aaron')");
         await page.WaitForFunctionAsync("() => document.querySelector('#detailsModal .modal-content.guess-mode:not(.is-loading)')?.dataset.athleteSlug === 'aaron'");
-        var response = page.WaitForResponseAsync(r => r.Url == pending.Request.Url);
         if (refreshAlreadyStarted) await pending.FulfillAsync(new RouteFulfillOptions { Response = await pending.FetchAsync() });
         else await pending.FulfillAsync(new RouteFulfillOptions { Status = 409, ContentType = "application/json", Body = "{}" });
-        await response;
-        await page.EvaluateAsync("async () => { await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); }");
-        Assert.Equal(refreshAlreadyStarted, await page.EvaluateAsync<bool>("() => window.__staleRefreshCalled"));
+        // Response headers can arrive before the handler processes the conflict or reads the refreshed directory.
+        Assert.Equal(409, await page.EvaluateAsync<int>("async () => (await window.__guessPost).response.status"));
+        await page.EvaluateAsync("() => window.__staleRefresh");
+        Assert.Equal(refreshAlreadyStarted, await page.EvaluateAsync<bool>("() => Object.hasOwn(window, '__staleRefresh')"));
         Assert.Equal("aaron", await page.Locator("#detailsModal .modal-content").GetAttributeAsync("data-athlete-slug"));
         await Assertions.Expect(page.Locator("#gmaRange")).ToBeEnabledAsync();
     }

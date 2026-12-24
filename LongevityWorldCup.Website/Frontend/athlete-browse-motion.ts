@@ -172,8 +172,12 @@
         // old percentage margins re-centered visible rows near the bottom,
         // especially when the phone rank rail made names wrap onto more lines.
         const head = row.closest("table")?.tHead;
+        // Only sticky headings can cover a row. A compact table keeps its
+        // column labels for screen readers, clipped beside the first link.
+        const stickyHead = head && getComputedStyle(head).position === "sticky";
         const bannerBottom = document.querySelector("header[role='banner']")?.getBoundingClientRect().bottom ?? 0;
         const coveredTop = Math.max(0, bannerBottom, ...Array.from(head?.querySelectorAll("th") ?? [])
+            .filter(cell => stickyHead || getComputedStyle(cell).position === "sticky")
             .map(cell => cell.getBoundingClientRect().bottom));
         // Native scroll anchoring may already have followed a reflow.
         // Unlock at that position, not the offset from before the resize.

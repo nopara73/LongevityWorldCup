@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using Xunit;
 using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
+using static LongevityWorldCup.Tests.WorldCupPluginTests;
 
 namespace LongevityWorldCup.Tests;
 
@@ -21,13 +22,12 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
     {
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 920 }, ReducedMotion = ReducedMotion.Reduce });
         var page = await context.NewPageAsync();
-        var resource = App.Services.GetRequiredService<PluginCard>().Read(PluginTool.Resource);
-        var html = Assert.IsType<ModelContextProtocol.Protocol.TextResourceContents>(resource.Contents.Single()).Text;
+        using var client = App.CreateClient();
+        var tools = (await Rpc(client, "tools/list", new { }))["tools"]!.AsArray();
         await page.SetContentAsync("""
             <style>body{margin:0}iframe{width:100%;height:900px;border:none}</style>
-            <iframe></iframe>
             <script>
-                const frame = document.querySelector("iframe");
+                const frame = document.createElement("iframe");
                 window.send = m => frame.contentWindow.postMessage({jsonrpc:"2.0", ...m}, "*");
                 window.show = (data,meta) => send({method:"ui/notifications/tool-result",params:{structuredContent:data,_meta:meta}});
                 window.calls = [];
@@ -52,10 +52,30 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
                 };
             </script>
             """);
-        await page.EvaluateAsync("([html,theme])=>{window.theme=theme;frame.srcdoc=html}", new[] { html, theme });
-        await page.Locator("iframe[data-ready]").WaitForAsync();
-        var card = page.Frames.Last();
+        // A host mounts a card from the tool descriptor, before it knows how the answer will be worded.
+        async Task Present(string name, object args)
+        {
+            var data = Data(await Call(client, name, args));
+            var tool = tools.Single(t => t!["name"]!.ToString() == name)!;
+            if (tool["_meta"]?["ui"]?["resourceUri"]?.GetValue<string>() is not { } uri) return;
+            var html = (await Rpc(client, "resources/read", new { uri }))["contents"]![0]!["text"]!.ToString();
+            await page.EvaluateAsync("([html,theme])=>{window.theme=theme;frame.srcdoc=html;document.body.append(frame)}", new[] { html, theme });
+            await page.Locator("iframe[data-ready]").WaitForAsync();
+            await page.EvaluateAsync("data=>show(data)", data.Deserialize<JsonElement>());
+        }
+
+        await Present("get_guide", new { topic = "markers" });
+        Assert.Empty(page.MainFrame.ChildFrames);
+        await Present("check_entry", new
+        {
+            markers = BiomarkerPanelRequirements.Bortz.Select(m => m.Id).Where(id => id != "albumin"),
+            drawYear = 2026
+        });
+        var card = Assert.Single(page.MainFrame.ChildFrames);
         Assert.Equal(theme, await card.EvaluateAsync<string>("document.documentElement.style.colorScheme"));
+        await card.GetByText("One marker to go").WaitForAsync();
+        Assert.Equal(new[] { "8 / 9", "21 / 22" }, await card.Locator(".track .meter strong").AllTextContentsAsync());
+        Assert.Equal(2, await card.GetByText("Albumin", new() { Exact = true }).CountAsync());
         await page.EvaluateAsync("data=>show(data)", new { kind = "censor", source = "https://longevityworldcup.com/plugin/censor",
             instructions = "Review privately", rules = JsonSerializer.SerializeToElement(ProofPrivacy.Shared, PluginHost.Json) });
         await card.GetByText("What to hide").WaitForAsync();
