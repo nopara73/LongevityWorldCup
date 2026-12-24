@@ -4122,8 +4122,6 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 #detailsModal .biomarker-overview-change[data-direction="flat"]::before{ display:none; }
 /* Younger is better for both clocks, so their drop carries the clock's own colour. */
 #detailsModal .result-clock .biomarker-overview-change[data-direction="down"]{ color:var(--result-accent); }
-/* A biomarker's change that scores better wears the colour of the clock it helps. */
-#detailsModal .biomarker-overview-change[data-better]{ color:var(--result-better, var(--result-accent)); }
 
 /* The disclosure chevron is quieter, turns rather than jumps, and leans
    toward the panel it opens. */
@@ -4413,24 +4411,30 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 /* The ledger reads as the marker's own story: each reading sits on a lane
    scaled to the athlete's range, stepping from the reading before; a step
    that scores better wears the clock's colour. Opening it replays the steps. */
-#detailsModal .biomarker-history-table tbody td:has(> .result-history-reading){ width:100%; }
+#detailsModal .biomarker-history-table thead th{ overflow-wrap:anywhere; }
+/* Leave room for the dates and figures first, including at enlarged text sizes. */
+#detailsModal .result-history-lane{ display:none; }
 @media (min-width:360px){
-    #detailsModal .biomarker-history-table:has(.result-history-reading) :is(thead, tbody) th{ white-space:nowrap; }
+    @container athlete-results (min-width:18rem){
+        #detailsModal .biomarker-history-table tbody th{ white-space:nowrap; }
+        #detailsModal .biomarker-history-table tbody td{ width:100%; }
+        #detailsModal .result-history-reading{
+            display:grid;
+            grid-template-columns:minmax(0, 1fr) var(--history-figure);
+            align-items:center;
+            gap:.85rem;
+        }
+        #detailsModal .result-history-lane{ display:block; }
+    }
 }
-/* Narrower than a phone the ledger keeps just its figures. */
-@media (max-width:359.98px){
-    #detailsModal .result-history-lane{ display:none; }
+@container athlete-results (max-width:16rem){
+    #detailsModal .biomarker-history-table :is(th, td){ padding-inline:.4rem; }
+    #detailsModal .biomarker-history-table th:first-child{ padding-left:.4rem; }
+    #detailsModal .biomarker-history-table td{ white-space:normal; overflow-wrap:anywhere; }
 }
-#detailsModal .result-history-reading{
-    display:flex;
-    align-items:center;
-    gap:.85rem;
-}
-#detailsModal .result-history-reading > :last-child{ min-width:4ch; margin-left:auto; text-align:right; }
 #detailsModal .result-history-lane{
     position:relative;
-    flex:1 1 auto;
-    min-width:0;
+    container-type:inline-size;
     height:14px;
 }
 #detailsModal .result-history-lane::before{
@@ -4476,7 +4480,7 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     border:0;
     background:var(--result-accent);
 }
-@keyframes result-history-dot{ from{ left:var(--from); opacity:.4; } }
+@keyframes result-history-dot{ from{ transform:translateX(var(--shift)); opacity:.4; } }
 @keyframes result-history-step{ from{ transform:scaleX(0); } }
 @media (prefers-reduced-motion: reduce){
     #detailsModal .result-history-step,
