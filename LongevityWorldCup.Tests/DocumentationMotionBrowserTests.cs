@@ -144,12 +144,16 @@ public sealed class DocumentationMotionBrowserTests(PlaywrightBrowserFixture bro
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
         await NavigateAndSettleAsync(page, "/history");
+        await PauseBrowserClockAsync(page);
         await page.EvaluateAsync("history.replaceState({returnTo:'reader'}, '', location.href)");
         await page.Locator(".documentation-nav a[href^='#']").Last.EvaluateAsync("e => e.click()");
-        await page.WaitForFunctionAsync("() => scrollY > 30");
+        // Interrupt a moving jump, even if the test host stalls between browser calls.
+        await page.Clock.FastForwardAsync(100);
         var stopped = await page.EvaluateAsync<double>("() => { window.dispatchEvent(new Event('touchstart')); return scrollY; }");
-        await page.WaitForTimeoutAsync(500);
+        Assert.True(stopped > 30);
+        await page.Clock.FastForwardAsync(1000);
         Assert.InRange(Math.Abs(await page.EvaluateAsync<double>("scrollY") - stopped), 0, 1);
         Assert.Equal("reader", await page.EvaluateAsync<string>("history.state.returnTo"));
         Assert.Equal(0, await page.Locator(".is-arriving").CountAsync());
