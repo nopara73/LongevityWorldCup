@@ -136,10 +136,9 @@ public sealed class ProfileDraftBrowserTests(
         await Assertions.Expect(tile).ToHaveCSSAsync("opacity", "1");
         // A white margin separates the dashed line from the portrait, even at preview size.
         using var artwork = Image.Load<Rgba32>(await tile.ScreenshotAsync());
-        var white = new Rgba32(255, 255, 255);
-        Assert.Equal(white, artwork[artwork.Width / 2, artwork.Height / 2]);
+        FlagFieldBrowserTests.AssertFreeFlag(artwork);
         var columns = Enumerable.Range(artwork.Width / 4, artwork.Width / 2);
-        Assert.All(columns, x => Assert.Equal(white, artwork[x, 0]));
+        Assert.All(columns, x => Assert.Equal(new Rgba32(255, 255, 255), artwork[x, 0]));
         Assert.Contains(Enumerable.Range(1, artwork.Height / 5), y =>
             columns.Any(x => artwork[x, y].R < 220) && columns.Any(x => artwork[x, y].R > 245));
         await motivation.FillAsync("");

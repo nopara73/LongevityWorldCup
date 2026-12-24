@@ -40,6 +40,7 @@ public sealed class FlagFieldBrowserTests(
 
         using var flag = Image.Load<Rgba32>(await selected.ScreenshotAsync());
         Assert.Equal(reference.Size, flag.Size);
+        AssertFreeFlag(flag);
 
         // At 2x, the top dashes sit three pixels inside the white field. Skip the rounded corners.
         var columns = Enumerable.Range(10, flag.Width - 20);
@@ -49,6 +50,20 @@ public sealed class FlagFieldBrowserTests(
         Assert.InRange(top - TopEdge(reference), 2, 4);
         Assert.All(columns, x => Assert.Equal(new Rgba32(255, 255, 255), flag[x, top - 2]));
         Assert.InRange(DashCount(flag, top), 10, flag.Width - 26);
+    }
+
+    internal static void AssertFreeFlag(Image<Rgba32> flag)
+    {
+        // Sample the white field above and below FREE, then check for ink in each letter.
+        var white = new Rgba32(255, 255, 255);
+        Assert.Equal(white, flag[flag.Width / 2, flag.Height / 4]);
+        Assert.Equal(white, flag[flag.Width / 2, 3 * flag.Height / 4]);
+        for (var letter = 0; letter < 4; letter++)
+        {
+            var left = (letter + 1) * flag.Width / 6;
+            var columns = Enumerable.Range(left, flag.Width / 6);
+            Assert.Contains(columns, x => flag[x, flag.Height / 2].R < 120);
+        }
     }
 
     [Theory]

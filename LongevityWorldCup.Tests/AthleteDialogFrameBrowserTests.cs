@@ -187,7 +187,7 @@ public sealed partial class AthleteDialogFrameBrowserTests(
     [Theory]
     [InlineData(1440, 900)]
     [InlineData(390, 844)]
-    public async Task CyberspaceFlag_CoversThePortraitRimWithOnlyADashedEdge(int width, int height)
+    public async Task CyberspaceFlag_ShowsFreeOverThePortraitRim(int width, int height)
     {
         await using var context = await NewContextAsync(width, height, dark: width < 600);
         var page = await OpenProfileAsync(context, "/athlete/nopara73", "nopara73");
@@ -197,7 +197,7 @@ public sealed partial class AthleteDialogFrameBrowserTests(
         await Assertions.Expect(mark).ToHaveCSSAsync("border-color", "rgba(0, 0, 0, 0)");
         await Assertions.Expect(tile).ToHaveCSSAsync("background-image", new System.Text.RegularExpressions.Regex(@"/assets/flags/cyberspace\.svg"));
         using var flag = Image.Load<Rgba32>(await tile.ScreenshotAsync());
-        Assert.Equal(new Rgba32(255, 255, 255), flag[flag.Width / 2, flag.Height / 2]);
+        FlagFieldBrowserTests.AssertFreeFlag(flag);
     }
 
     [Theory]
