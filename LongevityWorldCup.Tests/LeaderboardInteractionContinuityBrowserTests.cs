@@ -199,8 +199,24 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         // must leave the clear button under the finger, even over a focused input.
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
         await input.PressAsync("End");
-        await input.EvaluateAsync("el => el.addEventListener('blur', () => el.dataset.blurred = 'true', { once: true })");
+        // Chromium captures scroll geometry in replaceState. A programmatic
+        // clear must not dirty the field before that snapshot.
+        await input.EvaluateAsync("""
+            el => {
+                el.addEventListener('blur', () => el.dataset.blurred = 'true', { once: true });
+                const replace = history.replaceState;
+                history.replaceState = function (state, title, url) {
+                    if (!new URL(url, location.href).searchParams.has('search')) {
+                        window.valueAtClearSnapshot = el.value;
+                        history.replaceState = replace;
+                    }
+                    return replace.apply(this, arguments);
+                };
+            }
+            """);
         await page.Locator(".search-container .clear-icon.visible").TapAsync();
+        Assert.Equal("siim land", await page.EvaluateAsync<string>("window.valueAtClearSnapshot"));
+        Assert.False(await page.EvaluateAsync<bool>("new URL(location.href).searchParams.has('search')"));
         await Assertions.Expect(input).ToHaveValueAsync("");
         Assert.Null(await input.GetAttributeAsync("data-blurred"));
         await Assertions.Expect(input).ToBeFocusedAsync();
@@ -226,7 +242,8 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
                 const selected = label.firstChild;
                 const getItem = Storage.prototype.getItem;
                 const query = root.querySelectorAll;
-                let reads = 0, scans = 0;
+                const sidebar = root.querySelector('.sidebar');
+                let reads = 0, scans = 0, sidebarReads = 0;
                 Storage.prototype.getItem = function (key) {
                     if (key === 'gmaAllGuesses') reads++;
                     return getItem.call(this, key);
@@ -235,19 +252,24 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
                     if (selector.includes(':checked')) scans++;
                     return query.call(this, selector);
                 };
+                sidebar.querySelectorAll = function (selector) {
+                    if (selector.includes(':checked')) sidebarReads++;
+                    return query.call(this, selector);
+                };
                 try {
                     input.value = 'zzzz-no-athlete';
                     input.dispatchEvent(new Event('input', { bubbles: true }));
                     await new Promise(requestAnimationFrame);
-                    return [reads, scans, Number(selected && selected === label.firstChild)];
+                    return [reads, scans, Number(selected && selected === label.firstChild), sidebarReads];
                 } finally {
                     Storage.prototype.getItem = getItem;
                     delete root.querySelectorAll;
+                    delete sidebar.querySelectorAll;
                 }
             }
             """);
         await Assertions.Expect(page.Locator(".no-results")).ToBeVisibleAsync();
-        Assert.Equal([1, 0, 1], counts);
+        Assert.Equal([1, 0, 1, 1], counts);
     }
 
     [Theory]

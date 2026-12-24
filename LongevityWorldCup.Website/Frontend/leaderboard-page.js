@@ -3546,11 +3546,8 @@ function toggleClearIcon() {
 }
 
 function clearSearch() {
-    const searchInput = getRuntimeElementById('athleteSearch');
-    const clearIcon = runtimeRoot.querySelector('.clear-icon');
-    if (searchInput.value) searchInput.value = '';
-    performFilter({ searchOnly: true });
-    clearIcon.classList.remove('visible');
+    performFilter({ searchOnly: true, resetSearch: true });
+    clearSearchButton.classList.remove('visible');
 }
 
 // Coalesce typing within a frame without leaving the previous results on
@@ -3713,14 +3710,20 @@ function updateLeaderboardSelectionSummary(state, count, allowMotion, boardGlidi
     const resultCount = getRuntimeElementById('leaderboardResultCount');
     const showResults = getRuntimeElementById('showLeaderboardResults');
     const chips = getRuntimeElementById('leaderboardSelectionChips');
-    const toggle = runtimeRoot.querySelector('.sidebar-toggle');
     const choices = [];
     const viewLabels = { bortz: 'Bortz age', pheno: 'Pheno age', improvement: 'Pheno improvement', 'bortz-improvement': 'Bortz improvement', crowd: 'Crowd age' };
     if (state.byFlag) choices.push({ key: 'by-flag', source: runtimeRoot.querySelector('label[for="group-flags"]'), label: 'By Flag', remove: () => { getRuntimeElementById('group-flags').checked = false; } });
     if (state.view !== 'ultimate') choices.push({ key: `view:${state.view}`, source: runtimeRoot.querySelector(`label[for="view-${CSS.escape(state.view)}"]`), label: viewLabels[state.view], remove: () => { getRuntimeElementById('view-ultimate').checked = true; } });
-    for (const name of ['leagueTrack', 'division', 'generation', 'exclusiveLeague', 'flag']) {
-        if (name === 'flag' && state.byFlag) continue;
-        if (name === 'leagueTrack' && state.leagueTracks.length !== 1) continue;
+    // The selected state already tells us which groups need a removable chip.
+    const groups = [
+        ['leagueTrack', state.leagueTracks.length === 1],
+        ['division', state.divisions.length],
+        ['generation', state.generations.length],
+        ['exclusiveLeague', state.exclusiveLeagues.length],
+        ['flag', !state.byFlag && state.flags.length]
+    ];
+    for (const [name, active] of groups) {
+        if (!active) continue;
         sidebar.querySelectorAll(`input[name="${name}"]:checked`).forEach(input => {
             const label = name === 'leagueTrack' ? getLeagueTrackLabel(input.value) : input.value;
             choices.push({ key: `${name}:${input.value}`, source: input.closest('label'), label, remove: () => { input.checked = false; } });
@@ -3734,7 +3737,7 @@ function updateLeaderboardSelectionSummary(state, count, allowMotion, boardGlidi
     const changed = previous.size !== choices.length || choices.some(choice => !previous.has(choice.key));
     const motion = allowMotion && typeof chips.animate === 'function' && document.documentElement.dataset.lwcMotion === 'on'
         && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const sheetOpen = changed && isMobileDrawerViewport() && runtimeRoot.querySelector('.sidebar.expanded');
+    const sheetOpen = changed && isMobileDrawerViewport() && sidebar?.classList.contains('expanded');
     const moveChips = motion && changed && !sheetOpen && !(phoneRows.matches && previous.has('search') && !choices.length);
     const canMoveChip = key => !boardGliding || !key.startsWith('view:');
     const before = new Map();
@@ -3757,9 +3760,9 @@ function updateLeaderboardSelectionSummary(state, count, allowMotion, boardGlidi
         }
     }
     if (showResults) updateLeaderboardText(showResults, `Show ${resultLabel}`);
-    if (toggle && toggle.dataset.filterCount !== String(filterCount)) {
-        toggle.dataset.filterCount = String(filterCount);
-        toggle.setAttribute('aria-description', `${filterCount} active ${filterCount === 1 ? 'filter' : 'filters'}`);
+    if (sidebarToggle && sidebarToggle.dataset.filterCount !== String(filterCount)) {
+        sidebarToggle.dataset.filterCount = String(filterCount);
+        sidebarToggle.setAttribute('aria-description', `${filterCount} active ${filterCount === 1 ? 'filter' : 'filters'}`);
     }
 
     // Removing obsolete buttons first leaves the survivors in their natural tab order.
@@ -4464,11 +4467,13 @@ function metricSearchText(entry, view) {
     return entry.metricSearchText ??= normalizeSearchText(getMetricSearchParts(entry, view).map(part => part.value).join(' '));
 }
 
-function performFilter({ updateUrl = true, orderingOnly = false, animateLeague = false, clearFilters = false, searchOnly = false, revisedSearch = false } = {}) {
+function performFilter({ updateUrl = true, orderingOnly = false, animateLeague = false, clearFilters = false, searchOnly = false, revisedSearch = false, resetSearch = false } = {}) {
     // Immediate filter changes already consume the current query. A stale timer
     // must not rewrite a profile URL opened from those freshly filtered rows.
     debouncedFilter.cancel();
+    const searchInput = getRuntimeElementById('athleteSearch');
     if (!athleteResultsReady && !renderedLeaderboardSelection) {
+        if (resetSearch) searchInput.value = '';
         // The visible clock, group, and search controls are already usable. The
         // cohort checkboxes only exist after the directory arrives, so their
         // original route must survive an early edit (and a retry or reload).
@@ -4476,7 +4481,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
             const url = new URL(location.href);
             const view = runtimeRoot.querySelector('input[name="leaderboardView"]:checked')?.value || 'ultimate';
             const group = getRuntimeElementById('group-flags').checked;
-            const search = getRuntimeElementById('athleteSearch').value.trim();
+            const search = searchInput.value.trim();
             const route = getLeagueRouteState(url.pathname);
             if (clearFilters) url.searchParams.delete('filters');
             if ((route.view && route.view !== view) || (clearFilters && route.filterLabel)
@@ -4509,13 +4514,14 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     const phoneSearch = searchOnly && !includePodiumGlobal && phoneRows.matches;
     const rowMotion = renderedLeaderboardSelection && !phoneSearch ? captureLeaderboardRowMotion() : null;
     const selectedState = getSelectedLeaderboardState();
-    const searchInput = getRuntimeElementById('athleteSearch');
-    const query = window.normalizeString(searchInput.value.trim().toLowerCase());
-    // Chromium captures the scroll position for history. Commit the URL before
-    // changing row visibility so it never forces layout of a half-updated board.
+    const query = resetSearch ? '' : window.normalizeString(searchInput.value.trim().toLowerCase());
+    // Chromium reads scroll geometry when it updates history. Clearing the
+    // field first would lay out the old results with an empty input, then
+    // lay out the restored rankings again.
     if (updateUrl) writeLeaderboardUrl(selectedState, query);
+    if (resetSearch && searchInput.value) searchInput.value = '';
     const filterKey = JSON.stringify({ ...selectedState, ordering: undefined, search: searchInput.value });
-    const podium = runtimeRoot.querySelector('.podium');
+    const podium = includePodiumGlobal && runtimeRoot.querySelector('.podium');
     const showPodium = includePodiumGlobal && !hasActiveLeaderboardState(selectedState);
     let boardGliding = false;
     if (window.setHomepagePodiumVisible) {
@@ -8750,8 +8756,7 @@ function syncLeaderboardTableHeight() {
     syncSidebarPanelInteractivity();
 
     const leaderboard = runtimeRoot.querySelector('.leaderboard');
-    const table = runtimeRoot.querySelector('.leaderboard--flags > .flag-leaderboard') || runtimeRoot.querySelector('.leaderboard > table');
-    if (!leaderboard || !table) return;
+    if (!leaderboard) return;
 
     // Complete geometry reads before writing styles. Sidebar measurements must
     // not invalidate every athlete and badge through inherited board variables.
@@ -8762,6 +8767,8 @@ function syncLeaderboardTableHeight() {
         sidebar?.style.removeProperty('--leaderboard-head-height');
         return;
     }
+    const table = runtimeRoot.querySelector('.leaderboard--flags > .flag-leaderboard') || runtimeRoot.querySelector('.leaderboard > table');
+    if (!table) return;
     const headHeight = table.tHead?.getBoundingClientRect().height;
     const tableHeight = table.getBoundingClientRect().height;
     // Hover/expansion temporarily hides the rail title. Keep its measured
