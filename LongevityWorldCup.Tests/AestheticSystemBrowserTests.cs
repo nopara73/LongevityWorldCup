@@ -2302,7 +2302,9 @@ public sealed class AestheticSystemBrowserTests(
         IPage page,
         ResponsiveContainerCondition[] conditions)
     {
-        await AssertFontRelativeLeaderboardBoundariesAsync(page, conditions.Where(condition => condition.Unit == "em").ToArray());
+        static bool IsFontRelativeProbe(ResponsiveContainerCondition condition) =>
+            condition.Unit == "em" || condition.Name == "athlete-results" && condition.Unit == "rem";
+        await AssertFontRelativeLeaderboardBoundariesAsync(page, conditions.Where(IsFontRelativeProbe).ToArray());
         await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
         await page.SetViewportSizeAsync(1440, 1000);
         await NavigateAndSettleAsync(page, "/leaderboard?filters=open,baby%20boomers");
@@ -2325,7 +2327,7 @@ public sealed class AestheticSystemBrowserTests(
         var rootFontSize = await page.EvaluateAsync<double>(
             "() => parseFloat(getComputedStyle(document.documentElement).fontSize)");
 
-        foreach (var condition in conditions.Where(condition => condition.Name != "flag-results" && condition.Unit != "em"))
+        foreach (var condition in conditions.Where(condition => condition.Name != "flag-results" && !IsFontRelativeProbe(condition)))
         {
             Assert.Equal("leaderboard-results", condition.Name);
             Assert.Equal("max", condition.Bound);
@@ -2376,7 +2378,9 @@ public sealed class AestheticSystemBrowserTests(
         (string Route, bool Desktop)? loaded = null;
         foreach (var condition in conditions)
         {
-            Assert.Equal("em", condition.Unit);
+            var historyLayout = condition.Name == "athlete-results" && condition.Unit == "rem";
+            if (historyLayout) Assert.Equal(condition.Bound == "min" ? 18 : 16, condition.Value);
+            else Assert.Equal("em", condition.Unit);
             Assert.Contains(condition.Name, new[] { "league-filters", "league-status", "podium", "athlete-stats", "athlete-proofs", "athlete-results", "athlete-header", "finder", "leaderboard" });
             var desktop = condition.Name == "league-filters" || condition.Name == "podium" && condition.Value == 32;
             var route = condition.Name == "podium" ? "/"
@@ -2395,6 +2399,12 @@ public sealed class AestheticSystemBrowserTests(
                 await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
             if (condition.Name == "podium") await page.Locator(".podium-item.first").WaitForAsync();
             if (condition.Name == "athlete-results") await page.Locator(".biomarker-overview-table .result-summary").First.WaitForAsync();
+            if (historyLayout)
+            {
+                var albumin = page.Locator(".result-summary[data-measure='Albumin (g/L)'] th button");
+                if (await albumin.GetAttributeAsync("aria-expanded") != "true") await albumin.ClickAsync();
+                await page.Locator(".result-history-lane").First.WaitForAsync(new() { State = WaitForSelectorState.Attached });
+            }
             if (condition.Name == "finder")
             {
                 Assert.Equal("max", condition.Bound);
@@ -2411,7 +2421,7 @@ public sealed class AestheticSystemBrowserTests(
             }
             // Clone the rendered component in its existing scope. Hydration and
             // scrolling keep ownership of the original while this probe resizes.
-            var precisionLayout = condition.Name == "athlete-results" && (condition.Value == 38 || condition.Bound == "min");
+            var precisionLayout = condition.Name == "athlete-results" && !historyLayout && (condition.Value == 38 || condition.Bound == "min");
             var fontSize = await page.EvaluateAsync<double>("""
                 ({ name, precisionLayout }) => {
                     const source = [...document.querySelectorAll('body *')].find(e => getComputedStyle(e).containerName.split(' ').includes(name));
@@ -2434,7 +2444,9 @@ public sealed class AestheticSystemBrowserTests(
                     return parseFloat(getComputedStyle(probe).fontSize);
                 }
                 """, new { name = condition.Name, precisionLayout });
-            var threshold = condition.Value * fontSize;
+            var threshold = condition.Value * (historyLayout
+                ? await page.EvaluateAsync<double>("() => parseFloat(getComputedStyle(document.documentElement).fontSize)")
+                : fontSize);
             foreach (var delta in new[] { -1, 0, 1, 0, -1 })
             {
                 var width = threshold + delta;
@@ -2459,6 +2471,9 @@ public sealed class AestheticSystemBrowserTests(
                             ? getComputedStyle(probe.querySelector('.athlete-info-basics')).gridTemplateColumns.split(' ').length === 1
                             : parseFloat(getComputedStyle(probe.querySelector('.athlete-age-board > tr')).paddingLeft) < 15.5;
                         else if (arg.Name === 'athlete-proofs') applied = getComputedStyle(probe.querySelector('.proofs-gallery')).gridTemplateColumns.split(' ').length === 1;
+                        else if (arg.historyLayout) applied = arg.Bound === 'min'
+                            ? getComputedStyle(probe.querySelector('.result-history-lane')).display === 'block'
+                            : getComputedStyle(probe.querySelector('.biomarker-history-table tbody td')).whiteSpace === 'normal';
                         else if (arg.Name === 'athlete-results') applied = arg.Bound === 'min'
                             ? getComputedStyle(probe.querySelector('.biomarker-overview-trend')).gridTemplateColumns.split(' ').length === 2
                             : getComputedStyle(probe.querySelector('.result-summary')).display === 'grid';
@@ -2486,12 +2501,12 @@ public sealed class AestheticSystemBrowserTests(
                         }
                         return [parseFloat(getComputedStyle(probe).width), applied ? 1 : 0];
                     }
-                    """, new { Width = width, condition.Name, condition.Value, condition.Bound });
+                    """, new { Width = width, condition.Name, condition.Value, condition.Bound, historyLayout });
                 Assert.True(Math.Abs(width - diagnostics[0]) <= .1,
                     $"{condition.Name} probe width was {diagnostics[0]}px; expected {width}px.");
                 var expected = condition.Bound == "min" ? width >= threshold : width <= threshold;
                 Assert.True((diagnostics[1] == 1) == expected,
-                    $"{condition.Name} did not cross {condition.Value}em at {width}px (applied={diagnostics[1]}).");
+                    $"{condition.Name} did not cross {condition.Value}{condition.Unit} at {width}px (applied={diagnostics[1]}).");
             }
             await page.Locator("[data-responsive-em-probe]").EvaluateAsync("probe => probe.remove()");
             if (condition.Name == "finder") await page.Keyboard.PressAsync("Escape");

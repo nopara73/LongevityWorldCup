@@ -68,7 +68,7 @@ public sealed class BiomarkerHistoryBrowserTests(
             await Expect(table.Locator("tbody td").First).ToHaveTextAsync(value);
             await Expect(table.Locator("tbody td").Last).ToHaveTextAsync(name == "CRP" ? "0" : "—");
             Assert.True(await table.Locator("tbody td").First.EvaluateAsync<bool>("""
-                el => { const range = document.createRange(); range.selectNodeContents(el); return range.getClientRects().length === 1; }
+                el => { const range = document.createRange(); range.selectNodeContents(el.querySelector('.result-history-reading > :last-child') ?? el); return range.getClientRects().length === 1; }
                 """));
         }
         if (textPercent == 100)
@@ -148,6 +148,113 @@ public sealed class BiomarkerHistoryBrowserTests(
         await Expect(table.Locator("tbody td").Last).ToHaveAttributeAsync("aria-label", "Not available");
     }
 
+    [Theory]
+    [InlineData("Neutrophils (%)")]
+    [InlineData("Monocytes (%)")]
+    [InlineData("CRP (mg/L)")]
+    [InlineData("GGT (U/L)")]
+    public async Task History_OnlyHighlightsKnownScoredImprovements(string key)
+    {
+        await using var context = await NewContextAsync(390, true);
+        var athlete = await HistoryAthleteAsync("Benjamin Garden", 40, partial: false);
+        var first = athlete["Biomarkers"]![0]!;
+        first["NeutrophilPc"] = 55.4;
+        first["MonocytePc"] = 6;
+        first["Wbc1000cellsuL"] = 3.77;
+        first["CrpMgL"] = 60;
+        first["GgtUL"] = 12;
+        athlete["CrpReports"] = new JsonObject { ["2026-01-01"] = "<60 mg/L" };
+        // All four readings fall. Neutrophil count rises, both monocyte counts hit
+        // the floor, the first CRP is a limit and log GGT is undefined at zero.
+        athlete["Biomarkers"]!.AsArray().Add(new JsonObject
+        {
+            ["Date"] = "2026-02-01", ["NeutrophilPc"] = 48.1, ["MonocytePc"] = 5,
+            ["Wbc1000cellsuL"] = 4.55, ["CrpMgL"] = 0.2, ["GgtUL"] = 0
+        });
+        await context.AddInitScriptAsync($"window.getSharedAthletes = async () => ([{athlete.ToJsonString()}]);");
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/benjamin-garden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var row = Row(page, key);
+        await row.GetByRole(AriaRole.Button).ClickAsync();
+        await WaitForChartAsync(page);
+        await Expect(row.Locator(".biomarker-overview-change[data-better]")).ToHaveCountAsync(0);
+        var step = page.Locator(".result-detail-row:not([hidden]) .result-history-step");
+        await Expect(step).ToHaveCountAsync(1);
+        Assert.Null(await step.GetAttributeAsync("data-better"));
+    }
+
+    [Fact]
+    public async Task History_KeepsGapsAfterTheFirstReadingAndExplainsScoringOnlyInTheDetail()
+    {
+        await using var context = await NewContextAsync(390, true);
+        var athlete = await HistoryAthleteAsync("Benjamin Garden", 40, partial: false);
+        athlete["Biomarkers"] = JsonNode.Parse("""
+            [
+                {"Date":"2026-01-01","AlbGL":40},
+                {"Date":"2026-02-01","CholesterolMmolL":4.1},
+                {"Date":"2026-03-01","AlbGL":53},
+                {"Date":"2026-04-01","CholesterolMmolL":4.88},
+                {"Date":"2026-05-01","CholesterolMmolL":7.625},
+                {"Date":"2026-06-01","CholesterolMmolL":8},
+                {"Date":"2026-07-01","AlbGL":51}
+            ]
+            """);
+        await context.AddInitScriptAsync($"window.getSharedAthletes = async () => ([{athlete.ToJsonString()}]);");
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/benjamin-garden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var row = Row(page, "Cholesterol (mmol/L)");
+        var change = row.Locator(".biomarker-overview-change");
+        await Expect(change).ToHaveTextAsync("+3.9");
+        Assert.Null(await change.GetAttributeAsync("data-better"));
+        await row.GetByRole(AriaRole.Button).PressAsync("Enter");
+        await WaitForChartAsync(page);
+        var table = page.Locator(".result-detail-row:not([hidden]) .biomarker-history-table");
+        await Expect(table.Locator("time").First).ToHaveAttributeAsync("datetime", "2026-02-01");
+        await Expect(table.Locator("tbody td")).ToHaveTextAsync(["4.1", "—", "4.88", "7.625", "8", "—"]);
+        await Expect(table.Locator(".is-latest td")).ToHaveTextAsync("8");
+        await Expect(table.Locator(".result-history-step[data-better=bortz]")).ToHaveCountAsync(2);
+        await Expect(table.Locator(".is-latest .result-history-step[data-better]")).ToHaveCountAsync(0);
+        var ticks = await table.Locator(".result-history-cap").EvaluateAllAsync<double[]>(
+            "els => els.map(e => e.getBoundingClientRect().left)");
+        Assert.Equal(4, ticks.Length);
+        Assert.True(ticks.Min() > 0 && ticks.Max() - ticks.Min() < 1, "The same cap must line up for every figure.");
+        await Row(page, "Albumin (g/L)").GetByRole(AriaRole.Button).ClickAsync();
+        await WaitForChartAsync(page);
+        await Expect(table.Locator(".result-history-step[data-better=both]")).ToHaveCountAsync(1);
+        // The 54 g/L cap is outside the actual range, even though it fits in the drawing's padding.
+        await Expect(table.Locator(".result-history-cap")).ToHaveCountAsync(0);
+    }
+
+    [Theory]
+    [InlineData(390, 200)]
+    [InlineData(320, 200)]
+    [InlineData(160, 100)]
+    public async Task History_KeepsDatesAndFiguresInsideTheDialog(int width, int textPercent)
+    {
+        await using var context = await NewContextAsync(width, false);
+        var athlete = await HistoryAthleteAsync("Benjamin Garden", 40, partial: false);
+        athlete["Biomarkers"]!.AsArray().Add(new JsonObject { ["Date"] = "2026-09-15", ["NeutrophilPc"] = 48.15 });
+        await context.AddInitScriptAsync($"window.getSharedAthletes = async () => ([{athlete.ToJsonString()}]);");
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/benjamin-garden", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.AddStyleTagAsync(new() { Content = $"html {{ font-size:{textPercent}% !important; }}" });
+        await Row(page, "Neutrophils (%)").GetByRole(AriaRole.Button).ClickAsync();
+        await WaitForChartAsync(page);
+        await page.EvaluateAsync("() => document.fonts.ready");
+        var table = page.Locator(".result-detail-row:not([hidden]) .biomarker-history-table");
+        await Expect(table.Locator("tbody td").Last).ToHaveTextAsync("48.15");
+        Assert.True(await table.EvaluateAsync<bool>("""
+            table => {
+                const bounds = table.closest('.result-detail').getBoundingClientRect();
+                return [...table.querySelectorAll('th, td')].every(cell => {
+                    const r = cell.getBoundingClientRect();
+                    return r.left >= bounds.left && r.right <= bounds.right + 1 && r.right <= innerWidth
+                        && cell.scrollWidth <= cell.clientWidth + 1 && cell.scrollHeight <= cell.clientHeight + 1;
+                });
+            }
+            """), $"{width}px, {textPercent}% text: the history must fit inside the detail.");
+    }
+
     [Fact]
     public async Task LatestRecordedValues_KeepTheirDatesAndLeaveMissingMeasurementsAsGaps()
     {
@@ -214,6 +321,8 @@ public sealed class BiomarkerHistoryBrowserTests(
         await Expect(row.Locator(".biomarker-overview-current")).ToHaveTextAsync("66");
         await row.GetByRole(AriaRole.Button).ClickAsync();
         await WaitForChartAsync(page);
+        await Expect(page.Locator(".biomarker-history-table tbody td")).ToHaveTextAsync("66");
+        await Expect(page.Locator(".result-history-lane")).ToHaveCountAsync(0);
         Assert.Equal(1, await page.EvaluateAsync<int>("Chart.getChart(document.querySelector('.result-detail-row:not([hidden]) canvas')).data.datasets[0].data.length"));
         Assert.True(await page.EvaluateAsync<bool>("""
             () => { const point = Chart.getChart(document.querySelector('.result-detail-row:not([hidden]) canvas')).getDatasetMeta(0).data[0];

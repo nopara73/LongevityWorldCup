@@ -4429,6 +4429,85 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 #detailsModal .biomarker-history-table tbody tr:last-child > *{ border-bottom:0; }
 #detailsModal .biomarker-history-table tbody tr.is-latest td:not([aria-label]){ color:var(--result-accent); }
 
+/* The ledger reads as the marker's own story: each reading sits on a lane
+   scaled to the athlete's range, stepping from the reading before; a step
+   that scores better wears the clock's colour. Opening it replays the steps. */
+#detailsModal .biomarker-history-table thead th{ overflow-wrap:anywhere; }
+/* Leave room for the dates and figures first, including at enlarged text sizes. */
+#detailsModal .result-history-lane{ display:none; }
+@media (min-width:360px){
+    @container athlete-results (min-width:18rem){
+        #detailsModal .biomarker-history-table tbody th{ white-space:nowrap; }
+        #detailsModal .biomarker-history-table tbody td{ width:100%; }
+        #detailsModal .result-history-reading{
+            display:grid;
+            grid-template-columns:minmax(0, 1fr) var(--history-figure);
+            align-items:center;
+            gap:.85rem;
+        }
+        #detailsModal .result-history-lane{ display:block; }
+    }
+}
+@container athlete-results (max-width:16rem){
+    #detailsModal .biomarker-history-table :is(th, td){ padding-inline:.4rem; }
+    #detailsModal .biomarker-history-table th:first-child{ padding-left:.4rem; }
+    #detailsModal .biomarker-history-table td{ white-space:normal; overflow-wrap:anywhere; }
+}
+#detailsModal .result-history-lane{
+    position:relative;
+    container-type:inline-size;
+    height:14px;
+}
+#detailsModal .result-history-lane::before{
+    content:"";
+    position:absolute;
+    inset:50% 0 auto;
+    height:1px;
+    background:var(--athlete-doc-rule, rgba(246,244,237,.1));
+}
+#detailsModal .result-history-cap{
+    position:absolute;
+    inset-block:0;
+    border-left:1px dashed var(--result-accent);
+    opacity:.75;
+}
+#detailsModal .result-history-step{
+    position:absolute;
+    top:50%;
+    height:3px;
+    margin-top:-1.5px;
+    border-radius:2px;
+    background:var(--athlete-modal-subtle);
+    animation:result-history-step 240ms var(--lwc-ease-standard, cubic-bezier(.2,0,0,1)) calc(var(--order) * 45ms) both;
+}
+#detailsModal .result-history-step[data-better]{ background:var(--result-better, var(--result-accent)); }
+#detailsModal .result-history-dot{
+    position:absolute;
+    top:50%;
+    left:var(--to);
+    width:8px;
+    height:8px;
+    margin:-4px 0 0 -4px;
+    box-sizing:border-box;
+    border-radius:50%;
+    background:var(--athlete-modal-muted);
+    animation:result-history-dot 240ms var(--lwc-ease-standard, cubic-bezier(.2,0,0,1)) calc(var(--order) * 45ms) both;
+}
+#detailsModal .result-history-dot.is-baseline{ border:1.5px solid var(--athlete-modal-muted); background:transparent; }
+#detailsModal .biomarker-history-table tr.is-latest .result-history-dot{
+    width:10px;
+    height:10px;
+    margin:-5px 0 0 -5px;
+    border:0;
+    background:var(--result-accent);
+}
+@keyframes result-history-dot{ from{ transform:translateX(var(--shift)); opacity:.4; } }
+@keyframes result-history-step{ from{ transform:scaleX(0); } }
+@media (prefers-reduced-motion: reduce){
+    #detailsModal .result-history-step,
+    #detailsModal .result-history-dot{ animation:none; }
+}
+
 @media (max-width:600px){
     #detailsModal .modal-content > #athlete-biomarkers{
         --result-name-width:40%;
