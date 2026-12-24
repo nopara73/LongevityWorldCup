@@ -185,6 +185,22 @@ public sealed partial class AthleteDialogFrameBrowserTests(
     [Theory]
     [InlineData(1440, 900)]
     [InlineData(390, 844)]
+    public async Task CyberspaceFlag_CoversThePortraitRimWithOnlyADashedEdge(int width, int height)
+    {
+        await using var context = await NewContextAsync(width, height, dark: width < 600);
+        var page = await OpenProfileAsync(context, "/athlete/nopara73", "nopara73");
+        var mark = page.Locator("#modalFlagMark");
+        var tile = mark.Locator(".fi-cyberspace");
+        await Assertions.Expect(mark).ToHaveAttributeAsync("href", "/flag/cyberspace");
+        await Assertions.Expect(mark).ToHaveCSSAsync("border-color", "rgba(0, 0, 0, 0)");
+        await Assertions.Expect(tile).ToHaveCSSAsync("outline-style", "dashed");
+        await Assertions.Expect(tile).ToHaveCSSAsync("opacity", "1");
+        await Assertions.Expect(tile).ToHaveCSSAsync("background-color", new System.Text.RegularExpressions.Regex(@"^rgb\("));
+    }
+
+    [Theory]
+    [InlineData(1440, 900)]
+    [InlineData(390, 844)]
     public async Task FlagMark_RidesOnThePortraitRimAndLeadsToTheTeam(int width, int height)
     {
         await using var context = await NewContextAsync(width, height, dark: false);
