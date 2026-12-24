@@ -328,6 +328,15 @@ i[data-lwc-icon-typed] { --lwc-icon-stroke: 2.2; }
     opacity: 0.7;
 }
 
+/* Over a portrait, soften just the dashes. The surface hides the photo and its rim. */
+.portrait-flag-icon.fi-cyberspace,
+.bloodwork-flag.fi-cyberspace,
+.event-flag > .fi-cyberspace {
+    background-color: var(--athlete-modal-surface, var(--lwc-surface)) !important;
+    outline-color: color-mix(in srgb, var(--athlete-modal-muted, var(--lwc-border-strong)) 70%, transparent);
+    opacity: 1;
+}
+
 /* Public-domain flags outside the bundled flag-icons set. */
 /* https://commons.wikimedia.org/wiki/File:Flag_of_Christiania.svg */
 .fi-christiania { background-image: url("../assets/flags/christiania.svg"); }
