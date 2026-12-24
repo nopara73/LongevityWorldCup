@@ -985,6 +985,98 @@ function normalizeString(str: string): string {
 }
 window.normalizeString = normalizeString;
 
+// A forgiving second reading of a name search, for when nothing matches as typed.
+// Every word may miss a name by a letter: missing, extra, wrong or swapped with
+// its neighbour. Long words may miss by two. Numbers are never guessed at.
+const UNMARKED_LETTERS: Readonly<Record<string, string>> = {
+    "ł": "l", "ø": "o", "đ": "d", "ð": "d", "ı": "i", "ß": "ss", "æ": "ae", "œ": "oe", "þ": "th"
+};
+interface NameWord { readonly spelling: string; readonly shown: readonly string[] }
+const nameWords = new Map<string, readonly NameWord[]>();
+
+function spellPlainly(text: string): string {
+    return text.replace(/[łøđðıßæœþ]/g, letter => UNMARKED_LETTERS[letter] ?? letter).replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+function getNameWords(name: string): readonly NameWord[] {
+    let words = nameWords.get(name);
+    if (!words) {
+        const parts = normalizeString(name).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+        // "siimland" and "nofone" skip a space or a hyphen.
+        const joined = parts.slice(1).map((part, index) => [parts[index] ?? "", part]);
+        words = [...parts.map(part => [part]), ...joined].map(shown => ({ spelling: spellPlainly(shown.join("")), shown }));
+        nameWords.set(name, words);
+    }
+    return words;
+}
+
+/** Edits between a typed word and a name, plus a quarter when it only starts a longer name still being typed. */
+function countEdits(typed: string, name: string, limit: number): number {
+    if (name.startsWith(typed)) return typed === name ? 0 : 0.25;
+    // A literal prefix is useful while typing. For a correction, don't
+    // forgive an arbitrarily long missing suffix as well as the typo.
+    if (Math.abs(typed.length - name.length) > limit) return Infinity;
+    const width = name.length;
+    let earlier: number[] = [];
+    let row = Array.from({ length: width + 1 }, (_, index) => index);
+    for (let i = 1; i <= typed.length; i++) {
+        const next = [i];
+        for (let j = 1; j <= width; j++) {
+            let cost = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (typed[i - 1] === name[j - 1] ? 0 : 1));
+            if (i > 1 && j > 1 && typed[i - 1] === name[j - 2] && typed[i - 2] === name[j - 1]) cost = Math.min(cost, earlier[j - 2]! + 1);
+            next.push(cost);
+        }
+        if (Math.min(...next) > limit) return Infinity;
+        earlier = row;
+        row = next;
+    }
+    return Math.min(row[width]!, Math.min(...row) + 0.25);
+}
+
+window.findSimilarNames = function (query, people) {
+    const terms = [...new Set(normalizeString(query).split(/\s+/).filter(Boolean))];
+    if (!terms.some(term => /\p{L}/u.test(term))) return [];
+    const spellings = terms.map(term => ({ term, typed: spellPlainly(term) }));
+    const found: Array<{ index: number; words: string[]; cost: number }> = [];
+    people.forEach((person, index) => {
+        const words: string[] = [];
+        let cost = 0;
+        for (const { term, typed } of spellings) {
+            if (person.matches(term)) {
+                words.push(term);
+                continue;
+            }
+            // A short or numeric term can qualify literally alongside a name.
+            if (typed.length < 3 || /\p{N}/u.test(typed) || (typed.length === 3 && terms.length === 1)) return;
+            let best = Infinity;
+            let shown: readonly string[] = [];
+            // Keep the two identities separate. Joining the last and first
+            // words across aliases manufactures matches such as "landsiim".
+            const candidates = getNameWords(person.name);
+            const display = person.displayName;
+            const variants = display && display !== person.name ? candidates.concat(getNameWords(display)) : candidates;
+            for (const word of variants) {
+                const sameStart = typed[0] === word.spelling[0];
+                // Short words resemble too much unless their first letters agree.
+                if (typed.length < 5 && !sameStart && typed[0] !== word.spelling[1]) continue;
+                const limit = typed.length >= 7 && sameStart ? 2 : 1;
+                const edits = countEdits(typed, word.spelling, limit);
+                if (Math.floor(edits) <= limit && edits < best) {
+                    best = edits;
+                    shown = word.shown;
+                }
+            }
+            if (best === Infinity) return;
+            cost += best;
+            words.push(...shown);
+        }
+        found.push({ index, words, cost });
+    });
+    // Offer only the closest reading, with near ties.
+    const closest = Math.min(...found.map(match => match.cost));
+    return found.filter(match => match.cost <= (closest === 0 ? 0 : closest + 0.5)).sort((a, b) => a.cost - b.cost);
+};
+
 function escapeHTML(string: string | null): string {
     const div = document.createElement('div');
     div.textContent = string;
@@ -1230,8 +1322,8 @@ function setAthleteNameHtml(element: Element, html: string): void {
     element.replaceChildren(content);
 }
 
-window.removeAllHighlights = function () {
-    document.querySelectorAll('.athlete-name').forEach(element => {
+window.removeAllHighlights = function (root = document) {
+    root.querySelectorAll('.athlete-name').forEach(element => {
         if (!element.querySelector('.highlight')) return;
         setAthleteNameHtml(element, escapeHTML(element.textContent));
     });

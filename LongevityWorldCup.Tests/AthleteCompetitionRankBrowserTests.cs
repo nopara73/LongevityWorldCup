@@ -513,6 +513,10 @@ public sealed class AthleteCompetitionRankBrowserTests(
         await search.FillAsync("Duncan Highlander");
         await Assertions.Expect(matches).ToHaveCountAsync(1);
         await Assertions.Expect(matches).ToContainTextAsync("Duncan MacLeod");
+        await search.FillAsync("macloed");
+        await Assertions.Expect(matches).ToHaveCountAsync(2);
+        await Assertions.Expect(summary).ToHaveTextAsync("2 disqualified");
+        await Assertions.Expect(page.Locator(".leaderboard [id^='rank-']:visible")).ToHaveCountAsync(0);
         await search.FillAsync("");
         await Assertions.Expect(summary).ToHaveTextAsync(initial);
         await Assertions.Expect(page.Locator("#leaderboardColumns")).ToBeVisibleAsync();
