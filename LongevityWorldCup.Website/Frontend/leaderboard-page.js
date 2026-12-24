@@ -2930,8 +2930,7 @@ closeBtn.onclick = function () {
     requestCloseAthleteModal();
 };
 
-// Neighbouring athletes follow the selected board order before its display
-// limit, or the overall ranking for a profile outside that selection.
+// Follow the selected board order before its display limit.
 function getAthleteDialogBoardSequence() {
     if (isAthleteDialogOnlyRuntime) return [];
     if (getSelectedLeaderboardState().byFlag) {
@@ -6295,17 +6294,18 @@ function configureAthleteShareMenu(button, sharePayload) {
                     // A failed copy needs the room more than the picture does.
                     const preview = menu.querySelector('.athlete-share-preview');
                     if (preview) preview.hidden = true;
-                    keepAthleteShareMenuInView(menu);
                     if (document.activeElement === copyButton) {
                         manualLink.focus({ preventScroll: true });
                         manualLink.select();
-                        window.lwcKeepPanelFocusVisible?.(menu);
                     }
                 }
             } finally {
                 if (isCurrentAthleteShare(state)) {
                     state.pending = null;
-                    setShareMenuCopyState(recovery && !recovery.hidden ? 'Retry copy' : 'Copy link', false);
+                    const retry = recovery && !recovery.hidden;
+                    setShareMenuCopyState(retry ? 'Retry copy' : 'Copy link', false);
+                    // Retry can wrap onto another line above the selected URL.
+                    if (retry && state.menuVersion === menuVersion) keepAthleteShareMenuInView(menu);
                 }
             }
         };
