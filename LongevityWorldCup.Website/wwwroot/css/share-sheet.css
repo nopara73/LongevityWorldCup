@@ -838,6 +838,16 @@ body:not(.bioage-result-ready) .bioageform > .bioage-result-share,
     :root #detailsModal .athlete-share-destinations {
         gap: 7px;
     }
+
+    /* Reserve the narrow sheet for the labels when text is enlarged. */
+    :root #detailsModal .athlete-share-menu .athlete-share-destinations a {
+        padding: min(.55rem, 12px) 4px;
+    }
+
+    :root #detailsModal .athlete-share-menu #copyAthleteProfileLink {
+        padding: min(.55rem, 12px) 8px;
+        gap: min(.55rem, 10px);
+    }
 }
 
 :root #detailsModal .athlete-share-menu .athlete-share-destinations a > i {
