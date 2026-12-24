@@ -1467,6 +1467,20 @@ function readApplicationEntryId(): string | null {
     catch (_) { return null; }
 }
 
+// The pending receipt is shared across tabs. Only the tab with the submitted
+// result can use it to finish the upload and clear its draft automatically.
+function readResultEntryId(name: string | null | undefined): string | null {
+    try {
+        const athlete: unknown = JSON.parse(sessionStorage.getItem('selectedAthlete') || 'null');
+        const data = sessionStorage.getItem('biomarkerData');
+        if (!name || !isRecord(athlete) || athlete.Name !== name || !data) return null;
+        return compactApplicationDataString(JSON.stringify([
+            name, sessionStorage.getItem('bioageClock'), sessionStorage.getItem('biomarkerDraftKey'),
+            data, sessionStorage.getItem('biomarkerSheet')
+        ]));
+    } catch { return null; }
+}
+
 // Joining from a calculator is a new intent, even when an older accepted
 // submission still has an unpaid invoice. Reloads within that intent keep its ID.
 window.beginApplicationEntry = function (): boolean {
@@ -1705,7 +1719,8 @@ window.rememberPendingApplicationSubmission = function (details) {
         submissionKind,
         applicantName: typeof details.applicantName === 'string' ? details.applicantName.trim() || null : null,
         accountEmail: typeof details.accountEmail === 'string' ? details.accountEmail.trim() || null : null,
-        entryId: details.submissionKind === 'full-application' ? readApplicationEntryId() : null,
+        entryId: submissionKind === 'full-application' ? readApplicationEntryId()
+            : submissionKind === 'result-upload' ? readResultEntryId(details.applicantName) : null,
         createdAt: Date.now()
     };
     window.__pendingApplicationSubmissionId = submissionId;
@@ -1737,17 +1752,22 @@ window.clearPendingApplicationSubmission = function (submissionId?: string) {
     }
 };
 
+function matchesSubmissionEntry(pending: PendingApplicationSubmission): boolean {
+    if (pending.submissionKind === 'full-application') return pending.entryId === readApplicationEntryId();
+    if (pending.submissionKind === 'result-upload') {
+        return !!pending.entryId && pending.entryId === readResultEntryId(pending.applicantName);
+    }
+    return true;
+}
+
 window.tryRecoverPendingApplicationSubmission = async function (submissionKind: string) {
     const pending = window.getPendingApplicationSubmission(submissionKind);
-    if (!pending) return null;
-    const entryId = readApplicationEntryId();
-    if (submissionKind === 'full-application' && entryId && pending.entryId !== entryId) return null;
+    if (!pending || !matchesSubmissionEntry(pending)) return null;
 
     const submitResult = await recoverApplicationSubmissionResponse(
         pending.submissionId,
         window.APPLICATION_SUBMISSION_TIMEOUT_MS || 310000);
-    if (submissionKind === 'full-application' && readApplicationEntryId() !== entryId) return null;
-    return submitResult ? { pending, submitResult } : null;
+    return submitResult && matchesSubmissionEntry(pending) ? { pending, submitResult } : null;
 };
 
 // Keep aligned with ApplicationUploadLimitMiddleware and the public proxy.

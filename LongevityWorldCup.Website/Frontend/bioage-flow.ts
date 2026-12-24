@@ -3613,7 +3613,16 @@ interface Window {
         controller.form.addEventListener('focusout', event => {
             if (liveTimer && event.target instanceof HTMLInputElement) scheduleLiveInstrument(true);
         });
-        window.addEventListener('pageshow', () => {
+        let draftOnHide: string | null | undefined;
+        window.addEventListener('pageshow', event => {
+            if (event.persisted && draftOnHide !== undefined && controller.draftKey) {
+                if (getSessionItem(controller.draftKey) !== draftOnHide) {
+                    window.LwcInitialView.reload();
+                    return;
+                }
+                controller.restoring = false;
+                draftOnHide = undefined;
+            }
             // Back/Forward can restore controls without input/change events,
             // including after the old submission cleared its saved draft.
             // Wait until native history restoration has finished before reading.
@@ -3625,7 +3634,15 @@ interface Window {
                 scheduleLiveInstrument(true);
             }, 0);
         });
-        window.addEventListener('pagehide', cancelLiveCalculation);
+        window.addEventListener('pagehide', event => {
+            cancelLiveCalculation();
+            // The form saved its last edit before this handler. Only resume
+            // writes if the tab still has that draft when we return.
+            if (event.persisted && controller.draftKey) {
+                draftOnHide = getSessionItem(controller.draftKey);
+                controller.restoring = true;
+            }
+        });
     }
 
     // This module blocks parsing before the form. Capture date focus from the

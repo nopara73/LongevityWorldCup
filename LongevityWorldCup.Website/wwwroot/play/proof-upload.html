@@ -1116,6 +1116,18 @@
         document.addEventListener('DOMContentLoaded', () => window.LwcInitialView.run(async function () {
             await waitForPageModules();
 
+            const draftKey = getSessionItem('biomarkerDraftKey');
+            if (draftKey && !draftKey.includes(':update:' + encodeURIComponent(athlete.Name) + ':')) {
+                // A new entrant's result still belongs to /apply. Only discard
+                // an update that is tied to a different selected athlete.
+                if (draftKey.includes(':update:')) {
+                    window.proofRecovery?.discard();
+                    clearStoredBiomarkerHandoff();
+                }
+                window.navigateToFlowDestination('/dashboard');
+                return;
+            }
+
             const pendingSubmission = window.getPendingApplicationSubmission('result-upload');
             if (pendingSubmission) {
                 showLoading();
@@ -1145,13 +1157,6 @@
             const proofImageContainer = document.getElementById('proofImageContainer');
             const biomarkerChecklistContainer = document.getElementById('biomarker-checklist');
 
-            const draftKey = getSessionItem('biomarkerDraftKey');
-            if (draftKey && getSessionItem('bioageResultPath') && !draftKey.includes(':update:' + encodeURIComponent(athlete.Name) + ':')) {
-                window.proofRecovery?.discard();
-                clearStoredBiomarkerHandoff();
-                window.navigateToFlowDestination('/dashboard');
-                return;
-            }
             proofReturn = await window.prepareResultProofs?.(athlete.Name, proofPics, biomarkerChecklistContainer, submitButton);
 
             setupProofUploadControls(

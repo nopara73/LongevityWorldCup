@@ -1073,7 +1073,7 @@
                 <div id="finalDetailsText" style="display:none"></div>
             </form>
     
-            <form id="inputForm" class="bioageform" aria-labelledby="applicationStageTitle" data-aos="fade" data-aos-duration="700" data-aos-delay="500">
+            <form autocomplete="off" id="inputForm" class="bioageform" aria-labelledby="applicationStageTitle" data-aos="fade" data-aos-duration="700" data-aos-delay="500">
                 <fieldset id="personalDetails">
     
                     <!-- Name Field -->
@@ -1306,7 +1306,7 @@
         const applicationFieldStages = { name: 1, division: 1, flag: 1, why: 2, personalLink: 6, mediaContact: 6, accountEmail: 7 };
         const applicationDraftFields = Object.keys(applicationFieldStages);
         let applicationDraftDivision = '';
-        let applicationDraftCompleted = false;
+        let applicationDraftClosed = false;
         let applicationDraftUnsaved = false;
         let applicationDraftEdited = false;
         let applicationProfilePending = false;
@@ -1314,7 +1314,7 @@
         let refreshProfileCrop = null;
 
         function saveApplicationDraft(event) {
-            if (isFake || applicationDraftCompleted) return;
+            if (isFake || applicationDraftClosed) return;
             if (event?.type === 'input' || event?.type === 'change') applicationDraftEdited = true;
             const fields = Object.fromEntries(applicationDraftFields.map(id => [id,
                 id === 'division' && !document.getElementById(id).options.length
@@ -1340,6 +1340,10 @@
 
         function initializeApplicationDraft() {
             if (isFake) return;
+            const form = document.getElementById('inputForm');
+            // Some browsers restore controls before this script, even with
+            // form history disabled. Only the current tab draft owns Back.
+            if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward') form.reset();
             try {
                 const draft = JSON.parse(getSessionItem(APPLICATION_DRAFT_KEY));
                 if (draft && draft.fields && typeof draft.fields === 'object') {
@@ -1356,13 +1360,17 @@
             } catch (_) {
                 removeSessionItem(APPLICATION_DRAFT_KEY);
             }
-            const form = document.getElementById('inputForm');
             form.addEventListener('input', saveApplicationDraft);
             form.addEventListener('change', saveApplicationDraft);
             form.addEventListener('focusout', saveApplicationDraft);
-            window.addEventListener('pagehide', saveApplicationDraft);
+            window.addEventListener('pagehide', () => {
+                saveApplicationDraft();
+                // The cached page reloads on Back. Its blur and unload handlers
+                // must leave a newer draft (or a completed application) alone.
+                applicationDraftClosed = true;
+            });
             window.addEventListener('beforeunload', event => {
-                if (applicationDraftCompleted) return;
+                if (applicationDraftClosed) return;
                 saveApplicationDraft();
                 if (!applicationDraftUnsaved && !applicationProfilePending && !isApplicationSubmitting
                     && ((!profilePic && !proofPics.length) || proofDraft?.canReload())) return;
@@ -1370,7 +1378,8 @@
                 event.returnValue = '';
             });
             window.addEventListener('pageshow', event => {
-                if (event.persisted && applicationDraftCompleted) window.location.reload();
+                // Proof recovery already reloads a cached form once initialized.
+                if (event.persisted && applicationDraftClosed && !proofDraft) window.location.reload();
             });
         }
 
@@ -1911,7 +1920,7 @@
             removeSessionItem(PENDING_PAYMENT_OFFER_KEY);
             clearCompletedBioageState();
             if (!isFake) {
-                applicationDraftCompleted = true;
+                applicationDraftClosed = true;
                 removeSessionItem(APPLICATION_DRAFT_KEY);
             }
             profilePic = null;
@@ -2384,6 +2393,13 @@
         document.addEventListener('DOMContentLoaded', () => window.LwcInitialView.run(async function () {
             await window.modulesReady;
 
+            // Back can reach this step after the user started an athlete update.
+            // Keep that result for /proofs and the applicant's details for re-entry.
+            if (!isFake && getSessionItem('biomarkerDraftKey')?.includes(':update:')) {
+                window.navigateToFlowDestination('/join');
+                return;
+            }
+
             const pendingSubmission = window.getPendingApplicationSubmission('full-application');
             if (pendingSubmission) {
                 showLoading();
@@ -2411,7 +2427,7 @@
                 }
             }
             window.LwcApplyFeel?.bindProofHistory(() => currentStage, stage => {
-                if (applicationDraftCompleted || isApplicationSubmitting) return;
+                if (applicationDraftClosed || isApplicationSubmitting) return;
                 currentStage = stage;
                 goToStage(stage, { focus: true });
             });

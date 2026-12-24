@@ -84,6 +84,101 @@ public sealed partial class NewAthleteOnboardingBrowserTests
         });
     }
 
+    [Fact]
+    public async Task ApplicationDraft_BackIgnoresAnotherTabsReceipt()
+    {
+        await RunOnboardingBrowserAsync(async (page, errors) =>
+        {
+            await page.GotoAsync("/apply");
+            await FillApplicationIdentityDraftAsync(page);
+            await page.GotoAsync("/play");
+            var other = await page.Context.NewPageAsync();
+            await other.GotoAsync("/play");
+            await other.WaitForFunctionAsync("() => typeof window.beginApplicationEntry === 'function'");
+            await other.EvaluateAsync("""
+                () => {
+                    window.beginApplicationEntry();
+                    window.rememberPendingApplicationSubmission({
+                        submissionId: 'other-tab', submissionKind: 'full-application',
+                        payloadFingerprint: 'other', applicantName: 'Alex West'
+                    });
+                }
+                """);
+            var requests = 0;
+            await page.RouteAsync("**/api/application/submission-status", route =>
+            {
+                Interlocked.Increment(ref requests);
+                return route.FulfillAsync(new() { Json = new { success = true, paymentRequired = false } });
+            });
+            await page.GoBackAsync();
+            await page.WaitForFunctionAsync("() => sessionStorage.reviewSubmission || document.querySelector('#name[data-stage1-validity-listener]')");
+            Assert.Equal(0, requests);
+            await AssertApplicationIdentityDraftAsync(page);
+            Assert.True(await page.EvaluateAsync<bool>("key => !!sessionStorage[key] && !sessionStorage.reviewSubmission", ApplicationDraftKey));
+            Assert.Empty(errors);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ApplicationDraft_HistoryBackDoesNotReplayOldFormValues(bool cleared)
+    {
+        await RunOnboardingBrowserAsync(async (page, errors) =>
+        {
+            await page.GotoAsync("/apply");
+            await FillApplicationIdentityDraftAsync(page);
+            if (cleared)
+            {
+                await page.GotoAsync("/play");
+                await page.EvaluateAsync("key => sessionStorage.removeItem(key)", ApplicationDraftKey);
+            }
+            else
+            {
+                await page.GotoAsync("/apply?visit=second");
+                await page.Locator("#name[data-stage1-validity-listener='true']").FillAsync("Alex West");
+                await page.Locator("#flag").FillAsync("Canada");
+                await page.Locator("#flag").PressAsync("Escape");
+            }
+
+            await page.GoBackAsync();
+            await Assertions.Expect(page.Locator("#name[data-stage1-validity-listener='true']")).ToHaveValueAsync(cleared ? "" : "Alex West");
+            await Assertions.Expect(page.Locator("#flag")).ToHaveValueAsync(cleared ? "" : "Canada");
+            await page.ReloadAsync();
+            await Assertions.Expect(page.Locator("#name")).ToHaveValueAsync(cleared ? "" : "Alex West");
+            Assert.Empty(errors);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ApplicationDraft_CachedBackCannotReplaceNewerOrClearedDetails(bool cleared)
+    {
+        await RunOnboardingBrowserAsync(async (page, errors) =>
+        {
+            await page.GotoAsync("/apply");
+            await FillApplicationIdentityDraftAsync(page);
+            await page.EvaluateAsync("""
+                ({ key, cleared }) => {
+                    dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+                    if (cleared) sessionStorage.removeItem(key);
+                    else sessionStorage.setItem(key, JSON.stringify({
+                        fields: { name: 'Alex West', flag: 'Canada', division: 'Open', why: 'Newer motivation' }
+                    }));
+                    dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+                }
+                """, new { key = ApplicationDraftKey, cleared });
+            await Assertions.Expect(page.Locator("#flag")).ToHaveValueAsync(cleared ? "" : "Canada");
+            await Assertions.Expect(page.Locator("#name")).ToHaveValueAsync(cleared ? "" : "Alex West");
+            await Assertions.Expect(page.Locator("#why")).ToHaveValueAsync(cleared ? "" : "Newer motivation");
+            await page.Locator("#name").FillAsync("Alex Taylor");
+            await page.ReloadAsync();
+            await Assertions.Expect(page.Locator("#name")).ToHaveValueAsync("Alex Taylor");
+            Assert.Empty(errors);
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
