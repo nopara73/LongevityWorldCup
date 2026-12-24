@@ -402,6 +402,9 @@ public sealed class InteractionMotionBrowserTests(
         await page.Locator("#motion-archive-probe summary").ScrollIntoViewIfNeededAsync();
 
         var opening = await SampleDetailsHeightsAsync(page);
+        // Seeking the height does not finish the disclosure's opening animation.
+        // Let it settle before attaching the inspector for the closing transition.
+        await WaitForFiniteAnimationsAsync(page, "#motion-archive-probe");
         var closing = await SampleDetailsHeightsAsync(page);
 
         // Steps between the closed and open heights: the panel grows instead of jumping.
@@ -409,6 +412,8 @@ public sealed class InteractionMotionBrowserTests(
         AssertPassesThrough(closing);
         Assert.True(opening[^1] > opening[0]);
         Assert.True(closing[^1] < closing[0]);
+        Assert.Equal(opening[^1], closing[0]);
+        Assert.Equal(opening[0], closing[^1]);
 
         static void AssertPassesThrough(int[] heights)
         {

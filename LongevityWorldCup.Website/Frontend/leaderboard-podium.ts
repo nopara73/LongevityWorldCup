@@ -52,9 +52,20 @@ function initializeLeaderboardPodium(): void {
             rolls.set(rank, window.setTimeout(() => finishRoll(rank), 800));
         }
     }, { threshold: .6 }) : null;
-    function syncMoves(): void {
-        watcher?.disconnect();
+    let needsSync = false;
+    let rankedCues = false;
+    function syncMoves(event?: Event): void {
         for (const rank of rolls.keys()) finishRoll(rank);
+        if (body!.hasAttribute('data-search-paused')) {
+            if (event?.type !== 'lwc:standings-ready') needsSync = true;
+            return;
+        }
+        // The same full field has returned with its original rank cues.
+        if (!needsSync && rankedCues && (event as CustomEvent | undefined)?.detail?.restoredField) return;
+        // Motion and pageshow events refresh cues without changing the field.
+        if (event?.type === 'lwc:standings-ready') rankedCues = Boolean((event as CustomEvent).detail?.fullField);
+        needsSync = false;
+        watcher?.disconnect();
         for (const row of rows()) {
             const move = movement(row);
             if (move) row.dataset['lbMoved'] = move.from > move.to ? 'up' : 'down';

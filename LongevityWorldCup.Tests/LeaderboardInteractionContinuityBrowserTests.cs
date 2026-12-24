@@ -125,6 +125,76 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         await Assertions.Expect(rows.Locator(".rank")).ToHaveTextAsync("1");
     }
 
+    [Theory]
+    [InlineData("/leaderboard")]
+    [InlineData("/leaderboard?sort=name&dir=asc")]
+    public async Task PhoneSearch_AndClear_KeepTheOriginalFieldAndOnlyTouchMatchingRows(string path)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true, IsMobile = true,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(path);
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await page.EvaluateAsync("() => document.fonts.ready");
+        var checks = await page.EvaluateAsync<int[]>("""
+            async () => {
+                const table = document.querySelector('#athleteLeaderboard > table');
+                const input = document.querySelector('#athleteSearch');
+                const rows = [...table.querySelectorAll('tr[data-athlete-name]')];
+                const visible = () => [...table.querySelectorAll('tr[data-athlete-name]')].filter(row => row.getBoundingClientRect().height > 0);
+                const before = visible();
+                const height = table.offsetHeight;
+                const target = before.find(row => row.dataset.athleteName === 'Siim Land');
+                const rank = target.id;
+                const link = target.querySelector('.athlete-name');
+                const touched = new Set();
+                const changes = new MutationObserver(records => {
+                    for (const record of records) {
+                        const row = record.target.closest('tr');
+                        if (row && rows.includes(row)) touched.add(row);
+                    }
+                });
+                changes.observe(table, { subtree: true, attributes: true, childList: true, attributeFilter: ['style', 'hidden', 'id'] });
+                const search = async value => {
+                    input.value = value;
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                    await new Promise(requestAnimationFrame);
+                };
+                input.focus();
+                try {
+                    await search('siim lands');
+                    const hit = visible();
+                    const found = hit.length === 1 && hit[0].querySelector('.athlete-name') === link
+                        && hit[0].id === rank && document.querySelectorAll('#' + rank).length === 1;
+                    await search('zzzz-no-athlete');
+                    const empty = visible().length === 0 && !!table.querySelector('.no-results');
+                    await search('');
+                    const after = visible();
+                    const restored = height === table.offsetHeight && before.length === after.length
+                        && after.every((row, index) => row === before[index]) && link.closest('tr') === target && target.id === rank;
+                    return [Number(found), Number(empty), Number(restored), Number(document.activeElement === input), touched.size];
+                } finally {
+                    changes.disconnect();
+                }
+            }
+            """);
+        Assert.Equal([1, 1, 1, 1, 1], checks);
+
+        // Clipping a row alone leaves an empty stop in a screen reader's table.
+        var input = page.Locator("#athleteSearch");
+        var body = page.Locator("#athleteLeaderboard > table > tbody");
+        await input.FillAsync("si");
+        await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.get('search') === 'si'");
+        var matching = await body.Locator("tr:visible").CountAsync();
+        Assert.True(matching > 1);
+        await Assertions.Expect(body.GetByRole(AriaRole.Row)).ToHaveCountAsync(matching);
+        await input.FillAsync("siim land");
+        await Assertions.Expect(body.GetByRole(AriaRole.Row)).ToHaveCountAsync(1);
+    }
+
     [Fact]
     public async Task MobileSearch_ReadsGuessHistoryOnceAndLeavesSortingControlsAlone()
     {
