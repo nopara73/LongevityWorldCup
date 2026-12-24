@@ -527,7 +527,6 @@ body.athlete-scroll-locked {
     text-align: center;
     font-family: 'Roboto', sans-serif;
     box-shadow: var(--lwc-shadow-md);
-    animation: customAlertIn var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
 }
 
 .custom-alert-panel::before {
@@ -611,7 +610,6 @@ body.athlete-scroll-locked {
         animation: alertTurnOut 160ms ease-in both;
     }
     .custom-alert-mark.is-turning-out::after, .custom-alert-mark.is-turning-out i { animation: none; }
-    #custom-alert button:active { scale: .97; }
 }
 
 @keyframes alertRailIn { from { transform: scaleX(0); } }
@@ -758,7 +756,7 @@ body.athlete-scroll-locked {
     }
 }
 
-/* Phones: the alert rises as a bottom sheet, with OK under the thumb. */
+/* The alert fades in as a whole. Keep OK in place under the thumb. */
 @media (max-width: 600px) {
     .custom-alert-stack { width: 100%; }
     #custom-alert {
@@ -774,21 +772,10 @@ body.athlete-scroll-locked {
         border-bottom: 0;
         border-left: 0;
         border-radius: var(--lwc-radius-lg) var(--lwc-radius-lg) 0 0;
-        animation-name: customAlertSheetIn;
     }
 
     #custom-alert p {
         max-width: 30rem;
-    }
-}
-
-@keyframes customAlertSheetIn {
-    from {
-        transform: translateY(100%);
-    }
-
-    to {
-        transform: none;
     }
 }
 
@@ -2446,13 +2433,10 @@ body.site-menu-open {
     opacity: 1;
     scale: 1;
     translate: 0 0;
-    transition:
-        opacity var(--lwc-motion-fast, 140ms) var(--lwc-ease-enter, ease-out),
-        scale var(--lwc-motion-slow, 280ms) var(--lwc-ease-pop, ease-out),
-        translate var(--lwc-motion-slow, 280ms) var(--lwc-ease-enter, ease-out);
+    transition: opacity var(--lwc-motion-fast, 140ms) var(--lwc-ease-enter, ease-out);
 }
 
-/* Phones: a sheet that rises from the bottom edge under the thumb. */
+/* The sheet opens in place and follows the user's drag. */
 .site-menu[data-layout="sheet"] .site-menu-panel {
     left: 0;
     right: 0;
@@ -2461,14 +2445,14 @@ body.site-menu-open {
     padding: var(--space-3) var(--space-4) max(var(--space-5), env(safe-area-inset-bottom, 0px));
     border-width: 1px 0 0;
     border-radius: 20px 20px 0 0;
-    translate: 0 105%;
-    transition: translate var(--lwc-motion-base, 200ms) var(--lwc-ease-exit, ease-in);
+    opacity: 0;
+    transition: opacity var(--lwc-motion-base, 200ms) var(--lwc-ease-exit, ease-in);
     touch-action: auto;
 }
 
 .site-menu[data-layout="sheet"].is-open .site-menu-panel {
-    translate: 0 0;
-    transition: translate var(--lwc-motion-slow, 280ms) var(--lwc-ease-enter, ease-out);
+    opacity: 1;
+    transition: opacity var(--lwc-motion-fast, 140ms) var(--lwc-ease-enter, ease-out);
 }
 
 .site-menu[data-layout="sheet"] .site-menu-panel.is-dragging {
@@ -2556,7 +2540,6 @@ body.site-menu-open {
         transition: none;
     }
 
-    .site-menu.is-open .site-menu-body .footer-link,
     header[role="banner"],
     header[role="banner"] .header-link {
         animation: none;
@@ -2761,16 +2744,6 @@ html:has(#site-menu[open][data-page-scrollbar]) { scrollbar-gutter: stable; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .site-menu.is-open .site-menu-pages .footer-link {
-        animation: site-menu-tile-in 260ms var(--lwc-ease-enter, cubic-bezier(0, 0, 0, 1)) backwards;
-        animation-delay: calc(60ms + var(--site-menu-i, 0) * 35ms);
-    }
-
-    .site-menu.is-open .site-menu-follow .footer-link {
-        animation: site-menu-icon-in 200ms var(--lwc-ease-pop, cubic-bezier(0.34, 1.4, 0.64, 1)) backwards;
-        animation-delay: calc(90ms + var(--site-menu-i, 0) * 12ms);
-    }
-
     /* Closing folds the tiles away quickly instead of fading the panel alone. */
     .site-menu.is-closing .site-menu-pages .footer-link,
     .site-menu.is-closing .site-menu-follow .footer-link {
@@ -2789,17 +2762,6 @@ html:has(#site-menu[open][data-page-scrollbar]) { scrollbar-gutter: stable; }
     #site-menu.is-closing .footer-link:focus-visible {
         outline-color: transparent;
     }
-}
-
-/* The deal moves the tiles and icons, never fades them: the panel's first
-   visible frame already holds readable links (see "Keep menu content
-   readable during arrival"). */
-@keyframes site-menu-tile-in {
-    from { transform: translateY(8px); }
-}
-
-@keyframes site-menu-icon-in {
-    from { transform: scale(0.6); }
 }
 
 /* Both sets keep their layout. The one progress value moves the real links,

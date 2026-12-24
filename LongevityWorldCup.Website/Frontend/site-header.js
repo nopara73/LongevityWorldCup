@@ -980,7 +980,6 @@ function fetchWithTimeout(url, options = {}, timeout = 10000) {
             nodes.push(copy);
         }
         body.replaceChildren(...nodes);
-        body.querySelectorAll('.footer-link').forEach((link, index) => link.style.setProperty('--site-menu-i', String(index)));
         window.LwcNavGlide?.(body.querySelector('.site-menu-pages'));
         return true;
     }
