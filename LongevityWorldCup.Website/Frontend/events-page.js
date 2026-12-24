@@ -2128,6 +2128,17 @@ const eventsPageAssets = document.currentScript.dataset;
     window.addEventListener('hashchange', event => {
         if (new URL(event.oldURL).hash === '#linked-highlight' && !location.hash)
             document.querySelector('.shared-highlight-date[href]')?.focus({ preventScroll: true });
+        if (location.hash === '#linked-highlight') {
+            // Forward restores the scroll position, but can leave focus on the date
+            // and the linked athlete inside a roster the reader closed before Back.
+            const target = document.getElementById('linked-highlight');
+            const panel = target?.closest('.custom-event-content[inert]');
+            if (panel) {
+                panel.closest('tr').previousElementSibling._setCustomEventExpanded(true);
+                target.scrollIntoView({ block: 'start', behavior: 'instant' });
+            }
+            target?.focus({ preventScroll: true });
+        }
     });
 
     function renderRows(rows, athletesIndex, linkNames, options){

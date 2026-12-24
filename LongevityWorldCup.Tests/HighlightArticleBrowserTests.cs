@@ -59,6 +59,10 @@ public sealed class HighlightArticleBrowserTests(
         await page.GoBackAsync();
         await Assertions.Expect(page.Locator(".shared-highlight-date")).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator("#shared-highlight-title")).ToBeInViewportAsync();
+
+        await page.GoForwardAsync();
+        await Assertions.Expect(row).ToBeFocusedAsync();
+        await Assertions.Expect(row).ToBeInViewportAsync();
     }
 
     [Fact]
@@ -93,6 +97,12 @@ public sealed class HighlightArticleBrowserTests(
         Assert.True(await page.Locator(".shared-highlight").EvaluateAsync<bool>("card => card.scrollWidth <= card.clientWidth"));
         var member = page.Locator($".event-crowd-member.is-linked[data-event-id='{id}']");
         await date.PressAsync("Enter");
+        await Assertions.Expect(member).ToBeFocusedAsync();
+        await Assertions.Expect(member).ToBeInViewportAsync();
+        await page.Locator("tr.event-crowd-row.is-open .custom-event-expander").ClickAsync();
+        await page.GoBackAsync();
+        await Assertions.Expect(date).ToBeFocusedAsync();
+        await page.GoForwardAsync();
         await Assertions.Expect(member).ToBeFocusedAsync();
         await Assertions.Expect(member).ToBeInViewportAsync();
         await page.Locator("tr.event-crowd-row.is-open .custom-event-expander").ClickAsync();
