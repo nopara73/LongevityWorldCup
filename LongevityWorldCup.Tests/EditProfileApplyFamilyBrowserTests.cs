@@ -6,7 +6,7 @@ using static LongevityWorldCup.Tests.FlowActionDockBrowserTests;
 namespace LongevityWorldCup.Tests;
 
 // /edit-profile is the same card as the /apply journey: banner with the portrait on its
-// lower edge, a left-aligned name, and the muted foot band that closes every apply stage.
+// lower edge, a name aligned with it, and the muted foot band that closes every apply stage.
 [Collection(BrowserTestCollections.WorkloadB)]
 public sealed class EditProfileApplyFamilyBrowserTests(
     PlaywrightBrowserFixture browserFixture,
@@ -60,9 +60,9 @@ public sealed class EditProfileApplyFamilyBrowserTests(
         Assert.True(layout[4] is >= 111 and <= 113 && Math.Abs(layout[4] - layout[5]) <= 1, $"{scenario}: the portrait should be the apply flow's 112px avatar ({layout[4]}x{layout[5]}).");
         Assert.True(layout[6] >= layout[4] / 2 - 1, $"{scenario}: the portrait should be a circle.");
         Assert.InRange(layout[7], 46, 50);
-        // Stacked heads centre the profile, as its leaderboard card does; wide heads keep it on the left pad.
+        // Stacked heads centre the profile. Wide heads keep it on the left pad.
         var centred = Math.Abs(layout[14]) <= 2;
-        Assert.True(width <= 390 ? centred : width >= 1280 ? !centred : true, $"{scenario}: the portrait should be centred only over a stacked head ({layout[14]:0}px off centre).");
+        Assert.True(centred == (width < 960), $"{scenario}: the portrait should be centred only over a stacked head ({layout[14]:0}px off centre).");
         Assert.True(centred || layout[8] is >= 15 and <= 30, $"{scenario}: a wide head should keep the portrait on the card's left pad ({layout[8]}px).");
         Assert.True(layout[10] == 1 && (centred ? layout[15] == 1 : layout[9] == 1), $"{scenario}: the name should be the card's ink title, aligned with the portrait, not a caption over the picture.");
         Assert.True(layout[11] > 0, $"{scenario}: the name should sit below the banner.");
