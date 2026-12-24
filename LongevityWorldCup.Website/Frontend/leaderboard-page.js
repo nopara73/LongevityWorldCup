@@ -6846,6 +6846,8 @@ const resultBiomarkers = {
     'Vitamin D (nmol/L)': { field: 'VitaminDNmolL', bortz: 'vitamin_d' }
 };
 
+const resultFields = Object.values(resultBiomarkers).map(marker => marker.field);
+
 function buildBiomarkerHistory(fullAthleteData) {
     const dob = new Date(
         fullAthleteData.DateOfBirth.Year,
@@ -6856,8 +6858,8 @@ function buildBiomarkerHistory(fullAthleteData) {
     // Filter before sorting: a NaN comparator from an invalid date can leave
     // valid readings out of order and change which reading is called latest.
     const chartData = (Array.isArray(fullAthleteData.Biomarkers) ? fullAthleteData.Biomarkers : [])
-        .filter(entry => entry && Number.isFinite(biomarkerHistoryTimestamp(entry.Date)) && Object.entries(entry).some(([key, value]) =>
-            key !== 'Date' && isBiomarkerHistoryValue(value)))
+        .filter(entry => entry && Number.isFinite(biomarkerHistoryTimestamp(entry.Date)) &&
+            resultFields.some(field => isBiomarkerHistoryValue(entry[field])))
         .sort((a, b) => biomarkerHistoryTimestamp(a.Date) - biomarkerHistoryTimestamp(b.Date));
 
     const labels = chartData.map(entry => entry.Date);
@@ -7021,6 +7023,8 @@ function renderBiomarkerHistory(history, athletes) {
     history.sourceAthletes = athletes;
     const table = section.querySelector('.biomarker-overview-table');
     table.caption.textContent = `${history.athleteName}'s clock results and biomarker history. The latest available value is shown for each result. Missing readings are dashes. Expand a result to inspect its dated measurements.`;
+    // The server combines partial updates. Independently complete reports can share a date.
+    const oneTest = history.labels.length === 1;
     const firstDate = history.labels[0];
     const lastDate = history.labels.at(-1);
     section.querySelector('.biomarker-overview-range').textContent = firstDate
@@ -7083,24 +7087,33 @@ function renderBiomarkerHistory(history, athletes) {
             button.click();
         };
         heading.appendChild(button);
-        const sparkline = document.createElement('td');
-        sparkline.className = 'biomarker-overview-history';
-        if (measure.clock) {
-            sparkline.appendChild(createClockHistory(history, measure, measuredIndices));
-        } else {
-            // A biomarker's trend lane: the drawn trend, then its change since the first reading.
-            const lane = document.createElement('div');
-            lane.className = 'biomarker-overview-trend';
-            const trend = createBiomarkerSparkline(history.labels, measure.values);
-            trend.setAttribute('aria-hidden', 'true');
-            lane.appendChild(trend);
-            sparkline.appendChild(lane);
+        row.appendChild(heading);
+        let lane;
+        if (!oneTest) {
+            const sparkline = row.insertCell();
+            sparkline.className = 'biomarker-overview-history';
+            if (measure.clock) {
+                sparkline.appendChild(createClockHistory(history, measure, measuredIndices));
+            } else {
+                lane = document.createElement('div');
+                lane.className = 'biomarker-overview-trend';
+                const trend = createBiomarkerSparkline(history.labels, measure.values);
+                trend.setAttribute('aria-hidden', 'true');
+                lane.appendChild(trend);
+                sparkline.appendChild(lane);
+            }
         }
         const result = document.createElement('td');
         result.className = 'biomarker-overview-result';
         const current = document.createElement('span');
         current.className = 'biomarker-overview-current';
-        current.textContent = formatResultValue(measure, latestIndex, history.labels[latestIndex]);
+        if (oneTest && measure.clock) {
+            // The headline itself is the one dated reading. No duplicate scroll strip.
+            current.setAttribute('role', 'list');
+            current.appendChild(createClockReading(history, measure, latestIndex, true));
+        } else {
+            current.textContent = formatResultValue(measure, latestIndex, history.labels[latestIndex]);
+        }
         readingChars = Math.max(readingChars, current.textContent.length);
         const arrow = document.createElement('span');
         arrow.className = 'biomarker-overview-arrow';
@@ -7109,21 +7122,22 @@ function renderBiomarkerHistory(history, athletes) {
         // A clock's change sits under its headline figure; a biomarker's ends its trend,
         // so every latest value stands alone on one line.
         const boundedChange = measure.upperBounds?.has(history.labels[measuredIndices[0]]) || measure.upperBounds?.has(history.labels[latestIndex]);
-        const change = boundedChange ? null : createResultChange(measure, measuredIndices);
+        const change = oneTest || boundedChange ? null : createResultChange(measure, measuredIndices);
         if (change) {
-            (measure.clock ? result : sparkline.firstElementChild).appendChild(change);
+            (measure.clock ? result : lane).appendChild(change);
             if (!measure.clock) changeChars = Math.max(changeChars, change.textContent.length);
         }
         result.appendChild(arrow);
-        row.append(heading, sparkline, result);
+        row.appendChild(result);
         rows.append(row, detail);
     });
     table.tBodies[0].replaceChildren(rows);
     // The change tags share one column, as wide as the longest of them.
     table.style.setProperty('--result-change-width', changeChars ? `calc(${changeChars}ch + 1.6rem)` : '0px');
     table.toggleAttribute('data-result-changes', changeChars > 0);
+    table.toggleAttribute('data-one-test', oneTest);
     // Give full-precision figures the existing two-line layout on small screens.
-    section.style.setProperty('--result-long-readings', Math.max(readingChars, changeChars) > 10 ? 'yes' : 'no');
+    section.style.setProperty('--result-long-readings', !oneTest && Math.max(readingChars, changeChars) > 10 ? 'yes' : 'no');
     const strips = table.querySelectorAll('.clock-history-scroll');
     if (strips.length) {
         history.clockHistoryObserver = new ResizeObserver(entries => entries.forEach(({ target }) =>
@@ -7170,6 +7184,17 @@ function updateClockHistoryOverflow(strip) {
     });
 }
 
+function createClockReading(history, measure, index, latest) {
+    const reading = document.createElement('span');
+    reading.className = 'clock-history-reading' + (latest ? ' is-latest' : '');
+    reading.setAttribute('role', 'listitem');
+    reading.dataset.date = history.labels[index];
+    reading.title = formatResultDate(history.labels[index]);
+    reading.textContent = formatResultValue(measure, index);
+    reading.setAttribute('aria-label', `${reading.title}: ${reading.textContent} years`);
+    return reading;
+}
+
 function createClockHistory(history, measure, indices) {
     const strip = document.createElement('div');
     strip.className = 'clock-history-scroll';
@@ -7179,14 +7204,7 @@ function createClockHistory(history, measure, indices) {
     track.className = 'clock-history-track';
     track.setAttribute('role', 'list');
     indices.forEach((index, position) => {
-        const reading = document.createElement('span');
-        reading.className = 'clock-history-reading' + (position === indices.length - 1 ? ' is-latest' : '');
-        reading.setAttribute('role', 'listitem');
-        reading.dataset.date = history.labels[index];
-        reading.title = formatResultDate(history.labels[index]);
-        reading.textContent = formatResultValue(measure, index);
-        reading.setAttribute('aria-label', `${reading.title}: ${reading.textContent} years`);
-        track.appendChild(reading);
+        track.appendChild(createClockReading(history, measure, index, position === indices.length - 1));
     });
     strip.appendChild(track);
     return strip;
@@ -7254,7 +7272,7 @@ function toggleResultDetail(history, measure, row, detail, button) {
     button.setAttribute('aria-expanded', 'true');
     row.classList.add('is-expanded');
     const cell = document.createElement('td');
-    cell.colSpan = 3;
+    cell.colSpan = row.cells.length;
     const body = document.createElement('div');
     body.className = 'result-detail';
     const title = document.createElement('h4');

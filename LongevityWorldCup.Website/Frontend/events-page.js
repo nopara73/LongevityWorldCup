@@ -158,14 +158,13 @@ const eventsPageAssets = document.currentScript.dataset;
         // Keep first-party assets and rule links on the preview origin before release.
         return String(value).replace(/^https:\/\/longevityworldcup\.com\/(?=assets\/content-images\/|ruleset#)/, "/");
     }
-    function getRequestedEventId(){
-        try{
-            const url=new URL(window.location.href);
-            const id=url.searchParams.get("event");
-            return id?String(id).trim():"";
-        }catch(_){
-            return "";
-        }
+    // A syndication link always addresses an individual event, even when
+    // someone appends another parameter. Match the server's single-key rule.
+    function requestedHighlight() {
+        const params = [...new URLSearchParams(location.search)];
+        const events = params.filter(([key]) => key.toLowerCase() === 'event');
+        const ids = events.length ? events : params.filter(([key]) => key.toLowerCase() === 'badges');
+        return { id: ids.length === 1 ? ids[0][1].trim() : '', group: !events.length && ids.length === 1 };
     }
     function renderCustomMarkup(text){return window.CustomEventMarkup.renderWebpageMarkup(text, eventBoardMarkupOptions);}
     function permalink(path) {
@@ -194,6 +193,11 @@ const eventsPageAssets = document.currentScript.dataset;
             link.classList.remove('is-copied');
             icon.classList.replace('fa-check', 'fa-link');
         }, 1800);
+    }
+    // A group of badges shares as the group: its own link, card and sentence.
+    function shareGroup(id, title) {
+        const path = '/events?badges=' + encodeURIComponent(id);
+        return `<a class="event-permalink" href="${esc(path)}" target="_top" data-lwc-share data-share-url="${esc(path)}" data-share-title="${esc(title)}" data-share-image="${esc('/og/badges/' + encodeURIComponent(id) + '.png')}" aria-label="Share" aria-haspopup="dialog" aria-expanded="false"><i class="fa-solid fa-share-nodes lwc-share-trigger__share" aria-hidden="true"></i><i class="fa-solid fa-check lwc-share-trigger__done" aria-hidden="true"></i></a>`;
     }
     function renderCustomMarkupWithBreaks(text){return window.CustomEventMarkup.renderWebpageMarkupWithBreaks(text, eventBoardMarkupOptions);}
     function startOfLocalDay(d){return new Date(d.getFullYear(),d.getMonth(),d.getDate());}
@@ -731,7 +735,7 @@ const eventsPageAssets = document.currentScript.dataset;
             const prevSlugs=prevRaws.map(s=>slugifyLocal(normalizeLinkId(s)));
             for(const ps of prevSlugs) slugTokens.push(ps);
 
-            const isSolo = /solo\[1\]/.test(text);
+            const isSolo = /solo\[\s*(?:1|true)?\s*\]/i.test(text);
             let badgeBurstKey = null;
             if(type===EVENT_TYPE.BadgeAward && isSolo && primarySlug){
                 const badgeLabel0 = extractBadge(text) || "";
@@ -885,15 +889,24 @@ const eventsPageAssets = document.currentScript.dataset;
         return rows;
     }
 
-    function groupBadgeBursts(rows, windowMs=60000){
+    function groupBadgeBursts(rows, windowMs=60000, timeline=null){
         // Preserve arrival order within each award stream. Looking for the
         // next badge by walking the rest of the entire feed was quadratic.
         const lastByKey = new Map();
         const nextAward = new Map();
+        const batch = row => row.displayOccurredAt || row.occurredAt;
+        const ids = new Set(), duplicates = new Set();
         rows.forEach((row, index) => {
+            if (timeline && row?.id) {
+                if (ids.has(row.id)) duplicates.add(row.id);
+                ids.add(row.id);
+            }
             if (row?.type !== EVENT_TYPE.BadgeAward || !row.primarySlug || !row.occurredAt
                 || String(row.badgeLabel || "").trim().toLowerCase() === "podcast") return;
-            const key = row.badgeBurstKey || row.primarySlug;
+            // In the newest-first public feed the batch has one publication
+            // timestamp. The arrival tie-breaker must never join adjacent awards.
+            if (timeline && (row.isSolo || !row.badgeLabel?.trim())) return;
+            const key = timeline ? row.primarySlug + '|' + batch(row) : row.badgeBurstKey || row.primarySlug;
             if (lastByKey.has(key)) nextAward.set(lastByKey.get(key), index);
             lastByKey.set(key, index);
         });
@@ -933,6 +946,17 @@ const eventsPageAssets = document.currentScript.dataset;
             if(idxs.length>1){
                 const uniqueLabels=[...new Set(items.map(it=>it.label).filter(Boolean))];
                 const groupRow={...rows[i], isGroup:true, badgeCount:idxs.length, badges:uniqueLabels, items, occurredAt: rows[i].occurredAt};
+                if (timeline) {
+                    // Extracting a linked award leaves a subset, with no group URL of its own.
+                    const member = timeline.linkedBadge;
+                    const partial = member && member.primarySlug === r.primarySlug && batch(member) === batch(r)
+                        && !member.isSolo && normalizeBadgeKey(member.badgeLabel) !== 'podcast';
+                    groupRow.shareable = !partial && idxs.every(index => {
+                        const id = rows[index].id;
+                        return id && id.trim() === id && !duplicates.has(id);
+                    });
+                    groupRow.linkedGroup = groupRow.shareable && timeline.groupId === r.id;
+                }
                 out.push(groupRow);
                 for(let k=1;k<idxs.length;k++) removed.add(idxs[k]);
             }else{
@@ -1953,9 +1977,9 @@ const eventsPageAssets = document.currentScript.dataset;
     // carries over to where the profile's portrait appears.
     document.addEventListener('lwc:athlete-dialog-before-open', event => {
         const link = event.target;
-        if (!(link instanceof Element) || !link.closest('.events-board')) return;
+        if (!(link instanceof Element) || !link.closest('.events-board, .shared-highlight')) return;
         const slug = slugifyLocal(normalizeLinkId(event.detail?.athleteSlug || slugFromAthleteLink(link)));
-        const row = link.closest('tr');
+        const row = link.closest('tr, .shared-highlight');
         const source = athletePreview.portraitFor(slug)
             || row?.querySelector(`.avatar-link[data-athlete-slug="${CSS.escape(slug)}"] img.avatar`)
             || (row?.dataset.primarySlug === slug ? row.querySelector('img.avatar') : null);
@@ -2044,12 +2068,88 @@ const eventsPageAssets = document.currentScript.dataset;
             now.toDateString(), locale.locale, locale.timeZone, fresh]);
     }
 
+    // A crowd header shares the first member's ID. Only the member is the destination.
+    function markSharedRow(row, id, expand) {
+        if (expand && row._crowdIds && !row.classList.contains('is-open')) row._setCustomEventExpanded(true);
+        const target = row._crowdIds
+            ? row._feedDetails.querySelector(`.event-crowd-member[data-event-id="${CSS.escape(id)}"]`)
+            : row;
+        // A live update can turn a single arrival into the header of a crowd.
+        if (row !== target && row.id === 'linked-highlight') {
+            row.removeAttribute('id');
+            row.removeAttribute('tabindex');
+            row.classList.remove('is-linked');
+        }
+        if (target && target.id !== 'linked-highlight') {
+            target.id = 'linked-highlight';
+            target.tabIndex = -1;
+        }
+        target?.classList.add('is-linked');
+        return target;
+    }
+
+    function linkSharedDate(date, row, id, reveal) {
+        if (!row) {
+            date.removeAttribute('href');
+            date.onclick = null;
+            return;
+        }
+        const time = date.querySelector('time');
+        // The static preview is dated in UTC. The timeline groups by the reader's day.
+        const local = new Date(time.dateTime).toLocaleDateString('en-GB', {day:'numeric', month:'long', year:'numeric'});
+        if (time.textContent !== local) time.textContent = local;
+        date.href = '#linked-highlight';
+        date.onclick = async function navigate(event) {
+            if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            if (!row.isConnected) {
+                // Stop a long reveal if the reader scrolls, chooses another destination or leaves.
+                const jump = new AbortController();
+                const current = () => !jump.signal.aborted && date.onclick === navigate;
+                for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'popstate', 'pagehide'])
+                    window.addEventListener(type, () => jump.abort(), { passive: true, capture: true, signal: jump.signal });
+                try {
+                    await reveal(row, current);
+                    if (!current() || !row.isConnected) return;
+                } finally {
+                    jump.abort();
+                }
+            }
+            const target = markSharedRow(row, id, true);
+            if (!target) return;
+            if (location.hash !== date.hash) location.hash = date.hash;
+            else {
+                target.focus({ preventScroll: true });
+                target.scrollIntoView({ block: 'start' });
+            }
+        };
+    }
+
+    window.addEventListener('hashchange', event => {
+        if (new URL(event.oldURL).hash === '#linked-highlight' && !location.hash)
+            document.querySelector('.shared-highlight-date[href]')?.focus({ preventScroll: true });
+        if (location.hash === '#linked-highlight') {
+            // Forward restores the scroll position, but can leave focus on the date
+            // and the linked athlete inside a roster the reader closed before Back.
+            const target = document.getElementById('linked-highlight');
+            const panel = target?.closest('.custom-event-content[inert]');
+            if (panel) {
+                panel.closest('tr').previousElementSibling._setCustomEventExpanded(true);
+                target.scrollIntoView({ block: 'start', behavior: 'instant' });
+            }
+            target?.focus({ preventScroll: true });
+        }
+    });
+
     function renderRows(rows, athletesIndex, linkNames, options){
         const tbody = document.querySelector("#eventsTable tbody");
         const table=tbody.closest('table');
         // Reobserve only the surviving, unrevealed rows after reconciliation.
         rowObserver?.disconnect();
         const chapters=!!tbody.closest('.event-board-page');
+        let sharedDate = chapters && document.querySelector('.shared-highlight-date');
+        const requested = options.requested;
+        const requestedEventId = requested?.id;
         const homepage=!!tbody.closest('#events-root-index');
         const profile=!!tbody.closest('#events-embed-root');
         const inDialog=profile && window.frameElement?.closest('#detailsModal');
@@ -2072,6 +2172,24 @@ const eventsPageAssets = document.currentScript.dataset;
         } : (!active || active === document.body) ? restoredFeed?.focus : null;
         const nextIds = new Set((Array.isArray(rows) ? rows : []).map(r => r && r.id ? String(r.id) : '').filter(Boolean));
         const previousFeed = captureFeedRows(table, nextIds, !options?.layoutOnly);
+        if (chapters) {
+            for (const [id, row] of existingRows) {
+                if (row._groupShare && !nextIds.has(id)) window.LwcShare?.discard(row._groupShare);
+            }
+        }
+        // Never offer an old server-rendered snapshot after a correction.
+        // The updated row remains the destination and owns the fresh share.
+        if (requested?.group && sharedDate) {
+            const group = rows.find(row => row.linkedGroup);
+            const card = sharedDate.closest('.shared-highlight');
+            const signature = group && JSON.stringify([group.primarySlug, group.items, options.snapshotFor(group.primarySlug)?.slice(0, 2)]);
+            if (!group || card.querySelectorAll('.shared-highlight-awards li').length !== group.items.length
+                || (card._groupSignature && card._groupSignature !== signature)) {
+                window.LwcShare?.discard(card.querySelector('[data-lwc-share]'));
+                card.remove();
+                sharedDate = null;
+            } else card._groupSignature = signature;
+        }
         resetFeedMore(table);
         // Reconcile by event identity. Retained rows carry their controls and
         // open details into the new order, including across month boundaries.
@@ -2085,7 +2203,8 @@ const eventsPageAssets = document.currentScript.dataset;
 
         if (!Array.isArray(rows) || rows.length === 0){
             tbody.innerHTML = `<tr class="events-empty-row"><td colspan="3">No events yet</td></tr>`;
-            if (tbody.closest('.event-board-page')) window.highlightsCalendar?.update([]);
+            if (sharedDate) linkSharedDate(sharedDate, null);
+            if (chapters) window.highlightsCalendar?.update([]);
             table.closest('.events-board').style.removeProperty('min-height');
             return;
         }
@@ -2134,6 +2253,11 @@ const eventsPageAssets = document.currentScript.dataset;
                 if (homepageHighlightSelection) retained.dataset.highlightSelection = homepageHighlightSelection;
                 else delete retained.dataset.highlightSelection;
                 return;
+            }
+            if (retained?._groupShare) window.LwcShare?.discard(retained._groupShare);
+            if (requested?.group && !r.linkedGroup && tr.id === 'linked-highlight') {
+                tr.removeAttribute('id');
+                tr.removeAttribute('tabindex');
             }
             const detailsId = `custom-event-details-${encodeURIComponent(String(r.id || idx))}`;
 
@@ -2193,6 +2317,7 @@ const eventsPageAssets = document.currentScript.dataset;
             let msgHtml = "";
             let measureHtml = "";
             let overflowBadgeHtml = '';
+            let groupShare = '';
             let roster = null;
 
             if (r.crowd) {
@@ -2275,10 +2400,11 @@ const eventsPageAssets = document.currentScript.dataset;
                         : items;
 
                     const totalCount = Number.isFinite(r.totalBadgeCount) ? r.totalBadgeCount : orderedItems.length;
-                    const visibleItems = pickRepresentativeBadgeItems(orderedItems, 4);
+                    // The group someone shared arrives whole.
+                    const visibleItems = r.linkedGroup ? orderedItems : pickRepresentativeBadgeItems(orderedItems, 4);
                     const icons = visibleItems.map(it => renderBadgeBubbleForLabel(String(it.label || "badge"), a, it.leagueCategory||null, it.leagueValue||null, it.place??null)).join(" ");
                     const moreCount = totalCount - visibleItems.length;
-                    overflowBadgeHtml = orderedItems.filter(item => !visibleItems.includes(item))
+                    if (moreCount > 0) overflowBadgeHtml = orderedItems.filter(item => !visibleItems.includes(item))
                         .map(it => renderBadgeBubbleForLabel(String(it.label || 'badge'), a, it.leagueCategory || null, it.leagueValue || null, it.place ?? null, false)).join('');
 
                     const moreLink = (moreCount > 0 && url)
@@ -2288,7 +2414,9 @@ const eventsPageAssets = document.currentScript.dataset;
                     if(isLost){
                         msgHtml = `${nameWithRank} lost <strong class="count-accent">${totalCount}</strong> badges: ${icons}${moreLink}`;
                     }else{
-                        msgHtml = `${nameWithRank} bagged <strong class="count-accent">${totalCount}</strong> new badges: ${icons}${moreLink}`;
+                        const awards = r.linkedGroup ? `<span class="linked-badges">${icons}</span>` : icons + moreLink;
+                        msgHtml = `${nameWithRank} bagged <strong class="count-accent">${totalCount}</strong> new badges: ${awards}`;
+                        if (r.shareable && a) groupShare = shareGroup(r.id, `${name} bagged ${totalCount} new badges`);
                     }
                 } else {
                     if(isSolo){
@@ -2589,12 +2717,15 @@ const eventsPageAssets = document.currentScript.dataset;
             if (r.primarySlug) tr.dataset.primarySlug = String(r.primarySlug);
             if (r.homepageHighlightSelection) tr.dataset.highlightSelection = String(r.homepageHighlightSelection);
             if (r.crowd) msgHtml += `<button class="custom-event-expander" type="button" aria-expanded="false" aria-controls="${esc(detailsId)}" aria-label="Show details" title="Show details"></button>`;
-            if (chapters && r.id && !isCustomEvent) msgHtml += permalink('/events?event=' + encodeURIComponent(r.id));
+            if (chapters && r.id && !isCustomEvent)
+                msgHtml += r.totalBadgeCount > 1 ? groupShare : permalink('/events?event=' + encodeURIComponent(r.id));
             tr.innerHTML =
                 `<td class="col-avatar"><div class="athlete-td">${avatarHtml}</div></td>
          <td class="event-message"><div class="event-message-cell">${msgHtml}</div></td>
          <td class="col-date">${dateLabel}</td>`;
-            tr.querySelector('.event-permalink')?.addEventListener('click', copyPermalink);
+            tr.querySelector('.event-permalink:not([data-lwc-share])')?.addEventListener('click', copyPermalink);
+            tr._groupShare = groupShare && tr.querySelector('.event-permalink[data-lwc-share]');
+            if (tr._groupShare) window.LwcShare?.prepare(tr._groupShare);
             if (profile) {
                 const cell = tr.querySelector('.event-message-cell');
                 // The dialog already names its athlete, so there the sentence starts at
@@ -2710,6 +2841,8 @@ const eventsPageAssets = document.currentScript.dataset;
             const unit = [row];
             unit.render = () => {
                 renderRow(r, idx, row);
+                if ((sharedDate || r.linkedGroup) && idx === requestedIndex)
+                    markSharedRow(row, requestedEventId, !restoredFeed?.rendered && !existingRows.has(r.id));
                 if (chapters) row.classList.toggle('day-continues', !!row.dataset.day && row.dataset.day === units[idx + 1]?.[0].dataset.day);
                 if (row._feedDetails) unit.push(row._feedDetails);
                 if (chapters && r.type === EVENT_TYPE.Joined && !r.crowd) {
@@ -2721,18 +2854,20 @@ const eventsPageAssets = document.currentScript.dataset;
             return unit;
         });
 
+        const requestedIndex = requested?.group ? rows.findIndex(row => row.linkedGroup)
+            : requestedEventId ? units.findIndex(([row]) =>
+                row.dataset.eventId === requestedEventId || row._crowdIds?.has(requestedEventId)) : -1;
         if (chapters) {
-            // Long timelines render a first chunk; the rest follows on scroll.
-            const requestedId = getRequestedEventId();
-            const requestedIndex = requestedId ? units.findIndex(unit => unit[0].dataset?.eventId === requestedId || unit[0]._crowdIds?.has(requestedId)) : -1;
+            // A card opens at the top. Leave distant rows for the same incremental reveal as the calendar.
+            const initialTarget = requested?.group || (sharedDate && location.hash !== '#linked-highlight') ? 0 : requestedIndex + 10;
             const retainedEnd = units.findLastIndex(unit => previousFeed?.positions.has(unit[0].dataset.eventId));
-            const keep = Math.max(FEED_CHUNK, retainedEnd + 1, requestedIndex + 10, restoredFeed?.rendered || 0);
+            const keep = Math.max(FEED_CHUNK, retainedEnd + 1, initialTarget, restoredFeed?.rendered || 0);
             units.slice(0, keep).forEach(unit => {
                 unit.render();
                 tbody.append(...unit);
             });
             table._feedPending = units.slice(keep);
-            window.highlightsCalendar?.update(units, async (row, isCurrent) => {
+            const reveal = async (row, isCurrent) => {
                 if (!row.isConnected) {
                     const pending = table._feedPending;
                     window.clearTimeout(table._feedMoreTimer);
@@ -2750,7 +2885,23 @@ const eventsPageAssets = document.currentScript.dataset;
                 }
                 // A just-mounted chapter has not received its first resize entry yet.
                 if (row.isConnected && isCurrent()) measureMonthHeading(row.parentElement.firstElementChild);
-            });
+            };
+            window.highlightsCalendar?.update(units, reveal);
+            const linked = units[requestedIndex]?.[0];
+            if (sharedDate) linkSharedDate(sharedDate, linked, requestedEventId, reveal);
+            if (requested?.group && linked && !restoredFeed?.rendered && !timelineRows.length) {
+                // Use the calendar's cancellable batches. Never take back the scroll
+                // position on refresh, Back, or after the reader starts interacting.
+                const pending = table._feedPending;
+                const current = () => !window.lwcInitialJump?.aborted && table._feedPending === pending && table.isConnected;
+                requestAnimationFrame(async () => {
+                    if (!current()) return;
+                    await reveal(linked, current);
+                    if (!current() || !linked.isConnected) return;
+                    linked.focus({ preventScroll: true });
+                    linked.scrollIntoView({ block: 'center', behavior: 'instant' });
+                });
+            }
         } else {
             // Keep unchanged rows and their images attached. Reattaching the
             // whole table restarts image decoding and produces visible flashes.
@@ -2833,32 +2984,24 @@ const eventsPageAssets = document.currentScript.dataset;
         else revealNewRows(table.querySelectorAll('.row-appear:not(.is-visible)'));
         tickRelativeLabels();
 
-        const requestedEventId = getRequestedEventId();
-        // Back restores the reader's place and any stories they opened or closed.
-        // Only follow the original link if this entry hasn't displayed its feed yet.
-        if (requestedEventId && !restoredFeed?.rendered && window.CSS && typeof window.CSS.escape === "function") {
-            const targetRow = table.querySelector(`tr.main-row[data-event-id="${window.CSS.escape(requestedEventId)}"]`)
-                || [...table.querySelectorAll('tr.event-crowd-row')].find(row => row._crowdIds?.has(requestedEventId));
-            if (targetRow && !timelineRows.includes(targetRow)) {
-                if (targetRow.matches(".custom-event-row, .event-crowd-row") && !targetRow.classList.contains("is-open")) {
-                    targetRow._setCustomEventExpanded?.(true);
+        // Legacy links without a card still open directly in the feed.
+        const targetRow = units[requestedIndex]?.[0];
+        if (!requested?.group && !sharedDate && targetRow && !restoredFeed?.rendered && !existingRows.has(targetRow.dataset.eventId)) {
+            if (targetRow.matches(".custom-event-row, .event-crowd-row") && !targetRow.classList.contains("is-open"))
+                targetRow._setCustomEventExpanded?.(true);
+            const target = targetRow._feedDetails?.querySelector(`.event-crowd-member[data-event-id="${CSS.escape(requestedEventId)}"]`) || targetRow;
+            if (target !== targetRow) target.classList.add('is-linked');
+            requestAnimationFrame(() => {
+                if (window.lwcInitialJump?.aborted || !target.isConnected || requestedHighlight().id !== requestedEventId) return;
+                const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+                if (target === targetRow) {
+                    target.scrollIntoView({ behavior, block: "center" });
+                    return;
                 }
-                // The header shares its earliest member's ID, so check the roster first.
-                const target = targetRow._feedDetails?.querySelector(`.event-crowd-member[data-event-id="${window.CSS.escape(requestedEventId)}"]`) || targetRow;
-                if (target !== targetRow) target.classList.add('is-linked');
-
-                requestAnimationFrame(() => {
-                    if (window.lwcInitialJump?.aborted || !target.isConnected || getRequestedEventId() !== requestedEventId) return;
-                    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
-                    if (target === targetRow) {
-                        target.scrollIntoView({ behavior, block: "center" });
-                        return;
-                    }
-                    // The roster may still be opening: move the page, not its clipped panel.
-                    const box = target.getBoundingClientRect();
-                    window.scrollTo({ top: window.scrollY + box.top - (window.innerHeight - box.height) / 2, behavior });
-                });
-            }
+                // The roster may still be opening: move the page, not its clipped panel.
+                const box = target.getBoundingClientRect();
+                window.scrollTo({ top: window.scrollY + box.top - (window.innerHeight - box.height) / 2, behavior });
+            });
         }
     }
 
@@ -2934,7 +3077,7 @@ const eventsPageAssets = document.currentScript.dataset;
             if(r.isGroup && Array.isArray(r.items)){
                 const total = Number.isFinite(r.badgeCount) ? r.badgeCount : r.items.length;
 
-                const kept = r.items.filter(it => allowFn(it.label, it.leagueCategory, it.place));
+                const kept = r.linkedGroup ? r.items : r.items.filter(it => allowFn(it.label, it.leagueCategory, it.place));
                 if(kept.length===0) continue;
 
                 if(kept.length===1){
@@ -3311,10 +3454,11 @@ const eventsPageAssets = document.currentScript.dataset;
 
             rows = applyArrivalOrderEpsilon(rows, 1);
             // Syndication links point to individual awards, including badges the timeline groups or omits.
-            const requestedId = fullTimeline ? getRequestedEventId() : "";
-            const linkedBadge = requestedId ? rows.find(row => row.type === EVENT_TYPE.BadgeAward && row.id === requestedId) : null;
+            const requested = fullTimeline ? requestedHighlight() : null;
+            const linkedBadge = requested?.id && !requested.group
+                ? rows.find(row => row.type === EVENT_TYPE.BadgeAward && row.id === requested.id) : null;
             if (linkedBadge) rows = rows.filter(row => row !== linkedBadge);
-            rows = groupBadgeBursts(rows, 60000);
+            rows = groupBadgeBursts(rows, 60000, fullTimeline ? { linkedBadge, groupId: requested.group ? requested.id : null } : null);
 
             if(!target){
                 rows = filterBadgeRowsForMainFeed(rows, mode);
@@ -3340,7 +3484,7 @@ const eventsPageAssets = document.currentScript.dataset;
             const snapshot = fullTimeline ? chapterSnapshot(rows, snapshotFor, !!linkNames) : null;
             if (!live || snapshot === null || snapshot !== loadRoot._chapterSnapshot) {
                 renderRows(rows,athletesIndex,!!linkNames,{
-                    snapshotFor,
+                    snapshotFor, requested,
                     seenBefore: fullTimeline ? readSeenAt(mode) : 0,
                     seenMode: (!live && mode !== "athlete") ? mode : null,
                     layoutOnly: !!options?.layoutOnly && !live,

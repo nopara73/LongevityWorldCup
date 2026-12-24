@@ -1513,28 +1513,19 @@ select:focus-visible,
 .stats-header {
     position: relative;
     transition:
-        padding 220ms cubic-bezier(0.2, 0, 0, 1),
         box-shadow 220ms ease,
         background-color 220ms ease,
         border-color 220ms ease;
 }
 
-.stats-kicker {
-    display: block;
-    max-height: 20px;
-    overflow: hidden;
-    transition: max-height 220ms cubic-bezier(0.2, 0, 0, 1), opacity 160ms ease;
-}
-
-.stats-header h1 {
-    transition: font-size 220ms cubic-bezier(0.2, 0, 0, 1);
-}
-
 @media (min-width: 901px) {
-    /* Anchoring the content below the shrinking header can scroll it back across its own threshold. */
-    .stats-page { overflow-anchor: none; }
+    .stats-page {
+        grid-template-rows: var(--stats-header-space, auto);
+        overflow-anchor: none;
+    }
 
     .stats-header {
+        align-self: start;
         position: sticky;
         top: 10px;
         z-index: 20;
@@ -1550,7 +1541,7 @@ select:focus-visible,
 
     .stats-header[data-condensed] .stats-kicker {
         max-height: 0;
-        opacity: 0;
+        overflow: hidden;
     }
 
     .stats-header[data-condensed] h1 { font-size: 20px; }
@@ -1764,9 +1755,7 @@ html[data-stats-travel="back"]::view-transition-new(root) { animation-name: stat
     [data-morph-trend] { animation: none; }
     .stats-tabs[data-indicator]::after { transition: none; }
     .stats-page :is(.traffic-disclosure, .traffic-more, .stats-diagnostics, .ai-definitions)::details-content { transition: none; }
-    .stats-header,
-    .stats-header h1,
-    .stats-kicker { transition: none; }
+    .stats-header { transition: none; }
 }
 
 /* Right-aligned figures roll from their right edge, tinted by direction. */

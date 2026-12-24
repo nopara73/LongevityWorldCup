@@ -23,9 +23,7 @@ internal static class EventFeedText
                 return $"{name} joined Longevity World Cup.";
             case EventType.NewRank when name.Length > 0:
                 if (!EventHelpers.TryExtractRank(raw, out var rank) || rank is < 1 or > 10) return null;
-                return previous is null
-                    ? $"{name} took {Ordinal(rank)} place in Ultimate League."
-                    : $"{name} took {Ordinal(rank)} place in Ultimate League from {previous}.";
+                return string.Join(' ', RankLines(name, rank, previous)) + ".";
             case EventType.BecamePro when name.Length > 0:
                 return $"{name} went Pro.";
             case EventType.BiologicalAgeImproved when name.Length > 0:
@@ -74,6 +72,13 @@ internal static class EventFeedText
         }
     }
 
+    // Line breaks on the preview keep the placement and each athlete's name together.
+    internal static string[] RankLines(string name, int rank, string? previous)
+    {
+        string[] lines = [name, $"took {Ordinal(rank)} place", "in Ultimate League"];
+        return previous is null ? lines : [.. lines, $"from {previous}"];
+    }
+
     internal static Func<string, string> AthleteNames(IEnumerable<JsonNode?> athletes)
     {
         var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -101,6 +106,6 @@ internal static class EventFeedText
     private static bool TryInt(string raw, string key, out int value) =>
         int.TryParse(Token(raw, key), NumberStyles.None, CultureInfo.InvariantCulture, out value);
 
-    private static string Ordinal(int value) => value.ToString(CultureInfo.InvariantCulture) +
+    internal static string Ordinal(int value) => value.ToString(CultureInfo.InvariantCulture) +
         ((value % 100) is 11 or 12 or 13 ? "th" : (value % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" });
 }

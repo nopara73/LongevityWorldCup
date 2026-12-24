@@ -826,9 +826,17 @@
     }
 
     function clearCompletedBioageHandoff(playFlow: PlayAthleteFlowApi): void {
+        window.proofRecovery?.discard();
         [
             'biomarkerData',
             'bioageClock',
+            'biomarkerDraftKey',
+            'biomarkerSheet',
+            'bioageResultPath',
+            'proofPagesReturn',
+            'proofReturn',
+            'proofTrackerTicks',
+            'bioageResumeResult',
             'chronoPhenoDifference',
             'chronoBortzDifference'
         ].forEach(key => playFlow.removeSessionItem(key));
@@ -1029,6 +1037,68 @@
         showPlayPanel('selection', { historyMode: 'push' });
     }
 
+    function bindResumeProofs(container: HTMLElement, primary: HTMLButtonElement): void {
+        let shown = '';
+        let pending = false;
+        let expiry: number | undefined;
+        const refresh = () => {
+            if (pending) return;
+            const ids = window.proofRecovery.availableResumes();
+            const signature = ids.join(',');
+            if (signature === shown) return;
+            shown = signature;
+            const panel = document.querySelector('.play-start-panel');
+            panel?.classList.toggle('has-proof-resume', ids.length > 0);
+            panel?.classList.toggle('has-multiple-proofs', ids.length > 1);
+            window.clearTimeout(expiry);
+            const focused = document.activeElement?.classList.contains('proof-resume');
+            container.querySelectorAll('.proof-resume').forEach(button => button.remove());
+            if (ids.length) {
+                demotePlayStartAction(primary);
+                const buttons = ids.map(id => {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'option-button green flow-action proof-resume';
+                    const label = document.createElement('span');
+                    label.className = 'flow-action__label';
+                    label.textContent = 'Resume proof upload';
+                    if (ids.length > 1) {
+                        const time = new Date(Number(id.split(':')[0])).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                        label.textContent += ' · ' + time;
+                    }
+                    button.append(label);
+                    button.addEventListener('click', async () => {
+                        if (pending) return;
+                        pending = true;
+                        button.setAttribute('aria-busy', 'true');
+                        try {
+                            await window.resumeProofUpload(id);
+                        } catch {
+                            pending = false;
+                            button.removeAttribute('aria-busy');
+                            refresh();
+                            window.customAlert(window.proofRecovery.availableResumes().includes(id)
+                                ? 'Couldn’t restore the pages. Try again.'
+                                : 'This upload has expired or was resumed in another tab.');
+                        }
+                    });
+                    return button;
+                });
+                container.prepend(...buttons);
+                expiry = window.setTimeout(refresh, Number(ids[ids.length - 1]!.split(':')[0]) + 3600000 - Date.now() + 1);
+            } else promotePlayStartAction(primary);
+            window.LwcFlowActionDock?.refreshNow?.();
+            if (focused) container.querySelector('button')?.focus();
+        };
+        window.addEventListener('storage', event => {
+            if (!event.key || event.key.startsWith('proofResume:')) refresh();
+            if (event.key?.startsWith('proofClosing:') && event.newValue) window.proofRecovery.recoverClosedProofs(refresh, event.key);
+        });
+        window.addEventListener('pageshow', () => { pending = false; refresh(); });
+        refresh();
+        window.proofRecovery.recoverClosedProofs(refresh);
+    }
+
     function initializePlayMenu(): void {
         document.addEventListener('pointerdown', event => trackPlayInteraction('pointer', event), true);
         document.addEventListener('keydown', event => {
@@ -1117,6 +1187,7 @@
                 demotePlayStartAction(contBtn);
                 container.insertBefore(newBtn, container.firstChild);
             }
+            bindResumeProofs(container, hasApp || rememberedName ? contBtn : newBtn);
             window.LwcFlowActionDock?.refreshNow?.();
 
             newBtn.addEventListener('click', () => showPlayPanel('join', { historyMode: 'push' }));
