@@ -4613,6 +4613,61 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     #detailsModal .biomarker-overview-trend{ grid-template-columns:minmax(0, 1fr) min(var(--result-change-width, 0px), 60%); }
 }
 
+/* One test reads as one sheet. Dense placement fills the selected marker's
+   row before the full-width comparison, including after a resize. */
+#detailsModal .biomarker-overview-table[data-one-test]{ display:block; }
+#detailsModal .biomarker-overview-table[data-one-test] > thead,
+#detailsModal .biomarker-overview-table[data-one-test] .result-plot.is-drawn + .biomarker-history-table{
+    /* A table's intrinsic minimum width would still widen the scroller. */
+    display:block;
+    position:absolute;
+    border:0;
+    width:1px;
+    height:1px;
+    overflow:hidden;
+    clip-path:inset(50%);
+    white-space:nowrap;
+}
+#detailsModal .biomarker-overview-table[data-one-test] .biomarker-overview-history{ display:none; }
+#detailsModal .biomarker-overview-current .clock-history-reading{ display:inline; font:inherit; white-space:inherit; }
+#detailsModal .biomarker-overview-current .clock-history-reading::before{ content:none; }
+#detailsModal .biomarker-overview-table[data-one-test] > tbody{
+    display:grid;
+    grid-template-columns:repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+    grid-auto-flow:row dense;
+    column-gap:var(--result-content-inset);
+}
+#detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-summary{
+    display:flex;
+    flex-wrap:wrap;
+    align-content:center;
+    align-items:center;
+    border-bottom:1px solid var(--athlete-doc-rule, rgba(246,244,237,.1));
+}
+#detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-summary > :is(th,td){
+    box-sizing:border-box;
+    width:auto;
+    min-width:0;
+    max-width:100%;
+    border:0;
+}
+/* Wrap a full-precision reading below its label when the pair won't fit. */
+#detailsModal .biomarker-overview-table[data-one-test] .result-summary > th{ flex:1 0 min(100%, 7rem); }
+#detailsModal .biomarker-overview-table[data-one-test] .result-summary > td{ margin-left:auto; }
+#detailsModal .biomarker-overview-table[data-one-test] > tbody > :is(.result-clock, .result-detail-row){ grid-column:1 / -1; }
+/* The clock's own rule closes the headline above every column at once. */
+#detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-clock{ border-bottom:2px solid var(--athlete-modal-border); }
+#detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-clock:has(+ .result-detail-row + .result-clock){ border-bottom-width:1px; }
+#detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-detail-row:not([hidden]),
+#detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-detail-row > td{ display:block; }
+#detailsModal .biomarker-overview-table[data-one-test] > tbody > .result-detail-row > td{ width:100%; box-sizing:border-box; }
+/* Keep the dated fallback readable when the chart is unavailable. */
+#detailsModal .biomarker-overview-table[data-one-test] .biomarker-history-table{ table-layout:fixed; }
+#detailsModal .biomarker-overview-table[data-one-test] .biomarker-history-table :is(th,td){
+    overflow-wrap:anywhere;
+    white-space:normal;
+}
+
 /* 16) Share sheet: the card a link will unfurl into, one copy action, and the
    destinations as a row of equal tiles. */
 #detailsModal .athlete-share-menu{
@@ -5619,6 +5674,8 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     outline:none;
     box-shadow:0 0 0 3px rgba(246,244,237,.28), 0 6px 16px rgba(0,0,0,.42);
 }
+/* Keep the link's hit area without a second frame around the dashed flag. */
+#detailsModal .portrait-flag:has(> .fi-cyberspace){ border-color:transparent; }
 
 #detailsModal #athleteName{ margin-top:1.35rem; }
 

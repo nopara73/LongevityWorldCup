@@ -13,6 +13,46 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests(
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CheckIn_ClosingKeyboardKeepsSaveAndMentionsOnTarget(bool mention)
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true, IsMobile = true,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        await context.AddInitScriptAsync("localStorage.setItem('lmxAccessToken', 'browser-token')");
+        var page = await context.NewPageAsync();
+        await page.RouteAsync("**/api/longevitymaxxing/state",
+            route => FulfillJsonAsync(route, JsonSerializer.Serialize(BuildPublicState(includeMentionParticipants: true))));
+        await page.RouteAsync("**/api/longevitymaxxing/participant",
+            route => FulfillJsonAsync(route, JsonSerializer.Serialize(BuildParticipantState(includeMentionParticipants: true))));
+        await page.RouteAsync("**/api/longevitymaxxing/check-in", route => route.AbortAsync());
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, "/longevitymaxxing");
+        await page.Locator("#lmxCheckinDialogClose").WaitForAsync();
+        await page.Locator(".lmx-checkin-card .lmx-answer-options")
+            .EvaluateAllAsync("groups => groups.forEach(g => g.querySelector('input').click())");
+        var note = page.Locator("#lmx-note-22");
+        await note.FillAsync(mention ? "Thank you @a" : "I slept well.");
+        await page.SetViewportSizeAsync(390, 440);
+        await note.EvaluateAsync("el => el.scrollIntoView({block: 'center', behavior: 'instant'})");
+        if (mention)
+        {
+            var option = page.Locator("#lmx-mentions-22 [role=option]").First;
+            await PhoneKeyboardTapBrowserTests.TapAcrossResizeAsync(option);
+            Assert.Contains("Ari", await note.InputValueAsync());
+        }
+        else
+        {
+            var save = page.Locator(".lmx-checkin-card button[type=submit]");
+            await Assertions.Expect(save).ToBeEnabledAsync();
+            await PhoneKeyboardTapBrowserTests.ExpectClickAcrossResizeAsync(save);
+            await Assertions.Expect(note).ToHaveValueAsync("I slept well.");
+        }
+    }
+
+    [Theory]
     [InlineData("Asia/Bangkok", "Pacific/Kiritimati", "22")]
     [InlineData("America/Los_Angeles", "Asia/Tokyo", "21")]
     public async Task DashboardDates_UseTheParticipantDayWithoutShiftingCalendarLabels(

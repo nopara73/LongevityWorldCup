@@ -270,6 +270,23 @@ public sealed class ApplicationPaymentPolicyTests
     }
 
     [Fact]
+    public void SameDraw_ApprovedPartialReportsEstablishProStatusOnlyWhenCompleteAndConsistent()
+    {
+        var first = CompleteBortzBiomarkers();
+        first.NeutrophilPc = null;
+        var second = new BiomarkerData { Date = first.Date, NeutrophilPc = 57 };
+        var application = new ApplicantData { Name = "Returning athlete", ChronoBortzDifference = "-2" };
+        ApplicationPaymentDecision Decision() => ApplicationPaymentPolicy.Evaluate(application, true, false,
+            ExistingAthleteFields(null, [first, second]), null);
+        Assert.False(Decision().PaymentRequired);
+        second.NeutrophilPc = 57.01;
+        Assert.True(Decision().PaymentRequired);
+        second.NeutrophilPc = 57;
+        second.Date = "2026-08-02";
+        Assert.True(Decision().PaymentRequired);
+    }
+
+    [Fact]
     public void PartialBortzPanel_PreservesAmateurStatusAndOnlyACompletePanelRequiresAnUpgrade()
     {
         var panel = CompleteBortzBiomarkers();

@@ -6,15 +6,18 @@ namespace LongevityWorldCup.Website.Business;
 internal sealed record LeaderboardShareView(PublicLeaderboardSelection Selection, string Path, string ImageQuery,
     string Title, string Subtitle, bool Neutral, string? LegacySlug)
 {
+    internal static bool IsKnownPath(PublicLeaderboardSnapshot snapshot, string path) =>
+        path is "/" or "/leaderboard"
+        || (path.StartsWith("/league/", StringComparison.Ordinal) &&
+            (PublicLeaderboardSnapshot.Views.Contains(path[8..]) || PublicLeaderboardSnapshot.LeagueFilters.ContainsKey(path[8..])))
+        || (path.StartsWith("/flag/", StringComparison.Ordinal) &&
+            FlagRouteCatalog.TryResolve(path[6..], snapshot.DistinctFlagNames(), out _));
+
     internal static bool TryCreate(PublicLeaderboardSnapshot snapshot, string path, IQueryCollection query,
         out LeaderboardShareView share)
     {
         share = null!;
-        if (path is not "/" and not "/leaderboard"
-            && !(path.StartsWith("/league/", StringComparison.Ordinal) &&
-                 (PublicLeaderboardSnapshot.Views.Contains(path[8..]) || PublicLeaderboardSnapshot.LeagueFilters.ContainsKey(path[8..])))
-            && !(path.StartsWith("/flag/", StringComparison.Ordinal) &&
-                 FlagRouteCatalog.TryResolve(path[6..], snapshot.DistinctFlagNames(), out _))) return false;
+        if (!IsKnownPath(snapshot, path)) return false;
 
         var selection = snapshot.Select(path, query);
         var filters = selection.Filters;

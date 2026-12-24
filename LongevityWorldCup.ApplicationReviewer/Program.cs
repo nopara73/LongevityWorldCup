@@ -1,3 +1,4 @@
+using LongevityWorldCup.Website.Business;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Diagnostics;
@@ -60,17 +61,14 @@ internal class Program
                 var key = folderName.Replace('_', '-');
                 var url = $"https://localhost:7080/athlete/{key}";
 
-                if (!Directory.Exists(athleteFolder))
+                if (!TryApplyApplication(solutionRoot, zip, athleteFolder, out var reason))
                 {
-                    // Extract outside wwwroot first so the running site never sees a half-written athlete folder.
-                    ExtractFresh(zip, athleteFolder);
-                }
-                else
-                {
-                    MergeUpdate(zip, athleteFolder);
+                    var pending = MoveToPending(solutionRoot, zip);
+                    Console.Error.WriteLine($"Application remains pending. {reason} Original ZIP: {pending}");
+                    Environment.ExitCode = 1;
+                    continue;
                 }
 
-                File.Delete(zip);
                 var expectedProfileImageId = GetActiveProfileImageId(athleteFolder);
                 WaitForAthleteVisible(
                     serverUrl,
@@ -92,28 +90,204 @@ internal class Program
         }
     }
 
-    private static void ExtractFresh(string zip, string athleteFolder)
+    private static string PendingRoot(string solutionRoot) =>
+        Path.Combine(solutionRoot, ".artifacts", "pending-athlete-updates");
+
+    internal static string MoveToPending(string solutionRoot, string zip)
+    {
+        // Keep unapproved proofs outside wwwroot. A correction may have the same ZIP name.
+        var directory = Path.Combine(PendingRoot(solutionRoot), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, Path.GetFileName(zip));
+        File.Move(zip, path);
+        return path;
+    }
+
+    private sealed record Correction(IReadOnlySet<string> Dates, int PanelCount);
+
+    internal static bool TryApplyApplication(string solutionRoot, string zip, string athleteFolder, out string? reason)
+    {
+        if (!TryApplyOne(zip, athleteFolder, out reason, out var correction)) return false;
+        if (correction is { Dates.Count: > 0 })
+            RecheckPending(PendingRoot(solutionRoot), athleteFolder, correction);
+        return true;
+    }
+
+    private static string HistoryIndexPath(string zip) => Path.Combine(Path.GetDirectoryName(zip)!, "before-correction.txt");
+
+    // Keep the first correction after the held report, even across separate review
+    // runs. Other releases can shift its index. Match the record without saving labs.
+    private static int FindCorrection(string zip, JArray history, Correction correction)
+    {
+        static string Fingerprint(JToken panel) => Convert.ToHexString(SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(panel.ToString(Newtonsoft.Json.Formatting.None))));
+
+        var path = HistoryIndexPath(zip);
+        if (!File.Exists(path))
+        {
+            var index = history.Count - correction.PanelCount;
+            if (index < 0) throw new InvalidDataException("Missing correction.");
+            File.WriteAllLines(path, [index.ToString(), Fingerprint(history[index])]);
+            return index;
+        }
+
+        var saved = File.ReadAllLines(path);
+        if (saved.Length == 2 && int.TryParse(saved[0], out var start) && start >= 0)
+        {
+            for (var i = start; i < history.Count; i++)
+                if (Fingerprint(history[i]) == saved[1]) return i;
+        }
+        throw new InvalidDataException("Cannot locate the original correction.");
+    }
+
+    private static void RecheckPending(string pendingRoot, string athleteFolder, Correction correction)
+    {
+        if (!Directory.Exists(pendingRoot)) return;
+        var name = Path.GetFileName(athleteFolder) + ".zip";
+        var candidates = new DirectoryInfo(pendingRoot).EnumerateDirectories()
+            .Where(dir => !dir.Attributes.HasFlag(FileAttributes.ReparsePoint) && Guid.TryParseExact(dir.Name, "N", out _))
+            .Where(dir => File.Exists(Path.Combine(dir.FullName, name)))
+            .OrderBy(dir => dir.CreationTimeUtc).ThenBy(dir => dir.Name, StringComparer.Ordinal)
+            .Select(dir => Path.Combine(dir.FullName, name)).ToList();
+
+        // Re-read the approved history before each decision. A later approval can
+        // also make an earlier pending report fit, so revisit conflicts after progress.
+        while (candidates.Count > 0)
+        {
+            var deferred = new List<string>();
+            var changed = false;
+            foreach (var pending in candidates)
+            {
+                if (!TryApplyOne(pending, athleteFolder, out var reason, out _, correction))
+                {
+                    if (reason is not null) deferred.Add(pending);
+                    continue;
+                }
+                Console.WriteLine($"Automatically approved {pending}");
+                changed = true;
+                var directory = Path.GetDirectoryName(pending)!;
+                File.Delete(HistoryIndexPath(pending));
+                if (!Directory.EnumerateFileSystemEntries(directory).Any())
+                    Directory.Delete(directory);
+            }
+            if (!changed)
+            {
+                foreach (var pending in deferred)
+                    Console.Error.WriteLine($"Update remains pending. Original ZIP: {pending}");
+                break;
+            }
+            candidates = deferred;
+        }
+    }
+
+    private static bool TryApplyOne(string zip, string athleteFolder, out string? reason,
+        out Correction? applied, Correction? correction = null)
     {
         var tempDir = CreateTempDirectory();
         try
         {
-            ZipFile.ExtractToDirectory(zip, tempDir);
-            Directory.Move(tempDir, athleteFolder);
+            var existingFolder = Directory.Exists(athleteFolder);
+            if (!TryStage(zip, athleteFolder, tempDir, correction, out reason, out applied)) return false;
+            if (existingFolder)
+                PublishStagedUpdate(tempDir, athleteFolder, resultsOnly: correction is not null);
+            else
+                Directory.Move(tempDir, athleteFolder);
+
+            File.Delete(zip);
+            return true;
         }
-        catch
+        finally
         {
             if (Directory.Exists(tempDir))
                 Directory.Delete(tempDir, recursive: true);
-            throw;
         }
     }
 
-    private static void MergeUpdate(string zip, string athleteFolder)
+    private static bool TryStage(string zip, string athleteFolder, string tempDir,
+        Correction? correction, out string? reason, out Correction? applied)
     {
-        // extract archive into a temp directory
-        string tempDir = CreateTempDirectory();
-        ZipFile.ExtractToDirectory(zip, tempDir);
+        reason = null;
+        applied = null;
+        try
+        {
+            // Match the date and validate every panel before extracting any proofs.
+            using var archive = ZipFile.OpenRead(zip);
+            var entry = archive.GetEntry("athlete.json") ?? throw new InvalidDataException("Missing athlete.json.");
+            JObject incoming;
+            using (var reader = new StreamReader(entry.Open()))
+                incoming = JObject.Parse(reader.ReadToEnd());
+            var dates = (incoming["Biomarkers"] as JArray)?.OfType<JObject>()
+                .Select(panel => panel.Value<string>("Date")).OfType<string>().ToHashSet(StringComparer.Ordinal) ?? [];
+            if (correction is not null && !dates.Overlaps(correction.Dates)) return false;
 
+            var approvedPath = Path.Combine(athleteFolder, "athlete.json");
+            var approved = File.Exists(approvedPath) ? JObject.Parse(File.ReadAllText(approvedPath)) : null;
+            var history = approved?["Biomarkers"] as JArray ?? [];
+            var index = correction is null ? history.Count : FindCorrection(zip, history, correction);
+            reason = CheckDraws(incoming, approved, index);
+            if (reason is not null) return false;
+            applied = new Correction(dates, (incoming["Biomarkers"] as JArray)?.Count ?? 0);
+            archive.ExtractToDirectory(tempDir);
+            if (approved is not null)
+            {
+                MergeAthlete(approved, incoming, index, resultsOnly: correction is not null);
+                File.WriteAllText(Path.Combine(tempDir, "athlete.json"), approved.ToString() + Environment.NewLine);
+            }
+            return true;
+        }
+        catch (Exception ex) when (correction is not null &&
+            ex is IOException or UnauthorizedAccessException or InvalidDataException or Newtonsoft.Json.JsonException)
+        {
+            // Keep unreadable archives private without interrupting unrelated approvals.
+            Console.Error.WriteLine($"Could not read pending update. Original ZIP: {zip}");
+            return false;
+        }
+    }
+
+    private sealed record Differential(string? Date, double? LymPc, double? NeutrophilPc, double? MonocytePc);
+
+    private static string? CheckDraws(JObject incoming, JObject? approved, int index)
+    {
+        if (incoming["Biomarkers"] is null or { Type: JTokenType.Null } or JArray { Count: 0 }) return null;
+        if (incoming["Biomarkers"] is not JArray panels) return "Invalid biomarker records.";
+        var submitted = panels.ToObject<Differential[]>()!;
+        if (submitted.Any(panel => !BloodDrawRules.HasDate(panel?.Date)))
+            return "Missing or invalid blood draw date.";
+
+        // Validate the same order we will publish. Later corrections take precedence
+        // over an older held report, even if both supplied the same marker.
+        var history = approved?["Biomarkers"]?.ToObject<Differential[]>() ?? [];
+        var draws = BloodDrawRules.ForSubmission([.. submitted, .. history.Skip(index)], history.Take(index),
+            panel => panel.Date, (prior, next) => new Differential(next.Date, next.LymPc ?? prior.LymPc,
+                next.NeutrophilPc ?? prior.NeutrophilPc, next.MonocytePc ?? prior.MonocytePc));
+        var conflict = draws.Take(submitted.Length).FirstOrDefault(draw =>
+            BloodDrawRules.HasExcessDifferentials(draw.LymPc, draw.NeutrophilPc, draw.MonocytePc));
+        return conflict is null ? null : $"Combined total exceeds 100% of WBC for {conflict.Date}.";
+    }
+
+    private static void MergeAthlete(JObject approved, JObject incoming, int index, bool resultsOnly)
+    {
+        // Keep each submitted panel with its original measurements for proof review.
+        var panels = incoming["Biomarkers"] as JArray;
+        incoming.Remove("Biomarkers");
+        // An older report must not roll back the current profile or display name.
+        if (!resultsOnly)
+        {
+            approved.Merge(incoming, new JsonMergeSettings
+            {
+                MergeArrayHandling = MergeArrayHandling.Replace,
+                MergeNullValueHandling = MergeNullValueHandling.Merge
+            });
+        }
+        if (panels is null) return;
+        var history = approved["Biomarkers"] as JArray ?? new JArray();
+        foreach (var item in panels)
+            history.Insert(index++, item);
+        approved["Biomarkers"] = history;
+    }
+
+    private static void PublishStagedUpdate(string tempDir, string athleteFolder, bool resultsOnly)
+    {
         // determine current highest proof index
         var proofFiles = Directory.GetFiles(athleteFolder, "proof_*.*", SearchOption.TopDirectoryOnly);
         int currentMaxProof = 0;
@@ -132,48 +306,6 @@ internal class Program
             Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
             var fileName = Path.GetFileName(file);
 
-            if (fileName == "athlete.json")
-            {
-                // merge athlete.json
-                var oldJsonPath = Path.Combine(athleteFolder, "athlete.json");
-                var newJsonPath = file;
-
-                if (File.Exists(newJsonPath) && File.Exists(oldJsonPath))
-                {
-                    // load both as JObject
-                    var oldObj = JObject.Parse(File.ReadAllText(oldJsonPath));
-                    var newObj = JObject.Parse(File.ReadAllText(newJsonPath));
-
-                    // pull out new biomarkers and remove them from the merge payload
-                    var newBiomarkers = newObj["Biomarkers"] as JArray;
-                    newObj.Remove("Biomarkers");
-
-                    // merge every other property, preserving anything not in newObj
-                    oldObj.Merge(newObj, new JsonMergeSettings
-                    {
-                        MergeArrayHandling = MergeArrayHandling.Replace,
-                        MergeNullValueHandling = MergeNullValueHandling.Merge
-                    });
-
-                    // append the new biomarkers onto the existing array
-                    if (newBiomarkers != null)
-                    {
-                        var oldArray = oldObj["Biomarkers"] as JArray ?? new JArray();
-                        foreach (var item in newBiomarkers)
-                            oldArray.Add(item);
-                        oldObj["Biomarkers"] = oldArray;
-                    }
-
-                    File.WriteAllText(oldJsonPath, oldObj.ToString() + Environment.NewLine);
-                }
-                else if (File.Exists(newJsonPath))
-                {
-                    File.Copy(newJsonPath, oldJsonPath, overwrite: true);
-                }
-                // skip athlete.json, handled below
-                continue;
-            }
-
             if (Regex.IsMatch(fileName, @"^proof_\d+\..+", RegexOptions.IgnoreCase))
             {
                 var ext = Path.GetExtension(fileName);
@@ -181,7 +313,7 @@ internal class Program
                 var newProofName = $"proof_{currentMaxProof}{ext}";
                 File.Copy(file, Path.Combine(athleteFolder, newProofName));
             }
-            else
+            else if (!resultsOnly || relative == "athlete.json")
             {
                 var athleteFolderName = Path.GetFileName(athleteFolder);
                 if (string.Equals(Path.GetFileNameWithoutExtension(fileName), athleteFolderName, StringComparison.OrdinalIgnoreCase) &&
@@ -196,9 +328,6 @@ internal class Program
                 }
             }
         }
-
-        // clean up
-        Directory.Delete(tempDir, recursive: true);
     }
 
     private static void PublishProfileImageAtomically(string sourcePath, string destinationPath)
