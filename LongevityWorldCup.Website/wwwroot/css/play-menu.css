@@ -2220,6 +2220,7 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .play-athlete-panel .play-autocomplete-wrapper,
     .play-athlete-panel .play-athlete-card .play-athlete-title {
         transition: none;
     }
@@ -3046,11 +3047,10 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
 }
 
 /* ===== Join in motion =====
-   Entering: the title rises on the stage, its accent rule draws, then the two
-   tracks rise out of the stage's edge one after the other. The foot only
-   fades, so the action dock always measures it in place. Hover lifts a track,
-   pressing its action gives way, and the chosen track holds the ring while the
-   other steps back as the apply flow takes over. */
+   The title rises and its accent rule draws. Both tracks and the footer
+   accept input immediately, so keep them still until a choice is made.
+   Hover highlights a track in place. The chosen track holds the ring
+   while the other steps back as the apply flow takes over. */
 .play-hub-main .play-join-card {
     transition:
         transform var(--lwc-duration-normal, 220ms) var(--lwc-ease, cubic-bezier(0.2, 0, 0, 1)),
@@ -3060,7 +3060,6 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
 
 .play-hub-main .play-join-card .play-join-card-actions .flow-action {
     transition:
-        transform var(--lwc-duration-fast, 140ms) var(--lwc-ease, cubic-bezier(0.2, 0, 0, 1)),
         background-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, cubic-bezier(0.2, 0, 0, 1)),
         border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, cubic-bezier(0.2, 0, 0, 1)),
         box-shadow var(--lwc-duration-fast, 140ms) var(--lwc-ease, cubic-bezier(0.2, 0, 0, 1));
@@ -3127,17 +3126,6 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
     .play-join-panel:not([hidden]) .play-join-head .play-join-intro {
         animation: play-join-fade 240ms var(--lwc-ease, cubic-bezier(0.2, 0, 0, 1)) 80ms both;
     }
-
-    .play-join-panel:not([hidden]) .play-join-card {
-        animation: play-join-tile-rise 300ms var(--lwc-ease, cubic-bezier(0.2, 0, 0, 1)) 90ms backwards;
-    }
-
-    .play-join-panel:not([hidden]) .play-join-card--pro {
-        animation-delay: 150ms;
-    }
-
-    /* The footer stays readable and stationary while its actions are measured
-       and moved into the shared dock. The title and track tiles own arrival. */
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3158,17 +3146,6 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
     from {
         opacity: 0;
         transform: translate3d(0, 0.35em, 0);
-    }
-
-    to {
-        opacity: 1;
-        transform: translate3d(0, 0, 0);
-    }
-}
-
-@keyframes play-join-tile-rise {
-    from {
-        transform: translate3d(0, 28px, 0);
     }
 
     to {
