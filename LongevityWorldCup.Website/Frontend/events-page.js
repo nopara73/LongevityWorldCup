@@ -3323,7 +3323,7 @@ const eventsPageAssets = document.currentScript.dataset;
                 return snapshot;
             });
         }
-        return ready.then(([events,athletes])=>scoped(()=>{
+        return ready.finally(() => window.LwcTouch?.waitForPress?.()).then(([events,athletes])=>scoped(()=>{
             if (!current()) return;
             const root=document.getElementById('events-root');
             const archive = JSON.parse(root?.dataset.archivedIdentities || '[]');

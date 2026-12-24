@@ -1299,6 +1299,7 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 if (window.scheduler?.yield) await window.scheduler.yield();
                 else await new Promise(resolve => setTimeout(resolve, 0));
             }
+            await window.LwcTouch?.waitForPress?.();
             // A pull refresh can finish before the initial request. Only the
             // latest load owns the visible board, including failure handling.
             if (athleteResultsLoadPromise !== currentLoadPromise) return;
@@ -1825,7 +1826,8 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
                 AOS.refresh();
             }
         })
-        .catch(error => {
+        .catch(async error => {
+            await window.LwcTouch?.waitForPress?.();
             if (athleteResultsLoadPromise !== currentLoadPromise) return;
             athleteResultsReady = false;
             athleteResultsLoadPromise = null;
