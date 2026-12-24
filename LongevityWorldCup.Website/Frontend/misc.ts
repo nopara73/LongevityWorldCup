@@ -843,6 +843,21 @@ function migrateGuessState(
     };
 }
 
+// Resolve a whole leaderboard against one snapshot. Legacy slug and portrait
+// migrations still apply in order, with at most one write for the batch.
+function readGuessStates(athletes: readonly unknown[]): (GuessMyAgeState | null)[] {
+    const store = readGuessStateStore();
+    if (athletes.length > 1 && !Object.keys(store).length) return athletes.map(() => null);
+    let changed = false;
+    const states = athletes.map(athlete => {
+        const migration = migrateGuessState(store, athlete);
+        if (migration.changed) changed = true;
+        return isRecord(migration.state) ? migration.state as unknown as GuessMyAgeState : null;
+    });
+    if (changed) writeGuessStateStore(store);
+    return states;
+}
+
 window.LwcGuessState = {
     shouldSkipAll() {
         try {
@@ -875,15 +890,9 @@ window.LwcGuessState = {
         return getGuessStateIdentity(athleteOrSlug).profileImageId;
     },
     get(athleteOrSlug) {
-        const store = readGuessStateStore();
-        const migration = migrateGuessState(store, athleteOrSlug);
-        if (migration.changed) {
-            writeGuessStateStore(store);
-        }
-        return isRecord(migration.state)
-            ? migration.state as unknown as GuessMyAgeState
-            : null;
+        return readGuessStates([athleteOrSlug])[0] ?? null;
     },
+    getMany: readGuessStates,
     set(athleteOrSlug, state) {
         const store = readGuessStateStore();
         const migration = migrateGuessState(store, athleteOrSlug);
@@ -1314,18 +1323,53 @@ window.calculateCompletedYearsAtDate = function (birthDate, atDate) {
     return year - birthDate.getUTCFullYear() - (atDate.getTime() < birthdayThisYear ? 1 : 0);
 }
 
-function setAthleteNameHtml(element: Element, html: string): void {
-    // Keep text and highlights in one inline formatting context inside the flex link.
+function setAthleteNameHighlights(element: Element, text: string, matches: { start: number; end: number }[]) {
+    // Keep the name in a single inline formatting context inside the flex link.
+    // Alternate plain text and highlights, including empty ends. Extending a
+    // match can then move its boundary without replacing any elements.
+    const parts: string[] = [];
+    let offset = 0;
+    for (const { start, end } of matches) {
+        parts.push(text.slice(offset, start), text.slice(start, end));
+        offset = end;
+    }
+    parts.push(text.slice(offset));
+
+    const current = element.firstElementChild;
+    if (element.childNodes.length === 1 && current?.classList.contains('athlete-name-content')
+        && current.childNodes.length === parts.length) {
+        const nodes = Array.from(current.childNodes, (part, i) => {
+            if (i % 2 === 0) return part;
+            return part instanceof Element && part.matches('span.highlight') && part.childNodes.length === 1
+                ? part.firstChild : null;
+        });
+        if (nodes.every((node): node is Text => node instanceof Text)) {
+            nodes.forEach((node, i) => {
+                const value = parts[i] ?? '';
+                if (node.data !== value) node.data = value;
+            });
+            return;
+        }
+    }
+
     const content = document.createElement('span');
     content.className = 'athlete-name-content';
-    content.innerHTML = html;
+    parts.forEach((value, i) => {
+        if (i % 2 === 0) content.append(document.createTextNode(value));
+        else {
+            const mark = document.createElement('span');
+            mark.className = 'highlight';
+            mark.textContent = value;
+            content.append(mark);
+        }
+    });
     element.replaceChildren(content);
 }
 
 window.removeAllHighlights = function (root = document) {
     root.querySelectorAll('.athlete-name').forEach(element => {
         if (!element.querySelector('.highlight')) return;
-        setAthleteNameHtml(element, escapeHTML(element.textContent));
+        setAthleteNameHighlights(element, element.textContent ?? '', []);
     });
 }
 
@@ -1391,26 +1435,7 @@ window.highlightText = function (element, searchTerms) {
         }
     });
 
-    // Build the highlighted HTML
-    let highlightedHTML = '';
-    let currentIndex = 0;
-
-    mergedIndices.forEach(match => {
-        // Append text before the match
-        highlightedHTML += escapeHTML(originalText.slice(currentIndex, match.start));
-
-        // Append the matched text with highlight
-        highlightedHTML += '<span class="highlight">' +
-            escapeHTML(originalText.slice(match.start, match.end)) +
-            '</span>';
-
-        currentIndex = match.end;
-    });
-
-    // Append any remaining text
-    highlightedHTML += escapeHTML(originalText.slice(currentIndex));
-
-    setAthleteNameHtml(element, highlightedHTML);
+    setAthleteNameHighlights(element, originalText, mergedIndices);
 }
 
 window.goBackOrHome = function () {

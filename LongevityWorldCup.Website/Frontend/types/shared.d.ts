@@ -446,6 +446,7 @@ interface LwcGuessStateApi {
     getAthleteSlug(athleteOrSlug: unknown): string;
     getProfileImageId(athleteOrSlug: unknown): string;
     get(athleteOrSlug: unknown): GuessMyAgeState | null;
+    getMany(athletes: readonly unknown[]): (GuessMyAgeState | null)[];
     set(athleteOrSlug: unknown, state: GuessMyAgeState): void;
     ensureSkipped(athleteOrSlug: unknown): GuessMyAgeState | null;
     ensureSkippedMany(athletes: readonly unknown[]): void;

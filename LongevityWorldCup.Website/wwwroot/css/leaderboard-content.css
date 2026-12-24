@@ -24,7 +24,7 @@
     .leaderboard tbody tr[data-lb-moved] > td.rank-td{ box-shadow:inset 3px 0 0 var(--lb-edge, transparent); }
     .leaderboard tbody tr[data-lb-moved="up"]{ --lb-edge:color-mix(in srgb, var(--lwc-success) 70%, transparent); }
     .leaderboard tbody tr[data-lb-moved="down"]{ --lb-edge:color-mix(in srgb, var(--lwc-danger) 35%, transparent); }
-    .leaderboard tbody tr:has(> td .rank[data-place="1"]) > td.rank-td{ box-shadow:inset 3px 0 0 var(--lwc-gold); }
+    .leaderboard tbody tr[id="rank-1"] > td.rank-td{ box-shadow:inset 3px 0 0 var(--lwc-gold); }
 }
 
 /* Flag teams share the selected clock and the leaderboard's filter rail. */
@@ -2566,11 +2566,11 @@
              white-space: nowrap;
          }
 
-         .leaderboard table tbody tr:has(.rank[data-place="1"]) { --row-metal: var(--lwc-gold); }
-         .leaderboard table tbody tr:has(.rank[data-place="2"]) { --row-metal: var(--lwc-silver); }
-         .leaderboard table tbody tr:has(.rank[data-place="3"]) { --row-metal: var(--lwc-bronze); }
+         .leaderboard table tbody tr[id="rank-1"] { --row-metal: var(--lwc-gold); }
+         .leaderboard table tbody tr[id="rank-2"] { --row-metal: var(--lwc-silver); }
+         .leaderboard table tbody tr[id="rank-3"] { --row-metal: var(--lwc-bronze); }
 
-         .leaderboard table tbody tr[data-athlete-name]:has(.rank[data-place]) {
+         .leaderboard table tbody tr[data-athlete-name]:is([id="rank-1"], [id="rank-2"], [id="rank-3"]) {
              background-image: linear-gradient(90deg, color-mix(in srgb, var(--row-metal) var(--medal-wash, 22%), transparent), transparent 62%);
          }
 
@@ -3351,6 +3351,9 @@
      .sidebar.expanded { display: flex; flex-direction: column; align-items: stretch; overflow: hidden; padding: var(--lwc-space-4) var(--lwc-space-4) 0; }
      .sidebar.expanded { padding-inline: min(var(--lwc-space-4), 16px); }
      .sidebar-panel { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; width: 100%; }
+     /* Counts still update as you type. Lay them out only when the drawer
+        is in use, including the closing transition. */
+     body:not(.sidebar-drawer-closing) .sidebar:not(.expanded) .sidebar-panel[inert] { display: none; }
      .sidebar .sidebar-heading,
      .sidebar:hover:not(.button-collapsed):not([aria-hidden="true"]) .sidebar-heading,
      .sidebar.expanded .sidebar-heading { position:static; flex:0 0 auto; width:100%; margin:0; padding-inline:0; }
