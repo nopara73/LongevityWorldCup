@@ -1,4 +1,6 @@
 using Microsoft.Playwright;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
@@ -193,9 +195,9 @@ public sealed partial class AthleteDialogFrameBrowserTests(
         var tile = mark.Locator(".fi-cyberspace");
         await Assertions.Expect(mark).ToHaveAttributeAsync("href", "/flag/cyberspace");
         await Assertions.Expect(mark).ToHaveCSSAsync("border-color", "rgba(0, 0, 0, 0)");
-        await Assertions.Expect(tile).ToHaveCSSAsync("outline-style", "dashed");
-        await Assertions.Expect(tile).ToHaveCSSAsync("opacity", "1");
-        await Assertions.Expect(tile).ToHaveCSSAsync("background-color", new System.Text.RegularExpressions.Regex(@"^rgb\("));
+        await Assertions.Expect(tile).ToHaveCSSAsync("background-image", new System.Text.RegularExpressions.Regex(@"/assets/flags/cyberspace\.svg"));
+        using var flag = Image.Load<Rgba32>(await tile.ScreenshotAsync());
+        Assert.Equal(new Rgba32(255, 255, 255), flag[flag.Width / 2, flag.Height / 2]);
     }
 
     [Theory]
