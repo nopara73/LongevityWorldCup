@@ -65,6 +65,7 @@ public sealed class PortraitCropBrowserTests(PlaywrightBrowserFixture browserFix
         var image = apply ? "cropperImage" : "changeProfileCropperImage";
         var save = page.Locator(apply ? "#cropButton" : "#changeProfileCropButton");
         var portrait = page.Locator(".lwc-crop-adjust");
+        await Assertions.Expect(save).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Escape");
         await page.EvaluateAsync("""
             apply => {
@@ -124,6 +125,17 @@ public sealed class PortraitCropBrowserTests(PlaywrightBrowserFixture browserFix
         await save.ClickAsync();
         await Assertions.Expect(portrait).ToBeFocusedAsync();
         await ReopenAsync();
+
+        // Moving on immediately after Cancel must win over any pending focus restoration.
+        var picker = page.Locator(apply ? "#uploadButton" : "#changeProfilePicButton");
+        await picker.EvaluateAsync("""
+            async button => {
+                document.querySelector('#cancelProfileCropButton, #changeProfileCancelButton').click();
+                button.focus();
+                await new Promise(requestAnimationFrame);
+            }
+            """);
+        await Assertions.Expect(picker).ToBeFocusedAsync();
     }
 
     [Theory]

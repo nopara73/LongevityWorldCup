@@ -2088,11 +2088,15 @@
         let isChangeProfileCropProcessing = false;
 
         function restoreProfileCropperFocus() {
-            if (profileCropperReturnFocus?.isConnected && !profileCropperReturnFocus.disabled) {
-                profileCropperReturnFocus.focus({ preventScroll: true });
-                profileCropperReturnFocus.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-                window.LwcFlowActionDock?.ensureClear?.(profileCropperReturnFocus, { margin: 16 });
-            }
+            const trigger = profileCropperReturnFocus;
+            if (!trigger?.isConnected || trigger.disabled) return;
+            // Return focus before the next key can move it to another control.
+            trigger.focus({ preventScroll: true });
+            requestAnimationFrame(() => {
+                if (document.activeElement !== trigger) return;
+                trigger.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                window.LwcFlowActionDock?.ensureClear?.(trigger, { margin: 16 });
+            });
         }
 
         function setProfileCropperBackgroundInert(shouldBeInert) {
@@ -2170,7 +2174,7 @@
             changeProfileInput.value = '';
             profileCameraInput.value = '';
 
-            if (restoreFocus) requestAnimationFrame(restoreProfileCropperFocus);
+            if (restoreFocus) restoreProfileCropperFocus();
         }
 
         cropperModal.addEventListener('keydown', event => {
@@ -2346,8 +2350,10 @@
 
                 // enable the “Submit Change Request” button now that there’s a new image
                 updateSubmitButtonState(changeProfileBtn);
-                closeChangeProfileCropperDialog();
+                closeChangeProfileCropperDialog({ restoreFocus: false });
+                // Re-saving replaces the crop. Restore focus once its button is visible again.
                 LwcPortraitCropper.land(cropWindow, newSrc, imgEl, activeCropper.snapshot, reopenProfileCrop);
+                restoreProfileCropperFocus();
             } catch (_) {
                 if (version !== profilePictureReadVersion || window.changeProfileCropper !== activeCropper) return;
                 cropFailed = true;
