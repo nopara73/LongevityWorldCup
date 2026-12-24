@@ -9,7 +9,9 @@ description: Review LWC application, result and profile-update emails. Verify at
 
 - Use [the glossary](../../../UBIQUITOUS_LANGUAGE.md) for competition terms. Use the Gmail connector for discovery, history, metadata and drafts, the in-app browser for sender selection and the bundled helper for ZIPs.
 - Record the current submission's Gmail `thread_id` as `expectedThreadId`. Saved-draft, send-result, and sent-message thread IDs must each equal it exactly. Recipient, subject, and `SENT` labels are insufficient. Never fall back to Compose, an unthreaded draft, or historical correspondence as the reply destination. Stop on missing/mismatched thread IDs; after a send, report the incident without claiming success or retrying without fresh approval.
-- Keep new or unapproved current submission messages `UNREAD` through review and approval. After an explicitly approved reply is sent and its exact thread is verified, mark only its automated LWC submission notice read if the reply is not answering an athlete-authored message. Actual athlete correspondence, uncertain message types, and failed/unverified sends stay `UNREAD`; verify/restore that state. Preserve previously approved read states of unchanged automated notices, including ledger-only reassessments. These are the only permitted label mutations; never archive, trash, remove other labels, or change related-history unread state.
+- Keep new submissions and payment notices `UNREAD` through review and approval. After an explicitly approved reply is sent and its sender and exact thread are verified, mark the automated LWC submission notice read unless the reply answered an athlete-authored message.
+- Automatically mark the matching automated LWC payment notice read once the payment is verified, recorded and resolved and the approved reply is verified sent. This applies even when replying to the athlete or when the notice arrives separately or later. Match the notice to the exact entry using its order, invoice or submission reference and the payment record. A shared thread or name alone is insufficient. Leave unresolved, disputed or ambiguous payments unread.
+- Apply `UNREAD` changes by individual message ID. Recheck and record each resulting state. Keep athlete correspondence, uncertain messages and notices for failed or unverified sends unread. Preserve previous read decisions on unchanged notices, including ledger-only reassessments. Leave all other labels and related history alone.
 - Never send, commit, or push without explicit approval of the prepared summary and draft. Preserve unrelated work and stage only accepted changes.
 - Keep temporary outputs and the private ledger in `.artifacts/`. Before any approval stop or blocked new-application handoff, move its untracked athlete folder to `.artifacts/pending-athlete-reviews/{folder_key}/` and verify it is absent from `wwwroot/athletes/`. Existing tracked athlete folders stay in place.
 
@@ -19,7 +21,7 @@ Default to all unread, unprocessed submission candidates, plus the latest ledger
 
 Search `is:unread -in:spam -in:trash` with each family:
 
-- Audit terms: `[LWC26]`, `Archive folder key`, `Payment due`, `Submitted biomarkers/results summary`.
+- Audit terms: `[LWC26]`, `Archive folder key`, `Payment due`, `Payment detected for submitted application`, `Submitted biomarkers/results summary`.
 - Update terms: `New biological age result received`, `Update profile request`, plus legacy `New biological age result posted` and `Profile update received`.
 - `filename:zip`.
 - LWC identity terms: `longevityworldcup`, `longevityworldcup.com`.
@@ -37,6 +39,8 @@ No matching unread messages and no eligible ledger reassessments means no unproc
 ## Ledger and Related History
 
 Before heavy work, check `.artifacts/lwc-submission-processing-ledger.jsonl`; never commit it. Use the latest entry per athlete/thread. Skip only general next/all candidates whose thread and latest message ID/date prove unchanged since review. Missing, malformed, or ambiguous entries require inspection. New messages, ZIPs, payment/context emails, or an explicit named request require reprocessing. Report skips briefly and continue.
+
+Before skipping a finalized entry with an unread automated payment notice, check the recorded payment and the verified sent reply against Gmail. If the notice matches that handled payment, mark it read, verify and record its message ID and state. Do not reopen the review, book the payment again or send another email. Investigate genuinely new or conflicting payment facts separately.
 
 Prior payment-blocked/unverified cases need one complete proof review if that was previously skipped. Once proofs otherwise support acceptance, reassess payment under the reasonable-confidence rule even when Gmail is unchanged or the automated notice is read: payment can arrive without email. Use a focused read-only provider check when needed. If confirmed proof blockers remain, defer payment requests/rechecks until new evidence or user direction; unchanged pending proof/security requests retain the normal skip rule. Record proof-review completeness, proof blockers, payment deferral, and any approved read-state change.
 
@@ -209,5 +213,5 @@ For either email branch:
 
 1. Re-read the current submission anchor and approved draft. Require its thread ID to equal `expectedThreadId`; recheck `From`, recipient, subject, and body before sending.
 2. Send and verify both send-result and sent-message thread IDs against `expectedThreadId`. On mismatch, report the incident and stop without retrying or claiming success.
-3. Apply the [read-state rule](#operating-invariants). Report all four thread IDs, sender, send status and verified read/unread states or restorations.
+3. Apply the [read-state rule](#operating-invariants) separately to the submission, any matching payment notice and athlete correspondence. Report all four thread IDs, sender, send status and verified read/unread states or restorations.
 4. For accepted changes, append the finalized ledger entry and report commit, pushed branch, and profile URL. For security-only sending, confirm no repository/ledger change and that processing remains pending athlete confirmation.

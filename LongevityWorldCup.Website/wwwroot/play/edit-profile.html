@@ -50,14 +50,15 @@
 
         /* Banner: the same reveal scene as the apply flow's picture stage. */
         .edit-profile-visual {
+            --edit-portrait-left: var(--edit-card-pad);
             position: relative;
             width: 100%;
             aspect-ratio: 2172 / 724;
             margin: 0;
             border-radius: calc(var(--edit-card-radius) - 1px) calc(var(--edit-card-radius) - 1px) 0 0;
             background-color: var(--lwc-surface-muted, #eef2f5);
-            background-image: url("/assets/content-images/apply-reveal.jpg");
-            background-image: image-set(url("/assets/content-images/apply-reveal.webp") type("image/webp"), url("/assets/content-images/apply-reveal.jpg") type("image/jpeg"));
+            background-image: url("{{ASSET_APPLY_REVEAL_JPEG}}");
+            background-image: image-set(url("{{ASSET_APPLY_REVEAL_WEBP}}") type("image/webp"), url("{{ASSET_APPLY_REVEAL_JPEG}}") type("image/jpeg"));
             background-position: center 35%;
             background-repeat: no-repeat;
             background-size: cover;
@@ -67,7 +68,7 @@
         /* The portrait sits on the banner's lower edge, like a profile header. */
         .edit-profile-visual > picture {
             position: absolute;
-            left: var(--edit-card-pad);
+            left: var(--edit-portrait-left);
             bottom: calc(-1 * var(--edit-portrait-overhang));
             z-index: 1;
             display: block;
@@ -100,11 +101,79 @@
             border-color: var(--lwc-accent, #087685);
         }
 
-        /* Head: the picture's actions share the portrait's overhang; the name follows. */
+        .edit-profile-flag {
+            position: absolute;
+            left: calc(var(--edit-portrait-left) - 2px);
+            bottom: calc(4px - var(--edit-portrait-overhang));
+            z-index: 2;
+            display: inline-flex;
+            overflow: hidden;
+            border: 2px solid var(--lwc-surface, #fff);
+            border-radius: 6px;
+            font-size: 1.35rem;
+            line-height: 0;
+            box-shadow: var(--lwc-shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.08));
+            transition: border-color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+        }
+
+        .edit-profile-flag .fi {
+            display: block;
+            width: 1.3333em;
+            height: 1em;
+            line-height: 0;
+        }
+
+        .edit-profile-card:has(.is-changed #flagDisplayInput) .edit-profile-flag {
+            border-color: var(--lwc-accent, #087685);
+        }
+
+        .edit-profile-flag[hidden],
+        .edit-profile-quote[hidden] {
+            display: none;
+        }
+
+        .edit-profile-quote {
+            grid-area: quote;
+            display: -webkit-box;
+            box-sizing: border-box;
+            max-width: 34rem;
+            margin: 0.35rem 0 0;
+            overflow: hidden;
+            color: var(--lwc-muted);
+            font-size: 0.95rem;
+            line-height: 1.5;
+            overflow-wrap: anywhere;
+            white-space: pre-line;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 3;
+            line-clamp: 3;
+        }
+
+        .edit-profile-quote::before {
+            content: "\201C" / "";
+            display: inline-block;
+            height: 0.6em;
+            contain: paint;
+            margin-right: 0.2em;
+            color: var(--lwc-border-strong, var(--lwc-muted));
+            font-family: Georgia, "Times New Roman", serif;
+            font-size: 1.9em;
+            line-height: 1;
+            vertical-align: middle;
+            transition: color var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+        }
+
+        .edit-profile-card:has(.is-changed #whyDisplayInput) .edit-profile-quote::before {
+            color: var(--lwc-accent, #087685);
+        }
+
+        /* On wide cards the quote spans the name and the picture action. */
         .edit-profile-head {
             display: grid;
             grid-template-columns: var(--edit-portrait-size) minmax(0, 1fr) auto;
-            grid-template-areas: ". title photo";
+            grid-template-areas:
+                ". title photo"
+                ". quote quote";
             align-items: center;
             column-gap: 1rem;
             padding: 0 var(--edit-card-pad) var(--edit-card-pad);
@@ -181,19 +250,35 @@
             text-transform: uppercase;
         }
 
-        /* Narrow cards and touch screens: the name takes the overhang's side,
-           and the picture's sources fill the row under it. */
+        /* Stack the portrait, name and quote above both picture actions. */
         @container edit-profile-card (max-width: 34rem) {
+            .edit-profile-visual {
+                --edit-portrait-left: calc(50% - var(--edit-portrait-size) / 2);
+            }
+
             .edit-profile-head {
                 grid-template-columns: minmax(0, 1fr);
                 grid-template-areas:
                     "title"
+                    "quote"
                     "photo";
                 padding-top: var(--edit-portrait-overhang);
             }
 
+            #changeProfilePicButtonError {
+                justify-self: start;
+            }
+
             .edit-profile-head > .edit-profile-title {
                 margin-top: 0.85rem;
+                text-align: center;
+            }
+
+            .edit-profile-quote {
+                justify-self: center;
+                margin-top: 0.4rem;
+                text-align: center;
+                text-wrap: balance;
             }
 
             #changeProfilePicWrapper {
@@ -231,16 +316,33 @@
                 display: inline-flex;
             }
 
+            .edit-profile-visual {
+                --edit-portrait-left: calc(50% - var(--edit-portrait-size) / 2);
+            }
+
             .edit-profile-head {
                 grid-template-columns: minmax(0, 1fr);
                 grid-template-areas:
                     "title"
+                    "quote"
                     "photo";
                 padding-top: var(--edit-portrait-overhang);
             }
 
+            #changeProfilePicButtonError {
+                justify-self: start;
+            }
+
             .edit-profile-head > .edit-profile-title {
                 margin-top: 0.85rem;
+                text-align: center;
+            }
+
+            .edit-profile-quote {
+                justify-self: center;
+                margin-top: 0.4rem;
+                text-align: center;
+                text-wrap: balance;
             }
 
             #changeProfilePicWrapper {
@@ -716,8 +818,7 @@
             }
         }
 
-        /* Laptop-height windows keep the banner, every field and the band
-           in the first screen. */
+        /* Leave room for the quote and both previous values on laptops. */
         @media (min-width: 761px) and (max-height: 920px) {
             .edit-profile-main {
                 --edit-card-pad: 18px;
@@ -726,7 +827,7 @@
             }
 
             .edit-profile-visual {
-                aspect-ratio: 4 / 1;
+                aspect-ratio: 5 / 1;
             }
 
             .edit-profile-head > .edit-profile-title {
@@ -786,7 +887,6 @@
 
         /* ===== Cropper: a small card in the same language ===== */
         #changeProfileCropperModal {
-            display: none;
             position: fixed;
             top: 50%;
             left: 50%;
@@ -806,6 +906,10 @@
             align-items: stretch;
             gap: 0;
             overscroll-behavior: contain;
+        }
+
+        #changeProfileCropperModal:not([hidden]) {
+            display: flex;
         }
 
         .cropper-dialog-title {
@@ -864,7 +968,7 @@
 
         #changeProfileCropperModal .options-container {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, max(10rem, 40%)), 1fr));
             gap: 0.65rem;
             width: 100%;
             max-width: none;
@@ -902,17 +1006,50 @@
             }
         }
 
-        @media (min-width: 640px) and (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {
-            #changeProfileCropperModal {
-                max-height: calc(100dvh - 0.75rem);
+        @media (max-width: 240px) {
+            #changeProfileCropperModal .cropper-dialog-title,
+            #changeProfileCropperModal .options-container {
+                padding: 8px;
             }
 
-            .cropper-dialog-title {
-                padding-block: 0.6rem;
+            #changeProfileCropperModal .option-button {
+                min-height: 44px;
+                padding: 6px 8px;
+            }
+        }
+
+        @media (min-width: 480px) and (max-height: 480px) and (orientation: landscape) {
+            /* Keep the photo and controls side by side when height is scarce. */
+            #changeProfileCropperModal:not([hidden]) {
+                display: grid;
+                grid-template-columns: 45% 55%;
+                grid-template-rows: auto minmax(100px, 1fr);
+                width: min(100% - 12px, 720px);
+                height: min(100dvh - 12px, 400px);
+                max-height: none;
+            }
+
+            #changeProfileCropperModal .cropper-dialog-title {
+                padding: 8px;
+            }
+
+            #changeProfileCropperModal:not([hidden]) .profile-crop-stage {
+                height: auto;
             }
 
             #changeProfileCropperModal .options-container {
-                padding-block: 0.6rem;
+                grid-area: 1 / 2 / 3 / 3;
+                grid-template-columns: 1fr;
+                align-content: safe center;
+                gap: 8px;
+                padding: 8px;
+                border-top: 0;
+                border-left: 1px solid var(--lwc-border);
+            }
+
+            #changeProfileCropperModal .option-button {
+                min-height: 44px;
+                padding: 6px 8px;
             }
         }
 
@@ -1010,7 +1147,9 @@
         .profile-change-count[hidden], .profile-field-was[hidden] { display: none; }
 
         @media (prefers-reduced-motion: reduce) {
-            #editOptionsGroup .niceInputFieldDisplayWrapper::before { transition: none; }
+            #editOptionsGroup .niceInputFieldDisplayWrapper::before,
+            .edit-profile-flag,
+            .edit-profile-quote::before { transition: none; }
         }
     </style>
     <link rel="stylesheet" href="{{ASSET_FLAG_FIELD_CSS}}">
@@ -1026,11 +1165,13 @@
                     <source srcset="{{ASSET_PLAY_ATHLETE_PLACEHOLDER_JPEG}}" type="image/jpeg">
                     <img src="{{ASSET_PLAY_ATHLETE_PLACEHOLDER_JPEG}}" alt="Headshot" class="illustration" width="1024" height="1024" loading="lazy" decoding="async">
                 </picture>
+                <span class="edit-profile-flag" aria-hidden="true" hidden></span>
             </div>
             <div class="edit-profile-head">
                 <h1 id="character-title" class="edit-profile-title">Edit athlete profile</h1>
+                <p class="edit-profile-quote" hidden></p>
                 <div id="changeProfilePicWrapper" class="options-container flow-action-stack flow-action-stack--flush">
-                    <button type="button" id="takeProfileSelfieButton" class="option-button grey flow-action flow-action--secondary">
+                    <button type="button" id="takeProfileSelfieButton" class="option-button grey flow-action flow-action--secondary" aria-describedby="changeProfilePicButtonError">
                         <span class="flow-action__label">Take selfie</span><i class="fa fa-camera" aria-hidden="true"></i>
                     </button>
                     <span class="upload-choice-divider" aria-hidden="true">or</span>
@@ -1043,7 +1184,7 @@
                         <i class="fas fa-undo" aria-hidden="true"></i>
                     </button>
                 </div>
-                <span id="changeProfilePicButtonError" class="error-message" aria-live="polite" hidden></span>
+                <span id="changeProfilePicButtonError" class="error-message upload-problem" aria-live="polite" hidden></span>
             </div>
             <div class="edit-profile-body">
                 <div id="editOptionsGroup">
@@ -1153,7 +1294,8 @@
             <span class="crop-loading" aria-hidden="true"><i class="fas fa-spinner fa-spin"></i></span>
         </div>
         <div class="options-container flow-action-stack flow-action-stack--flush">
-            <button type="button" id="changeProfileCropButton" class="option-button green flow-action">
+            <span id="changeProfileCropError" class="error-message upload-problem" aria-live="polite" hidden></span>
+            <button type="button" id="changeProfileCropButton" class="option-button green flow-action" aria-describedby="changeProfileCropError">
                 <span class="flow-action__label">Crop and save</span>
             </button>
             <button type="button" id="changeProfileCancelButton" class="option-button grey flow-action flow-action--secondary">
@@ -1162,6 +1304,7 @@
         </div>
     </div>
     <!--FOOTER-->
+    <script src="{{ASSET_EDIT_PROFILE_TARGET_JS}}"></script>
     <script>
         let isEditProfileSubmitting = false;
         const profileFieldValidation = new Map();
@@ -1331,21 +1474,7 @@
             void window.focusProfileImageRecovery(upload, document.getElementById('changeProfilePicButtonError'));
         }
 
-        try {
-            const selectedAthleteJson = getSessionItem('selectedAthlete');
-            originalAthlete = selectedAthleteJson ? JSON.parse(selectedAthleteJson) : null;
-        } catch {
-            originalAthlete = null;
-        }
-
-        if (!isValidSelectedAthlete(originalAthlete)) {
-            removeSessionItem('selectedAthlete');
-            clearProfileDraft();
-            window.location.replace('/select-athlete');
-            originalAthlete = {};
-        }
-
-        const athlete = restoreProfileDraft(originalAthlete);
+        let athlete;
 
         function getAthleteDisplayName() {
             if (typeof athlete?.DisplayName === 'string' && athlete.DisplayName.trim()) {
@@ -1354,13 +1483,6 @@
 
             return typeof athlete?.Name === 'string' ? athlete.Name : '';
         }
-
-        // now that athlete is chosen, normalize PersonalLink on each
-        [originalAthlete, athlete].forEach(a => {
-            if (a.PersonalLink === null || a.PersonalLink === 'null') {
-                a.PersonalLink = '';
-            }
-        });
 
         function profileRequest(accountEmail) {
             return {
@@ -1421,6 +1543,16 @@
 
         document.addEventListener('DOMContentLoaded', () => window.LwcInitialView.run(async function () {
             await window.modulesReady;
+            originalAthlete = await resolveEditProfileAthlete();
+            if (!isValidSelectedAthlete(originalAthlete)) {
+                window.location.replace('/select-athlete');
+                return;
+            }
+            athlete = restoreProfileDraft(originalAthlete);
+            for (const profile of [originalAthlete, athlete]) {
+                if (profile.PersonalLink === null || profile.PersonalLink === 'null') profile.PersonalLink = '';
+            }
+
             const pendingSubmission = window.getPendingApplicationSubmission('edit-request');
             if (pendingSubmission && pendingSubmission.applicantName === originalAthlete.Name) {
                 showLoading();
@@ -1736,42 +1868,46 @@
             if (isValidSelectedAthlete(originalAthlete)) window.LwcInitialView.complete();
         }));
 
-        function setProfilePictureValue(value) {
+        function setProfilePictureValue(value, onRestore) {
             const image = document.querySelector('.edit-profile-visual .illustration');
             const placeholder = document.querySelector('meta[name="lwc-athlete-placeholder"]').content;
             athlete.ProfilePic = normalizeEditText(value);
             const source = athlete.ProfilePic || placeholder;
+            const changed = image.dataset.profilePicValue !== athlete.ProfilePic;
             image.dataset.profilePicValue = athlete.ProfilePic;
             const request = String((Number(image.dataset.profilePicRequest) || 0) + 1);
             image.dataset.profilePicRequest = request;
             if (image.getAttribute('src') === source && image.complete && image.naturalWidth) return;
-            if (image.getAttribute('src') !== placeholder) image.src = placeholder;
-            if (source === placeholder) return;
-            if (source.startsWith('data:')) {
-                image.src = source;
-                return;
+
+            // Only explicit restores animate. Initial loads stay quiet and a crop has its own flight.
+            function show(src) {
+                if (image.getAttribute('src') !== src) image.src = src;
+                if (changed) onRestore?.(image);
             }
+            if (source === placeholder || source.startsWith('data:')) return show(source);
             // Keep the versioned fallback when a stored URL names that same asset.
             try {
                 const requestedUrl = new URL(source, location.href);
                 const placeholderUrl = new URL(placeholder, location.href);
-                if (requestedUrl.origin === placeholderUrl.origin && requestedUrl.pathname === placeholderUrl.pathname) return;
+                if (requestedUrl.origin === placeholderUrl.origin && requestedUrl.pathname === placeholderUrl.pathname) return show(placeholder);
             } catch (_) { }
             // Keep a decoded placeholder while the requested photo arrives.
             // A late load must not overwrite a crop, restore, reset or undo.
+            if (image.getAttribute('src') !== placeholder) image.src = placeholder;
             const preview = new Image();
             preview.src = source;
             preview.decode().then(() => {
                 if (image.isConnected && image.dataset.profilePicRequest === request
-                    && image.getAttribute('src') === placeholder) image.src = source;
+                    && image.getAttribute('src') === placeholder) show(source);
             }).catch(() => {});
         }
 
         function restoreProfilePicToOriginal() {
-            setProfilePictureValue(originalAthlete.ProfilePic);
+            setProfilePictureValue(originalAthlete.ProfilePic, window.LwcEditProfileHead?.restorePortrait);
             const restoreButton = document.getElementById('restoreProfilePicButton');
             if (document.activeElement === restoreButton) changeProfileBtn.focus({ preventScroll: true });
             restoreButton.style.display = 'none';
+            setProfileFieldError('changeProfilePicButton', '');
             // go back to “nothing changed,” so disable submit again
             updateSubmitButtonState();
         }
@@ -1940,6 +2076,8 @@
         const modalOverlay = document.getElementById('modalOverlay');
         const cropBtn = document.getElementById('changeProfileCropButton');
         const cancelBtn = document.getElementById('changeProfileCancelButton');
+        const pictureError = document.getElementById('changeProfilePicButtonError');
+        const cropError = document.getElementById('changeProfileCropError');
         const profileCropperBackgroundState = new Map();
         let profileCropperReturnFocus = changeProfileBtn;
         let isChangeProfileCropProcessing = false;
@@ -1996,7 +2134,6 @@
 
         function openChangeProfileCropperDialog() {
             cropperModal.hidden = false;
-            cropperModal.style.display = 'flex';
             modalOverlay.hidden = false;
             modalOverlay.style.display = 'block';
             document.body.classList.add('no-scroll');
@@ -2012,13 +2149,13 @@
         function closeChangeProfileCropperDialog({ destroyCropper = true, restoreFocus = true } = {}) {
             ++profilePictureReadVersion;
             cropperImage.onerror = null;
+            window.clearUploadProblem(cropError);
             if (destroyCropper && window.changeProfileCropper) {
                 try { window.changeProfileCropper.destroy(); } catch (_) { }
             }
             window.changeProfileCropper = null;
             LwcUploadPhoto.setCropImage(cropperImage, null);
             cropperModal.hidden = true;
-            cropperModal.style.display = 'none';
             cropperModal.removeAttribute('aria-busy');
             cropperStage.removeAttribute('aria-busy');
             modalOverlay.hidden = true;
@@ -2097,19 +2234,19 @@
             profileCropperReturnFocus = input === profileCameraInput ? takeProfileSelfieBtn : changeProfileBtn;
             input.value = '';
             if (!isSupportedProfilePictureFile(file)) {
-                customAlert('Profile picture must be an image file.')
-                    .then(restoreProfileCropperFocus);
+                window.showUploadProblem(profileCropperReturnFocus, pictureError, 'Profile picture must be an image file.');
                 return;
             }
 
             if (isChangeProfileCropProcessing || isEditProfileSubmitting) return;
+            // A picture the site rejected still has to be replaced.
+            setProfileFieldError('changeProfilePicButton', rejectedProfilePicture === null ? '' : 'Please choose your photo again.');
             const version = ++profilePictureReadVersion;
             const failProfilePicture = () => {
                 if (version !== profilePictureReadVersion) return;
                 closeChangeProfileCropperDialog({ restoreFocus: false });
-                const failedVersion = profilePictureReadVersion;
-                customAlert(LwcUploadPhoto.isHeic(file) ? LwcUploadPhoto.recovery : 'Profile picture upload failed. Please try another image.')
-                    .then(() => { if (failedVersion === profilePictureReadVersion) restoreProfileCropperFocus(); });
+                window.showUploadProblem(profileCropperReturnFocus, pictureError,
+                    LwcUploadPhoto.isHeic(file) ? LwcUploadPhoto.recovery : 'Profile picture upload failed. Please try another image.');
             };
             try {
                 // Claim the edit before decoding a phone photo. The previous
@@ -2156,8 +2293,10 @@
             const activeCropper = window.changeProfileCropper;
             if (isChangeProfileCropProcessing || !activeCropper?.ready) return;
             const version = profilePictureReadVersion;
+            let cropFailed = false;
 
             isChangeProfileCropProcessing = true;
+            window.clearUploadProblem(cropError);
             cropperModal.setAttribute('aria-busy', 'true');
             cropBtn.disabled = true;
             cancelBtn.disabled = true;
@@ -2169,9 +2308,7 @@
                 });
                 if (version !== profilePictureReadVersion || window.changeProfileCropper !== activeCropper) return;
                 if (!canvas || canvas.width <= 0 || canvas.height <= 0) {
-                    closeChangeProfileCropperDialog({ restoreFocus: false });
-                    customAlert('Profile picture crop failed. Please try another image.')
-                        .then(restoreProfileCropperFocus);
+                    cropFailed = true;
                     return;
                 }
                 const raw = canvas.toDataURL('image/png');
@@ -2198,14 +2335,17 @@
                 LwcPortraitCropper.land(cropWindow, newSrc, imgEl);
             } catch (_) {
                 if (version !== profilePictureReadVersion || window.changeProfileCropper !== activeCropper) return;
-                closeChangeProfileCropperDialog({ restoreFocus: false });
-                customAlert('Profile picture crop failed. Please try another image.')
-                    .then(restoreProfileCropperFocus);
+                cropFailed = true;
             } finally {
                 isChangeProfileCropProcessing = false;
                 cropperModal.removeAttribute('aria-busy');
                 cropBtn.disabled = false;
                 cancelBtn.disabled = false;
+                if (cropFailed) {
+                    // Keep the framing: the crop can be tried again or cancelled here.
+                    activeCropper.enable();
+                    window.showUploadProblem(cropBtn, cropError, 'Profile picture crop failed. Please try another image.');
+                }
             }
         });
         cancelBtn.addEventListener('click', () => {
@@ -2261,6 +2401,7 @@
                 document.getElementById(field.restoreId).style.display = isChanged ? 'inline-flex' : 'none';
                 return isChanged;
             });
+            window.LwcEditProfileHead?.update(athlete);
             updateProfileComparisons(changed);
             const anyChanged = changed.length > 0;
             if (rejectedProfilePicture !== null && athlete.ProfilePic !== rejectedProfilePicture.value) {
@@ -2308,7 +2449,7 @@
         function applyProfileDraftValues(values) {
             profileFieldValidation.forEach(controller => controller.reset());
             getProfileEditFields().forEach(field => {
-                if (field.key === 'ProfilePic') setProfilePictureValue(values[field.key].value);
+                if (field.key === 'ProfilePic') setProfilePictureValue(values[field.key].value, window.LwcEditProfileHead?.restorePortrait);
                 else document.getElementById(field.id).value = values[field.key].value;
                 if (document.getElementById(field.id + 'Error')) setProfileFieldError(field.id, values[field.key].error || '');
             });
@@ -2344,6 +2485,7 @@
         function setProfileFieldError(id, message) {
             const input = document.getElementById(id);
             const feedback = document.getElementById(id + 'Error');
+            if (id === 'changeProfilePicButton') window.clearUploadProblem(feedback);
             input.setAttribute('aria-invalid', message ? 'true' : 'false');
             feedback.hidden = !message;
             if (feedback.textContent !== message) feedback.textContent = message;
@@ -2416,6 +2558,7 @@
             return setProfileFieldError('whyDisplayInput', v ? '' : 'Enter your motivation.');
         }
     </script>
+    <script src="{{ASSET_EDIT_PROFILE_HEAD_JS}}"></script>
     <script src="{{ASSET_CROPPER_LIBRARY_JS}}" integrity="sha384-q877KRoDGCc9TE0/aHg20sWS2aLAr60y01aKWeVzpJhbJh90PH+lt1GmABR1GOdz" defer></script>
     <script src="{{ASSET_UPLOAD_PHOTO_JS}}" data-decoder="{{ASSET_HEIC_DECODER_JS}}"></script>
     <script src="{{ASSET_PORTRAIT_CROPPER_JS}}" defer></script>

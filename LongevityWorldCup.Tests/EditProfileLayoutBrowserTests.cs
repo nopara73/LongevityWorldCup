@@ -35,10 +35,14 @@ public sealed class EditProfileLayoutBrowserTests(
             }
             """, encodingFailure);
         await page.Locator("#changeProfileCropButton").ClickAsync();
-        await Assertions.Expect(page.Locator("#custom-alert-message")).ToContainTextAsync("Profile picture crop failed.");
+        await Assertions.Expect(page.Locator("#changeProfileCropError")).ToContainTextAsync("Profile picture crop failed.");
+        await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#changeProfileCropButton")).ToBeFocusedAsync();
         Assert.Equal(before, await page.EvaluateAsync<string>("() => JSON.stringify(athlete)"));
-        await page.Locator("#custom-alert-close").ClickAsync();
+        await page.Locator("#changeProfileCancelButton").ClickAsync();
+        await Assertions.Expect(page.Locator("#changeProfileCropperModal")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#changeProfilePicButton")).ToBeFocusedAsync();
+        Assert.Equal(before, await page.EvaluateAsync<string>("() => JSON.stringify(athlete)"));
     }
 
     [Fact]
@@ -73,8 +77,54 @@ public sealed class EditProfileLayoutBrowserTests(
         Assert.StartsWith("data:image/", await page.EvaluateAsync<string>("() => athlete.ProfilePic"));
     }
 
-    [Fact]
-    public async Task UnreadablePortrait_PreservesTheDraftAndAllowsAnotherImage()
+    [Theory]
+    [InlineData(568, 320, 200)]
+    [InlineData(195, 422, 100)]
+    public async Task FailedCrop_CompactViewKeepsFramingAndBothCommandsInReach(int width, int height, int textPercent)
+    {
+        await using var context = await CreateContextAsync(width, height);
+        var page = await OpenEditorAsync(context);
+        await page.EvaluateAsync("percent => document.documentElement.style.fontSize = percent + '%'", textPercent);
+        var webRoot = App.Services.GetRequiredService<IWebHostEnvironment>().WebRootPath;
+        await page.Locator("#profilePicInputModal").SetInputFilesAsync(
+            Path.Combine(webRoot, "assets", "content-images", "play-athlete-placeholder.jpg"));
+        var save = page.Locator("#changeProfileCropButton");
+        await Assertions.Expect(save).ToBeEnabledAsync();
+        await page.EvaluateAsync("""
+            () => {
+                const crop = window.changeProfileCropper;
+                crop.setData({ x: 110, y: 150, width: 610, height: 610 });
+                window.frameBefore = crop.getData();
+                const original = crop.toCanvas;
+                crop.toCanvas = async () => { crop.toCanvas = original; return null; };
+            }
+            """);
+        await save.ClickAsync();
+        await Assertions.Expect(page.Locator("#changeProfileCropError")).ToBeVisibleAsync();
+        await Assertions.Expect(save).ToBeFocusedAsync();
+        await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        Assert.True(await page.Locator("#changeProfileCropperModal").EvaluateAsync<bool>("""
+            dialog => {
+                const frame = window.changeProfileCropper.getData();
+                const stage = dialog.querySelector('.profile-crop-stage').getBoundingClientRect();
+                return dialog.scrollHeight <= dialog.clientHeight + 1 && dialog.scrollWidth <= dialog.clientWidth + 1
+                    && (innerWidth < innerHeight || stage.bottom >= dialog.getBoundingClientRect().bottom - 2)
+                    && Object.keys(frame).every(key => Math.abs(frame[key] - window.frameBefore[key]) < 1);
+            }
+            """));
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator("#changeProfileCancelButton")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#changeProfileCropperModal")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#changeProfileCropError")).ToBeEmptyAsync();
+        Assert.StartsWith("data:image/", await page.EvaluateAsync<string>("() => athlete.ProfilePic"));
+    }
+
+    [Theory]
+    [InlineData("unreadable.png", "image/png", "Profile picture upload failed.")]
+    [InlineData("notes.txt", "text/plain", "Profile picture must be an image file.")]
+    public async Task UnreadablePortrait_PreservesTheDraftAndAllowsAnotherImage(string name, string type, string reason)
     {
         await using var context = await CreateContextAsync(390, 844, dark: true);
         var page = await OpenEditorAsync(context);
@@ -82,10 +132,11 @@ public sealed class EditProfileLayoutBrowserTests(
         var before = await page.Locator(".edit-profile-visual .illustration").GetAttributeAsync("src");
         await page.Locator("#profilePicInputModal").SetInputFilesAsync(new FilePayload
         {
-            Name = "unreadable.png", MimeType = "image/png", Buffer = "not image bytes"u8.ToArray()
+            Name = name, MimeType = type, Buffer = "not image bytes"u8.ToArray()
         });
-        await Assertions.Expect(page.Locator("#custom-alert-message")).ToContainTextAsync("Profile picture upload failed.");
-        await page.Locator("#custom-alert-close").ClickAsync();
+        await Assertions.Expect(page.Locator("#changeProfilePicButtonError")).ToContainTextAsync(reason);
+        await Assertions.Expect(page.Locator("#changeProfilePicButton")).ToHaveAttributeAsync("aria-invalid", "true");
+        await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#changeProfileCropperModal")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#changeProfilePicButton")).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator("#whyDisplayInput")).ToHaveValueAsync("Keep this unsent motivation.");
@@ -96,6 +147,8 @@ public sealed class EditProfileLayoutBrowserTests(
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(page.Locator("#changeProfileCropperModal")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#changeProfilePicButton")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#changeProfilePicButton")).ToHaveAttributeAsync("aria-invalid", "false");
+        await Assertions.Expect(page.Locator("#changeProfilePicButtonError")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#whyDisplayInput")).ToHaveValueAsync("Keep this unsent motivation.");
         Assert.Equal(before, await page.Locator(".edit-profile-visual .illustration").GetAttributeAsync("src"));
     }
@@ -260,7 +313,7 @@ public sealed class EditProfileLayoutBrowserTests(
                 if (!card) return [];
                 const portrait = document.querySelector('.edit-profile-visual').getBoundingClientRect();
                 const action = document.getElementById('takeProfileSelfieButton').getBoundingClientRect();
-                const title = document.getElementById('character-title').getBoundingClientRect();
+                const title = (document.querySelector('.edit-profile-quote:not([hidden])') || document.getElementById('character-title')).getBoundingClientRect();
                 const fields = document.getElementById('editOptionsGroup').getBoundingClientRect();
                 return [portrait.top - card.top, action.top - title.bottom, fields.top - action.bottom,
                     card.left, innerWidth - card.right, portrait.width / portrait.height];
@@ -268,7 +321,7 @@ public sealed class EditProfileLayoutBrowserTests(
             """);
         Assert.True(layout.Length > 0, $"{width}px: the editor should be one .edit-profile-card.");
         Assert.InRange(layout[0], 0, 2);
-        Assert.True(layout[1] is > 0 and < 32, $"{width}px: Take selfie should sit directly under the athlete's name.");
+        Assert.True(layout[1] is > 0 and < 32, $"{width}px: Take selfie should sit directly under the athlete's name and quote.");
         Assert.True(layout[2] > 0, $"{width}px: the fields should follow the picture's actions.");
         Assert.True(layout[3] >= 8 && layout[4] >= 8, $"{width}px: the card should keep a gutter.");
         Assert.True(layout[5] > 1.3, $"{width}px: the banner should be a wide header, not a tall square ({layout[5]:F2}).");

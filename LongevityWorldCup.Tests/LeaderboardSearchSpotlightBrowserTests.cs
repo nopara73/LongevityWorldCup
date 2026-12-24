@@ -62,6 +62,44 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
         await Assertions.Expect(page.Locator(".search-reason, .is-search-hit, .is-search-value")).ToHaveCountAsync(0);
     }
 
+    [Theory]
+    [InlineData("siim lands", "Siim Land", "Siim", "Land")]
+    [InlineData("lustgarden", "Michael Lustgarten, PhD", "Lustgarten")]
+    [InlineData("matrin helstb", "Martin Helstáb", "Martin", "Helstáb")]
+    public async Task MisspelledName_FindsTheAthleteAndLightsUpTheNameItWasReadAs(string query, string name, params string[] lit)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await OpenAsync(context, "");
+        var search = page.Locator("#athleteSearch");
+        var names = page.Locator(Rows + ":visible .athlete-name");
+        await search.FillAsync(query);
+        await Assertions.Expect(names).ToHaveTextAsync([name]);
+        Assert.Equal(lit, await names.Locator(".highlight").AllTextContentsAsync());
+        await Assertions.Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("search=" + query.Replace(" ", "\\+") + "$"));
+
+        await search.FillAsync("qwerty nobody");
+        await Assertions.Expect(names).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator(".no-results-empty-state")).ToBeVisibleAsync();
+    }
+
+    [Fact]
+    public async Task League_DoesNotOfferALookalikeForAnAthleteWhoCompetesElsewhere()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        await RouteAthleteFixtureAsync(context, athletes =>
+        {
+            athletes.First(a => a!["Name"]!.GetValue<string>() == "Valerie Orsoni")!["Name"] = "Siime Lind";
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/league/womens");
+        await LoadedAsync(page);
+        var names = page.Locator(Rows + ":visible .athlete-name");
+        await page.Locator("#athleteSearch").FillAsync("siim lnd");
+        await Assertions.Expect(names).ToHaveCountAsync(1);
+        await page.Locator("#athleteSearch").FillAsync("siim land");
+        await Assertions.Expect(names).ToHaveCountAsync(0);
+    }
+
     [Fact]
     public async Task ClearingHighlights_PreservesNamesThatHaveNoHighlight()
     {

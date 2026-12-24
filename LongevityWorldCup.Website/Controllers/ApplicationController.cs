@@ -10,6 +10,7 @@ using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.Processing;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO.Compression;
 using System.ComponentModel.DataAnnotations;
 using System.Security.Cryptography;
 using System.Text;
@@ -192,6 +193,8 @@ namespace LongevityWorldCup.Website.Controllers
         [RequestTimeout(PublicRequestTimeoutPolicies.ApplicationSubmission)]
         public async Task<IActionResult> Application([FromBody] ApplicantData applicantData, CancellationToken ct)
         {
+            // Record receipt before validation, image processing or email can reorder submissions.
+            var submittedAtUtc = DateTimeOffset.UtcNow;
             var startedAt = Stopwatch.GetTimestamp();
             var submissionKind = "unknown";
             bool? paymentRequiredForStats = null;
@@ -405,19 +408,6 @@ namespace LongevityWorldCup.Website.Controllers
                 return await BadRequestWithStatsAsync("missing_biomarker_value", "Biomarker result value is required.").ConfigureAwait(false);
             }
 
-            if (applicantData.Biomarkers?.Any() is true
-                && !HasCompleteSubmittedBiomarkerResults(applicantData.Biomarkers, chronoPhenoDifference, chronoBortzDifference, out var biomarkerResultError))
-            {
-                return await BadRequestWithStatsAsync("incomplete_biomarker_results", biomarkerResultError).ConfigureAwait(false);
-            }
-
-            if (ApplicationPaymentPolicy.HasCompleteBortzPanelWithoutResult(applicantData))
-            {
-                return await BadRequestWithStatsAsync(
-                    "missing_bortz_result",
-                    "A complete Bortz panel requires a Bortz age result.").ConfigureAwait(false);
-            }
-
             var requestFingerprint = CreateApplicationSubmissionFingerprint(applicantData);
             await using var submissionLease = await _applicationSubmissionRetries
                 .AcquireAsync(submissionId, requestFingerprint, ct)
@@ -456,6 +446,26 @@ namespace LongevityWorldCup.Website.Controllers
                     ? ReadExistingAthlete(_environment, folderKey, applicantData.Name, _athleteSnapshots)
                     : null;
                 var existingAthleteFields = existingAthlete?.Fields ?? new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+                // Reconstruct the draw from this athlete's approved file. Keep
+                // applicantData.Biomarkers scoped to the new proof images.
+                var scoringPanels = BiomarkerDraws.ForSubmission(applicantData.Biomarkers ?? [],
+                    isResultSubmissionOnly ? ApplicationPaymentPolicy.ApprovedBiomarkers(existingAthleteFields) : null);
+                if (scoringPanels.Any(BiomarkerDraws.HasExcessDifferentials))
+                {
+                    return await BadRequestWithStatsAsync("invalid_differential_total", "Combined total exceeds 100% of WBC.").ConfigureAwait(false);
+                }
+                if (scoringPanels.Count > 0 &&
+                    !HasCompleteSubmittedBiomarkerResults(scoringPanels, chronoPhenoDifference, chronoBortzDifference, out var biomarkerResultError))
+                {
+                    return await BadRequestWithStatsAsync("incomplete_biomarker_results", biomarkerResultError).ConfigureAwait(false);
+                }
+                if (ApplicationPaymentPolicy.HasCompleteBortzPanelWithoutResult(applicantData, scoringPanels))
+                {
+                    return await BadRequestWithStatsAsync(
+                        "missing_bortz_result",
+                        "A complete Bortz panel requires a Bortz age result.").ConfigureAwait(false);
+                }
+
                 var expectedAthleteSlug = existingAthlete?.Slug ?? BuildExpectedAthleteSlug(folderKey);
                 if ((isResultSubmissionOnly || isEditSubmissionOnly) && string.IsNullOrWhiteSpace(accountEmail))
                 {
@@ -539,11 +549,11 @@ namespace LongevityWorldCup.Website.Controllers
                 }
 
                 // 1) Build a temp folder with profile + proofs + athlete.json
-                var includePhenoDifference = BiomarkerPanelRequirements.HasCompletePhenoPanel(applicantData.Biomarkers?.LastOrDefault());
+                var includePhenoDifference = BiomarkerPanelRequirements.HasCompletePhenoPanel(scoringPanels.LastOrDefault());
                 var includeBortzDifference = !string.IsNullOrWhiteSpace(chronoBortzDifference);
                 var canonicalDifferences = SubmittedAgeDifferenceCalculator.Calculate(
                     applicantData.DateOfBirth ?? TryReadExistingAthleteDateOfBirth(existingAthleteFields),
-                    applicantData.Biomarkers,
+                    scoringPanels,
                     includePhenoDifference,
                     includeBortzDifference);
                 if (includePhenoDifference && canonicalDifferences.PhenoDifference is double phenoDifference)
@@ -689,19 +699,19 @@ namespace LongevityWorldCup.Website.Controllers
                 var zipPath = Path.Combine(tempRoot, $"{folderKey}.zip");
                 if (System.IO.File.Exists(zipPath))
                     System.IO.File.Delete(zipPath);
-                System.IO.Compression.ZipFile.CreateFromDirectory(
-                    sourceDirectoryName: athleteFolder,
-                    destinationArchiveFileName: zipPath,
-                    compressionLevel: System.IO.Compression.CompressionLevel.Optimal,
-                    includeBaseDirectory: false
-                );
                 var crpNotes = GetReportedCrpNotes(applicantData);
-                if (crpNotes.Count > 0)
+                using (var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
                 {
-                    // Recovery sometimes has only the ZIP. Archive comments stay outside the
-                    // athlete directory when the reviewer extracts it for publication.
-                    using var archive = System.IO.Compression.ZipFile.Open(zipPath, System.IO.Compression.ZipArchiveMode.Update);
-                    archive.Comment = string.Join(Environment.NewLine, crpNotes);
+                    // Entry and archive comments stay private when the reviewer extracts the files.
+                    foreach (var file in Directory.EnumerateFiles(athleteFolder, "*", SearchOption.AllDirectories))
+                    {
+                        var relative = Path.GetRelativePath(athleteFolder, file).Replace('\\', '/');
+                        var entry = archive.CreateEntryFromFile(file, relative, CompressionLevel.Optimal);
+                        if (relative == "athlete.json")
+                            entry.Comment = JsonSerializer.Serialize(new SubmissionStamp(submittedAtUtc, submissionId));
+                    }
+                    if (crpNotes.Count > 0)
+                        archive.Comment = string.Join(Environment.NewLine, crpNotes);
                 }
                 recoverableZipPath = zipPath;
                 recoverableFolderKey = folderKey;
@@ -726,6 +736,7 @@ namespace LongevityWorldCup.Website.Controllers
 
                 var emailBody = BuildApplicationAuditEmailBody(
                     applicantData,
+                    submittedAtUtc,
                     accountEmail,
                     correctedPersonalLink,
                     folderKey,
@@ -1887,6 +1898,7 @@ namespace LongevityWorldCup.Website.Controllers
 
         private static string BuildApplicationAuditEmailBody(
             ApplicantData applicantData,
+            DateTimeOffset submittedAtUtc,
             string? accountEmail,
             string? correctedPersonalLink,
             string folderKey,
@@ -1902,7 +1914,6 @@ namespace LongevityWorldCup.Website.Controllers
         {
             var profileSlug = existingAthlete?.Slug.Replace('_', '-') ?? BuildProfileSlug(applicantData.Name);
             var profileUrl = BuildProfileUrl(request, profileSlug);
-            var submittedAtUtc = DateTimeOffset.UtcNow;
             var updateType = isResultSubmissionOnly
                 ? "Results submission"
                 : isEditSubmissionOnly
