@@ -283,7 +283,8 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     }
 
     function rowAvailable(row: HTMLTableRowElement): boolean {
-        return row.parentElement === body && !row.hidden && row.style.display !== "none";
+        return row.parentElement?.parentElement === table && !row.parentElement.hasAttribute("data-search-paused")
+            && !row.hidden && row.getAttribute("aria-hidden") !== "true" && row.style.display !== "none";
     }
 
     function checkRows(): void {
@@ -310,11 +311,11 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
 
     // Scrolling can send pointerover to a new row under a stationary mouse.
     // Only a mouse move should start a dwell and put a card beside its path.
-    body.addEventListener("pointermove", event => {
+    table.addEventListener("pointermove", event => {
         if (!finePointer.matches || event.pointerType !== "mouse" || !(event.target instanceof Element)) return;
         const row = event.target.closest<HTMLTableRowElement>(rowSelector);
         // Badges and contact links own their own tooltips. The spaces between them belong to the row.
-        if (!row || !body.contains(row) || event.target.closest(".badge-class, button, .media-contact-handle, a:not(.athlete-name, .athlete-profile-link)")) {
+        if (!row || !rowAvailable(row) || event.target.closest(".badge-class, button, .media-contact-handle, a:not(.athlete-name, .athlete-profile-link)")) {
             hidePeek();
             return;
         }
@@ -336,12 +337,12 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
             if (!peekRegion.matches(":hover, :focus-within") && !peekRow?.querySelector(".athlete-name:focus-visible")) hidePeek();
         }, 160);
     }
-    body.addEventListener("pointerleave", schedulePeekDismiss);
+    table.addEventListener("pointerleave", schedulePeekDismiss);
     peekRegion.addEventListener("pointerenter", cancelPeekTimer);
     peekRegion.addEventListener("pointerleave", schedulePeekDismiss);
     // A finger can inspect the rank or score directly. The name, portrait and
     // remaining row area retain their usual one-tap profile action.
-    body.addEventListener("click", event => {
+    table.addEventListener("click", event => {
         if (document.documentElement.dataset["lwcInput"] !== "touch" || !(event.target instanceof Element)
             || event.target.closest("a, button") || !event.target.closest(".rank-td, .age-reduction-td")) return;
         const row = event.target.closest<HTMLTableRowElement>(rowSelector);
@@ -355,13 +356,13 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
     let returningToBoard = false;
     profile?.addEventListener("athlete-dialog-closing", () => { returningToBoard = true; });
     profile?.addEventListener("athlete-dialog-closed", () => { returningToBoard = false; });
-    body.addEventListener("focusin", event => {
+    table.addEventListener("focusin", event => {
         if (returningToBoard || !(event.target instanceof Element) || !event.target.matches(".athlete-name:focus-visible")
             || document.documentElement.dataset["lwcInput"] === "touch") return;
         const row = event.target.closest<HTMLTableRowElement>(rowSelector);
         if (row && row !== peekRow) showPeek(row);
     });
-    body.addEventListener("focusout", event => { if (!peekRegion.contains(event.relatedTarget as Node | null)) hidePeek(); });
+    table.addEventListener("focusout", event => { if (!peekRegion.contains(event.relatedTarget as Node | null)) hidePeek(); });
     peekRegion.addEventListener("focusout", event => {
         if (!refreshing && !peekRegion.contains(event.relatedTarget as Node | null) && event.relatedTarget !== peekRow?.querySelector(".athlete-name")) hidePeek();
     });
@@ -383,7 +384,7 @@ function initializeLeaderboardRowPreview(main: HTMLElement, table: HTMLTableElem
         // the same athlete, even when someone else now occupies that rank.
         if (peekRow && !peekRow.isConnected && document.documentElement.dataset["lwcInput"] === "touch") {
             const name = peekRow.dataset["athleteName"];
-            const replacement = name && body.querySelector<HTMLTableRowElement>(`tr[data-athlete-name="${CSS.escape(name)}"]`);
+            const replacement = name && table.querySelector<HTMLTableRowElement>(`tr[data-athlete-name="${CSS.escape(name)}"]`);
             if (replacement) showPeek(replacement);
             else hidePeek();
             return;

@@ -292,14 +292,14 @@
      border-radius:6px;
  }
  .leaderboard table th:nth-child(2){ text-align:left; }
- .leaderboard table tr:nth-child(even of :where(:not([hidden]))){ background-color:var(--lwc-surface-muted, rgba(240,244,248,.5)); }
+ .leaderboard table tr:is(:nth-child(even of :where(:not([hidden]))):where(:not([data-search-stripe])), [data-search-stripe="even"]){ background-color:var(--lwc-surface-muted, rgba(240,244,248,.5)); }
 
  /* Amateur (pheno age) tier – blueish hue; pro (Bortz) rows use default table styling */
  .leaderboard table tbody tr.tier-amateur{
      background-color: var(--tier-amateur-bg);
      border-left: var(--tier-amateur-border);
  }
- .leaderboard table tbody tr.tier-amateur:nth-child(even of :where(:not([hidden]))){
+ .leaderboard table tbody tr.tier-amateur:is(:nth-child(even of :where(:not([hidden]))):where(:not([data-search-stripe])), [data-search-stripe="even"]){
      background-color: var(--tier-amateur-bg-even);
  }
  .leaderboard table tbody tr.tier-amateur:hover{
@@ -2059,11 +2059,11 @@
          margin-left:auto;
          margin-right:auto;
      }
-     html:has(body.sidebar-drawer-open){ overflow:hidden; }
+     html:has(> body.sidebar-drawer-open){ overflow:hidden; }
      body.sidebar-drawer-open{
          width:var(--sidebar-body-width, 100%);
      }
-     body:has(:where(#leaderboardFilters))::before{
+     body:has(> :where(main[data-leaderboard-page], main.homepage-main))::before{
          content:''; position:fixed; inset:0; z-index:1000; background:rgba(0,0,0,.38);
          backdrop-filter:blur(2px); -webkit-backdrop-filter:blur(2px); pointer-events:none; cursor:pointer;
          opacity:0; visibility:hidden;
@@ -2462,6 +2462,27 @@
              container: leaderboard / inline-size;
          }
 
+         /* Phone rows are grids. Avoid inheriting the table's alignment
+            through every row when restoring the full ranking. The browser
+            keeps its layout, including the natural heights of wrapped names. */
+         #athleteLeaderboard > table > tbody > tr { vertical-align: middle; }
+         #athleteLeaderboard > table > tbody > tr > td { vertical-align: middle; }
+         #athleteLeaderboard.leaderboard > table > tbody > tr:is([data-athlete-name], .tier-separator)[aria-hidden="true"] {
+             content-visibility: hidden;
+             overflow: clip;
+             block-size: 0;
+             padding-block: 0;
+             border-block: 0;
+             min-height: 0;
+         }
+
+         #athleteLeaderboard > table > tbody[data-search-paused] {
+             content-visibility: hidden;
+             block-size: 0;
+             overflow: clip;
+             transform: scaleY(0);
+         }
+
          /* A block tbody shrinks a table cell to its content: the empty state
             spans the board instead, so it stays centred. */
          .leaderboard table tbody tr.no-results,
@@ -2480,7 +2501,7 @@
              border-bottom: 1px solid var(--lwc-border, #d7e0e6);
          }
 
-         .leaderboard table tbody tr:not(.no-results):not(.tier-separator):last-child {
+         .leaderboard table tbody tr:not(.no-results):not(.tier-separator):last-child:where(:not([data-ranked-divider])) {
              border-bottom: 0;
          }
 
