@@ -2613,6 +2613,7 @@ function resetModalForLoading(athleteSlug, allowPaging = false) {
     modal.dispatchEvent(new CustomEvent('athlete-dialog-loading', { detail: { slug: athleteSlug } }));
     ensureAthleteModalDeferredSections();
     resetAthleteShareState();
+    setProfileEditTarget(null);
     if (!allowPaging) modal.querySelectorAll('.athlete-step').forEach(button => { button.disabled = true; });
     const viewer = runtimeRoot.querySelector('.lwc-viewer[open]');
     if (viewer) closeEnlargedView(viewer);
@@ -6219,6 +6220,9 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
                 && getRuntimeElementById('ageVisualization')?.getBoundingClientRect().top <= modalContent.getBoundingClientRect().top;
 
             populateModal(fullAthleteData, athleteData, rankSummary);
+            if (!athleteData.archivedProfile && !fullAthleteData.Disqualification) {
+                setProfileEditTarget({ athlete: fullAthleteData, athletes });
+            }
             modalContent.querySelectorAll('[data-profile-pending]').forEach(element => {
                 restoreInactiveProfileContent(element);
                 element.hidden = false;
@@ -6487,14 +6491,26 @@ function populateProfilePace(id, lowestAge, chronologicalAge, orderedAthletes, n
     getRuntimeElementById(id + 'Rank').textContent = rank > 0 ? '#' + rank : '';
 }
 
-function isRememberedAthlete(athlete) {
-    try {
-        const remembered = (window.localStorage.getItem('selectedAthleteName') || '').trim();
-        return Boolean(remembered) && athlete?.Name === remembered;
-    } catch {
-        return false;
+let profileEditTarget = null;
+function setProfileEditTarget(target) {
+    profileEditTarget = target;
+    const link = getRuntimeElementById('editOwnProfile');
+    if (!link) return;
+    const athlete = target?.athlete;
+    if (athlete && window.resolveRememberedAthlete(target.athletes) === athlete) {
+        link.href = '/edit-profile#athlete=' + encodeURIComponent(athlete.AthleteSlug || athlete.Name);
+        link.style.display = 'flex';
+    } else {
+        link.style.display = 'none';
+        link.removeAttribute('href');
     }
 }
+window.addEventListener('storage', event => {
+    if (profileEditTarget && (!event.key || event.key === 'selectedAthleteName')) setProfileEditTarget(profileEditTarget);
+});
+window.addEventListener('pageshow', event => {
+    if (event.persisted && profileEditTarget) setProfileEditTarget(profileEditTarget);
+});
 
 function populateModal(fullAthleteData, athleteData, rankSummary) {
     restoreInactiveProfileContent(runtimeRoot.querySelector('.athlete-info-table'));
@@ -6647,16 +6663,6 @@ function populateModal(fullAthleteData, athleteData, rankSummary) {
         mediaContactElement.title = mediaContact.isEmail ? `Email ${modalDisplayName}` : `Contact ${modalDisplayName}`;
     } else {
         mediaContactElement.style.display = 'none';
-    }
-
-    // The athlete this browser last picked can edit their profile from it;
-    // everyone else's profile stays as it is.
-    const editOwnProfileElement = getRuntimeElementById('editOwnProfile');
-    if (editOwnProfileElement) {
-        const ownProfile = !ruling && isRememberedAthlete(fullAthleteData);
-        editOwnProfileElement.style.display = ownProfile ? 'flex' : 'none';
-        const target = fullAthleteData.AthleteSlug || fullAthleteData.Name;
-        editOwnProfileElement.href = ownProfile ? '/edit-profile#athlete=' + encodeURIComponent(target) : '/edit-profile';
     }
 
     // — Add badge strip into the modal —

@@ -992,6 +992,55 @@ function escapeHTML(string: string | null): string {
 }
 window.escapeHTML = escapeHTML;
 
+// PLAY stores the canonical name. Display names and folded search matches
+// are useful in the picker, but cannot identify someone without a choice.
+window.resolveRememberedAthlete = function (athletes) {
+    let saved;
+    try { saved = localStorage.getItem('selectedAthleteName')?.trim(); }
+    catch { return null; }
+    if (!saved) return null;
+    let match: PlayAthlete | null = null;
+    for (const athlete of athletes) {
+        if (athlete?.Name !== saved) continue;
+        if (match || athlete.Disqualification) return null;
+        match = athlete;
+    }
+    return match;
+};
+
+// A profile link can enter an existing tab with a different athlete's work.
+// Use the same handoff as Select, including its draft and proof boundaries.
+window.persistSelectedAthlete = function (athlete) {
+    if (!athlete?.Name || athlete.Disqualification) return false;
+    let previous: string | undefined;
+    try { previous = JSON.parse(sessionStorage.getItem('selectedAthlete') || 'null')?.Name; }
+    catch { /* Ignore an invalid selection. */ }
+    try { previous ||= localStorage.getItem('selectedAthleteName') || undefined; }
+    catch { /* Session-only selection still works. */ }
+    try {
+        // A quota failure must leave the current athlete and draft together.
+        sessionStorage.setItem('selectedAthlete', JSON.stringify(athlete));
+    } catch { return false; }
+
+    if (previous !== athlete.Name) {
+        window.proofRecovery.discard();
+        for (const key of [...proofResultFields, 'proofPagesReturn', 'proofReturn', 'proofTrackerTicks', 'bioageResumeResult', 'contactEmail']) {
+            sessionStorage.removeItem(key);
+        }
+        try { localStorage.removeItem('contactEmail'); } catch { /* Storage is blocked. */ }
+    }
+    let draftName;
+    try { draftName = JSON.parse(sessionStorage.getItem('tempAthlete') || 'null')?.Name; }
+    catch { /* Discard malformed drafts. */ }
+    if (draftName !== athlete.Name) {
+        sessionStorage.removeItem('tempAthlete');
+        sessionStorage.removeItem('tempAthleteEdits');
+    }
+    try { localStorage.setItem('selectedAthleteName', athlete.Name); }
+    catch { /* Session-only selection still works. */ }
+    return true;
+};
+
 /**
  * Comparator function to rank athletes based on competition rules.
  * The ranking is determined by:

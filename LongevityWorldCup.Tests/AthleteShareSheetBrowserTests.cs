@@ -47,6 +47,7 @@ public sealed class AthleteShareSheetBrowserTests(
     [InlineData(320, 640, 100)]
     [InlineData(320, 640, 200)]
     [InlineData(390, 844, 200)]
+    [InlineData(430, 844, 200)]
     [InlineData(160, 422, 100)]
     [InlineData(844, 390, 100)]
     public async Task ShareSheet_KeepsEqualTilesAndWholeLabelsAsTextGrows(int width, int height, int textPercent)
@@ -69,6 +70,7 @@ public sealed class AthleteShareSheetBrowserTests(
             })
             """);
         Assert.Equal(4, tiles.Length);
+        Assert.Single(tiles.GroupBy(tile => Math.Round(tile.Top)).Select(row => row.Count()).Distinct());
         foreach (var tile in tiles)
         {
             Assert.InRange(Math.Abs(tile.Width - tiles[0].Width), 0, 1.5);
