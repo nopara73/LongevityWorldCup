@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Microsoft.Playwright;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 using Xunit;
 using Xunit.Abstractions;
 using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
@@ -130,9 +132,14 @@ public sealed class ProfileDraftBrowserTests(
         await Assertions.Expect(page.Locator(".edit-profile-flag .fi-ca")).ToBeVisibleAsync();
         await flag.FillAsync("Cyberspace");
         var tile = page.Locator(".edit-profile-flag .fi-cyberspace");
-        await Assertions.Expect(tile).ToHaveCSSAsync("outline-style", "dashed");
+        await Assertions.Expect(tile).ToHaveCSSAsync("background-image", new System.Text.RegularExpressions.Regex(@"/assets/flags/cyberspace\.svg\?v=[a-f0-9]{16}"));
         await Assertions.Expect(tile).ToHaveCSSAsync("opacity", "1");
-        await Assertions.Expect(tile).ToHaveCSSAsync("background-color", new System.Text.RegularExpressions.Regex(@"^rgb\("));
+        // The SVG draws the dashes and the opaque field over the portrait rim.
+        using var artwork = Image.Load<Rgba32>(await tile.ScreenshotAsync());
+        Assert.Equal(new Rgba32(255, 255, 255), artwork[artwork.Width / 2, artwork.Height / 2]);
+        var edge = Enumerable.Range(artwork.Width / 4, artwork.Width / 2).Select(x => artwork[x, 0]).ToArray();
+        Assert.Contains(edge, pixel => pixel.R < 200);
+        Assert.Contains(edge, pixel => pixel.R > 245);
         await motivation.FillAsync("");
         await flag.FillAsync("Neverland");
         await Assertions.Expect(quote).ToBeHiddenAsync();
