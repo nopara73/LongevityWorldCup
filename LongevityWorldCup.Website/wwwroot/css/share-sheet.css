@@ -343,10 +343,6 @@
     color: var(--lwc-accent-hover);
 }
 
-.lwc-share__copy:active {
-    transform: scale(var(--lwc-motion-press-scale, 0.97));
-}
-
 .lwc-share__copy:focus-visible,
 .lwc-share__destination:focus-visible {
     outline: 2px solid var(--lwc-accent);
@@ -600,16 +596,12 @@
 /* 7) Motion. Everything above settles instantly without it. */
 @media (prefers-reduced-motion: no-preference) {
     .lwc-share:not([hidden]) {
-        animation: lwc-share-in 240ms var(--lwc-share-ease-out) backwards;
+        animation: lwc-share-fade 160ms var(--lwc-share-ease-out) backwards;
     }
 
     .lwc-share.is-closing {
         animation: lwc-share-out 160ms var(--lwc-ease-exit, ease-in) both;
         pointer-events: none;
-    }
-
-    .lwc-share.is-sheet:not([hidden]) {
-        animation: lwc-share-rise 300ms var(--lwc-share-ease-out) backwards;
     }
 
     .lwc-share.is-sheet.is-closing {
@@ -627,24 +619,6 @@
     .lwc-share-scrim.is-closing {
         animation: lwc-share-fade 180ms ease reverse both;
     }
-
-    /* The parts arrive in reading order: card, copy, then the tiles left to right. */
-    :is(.lwc-share:not([hidden]), #detailsModal .athlete-share-menu:not([hidden])) > :is(figure, button, .lwc-share__destinations, .athlete-share-destinations) {
-        animation: lwc-share-part 260ms var(--lwc-share-ease-out) backwards;
-    }
-
-    :is(.lwc-share:not([hidden]), #detailsModal .athlete-share-menu:not([hidden])) > button {
-        animation-delay: 40ms;
-    }
-
-    :is(.lwc-share__destinations, #detailsModal .athlete-share-destinations) > a {
-        animation: lwc-share-tile 300ms var(--lwc-share-ease-pop) backwards;
-    }
-
-    :is(.lwc-share__destinations, #detailsModal .athlete-share-destinations) > a:nth-child(1) { animation-delay: 70ms; }
-    :is(.lwc-share__destinations, #detailsModal .athlete-share-destinations) > a:nth-child(2) { animation-delay: 110ms; }
-    :is(.lwc-share__destinations, #detailsModal .athlete-share-destinations) > a:nth-child(3) { animation-delay: 150ms; }
-    :is(.lwc-share__destinations, #detailsModal .athlete-share-destinations) > a:nth-child(4) { animation-delay: 190ms; }
 
     .lwc-share__destination {
         transition: transform var(--lwc-motion-fast, 140ms) var(--lwc-share-ease-out), border-color 140ms ease, background-color 140ms ease;
@@ -684,18 +658,8 @@
     }
 }
 
-@keyframes lwc-share-in {
-    from { opacity: 0; transform: translateY(-6px) scale(0.94); }
-    to { opacity: 1; transform: none; }
-}
-
 @keyframes lwc-share-out {
     to { opacity: 0; transform: translateY(-4px) scale(0.97); }
-}
-
-@keyframes lwc-share-rise {
-    from { transform: translateY(100%); }
-    to { transform: translateY(var(--lwc-share-drag)); }
 }
 
 @keyframes lwc-share-sink {
@@ -706,11 +670,6 @@
 @keyframes lwc-share-fade {
     from { opacity: 0; }
     to { opacity: 1; }
-}
-
-@keyframes lwc-share-part {
-    from { opacity: 0; transform: translateY(6px); }
-    to { opacity: 1; transform: none; }
 }
 
 @keyframes lwc-share-tile {
@@ -873,8 +832,4 @@ body:not(.bioage-result-ready) .bioageform > .bioage-result-share,
 
 :root #detailsModal .athlete-share-menu .athlete-share-destinations a:active > i {
     transform: scale(0.92);
-}
-
-:root #detailsModal .athlete-share-menu #copyAthleteProfileLink:active {
-    transform: scale(var(--lwc-motion-press-scale, 0.97));
 }

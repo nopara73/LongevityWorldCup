@@ -508,10 +508,8 @@ const divisionIcons = new Map([
 
 const SEARCH_ENTER_MS = 180;
 const SEARCH_EXIT_MS = 100;
-const SEARCH_MOVE_MS = 200;
 const SEARCH_EASE_ENTER = "cubic-bezier(0, 0, 0, 1)";
 const SEARCH_EASE_EXIT = "cubic-bezier(0.3, 0, 1, 1)";
-const SEARCH_EASE_STANDARD = "cubic-bezier(0.2, 0, 0, 1)";
 
 function searchMotionAllowed(): boolean {
     return typeof Element.prototype.animate === "function"
@@ -867,9 +865,8 @@ function createAthleteSelectionController(
 
         clearSearchFeedback();
 
-        // Keep the open list and its rows across keystrokes: rows that still
-        // match slide to their new place, new rows fade in, and rows that no
-        // longer match fade out where they were instead of the list redrawing.
+        // Reuse matching options in their final positions. Moving an active
+        // option through another row can change which athlete a tap selects.
         const animate = searchMotionAllowed();
         activeOption = null;
         input.removeAttribute("aria-activedescendant");
@@ -923,10 +920,9 @@ function createAthleteSelectionController(
         input.setAttribute("aria-expanded", "true");
         input.closest(".play-athlete-panel")?.classList.add("athlete-search-open");
         fitMatches();
-        const layout = ordered.map(item => ({ item, top: item.offsetTop, height: item.offsetHeight }));
-        const contentTop = layout[0]?.top ?? 0;
-        const last = layout.at(-1);
-        const contentBottom = last ? last.top + last.height : contentTop;
+        const contentTop = ordered[0]?.offsetTop ?? 0;
+        const last = ordered.at(-1);
+        const contentBottom = last ? last.offsetTop + last.offsetHeight : contentTop;
         const listWidth = list.clientWidth;
         leaving.forEach(item => {
             item.removeAttribute("role");
@@ -950,25 +946,11 @@ function createAthleteSelectionController(
             else item.remove();
         });
 
-        if (animate) {
-            layout.forEach(({ item, top, height }) => {
-                const before = previousBoxes.get(item)?.top;
-                if (before === undefined) {
-                    animateAthleteSearch(item, [
-                        { opacity: 0, transform: "translateY(-6px)" },
-                        { opacity: 1, transform: "none" }
-                    ], { duration: SEARCH_ENTER_MS, easing: SEARCH_EASE_ENTER, fill: "backwards" });
-                    return;
-                }
-                // A retained row can move only within the new content bounds;
-                // its old position may be below a now much shorter popup.
-                const startTop = Math.max(contentTop, Math.min(before, contentBottom - height));
-                const shift = startTop - top;
-                if (Math.abs(shift) < 1) return;
-                animateAthleteSearch(item, [
-                    { transform: `translateY(${shift}px)` },
-                    { transform: "none" }
-                ], { duration: SEARCH_MOVE_MS, easing: SEARCH_EASE_STANDARD });
+        if (animate && !isNewList) {
+            ordered.forEach(item => {
+                if (!previousBoxes.has(item)) animateAthleteSearch(item, [
+                    { opacity: 0 }, { opacity: 1 }
+                ], { duration: SEARCH_ENTER_MS, easing: SEARCH_EASE_ENTER });
             });
         }
 
@@ -981,13 +963,6 @@ function createAthleteSelectionController(
         document.querySelectorAll(".flow-action-stack, .flow-action-dock-placeholder").forEach(element => {
             geometryObserver.observe(element);
         });
-        if (isNewList && animate) {
-            const opensAbove = list.style.bottom !== "auto" && list.style.bottom !== "";
-            animateAthleteSearch(list, [
-                { opacity: 0, transform: `translateY(${opensAbove ? 6 : -6}px)` },
-                { opacity: 1, transform: "none" }
-            ], { duration: SEARCH_ENTER_MS, easing: SEARCH_EASE_ENTER, fill: "backwards" });
-        }
         return true;
     }
 

@@ -247,6 +247,16 @@ public sealed class InteractionMotionBrowserTests(
         Assert.Equal("static", await panel.EvaluateAsync<string>("e => getComputedStyle(e).position"));
     }
 
+    private static Task InsertArchiveAsync(IPage page) => page.EvaluateAsync("""
+            () => {
+                const archive = document.createElement('details');
+                archive.id = 'motion-archive-probe';
+                archive.innerHTML = '<summary>History</summary><div style="width:200px;height:120px;overflow:auto"><button style="min-width:800px">Earlier reply</button></div>';
+                document.querySelector('main').append(archive);
+                getComputedStyle(archive, '::details-content').contentVisibility;
+            }
+            """);
+
     [Fact]
     public async Task OpeningAnArchive_ImmediatelyAllowsFocusAndHistoryPositioning()
     {
@@ -254,15 +264,7 @@ public sealed class InteractionMotionBrowserTests(
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/play");
         await page.Mouse.ClickAsync(4, 400);
-        await page.EvaluateAsync("""
-            () => {
-                const archive = document.createElement('details');
-                archive.id = 'motion-archive-probe';
-                archive.innerHTML = '<summary>History</summary><div style="width:200px;overflow:auto"><button style="min-width:800px">Earlier reply</button></div>';
-                document.querySelector('main').append(archive);
-                getComputedStyle(archive, '::details-content').contentVisibility;
-            }
-            """);
+        await InsertArchiveAsync(page);
         var result = await page.EvaluateAsync<bool[]>("""
             () => {
                 const archive = document.getElementById('motion-archive-probe');
@@ -361,8 +363,7 @@ public sealed class InteractionMotionBrowserTests(
             };
             var initial = await page.EvaluateAsync<int>("""
                 async () => {
-                    const details = [...document.querySelectorAll('.play-join-biomarkers details')].find(d => d.getClientRects().length);
-                    window.__lwcAccordion = details;
+                    const details = document.getElementById('motion-archive-probe');
                     const height = Math.round(details.getBoundingClientRect().height);
                     details.querySelector('summary').click();
                     void details.getBoundingClientRect().height;
@@ -379,7 +380,7 @@ public sealed class InteractionMotionBrowserTests(
                     ["animations"] = new[] { effect.Id },
                     ["currentTime"] = effect.Delay + effect.Duration * progress
                 });
-                heights.Add(await page.EvaluateAsync<int>("Math.round(window.__lwcAccordion.getBoundingClientRect().height)"));
+                heights.Add(await page.EvaluateAsync<int>("Math.round(document.getElementById('motion-archive-probe').getBoundingClientRect().height)"));
             }
             return heights.ToArray();
         }
@@ -391,13 +392,14 @@ public sealed class InteractionMotionBrowserTests(
     }
 
     [Fact]
-    public async Task Accordion_GrowsOpenAndFoldsShut()
+    public async Task Archive_GrowsOpenAndFoldsShut()
     {
         await using var context = await NewMotionContextAsync(1280, 800);
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/play");
-        await page.Locator("main button:visible").First.ClickAsync();
-        await page.Locator(".play-join-biomarkers summary:visible").First.ScrollIntoViewIfNeededAsync();
+        await page.Mouse.ClickAsync(4, 400);
+        await InsertArchiveAsync(page);
+        await page.Locator("#motion-archive-probe summary").ScrollIntoViewIfNeededAsync();
 
         var opening = await SampleDetailsHeightsAsync(page);
         var closing = await SampleDetailsHeightsAsync(page);
@@ -436,9 +438,9 @@ public sealed class InteractionMotionBrowserTests(
     }
 
     [Theory]
-    [InlineData("/leaderboard", "#leaderboardOrderToggle", "0.97")]
-    [InlineData("/play", "#continueGameBtn", "0.965")]
-    public async Task Buttons_GiveWayWhilePressed(string route, string selector, string expectedScale)
+    [InlineData("/leaderboard", "#leaderboardOrderToggle", "scale", "0.97")]
+    [InlineData("/play", "#continueGameBtn", "filter", "brightness(0.9)")]
+    public async Task Buttons_ShowPressFeedback(string route, string selector, string property, string expected)
     {
         await using var context = await NewMotionContextAsync(1280, 800);
         var page = await context.NewPageAsync();
@@ -458,7 +460,8 @@ public sealed class InteractionMotionBrowserTests(
         {
             // Observe the held state instead of assuming a busy CI renderer
             // has presented the press transition after a fixed wall-clock delay.
-            await Assertions.Expect(button).ToHaveCSSAsync("scale", expectedScale);
+            await Assertions.Expect(button).ToHaveCSSAsync(property, expected);
+            if (route == "/play") await Assertions.Expect(button).ToHaveCSSAsync("scale", "none");
         }
         finally
         {

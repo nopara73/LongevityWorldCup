@@ -495,12 +495,10 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 return;
             }
 
-            // Keep an open list and move its rows: matches that stay glide to
-            // their new place, new ones fade in, instead of rebuilding per key.
+            // Animate the first reveal only. While filtering, a retained flag
+            // can travel several rows and cross a different option mid-tap.
             const reuse = list !== null && list.parentElement === input.parentElement;
-            const previousTops = new Map<string, number>();
             if (reuse) {
-                optionRows().forEach(row => previousTops.set(row.dataset["value"] ?? "", row.offsetTop - list!.scrollTop));
                 optionRows().forEach(row => row.remove());
                 currentFocus = -1;
                 input.removeAttribute("aria-activedescendant");
@@ -523,7 +521,7 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
             }
             const activeList = list!;
             const busiest = Math.max(1, ...available.map(option => option.count));
-            const rows = matches.map((option, index) => {
+            matches.forEach((option, index) => {
                 const item = document.createElement("div");
                 item.className = "autocomplete-item";
                 item.id = listId + "-option-" + index;
@@ -547,25 +545,9 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 });
                 item.addEventListener("pointermove", () => setActive(index, false));
                 activeList.appendChild(item);
-                return item;
             });
             if (!reuse) input.parentElement.appendChild(activeList);
             input.setAttribute("aria-expanded", "true");
-            if (prefersMotion()) {
-                rows.forEach((row, index) => {
-                    const before = previousTops.get(row.dataset["value"] ?? "");
-                    if (before !== undefined) {
-                        const delta = before - (row.offsetTop - activeList.scrollTop);
-                        if (Math.abs(delta) > 0.5) {
-                            row.animate([{ transform: `translateY(${delta}px)` }, { transform: "none" }],
-                                { duration: 200, easing: "cubic-bezier(0.2, 0, 0, 1)" });
-                        }
-                    } else {
-                        row.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }],
-                            { duration: 180, delay: reuse ? 40 : index * 28, easing: "cubic-bezier(0, 0, 0, 1)", fill: "backwards" });
-                    }
-                });
-            }
             positionList();
             scheduleInlineClearance();
             // Docking and font/layout changes can move the available space without a viewport event.

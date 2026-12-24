@@ -877,7 +877,6 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     align-items: center;
     width: 100%;
     margin-bottom: 1.2rem;
-    transition: margin-bottom var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
 }
 
 @supports selector(:has(*)) {
@@ -2088,10 +2087,8 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     }
 }
 
-/* Athlete selection reads as the same player card as the dashboard: the
-   name is the caption of the portrait. The card keeps its shape while the
-   reader searches, easing smaller to make room for the suggestions instead
-   of jumping from a square to a circle and back. */
+/* Size the portrait before showing suggestions. Resizing it while the
+   list is interactive moves different athletes under the same finger. */
 .play-athlete-panel .play-athlete-card {
     position: relative;
     display: grid;
@@ -2101,7 +2098,6 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
     overflow: hidden;
     border-radius: 8px;
     box-shadow: var(--lwc-shadow-sm);
-    transition: width var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
 }
 
 .play-athlete-panel .play-athlete-card .athlete-picture-frame {
@@ -2224,11 +2220,7 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    /* The suggestion space collapses in step with the card, so the step
-       never briefly overflows and docks its actions. */
-    .play-athlete-panel .play-athlete-card,
-    .play-athlete-panel .play-athlete-card .play-athlete-title,
-    .play-athlete-panel .play-autocomplete-wrapper {
+    .play-athlete-panel .play-athlete-card .play-athlete-title {
         transition: none;
     }
 }
@@ -3080,7 +3072,6 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
 
 @media (hover: hover) and (pointer: fine) {
     .play-hub-main .play-join-panel:not([data-join-choice]) .play-join-card:hover {
-        transform: translate3d(0, -4px, 0);
         box-shadow: 0 0 0 1px var(--lwc-accent, #087685), 0 16px 36px rgba(15, 23, 42, 0.16);
     }
 
@@ -3091,11 +3082,6 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
     .play-hub-main .play-join-card:hover .play-join-card-actions .flow-action:not(:disabled) > i {
         transform: translate3d(3px, 0, 0);
     }
-}
-
-.play-hub-main .play-join-card .play-join-card-actions .flow-action:not(:disabled):active,
-.play-hub-main .play-join-actions .play-join-mobile-track-action:not(:disabled):active {
-    transform: scale(0.97);
 }
 
 /* The choice is made: the chosen track keeps the ring, the other steps back. */
@@ -3163,10 +3149,7 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
     }
 
     .play-hub-main .play-join-panel[data-join-choice] .play-join-card,
-    .play-hub-main .play-join-panel:not([data-join-choice]) .play-join-card:hover,
-    .play-hub-main .play-join-card:hover .play-join-card-actions .flow-action:not(:disabled) > i,
-    .play-hub-main .play-join-card .play-join-card-actions .flow-action:active,
-    .play-hub-main .play-join-actions .play-join-mobile-track-action:active {
+    .play-hub-main .play-join-card:hover .play-join-card-actions .flow-action:not(:disabled) > i {
         transform: none;
     }
 }
@@ -3209,8 +3192,8 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
    Athlete selection and the dashboard share one stage. The portrait sits over a
    blurred, darkened copy of itself (play-athlete-flow.ts sets --stage-image), so
    a square portrait fills a wide card without grey side bars, and its edges melt
-   into the backdrop. While searching, the stage eases into a slim banner rather
-   than snapping to a thumbnail, and spotlights the highlighted suggestion. */
+   into the backdrop. During search a slim banner spotlights the highlighted
+   suggestion. */
 @property --stage-h {
     syntax: "<length>";
     inherits: true;
@@ -3269,6 +3252,9 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
     .play-athlete-panel:not([hidden]) .play-athlete-card,
     .play-dashboard-panel:not([hidden]) .play-dashboard-card {
         --stage-h: 320px;
+    }
+
+    .play-dashboard-panel:not([hidden]) .play-dashboard-card {
         transition: --stage-h 320ms var(--play-ease-standard, cubic-bezier(0.2, 0, 0, 1));
     }
 
@@ -3477,21 +3463,7 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
     color: var(--lwc-on-accent, #fff);
 }
 
-/* Lists open with their height and deal their items in. */
-@supports (interpolate-size: allow-keywords) {
-    .play-join-biomarkers { interpolate-size: allow-keywords; }
-
-    .play-join-biomarkers details::details-content {
-        block-size: 0;
-        overflow: clip;
-        transition: block-size 280ms var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1)), content-visibility 280ms allow-discrete;
-    }
-
-    .play-join-biomarkers details[open]::details-content {
-        block-size: auto;
-    }
-}
-
+/* Deal the items into their final space without moving the actions below. */
 @media (prefers-reduced-motion: no-preference) {
     .play-join-biomarkers details[open] li {
         animation: play-join-deal 260ms var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1)) backwards;
@@ -3514,10 +3486,6 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
 
 @media (prefers-reduced-motion: reduce) {
     .play-join-biomarkers li[data-twin] {
-        transition: none;
-    }
-
-    .play-join-biomarkers details::details-content {
         transition: none;
     }
 }
