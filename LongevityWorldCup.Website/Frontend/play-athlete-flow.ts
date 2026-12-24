@@ -615,6 +615,7 @@ function createAthleteSelectionController(
         const parent = input.parentElement;
         if (!list || !parent) return;
 
+        const active = activeOption && window.lwcVisibleOption?.(list);
         const viewport = window.visualViewport;
         const gap = 8;
         const visibleTop = (viewport?.offsetTop ?? 0) + gap;
@@ -630,8 +631,9 @@ function createAthleteSelectionController(
             window.scrollBy({ top, behavior: "instant" });
             inputBox = input.getBoundingClientRect();
         }
-        list.style.maxHeight = "";
-        const preferredHeight = list.getBoundingClientRect().height;
+        // Expanding the list to measure it can reset scrollTop before it shrinks again.
+        const preferredHeight = Math.min(parseFloat(getComputedStyle(list).maxHeight) || Infinity,
+            list.scrollHeight + list.offsetHeight - list.clientHeight);
         const desiredHeight = Math.min(preferredHeight,
             Math.max(0, visibleBottom - visibleTop - inputBox.height - gap));
         const headerBottom = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
@@ -652,22 +654,13 @@ function createAthleteSelectionController(
         const above = Math.max(0, inputBox.top - listTop - gap);
         const below = Math.max(0, visibleBottom - inputBox.bottom - gap);
         const openAbove = below < preferredHeight && above > below;
-        list.style.maxHeight = Math.min(preferredHeight, openAbove ? above : below) + "px";
+        const room = openAbove ? above : below;
         const inputTop = inputBox.top - parentBox.top - parent.clientTop + parent.scrollTop;
+        const bottom = openAbove ? parent.clientHeight - inputTop + gap + "px" : "auto";
+        list.style.height = room < preferredHeight ? room + "px" : "";
         list.style.top = openAbove ? "auto" : inputTop + inputBox.height + gap + "px";
-        list.style.bottom = openAbove ? parent.clientHeight - inputTop + gap + "px" : "auto";
-        keepActiveOptionVisible(list);
-    }
-
-    function keepActiveOptionVisible(list: HTMLElement): void {
-        const activeItem = list.querySelector<HTMLElement>('[aria-selected="true"]');
-        if (!activeItem) return;
-        const itemBox = activeItem.getBoundingClientRect();
-        const listBox = list.getBoundingClientRect();
-        const top = listBox.top + list.clientTop;
-        const bottom = top + list.clientHeight;
-        if (itemBox.top < top) list.scrollTop -= top - itemBox.top;
-        else if (itemBox.bottom > bottom) list.scrollTop += itemBox.bottom - bottom;
+        list.style.bottom = bottom;
+        if (active) window.lwcKeepPanelFocusVisible?.(list, active);
     }
 
     function activateOption(item: HTMLDivElement, scrollIntoView: boolean): void {
@@ -683,8 +676,9 @@ function createAthleteSelectionController(
         if (scrollIntoView && item.parentElement) {
             // The reader may have scrolled away from the field. A new key
             // selection can request space for a wrapped option again.
-            if (item.offsetHeight > item.parentElement.clientHeight) fitMatches();
-            keepActiveOptionVisible(item.parentElement);
+            const list = item.parentElement;
+            if (item.offsetHeight > list.clientHeight) fitMatches();
+            window.lwcKeepPanelFocusVisible?.(list, item);
         }
     }
 
@@ -871,6 +865,7 @@ function createAthleteSelectionController(
         activeOption = null;
         input.removeAttribute("aria-activedescendant");
         const list = existingList || document.createElement("div");
+        list.style.height = "";
         const isNewList = !existingList;
         if (isNewList) {
             list.setAttribute("id", autocompleteListId);

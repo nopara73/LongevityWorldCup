@@ -117,6 +117,54 @@ public sealed class PhoneKeyboardTapBrowserTests(PlaywrightBrowserFixture browse
     }
 
     [Theory]
+    [InlineData("/longevitymaxxing", "lmxSignupTimeZoneSearch", "america")]
+    [InlineData("/apply", "flag", "")]
+    [InlineData("/edit-profile", "flagDisplayInput", "")]
+    [InlineData("/select-athlete", "playAthleteInput", "a")]
+    public async Task SuggestionResize_PreservesManualScrollUntilKeyboardNavigationResumes(string path, string id, string query)
+    {
+        await using var context = await PhoneAsync();
+        // Use the full athlete directory so the five matches overflow a short popup.
+        var page = path == "/select-athlete"
+            ? await context.NewPageAsync()
+            : await AutocompleteInteractionBrowserTests.PrepareAsync(context, path);
+        if (path == "/select-athlete") await NavigateAndSettleAsync(page, path);
+        if (path == "/longevitymaxxing") await page.Locator("#lmxSignupTimeZoneButton").TapAsync();
+
+        var input = page.Locator("#" + id);
+        await input.FillAsync(query);
+        var list = page.Locator("#" + await input.GetAttributeAsync("aria-controls"));
+        var options = list.GetByRole(AriaRole.Option);
+        await options.First.WaitForAsync();
+        var height = path == "/select-athlete" ? 300 : 410;
+        await SetKeyboardViewportAsync(page, height);
+
+        // Wrap to the last row. It should stay visible as the keyboard takes more space.
+        await input.PressAsync("ArrowUp");
+        var last = await options.Last.GetAttributeAsync("id");
+        await Assertions.Expect(input).ToHaveAttributeAsync("aria-activedescendant", last!);
+        await SetKeyboardViewportAsync(page, height - 85);
+        await Assertions.Expect(input).ToHaveAttributeAsync("aria-activedescendant", last!);
+        await Assertions.Expect(options.Last).ToBeInViewportAsync(new() { Ratio = 1 });
+
+        await SetKeyboardViewportAsync(page, height);
+        await input.PressAsync("ArrowDown");
+        var first = await options.First.GetAttributeAsync("id");
+        await Assertions.Expect(input).ToHaveAttributeAsync("aria-activedescendant", first!);
+
+        // Scroll without a held pointer. The list itself must keep the reader's place.
+        var offset = await list.EvaluateAsync<int>("el => { el.scrollTop = 120; return el.scrollTop; }");
+        Assert.True(offset > 0, "The list must be long enough to scroll.");
+        await SetKeyboardViewportAsync(page, height - 40);
+        Assert.Equal(offset, await list.EvaluateAsync<int>("el => el.scrollTop"));
+        await Assertions.Expect(input).ToHaveAttributeAsync("aria-activedescendant", first!);
+        await input.PressAsync("ArrowDown");
+        await Assertions.Expect(input).ToHaveAttributeAsync("aria-activedescendant", (await options.Nth(1).GetAttributeAsync("id"))!);
+        await Assertions.Expect(options.Nth(1)).ToBeInViewportAsync(new() { Ratio = 1 });
+        await Assertions.Expect(input).ToBeFocusedAsync();
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ScrolledTimezone_DoesNotJumpToTheActiveOptionUnderAFinger(bool cancel)

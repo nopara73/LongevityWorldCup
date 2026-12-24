@@ -10709,11 +10709,12 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     }
 
     // The keyboard can shrink the visual viewport while vh stays unchanged.
-    // Keep the search and its selected option together in the visible area.
-    function fitTimeZonePicker(picker: HTMLElement): void {
+    // Fit the picker without returning a manually scrolled list to its highlight.
+    function fitTimeZonePicker(picker: HTMLElement, keyboardOption?: HTMLElement): void {
         const popover = picker.querySelector<HTMLElement>(".lmx-timezone-popover");
         const list = picker.querySelector<HTMLElement>(".lmx-timezone-list");
         if (!popover || !list || popover.hidden || !picker.getClientRects().length) return;
+        const active = keyboardOption ?? window.lwcVisibleOption?.(list);
         const topEdge = Math.max(window.visualViewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(picker) ?? 0);
         const bottomEdge = window.lwcPopupBottom?.(picker) ?? innerHeight;
         const tight = bottomEdge - topEdge < 144;
@@ -10725,16 +10726,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const box = popover.getBoundingClientRect();
         const delta = box.top < top || box.height > bottom - top ? box.top - top : Math.max(0, box.bottom - bottom);
         if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
-        revealTimeZoneOption(list);
-    }
-
-    function revealTimeZoneOption(list: HTMLElement): void {
-        const active = list.querySelector<HTMLElement>(".lmx-timezone-option.active");
-        if (!active) return;
-        const option = active.getBoundingClientRect();
-        const bounds = list.getBoundingClientRect();
-        const delta = option.top < bounds.top ? option.top - bounds.top : Math.max(0, option.bottom - bounds.bottom);
-        if (delta) list.scrollTop += delta;
+        if (active) window.lwcKeepPanelFocusVisible?.(list, active);
     }
 
     function openTimeZonePicker(picker: HTMLElement): void {
@@ -10876,12 +10868,13 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const next = event.key === "ArrowDown"
             ? (current + 1) % options.length
             : (current - 1 + options.length) % options.length;
-        const active = options[next] ?? null;
+        const active = options[next];
+        if (!active) return;
         setActiveTimeZoneOption(picker, active);
         input?.focus({ preventScroll: true });
         // Restoring the full list from one match can expand the picker
         // between a viewport resize and the first keyboard selection.
-        fitTimeZonePicker(picker);
+        fitTimeZonePicker(picker, active);
     }
 
     function getAvailableTimeZones(current: string): string[] {

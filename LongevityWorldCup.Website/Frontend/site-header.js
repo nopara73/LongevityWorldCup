@@ -82,10 +82,18 @@ window.lwcKeepPanelWheel = event => {
     const limit = panel.scrollHeight - panel.clientHeight;
     if (event.deltaY < 0 ? panel.scrollTop <= 0 : panel.scrollTop >= limit - .5) event.preventDefault();
 };
-// A resize does not repeat the browser's native focus scroll. Keep the
-// selected control in its own panel without moving the underlying page.
-window.lwcKeepPanelFocusVisible = panel => {
-    const active = document.activeElement;
+// Only carry a visible highlight through a refit. The reader may have
+// scrolled to a different part of the list since the last arrow key.
+window.lwcVisibleOption = list => {
+    const option = list.querySelector('[role="option"][aria-selected="true"]');
+    if (!option) return null;
+    const box = option.getBoundingClientRect();
+    const top = list.getBoundingClientRect().top + list.clientTop;
+    return box.top >= top - 1 && box.bottom <= top + list.clientHeight + 1 ? option : null;
+};
+// Comboboxes keep DOM focus in the input. Scroll only the panel, even
+// when its keyboard selection is an active descendant.
+window.lwcKeepPanelFocusVisible = (panel, active = document.activeElement) => {
     if (!active || !panel.contains(active) || active === panel || panel.scrollHeight <= panel.clientHeight) return;
     const bounds = panel.getBoundingClientRect();
     const item = active.getBoundingClientRect();

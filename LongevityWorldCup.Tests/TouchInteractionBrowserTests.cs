@@ -72,6 +72,27 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
     }
 
     [Fact]
+    public async Task ScrollingFlagSuggestions_DoesNotChangeWhatEnterWillChoose()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true, HasTouch = true,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await AutocompleteInteractionBrowserTests.PrepareAsync(context, "/apply");
+        var input = page.Locator("#flag");
+        await input.FocusAsync();
+        await input.PressAsync("ArrowDown");
+        var list = page.Locator("#flag-autocomplete-list");
+        var expected = await list.Locator("[aria-selected=true]").GetAttributeAsync("data-value");
+        var box = (await list.BoundingBoxAsync())!;
+        await DragAsync(page, (int)(box.X + box.Width / 2), (int)(box.Y + box.Height * .8), 0, -(int)(box.Height * .6));
+        Assert.True(await list.EvaluateAsync<bool>("el => el.scrollTop > 0"));
+        await input.PressAsync("Enter");
+        await Expect(input).ToHaveValueAsync(expected!);
+    }
+
+    [Fact]
     public async Task TouchTargets_FinishMeasuringBeforeInstallingHitAreas()
     {
         await using var context = await ContextAsync();

@@ -305,13 +305,13 @@ interface Window {
         const list = target.closest<HTMLElement>("[role=listbox]");
         const surface = sheet ?? dialog ?? target.closest<HTMLElement>("#athlete-profile, .lmx-timezone-picker") ?? list;
         // Application buttons have their own docking and keyboard clearance.
-        const athletePanel = field?.id === "playAthleteInput" ? field.closest(".play-athlete-panel") : null;
-        if (editing && !surface && !athletePanel && !field?.matches("#athleteSearch, #emailInput, #email, .lmx-page input, .lmx-page textarea")) return;
+        const athleteSearch = field?.id === "playAthleteInput";
+        if (editing && !surface && !athleteSearch && !field?.matches("#athleteSearch, #emailInput, #email, .lmx-page input, .lmx-page textarea")) return;
 
         const listId = editing && field?.matches("[aria-expanded=true]") && field.getAttribute("aria-controls");
         const popup = list ?? (listId ? document.getElementById(listId) : null);
         const box = sheet ?? dialog ?? popup;
-        const scroller = target.closest<HTMLElement>(".lmx-checkin-fields, .site-menu-body, .sidebar-filter-list") ?? popup;
+        const scroller = target.closest<HTMLElement>(".lmx-checkin-fields, .site-menu-body, .sidebar-filter-list");
         const scroll = scroller?.scrollTop ?? 0;
         const top = () => target.getBoundingClientRect().top - (window.visualViewport?.offsetTop ?? 0);
         const start = top();
@@ -336,8 +336,7 @@ interface Window {
         const align = () => {
             frame = 0;
             if (!target.isConnected) return;
-            // A list refit can reveal the keyboard highlight instead of the
-            // row the user scrolled to. Restore its own scroll position first.
+            // A resized sheet can change its own scroll position as well.
             const scrolled = scroller ? scroller.scrollTop - scroll : 0;
             const delta = start - top() - (scroller?.contains(target) ? scrolled : 0);
             if (scroller && scrolled) scroller.scrollTop = scroll;
@@ -352,15 +351,11 @@ interface Window {
             if (window.innerWidth !== width) return finish();
             if (!resized) {
                 resized = true;
-                // A width transition on the portrait changes its height for
-                // several frames after resize. Settle it before measuring.
-                athletePanel?.querySelectorAll<HTMLElement>(".play-athlete-card, .play-autocomplete-wrapper")
-                    .forEach(element => holdStyle(element, "transition-property", "none"));
                 if (surface && !sheet) holdStyle(surface, "transition-property", "none");
                 // Keep the original scroll range at the end of the page,
                 // including room for height-relative spacing above the tap.
                 // A shorter viewport can lift the dock over the pressed link.
-                if (!surface && !athletePanel) {
+                if (!surface && !athleteSearch) {
                     if (editing) holdStyle(root, "padding-bottom", `${innerHeight}px`);
                     else if (pageTop > 0) holdStyle(root, "padding-bottom", `max(0px, 100dvh - ${initialHeight}px)`);
                     if (root.classList.contains("flow-action-dock-ready")) {

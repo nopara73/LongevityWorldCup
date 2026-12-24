@@ -404,42 +404,43 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         function positionList(): void {
             const parent = input.parentElement;
             if (!list || !parent) return;
+            const active = currentFocus >= 0 && window.lwcVisibleOption?.(list);
             const inputBox = input.getBoundingClientRect();
-            const parentBox = parent.getBoundingClientRect();
             const viewport = window.visualViewport;
             const gap = 8;
+            // Read the preferred size without expanding a scrolled list to measure it.
+            const preferredHeight = Math.min(parseFloat(getComputedStyle(list).maxHeight) || Infinity,
+                list.scrollHeight + list.offsetHeight - list.clientHeight);
+            let room: number;
             if (options.inline) {
                 // Long forms can reserve space below the field instead of covering
                 // earlier inputs with an upward-opening popup.
-                list.style.maxHeight = "";
-                const preferredHeight = list.getBoundingClientRect().height;
-            const top = Math.max(viewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(input) ?? 0);
-            const bottom = window.lwcPopupBottom?.(input) ?? window.innerHeight;
-            const room = bottom - top - (list.getBoundingClientRect().top - inputBox.top) - 2 * gap;
-            list.style.maxHeight = Math.min(preferredHeight,
-                Math.max(48, Math.min(room, (viewport?.height ?? window.innerHeight) * 0.42))) + "px";
-                if (currentFocus >= 0) setActive(currentFocus);
-                return;
+                const top = Math.max(viewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(input) ?? 0);
+                const bottom = window.lwcPopupBottom?.(input) ?? window.innerHeight;
+                const available = bottom - top - (list.getBoundingClientRect().top - inputBox.top) - 2 * gap;
+                room = Math.max(48, Math.min(available, (viewport?.height ?? window.innerHeight) * 0.42));
+            } else {
+                const visibleTop = (viewport?.offsetTop ?? 0) + gap;
+                let visibleBottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - gap;
+                const dock = document.querySelector(".flow-action-stack--docked")?.getBoundingClientRect();
+                if (dock && dock.height > 0 && dock.bottom > visibleTop && dock.top < visibleBottom) {
+                    visibleBottom = dock.top - gap;
+                }
+                const above = Math.max(0, inputBox.top - visibleTop - gap);
+                const below = Math.max(0, visibleBottom - inputBox.bottom - gap);
+                const openAbove = below < preferredHeight && above > below;
+                const inputTop = inputBox.top - parent.getBoundingClientRect().top - parent.clientTop + parent.scrollTop;
+                const bottom = openAbove ? parent.clientHeight - inputTop + gap + "px" : "auto";
+                room = openAbove ? above : below;
+                list.style.marginTop = "0";
+                list.style.top = openAbove ? "auto" : inputTop + inputBox.height + gap + "px";
+                list.style.bottom = bottom;
             }
-            const visibleTop = (viewport?.offsetTop ?? 0) + gap;
-            let visibleBottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - gap;
-            const dock = document.querySelector(".flow-action-stack--docked")?.getBoundingClientRect();
-            if (dock && dock.height > 0 && dock.bottom > visibleTop && dock.top < visibleBottom) {
-                visibleBottom = dock.top - gap;
+            list.style.height = room < preferredHeight ? room + "px" : "";
+            if (active) {
+                moveGlider(active);
+                window.lwcKeepPanelFocusVisible?.(list, active);
             }
-
-            // Measure the stylesheet's preferred limit before fitting to the available viewport.
-            list.style.maxHeight = "";
-            const preferredHeight = list.getBoundingClientRect().height;
-            const above = Math.max(0, inputBox.top - visibleTop - gap);
-            const below = Math.max(0, visibleBottom - inputBox.bottom - gap);
-            const openAbove = below < preferredHeight && above > below;
-            list.style.maxHeight = Math.min(preferredHeight, openAbove ? above : below) + "px";
-            list.style.marginTop = "0";
-            const inputTop = inputBox.top - parentBox.top - parent.clientTop + parent.scrollTop;
-            list.style.top = openAbove ? "auto" : inputTop + inputBox.height + gap + "px";
-            list.style.bottom = openAbove ? parent.clientHeight - inputTop + gap + "px" : "auto";
-            if (currentFocus >= 0) setActive(currentFocus);
         }
 
         // One highlight glides between rows instead of each row lighting up.
@@ -463,23 +464,17 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         function setActive(index: number, scroll = true): void {
             const items = optionRows();
             if (!items.length) return;
+            const previous = items[currentFocus];
             currentFocus = (index + items.length) % items.length;
-            items.forEach((item, itemIndex) => {
-                const active = itemIndex === currentFocus;
-                item.classList.toggle("autocomplete-active", active);
-                item.setAttribute("aria-selected", String(active));
-            });
             const activeItem = items[currentFocus];
             if (!activeItem || !list) return;
+            previous?.classList.remove("autocomplete-active");
+            previous?.setAttribute("aria-selected", "false");
+            activeItem.classList.add("autocomplete-active");
+            activeItem.setAttribute("aria-selected", "true");
             moveGlider(activeItem);
             input.setAttribute("aria-activedescendant", activeItem.id);
-            if (scroll) {
-                // Scroll the popup only; navigating suggestions must not move the form.
-                const itemBox = activeItem.getBoundingClientRect();
-                const listBox = list.getBoundingClientRect();
-                if (itemBox.top < listBox.top + 4) list.scrollTop -= listBox.top + 4 - itemBox.top;
-                else if (itemBox.bottom > listBox.bottom - 4) list.scrollTop += itemBox.bottom - listBox.bottom + 4;
-            }
+            if (scroll) window.lwcKeepPanelFocusVisible?.(list, activeItem);
         }
 
         function render(): void {
@@ -520,6 +515,7 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 });
             }
             const activeList = list!;
+            activeList.style.height = "";
             const busiest = Math.max(1, ...available.map(option => option.count));
             matches.forEach((option, index) => {
                 const item = document.createElement("div");
@@ -543,7 +539,9 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                     dismiss();
                     flyToSlot(tile);
                 });
-                item.addEventListener("pointermove", () => setActive(index, false));
+                item.addEventListener("pointermove", event => {
+                    if (event.pointerType !== "touch" && currentFocus !== index) setActive(index, false);
+                });
                 activeList.appendChild(item);
             });
             if (!reuse) input.parentElement.appendChild(activeList);
