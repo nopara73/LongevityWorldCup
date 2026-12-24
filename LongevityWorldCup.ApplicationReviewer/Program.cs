@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -140,44 +141,80 @@ internal class Program
         throw new InvalidDataException("Cannot locate the original correction.");
     }
 
+    private static SubmissionStamp ReadStamp(ZipArchiveEntry entry)
+    {
+        if (!string.IsNullOrEmpty(entry.Comment) &&
+            JsonSerializer.Deserialize<SubmissionStamp>(entry.Comment) is { SubmittedAtUtc: var time } stamp &&
+            time != default)
+            return stamp;
+
+        // Older packages have only a two-second ZIP timestamp. The server wrote
+        // UTC wall time, but ZIP readers attach the reviewing machine's offset.
+        return new SubmissionStamp(new DateTimeOffset(entry.LastWriteTime.DateTime, TimeSpan.Zero), "");
+    }
+
+    private static List<string> PendingInSubmissionOrder(string pendingRoot, string name)
+    {
+        var submissions = new List<(string Zip, SubmissionStamp Stamp)>();
+        foreach (var dir in new DirectoryInfo(pendingRoot).EnumerateDirectories())
+        {
+            if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint) || !Guid.TryParseExact(dir.Name, "N", out _)) continue;
+            var path = Path.Combine(dir.FullName, name);
+            if (!File.Exists(path)) continue;
+            try
+            {
+                using var archive = ZipFile.OpenRead(path);
+                var entry = archive.GetEntry("athlete.json") ?? throw new InvalidDataException("Missing athlete.json.");
+                submissions.Add((path, ReadStamp(entry)));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+            {
+                Console.Error.WriteLine($"Could not read pending update. Original ZIP: {path}");
+            }
+        }
+
+        // Only read proof bytes to break ties with missing or reused submission IDs.
+        static string Digest(string path)
+        {
+            using var file = File.OpenRead(path);
+            return Convert.ToHexString(SHA256.HashData(file));
+        }
+
+        return submissions.GroupBy(item => item.Stamp, item => item.Zip)
+            .OrderBy(group => group.Key.SubmittedAtUtc)
+            .ThenBy(group => group.Key.SubmissionId, StringComparer.Ordinal)
+            .SelectMany(group => group.Count() == 1 ? group.AsEnumerable() : group.OrderBy(Digest, StringComparer.Ordinal))
+            .ToList();
+    }
+
     private static void RecheckPending(string pendingRoot, string athleteFolder, Correction correction)
     {
         if (!Directory.Exists(pendingRoot)) return;
         var name = Path.GetFileName(athleteFolder) + ".zip";
-        var candidates = new DirectoryInfo(pendingRoot).EnumerateDirectories()
-            .Where(dir => !dir.Attributes.HasFlag(FileAttributes.ReparsePoint) && Guid.TryParseExact(dir.Name, "N", out _))
-            .Where(dir => File.Exists(Path.Combine(dir.FullName, name)))
-            .OrderBy(dir => dir.CreationTimeUtc).ThenBy(dir => dir.Name, StringComparer.Ordinal)
-            .Select(dir => Path.Combine(dir.FullName, name)).ToList();
+        var candidates = PendingInSubmissionOrder(pendingRoot, name);
 
-        // Re-read the approved history before each decision. A later approval can
-        // also make an earlier pending report fit, so revisit conflicts after progress.
-        while (candidates.Count > 0)
+        // A successful approval can make an older report fit. Give it priority
+        // again before considering any newer reports against the changed history.
+        var index = 0;
+        while (index < candidates.Count)
         {
-            var deferred = new List<string>();
-            var changed = false;
-            foreach (var pending in candidates)
+            var pending = candidates[index];
+            if (!TryApplyOne(pending, athleteFolder, out var reason, out _, correction))
             {
-                if (!TryApplyOne(pending, athleteFolder, out var reason, out _, correction))
-                {
-                    if (reason is not null) deferred.Add(pending);
-                    continue;
-                }
-                Console.WriteLine($"Automatically approved {pending}");
-                changed = true;
-                var directory = Path.GetDirectoryName(pending)!;
-                File.Delete(HistoryIndexPath(pending));
-                if (!Directory.EnumerateFileSystemEntries(directory).Any())
-                    Directory.Delete(directory);
+                if (reason is null) candidates.RemoveAt(index); // Unrelated date or unreadable archive.
+                else index++;
+                continue;
             }
-            if (!changed)
-            {
-                foreach (var pending in deferred)
-                    Console.Error.WriteLine($"Update remains pending. Original ZIP: {pending}");
-                break;
-            }
-            candidates = deferred;
+            Console.WriteLine($"Automatically approved {pending}");
+            candidates.RemoveAt(index);
+            index = 0;
+            var directory = Path.GetDirectoryName(pending)!;
+            File.Delete(HistoryIndexPath(pending));
+            if (!Directory.EnumerateFileSystemEntries(directory).Any())
+                Directory.Delete(directory);
         }
+        foreach (var pending in candidates)
+            Console.Error.WriteLine($"Update remains pending. Original ZIP: {pending}");
     }
 
     private static bool TryApplyOne(string zip, string athleteFolder, out string? reason,
