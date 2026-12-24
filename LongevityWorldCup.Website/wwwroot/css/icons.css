@@ -316,25 +316,12 @@ i[data-lwc-icon-typed] { --lwc-icon-stroke: 2.2; }
     --lwc-icon-stroke: 2.6;
 }
 
-/* Cyberspace flies the empty flag picker's outline. Keep solid flag frames
-   from covering it in cards, lists and league emblems. */
-.lwc-flag-tile--empty,
+/* The artwork includes the picker's white field, rounded corners and dashed edge. */
 .fi-cyberspace {
+    background-image: url("../assets/flags/cyberspace.svg");
     background-color: transparent !important;
     box-shadow: none !important;
-    border-radius: 4px;
-    outline: 1.5px dashed var(--lwc-border-strong, var(--lwc-border));
-    outline-offset: -1.5px;
-    opacity: 0.7;
-}
-
-/* Over a portrait, soften just the dashes. The surface hides the photo and its rim. */
-.portrait-flag-icon.fi-cyberspace,
-.bloodwork-flag.fi-cyberspace,
-.event-flag > .fi-cyberspace {
-    background-color: var(--athlete-modal-surface, var(--lwc-surface)) !important;
-    outline-color: color-mix(in srgb, var(--athlete-modal-muted, var(--lwc-border-strong)) 70%, transparent);
-    opacity: 1;
+    border-radius: 0 !important;
 }
 
 /* Public-domain flags outside the bundled flag-icons set. */

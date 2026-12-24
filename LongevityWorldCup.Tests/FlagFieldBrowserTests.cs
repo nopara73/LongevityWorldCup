@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 using Xunit;
 using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
 using static LongevityWorldCup.Tests.AutocompleteInteractionBrowserTests;
@@ -15,23 +17,39 @@ public sealed class FlagFieldBrowserTests(
     [Fact]
     public async Task Cyberspace_UsesTheEmptyTileArtworkButSelectsARealFlag()
     {
-        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ReducedMotion = ReducedMotion.Reduce, DeviceScaleFactor = 2, ColorScheme = ColorScheme.Light
+        });
         var page = await context.NewPageAsync();
         await page.GotoAsync("/apply");
         var input = page.Locator("#flag");
         var empty = page.Locator(".lwc-flag-slot[data-state=empty] .lwc-flag-tile");
         await Assertions.Expect(empty).ToHaveCSSAsync("outline-style", "dashed");
-        var outline = await empty.EvaluateAsync<string>("el => getComputedStyle(el).outline");
+        using var reference = Image.Load<Rgba32>(await empty.ScreenshotAsync());
 
         await input.FillAsync("Cyber");
         var suggestion = page.Locator("#flag-autocomplete-list [role=option] .fi-cyberspace");
-        await Assertions.Expect(suggestion).ToHaveCSSAsync("outline", outline);
+        var artwork = new Regex(@"/assets/flags/cyberspace\.svg\?v=[a-f0-9]{16}");
+        await Assertions.Expect(suggestion).ToHaveCSSAsync("background-image", artwork);
         await suggestion.ClickAsync();
         await Assertions.Expect(input).ToHaveValueAsync("Cyberspace");
         var selected = page.Locator(".lwc-flag-slot[data-state=flag] .fi-cyberspace");
-        await Assertions.Expect(selected).ToHaveCSSAsync("outline", outline);
-        await Assertions.Expect(selected).ToHaveCSSAsync("background-image", "none");
+        await Assertions.Expect(selected).ToHaveCSSAsync("background-image", artwork);
         await Assertions.Expect(selected).ToHaveCSSAsync("box-shadow", "none");
+
+        // Allow minor antialiasing differences between the CSS placeholder and the SVG.
+        using var flag = Image.Load<Rgba32>(await selected.ScreenshotAsync());
+        Assert.Equal(reference.Size, flag.Size);
+        var difference = 0;
+        for (var y = 0; y < flag.Height; y++)
+        for (var x = 0; x < flag.Width; x++)
+        {
+            var a = reference[x, y];
+            var b = flag[x, y];
+            difference += Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B);
+        }
+        Assert.InRange(difference / (3.0 * flag.Width * flag.Height), 0, 2);
     }
 
     [Theory]
