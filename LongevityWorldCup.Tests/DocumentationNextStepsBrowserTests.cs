@@ -66,14 +66,11 @@ public sealed class DocumentationNextStepsBrowserTests(
         }
     }
 
+    // TileProblems checks all four corners of every link. Exercise each navigation mode once.
     [Theory]
-    [InlineData("/about", 1440)]
-    [InlineData("/history", 1440)]
-    [InlineData("/ruleset", 1440)]
-    [InlineData("/about", 390)]
-    [InlineData("/history", 390)]
-    [InlineData("/ruleset", 390)]
-    public async Task NextSteps_CardCornersNavigateToTheOriginalDestinations(string path, int width)
+    [InlineData("/history", "Leaderboard", 390)]
+    [InlineData("/about", "GitHub", 1440)]
+    public async Task NextSteps_CardCornersNavigateToTheOriginalDestinations(string path, string name, int width)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -81,30 +78,27 @@ public sealed class DocumentationNextStepsBrowserTests(
             ReducedMotion = ReducedMotion.Reduce,
             HasTouch = width == 390
         });
-        foreach (var destination in Destinations(path).Where(d => d.Href.StartsWith("https://", StringComparison.Ordinal)))
-            await context.RouteAsync(destination.Href, route => route.FulfillAsync(new() { ContentType = "text/html", Body = "<p>Destination fixture</p>" }));
+        var href = Destinations(path).Single(d => d.Name == name).Href;
+        var external = href.StartsWith("https://", StringComparison.Ordinal);
+        if (external)
+            await context.RouteAsync(href, route => route.FulfillAsync(new() { ContentType = "text/html", Body = "<p>Destination fixture</p>" }));
+
         var page = await context.NewPageAsync();
-        foreach (var destination in Destinations(path))
-        {
-            await NavigateAndSettleAsync(page, path);
-            var tile = page.Locator("#where-to-go-next + ul > li").Filter(new() { HasText = destination.Name });
-            await tile.ScrollIntoViewIfNeededAsync();
-            var box = (await tile.BoundingBoxAsync())!;
-            Func<Task> activate = width == 390
-                ? () => page.Touchscreen.TapAsync(box.X + box.Width - 5, box.Y + box.Height - 5)
-                : () => page.Mouse.ClickAsync(box.X + box.Width - 5, box.Y + box.Height - 5);
-            if (destination.Href.StartsWith("https://", StringComparison.Ordinal))
-            {
-                var popup = await page.RunAndWaitForPopupAsync(activate);
-                await popup.WaitForURLAsync(destination.Href);
-                await popup.CloseAsync();
-            }
-            else
-            {
-                await activate();
-                await page.WaitForURLAsync(new Uri(App.BaseAddress, destination.Href).ToString());
-            }
-        }
+        await NavigateAndSettleAsync(page, path);
+        var tile = page.Locator("#where-to-go-next + ul > li").Filter(new() { HasText = name });
+        var box = (await tile.BoundingBoxAsync())!;
+        var corner = new Position { X = box.Width - 5, Y = box.Height - 5 };
+        Task ActivateAsync() => width == 390
+            ? tile.TapAsync(new() { Position = corner })
+            : tile.ClickAsync(new() { Position = corner });
+
+        var target = page;
+        if (external)
+            target = await page.RunAndWaitForPopupAsync(ActivateAsync);
+        else
+            await ActivateAsync();
+
+        await target.WaitForURLAsync(new Uri(App.BaseAddress, href).AbsoluteUri, new() { WaitUntil = WaitUntilState.Commit });
     }
 
     private static (string Href, string Name)[] Destinations(string path) => path switch
