@@ -52,7 +52,8 @@ body.play-flow-route > main {
     position: fixed !important;
     top: auto !important;
     right: 0;
-    bottom: 0;
+    /* Don't let the dock rise over a pressed control as the keyboard opens. */
+    bottom: min(0px, 100% - var(--flow-press-height, 0px));
     left: 0;
     z-index: 1100;
     width: 100% !important;
@@ -146,7 +147,8 @@ body.flow-input-keyboard-open::after {
     content: "";
     display: block;
     width: 1px;
-    height: var(--flow-input-keyboard-occlusion, 0px);
+    /* Keep the scroll range when the keyboard closes during a press. */
+    height: calc(var(--flow-input-keyboard-occlusion, 0px) + var(--flow-press-height, 0px));
     pointer-events: none;
 }
 

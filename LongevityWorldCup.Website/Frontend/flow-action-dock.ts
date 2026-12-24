@@ -44,6 +44,8 @@ interface FlowActionDockApi {
     const reducedMotionMedia = window.matchMedia('(prefers-reduced-motion: reduce)');
     const states = new Map<HTMLElement, DockState>();
     let pressedPointer: number | null = null;
+    let heldAction: { button: HTMLElement; stack: HTMLElement | null; top: number; shift: number } | null = null;
+    let pendingTouchClick = 0;
     let refreshFrame = 0;
     let resizeObserver: ResizeObserver | null = null;
     let registrationObserver: MutationObserver | null = null;
@@ -153,6 +155,7 @@ interface FlowActionDockApi {
 
         keyboardClearFrame = window.requestAnimationFrame(() => {
             keyboardClearFrame = 0;
+            if (heldAction) return;
             const control = document.activeElement;
             if ((!isKeyboardOpen && !layoutResized) || !isKeyboardEditingControl(control) || !isVisible(control)
                 || control.closest('[hidden], [inert], [aria-hidden="true"]')) return;
@@ -535,6 +538,7 @@ interface FlowActionDockApi {
     }
 
     function scheduleFocusedControlClearance(): void {
+        keepPressedActionInPlace();
         focusedControlClearanceRequested = true;
         scheduleRefresh();
     }
@@ -643,10 +647,61 @@ interface FlowActionDockApi {
         });
     }
 
+    function holdPress(event: PointerEvent): void {
+        if (!event.isPrimary || event.button > 1 || !(event.target instanceof Element)) return;
+        if (pendingTouchClick) finishPress();
+        const stack = event.target.closest<HTMLElement>(dockSelector);
+        // The keyboard may still be opening when a finger lands on a button.
+        const editing = isKeyboardOpen || (keyboardMedia.matches && isKeyboardEditingControl(document.activeElement));
+        const button = editing ? event.target.closest<HTMLElement>('main button:enabled') : null;
+        if (!stack && !button) return;
+        pressedPointer = event.pointerId;
+        if (button && !stack?.classList.contains(dockClass)) {
+            const top = button.getBoundingClientRect().top - getVisualViewportBounds().top;
+            heldAction = { button, stack, top, shift: 0 };
+            document.body.style.setProperty('--flow-press-height', `${window.innerHeight}px`);
+            cancelDeferredElementClearance();
+        }
+    }
+
+    // A resize can clamp scrollY or change the form's spacing. Blur can also
+    // resize a field before click. Keep the button and the form together.
+    function keepPressedActionInPlace(): void {
+        if (!heldAction?.button.isConnected) return;
+        const top = heldAction.button.getBoundingClientRect().top - getVisualViewportBounds().top;
+        const delta = Math.round(top - heldAction.top);
+        if (!delta) return;
+        // At the top of the page the search field can shrink further than
+        // we can scroll. Leave that much space above the inline buttons.
+        const scroll = Math.max(delta, -Math.max(0, window.scrollY));
+        if (scroll > delta && heldAction.stack) {
+            heldAction.shift += scroll - delta;
+            heldAction.stack.style.translate = `0 ${heldAction.shift}px`;
+        }
+        if (scroll) window.scrollBy({ top: scroll, behavior: 'instant' });
+    }
+
+    function finishPress(): void {
+        if (pendingTouchClick) window.clearTimeout(pendingTouchClick);
+        pendingTouchClick = 0;
+        pressedPointer = null;
+        if (heldAction) {
+            if (heldAction.shift) heldAction.stack?.style.removeProperty('translate');
+            heldAction = null;
+            document.body.style.removeProperty('--flow-press-height');
+        }
+        scheduleRefresh();
+    }
+
     function releasePress(event: Event): void {
         if (pressedPointer === null || ('pointerId' in event && event.pointerId !== pressedPointer)) return;
-        pressedPointer = null;
-        scheduleRefresh();
+        if (heldAction && event.type === 'pointerup' && event instanceof PointerEvent && event.pointerType === 'touch') {
+            // Touchend and the native click can straddle a paint. Release on
+            // click, with a fallback for gestures that never produce one.
+            pendingTouchClick = window.setTimeout(finishPress, 500);
+            return;
+        }
+        finishPress();
     }
 
     function init(): void {
@@ -676,12 +731,11 @@ interface FlowActionDockApi {
         window.addEventListener('resize', scheduleFocusedControlClearance);
         window.addEventListener('orientationchange', scheduleFocusedControlClearance);
         window.addEventListener('scroll', scheduleRefresh, { passive: true });
-        document.addEventListener('pointerdown', event => {
-            if (event.isPrimary && event.button <= 1 && event.target instanceof Element && event.target.closest(dockSelector)) {
-                pressedPointer = event.pointerId;
-            }
-        }, true);
+        document.addEventListener('pointerdown', holdPress, true);
         window.addEventListener('pointerup', releasePress, true);
+        window.addEventListener('click', () => {
+            if (pendingTouchClick) finishPress();
+        }, true);
         window.addEventListener('pointercancel', releasePress, true);
         window.addEventListener('blur', releasePress);
         window.addEventListener('pagehide', releasePress);
@@ -690,7 +744,10 @@ interface FlowActionDockApi {
         window.addEventListener('load', scheduleRefresh);
         window.addEventListener('pageshow', scheduleRefresh);
         document.addEventListener('focusin', scheduleFocusedControlClearance, true);
-        document.addEventListener('focusout', () => window.setTimeout(scheduleRefresh, 0), true);
+        document.addEventListener('focusout', () => {
+            keepPressedActionInPlace();
+            window.setTimeout(scheduleRefresh, 0);
+        }, true);
         mobileMedia.addEventListener?.('change', scheduleRefresh);
         keyboardMedia.addEventListener?.('change', scheduleRefresh);
 

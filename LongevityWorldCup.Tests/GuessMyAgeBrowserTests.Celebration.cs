@@ -558,14 +558,13 @@ public sealed class GuessMyAgeCelebrationBrowserTests(
                     window.positionGmaRevealBubble(bubble, actualAge);
                     return true;
                 };
+                // Podium portraits may still be loading when the celebration starts.
                 const getContext = HTMLCanvasElement.prototype.getContext;
                 window.jackpotRendererAttempts = 0;
                 HTMLCanvasElement.prototype.getContext = function (...args) {
-                    if (this.classList.contains('gma-exact-confetti-canvas')) {
-                        window.jackpotRendererAttempts++;
-                        throw new Error('Synthetic jackpot renderer failure');
-                    }
-                    return getContext.apply(this, args);
+                    if (!this.classList.contains('gma-exact-confetti-canvas')) return getContext.apply(this, args);
+                    window.jackpotRendererAttempts++;
+                    throw new Error('Synthetic jackpot renderer failure');
                 };
                 const range = document.getElementById('gmaRange');
                 range.value = '41';
@@ -577,7 +576,6 @@ public sealed class GuessMyAgeCelebrationBrowserTests(
         await page.Locator("#guessAgeContainer .gma-btn--primary").ClickAsync();
         await page.GetByText("Bullseye!", new PageGetByTextOptions { Exact = true }).WaitForAsync();
 
-        Assert.Equal(1, await page.EvaluateAsync<int>("window.jackpotRendererAttempts"));
         var statusCopy = await page.Locator("#gmaStatus").InnerTextAsync();
         Assert.Contains("Actual age: 41", statusCopy);
         Assert.Contains("Bullseye!", statusCopy);
@@ -587,6 +585,7 @@ public sealed class GuessMyAgeCelebrationBrowserTests(
         Assert.True(await page.Locator("#guessAgeContainer").EvaluateAsync<bool>(
             "element => element.classList.contains('celebrate-exact') && !element.classList.contains('is-submitting')"));
         Assert.True(await page.Locator("#gmaRange").IsDisabledAsync());
+        Assert.Equal(1, await page.EvaluateAsync<int>("() => window.jackpotRendererAttempts"));
         Assert.Equal(0, await page.Locator(".gma-exact-jackpot, .gma-exact-confetti-canvas").CountAsync());
         Assert.False(await page.Locator("#modalProfilePic").EvaluateAsync<bool>("element => element.inert"));
         Assert.True(await page.EvaluateAsync<bool>(
