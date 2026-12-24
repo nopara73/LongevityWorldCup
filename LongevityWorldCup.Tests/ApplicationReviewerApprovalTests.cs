@@ -153,15 +153,138 @@ public sealed class ApplicationReviewerApprovalTests : IDisposable
         var second = HoldAt("LymPc", 33, time.AddSeconds(1), "second", time, neutrophils: 58);
         var third = HoldAt("LymPc", 31, time.AddSeconds(2), "third", time, neutrophils: 60);
 
-        // At 9% monocytes, 32 + 60 + 9 is too high. The second report's 58%
-        // neutrophils let the first one fit before the third restores 60%.
+        // At 9% monocytes, 32 + 60 + 9 is too high. Retry the first report
+        // immediately after the second, but keep the measurements in submission order.
         Approve(new JsonObject { ["Date"] = Draw, ["MonocytePc"] = 9d });
         Assert.False(File.Exists(first));
         Assert.False(File.Exists(second));
         Assert.False(File.Exists(third));
         var history = JsonNode.Parse(File.ReadAllText(AthleteFile))!["Biomarkers"]!.AsArray();
-        Assert.Equal(new[] { 33d, 32d, 31d }, history.Skip(1).Take(3).Select(r => r!["LymPc"]!.GetValue<double>()));
+        Assert.Equal(new[] { "second", "first", "third" }, Enumerable.Range(3, 3)
+            .Select(i => File.ReadAllText(Path.Combine(Folder, $"proof_{i}.png"))));
+        Assert.Equal(new[] { 32d, 33d, 31d }, history.Skip(1).Take(3).Select(r => r!["LymPc"]!.GetValue<double>()));
         Assert.Equal(1, Score().BortzSubmissionCount);
+    }
+
+    [Theory]
+    [InlineData(8, false)]
+    [InlineData(9, false)]
+    [InlineData(9, true)]
+    public void NewestMeasurementWinsRegardlessOfApprovalOrder(double monocytes, bool tied)
+    {
+        Seed(Total100());
+        var time = new DateTimeOffset(2026, 9, 3, 10, 0, 0, TimeSpan.Zero);
+        var newer = HoldReport(tied ? time : time.AddTicks(1), "b", time,
+            new JsonObject { ["Date"] = Draw, ["LymPc"] = 33d, ["NeutrophilPc"] = 58d,
+                ["GluMmolL"] = 5.2, ["AlbGL"] = null, ["CrpMgL"] = 2d });
+        var older = HoldReport(time, "a", time,
+            new JsonObject { ["Date"] = Draw, ["LymPc"] = 32d, ["GluMmolL"] = 6d,
+                ["AlbGL"] = 44d, ["CrpMgL"] = 3d });
+
+        Approve(new JsonObject { ["Date"] = Draw, ["MonocytePc"] = monocytes, ["CrpMgL"] = 1d });
+        Assert.False(File.Exists(older));
+        Assert.False(File.Exists(newer));
+        Assert.Equal(monocytes == 8 ? "a" : "b", File.ReadAllText(Path.Combine(Folder, "proof_3.png")));
+        var expected = Total100();
+        expected["LymPc"] = 33d;
+        expected["NeutrophilPc"] = 58d;
+        expected["MonocytePc"] = monocytes;
+        expected["GluMmolL"] = 5.2;
+        expected["AlbGL"] = 44d;
+        expected["CrpMgL"] = 1d;
+        AssertScores(expected);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LaterReviewChecksTheLimitWithTheNewerApprovedMeasurement(bool delayed)
+    {
+        Seed(Total100());
+        var time = new DateTimeOffset(2026, 9, 3, 10, 0, 0, TimeSpan.Zero);
+        string HoldOlder() => HoldReport(time, "older", time,
+            new JsonObject { ["Date"] = Draw, ["LymPc"] = 32d, ["MonocytePc"] = 12d, ["CrpMgL"] = 2d });
+        var older = delayed ? null : HoldOlder();
+        var newer = HoldAt("LymPc", 33d, time.AddSeconds(1), "newer", time);
+        var archive = older is null ? null : File.ReadAllBytes(older);
+        Approve(new JsonObject { ["Date"] = Draw, ["NeutrophilPc"] = 57d, ["CrpMgL"] = 1d });
+        Assert.False(File.Exists(newer));
+        older ??= HoldOlder();
+        archive ??= File.ReadAllBytes(older);
+        Assert.Equal(archive, File.ReadAllBytes(older));
+
+        // Using 32 here would release the report one correction too soon.
+        Approve(new JsonObject { ["Date"] = Draw, ["NeutrophilPc"] = 56d });
+        Assert.True(File.Exists(older));
+        Assert.Equal(archive, File.ReadAllBytes(older));
+        Assert.Equal(4, Directory.GetFiles(Folder, "proof_*").Length);
+        Approve(new JsonObject { ["Date"] = Draw, ["NeutrophilPc"] = 55d });
+        Assert.False(File.Exists(older));
+        Assert.Equal(6, Directory.GetFiles(Folder, "proof_*").Length);
+        var expected = Total100();
+        expected["LymPc"] = 33d;
+        expected["NeutrophilPc"] = 55d;
+        expected["MonocytePc"] = 12d;
+        expected["CrpMgL"] = 1d;
+        AssertScores(expected);
+    }
+
+    [Fact]
+    public void DelayedOlderReportRespectsCorrectionsWhileTheNewerReportIsStillWaiting()
+    {
+        Seed(Total100());
+        var time = new DateTimeOffset(2026, 9, 3, 10, 0, 0, TimeSpan.Zero);
+        var newer = HoldReport(time.AddSeconds(1), "newer", time,
+            new JsonObject { ["Date"] = Draw, ["LymPc"] = 33d, ["CrpMgL"] = 2d });
+        Approve(new JsonObject { ["Date"] = Draw, ["NeutrophilPc"] = 59d, ["CrpMgL"] = 1d });
+        var older = HoldReport(time, "older", time,
+            new JsonObject { ["Date"] = Draw, ["LymPc"] = 32d, ["CrpMgL"] = 3d });
+        Approve(new JsonObject { ["Date"] = Draw, ["NeutrophilPc"] = 58d });
+        Assert.False(File.Exists(older));
+        Assert.True(File.Exists(newer));
+        var expected = Total100();
+        expected["LymPc"] = 32d;
+        expected["NeutrophilPc"] = 58d;
+        expected["CrpMgL"] = 1d;
+        AssertScores(expected);
+
+        Approve(new JsonObject { ["Date"] = Draw, ["NeutrophilPc"] = 57d });
+        Assert.False(File.Exists(newer));
+        expected["LymPc"] = 33d;
+        expected["NeutrophilPc"] = 57d;
+        AssertScores(expected);
+    }
+
+    [Fact]
+    public void ReleaseOnAnotherDrawCannotReorderThisDraw()
+    {
+        const string other = "2026-08-01";
+        Seed(Total100(other));
+        var time = new DateTimeOffset(2026, 9, 3, 10, 0, 0, TimeSpan.Zero);
+        var first = HoldReport(time.AddHours(1), "other", time,
+            new JsonObject { ["Date"] = other, ["LymPc"] = 31d });
+        Approve(new JsonObject { ["Date"] = other, ["NeutrophilPc"] = 59d });
+        Assert.False(File.Exists(first));
+        Approve(Total100());
+        var delayed = HoldAt("LymPc", 32d, time, "delayed", time);
+        Approve(new JsonObject { ["Date"] = Draw, ["NeutrophilPc"] = 58d });
+        Assert.False(File.Exists(delayed));
+        var history = JsonNode.Parse(File.ReadAllText(AthleteFile))!["Biomarkers"]!.AsArray();
+        Assert.Equal(new[] { 30d, 32d }, history
+            .Where(p => p!["Date"]!.GetValue<string>() == Draw && p["LymPc"] is not null)
+            .Select(p => p!["LymPc"]!.GetValue<double>()));
+        Assert.Equal(2, Score().BortzSubmissionCount);
+    }
+
+    private void AssertScores(JsonObject expected)
+    {
+        var combined = Score();
+        Assert.Equal(1, combined.SubmissionCount);
+        Assert.Equal(1, combined.BortzSubmissionCount);
+        var complete = PhenoStatsCalculator.Compute(
+            RedemptionArcTests.Athlete("sample", expected.DeepClone().AsObject()), RedemptionArcTests.AsOf);
+        Assert.Equal(complete.PhenoRankResult, combined.PhenoRankResult);
+        Assert.Equal(complete.BortzRankResult, combined.BortzRankResult);
     }
 
     [Fact]
@@ -201,15 +324,26 @@ public sealed class ApplicationReviewerApprovalTests : IDisposable
     {
         var panel = new JsonObject { ["Date"] = Draw, [key] = value };
         if (neutrophils.HasValue) panel["NeutrophilPc"] = neutrophils.Value;
-        var zip = Package("sample", panel);
+        return HoldReport(submitted, id, packaged, panel);
+    }
+
+    private string HoldReport(DateTimeOffset? submitted, string? id, DateTimeOffset packaged, params JsonObject[] panels)
+    {
+        var zip = Package("sample", panels);
         using (var archive = ZipFile.Open(zip, ZipArchiveMode.Update))
         {
             var entry = archive.GetEntry("athlete.json")!;
             entry.LastWriteTime = packaged;
             if (submitted is not null)
                 entry.Comment = System.Text.Json.JsonSerializer.Serialize(new { SubmittedAtUtc = submitted, SubmissionId = id });
+            if (id is not null)
+            {
+                archive.GetEntry("proof_1.png")!.Delete();
+                using var writer = new StreamWriter(archive.CreateEntry("proof_1.png").Open());
+                writer.Write(id);
+            }
         }
-        AssertPending(zip);
+        AssertPending(zip, panels[0]["Date"]!.GetValue<string>());
         return Reviewer.MoveToPending(root.FullName, zip);
     }
 
@@ -233,8 +367,9 @@ public sealed class ApplicationReviewerApprovalTests : IDisposable
     public void TwoHeldValuesForOneMarkerMustEachFitTheCorrectedDraw()
     {
         Seed(Total100());
-        var eleven = Hold(new JsonObject { ["Date"] = Draw, ["MonocytePc"] = 11d });
-        var twelve = Hold(new JsonObject { ["Date"] = Draw, ["MonocytePc"] = 12d });
+        var time = new DateTimeOffset(2026, 9, 3, 10, 0, 0, TimeSpan.Zero);
+        var eleven = HoldAt("MonocytePc", 11, time, "eleven", time);
+        var twelve = HoldAt("MonocytePc", 12, time.AddSeconds(1), "twelve", time);
         Approve(new JsonObject { ["Date"] = Draw, ["NeutrophilPc"] = 59d });
         Assert.False(File.Exists(eleven));
         Assert.True(File.Exists(twelve));
@@ -261,13 +396,7 @@ public sealed class ApplicationReviewerApprovalTests : IDisposable
         Assert.Null(Score().BortzRankResult);
         Approve(new JsonObject { ["Date"] = Draw, ["NeutrophilPc"] = 59d });
         Assert.False(File.Exists(pending));
-        var combined = Score();
-        Assert.Equal(1, combined.SubmissionCount);
-        Assert.Equal(1, combined.BortzSubmissionCount);
-        var complete = PhenoStatsCalculator.Compute(
-            RedemptionArcTests.Athlete("sample", expected), RedemptionArcTests.AsOf);
-        Assert.Equal(complete.PhenoRankResult, combined.PhenoRankResult);
-        Assert.Equal(complete.BortzRankResult, combined.BortzRankResult);
+        AssertScores(expected);
     }
 
     [Fact]
@@ -436,12 +565,12 @@ public sealed class ApplicationReviewerApprovalTests : IDisposable
         Assert.False(File.Exists(zip));
     }
 
-    private void AssertPending(string zip)
+    private void AssertPending(string zip, string date = Draw)
     {
         var pending = File.ReadAllBytes(zip);
         var approved = Directory.GetFiles(Folder).ToDictionary(path => path, File.ReadAllBytes);
         Assert.False(Apply(zip, out var reason));
-        Assert.Contains(Draw, reason);
+        Assert.Contains(date, reason);
         Assert.Contains("100%", reason);
         Assert.Equal(pending, File.ReadAllBytes(zip));
         Assert.Equal(approved.Count, Directory.GetFiles(Folder).Length);
