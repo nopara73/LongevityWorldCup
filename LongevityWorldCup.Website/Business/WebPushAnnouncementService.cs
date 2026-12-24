@@ -69,8 +69,9 @@ public sealed class WebPushAnnouncementService(EventDataService events, WebPushS
                 ct.ThrowIfCancellationRequested();
                 if (deliveries.SuppressIfSuperseded(SocialDeliveryStore.WebPush, announcement.Id,
                         athletes.SupersededAnnouncementReason(announcement.Type, announcement.Text), now)) continue;
-                var payload = announcement.Payload ?? store.Prepare(announcement, BuildPayload(announcement, assets,
-                    announcement.Type == EventType.CustomEvent ? null : BuildMessage(
+                var payload = announcement.Payload ?? store.Prepare(announcement, announcement.Type == EventType.CustomEvent
+                    ? BuildPayload(announcement, assets, mentionResolver: athletes.GetEventFeedAthleteNames())
+                    : BuildPayload(announcement, assets, BuildMessage(
                         announcement.Type, announcement.Text, announcement.Id, announcement.VisibleOnWebsite)), now);
                 var topic = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(announcement.Id)))[..32];
                 foreach (var recipient in store.Recipients(announcement.Id, now))
@@ -115,11 +116,12 @@ public sealed class WebPushAnnouncementService(EventDataService events, WebPushS
         store.Record(id, recipient, exhausted ? "failed" : "pending", code, exhausted ? null : now.AddMinutes(minutes), now);
     }
 
-    internal static string BuildPayload(PushAnnouncement announcement, AssetVersionProvider assets, string? message = null)
+    internal static string BuildPayload(PushAnnouncement announcement, AssetVersionProvider assets, string? message = null,
+        Func<string, string>? mentionResolver = null)
     {
         var (titleRaw, contentRaw) = CustomEventMarkup.SplitTitleAndContent(message ?? announcement.Text);
-        var title = Clamp(CustomEventMarkup.ToPlainText(titleRaw).Trim(), 100, 512);
-        var body = Clamp(CustomEventMarkup.ToPlainText(contentRaw).Trim(), 200, 1400);
+        var title = Clamp(CustomEventMarkup.ToPlainText(titleRaw, mentionResolver: mentionResolver).Trim(), 100, 512);
+        var body = Clamp(CustomEventMarkup.ToPlainText(contentRaw, mentionResolver: mentionResolver).Trim(), 200, 1400);
         var artwork = announcement.Type == EventType.CustomEvent ? CustomEventArtwork.ForLinkedPage(announcement.Text) : null;
         var url = announcement.Type == EventType.DonationReceived ? "/contribute"
             : announcement.Type != EventType.CustomEvent && EventHelpers.TryExtractSlug(announcement.Text, out var slug)
