@@ -10,7 +10,6 @@ using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.Processing;
 using System.Diagnostics;
 using System.Globalization;
-using System.IO.Compression;
 using System.ComponentModel.DataAnnotations;
 using System.Security.Cryptography;
 using System.Text;
@@ -193,8 +192,6 @@ namespace LongevityWorldCup.Website.Controllers
         [RequestTimeout(PublicRequestTimeoutPolicies.ApplicationSubmission)]
         public async Task<IActionResult> Application([FromBody] ApplicantData applicantData, CancellationToken ct)
         {
-            // Record receipt before validation, image processing or email can reorder submissions.
-            var submittedAtUtc = DateTimeOffset.UtcNow;
             var startedAt = Stopwatch.GetTimestamp();
             var submissionKind = "unknown";
             bool? paymentRequiredForStats = null;
@@ -699,19 +696,19 @@ namespace LongevityWorldCup.Website.Controllers
                 var zipPath = Path.Combine(tempRoot, $"{folderKey}.zip");
                 if (System.IO.File.Exists(zipPath))
                     System.IO.File.Delete(zipPath);
+                System.IO.Compression.ZipFile.CreateFromDirectory(
+                    sourceDirectoryName: athleteFolder,
+                    destinationArchiveFileName: zipPath,
+                    compressionLevel: System.IO.Compression.CompressionLevel.Optimal,
+                    includeBaseDirectory: false
+                );
                 var crpNotes = GetReportedCrpNotes(applicantData);
-                using (var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+                if (crpNotes.Count > 0)
                 {
-                    // Entry and archive comments stay private when the reviewer extracts the files.
-                    foreach (var file in Directory.EnumerateFiles(athleteFolder, "*", SearchOption.AllDirectories))
-                    {
-                        var relative = Path.GetRelativePath(athleteFolder, file).Replace('\\', '/');
-                        var entry = archive.CreateEntryFromFile(file, relative, CompressionLevel.Optimal);
-                        if (relative == "athlete.json")
-                            entry.Comment = JsonSerializer.Serialize(new SubmissionStamp(submittedAtUtc, submissionId));
-                    }
-                    if (crpNotes.Count > 0)
-                        archive.Comment = string.Join(Environment.NewLine, crpNotes);
+                    // Recovery sometimes has only the ZIP. Archive comments stay outside the
+                    // athlete directory when the reviewer extracts it for publication.
+                    using var archive = System.IO.Compression.ZipFile.Open(zipPath, System.IO.Compression.ZipArchiveMode.Update);
+                    archive.Comment = string.Join(Environment.NewLine, crpNotes);
                 }
                 recoverableZipPath = zipPath;
                 recoverableFolderKey = folderKey;
@@ -736,7 +733,6 @@ namespace LongevityWorldCup.Website.Controllers
 
                 var emailBody = BuildApplicationAuditEmailBody(
                     applicantData,
-                    submittedAtUtc,
                     accountEmail,
                     correctedPersonalLink,
                     folderKey,
@@ -1898,7 +1894,6 @@ namespace LongevityWorldCup.Website.Controllers
 
         private static string BuildApplicationAuditEmailBody(
             ApplicantData applicantData,
-            DateTimeOffset submittedAtUtc,
             string? accountEmail,
             string? correctedPersonalLink,
             string folderKey,
@@ -1914,6 +1909,7 @@ namespace LongevityWorldCup.Website.Controllers
         {
             var profileSlug = existingAthlete?.Slug.Replace('_', '-') ?? BuildProfileSlug(applicantData.Name);
             var profileUrl = BuildProfileUrl(request, profileSlug);
+            var submittedAtUtc = DateTimeOffset.UtcNow;
             var updateType = isResultSubmissionOnly
                 ? "Results submission"
                 : isEditSubmissionOnly

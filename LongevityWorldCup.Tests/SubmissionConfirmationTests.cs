@@ -317,29 +317,6 @@ public sealed class SubmissionConfirmationTests
     }
 
     [Theory]
-    [InlineData("application")]
-    [InlineData("result")]
-    public async Task SubmissionTimeAndIdStayInPrivateArchiveMetadata(string kind)
-    {
-        using var fixture = new Fixture();
-        var controller = fixture.Controller(archive: true);
-        var applicant = Applicant(kind, "free");
-        var before = DateTimeOffset.UtcNow;
-        Assert.IsType<OkObjectResult>(await controller.Application(applicant, CancellationToken.None));
-        using var zip = System.IO.Compression.ZipFile.OpenRead(Path.Combine(fixture.Environment.ContentRootPath, "saved.zip"));
-        var entry = zip.GetEntry("athlete.json")!;
-        using var metadata = JsonDocument.Parse(entry.Comment);
-        var submitted = metadata.RootElement.GetProperty("SubmittedAtUtc").GetDateTimeOffset();
-        Assert.InRange(submitted, before, DateTimeOffset.UtcNow);
-        Assert.Equal(TimeSpan.Zero, submitted.Offset);
-        Assert.Equal(applicant.SubmissionId, metadata.RootElement.GetProperty("SubmissionId").GetString());
-        Assert.Contains($"Submitted at: {submitted:yyyy-MM-dd HH:mm:ss 'UTC'}", controller.AuditBody!);
-        using var published = JsonDocument.Parse(entry.Open());
-        Assert.False(published.RootElement.TryGetProperty("SubmittedAtUtc", out _));
-        Assert.False(published.RootElement.TryGetProperty("SubmissionId", out _));
-    }
-
-    [Theory]
     [InlineData("application", "<0,1 mg/dL", "lab reported <0,1 mg/dL. LWC used 1 mg/L")]
     [InlineData("result", "negative", "lab reported negative. LWC used its default of 1 mg/L")]
     [InlineData("result", "<4 mg/dL", null)]
