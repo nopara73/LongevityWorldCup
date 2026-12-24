@@ -125,7 +125,7 @@ function getSavedSelectedAthleteName(): string {
 }
 
 function isValidSelectedAthlete(value: unknown): value is PlayAthlete {
-    if (!isPlayObject(value)) return false;
+    if (!isPlayObject(value) || Reflect.get(value, "Disqualification")) return false;
     const name = Reflect.get(value, "Name");
     return typeof name === "string" && name.trim().length > 0;
 }
@@ -149,50 +149,6 @@ function readRequiredSelectedAthlete(): PlayAthlete | null {
     }
 
     return athlete;
-}
-
-function clearStaleTempAthlete(selectedAthleteName: string): void {
-    const tempJson = getSessionItem("tempAthlete");
-    try {
-        const tempAthlete = tempJson ? JSON.parse(tempJson) : null;
-        if (isPlayObject(tempAthlete) && Reflect.get(tempAthlete, "Name") === selectedAthleteName) {
-            return;
-        }
-    } catch (_) {
-    }
-
-    removeSessionItem("tempAthlete");
-    removeSessionItem("tempAthleteEdits");
-}
-
-function persistSelectedAthlete(athlete: PlayAthlete | null): boolean {
-    if (!athlete || !athlete.Name) return false;
-
-    const prevName = getStoredSelectedAthlete()?.Name || getLocalItem("selectedAthleteName");
-    if (!isAthleteInputValue(athlete, prevName)) {
-        window.proofRecovery?.discard();
-        removeSessionItem("biomarkerData");
-        removeSessionItem("bioageClock");
-        removeSessionItem("chronoPhenoDifference");
-        removeSessionItem("chronoBortzDifference");
-        removeSessionItem("biomarkerDraftKey");
-        removeSessionItem("biomarkerSheet");
-        removeSessionItem("bioageResultPath");
-        removeSessionItem("proofPagesReturn");
-        removeSessionItem("proofReturn");
-        removeSessionItem("proofTrackerTicks");
-        removeSessionItem("bioageResumeResult");
-        removeSessionItem("contactEmail");
-        removeLocalItem("contactEmail");
-    }
-
-    if (!setSessionItem("selectedAthlete", JSON.stringify(athlete))) {
-        return false;
-    }
-
-    clearStaleTempAthlete(athlete.Name);
-    setLocalItem("selectedAthleteName", athlete.Name);
-    return true;
 }
 
 function createAthleteOptionThumb(athlete: PlayAthlete): HTMLImageElement {
@@ -451,6 +407,16 @@ function replaceAthletePictureImmediately(frame: HTMLElement, image: HTMLImageEl
     let resolveReady: (value?: HTMLImageElement | void) => void = () => {};
     const readyPromise = new Promise<HTMLImageElement | void>(resolve => { resolveReady = resolve; });
     pictureReadyPromises.set(frame, readyPromise);
+    const previous = frame.querySelector<HTMLImageElement>("img");
+    if (previous?.parentElement === frame && frame.childElementCount === 1
+        && previous.getAttribute("src") === src && previous.complete && previous.naturalWidth > 0) {
+        previous.alt = image.alt;
+        resolveReady(previous);
+        return readyPromise;
+    }
+    if (previous && !previous.classList.contains("athlete-picture-placeholder")) {
+        frame.replaceChildren(createDefaultAthletePicture());
+    }
     let hasFinished = false;
     image.classList.remove("athlete-picture-next", "is-visible");
     function finishImageSwap(): void {
@@ -576,6 +542,8 @@ function createAthleteSelectionController(
     const autocompleteRootSelector = options.autocompleteRootSelector || null;
 
     let currentAthlete = options.initialAthlete || null;
+    let pendingPreview: PlayAthlete | null = null;
+    let directory: PlayAthlete[] = [];
     let athletes: PlayAthlete[] = [];
     let activeOption: HTMLDivElement | null = null;
     const sharedDisplayNames = new Set<string>();
@@ -585,6 +553,7 @@ function createAthleteSelectionController(
     let resumeAthleteLoad = false;
     let isBound = false;
     let hasUserEditedInput = false;
+    let restoreSavedSelection = false;
     const fitMatches = () => positionAthleteMatches(true);
     const geometryObserver = new ResizeObserver(fitMatches);
 
@@ -755,11 +724,35 @@ function createAthleteSelectionController(
         }
     }
 
-    function hydrateStoredAthleteSelection(): boolean {
-        const storedAthlete = currentAthlete || getStoredSelectedAthlete();
-        if (!storedAthlete || !storedAthlete.Name) return false;
+    function getSavedAthlete(): PlayAthlete | null {
+        // Count names across the whole directory, including disqualifications.
+        return athleteAutocompleteReady ? window.resolveRememberedAthlete(directory) : null;
+    }
 
-        renderSelectedAthletePreview(storedAthlete, { transition: false });
+    function clearStoredPreview(): void {
+        currentAthlete = null;
+        input.value = "";
+        titleElement.textContent = defaultTitle;
+        confirmButton.disabled = true;
+        nextPictureTransitionToken(frameElement);
+        pictureReadyPromises.delete(frameElement);
+        frameElement.replaceChildren(createDefaultAthletePicture());
+    }
+
+    function hydrateStoredAthleteSelection(fromTitle = false): boolean {
+        const stored = getStoredSelectedAthlete();
+        let athlete = currentAthlete || stored;
+        if (fromTitle) {
+            // Don't carry an unconfirmed preview or another tab's old selection
+            // from the title into the picker.
+            const saved = getSavedSelectedAthleteName();
+            athlete = athleteAutocompleteReady ? getSavedAthlete()
+                : stored && stored.Name === saved ? stored : null;
+            pendingPreview = athleteAutocompleteReady ? null : athlete;
+            if (!athlete && currentAthlete) clearStoredPreview();
+        }
+        if (!athlete) return false;
+        renderSelectedAthletePreview(athlete, { transition: false });
         return true;
     }
 
@@ -1000,6 +993,7 @@ function createAthleteSelectionController(
     }
 
     function loadAthletes(loadOptions: AthleteSelectionLoadOptions = {}): Promise<PlayAthlete[]> {
+        if (!loadOptions.preload) restoreSavedSelection = true;
         if (athleteAutocompleteReady) return Promise.resolve(athletes);
         if (athleteLoadPromise) return athleteLoadPromise;
         errorElement.replaceChildren();
@@ -1020,7 +1014,8 @@ function createAthleteSelectionController(
                     throw new Error("Athlete list response was invalid");
                 }
 
-                athletes = data.filter(isValidSelectedAthlete);
+                directory = data;
+                athletes = directory.filter(isValidSelectedAthlete);
                 const seen = new Set<string>();
                 for (const athlete of athletes) {
                     const name = normalizeAthleteSearch(getAthleteDisplayName(athlete));
@@ -1028,13 +1023,20 @@ function createAthleteSelectionController(
                     seen.add(name);
                 }
                 athleteAutocompleteReady = true;
-                const saved = getSavedSelectedAthleteName();
-                if (saved && !currentAthlete && !hasUserEditedInput) {
-                    const match = athletes.find(athlete => getAthleteCanonicalName(athlete) === saved) ?? findUniqueAthleteMatch(saved);
-                    if (match) {
-                        selectAthlete(match, { transition: loadOptions.savedSelectionTransition !== false });
-                    }
+                if (pendingPreview && currentAthlete === pendingPreview) {
+                    // The cached preview can beat the list. Never keep an
+                    // obsolete confirmation or replace a new search.
+                    const match = getSavedAthlete();
+                    if (match?.Name !== pendingPreview.Name) clearStoredPreview();
+                    else if (getAthleteDisplayName(match) !== getAthleteDisplayName(pendingPreview)
+                        || getAthletePictureImageSrc(match) !== getAthletePictureImageSrc(pendingPreview)) {
+                        renderSelectedAthletePreview(match, { transition: false });
+                    } else currentAthlete = match;
+                } else if (restoreSavedSelection && !currentAthlete && !hasUserEditedInput) {
+                    const match = getSavedAthlete();
+                    if (match) selectAthlete(match, { transition: loadOptions.savedSelectionTransition !== false });
                 }
+                pendingPreview = null;
 
                 if (!currentAthlete && document.activeElement === input) {
                     renderAthleteMatches();
@@ -1173,6 +1175,7 @@ function createAthleteSelectionController(
         renderAthleteMatches,
         hydrateStoredAthleteSelection,
         hasPendingSavedSelection: () => Boolean(getSavedSelectedAthleteName()) && !currentAthlete,
+        getSavedAthlete,
         getCurrentAthlete: () => currentAthlete,
         getPreviewReady: () => waitForAthletePictureFrameReady(frameElement),
         setCurrentAthlete,
@@ -1338,11 +1341,14 @@ function createGoProDiscountSummary(result: DiscountBreakdown): HTMLDivElement |
 
 function renderAthleteDashboardHeader(
     athlete: PlayAthlete,
-    { titleElement, frameElement }: AthletePictureTargets
+    { titleElement, frameElement, deferPortrait }: AthletePictureTargets & { deferPortrait?: boolean }
 ): Promise<HTMLImageElement | void> {
     const athleteDisplayName = getAthleteDisplayName(athlete);
-    titleElement.textContent = athleteDisplayName;
-    return renderAthletePicture(frameElement, athlete, `${athleteDisplayName} headshot`);
+    if (titleElement.textContent !== athleteDisplayName) titleElement.textContent = athleteDisplayName;
+    // The confirmed name is ready. A stalled image must not hold the commands
+    // behind a loading screen. The frame ignores superseded portrait loads.
+    const portrait = renderAthletePicture(frameElement, athlete, `${athleteDisplayName} headshot`);
+    return deferPortrait ? Promise.resolve() : portrait;
 }
 
 function refreshFlowActionDock(): void {
@@ -1355,22 +1361,29 @@ function refreshFlowActionDock(): void {
     dock?.refresh?.();
 }
 
+const dashboardCommandKeys = new WeakMap<HTMLElement, string>();
+
 function renderDashboardActions(
     athlete: PlayAthlete,
     options: AthleteDashboardActionsOptions
 ): Promise<void> {
     const dynamicActions = options.dynamicActionsElement;
     const discountElement = options.discountElement;
-    dynamicActions.replaceChildren();
-    discountElement?.replaceChildren();
     const ready = Promise.resolve(window.modulesReady || undefined).catch(() => {});
 
-    return ready.catch(() => {}).then(() => {
-        dynamicActions.replaceChildren();
-        discountElement?.replaceChildren();
-
+    return ready.then(() => {
         const isDemoPro = Boolean(options.demoPro);
         const isPro = isDemoPro || (window.isAthletePro ? window.isAthletePro(athlete) : false);
+        const goProDiscountResult = !isPro && typeof window.proDiscounts?.buildDiscountBreakdown === "function"
+            ? window.proDiscounts.buildDiscountBreakdown(athlete, { isOnLeaderboard: true })
+            : null;
+        const freePass = !isPro && window.hasFreePass?.();
+        // Back and reopen usually keep the same commands. Recheck the offer,
+        // excluding the full athlete record repeated in each badge component.
+        const key = JSON.stringify([athlete?.Name, isPro, freePass, goProDiscountResult?.finalPriceUsd,
+            goProDiscountResult?.components?.map(({ athlete: _, ...component }) => component)]);
+        if (dynamicActions.childElementCount && dashboardCommandKeys.get(dynamicActions) === key) return;
+
         const challengeButton = createDashboardButton(
             "<span class=\"dashboard-action-label flow-action__label\">Longevitymaxxing</span><i class=\"fas fa-calendar-check\" aria-hidden=\"true\"></i>",
             "option-button grey flow-action flow-action--secondary",
@@ -1391,7 +1404,9 @@ function renderDashboardActions(
                 "/bortz-age?update=1",
                 () => clearPendingPaymentOffer()
             );
-            dynamicActions.append(challengeButton, phenoButton, bortzButton);
+            dynamicActions.replaceChildren(challengeButton, phenoButton, bortzButton);
+            discountElement?.replaceChildren();
+            dashboardCommandKeys.set(dynamicActions, key);
             refreshFlowActionDock();
             return;
         }
@@ -1402,11 +1417,7 @@ function renderDashboardActions(
             "/pheno-age?update=1",
             () => clearPendingPaymentOffer()
         );
-        const goProDiscountResult =
-            window.proDiscounts && typeof window.proDiscounts.buildDiscountBreakdown === "function"
-                ? window.proDiscounts.buildDiscountBreakdown(athlete, { isOnLeaderboard: true })
-                : null;
-        const goProPriceHtml = window.hasFreePass && window.hasFreePass()
+        const goProPriceHtml = freePass
             ? "<span class=\"pro-new-price\">free</span>"
             : goProDiscountResult
                 ? (typeof window.proDiscounts.createPriceHtml === "function" ? window.proDiscounts.createPriceHtml(goProDiscountResult) : createPriceHtmlFallback(goProDiscountResult))
@@ -1432,11 +1443,11 @@ function renderDashboardActions(
             }
         );
 
-        dynamicActions.append(challengeButton, submitButton, goProButton);
+        dynamicActions.replaceChildren(challengeButton, submitButton, goProButton);
         const goProDiscountSummary = goProDiscountResult ? createGoProDiscountSummary(goProDiscountResult) : null;
-        if (goProDiscountSummary && discountElement) {
-            discountElement.append(goProDiscountSummary);
-        }
+        if (goProDiscountSummary) discountElement?.replaceChildren(goProDiscountSummary);
+        else discountElement?.replaceChildren();
+        dashboardCommandKeys.set(dynamicActions, key);
         refreshFlowActionDock();
     });
 }
@@ -1462,8 +1473,6 @@ window.playAthleteFlow = {
     getSavedSelectedAthleteName,
     isValidSelectedAthlete,
     readRequiredSelectedAthlete,
-    clearStaleTempAthlete,
-    persistSelectedAthlete,
     createDefaultAthletePicture,
     createDefaultAthleteImage,
     createAthletePictureImage,

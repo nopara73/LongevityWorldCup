@@ -2613,6 +2613,7 @@ function resetModalForLoading(athleteSlug, allowPaging = false) {
     modal.dispatchEvent(new CustomEvent('athlete-dialog-loading', { detail: { slug: athleteSlug } }));
     ensureAthleteModalDeferredSections();
     resetAthleteShareState();
+    setProfileEditTarget(null);
     if (!allowPaging) modal.querySelectorAll('.athlete-step').forEach(button => { button.disabled = true; });
     const viewer = runtimeRoot.querySelector('.lwc-viewer[open]');
     if (viewer) closeEnlargedView(viewer);
@@ -6219,6 +6220,9 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
                 && getRuntimeElementById('ageVisualization')?.getBoundingClientRect().top <= modalContent.getBoundingClientRect().top;
 
             populateModal(fullAthleteData, athleteData, rankSummary);
+            if (!athleteData.archivedProfile && !fullAthleteData.Disqualification) {
+                setProfileEditTarget({ athlete: fullAthleteData, athletes });
+            }
             modalContent.querySelectorAll('[data-profile-pending]').forEach(element => {
                 restoreInactiveProfileContent(element);
                 element.hidden = false;
@@ -6486,6 +6490,27 @@ function populateProfilePace(id, lowestAge, chronologicalAge, orderedAthletes, n
     const rank = available ? findAthleteIndexByName(orderedAthletes || [], name) + 1 : 0;
     getRuntimeElementById(id + 'Rank').textContent = rank > 0 ? '#' + rank : '';
 }
+
+let profileEditTarget = null;
+function setProfileEditTarget(target) {
+    profileEditTarget = target;
+    const link = getRuntimeElementById('editOwnProfile');
+    if (!link) return;
+    const athlete = target?.athlete;
+    if (athlete && window.resolveRememberedAthlete(target.athletes) === athlete) {
+        link.href = '/edit-profile#athlete=' + encodeURIComponent(athlete.AthleteSlug || athlete.Name);
+        link.style.display = 'flex';
+    } else {
+        link.style.display = 'none';
+        link.removeAttribute('href');
+    }
+}
+window.addEventListener('storage', event => {
+    if (profileEditTarget && (!event.key || event.key === 'selectedAthleteName')) setProfileEditTarget(profileEditTarget);
+});
+window.addEventListener('pageshow', event => {
+    if (event.persisted && profileEditTarget) setProfileEditTarget(profileEditTarget);
+});
 
 function populateModal(fullAthleteData, athleteData, rankSummary) {
     restoreInactiveProfileContent(runtimeRoot.querySelector('.athlete-info-table'));
