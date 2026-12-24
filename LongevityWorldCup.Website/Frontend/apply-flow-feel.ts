@@ -5,12 +5,15 @@
 //   short stagger from the side the athlete is travelling toward;
 // - field errors open and close their space instead of shoving the form;
 // - files can be dropped on the photo and proof stages;
-// - a freshly cropped portrait is revealed in the banner.
+// - a freshly cropped portrait is revealed in the banner;
+// - on arrival, the meter's camera and lab stops still ahead ring out once.
 //
 // Nothing here delays input or the DOM change itself, and reduced motion keeps
 // every animation off (drag and drop still works).
 
 interface LwcApplyFeelApi {
+    readonly callKitStops: () => void;
+    readonly bindProofHistory: (current: () => number, move: (stage: number) => void) => void;
     readonly beginStage: (previousStage: number, stage: number) => () => void;
 }
 
@@ -102,7 +105,33 @@ declare const applicationProfilePending: boolean;
         };
     }
 
-    window.LwcApplyFeel = { beginStage };
+    // Keep proof and portrait files in the same document when the browser's
+    // Back button is used. Never replay a stage from an earlier application.
+    function bindProofHistory(current: () => number, move: (stage: number) => void): void {
+        // A restored application still owns the adjacent photo and proof entries.
+        const id = current() >= 4 && history.state?.stage === current() && history.state?.application
+            ? history.state.application : performance.timeOrigin;
+        const next = document.getElementById('nextButton') as HTMLButtonElement;
+        next.addEventListener('click', () => {
+            const stage = current();
+            if (stage < 4 || stage >= 7 || next.disabled) return;
+            history.replaceState({ ...history.state, application: id, stage }, '');
+            history.pushState({ ...history.state, stage: stage + 1 }, '');
+        }, true);
+        document.getElementById('backButton')?.addEventListener('click', event => {
+            if (current() <= 4 || history.state?.application !== id || history.state.stage !== current()) return;
+            event.stopImmediatePropagation();
+            history.back();
+        }, true);
+        window.addEventListener('popstate', event => {
+            if (event.state?.application !== id || current() < 4) return;
+            const stage = event.state.stage;
+            if (stage > current() && (stage !== current() + 1 || next.disabled)) return;
+            if (stage >= 4 && stage <= 7 && stage !== current()) move(stage);
+        });
+    }
+
+    window.LwcApplyFeel = { beginStage, bindProofHistory, callKitStops };
 
     // 2) Field errors open their space -----------------------------------------------
 
@@ -271,6 +300,15 @@ declare const applicationProfilePending: boolean;
             visual.classList.add("apply-portrait-arriving");
             window.setTimeout(() => visual.classList.remove("apply-portrait-arriving"), 900);
         }).observe(document.body, { attributes: true, attributeFilter: ["class", "data-convergence-stage"] });
+    }
+
+    // 5) The stops ahead call once --------------------------------------------------
+
+    function callKitStops(): void {
+        const meter = document.getElementById("subProgressContainerItem");
+        if (!meter?.querySelector("[data-kit]") || !moving()) return;
+        meter.classList.add("is-kit-call");
+        window.setTimeout(() => meter.classList.remove("is-kit-call"), 2400);
     }
 
     function start(): void {

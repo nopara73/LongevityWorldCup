@@ -29,15 +29,33 @@ if ! grep -q '"status":"Healthy"' "$health_body"; then
 fi
 rm -f "$health_body"
 
+# These read-only probes may time out before reaching the origin. Discard
+# incomplete output (including curl's status code) and retry that transfer once.
+probe() {
+  url=$1
+  shift
+  if result="$(curl -sS --max-time 10 "$@" "$url")"; then
+    printf '%s' "$result"
+  else
+    code=$?
+    if [ "$code" -ne 28 ]; then
+      echo "Production probe failed for $url (curl $code)." >&2
+      return "$code"
+    fi
+    echo "Production probe timed out for $url; retrying once." >&2
+    curl -sS --max-time 10 "$@" "$url"
+  fi
+}
+
 crawl_headers="$work/crawl-headers.txt"
 normalized_crawl_headers="$work/crawl-headers.normalized.txt"
 crawl_body="$work/crawl-body.html"
 for missing_path in /missing-public-page-deploy-verification /athlete/missing-athlete-deploy-verification /league/missing-league-deploy-verification /flag/missing-flag-deploy-verification /error/404.html; do
   for method in GET HEAD; do
     if [ "$method" = HEAD ]; then
-      crawl_status="$(curl -sS --max-time 10 --head -D "$crawl_headers" -o /dev/null -w '%{http_code}' "https://longevityworldcup.com$missing_path")"
+      crawl_status="$(probe "https://longevityworldcup.com$missing_path" --head -D "$crawl_headers" -o /dev/null -w '%{http_code}')"
     else
-      crawl_status="$(curl -sS --max-time 10 -D "$crawl_headers" -o "$crawl_body" -w '%{http_code}' "https://longevityworldcup.com$missing_path")"
+      crawl_status="$(probe "https://longevityworldcup.com$missing_path" -D "$crawl_headers" -o "$crawl_body" -w '%{http_code}')"
     fi
     tr -d '\r' < "$crawl_headers" > "$normalized_crawl_headers"
     if [ "$crawl_status" != 404 ] ||
@@ -68,46 +86,42 @@ assert_single_public_cors_origin() {
 }
 
 for public_path in /api/data/flags /api/events; do
-  curl -fsS --max-time 10 \
+  probe "https://www.longevityworldcup.com$public_path" -f \
     -H "Origin: https://public-api-client.example" \
     -D "$cors_headers" \
-    -o /dev/null \
-    "https://www.longevityworldcup.com$public_path"
+    -o /dev/null
   tr -d '\r' < "$cors_headers" > "$normalized_cors_headers"
   assert_single_public_cors_origin
 done
 
-curl -fsS --max-time 10 \
+probe "https://www.longevityworldcup.com/api/data/pheno-age" -f \
   -X OPTIONS \
   -H "Origin: https://public-api-client.example" \
   -H "Access-Control-Request-Method: POST" \
   -H "Access-Control-Request-Headers: content-type" \
   -D "$cors_headers" \
-  -o /dev/null \
-  "https://www.longevityworldcup.com/api/data/pheno-age"
+  -o /dev/null
 tr -d '\r' < "$cors_headers" > "$normalized_cors_headers"
 assert_single_public_cors_origin
 grep -Eiq '^access-control-allow-methods:.*POST' "$normalized_cors_headers"
 grep -Eiq '^access-control-allow-headers:.*content-type' "$normalized_cors_headers"
 
-curl -fsS --max-time 10 \
+probe "https://www.longevityworldcup.com/api/events" -f \
   -X OPTIONS \
   -H "Origin: https://public-api-client.example" \
   -H "Access-Control-Request-Method: GET" \
   -H "Access-Control-Request-Headers: content-type" \
   -D "$cors_headers" \
-  -o /dev/null \
-  "https://www.longevityworldcup.com/api/events"
+  -o /dev/null
 tr -d '\r' < "$cors_headers" > "$normalized_cors_headers"
 assert_single_public_cors_origin
 grep -Eiq '^access-control-allow-methods:.*GET' "$normalized_cors_headers"
 grep -Eiq '^access-control-allow-headers:.*content-type' "$normalized_cors_headers"
 
-curl -fsS --max-time 10 \
+probe "$health_url" -f \
   -H "Origin: https://public-api-client.example" \
   -D "$cors_headers" \
-  -o /dev/null \
-  "$health_url"
+  -o /dev/null
 tr -d '\r' < "$cors_headers" > "$normalized_cors_headers"
 if grep -Eiq '^access-control-allow-origin:' "$normalized_cors_headers"; then
   echo "A non-public endpoint unexpectedly allowed an arbitrary CORS origin." >&2

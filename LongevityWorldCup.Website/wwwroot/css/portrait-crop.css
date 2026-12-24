@@ -257,7 +257,7 @@
     --crop-padding: min(0.75rem, 12px);
     position: fixed;
     inset: 0;
-    /* The site alert can report a failed crop above this dialog. */
+    /* A site alert can still open above this dialog. */
     z-index: 10000;
     display: grid;
     place-items: center;
@@ -451,4 +451,38 @@ body.convergence-cropping {
 [data-lwc-crop-stage] cropper-canvas:focus-visible {
     outline: 3px solid var(--lwc-accent);
     outline-offset: -3px;
+}
+
+/* ===== A picture that cannot be used =====
+ * The portrait, the control that picked it and the sentence beside them carry
+ * the mark an invalid field has. */
+:is(.convergence-stage-layout, .edit-profile-card) .flow-action[aria-invalid="true"],
+:is(.convergence-crop-panel, #changeProfileCropperModal) .flow-action[aria-invalid="true"] {
+    border-color: var(--lwc-danger) !important;
+    box-shadow: 0 0 0 3px var(--lwc-danger-soft) !important;
+}
+
+:is(.convergence-stage-layout, .edit-profile-card, .convergence-crop-panel, #changeProfileCropperModal) .flow-action[aria-invalid="true"]:focus-visible {
+    outline-color: var(--lwc-danger) !important;
+}
+
+/* The focus ring reaches 5px past the button; the sentence starts clear of it. */
+:is(#profilePictureError, #changeProfilePicButtonError):not(:empty) {
+    margin-top: var(--lwc-space-3);
+}
+
+body[data-convergence-stage="4"] .convergence-stage-layout:has(#profilePictureError:not(:empty)) .convergence-visual::before,
+#descriptionForm:has(~ #inputForm #profilePictureError:not(:empty)) #profileImage.illustration,
+.edit-profile-card:has(#changeProfilePicButtonError:not(:empty)) .edit-profile-visual > picture {
+    border-color: var(--lwc-danger) !important;
+}
+
+/* Failed crop: the sentence opens above the two actions, over the kept framing. */
+:is(.convergence-crop-panel, #changeProfileCropperModal) .upload-problem:not(:empty) {
+    grid-column: 1 / -1;
+    margin: 0;
+}
+
+:is(.convergence-crop-panel, #changeProfileCropperModal):has(.upload-problem:not(:empty)) .lwc-crop-ring {
+    --crop-line: var(--lwc-danger);
 }

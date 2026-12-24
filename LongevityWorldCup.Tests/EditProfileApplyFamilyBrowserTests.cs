@@ -205,6 +205,35 @@ public sealed class EditProfileApplyFamilyBrowserTests(
         }
         """);
 
+    [Theory]
+    [InlineData(390, false)]
+    [InlineData(1280, true)]
+    public async Task ProfileLink_ResolvesTheIntendedAthleteInANewTab(int width, bool staleSelection)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 844 } });
+        var page = await context.NewPageAsync();
+        await page.AddInitScriptAsync("localStorage.setItem('selectedAthleteName', 'Sam Taylor')");
+        await page.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
+        {
+            Json = new[] { new {
+                Name = "Sam Taylor", AthleteSlug = "sam-taylor", Division = "Men's", Flag = "United Kingdom",
+                ProfilePic = "/assets/content-images/play-athlete-placeholder.jpg", MediaContact = "sam@example.com",
+                Why = "For more adventures.", Biomarkers = Array.Empty<object>()
+            } }
+        }));
+        if (staleSelection)
+            await page.AddInitScriptAsync("""
+                sessionStorage.selectedAthlete = JSON.stringify({Name: 'Other athlete'});
+                sessionStorage.biomarkerData = 'previous athlete';
+                sessionStorage.proofPagesReturn = 'previous upload';
+                sessionStorage.contactEmail = 'other@example.com';
+                """);
+        await page.GotoAsync("/edit-profile#athlete=sam-taylor");
+        await Microsoft.Playwright.Assertions.Expect(page.Locator("#mediaContactInput")).ToHaveValueAsync("sam@example.com");
+        Assert.Equal("Sam Taylor", await page.EvaluateAsync<string>("() => JSON.parse(sessionStorage.selectedAthlete).Name"));
+        Assert.False(await page.EvaluateAsync<bool>("() => !!(sessionStorage.biomarkerData || sessionStorage.proofPagesReturn || sessionStorage.contactEmail)"));
+    }
+
     private async Task<IBrowserContext> CreateContextAsync(int width, int height, bool dark)
     {
         var context = await NewContextAsync(Browser, App, new()
