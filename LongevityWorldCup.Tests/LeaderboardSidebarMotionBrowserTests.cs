@@ -125,6 +125,12 @@ public sealed class LeaderboardSidebarMotionBrowserTests(
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await page.Locator(".sidebar-toggle").ClickAsync();
         await page.Locator(".sidebar").EvaluateAsync("e => Promise.all(e.getAnimations().map(a => a.finished))");
+        // The drawer can open immediately while its backdrop is still fading in.
+        await page.EvaluateAsync("""
+            () => Promise.all(document.getAnimations()
+                .filter(a => a.effect.target === document.body && a.effect.pseudoElement === '::before')
+                .map(a => a.finished))
+            """);
         Assert.Equal("1", await page.EvaluateAsync<string>("getComputedStyle(document.body, '::before').opacity"));
         var issues = await page.EvaluateAsync<string[]>("""
             () => {
