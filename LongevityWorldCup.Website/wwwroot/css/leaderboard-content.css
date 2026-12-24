@@ -2570,7 +2570,7 @@
          .leaderboard table tbody tr[id="rank-2"] { --row-metal: var(--lwc-silver); }
          .leaderboard table tbody tr[id="rank-3"] { --row-metal: var(--lwc-bronze); }
 
-         .leaderboard table tbody tr[data-athlete-name]:is([id="rank-1"], [id="rank-2"], [id="rank-3"]) {
+         .leaderboard table tbody tr[data-athlete-name]:is(#rank-1, #rank-2, #rank-3) {
              background-image: linear-gradient(90deg, color-mix(in srgb, var(--row-metal) var(--medal-wash, 22%), transparent), transparent 62%);
          }
 
