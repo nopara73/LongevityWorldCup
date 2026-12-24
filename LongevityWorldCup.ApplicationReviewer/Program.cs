@@ -7,7 +7,6 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Security.Cryptography;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -104,107 +103,38 @@ internal class Program
         return path;
     }
 
-    private sealed record Correction(IReadOnlySet<string> Dates, int PanelCount);
-    private sealed record Retry(Correction Correction, PendingReport Report, ReleasedReports Released);
-
-    internal static bool TryApplyApplication(string solutionRoot, string zip, string athleteFolder, out string? reason)
+    internal static bool TryApplyApplication(string solutionRoot, string zip, string athleteFolder,
+        out string? reason, TextWriter? notices = null)
     {
-        if (!TryApplyOne(zip, athleteFolder, out reason, out var correction)) return false;
-        if (correction is { Dates.Count: > 0 })
-            RecheckPending(PendingRoot(solutionRoot), athleteFolder, correction);
-        return true;
-    }
-
-    private static SubmissionStamp ReadStamp(ZipArchiveEntry entry)
-    {
-        if (!string.IsNullOrEmpty(entry.Comment) &&
-            JsonSerializer.Deserialize<SubmissionStamp>(entry.Comment) is { SubmittedAtUtc: var time } stamp &&
-            time != default)
-            return stamp;
-
-        // Older packages have only a two-second ZIP timestamp. The server wrote
-        // UTC wall time, but ZIP readers attach the reviewing machine's offset.
-        return new SubmissionStamp(new DateTimeOffset(entry.LastWriteTime.DateTime, TimeSpan.Zero), "");
-    }
-
-    private static JObject ReadAthlete(ZipArchiveEntry entry)
-    {
-        using var reader = new StreamReader(entry.Open());
-        return JObject.Parse(reader.ReadToEnd());
-    }
-
-    private static List<PendingReport> PendingInSubmissionOrder(string pendingRoot, string name)
-    {
-        var submissions = new List<PendingReport>();
-        foreach (var dir in new DirectoryInfo(pendingRoot).EnumerateDirectories())
-        {
-            if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint) || !Guid.TryParseExact(dir.Name, "N", out _)) continue;
-            var path = Path.Combine(dir.FullName, name);
-            if (!File.Exists(path)) continue;
-            try
-            {
-                using var archive = ZipFile.OpenRead(path);
-                var entry = archive.GetEntry("athlete.json") ?? throw new InvalidDataException("Missing athlete.json.");
-                submissions.Add(new PendingReport(path, ReadStamp(entry), ReadAthlete(entry)));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
-                or JsonException or Newtonsoft.Json.JsonException)
-            {
-                Console.Error.WriteLine($"Could not read pending update. Original ZIP: {path}");
-            }
-        }
-
-        return submissions.Order().ToList();
-    }
-
-    private static void RecheckPending(string pendingRoot, string athleteFolder, Correction correction)
-    {
-        if (!Directory.Exists(pendingRoot)) return;
-        var name = Path.GetFileName(athleteFolder) + ".zip";
-        var candidates = PendingInSubmissionOrder(pendingRoot, name);
-        if (candidates.Count == 0) return;
-        var released = new ReleasedReports(Path.Combine(pendingRoot, "released", Path.ChangeExtension(name, ".json")), candidates);
-
-        // A successful approval can make an older report fit. Give it priority
-        // again before considering any newer reports against the changed history.
-        var index = 0;
-        while (index < candidates.Count)
-        {
-            var retry = new Retry(correction, candidates[index], released);
-            var pending = retry.Report.Zip;
-            if (!TryApplyOne(pending, athleteFolder, out var reason, out _, retry))
-            {
-                if (reason is null) candidates.RemoveAt(index); // Unrelated date or unreadable archive.
-                else index++;
-                continue;
-            }
-            Console.WriteLine($"Automatically approved {pending}");
-            candidates.RemoveAt(index);
-            index = 0;
-            var directory = Path.GetDirectoryName(pending)!;
-            File.Delete(retry.Report.CorrectionPath);
-            if (!Directory.EnumerateFileSystemEntries(directory).Any())
-                Directory.Delete(directory);
-        }
-        foreach (var pending in candidates)
-            Console.Error.WriteLine($"Update remains pending. Original ZIP: {pending.Zip}");
-    }
-
-    private static bool TryApplyOne(string zip, string athleteFolder, out string? reason,
-        out Correction? applied, Retry? retry = null)
-    {
+        // Validate in staging before publishing any file, even if proofs come first in the ZIP.
         var tempDir = CreateTempDirectory();
         try
         {
+            ZipFile.ExtractToDirectory(zip, tempDir);
+            var incomingPath = Path.Combine(tempDir, "athlete.json");
+            var approvedPath = Path.Combine(athleteFolder, "athlete.json");
+            var incoming = JObject.Parse(File.ReadAllText(incomingPath));
             var existingFolder = Directory.Exists(athleteFolder);
-            if (!TryStage(zip, athleteFolder, tempDir, retry, out reason, out applied)) return false;
+            var approved = File.Exists(approvedPath) ? JObject.Parse(File.ReadAllText(approvedPath)) : null;
+            var previous = incoming["Biomarkers"] is JArray { Count: > 0 }
+                ? approved?["Biomarkers"]?.ToObject<Differential[]>() : null;
+            reason = CheckDraws(incoming, previous);
+            if (reason is not null) return false;
+
+            if (approved is not null)
+            {
+                MergeAthlete(approved, incoming);
+                File.WriteAllText(incomingPath, approved.ToString() + Environment.NewLine);
+            }
             if (existingFolder)
-                PublishStagedUpdate(tempDir, athleteFolder, resultsOnly: retry is not null);
+                PublishStagedUpdate(tempDir, athleteFolder);
             else
                 Directory.Move(tempDir, athleteFolder);
 
-            retry?.Released.Commit();
             File.Delete(zip);
+            if (previous is { Length: > 0 })
+                FlagPendingUpdates(PendingRoot(solutionRoot), Path.GetFileName(athleteFolder) + ".zip",
+                    previous, approved!["Biomarkers"]!.ToObject<Differential[]>()!, notices ?? Console.Out);
             return true;
         }
         finally
@@ -214,49 +144,36 @@ internal class Program
         }
     }
 
-    private static bool TryStage(string zip, string athleteFolder, string tempDir,
-        Retry? retry, out string? reason, out Correction? applied)
-    {
-        reason = null;
-        applied = null;
-        try
-        {
-            // Match the date and validate every panel before extracting any proofs.
-            using var archive = ZipFile.OpenRead(zip);
-            var incoming = retry?.Report.Athlete ?? ReadAthlete(archive.GetEntry("athlete.json")
-                ?? throw new InvalidDataException("Missing athlete.json."));
-            var dates = retry?.Report.Dates ?? PendingReport.DrawDates(incoming);
-            if (retry is not null && !dates.Overlaps(retry.Correction.Dates)) return false;
+    private sealed record Differential(string? Date, double? LymPc, double? NeutrophilPc, double? MonocytePc);
 
-            var approvedPath = Path.Combine(athleteFolder, "athlete.json");
-            var approved = File.Exists(approvedPath) ? JObject.Parse(File.ReadAllText(approvedPath)) : null;
-            var history = approved?["Biomarkers"] as JArray ?? [];
-            var index = retry is null ? history.Count : retry.Released.InsertionIndex(
-                retry.Report, history, retry.Correction.PanelCount);
-            reason = CheckDraws(incoming, approved, index);
-            if (reason is not null) return false;
-            applied = new Correction(dates, (incoming["Biomarkers"] as JArray)?.Count ?? 0);
-            archive.ExtractToDirectory(tempDir);
-            if (approved is not null)
-            {
-                MergeAthlete(approved, incoming, index, resultsOnly: retry is not null);
-                File.WriteAllText(Path.Combine(tempDir, "athlete.json"), approved.ToString() + Environment.NewLine);
-                retry?.Released.Stage(retry.Report, history, index, applied.PanelCount);
-            }
-            return true;
-        }
-        catch (Exception ex) when (retry is not null &&
-            ex is IOException or UnauthorizedAccessException or InvalidDataException or Newtonsoft.Json.JsonException or JsonException)
+    private static void FlagPendingUpdates(string root, string name, Differential[] previous,
+        Differential[] current, TextWriter notices)
+    {
+        if (!Directory.Exists(root)) return;
+        foreach (var directory in new DirectoryInfo(root).EnumerateDirectories())
         {
-            // Keep unreadable archives private without interrupting unrelated approvals.
-            Console.Error.WriteLine($"Could not read pending update. Original ZIP: {zip}");
-            return false;
+            if (!Guid.TryParseExact(directory.Name, "N", out _) || directory.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                continue;
+            var path = Path.Combine(directory.FullName, name);
+            if (!File.Exists(path)) continue;
+            try
+            {
+                // Read only the measurements. A passing total still needs a person to review the proof.
+                using var archive = ZipFile.OpenRead(path);
+                var entry = archive.GetEntry("athlete.json") ?? throw new InvalidDataException();
+                using var reader = new StreamReader(entry.Open());
+                var pending = JObject.Parse(reader.ReadToEnd());
+                if (CheckDraws(pending, previous) is not null && CheckDraws(pending, current) is null)
+                    notices.WriteLine($"WBC check passed. Pending update ready for manual review — {path}");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or Newtonsoft.Json.JsonException)
+            {
+                notices.WriteLine($"Could not check pending update — {path}");
+            }
         }
     }
 
-    private sealed record Differential(string? Date, double? LymPc, double? NeutrophilPc, double? MonocytePc);
-
-    private static string? CheckDraws(JObject incoming, JObject? approved, int index)
+    private static string? CheckDraws(JObject incoming, Differential[]? approved)
     {
         if (incoming["Biomarkers"] is null or { Type: JTokenType.Null } or JArray { Count: 0 }) return null;
         if (incoming["Biomarkers"] is not JArray panels) return "Invalid biomarker records.";
@@ -264,39 +181,33 @@ internal class Program
         if (submitted.Any(panel => !BloodDrawRules.HasDate(panel?.Date)))
             return "Missing or invalid blood draw date.";
 
-        // Validate the same order we will publish. Later corrections take precedence
-        // over an older held report, even if both supplied the same marker.
-        var history = approved?["Biomarkers"]?.ToObject<Differential[]>() ?? [];
-        var draws = BloodDrawRules.ForSubmission([.. submitted, .. history.Skip(index)], history.Take(index),
+        // Another partial result may have been approved since this ZIP was submitted.
+        var draws = BloodDrawRules.ForSubmission(submitted, approved,
             panel => panel.Date, (prior, next) => new Differential(next.Date, next.LymPc ?? prior.LymPc,
                 next.NeutrophilPc ?? prior.NeutrophilPc, next.MonocytePc ?? prior.MonocytePc));
-        var conflict = draws.Take(submitted.Length).FirstOrDefault(draw =>
+        var conflict = draws.FirstOrDefault(draw =>
             BloodDrawRules.HasExcessDifferentials(draw.LymPc, draw.NeutrophilPc, draw.MonocytePc));
         return conflict is null ? null : $"Combined total exceeds 100% of WBC for {conflict.Date}.";
     }
 
-    private static void MergeAthlete(JObject approved, JObject incoming, int index, bool resultsOnly)
+    private static void MergeAthlete(JObject approved, JObject incoming)
     {
         // Keep each submitted panel with its original measurements for proof review.
         var panels = incoming["Biomarkers"] as JArray;
         incoming.Remove("Biomarkers");
-        // An older report must not roll back the current profile or display name.
-        if (!resultsOnly)
+        approved.Merge(incoming, new JsonMergeSettings
         {
-            approved.Merge(incoming, new JsonMergeSettings
-            {
-                MergeArrayHandling = MergeArrayHandling.Replace,
-                MergeNullValueHandling = MergeNullValueHandling.Merge
-            });
-        }
+            MergeArrayHandling = MergeArrayHandling.Replace,
+            MergeNullValueHandling = MergeNullValueHandling.Merge
+        });
         if (panels is null) return;
         var history = approved["Biomarkers"] as JArray ?? new JArray();
         foreach (var item in panels)
-            history.Insert(index++, item);
+            history.Add(item);
         approved["Biomarkers"] = history;
     }
 
-    private static void PublishStagedUpdate(string tempDir, string athleteFolder, bool resultsOnly)
+    private static void PublishStagedUpdate(string tempDir, string athleteFolder)
     {
         // determine current highest proof index
         var proofFiles = Directory.GetFiles(athleteFolder, "proof_*.*", SearchOption.TopDirectoryOnly);
@@ -323,7 +234,7 @@ internal class Program
                 var newProofName = $"proof_{currentMaxProof}{ext}";
                 File.Copy(file, Path.Combine(athleteFolder, newProofName));
             }
-            else if (!resultsOnly || relative == "athlete.json")
+            else
             {
                 var athleteFolderName = Path.GetFileName(athleteFolder);
                 if (string.Equals(Path.GetFileNameWithoutExtension(fileName), athleteFolderName, StringComparison.OrdinalIgnoreCase) &&

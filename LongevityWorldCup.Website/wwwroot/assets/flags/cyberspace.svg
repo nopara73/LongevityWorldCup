@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 42">
-  <clipPath id="edge"><rect width="56" height="42" rx="8"/></clipPath>
-  <rect width="56" height="42" rx="8" fill="#fff" stroke="#9ba6af"
-        stroke-width="4" stroke-dasharray="6 4" clip-path="url(#edge)"/>
+  <rect width="56" height="42" rx="8" fill="#fff"/>
+  <rect x="4" y="4" width="48" height="34" rx="5" fill="none" stroke="#9ba6af"
+        stroke-width="2" pathLength="160" stroke-dasharray="6 4" stroke-dashoffset="3.5"/>
 </svg>

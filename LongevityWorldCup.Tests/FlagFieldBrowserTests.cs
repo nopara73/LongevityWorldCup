@@ -15,7 +15,7 @@ public sealed class FlagFieldBrowserTests(
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Fact]
-    public async Task Cyberspace_UsesTheEmptyTileArtworkButSelectsARealFlag()
+    public async Task Cyberspace_InsetsThePickerDashesInsideTheWhiteFlag()
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -38,18 +38,17 @@ public sealed class FlagFieldBrowserTests(
         await Assertions.Expect(selected).ToHaveCSSAsync("background-image", artwork);
         await Assertions.Expect(selected).ToHaveCSSAsync("box-shadow", "none");
 
-        // Allow minor antialiasing differences between the CSS placeholder and the SVG.
         using var flag = Image.Load<Rgba32>(await selected.ScreenshotAsync());
         Assert.Equal(reference.Size, flag.Size);
-        var difference = 0;
-        for (var y = 0; y < flag.Height; y++)
-        for (var x = 0; x < flag.Width; x++)
-        {
-            var a = reference[x, y];
-            var b = flag[x, y];
-            difference += Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B);
-        }
-        Assert.InRange(difference / (3.0 * flag.Width * flag.Height), 0, 2);
+
+        // At 2x, the top dashes sit three pixels inside the white field. Skip the rounded corners.
+        var columns = Enumerable.Range(10, flag.Width - 20);
+        int DashCount(Image<Rgba32> image, int y) => columns.Count(x => image[x, y].R < 210);
+        int TopEdge(Image<Rgba32> image) => Enumerable.Range(0, image.Height / 3).First(y => DashCount(image, y) > 4);
+        var top = TopEdge(flag);
+        Assert.InRange(top - TopEdge(reference), 2, 4);
+        Assert.All(columns, x => Assert.Equal(new Rgba32(255, 255, 255), flag[x, top - 2]));
+        Assert.InRange(DashCount(flag, top), 10, flag.Width - 26);
     }
 
     [Theory]
