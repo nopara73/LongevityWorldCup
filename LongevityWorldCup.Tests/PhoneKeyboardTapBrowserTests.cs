@@ -162,7 +162,7 @@ public sealed class PhoneKeyboardTapBrowserTests(PlaywrightBrowserFixture browse
     }
 
     // Observe the actual native click without submitting a form, sharing or navigating.
-    internal static async Task ExpectClickAcrossResizeAsync(ILocator target)
+    internal static async Task ExpectClickAcrossResizeAsync(ILocator target, int to = 844, float? topInset = null)
     {
         await target.EvaluateAsync("""
             el => window.addEventListener('click', event => {
@@ -171,20 +171,20 @@ public sealed class PhoneKeyboardTapBrowserTests(PlaywrightBrowserFixture browse
                 window.__tapLanded = el.contains(event.target);
             }, {capture: true, once: true})
             """);
-        await TapAcrossResizeAsync(target);
+        await TapAcrossResizeAsync(target, to, topInset: topInset);
         Assert.True(await target.Page.EvaluateAsync<bool>("window.__tapLanded === true"));
     }
 
     // A locator tap would wait for stability and hit the new position. Split a native
     // touch so that both hit testing and activation must agree at the original point.
     internal static async Task TapAcrossResizeAsync(ILocator button, int to = 844,
-        bool nearBottomEdge = false, bool visualOnly = false, bool cancel = false)
+        bool nearBottomEdge = false, bool visualOnly = false, bool cancel = false, float? topInset = null)
     {
         var page = button.Page;
         await button.EvaluateAsync("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
         var box = (await button.BoundingBoxAsync())!;
         var x = box.X + box.Width / 2;
-        var y = box.Y + (nearBottomEdge ? box.Height - 3 : box.Height / 2);
+        var y = box.Y + (topInset ?? (nearBottomEdge ? box.Height - 3 : box.Height / 2));
         Assert.InRange(y, 0, Math.Min(await page.EvaluateAsync<int>("visualViewport.height"), to));
         Assert.True(await button.EvaluateAsync<bool>("(el, p) => el.contains(document.elementFromPoint(p.x, p.y))", new { x, y }));
         var cdp = await page.Context.NewCDPSessionAsync(page);
@@ -211,6 +211,6 @@ public sealed class PhoneKeyboardTapBrowserTests(PlaywrightBrowserFixture browse
             ["type"] = held && !cancel ? "touchEnd" : "touchCancel", ["touchPoints"] = Array.Empty<object>()
         });
         await cdp.DetachAsync();
-        Assert.True(held, $"{button} left the original touch point ({x}, {y}) during the keyboard resize.");
+        Assert.True(held, $"{button} left the original touch point ({x}, {y}) during the viewport resize.");
     }
 }
