@@ -102,6 +102,7 @@ body.play-route-pending {
 /* 4) Arrows lean toward their destination. Keep the button itself still. */
 @media (prefers-reduced-motion: no-preference) {
     body.play-flow-route .option-button.flow-action {
+        --lwc-hover-lift-control: 0px;
         transition-property: background-color, border-color, color, box-shadow, opacity, filter;
         transition-duration: var(--play-motion-fast);
         transition-timing-function: var(--play-ease-standard);

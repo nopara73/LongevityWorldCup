@@ -313,7 +313,6 @@ h2 {
 
     .option-button:hover {
         background: linear-gradient(135deg, #4fa3e8, #5eb2f2); /* Brightened gradient */
-        transform: scale(1.03); /* Slight enlarge effect */
         box-shadow: 0 6px 12px rgba(0, 0, 0, 0.2); /* Enhanced shadow on hover */
     }
 
@@ -1318,7 +1317,6 @@ header[role="banner"] .tagline {
 .option-button.green:hover {
     background: var(--primary-color-hover);
     box-shadow: none;
-    transform: translateY(-1px);
 }
 
 .option-button.green {

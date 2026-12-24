@@ -59,6 +59,21 @@ public sealed class AnimationTapBrowserTests(PlaywrightBrowserFixture browserFix
     }
 
     [Theory]
+    [InlineData("#joinStartAmateurBtn")]
+    [InlineData("#joinGoProButton")]
+    public async Task JoinEntrance_KeepsThePressedTrackUnderThePointer(string selector)
+    {
+        await using var context = await ContextAsync(phone: false);
+        var page = await context.NewPageAsync();
+        var cdp = await FreezeAsync(page);
+        await NavigateAndSettleAsync(page, "/join");
+        var target = page.Locator(selector);
+        await Assertions.Expect(target).ToBeEnabledAsync();
+        await SeekAsync(target, 38);
+        await PressAsync(target, cdp, mouse: true);
+    }
+
+    [Theory]
     [InlineData("/leaderboard?group=flags", false, true, null)]
     [InlineData("/leaderboard?group=flags", true, true, null)]
     [InlineData("/leaderboard?group=flags", false, false, null)]
