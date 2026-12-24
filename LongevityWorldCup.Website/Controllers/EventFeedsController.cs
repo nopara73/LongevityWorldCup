@@ -8,7 +8,7 @@ namespace LongevityWorldCup.Website.Controllers;
 [ApiController]
 [ApiExplorerSettings(IgnoreApi = true)]
 [RequestTimeout(PublicRequestTimeoutPolicies.PublicWork)]
-public sealed class EventFeedsController(EventDataService events, AthleteDataService athletes) : ControllerBase
+public sealed class EventFeedsController(EventDataService events, AthleteDataService athletes, AssetVersionProvider versions) : ControllerBase
 {
     [HttpGet(EventSyndication.RssPath)]
     [HttpHead(EventSyndication.RssPath)]
@@ -20,7 +20,7 @@ public sealed class EventFeedsController(EventDataService events, AthleteDataSer
 
     private IActionResult Render(bool atom)
     {
-        var xml = EventSyndication.Build(events.GetFeedCandidates(), athletes.GetEventFeedAthleteNames(), atom);
+        var xml = EventSyndication.Build(events.GetFeedCandidates(), athletes.GetEventFeedAthleteNames(), atom, versions);
         var eTag = PublicGetCacheHeaders.BuildWeakContentETag(xml);
         PublicGetCacheHeaders.Apply(Response, PublicGetCacheHeaders.AthleteSnapshotCacheControl,
             PublicGetCacheHeaders.AthleteSnapshotMaxAgeSeconds, eTag);
