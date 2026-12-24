@@ -38,13 +38,6 @@
     line-height: 1;
 }
 
-.lwc-flag-tile--empty {
-    background: transparent;
-    box-shadow: none;
-    outline: 1.5px dashed var(--lwc-border-strong, var(--lwc-border));
-    outline-offset: -1.5px;
-}
-
 /* ===== Field slot ===== */
 input.lwc-flag-input.lwc-flag-input:is(#flag, #flagDisplayInput) {
     padding-left: calc(0.85rem + 1.75rem + 0.65rem);
@@ -73,10 +66,6 @@ input.lwc-flag-input.lwc-flag-input:is(#flag, #flagDisplayInput) {
     width: 100%;
     height: 100%;
     margin: 0;
-}
-
-.lwc-flag-slot[data-state="empty"] {
-    opacity: 0.7;
 }
 
 /* The field's foot line sweeps once when a flag lands. */

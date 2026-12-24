@@ -12,6 +12,28 @@ public sealed class FlagFieldBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    [Fact]
+    public async Task Cyberspace_UsesTheEmptyTileArtworkButSelectsARealFlag()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/apply");
+        var input = page.Locator("#flag");
+        var empty = page.Locator(".lwc-flag-slot[data-state=empty] .lwc-flag-tile");
+        await Assertions.Expect(empty).ToHaveCSSAsync("outline-style", "dashed");
+        var outline = await empty.EvaluateAsync<string>("el => getComputedStyle(el).outline");
+
+        await input.FillAsync("Cyber");
+        var suggestion = page.Locator("#flag-autocomplete-list [role=option] .fi-cyberspace");
+        await Assertions.Expect(suggestion).ToHaveCSSAsync("outline", outline);
+        await suggestion.ClickAsync();
+        await Assertions.Expect(input).ToHaveValueAsync("Cyberspace");
+        var selected = page.Locator(".lwc-flag-slot[data-state=flag] .fi-cyberspace");
+        await Assertions.Expect(selected).ToHaveCSSAsync("outline", outline);
+        await Assertions.Expect(selected).ToHaveCSSAsync("background-image", "none");
+        await Assertions.Expect(selected).ToHaveCSSAsync("box-shadow", "none");
+    }
+
     [Theory]
     [InlineData("/apply", "flag", 1280)]
     [InlineData("/edit-profile", "flagDisplayInput", 390)]
