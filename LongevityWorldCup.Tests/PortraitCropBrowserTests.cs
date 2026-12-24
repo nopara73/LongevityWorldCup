@@ -55,6 +55,28 @@ public sealed class PortraitCropBrowserTests(PlaywrightBrowserFixture browserFix
         if (!apply) await Assertions.Expect(page.Locator("#submitButton")).ToBeDisabledAsync();
     }
 
+    [Fact]
+    public async Task EditProfile_CancelReleasesTheCropDialogBeforeItCanReopen()
+    {
+        await using var context = await ContextAsync();
+        var page = await PrepareAsync(context, apply: false);
+        var save = page.Locator("#changeProfileCropButton");
+        await Assertions.Expect(save).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Shift");
+        Assert.True(await page.EvaluateAsync<bool>("() => LwcMotion.enabled()"));
+        // A pending display transition can leave the reopened dialog without
+        // a layout box when it requests focus. Check in the same task as Cancel.
+        var stillRendered = await page.Locator("#changeProfileCropperModal").EvaluateAsync<bool>("""
+            dialog => {
+                dialog.querySelector('#changeProfileCancelButton').click();
+                return dialog.getClientRects().length !== 0;
+            }
+            """);
+        Assert.False(stillRendered);
+        await ChoosePhotoAsync(page, apply: false, 1600, 900);
+        await Assertions.Expect(save).ToBeFocusedAsync();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

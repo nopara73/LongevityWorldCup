@@ -87,7 +87,7 @@
 
 /* 2) Overlays: backdrop fades, panel rises; closing reverses faster. */
 @media (prefers-reduced-motion: no-preference) {
-    :root[data-lwc-motion="on"] :is(#custom-alert, #loading-dialog, #lmxCheckinDialogBackdrop, #modalOverlay, #changeProfileCropperModal, .lmx-quote-dialog) {
+    :root[data-lwc-motion="on"] :is(#custom-alert, #loading-dialog, #lmxCheckinDialogBackdrop, #modalOverlay, .lmx-quote-dialog) {
         transition:
             opacity var(--lwc-motion-base) var(--lwc-ease-enter),
             display var(--lwc-motion-base) allow-discrete,
@@ -119,7 +119,9 @@
         translate: 0 var(--lwc-motion-lift);
     }
 
-    /* The athlete profile: its backdrop now fades in as well as out. */
+    /* Close the cropper immediately. A display transition can leave it
+       without a focusable box when the portrait is reopened with Enter. */
+    :root[data-lwc-motion="on"] #changeProfileCropperModal,
     :root[data-lwc-motion="on"] #detailsModal {
         transition: opacity var(--lwc-motion-base) var(--lwc-ease-enter);
     }
