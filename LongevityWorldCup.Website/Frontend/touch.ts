@@ -39,6 +39,7 @@ interface LwcTouchApi {
     readonly release: (owner: object) => void;
     readonly isTouch: () => boolean;
     readonly isKeyboardTapActive: () => boolean;
+    readonly waitForPress: () => Promise<void> | undefined;
     readonly views: (surface: HTMLElement, options: LwcTouchViewsOptions) => void;
     readonly sheet: (overlay: HTMLElement, options: LwcTouchSheetOptions) => void;
     readonly pull: (surface: HTMLElement) => void;
@@ -402,15 +403,55 @@ interface Window {
         window.visualViewport?.addEventListener("resize", resize);
     }
 
-    const finishTap = () => viewportTap?.finish();
-    window.addEventListener("pointerup", () => viewportTap?.release(), true);
-    window.addEventListener("click", finishTap, true);
-    window.addEventListener("pointercancel", finishTap, true);
-    window.addEventListener("pagehide", finishTap);
-    window.addEventListener("blur", finishTap);
+    // A response can arrive between pointerdown and the browser's native click.
+    // Only allocate a promise when a render actually overlaps a press. Leave
+    // input handling, fetching and scrolling independent of the deferred render.
+    let pressedPointer: number | undefined;
+    let pendingRender: Promise<void> | undefined;
+    let resumeRender: (() => void) | undefined;
+    let releaseTimer = 0;
+
+    function waitForPress(): Promise<void> | undefined {
+        if (pressedPointer === undefined) return;
+        return pendingRender ??= new Promise<void>(resolve => { resumeRender = resolve; });
+    }
+
+    function resumeUpdates(): void {
+        clearTimeout(releaseTimer);
+        pressedPointer = undefined;
+        resumeRender?.();
+        pendingRender = resumeRender = undefined;
+    }
+
+    function cancelTap(): void {
+        viewportTap?.finish();
+        resumeUpdates();
+    }
+
+    window.addEventListener("pointerup", event => {
+        viewportTap?.release();
+        // A drag or a long press may produce no click.
+        if (event.pointerId === pressedPointer) releaseTimer = window.setTimeout(resumeUpdates, 500);
+    }, true);
+    window.addEventListener("click", event => {
+        viewportTap?.finish();
+        if (pressedPointer === undefined || !event.isTrusted || !event.detail) return;
+        // Capture sees clicks stopped by a row or dialog. Wait until the next
+        // task so handlers and native activation can run on the original node.
+        if (!pendingRender) return resumeUpdates();
+        clearTimeout(releaseTimer);
+        releaseTimer = window.setTimeout(resumeUpdates);
+    }, true);
+    window.addEventListener("pointercancel", cancelTap, true);
+    window.addEventListener("pagehide", cancelTap);
+    window.addEventListener("blur", cancelTap);
 
     document.addEventListener("pointerdown", event => {
-        finishTap();
+        viewportTap?.finish();
+        if (event.isPrimary && event.button === 0) {
+            clearTimeout(releaseTimer);
+            pressedPointer = event.pointerId;
+        }
         if (event.pointerType !== "touch" || !event.isPrimary || multipleTouches || !(event.target instanceof Element)) return;
         holdViewportTap(event.target);
         clearPress(press, 0);
@@ -424,7 +465,7 @@ interface Window {
     document.addEventListener("pointermove", event => {
         if (!press || event.pointerId !== press.id) return;
         if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > slop) {
-            finishTap();
+            cancelTap();
             clearPress(press, 0);
             press = null;
         }
@@ -1036,5 +1077,5 @@ interface Window {
     else refresh();
     window.addEventListener("load", refresh, { once: true });
 
-    window.LwcTouch = { claim, release, isTouch, isKeyboardTapActive: () => !!viewportTap?.editing, views, sheet, pull, scroller, refresh };
+    window.LwcTouch = { claim, release, isTouch, isKeyboardTapActive: () => !!viewportTap?.editing, waitForPress, views, sheet, pull, scroller, refresh };
 })();
