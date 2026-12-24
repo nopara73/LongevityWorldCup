@@ -284,27 +284,30 @@ interface Window {
     }
 
     // Touch capture keeps pointerup on the original node, but the browser can
-    // hit-test again for mousedown and click. Keep the pressed surface in place
-    // through that native click, including when the keyboard outlives search focus.
-    let endKeyboardTap: (() => void) | undefined;
+    // hit-test again for mousedown and click. The browser bars can change the
+    // viewport height even with no keyboard or focused input. Keep just the
+    // pressed surface in place until the browser has decided where to click.
+    let viewportTap: { editing: boolean; release(): void; finish(): void } | undefined;
 
-    function holdKeyboardTap(hit: Element): void {
-        const sheet = hit.closest<HTMLElement>(
-            "#leaderboardFilters.expanded, .site-menu[data-layout=sheet] .site-menu-panel, .lwc-share.is-sheet"
+    function holdViewportTap(hit: Element): void {
+        const target = hit.closest<HTMLElement>(
+            "button, a[href], label, summary, [role=button], [role=tab], [role=option], .rank-td, tr[data-athlete-name]"
         );
-        const field = document.activeElement;
-        if (!sheet && !field?.matches("input:not([type=radio], [type=checkbox], [type=range]), textarea")) return;
-        const target = hit.closest<HTMLElement>("button, a[href], label, [role=option], .rank-td, tr[data-athlete-name]");
         if (!target) return;
 
+        const field = document.activeElement;
+        const editing = !!field?.matches("input:not([type=radio], [type=checkbox], [type=range]), textarea");
+        const sheet = target.closest<HTMLElement>(
+            ".flow-action-stack--docked, #leaderboardFilters.expanded, .site-menu[data-layout=sheet] .site-menu-panel, .lwc-share.is-sheet"
+        );
         const dialog = target.closest<HTMLElement>(".lmx-checkin-dialog-panel");
         const list = target.closest<HTMLElement>("[role=listbox]");
-        const surface = sheet ?? dialog ?? target.closest<HTMLElement>(".guess-mode #athlete-profile, .lmx-timezone-picker") ?? list;
+        const surface = sheet ?? dialog ?? target.closest<HTMLElement>("#athlete-profile, .lmx-timezone-picker") ?? list;
         // Application buttons have their own docking and keyboard clearance.
         const athletePanel = field?.id === "playAthleteInput" ? field.closest(".play-athlete-panel") : null;
-        if (!surface && !athletePanel && !field?.matches("#athleteSearch, #emailInput, #email, .lmx-page input, .lmx-page textarea")) return;
+        if (editing && !surface && !athletePanel && !field?.matches("#athleteSearch, #emailInput, #email, .lmx-page input, .lmx-page textarea")) return;
 
-        const listId = field?.matches("[aria-expanded=true]") && field.getAttribute("aria-controls");
+        const listId = editing && field?.matches("[aria-expanded=true]") && field.getAttribute("aria-controls");
         const popup = list ?? (listId ? document.getElementById(listId) : null);
         const box = sheet ?? dialog ?? popup;
         const scroller = target.closest<HTMLElement>(".lmx-checkin-fields, .site-menu-body, .sidebar-filter-list") ?? popup;
@@ -314,8 +317,9 @@ interface Window {
         const height = box?.offsetHeight ?? 0;
         const translate = surface?.style.translate ?? "";
         const bottom = sheet?.getBoundingClientRect().bottom ?? 0;
-        const events = new AbortController();
-        const { signal } = events;
+        const width = window.innerWidth;
+        const initialHeight = window.innerHeight;
+        const pageTop = window.scrollY;
         let frame = 0;
         let timeout = 0;
         let shift = 0;
@@ -344,6 +348,7 @@ interface Window {
         };
 
         function resize(): void {
+            if (window.innerWidth !== width) return finish();
             if (!resized) {
                 resized = true;
                 // A width transition on the portrait changes its height for
@@ -351,8 +356,16 @@ interface Window {
                 athletePanel?.querySelectorAll<HTMLElement>(".play-athlete-card, .play-autocomplete-wrapper")
                     .forEach(element => holdStyle(element, "transition-property", "none"));
                 if (surface && !sheet) holdStyle(surface, "transition-property", "none");
-                // Preserve the scroll range of a short result page or popup.
-                if (!surface && !athletePanel) holdStyle(root, "padding-bottom", `${innerHeight}px`);
+                // Keep the original scroll range at the end of the page,
+                // including room for height-relative spacing above the tap.
+                // A shorter viewport can lift the dock over the pressed link.
+                if (!surface && !athletePanel) {
+                    if (editing) holdStyle(root, "padding-bottom", `${innerHeight}px`);
+                    else if (pageTop > 0) holdStyle(root, "padding-bottom", `max(0px, 100dvh - ${initialHeight}px)`);
+                    if (root.classList.contains("flow-action-dock-ready")) {
+                        holdStyle(root, "--flow-press-height", `${initialHeight}px`);
+                    }
+                }
                 if (box) {
                     holdStyle(box, "height", `${height}px`);
                     holdStyle(box, "min-height", `${height}px`);
@@ -364,35 +377,42 @@ interface Window {
         }
 
         function finish(): void {
-            endKeyboardTap = undefined;
-            events.abort();
+            viewportTap = undefined;
+            window.removeEventListener("resize", resize);
+            window.visualViewport?.removeEventListener("resize", resize);
             clearTimeout(timeout);
             cancelAnimationFrame(frame);
             for (const reset of restore) reset();
             if (surface && !sheet && resized) surface.style.translate = translate;
         }
 
-        endKeyboardTap = finish;
-        window.addEventListener("resize", resize, { signal });
-        window.visualViewport?.addEventListener("resize", resize, { signal });
-        window.addEventListener("pointerup", () => {
+        function release(): void {
             if (frame) {
                 cancelAnimationFrame(frame);
                 align();
             }
             // Scrolling and long presses can end without a click.
             timeout = window.setTimeout(finish, 500);
-        }, { capture: true, signal });
-        window.addEventListener("click", finish, { capture: true, signal });
-        window.addEventListener("pointercancel", finish, { capture: true, signal });
-        window.addEventListener("pagehide", finish, { signal });
-        window.addEventListener("blur", finish, { signal });
+        }
+
+        // Listen after the open popup's own resize handlers. Its refit must
+        // run before we restore the pressed row in the same animation frame.
+        viewportTap = { editing, release, finish };
+        window.addEventListener("resize", resize);
+        window.visualViewport?.addEventListener("resize", resize);
     }
 
+    const finishTap = () => viewportTap?.finish();
+    window.addEventListener("pointerup", () => viewportTap?.release(), true);
+    window.addEventListener("click", finishTap, true);
+    window.addEventListener("pointercancel", finishTap, true);
+    window.addEventListener("pagehide", finishTap);
+    window.addEventListener("blur", finishTap);
+
     document.addEventListener("pointerdown", event => {
-        endKeyboardTap?.();
+        finishTap();
         if (event.pointerType !== "touch" || !event.isPrimary || multipleTouches || !(event.target instanceof Element)) return;
-        holdKeyboardTap(event.target);
+        holdViewportTap(event.target);
         clearPress(press, 0);
         const target = event.target.closest<HTMLElement>(tappable);
         if (!target || target.matches(notTappable) || target.closest("[inert]")) { press = null; return; }
@@ -404,6 +424,7 @@ interface Window {
     document.addEventListener("pointermove", event => {
         if (!press || event.pointerId !== press.id) return;
         if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > slop) {
+            finishTap();
             clearPress(press, 0);
             press = null;
         }
@@ -1015,5 +1036,5 @@ interface Window {
     else refresh();
     window.addEventListener("load", refresh, { once: true });
 
-    window.LwcTouch = { claim, release, isTouch, isKeyboardTapActive: () => !!endKeyboardTap, views, sheet, pull, scroller, refresh };
+    window.LwcTouch = { claim, release, isTouch, isKeyboardTapActive: () => !!viewportTap?.editing, views, sheet, pull, scroller, refresh };
 })();
