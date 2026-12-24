@@ -58,7 +58,7 @@ public sealed class FlagFieldBrowserTests(
             await input.FillAsync(query);
             var tile = page.Locator($"#{id}-autocomplete-list [role=option] .fi-{code}");
             await Assertions.Expect(tile).ToBeVisibleAsync();
-            await Assertions.Expect(tile).ToHaveCSSAsync("background-image", new Regex(Regex.Escape(artwork)));
+            await Assertions.Expect(tile).ToHaveCSSAsync("background-image", new Regex(Regex.Escape(artwork) + @"\?v=[a-f0-9]{16}"));
             using var response = await client.GetAsync(artwork);
             response.EnsureSuccessStatusCode();
             Assert.StartsWith("image/", response.Content.Headers.ContentType?.MediaType);

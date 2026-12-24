@@ -95,7 +95,12 @@ public sealed class PublicEventsApiTests
         var attached = records.Single(e => e.GetProperty("Id").GetString() == attachedId);
         var artwork = attached.GetProperty("Artwork");
         Assert.Equal(["AltText", "ImageUrl", "LinkUrl"], artwork.EnumerateObject().Select(p => p.Name).Order());
-        Assert.Equal($"https://longevityworldcup.com/assets/social/{image}", artwork.GetProperty("ImageUrl").GetString());
+        var bytes = await client.GetByteArrayAsync($"/assets/social/{image}");
+        var version = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes))[..16];
+        var imageUrl = $"https://longevityworldcup.com/assets/social/{image}?v={version}";
+        Assert.Equal(imageUrl, artwork.GetProperty("ImageUrl").GetString());
+        foreach (var feed in new[] { "/feeds/events.rss", "/feeds/events.atom" })
+            Assert.Contains(imageUrl, await client.GetStringAsync(feed));
         Assert.Equal(url, artwork.GetProperty("LinkUrl").GetString());
         Assert.False(string.IsNullOrWhiteSpace(artwork.GetProperty("AltText").GetString()));
         Assert.False(records.Single(e => e.GetProperty("Id").GetString() == ordinaryId).TryGetProperty("Artwork", out _));

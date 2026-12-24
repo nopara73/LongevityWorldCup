@@ -149,7 +149,7 @@ public sealed class HighlightArticleBrowserTests(
         Assert.Empty(await page.EvaluateAsync<string[]>(Measure, true));
 
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await page.RouteAsync("**/assets/social/*.png", async route =>
+        await page.RouteAsync("**/assets/social/*.png?v=*", async route =>
         {
             await release.Task;
             await route.ContinueAsync();
