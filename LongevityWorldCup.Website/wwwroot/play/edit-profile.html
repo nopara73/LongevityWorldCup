@@ -66,14 +66,18 @@
         }
 
         /* The portrait sits on the banner's lower edge, like a profile header. */
-        .edit-profile-visual > picture {
+        .edit-profile-visual > picture,
+        .edit-profile-visual > .lwc-crop-adjust {
             position: absolute;
             left: var(--edit-portrait-left);
             bottom: calc(-1 * var(--edit-portrait-overhang));
-            z-index: 1;
-            display: block;
             width: var(--edit-portrait-size);
             height: var(--edit-portrait-size);
+        }
+
+        .edit-profile-visual > picture {
+            z-index: 1;
+            display: block;
             overflow: hidden;
             border: 4px solid var(--lwc-surface, #fff);
             border-radius: 50%;
@@ -1873,6 +1877,7 @@
             const placeholder = document.querySelector('meta[name="lwc-athlete-placeholder"]').content;
             athlete.ProfilePic = normalizeEditText(value);
             const source = athlete.ProfilePic || placeholder;
+            window.LwcPortraitCropper?.syncPortrait(image, source, resetProfileDraftSnapshot?.ProfilePic?.value);
             const changed = image.dataset.profilePicValue !== athlete.ProfilePic;
             image.dataset.profilePicValue = athlete.ProfilePic;
             const request = String((Number(image.dataset.profilePicRequest) || 0) + 1);
@@ -2227,7 +2232,7 @@
                 || extension === 'heif';
         }
 
-        async function handleProfilePictureSelection(e) {
+        function handleProfilePictureSelection(e) {
             const input = e.target;
             const file = input.files && input.files[0];
             if (!file) return;
@@ -2237,7 +2242,16 @@
                 window.showUploadProblem(profileCropperReturnFocus, pictureError, 'Profile picture must be an image file.');
                 return;
             }
+            showProfileCrop(file);
+        }
 
+        function reopenProfileCrop(reopened) {
+            if (!profileEditorReady || !cropperModal.hidden) return;
+            profileCropperReturnFocus = reopened.button;
+            showProfileCrop(reopened.source, reopened);
+        }
+
+        async function showProfileCrop(file, reopened) {
             if (isChangeProfileCropProcessing || isEditProfileSubmitting) return;
             // A picture the site rejected still has to be replaced.
             setProfileFieldError('changeProfilePicButton', rejectedProfilePicture === null ? '' : 'Please choose your photo again.');
@@ -2254,7 +2268,7 @@
                 cropBtn.disabled = true;
                 cropperStage.setAttribute('aria-busy', 'true');
                 openChangeProfileCropperDialog();
-                const source = await LwcUploadPhoto.prepareCrop(file);
+                const source = reopened?.source ?? await LwcUploadPhoto.prepareCrop(file);
                 if (version !== profilePictureReadVersion) return;
                 if (window.changeProfileCropper) {
                     window.changeProfileCropper.destroy();
@@ -2266,6 +2280,7 @@
 
                 // expose globally so crop/cancel buttons can access it
                 window.changeProfileCropper = new LwcPortraitCropper(cropperImage, {
+                    source, reopened,
                     error: failProfilePicture,
                     // The stage observer handles viewport and text reflow,
                     // preserving image coordinates across aspect changes.
@@ -2332,7 +2347,7 @@
                 // enable the “Submit Change Request” button now that there’s a new image
                 updateSubmitButtonState(changeProfileBtn);
                 closeChangeProfileCropperDialog();
-                LwcPortraitCropper.land(cropWindow, newSrc, imgEl);
+                LwcPortraitCropper.land(cropWindow, newSrc, imgEl, activeCropper.snapshot, reopenProfileCrop);
             } catch (_) {
                 if (version !== profilePictureReadVersion || window.changeProfileCropper !== activeCropper) return;
                 cropFailed = true;

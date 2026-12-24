@@ -90,7 +90,8 @@ public sealed class ProfileDraftBrowserTests(
     [Fact]
     public async Task ProfilePreview_FollowsPicksTypingResetAndUndoWithoutRenderingAnUnchangedFlag()
     {
-        await using var context = await CreateContextAsync(390);
+        // At 1x the inset stroke straddles two rows of antialiased pixels.
+        await using var context = await CreateContextAsync(390, deviceScaleFactor: 2);
         await context.RouteAsync("**/api/data/flags", route => route.FulfillAsync(new()
         {
             ContentType = "application/json", Body = """["Canada","United Kingdom"]"""
@@ -137,7 +138,11 @@ public sealed class ProfileDraftBrowserTests(
         // The SVG draws the dashes and the opaque field over the portrait rim.
         using var artwork = Image.Load<Rgba32>(await tile.ScreenshotAsync());
         Assert.Equal(new Rgba32(255, 255, 255), artwork[artwork.Width / 2, artwork.Height / 2]);
-        var edge = Enumerable.Range(artwork.Width / 4, artwork.Width / 2).Select(x => artwork[x, 0]).ToArray();
+        var columns = Enumerable.Range(artwork.Width / 4, artwork.Width / 2);
+        Assert.All(columns, x => Assert.Equal(new Rgba32(255, 255, 255), artwork[x, 0]));
+        // The dashed line is inset four units in the 56 × 42 SVG.
+        var inset = (int)Math.Round(artwork.Height * 4.0 / 42);
+        var edge = columns.Select(x => artwork[x, inset]).ToArray();
         Assert.Contains(edge, pixel => pixel.R < 200);
         Assert.Contains(edge, pixel => pixel.R > 245);
         await motivation.FillAsync("");
@@ -548,11 +553,12 @@ public sealed class ProfileDraftBrowserTests(
         finally { divisionsGate.TrySetResult(); }
     }
 
-    private async Task<IBrowserContext> CreateContextAsync(int width, bool dark = false)
+    private async Task<IBrowserContext> CreateContextAsync(int width, bool dark = false, float? deviceScaleFactor = null)
     {
         var context = await NewContextAsync(Browser, App, new()
         {
             ViewportSize = new() { Width = width, Height = 900 },
+            DeviceScaleFactor = deviceScaleFactor,
             ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light, ReducedMotion = ReducedMotion.Reduce
         });
         await context.AddInitScriptAsync("""

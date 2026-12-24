@@ -298,16 +298,25 @@
             }
         }
 
-        /* The placeholder and the saved portrait share one frame on the banner. */
+        /* Keep the chooser, portrait and crop target on the same banner frame. */
         #descriptionForm #profileImage.illustration,
+        #descriptionForm .lwc-crop-adjust,
         body[data-convergence-stage="4"]:not(.convergence-has-portrait) .convergence-visual::before {
             position: absolute;
             left: var(--convergence-card-pad);
             bottom: -48px;
-            cursor: pointer;
-            display: block;
             width: 112px;
             height: 112px;
+        }
+
+        body:not(.convergence-has-portrait) #descriptionForm .lwc-crop-adjust {
+            display: none;
+        }
+
+        #descriptionForm #profileImage.illustration,
+        body[data-convergence-stage="4"]:not(.convergence-has-portrait) .convergence-visual::before {
+            cursor: pointer;
+            display: block;
             max-width: none;
             max-height: none;
             margin: 0;
@@ -1414,6 +1423,7 @@
         function recoverApplicationProfilePicture({ openStep = true } = {}) {
             isApplicationSubmitting = false;
             profilePic = null;
+            window.LwcPortraitCropper?.syncPortrait(document.getElementById('profileImage'), null);
             updateCardPortrait();
             updateApplicationStops();
             if (proofPics.length) void proofDraft?.save();
@@ -1906,6 +1916,7 @@
                 removeSessionItem(APPLICATION_DRAFT_KEY);
             }
             profilePic = null;
+            window.LwcPortraitCropper?.syncPortrait(document.getElementById('profileImage'), null);
             proofPics = [];
             updateApplicationStops();
 
@@ -2669,7 +2680,7 @@
                 takeProfileSelfieButton.setAttribute('data-listener', 'true');
             }
 
-            // The banner, empty frame and saved photo all open the same chooser.
+            // The rest of the banner still opens the chooser when the portrait is adjustable.
             const banner = document.querySelector('.convergence-visual');
             if (!banner.hasAttribute('data-listener')) {
                 banner.addEventListener('click', function () {
@@ -2805,7 +2816,7 @@
                 window.showUploadProblem(document.getElementById('cropButton'), cropError, 'Profile picture crop failed. Please try another image.');
             }
 
-            function showProfileCrop(source) {
+            function showProfileCrop(source, reopened) {
                 const version = profileReadVersion;
                 const nextButton = document.getElementById('nextButton');
                 try {
@@ -2818,6 +2829,7 @@
                     LwcUploadPhoto.setCropImage(cropImage, source);
                     openProfileCrop();
                     cropper = new LwcPortraitCropper(cropImage, {
+                        source, reopened,
                         error: () => failProfileUpload(version),
                         ready() {
                             if (version !== profileReadVersion) return;
@@ -2836,6 +2848,15 @@
                 pendingProfileSource = null;
                 showProfileCrop(source);
             };
+
+            function reopenProfileCrop(reopened) {
+                if (currentStage !== 4 || applicationProfilePending || profileCropOpen || encodingCropper) return;
+                cropReturnFocus = reopened.button;
+                window.clearUploadProblem(pictureError);
+                applicationProfilePending = true;
+                ++profileReadVersion;
+                showProfileCrop(reopened.source, reopened);
+            }
 
             async function handleProfileUploadChange(event) {
                 const input = event.target;
@@ -2929,10 +2950,9 @@
                         const nextButton = document.getElementById('nextButton');
                         if (currentStage === 4) nextButton.disabled = false;
                         updateUploadButtons();
-                        if (currentStage === 4) {
-                            restoreCropFocus(event);
-                            LwcPortraitCropper.land(cropWindow, croppedImageDataURL, document.getElementById('profileImage'));
-                        }
+                        if (currentStage === 4) restoreCropFocus(event);
+                        LwcPortraitCropper.land(cropWindow, croppedImageDataURL, document.getElementById('profileImage'),
+                            activeCropper.snapshot, reopenProfileCrop);
                     } catch (_) {
                         if (version !== profileReadVersion || cropper !== activeCropper) return;
                         cropFailed = true;

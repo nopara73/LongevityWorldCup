@@ -7,16 +7,6 @@
     //
     // A saved portrait keeps the photo and framing it came from, so tapping it
     // reopens the crop exactly there instead of asking for the photo again.
-    const picked = { input: null, file: null };
-    let reopening = null;
-    let lastSaved = null;
-    document.addEventListener('change', event => {
-        const input = event.target;
-        if (input instanceof HTMLInputElement && input.type === 'file' && input.files?.length) {
-            picked.input = input;
-            picked.file = input.files[0];
-        }
-    }, true);
     const prefersMotion = () => !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
     window.LwcPortraitCropper ??= class {
@@ -48,9 +38,8 @@
             this.image.alt = element.alt;
             this.selection = this.cropper.getCropperSelection();
             element.cropper = this;
-            this.source = picked.file ? { input: picked.input, file: picked.file } : null;
-            this.reopened = reopening && reopening.file === picked.file ? reopening : null;
-            reopening = null;
+            this.source = options.source;
+            this.reopened = options.reopened;
             this.stage = element.parentElement;
             this.stageSetup();
             // Pointer pans and zooms arrive here; whatever would uncover the
@@ -333,7 +322,8 @@
             if (this.zoomBar) this.zoomBar.inert = false;
         }
         toCanvas(options) {
-            lastSaved = this.source && this.box ? { ...this.source, data: this.getData() } : null;
+            // Only the page's successful save publishes this snapshot to its portrait.
+            this.snapshot = this.source && this.box ? { source: this.source, data: this.getData() } : null;
             return this.selection.$toCanvas(options);
         }
 
@@ -343,8 +333,9 @@
             const { from, src } = this.reopened || {};
             if (!from || !src || !prefersMotion() || !document.body.animate) return;
             requestAnimationFrame(() => {
+                if (this.destroyed) return;
                 const to = this.windowRect();
-                if (this.destroyed || !to) return;
+                if (!to) return;
                 const ghost = document.createElement('div');
                 ghost.className = 'lwc-crop-flight';
                 ghost.setAttribute('aria-hidden', 'true');
@@ -357,11 +348,14 @@
                 const dx = from.left + from.width / 2 - (to.left + to.width / 2);
                 const dy = from.top + from.height / 2 - (to.top + to.height / 2);
                 try {
-                    ghost.animate([
+                    const flight = ghost.animate([
                         { transform: `translate(${dx}px, ${dy}px) scale(${scale})`, opacity: 1 },
                         { transform: 'none', opacity: 1, offset: 0.8 },
                         { transform: 'none', opacity: 0 }
-                    ], { duration: 380, easing: 'cubic-bezier(0.2, 0, 0, 1)' }).finished.finally(() => ghost.remove());
+                    ], { duration: 380, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+                    this.cancelFlight = () => { flight.cancel(); ghost.remove(); };
+                    const finish = () => { ghost.remove(); this.cancelFlight = null; };
+                    flight.finished.then(finish, finish);
                 } catch (_) {
                     ghost.remove();
                 }
@@ -370,6 +364,7 @@
         destroy() {
             this.destroyed = true;
             this.ready = false;
+            this.cancelFlight?.();
             this.clearAdjusting?.();
             this.ambient?.remove();
             this.zoomBar?.remove();
@@ -382,85 +377,64 @@
         }
     };
 
-    // Flies the cropped circle from the crop window into the page portrait,
-    // then settles the portrait. Reduced motion or an off-screen target just
-    // updates the portrait in place.
     const landings = new WeakMap();
     const adjusters = new WeakMap();
 
-    // The portrait's own crop control: it covers the portrait, shows a small
-    // crop mark, and stays only while the portrait still shows that crop.
-    function adjustable(target, src, saved) {
-        const frame = target.closest('picture') || target;
+    // The prepared photo belongs to this portrait only. Reset can be undone,
+    // but a replacement or an individual restore retires the previous photo.
+    window.LwcPortraitCropper.syncPortrait ??= (target, src, undoSrc) => {
+        const control = adjusters.get(target);
+        if (!control?.saved) return;
+        control.button.hidden = control.saved.src !== src;
+        if (control.button.hidden && control.saved.src !== undoSrc) control.saved = null;
+    };
+
+    function adjustable(target, src, snapshot, reopen) {
         let control = adjusters.get(target);
         if (!control) {
+            const frame = target.closest('picture') || target;
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'lwc-crop-adjust';
             button.setAttribute('aria-label', 'Crop profile picture');
             button.innerHTML = '<span class="lwc-crop-adjust__mark"><i class="fa-solid fa-crop-simple" aria-hidden="true"></i></span>';
-            button.hidden = true;
             frame.after(button);
-            control = { button, saved: null };
-            const place = () => {
-                const shown = control.saved && target.isConnected && target.getAttribute('src') === control.saved.src
-                    && frame.offsetWidth > 0 && control.saved.input?.isConnected;
-                if (!shown) {
-                    button.hidden = true;
-                    return;
-                }
-                Object.assign(button.style, {
-                    left: `${frame.offsetLeft}px`, top: `${frame.offsetTop}px`,
-                    width: `${frame.offsetWidth}px`, height: `${frame.offsetHeight}px`
-                });
-                button.hidden = false;
-            };
-            control.place = place;
-            new ResizeObserver(place).observe(frame);
-            if (frame.parentElement) new ResizeObserver(place).observe(frame.parentElement);
-            new MutationObserver(place).observe(target, { attributes: true, attributeFilter: ['src', 'style', 'class'] });
+            control = { button };
             button.addEventListener('click', event => {
-                // The page's own chooser sits under the portrait.
+                // The application banner around the portrait still opens the chooser.
                 event.stopPropagation();
-                const { input, file, data } = control.saved || {};
-                if (!input?.isConnected || !file) return;
-                reopening = { file, data, src: control.saved.src, from: frame.getBoundingClientRect() };
-                const transfer = new DataTransfer();
-                transfer.items.add(file);
-                input.files = transfer.files;
-                input.dispatchEvent(new Event('change', { bubbles: true }));
+                const saved = control.saved;
+                if (!saved || target.getAttribute('src') !== saved.src) return;
+                const from = prefersMotion() ? frame.getBoundingClientRect() : null;
+                landings.get(target)?.(false);
+                reopen({ ...saved, from, button });
             });
             adjusters.set(target, control);
         }
-        control.saved = { ...saved, src };
-        control.place();
-        if (!control.button.hidden) {
-            control.button.classList.remove('is-arriving');
-            void control.button.offsetWidth;
-            control.button.classList.add('is-arriving');
-        }
+        control.saved = { ...snapshot, src };
+        control.button.hidden = false;
+        control.button.classList.remove('is-arriving');
+        return control.button;
     }
 
-    window.LwcPortraitCropper.land ??= (from, src, target) => {
+    // Fly the cropped circle into the portrait, then settle it and reveal the mark.
+    window.LwcPortraitCropper.land ??= (from, src, target, snapshot, reopen) => {
         if (!target) return;
         landings.get(target)?.(false);
         if (!src) return;
-        const saved = lastSaved;
-        lastSaved = null;
-        if (saved?.file && window.DataTransfer && window.ResizeObserver) {
-            try { adjustable(target, src, saved); } catch (_) { /* The portrait stays as saved. */ }
-        }
-        const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        const button = snapshot && reopen ? adjustable(target, src, snapshot, reopen) : null;
+        if (!prefersMotion()) return;
         const settle = () => {
-            target.classList.remove('lwc-crop-landed');
-            void target.offsetWidth;
+            button?.classList.add('is-arriving');
             target.classList.add('lwc-crop-landed');
-            target.addEventListener('animationend', () => target.classList.remove('lwc-crop-landed'), { once: true });
+            target.addEventListener('animationend', () => {
+                target.classList.remove('lwc-crop-landed');
+                button?.classList.remove('is-arriving');
+            }, { once: true });
         };
         const to = target.getBoundingClientRect();
         const visible = to.width > 0 && to.height > 0 && to.bottom > 0 && to.top < window.innerHeight
             && to.right > 0 && to.left < window.innerWidth;
-        if (reduce) return;
         if (!from || !visible || !document.body.animate) { settle(); return; }
         const ghost = document.createElement('div');
         ghost.className = 'lwc-crop-flight';
@@ -477,6 +451,7 @@
         const lift = Math.min(80, Math.hypot(dx, dy) * 0.18);
         const previous = target.style.opacity;
         target.style.opacity = '0';
+        button?.classList.add('is-flying');
         let finished = false;
         let flight;
         const finish = (landed = false) => {
@@ -485,6 +460,7 @@
             observer.disconnect();
             flight?.cancel();
             ghost.remove();
+            button?.classList.remove('is-flying');
             target.style.opacity = previous;
             landings.delete(target);
             if (landed && target.isConnected) settle();

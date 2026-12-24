@@ -316,8 +316,12 @@
 }
 
 /* The mark arrives once the landing flight has settled the portrait. */
+.lwc-crop-adjust.is-flying .lwc-crop-adjust__mark {
+    opacity: 0;
+}
+
 .lwc-crop-adjust.is-arriving .lwc-crop-adjust__mark {
-    animation: lwc-crop-adjust-in 260ms var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1)) 600ms both;
+    animation: lwc-crop-adjust-in 260ms var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
 }
 
 @keyframes lwc-crop-adjust-in {
