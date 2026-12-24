@@ -70,10 +70,10 @@ interface Window {
     const gestureExclusions = "a, button, input, select, textarea, canvas, iframe, video, [contenteditable]:not([contenteditable='false']), [role='button'], [role='slider'], [role='spinbutton'], [role='menu'], [role='listbox'], .cropper-container, .athlete-share-menu, .site-menu, .sidebar-filter-list, [data-lwc-no-gesture]";
     // Calendar squares already own a whole day slot. Extending an isolated one
     // into an empty day would make the date under a finger ambiguous.
-    // Search evidence, filters and rank ticks own their touch targets in CSS.
+    // Search evidence, filters, empty-state buttons and rank ticks own their touch targets in CSS.
     // Growing them again can intercept nearby taps and rescan the page on each key.
     const smallControls = [
-        "button:not(.event-pulse-cell, .search-reason, .leaderboard-selection-chip, .lb-rail-tick)",
+        "button:not(.event-pulse-cell, .search-reason, .leaderboard-selection-chip, .lb-rail-tick, .show-all-athletes-btn)",
         "[role='button']", "summary", "label.view-badge", "a.modal-link",
         ".athlete-step", ".close", ".sticky-close-btn", ".clear-icon", ".image-nav",
         // Follow icons already have 44px targets. Their menu entrance briefly scales them down.
@@ -1038,10 +1038,20 @@ interface Window {
     const observer = new MutationObserver(records => {
         cleanRemoved();
         if (!supportsTouch()) return;
+        let returnedCells: Set<Node> | undefined;
         for (const record of records) for (const node of record.addedNodes) {
             // Swagger sizes its own controls. A filter or schema update
             // shouldn't schedule a new pass over every button on the page.
             if (!(node instanceof Element) || apiDocs?.contains(node)) continue;
+            // Phone search moves the original cells, badges and hit areas into a
+            // results row and back. New controls inside those cells still get
+            // their own mutation records.
+            if (node instanceof HTMLTableRowElement && node.matches(".leaderboard-search-results > tr[data-ranked-stripe]")) continue;
+            if (node instanceof HTMLTableCellElement && node.closest("#athleteLeaderboard")) {
+                returnedCells ??= new Set(records.flatMap(({ target, removedNodes }) =>
+                    target instanceof HTMLTableRowElement && target.hasAttribute("data-ranked-stripe") ? [...removedNodes] : []));
+                if (returnedCells.has(node)) continue;
+            }
             if (node.matches("link[rel=stylesheet], style") || node.querySelector("link[rel=stylesheet], style")) {
                 stripHover();
                 for (const link of [node, ...node.querySelectorAll("link[rel=stylesheet]")]) {
