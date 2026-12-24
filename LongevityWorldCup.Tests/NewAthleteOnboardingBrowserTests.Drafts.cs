@@ -285,7 +285,7 @@ public sealed partial class NewAthleteOnboardingBrowserTests
     }
 
     [Fact]
-    public async Task ResumeProofUpload_ChecksSurviveRepeatedVisitsToTheContactStep()
+    public async Task ApplicationDraft_ChecksSurviveRepeatedRefreshesOnTheContactStep()
     {
         await RunOnboardingBrowserAsync(async (page, errors) =>
         {
@@ -296,19 +296,9 @@ public sealed partial class NewAthleteOnboardingBrowserTests
             await page.Locator("#accountEmail").FillAsync("private@example.test");
             await page.Locator("#accountEmail").BlurAsync();
 
-            async Task<IPage> ResumeAsync(IPage current)
-            {
-                await current.GotoAsync("/play");
-                var next = await current.Context.NewPageAsync();
-                await next.GotoAsync("/play");
-                await next.Locator(".proof-resume").ClickAsync();
-                await next.WaitForURLAsync("**/apply");
-                return next;
-            }
-
             for (var visit = 0; visit < 2; visit++)
             {
-                page = await ResumeAsync(page);
+                await page.ReloadAsync();
                 await Assertions.Expect(page.Locator("#accountEmail")).ToBeVisibleAsync();
                 await Assertions.Expect(page.Locator("#accountEmail")).ToHaveValueAsync("private@example.test");
                 await AssertApplicationStopsAsync(page, photo: true, proof: true);
@@ -317,7 +307,7 @@ public sealed partial class NewAthleteOnboardingBrowserTests
             await page.Locator("#backButton").ClickAsync();
             await Assertions.Expect(page.Locator(".biomarker-checkbox").First).ToBeCheckedAsync();
             await page.Locator(".biomarker-checkbox").Nth(1).CheckAsync();
-            page = await ResumeAsync(page);
+            await page.ReloadAsync();
             await Assertions.Expect(page.Locator(".biomarker-checkbox:checked")).ToHaveCountAsync(2);
             Assert.Equal(DraftImage, await page.EvaluateAsync<string>("() => profilePic"));
             Assert.Equal(pages, await page.EvaluateAsync<string[]>("() => proofPics"));

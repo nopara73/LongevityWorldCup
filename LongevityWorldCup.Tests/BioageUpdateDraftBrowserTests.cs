@@ -905,7 +905,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
     [Theory]
     [InlineData(740, 360, 100)]
     [InlineData(320, 640, 150)]
-    public async Task ResumeProofUpload_MultipleReportsLeaveRoomForBothPlayActions(int width, int height, int fontPercent)
+    public async Task Play_DropsLegacyProofOffersAndKeepsBothActionsUsable(int width, int height, int fontPercent)
     {
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = height } });
         var page = await context.NewPageAsync();
@@ -913,14 +913,18 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await page.EvaluateAsync("""
             () => {
                 localStorage.proofCleanupAfter = String(Date.now() + 3600000);
-                for (const time of [Date.now(), Date.now() - 60000])
-                    localStorage.setItem('proofResume:' + time + ':' + crypto.randomUUID(), 'fixture');
+                for (const prefix of ['proofResume:', 'proofClosing:'])
+                    localStorage.setItem(prefix + Date.now() + ':' + crypto.randomUUID(), 'fixture');
+                localStorage.setItem('unrelated', 'keep');
             }
             """);
         await page.GotoAsync("/play");
         await page.AddStyleTagAsync(new() { Content = $"html {{ font-size: {fontPercent}% !important; }}" });
-        await Assertions.Expect(page.Locator(".proof-resume")).ToHaveCountAsync(2);
-        await page.Locator(".proof-resume").First.FocusAsync();
+        await Assertions.Expect(page.Locator("#newGameBtn")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#continueGameBtn")).ToBeVisibleAsync();
+        await AssertNoSharedProofAsync(page);
+        Assert.True(await page.EvaluateAsync<bool>("() => localStorage.unrelated === 'keep' && Number(localStorage.proofCleanupAfter) > Date.now()"));
+        await page.Locator("#newGameBtn").FocusAsync();
         await page.EvaluateAsync("async () => { await document.fonts.ready; window.LwcFlowActionDock?.refreshNow?.(); }");
         Assert.True(await page.EvaluateAsync<bool>("""
             () => [...document.querySelectorAll('.play-menu-actions button')].every(button => {
@@ -933,7 +937,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
     }
 
     [Fact]
-    public async Task ResumeProofUpload_RepeatedVisitsKeepTheEditedDateAndClearOldChecks()
+    public async Task ProofReturn_RepeatedRefreshesKeepTheEditedDateAndClearOldChecks()
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var page = await context.NewPageAsync();
@@ -956,11 +960,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
             """);
         for (var visit = 0; visit < 2; visit++)
         {
-            await page.GotoAsync("/dashboard");
-            page = await context.NewPageAsync();
-            await page.GotoAsync("/play");
-            await page.Locator(".proof-resume").ClickAsync();
-            await page.WaitForURLAsync("**/pheno-age?update=1");
+            await page.ReloadAsync();
             await WaitForEntryAsync(page);
             await Assertions.Expect(page.Locator("#blood-draw-date")).ToHaveValueAsync("2026-09-02");
         }
@@ -972,7 +972,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
     }
 
     [Fact]
-    public async Task ResumeProofUpload_ExplicitlyMovesOneDraftToAFreshTab()
+    public async Task ProofReturn_OnlyTheOriginalTabCanRecoverAfterNavigatingAway()
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var page = await context.NewPageAsync();
@@ -989,47 +989,31 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         var fresh = await context.NewPageAsync();
         await fresh.GotoAsync("/play");
         await Assertions.Expect(fresh.Locator("#newGameBtn")).ToBeVisibleAsync();
-        var resume = fresh.Locator(".proof-resume");
-        await Assertions.Expect(resume).ToHaveCountAsync(0);
+        await AssertNoSharedProofAsync(fresh);
 
         await page.GotoAsync("/dashboard");
         await page.WaitForFunctionAsync("() => !!window.proofRecovery");
-        await Assertions.Expect(resume).ToBeVisibleAsync();
+        await AssertNoSharedProofAsync(fresh);
         Assert.True(await fresh.EvaluateAsync<bool>("""
             () => !sessionStorage.selectedAthlete && !sessionStorage.biomarkerData &&
                 !/Draft Test Athlete|draft@example|data:image|biomarkerData|secret|resumeKey/.test(JSON.stringify(localStorage))
             """));
 
-        // A storage failure must leave the offer and the prior tab state intact.
-        await fresh.EvaluateAsync("""
-            () => {
-                const set = Storage.prototype.setItem;
-                Storage.prototype.setItem = function (key, value) {
-                    if (key === 'proofReload') {
-                        Storage.prototype.setItem = set;
-                        throw new Error('Temporarily full');
-                    }
-                    return set.call(this, key, value);
-                };
-            }
-            """);
-        await resume.ClickAsync();
-        await Assertions.Expect(fresh.GetByText("Couldn’t restore the pages. Try again.")).ToBeVisibleAsync();
-        Assert.True(await fresh.EvaluateAsync<bool>("() => !sessionStorage.selectedAthlete && !sessionStorage.biomarkerData"));
-        await fresh.ReloadAsync();
-        await resume.PressAsync("Enter");
-        await Assertions.Expect(fresh.Locator(".proof-page-card")).ToHaveCountAsync(2);
-        await Assertions.Expect(fresh.Locator(".biomarker-checkbox:checked")).ToHaveCountAsync(1);
-        Assert.Equal(pages, await fresh.EvaluateAsync<string[]>("() => proofPics"));
-        Assert.Equal(result, await fresh.EvaluateAsync<string>("() => sessionStorage.biomarkerData"));
-        Assert.Equal(1, await fresh.EvaluateAsync<int>(ProofRecordCount));
-        Assert.True(await fresh.EvaluateAsync<bool>("() => !window.proofRecovery.availableResumes().length"));
-
         await page.GoBackAsync();
-        await page.Locator("#proofPicInput[data-listener]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
-        await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(0);
-        await fresh.ReloadAsync();
-        await Assertions.Expect(fresh.Locator(".proof-page-card")).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator(".biomarker-checkbox:checked")).ToHaveCountAsync(1);
+        Assert.Equal(pages, await page.EvaluateAsync<string[]>("() => proofPics"));
+        Assert.Equal(result, await page.EvaluateAsync<string>("() => sessionStorage.biomarkerData"));
+        Assert.Equal(1, await fresh.EvaluateAsync<int>(ProofRecordCount));
+    }
+
+    private static async Task AssertNoSharedProofAsync(IPage page)
+    {
+        await Assertions.Expect(page.Locator(".proof-resume")).ToHaveCountAsync(0);
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => !window.resumeProofUpload && !window.proofRecovery.claimResume &&
+                !Object.keys(localStorage).some(key => key.startsWith('proofResume:') || key.startsWith('proofClosing:'))
+            """));
     }
 
     [Fact]
@@ -1068,7 +1052,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
     }
 
     [Fact]
-    public async Task ResumeProofUpload_CloseWithoutPageHideStillRequiresTheOriginalTabToExit()
+    public async Task ClosingProofs_NoHandoffEvenIfPageHideIsSkipped()
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var page = await context.NewPageAsync();
@@ -1078,28 +1062,20 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await page.GotoAsync("/proofs");
         await page.Locator("#proofPicInput[data-listener]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
         await ProofReviewWorkspaceBrowserTests.UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(2));
-        var pictures = await page.EvaluateAsync<string[]>("() => proofPics");
-        await page.EvaluateAsync("() => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))");
         var observer = await context.NewPageAsync();
         await observer.GotoAsync("/play");
         await Assertions.Expect(observer.Locator("#newGameBtn")).ToBeVisibleAsync();
-        Assert.True(await observer.EvaluateAsync<bool>("""
-            async () => (await navigator.locks.query()).held.some(lock => lock.name.startsWith('proofClosing:'))
-            """));
-        await Assertions.Expect(observer.Locator(".proof-resume")).ToHaveCountAsync(0);
-        // The first exit was cancelled. Renewed interaction withdraws the offer.
-        await page.Locator(".proof-page-remove").First.FocusAsync();
-        await page.Keyboard.PressAsync("Tab");
-        Assert.False(await observer.EvaluateAsync<bool>("() => Object.keys(localStorage).some(key => key.startsWith('proofClosing:'))"));
-        await Assertions.Expect(observer.Locator(".proof-resume")).ToHaveCountAsync(0);
+        await page.EvaluateAsync("() => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))");
+        await AssertNoSharedProofAsync(observer);
+        // An older tab can still publish its outgoing draft during deployment.
+        await page.EvaluateAsync("() => localStorage.setItem('proofClosing:' + Date.now() + ':' + crypto.randomUUID(), 'fixture')");
+        await observer.WaitForFunctionAsync("() => !Object.keys(localStorage).some(key => key.startsWith('proofClosing:'))");
 
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         page.Close += (_, _) => closed.TrySetResult();
         await page.CloseAsync(new() { RunBeforeUnload = true });
         await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await observer.Locator(".proof-resume").ClickAsync();
-        await Assertions.Expect(observer.Locator(".proof-page-card")).ToHaveCountAsync(2);
-        Assert.Equal(pictures, await observer.EvaluateAsync<string[]>("() => proofPics"));
+        await AssertNoSharedProofAsync(observer);
     }
 
     [Fact]
@@ -1123,8 +1099,22 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(1, await observer.EvaluateAsync<int>(ProofRecordCount));
 
-        // Only an explicit choice on Play can resume the closed tab in a new visit.
-        Assert.True(await observer.EvaluateAsync<bool>("() => Object.keys(localStorage).some(key => key.startsWith('proofResume:'))"));
+        // No new visit may reopen this draft, even if the same athlete is selected.
+        await observer.GotoAsync("/play");
+        await Assertions.Expect(observer.Locator("#newGameBtn")).ToBeVisibleAsync();
+        await AssertNoSharedProofAsync(observer);
+        Assert.True(await observer.EvaluateAsync<bool>("""
+            () => new Promise((resolve, reject) => {
+                const open = indexedDB.open('lwc-proof-keep');
+                open.onsuccess = () => {
+                    const read = open.result.transaction('pages').objectStore('pages').getAll();
+                    read.onsuccess = () => resolve(read.result.length === 1 && !('unlock' in read.result[0]));
+                    read.onerror = () => reject(read.error);
+                    open.result.close();
+                };
+                open.onerror = () => reject(open.error);
+            })
+            """));
         await SelectAthleteAsync(observer);
         await observer.GotoAsync("/proofs");
         await observer.Locator("#proofPicInput[data-listener]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
@@ -1134,8 +1124,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await observer.AddInitScriptAsync("{ const now = Date.now(); Date.now = () => now + 3600001; }");
         await observer.GotoAsync("/play");
         await observer.WaitForFunctionAsync("async () => (await (" + ProofRecordCount + ")()) === 0");
-        await Assertions.Expect(observer.Locator(".proof-resume")).ToHaveCountAsync(0);
-        Assert.False(await observer.EvaluateAsync<bool>("() => Object.keys(localStorage).some(key => key.startsWith('proofResume:'))"));
+        await AssertNoSharedProofAsync(observer);
     }
 
     private const string ProofRecordCount = """

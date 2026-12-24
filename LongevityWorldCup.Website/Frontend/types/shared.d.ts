@@ -520,13 +520,7 @@ interface Window {
         sweep(store: IDBObjectStore): void;
         read(): string | null;
         track(current: () => string | null): void;
-        save(raw: string, probe?: boolean, staging?: boolean): boolean;
-        prepareResume(raw?: string, activeDraft?: string | null): Promise<void>;
-        availableResumes(): string[];
-        recoverClosedProofs(refresh: () => void, changed?: string): void;
-        forgetResume(id: string): void;
-        claimResume(id: string, unlock: CryptoKey,
-            move: (newId: string, key: number[], stillAvailable: () => boolean) => Promise<boolean>): Promise<void>;
+        save(raw: string, probe?: boolean): boolean;
         discard(): void;
     };
     beginApplicationEntry(): boolean;

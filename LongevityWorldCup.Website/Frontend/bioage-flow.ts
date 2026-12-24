@@ -1261,7 +1261,7 @@ interface Window {
         // this draft. Keep them through a refresh while the athlete is checking it.
         if (pages && (resume || recovered)) {
             returningPages = pages;
-            preserveReturningProofs(pages, clock);
+            preserveReturningProofs(pages);
         }
         if (!resume) return false;
         calculate();
@@ -1274,9 +1274,8 @@ interface Window {
     }
 
     // Publish the key only as this document leaves. Next has its own handoff.
-    function preserveReturningProofs(pages: string, clock: BioageClock): void {
+    function preserveReturningProofs(pages: string): void {
         window.proofRecovery.track(() => returningPages);
-        void window.proofRecovery.prepareResume(pages, getActiveBioageDraftKey(clock));
         window.addEventListener('beforeunload', event => {
             if (!returningPages || getSessionItem('proofPagesReturn') === pages || window.proofRecovery.save(pages, true)) return;
             event.preventDefault();
@@ -1421,7 +1420,6 @@ interface Window {
 
         if (!setSessionItem(controller.draftKey, JSON.stringify(draft))) return false;
         controller.hasPersistedDraft = true;
-        if (returningPages) void window.proofRecovery.prepareResume(returningPages, controller.draftKey);
         return true;
     }
 
