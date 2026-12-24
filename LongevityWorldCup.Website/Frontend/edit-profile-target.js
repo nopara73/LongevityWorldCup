@@ -32,6 +32,10 @@ window.addEventListener('pagehide', event => {
     const keys = ['selectedAthlete', 'tempAthlete', 'tempAthleteEdits'];
     const saved = keys.map(getSessionItem);
     window.addEventListener('pageshow', () => {
-        if (keys.some((key, i) => getSessionItem(key) !== saved[i])) window.LwcInitialView.reload();
+        if (keys.every((key, i) => getSessionItem(key) === saved[i])) return;
+        // Reload paints a loading state first. A blur or late division list
+        // must not let the outgoing editor overwrite the current draft.
+        profileEditorReady = false;
+        window.LwcInitialView.reload();
     }, { once: true });
 });

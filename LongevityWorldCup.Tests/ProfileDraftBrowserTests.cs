@@ -73,18 +73,22 @@ public sealed class ProfileDraftBrowserTests(
         var quote = page.Locator(".edit-profile-quote");
         await Assertions.Expect(quote).ToHaveTextAsync("Hike farther.");
         await page.Locator("#whyDisplayInput").FillAsync("Avery's draft");
+        // The outgoing editor can still receive a blur while its replacement loads.
+        await page.Locator("#mediaContactInput").FocusAsync();
         await page.EvaluateAsync("""
             () => {
                 dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
                 const avery = JSON.parse(sessionStorage.selectedAthlete);
                 window.persistSelectedAthlete({ ...avery, Name: 'Alex Morgan', DisplayName: 'Alex Morgan' });
-                sessionStorage.tempAthlete = JSON.stringify({ Name: 'Alex Morgan', Why: 'Climb together.' });
+                sessionStorage.tempAthlete = JSON.stringify({ Name: 'Alex Morgan', Why: 'Climb together.', Flag: 'Canada' });
                 dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+                document.activeElement.blur();
             }
             """);
         await Assertions.Expect(page.Locator("#character-title")).ToHaveTextAsync("Alex Morgan");
         await Assertions.Expect(quote).ToHaveTextAsync("Climb together.");
         await Assertions.Expect(page.Locator("#whyDisplayInput")).ToHaveValueAsync("Climb together.");
+        await Assertions.Expect(page.Locator("#flagDisplayInput")).ToHaveValueAsync("Canada");
     }
 
     [Fact]
