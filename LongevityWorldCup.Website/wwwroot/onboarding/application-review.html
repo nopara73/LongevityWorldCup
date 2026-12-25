@@ -91,6 +91,31 @@
             animation: reviewSeal 520ms 120ms var(--lwc-ease, ease) both;
         }
 
+        /* Until payment is confirmed the seal shows the payment stop, not a finished stamp.
+           It stamps when the stop is done. */
+        .application-review-seal[data-state] {
+            animation: none;
+            transition: background-color var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), color var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
+        }
+
+        .application-review-seal[data-state="waiting"] {
+            background: var(--lwc-warning-soft);
+            color: var(--lwc-warning);
+            box-shadow: inset 0 0 0 2px var(--lwc-warning), 0 0 0 4px var(--lwc-surface), var(--lwc-shadow-sm);
+        }
+
+        .application-review-seal[data-state="current"] {
+            background: var(--lwc-accent-soft);
+            color: var(--lwc-accent);
+            box-shadow: inset 0 0 0 2px var(--lwc-accent), 0 0 0 4px var(--lwc-surface), var(--lwc-shadow-sm);
+        }
+
+        .application-review-seal[data-state="failed"] {
+            background: var(--lwc-danger-soft);
+            color: var(--lwc-danger);
+            box-shadow: inset 0 0 0 2px var(--lwc-danger), 0 0 0 4px var(--lwc-surface), var(--lwc-shadow-sm);
+        }
+
         /* Head: the title takes the seal's side, the trail spans the card below it. */
         .application-review-head {
             display: grid;
@@ -314,6 +339,43 @@
             margin: 0;
         }
 
+        .application-review-actions > .application-review-checkout[hidden] {
+            display: none;
+        }
+
+        /* A failed checkout brings the contact line up beside the status that needs it. */
+        .application-review-body > .application-review-copy.contact {
+            display: grid;
+            grid-template-columns: 1.25rem minmax(0, 1fr);
+            gap: 0.6rem;
+            align-items: start;
+            margin: 0 0 0.75rem;
+            color: var(--lwc-ink);
+        }
+
+        .application-review-body > .application-review-copy.contact > i {
+            margin-top: 0.3rem;
+            color: var(--lwc-accent);
+            font-size: 0.95rem;
+            text-align: center;
+        }
+
+        .application-review-body > .application-review-copy.contact .smaller-text {
+            font-size: inherit;
+        }
+
+        .application-review-actions > .application-review-checkout:not([hidden]),
+        .application-review-body > .application-review-copy.contact {
+            animation: reviewArrive var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease) both;
+        }
+
+        @keyframes reviewArrive {
+            from {
+                opacity: 0;
+                transform: translateY(6px);
+            }
+        }
+
         /* Home lifts off the muted footer band on the card surface. */
         .application-review-foot .application-review-actions .back-button {
             background: var(--lwc-surface);
@@ -347,6 +409,16 @@
                 flex: 0 1 auto;
                 width: auto;
             }
+
+            /* With a checkout to finish, Home starts the row and Continue ends it, as on the stage cards. */
+            .application-review-actions:not(.flow-action-stack--docked):has(> .application-review-checkout:not([hidden])) {
+                flex-direction: row;
+                justify-content: space-between;
+            }
+
+            .application-review-actions:not(.flow-action-stack--docked) > .application-review-checkout {
+                order: 1;
+            }
         }
 
         @keyframes reviewSeal {
@@ -364,8 +436,14 @@
         }
 
         @media (prefers-reduced-motion: reduce) {
-            .application-review-seal {
+            .application-review-seal,
+            .application-review-actions > .application-review-checkout:not([hidden]),
+            .application-review-body > .application-review-copy.contact {
                 animation: none;
+            }
+
+            .application-review-seal[data-state] {
+                transition: none;
             }
         }
 
@@ -465,6 +543,9 @@
                 </span>
                 </p>
                 <div class="options-container application-review-actions flow-action-stack" data-flow-dock="overflow">
+                    <button type="button" class="option-button green flow-action application-review-checkout" id="reviewCheckout" aria-label="Continue to payment" hidden>
+                        <span class="flow-action__label">Continue</span><i class="fas fa-receipt" aria-hidden="true"></i>
+                    </button>
                     <button class="option-button back-button flow-action flow-action--secondary" onclick="window.location.href='/'">
                         <span class="flow-action__label">Home</span><i class="fas fa-home" aria-hidden="true"></i>
                     </button>
@@ -650,7 +731,7 @@
         function setTrailStep(step, state) {
             const item = document.querySelector(`.application-review-trail [data-step="${step}"]`);
             if (!item) return;
-            const crossed = state === 'is-done' && item.classList.contains('is-waiting');
+            const crossed = state === 'is-done' && (item.classList.contains('is-waiting') || item.classList.contains('is-current'));
             item.hidden = false;
             item.classList.remove('is-done', 'is-current', 'is-waiting', 'is-failed');
             if (state) item.classList.add(state);
@@ -670,6 +751,44 @@
             if (paymentStatus.textContent !== message) paymentStatus.textContent = message;
         }
 
+        const reviewSeal = document.querySelector('.application-review-seal');
+        const checkoutButton = document.getElementById('reviewCheckout');
+        const PAYMENT_SEALS = {
+            'is-waiting': ['waiting', 'fa-receipt'],
+            'is-current': ['current', 'fa-receipt'],
+            'is-failed': ['failed', 'fa-xmark']
+        };
+
+        // The stored checkout is used again only if it still passes the submit handoff's rules.
+        function readCheckoutLink() {
+            const link = pendingPaymentInvoice && pendingPaymentInvoice.checkoutLink;
+            if (typeof link !== 'string' || typeof window.getApplicationCheckoutLink !== 'function') return null;
+            return window.getApplicationCheckoutLink({ paymentRequired: true, checkoutLink: link }) || null;
+        }
+
+        // The payment stop leads: an open checkout is the step to finish, a failed one
+        // brings the contact route up, and the seal stamps only once payment is done.
+        function setPaymentStep(state) {
+            const item = setTrailStep('payment', state);
+            if (state === 'is-failed') item.querySelector('i').className = 'fas fa-circle-xmark';
+            const seal = PAYMENT_SEALS[state];
+            if (seal) reviewSeal.dataset.state = seal[0];
+            else delete reviewSeal.dataset.state;
+            reviewSeal.querySelector('i').className = `fas ${seal ? seal[1] : 'fa-check'}`;
+            checkoutButton.hidden = state !== 'is-current' || !readCheckoutLink();
+            if (state === 'is-failed') {
+                const contact = document.querySelector('.application-review-foot .application-review-copy.contact');
+                if (contact) paymentStatus.after(contact);
+            }
+            return item;
+        }
+
+        checkoutButton.addEventListener('click', () => {
+            const link = readCheckoutLink();
+            if (link) window.location.assign(link);
+            else checkoutButton.hidden = true;
+        });
+
         function initializeReviewTrail() {
             const kind = isNewResultsUploaded ? 'result' : isEditRequest ? 'edit' : 'application';
             document.querySelector('.application-review-panel').dataset.reviewKind = kind;
@@ -677,11 +796,8 @@
             if (finishIcon) finishIcon.className = `fas ${REVIEW_FINISH_ICONS[kind]}`;
             // A pending invoice adds the payment stop; it waits until the status check confirms it.
             if (checkoutUnavailable || pendingPaymentInvoice) {
-                setTrailStep('payment', checkoutUnavailable ? 'is-failed' : 'is-waiting');
+                setPaymentStep(checkoutUnavailable ? 'is-failed' : 'is-waiting');
                 setTrailStep('review', null);
-                if (checkoutUnavailable) {
-                    document.querySelector('.application-review-trail [data-step="payment"] i').className = 'fas fa-circle-xmark';
-                }
                 showPaymentStatus(checkoutUnavailable
                     ? 'This checkout is no longer available. Check your confirmation email.'
                     : pendingPaymentMessage);
@@ -735,8 +851,11 @@
                 delay: 640
             });
         }
-        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', celebrateReviewArrival, { once: true });
-        else celebrateReviewArrival();
+        // A pending checkout holds the celebration until the payment is confirmed.
+        if (!checkoutUnavailable && !pendingPaymentInvoice) {
+            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', celebrateReviewArrival, { once: true });
+            else celebrateReviewArrival();
+        }
 
         let paymentCheckTimer = null;
         let paymentCheckAbort = null;
@@ -806,13 +925,14 @@
                 // The server also recognizes recorded payments on expired invoices.
                 if (result.isPaid === true) {
                     paymentCheckComplete = true;
-                    const paidStep = setTrailStep('payment', 'is-done');
+                    const paidStep = setPaymentStep('is-done');
                     window.LwcCelebrate?.play(paidStep && paidStep.querySelector('.application-review-step'), {
                         level: 'rise',
                         tone: 'success',
                         once: `payment:${pending.invoiceId}`,
                         delay: 260
                     });
+                    celebrateReviewArrival();
                     setTrailStep('review', 'is-current');
                     showPaymentStatus('Payment confirmed. Awaiting review.');
                     // Clear only the invoice this page verified; another tab may have stored a newer one.
@@ -826,10 +946,10 @@
                     }
                 } else if (['expired', 'invalid', 'failed', 'cancelled', 'canceled'].includes(status)) {
                     paymentCheckComplete = true;
-                    setTrailStep('payment', 'is-failed');
-                    document.querySelector('.application-review-trail [data-step="payment"] i').className = 'fas fa-circle-xmark';
+                    setPaymentStep('is-failed');
                     showPaymentStatus('Payment was not confirmed: ' + status + '.');
                 } else {
+                    setPaymentStep(status === 'new' ? 'is-current' : 'is-waiting');
                     showPaymentStatus(pendingPaymentMessage);
                 }
             } catch (_) {

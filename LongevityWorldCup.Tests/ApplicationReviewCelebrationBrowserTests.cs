@@ -145,11 +145,12 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
 
     [Theory]
     [InlineData(true, "payment:is-done")]
-    [InlineData(false, "payment:is-waiting")]
+    [InlineData(false, "payment:is-current")]
     public async Task Review_PaymentReturnAddsAPaymentStopThatSettlesWhenPaid(bool isPaid, string expected)
     {
         await using var context = await NewReviewContextAsync(1440, 900, "light");
-        await context.AddInitScriptAsync($"try {{ sessionStorage.setItem('pendingPaymentInvoice', {System.Text.Json.JsonSerializer.Serialize(PendingInvoice)}); }} catch (_) {{}}");
+        var invoice = PendingInvoice.Replace("\"invoiceId\":\"INV-81\"", "\"invoiceId\":\"INV-81\",\"checkoutLink\":\"https://pay.example.test/i/INV-81\"");
+        await context.AddInitScriptAsync($"try {{ sessionStorage.setItem('pendingPaymentInvoice', {System.Text.Json.JsonSerializer.Serialize(invoice)}); }} catch (_) {{}}");
         await context.RouteAsync("**/api/application/payment-status", route => route.FulfillAsync(new()
         {
             ContentType = "application/json",
@@ -162,7 +163,7 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
 
         var payment = page.Locator(".application-review-trail [data-step='payment']");
         await Assertions.Expect(payment).ToBeVisibleAsync();
-        await Assertions.Expect(payment).ToHaveClassAsync(isPaid ? "is-done" : "is-waiting");
+        await Assertions.Expect(payment).ToHaveClassAsync(isPaid ? "is-done" : "is-current");
         var steps = await page.Locator(".application-review-trail li:not([hidden])").EvaluateAllAsync<string[]>(
             "items => items.map(li => li.dataset.step + ':' + li.className)");
         if (isPaid)
@@ -174,6 +175,21 @@ public sealed class ApplicationReviewCelebrationBrowserTests(
         await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("review@example.test");
         Assert.False(await page.Locator(".application-review-actions").EvaluateAsync<bool>(
             "element => element.classList.contains('flow-action-stack--docked')"));
+
+        // An open checkout is the step to finish, not a stamped one; paid, the way back is gone.
+        var checkout = page.Locator("#reviewCheckout");
+        var seal = page.Locator(".application-review-seal");
+        if (isPaid)
+        {
+            await Assertions.Expect(checkout).ToBeHiddenAsync();
+            Assert.Null(await seal.GetAttributeAsync("data-state"));
+            return;
+        }
+        await Assertions.Expect(seal).ToHaveAttributeAsync("data-state", "current");
+        await page.RouteAsync("https://pay.example.test/**", route => route.FulfillAsync(new() { ContentType = "text/html", Body = "<title>checkout</title>" }));
+        var checkoutOpened = page.WaitForRequestAsync("https://pay.example.test/i/INV-81");
+        await checkout.ClickAsync();
+        await checkoutOpened;
     }
 
     [Theory]
