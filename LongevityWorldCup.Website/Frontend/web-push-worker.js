@@ -4,10 +4,13 @@ importScripts('/js/web-push-sync.js');
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 
+// A notification opens the page of this site that it announces: a highlight,
+// an athlete or a linked page. Anything else, service endpoints and internal
+// tools included, opens Highlights.
 function notificationDestination(value) {
     try {
         const destination = new URL(value || '/events', self.location.origin);
-        if (destination.origin === self.location.origin && ['/events', '/rejuvenation-olympics'].includes(destination.pathname))
+        if (destination.origin === self.location.origin && !/^\/(api|internal)(\/|$)/i.test(destination.pathname))
             return destination.href;
     } catch {}
     return new URL('/events', self.location.origin).href;

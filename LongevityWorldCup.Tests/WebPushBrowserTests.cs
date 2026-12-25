@@ -418,7 +418,14 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
                 await Promise.all(waits);
                 handlers.notificationclick({ notification: { close() {}, data: shown.at(-1).data }, waitUntil: p => waits.push(p) });
                 await Promise.all(waits);
-                return { ...result, campaign: shown.at(-1), campaignOpened: opened.at(-1) };
+                // A page of this site that an announcement links to opens as itself; internal tools never do.
+                const destinations = [];
+                for (const url of ['/leaderboard?group=flags', '/athlete/benjamin-garden', '/internal/custom-event-designer.html', '/api/data/athletes']) {
+                    handlers.push({ data: { json: () => ({ id: url, title: 'A sport for time', url }) }, waitUntil: p => waits.push(p) });
+                    await Promise.all(waits);
+                    destinations.push(new URL(shown.at(-1).data.url).pathname + new URL(shown.at(-1).data.url).search);
+                }
+                return { ...result, campaign: shown.at(-1 - destinations.length), campaignOpened: opened.at(-1), destinations };
             }
             """, source);
         Assert.Equal(2, result.GetProperty("shown").GetArrayLength());
@@ -432,5 +439,7 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
         Assert.False(result.GetProperty("draftNavigated").GetBoolean());
         Assert.Equal(new Uri(App.BaseAddress, "rejuvenation-olympics").ToString(), result.GetProperty("campaignOpened").GetString());
         Assert.Equal(new Uri(App.BaseAddress, "assets/social/rejuvenation-olympics.png").ToString(), result.GetProperty("campaign").GetProperty("image").GetString());
+        Assert.Equal(["/leaderboard?group=flags", "/athlete/benjamin-garden", "/events", "/events"],
+            result.GetProperty("destinations").EnumerateArray().Select(item => item.GetString()!).ToArray());
     }
 }

@@ -363,7 +363,8 @@ public sealed class WebPushTests
             Assert.Contains("Benjamin Garden", payload.RootElement.GetProperty("title").GetString());
             Assert.DoesNotContain("slug[", prepared.Payload);
             if (type == EventType.PhenoAgeTop10Change) Assert.Contains("Pheno Age", prepared.Payload);
-            Assert.Equal("/athlete/benjamin-garden", payload.RootElement.GetProperty("url").GetString());
+            // A tap opens the highlight itself, above its board.
+            Assert.Equal($"/events?event={rank}", payload.RootElement.GetProperty("url").GetString());
         }
         store.Subscribe(Subscription("https://fcm.googleapis.com/send/late"), now.GetUtcNow().AddSeconds(1));
         succeeds = true;
@@ -391,7 +392,7 @@ public sealed class WebPushTests
         });
         using var donationPayload = JsonDocument.Parse(payloadText);
         Assert.Contains("0.00961973 BTC", donationPayload.RootElement.GetProperty("title").GetString());
-        Assert.Equal("/contribute", donationPayload.RootElement.GetProperty("url").GetString());
+        Assert.Equal($"/events?event={donation.Id}", donationPayload.RootElement.GetProperty("url").GetString());
     }
     [Fact]
     public async Task PreparedPushStopsWhenTheAwardChangesHands()
