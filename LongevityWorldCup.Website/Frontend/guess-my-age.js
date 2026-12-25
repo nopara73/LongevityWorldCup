@@ -206,6 +206,291 @@ modalContent.closest('#detailsModal').addEventListener('athlete-dialog-loading',
     gmaWasAvailable = false;
 });
 
+/* === The slider's cast ===
+ * The thumb starts as an egg and turns into somebody new every few years. The ages our
+ * athletes really are get the flattering parts; the silly ones wait at the far ends,
+ * where only the guess is to blame. All of it is decoration: the bubble, the status line
+ * and the native range keep telling the real story. */
+const GMA_CAST = Object.freeze([
+    [0, '🥚'], [1, '🐣'], [3, '🧸'], [6, '🖍️'], [9, '🛹'], [13, '🎧'], [17, '🍕'], [21, '🎓'],
+    [25, '🕺'], [30, '☕'], [35, '🧘'], [40, '🎸'], [45, '🏍️'], [50, '🕶️'], [55, '🍷'], [60, '🏄'],
+    [65, '⛳'], [70, '🛳️'], [75, '🪂'], [80, '🥋'], [85, '🦸'], [90, '🧙'], [95, '🐢'], [100, '🎂'],
+    [105, '🗿'], [110, '🏛️'], [115, '🦕'], [120, '🦖'], [125, '🌋'], [130, '☄️']
+]);
+const GMA_STREAK_MISS = 5;
+// Onlookers lean out from behind the picture's rim, more of them the dafter the guess.
+const GMA_ONLOOKERS = Object.freeze([[-46, 1], [46, 2], [2, 2], [-88, 3], [88, 3]]);
+let gmaCast = null;
+let gmaCastFace = null;
+let gmaCastFlames = null;
+let gmaOnlookers = [];
+let gmaCastPop = null;
+let gmaCastTimer = 0;
+let gmaHatchTimer = 0;
+let gmaStomp = null;
+let gmaThrown = [];
+let gmaStreak = 0;
+
+function mountGmaCast() {
+    if (gmaCast || !modalContent.classList.contains('guess-mode')) return;
+    const part = (className, parent) => {
+        const element = document.createElement('span');
+        element.className = className;
+        parent.append(element);
+        return element;
+    };
+    gmaCast = part('gma-cast', gmaSliderWrap);
+    gmaCast.setAttribute('aria-hidden', 'true');
+    gmaCastFlames = part('gma-cast-flames', gmaCast);
+    gmaCastFace = part('gma-cast-face', gmaCast);
+
+    const crowd = document.createElement('span');
+    crowd.className = 'gma-onlookers';
+    crowd.setAttribute('aria-hidden', 'true');
+    gmaOnlookers = GMA_ONLOOKERS.map(([angle, level]) => {
+        const arm = part('gma-onlooker', crowd);
+        arm.style.rotate = `${angle}deg`;
+        return { arm, level, face: part('gma-onlooker-face', arm) };
+    });
+    document.getElementById('modalProfilePic').after(crowd);
+}
+
+function gmaCharacterFor(age) {
+    let character = GMA_CAST[0][1];
+    for (const [from, glyph] of GMA_CAST) if (age >= from) character = glyph;
+    return character;
+}
+
+function showGmaCharacter(glyph, animate = true) {
+    if (!gmaCastFace || gmaCastFace.textContent === glyph) return;
+    gmaCastFace.textContent = glyph;
+    if (!animate || prefersReducedGmaMotion() || typeof gmaCastFace.animate !== 'function') return;
+    gmaCastPop?.cancel();
+    gmaCastPop = gmaCastFace.animate(
+        [{ scale: 0.5, rotate: '-24deg' }, { scale: 1.38, rotate: '9deg', offset: 0.55 }, { scale: 1, rotate: '0deg' }],
+        { duration: 240, easing: 'ease-out' });
+}
+
+function setGmaOnlookers(age) {
+    const level = !age ? 0
+        : age <= 5 || age >= 120 ? 3
+            : age <= 10 || age >= 107 ? 2
+                : age <= 15 || age >= 95 ? 1 : 0;
+    for (const onlooker of gmaOnlookers) {
+        const isUp = level >= onlooker.level;
+        if (isUp) onlooker.face.textContent = ['', '🤨', '😳', '🤯'][level];
+        onlooker.arm.classList.toggle('is-up', isUp);
+    }
+}
+
+// Runs on every input event and every step of the reveal, so it must never read layout.
+function syncGmaCast(age) {
+    if (!gmaCast) return;
+    const previous = Number(gmaCast.dataset.age || 0);
+    window.clearTimeout(gmaHatchTimer);
+    gmaCast.dataset.age = String(age);
+    const fraction = gmaRangeFraction(age);
+    gmaCast.style.setProperty('--gma-frac', fraction);
+    gmaCast.style.setProperty('--gma-side', fraction > 0.5 ? -1 : 1);
+    setGmaOnlookers(age);
+
+    const character = gmaCharacterFor(age);
+    const moved = age - previous;
+    if (!moved || prefersReducedGmaMotion()) {
+        showGmaCharacter(character);
+        return;
+    }
+    // Everyone who has a front faces the way they are going, and leans into it.
+    gmaCast.style.setProperty('--gma-facing', moved > 0 ? -1 : 1);
+    gmaCast.style.setProperty('--gma-lean', `${Math.max(-26, Math.min(26, moved * 7))}deg`);
+    window.clearTimeout(gmaCastTimer);
+    gmaCastTimer = window.setTimeout(() => gmaCast.style.setProperty('--gma-lean', '0deg'), 110);
+
+    if (!previous && age && gmaCastFace.textContent === '🥚') {
+        // Wherever the first tap lands, the egg hatches on the way there.
+        showGmaCharacter('🐣');
+        gmaHatchTimer = window.setTimeout(() => showGmaCharacter(character), 200);
+    } else {
+        showGmaCharacter(character);
+    }
+    // Dinosaurs are heavy.
+    if (age >= 115 && gmaStomp?.playState !== 'running') {
+        const title = heading.style.display === 'none' ? chronoHeading : heading;
+        gmaStomp = title.animate?.(
+            [{ translate: '0 0' }, { translate: '0 -7px', offset: 0.35 }, { translate: '0 0' }, { translate: '0 -2px', offset: 0.85 }, { translate: '0 0' }],
+            { duration: 190, easing: 'ease-out' });
+    }
+}
+
+function setGmaFlames() {
+    const count = gmaStreak < 2 ? 0 : Math.min(gmaStreak - 1, 6);
+    while (gmaCastFlames.childElementCount > count) gmaCastFlames.lastElementChild.remove();
+    while (gmaCastFlames.childElementCount < count) {
+        const index = gmaCastFlames.childElementCount;
+        const flame = document.createElement('span');
+        flame.className = 'gma-cast-flame';
+        flame.textContent = '🔥';
+        // They catch on either side of the number first, then work their way down.
+        flame.style.setProperty('--gma-flame-turn', `${(index % 2 ? 1 : -1) * (42 + (Math.floor(index / 2) * 32))}deg`);
+        flame.style.setProperty('--gma-flame-wait', `${index * -130}ms`);
+        gmaCastFlames.append(flame);
+    }
+    gmaCast.style.setProperty('--gma-heat', count);
+}
+
+function resetGmaCast() {
+    mountGmaCast();
+    clearGmaThrown();
+    if (!gmaCast) return;
+    window.clearTimeout(gmaCastTimer);
+    window.clearTimeout(gmaHatchTimer);
+    gmaCastPop?.cancel();
+    delete gmaCast.dataset.verdict;
+    gmaCast.dataset.age = '0';
+    ['--gma-frac', '--gma-lean', '--gma-facing', '--gma-away'].forEach(name => gmaCast.style.removeProperty(name));
+    setGmaOnlookers(0);
+    setGmaFlames();
+    // Nobody leaves an egg on an open fire.
+    showGmaCharacter(gmaStreak < 2 ? '🥚' : '🍳', false);
+}
+
+function gmaVerdict(miss, tone, streakDied) {
+    const years = Math.abs(miss);
+    if (!years) return '👑';
+    if (tone === 'crowd') return '😎';
+    if (tone === 'first') return '🤠';
+    if (years <= 2) return '🤏';
+    if (streakDied) return '🧯';
+    if (years <= 10) return miss < 0 ? '😇' : '😬';
+    if (years <= 20) return miss < 0 ? '🥰' : '🙈';
+    if (years <= 40) return miss < 0 ? '🤥' : '🤡';
+    return miss < 0 ? '🤪' : '👽';
+}
+
+function landGmaCast(guess, actual, tone) {
+    if (!gmaCast) return;
+    const miss = guess - actual;
+    const wasBurning = gmaStreak >= 2;
+    if (Math.abs(miss) <= GMA_STREAK_MISS || tone === 'crowd') gmaStreak += 1;
+    else if (tone !== 'first') gmaStreak = 0;
+    window.clearTimeout(gmaHatchTimer);
+    setGmaOnlookers(0);
+    setGmaFlames();
+    gmaCast.style.removeProperty('--gma-facing');
+    gmaCast.dataset.verdict = tone;
+    gmaCast.style.setProperty('--gma-away', Math.abs(miss) > 14 ? 0 : -Math.sign(miss));
+    showGmaCharacter(gmaVerdict(miss, tone, wasBurning && !gmaStreak));
+    if (tone === 'plain') throwAtGmaGuess(miss);
+}
+
+// The stalls have opinions: one tomato for every year too old, one rose for every year too
+// young. They hit the guess, never the athlete, then stay in a heap under it, so the size
+// of the miss can be seen at a glance. Each piece already sits in its place in the heap;
+// the throw is only animation, so without motion the heap is simply there.
+function throwAtGmaGuess(miss) {
+    const count = Math.round(Math.abs(miss));
+    if (!Number.isFinite(count) || !count) return;
+    clearGmaThrown();
+    const width = gmaCard.clientWidth;
+    const height = gmaCard.clientHeight;
+    if (width <= 12 || !height) return;
+    const guessX = gmaSliderWrap.offsetLeft + gmaBubble.offsetLeft;
+    const guessY = gmaSliderWrap.offsetTop + gmaBubble.offsetTop + (gmaBubble.offsetHeight / 2);
+    const preferredSize = count <= 8 ? 30 : count <= 20 ? 26 : count <= 45 ? 21 : 16;
+    const floor = height - gmaSliderWrap.offsetTop - gmaSliderWrap.offsetHeight;
+    const room = floor < 40 ? 80 : Math.min(80, floor);
+    // Each row holds one fewer piece. Once the triangle is full, adding rows
+    // can't help. Try each possible height and keep the largest pieces that fit.
+    let base = count;
+    let size = 0;
+    for (let rows = 1; rows * (rows - 1) / 2 < count; rows++) {
+        const columns = Math.ceil(count / rows + (rows - 1) / 2);
+        const fit = Math.min(preferredSize, (width - 12) / (columns * 0.84), room / (rows * 0.7));
+        if (fit >= size) {
+            base = columns;
+            size = fit;
+        }
+    }
+    const across = size * 0.84;
+    const up = size * 0.7;
+    const half = (base * across) / 2;
+    const centre = Math.min(width - half - 6, Math.max(half + 6, guessX));
+
+    const heap = document.createElement('span');
+    heap.className = 'gma-heap';
+    heap.setAttribute('aria-hidden', 'true');
+    heap.dataset.count = String(count);
+    heap.style.setProperty('--gma-piece', `${size}px`);
+    // The heap hangs on the floor at the guess's share of the ruler, so turning the phone
+    // or resizing the window takes it along.
+    heap.style.setProperty('--gma-heap-half', `${half + 6}px`);
+    heap.style.setProperty('--gma-heap-at', `${(guessX / width) * 100}%`);
+    const isRose = miss < 0;
+    const isStill = prefersReducedGmaMotion();
+    // However many there are, the last one is in the air within a second.
+    const spread = Math.min(850, count * 85);
+    let row = 0;
+    let column = 0;
+    for (let index = 0; index < count; index++) {
+        if (column >= base - row) {
+            row += 1;
+            column = 0;
+        }
+        const piece = document.createElement('span');
+        piece.className = 'gma-heap-piece';
+        piece.textContent = isRose ? '🌹' : '🍅';
+        const x = centre + ((column - ((base - row - 1) / 2)) * across) + ((gmaJackpotUnit(index, 21) - 0.5) * size * 0.24);
+        const y = height - (size * 0.46) - (row * up);
+        piece.style.left = `${x - centre}px`;
+        piece.style.top = `${y - height}px`;
+        piece.style.rotate = `${Math.round((gmaJackpotUnit(index, 22) - 0.5) * 80)}deg`;
+        column += 1;
+        heap.append(piece);
+        if (isStill || typeof piece.animate !== 'function') continue;
+
+        const fromLeft = index % 2 === 0;
+        const startX = (fromLeft ? -34 : width + 34) - x;
+        const startY = (height * (0.5 + (gmaJackpotUnit(index, 23) * 0.3))) - y;
+        const hitX = guessX + ((gmaJackpotUnit(index, 24) - 0.5) * 38) - x;
+        const hitY = guessY + ((gmaJackpotUnit(index, 25) - 0.5) * 22) - y;
+        const spin = (fromLeft ? 1 : -1) * 300;
+        const splat = isRose ? '1.15 1.15' : '1.75 0.55';
+        gmaThrown.push(piece.animate([
+            { offset: 0, opacity: 0, translate: `${startX}px ${startY}px`, rotate: `${-spin}deg`, scale: '1.5 1.5' },
+            { offset: 0.08, opacity: 1 },
+            { offset: 0.3, translate: `${(startX + hitX) / 2}px ${Math.min(startY, hitY) - 46}px`, scale: '1.35 1.35', easing: 'ease-in' },
+            { offset: 0.54, translate: `${hitX}px ${hitY}px`, rotate: '0deg', scale: splat },
+            { offset: 0.64, translate: `${hitX}px ${hitY + 5}px`, scale: splat, easing: 'cubic-bezier(.5, 0, .9, .6)' },
+            { offset: 0.88, opacity: 1, translate: '0px 0px', scale: '1.2 0.8' },
+            { offset: 1, opacity: 1, translate: '0px 0px', scale: '1 1' }
+        ], { duration: 760, delay: (index / Math.max(1, count)) * spread, fill: 'backwards' }));
+    }
+    gmaCard.prepend(heap);
+    if (isStill || typeof gmaBubble.animate !== 'function') return;
+    // The guess takes every one of them.
+    gmaThrown.push(gmaBubble.animate(
+        [{ rotate: '0deg' }, { rotate: isRose ? '4deg' : '-11deg' }, { rotate: isRose ? '-4deg' : '9deg' }, { rotate: '0deg' }],
+        { duration: 170, delay: 400, iterations: Math.max(1, Math.round(spread / 170)) }));
+}
+
+function settleGmaCast() {
+    [gmaCastPop, gmaStomp, ...gmaThrown].forEach(animation => animation?.cancel());
+    gmaThrown = [];
+}
+
+function clearGmaThrown() {
+    gmaThrown.forEach(animation => animation.cancel());
+    gmaThrown = [];
+    gmaCard.querySelector('.gma-heap')?.remove();
+}
+
+// A finger hides the thumb it is dragging, so the character jumps up beside the number.
+gmaRange.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'touch') gmaCast?.classList.add('is-held');
+});
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach(type =>
+    gmaRange.addEventListener(type, () => gmaCast?.classList.remove('is-held')));
+
 function gmaRangeFraction(age) {
     const min = +gmaRange.min;
     const max = +gmaRange.max;
@@ -248,6 +533,8 @@ function syncRange(source) {
     gmaRange.dataset.visualAge = String(value);
     gmaBubble.dataset.age = String(value);
     gmaNumber.value = gmaEntry.value || '?';
+    if (source) syncGmaCast(value);
+    else resetGmaCast();
 
     if (!source || !value) {
         // The reveal can leave explicit positions behind. A fresh round follows the native thumb again.
@@ -363,6 +650,7 @@ window.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener('change
 });
 
 function cancelGmaMotionEphemera() {
+    settleGmaCast();
     gmaSparkController?.cancel();
     for (const cancel of gmaMotionEphemera.values()) cancel();
 }
@@ -388,6 +676,7 @@ function positionGmaRevealBubble(realBubble, age) {
     // The slider bounds the marker's position, but an athlete can be older than its maximum.
     const clampedAge = clampGmaAge(age);
     realBubble.textContent = Math.round(age);
+    syncGmaCast(Math.round(clampedAge));
     // Use the thumb's CSS travel for both the fill and the answer. The submitted guess
     // keeps its original fraction on the wrapper throughout the animation.
     const fraction = gmaRangeFraction(clampedAge);
@@ -605,6 +894,8 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
             if (revealTimer) window.clearTimeout(revealTimer);
             if (revealFallbackTimer) window.clearTimeout(revealFallbackTimer);
             clearMotionListener();
+            gmaCard.removeEventListener('pointerdown', skipRun);
+            gmaCard.removeEventListener('keydown', skipRun);
             if (cancelCurrentGmaReveal === cancelReveal) cancelCurrentGmaReveal = null;
 
             const canSettle = shouldSettle && isCurrentGmaPresentation(presentation);
@@ -614,6 +905,16 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
 
         function cancelReveal() {
             finishReveal(false);
+        }
+
+        // Nobody has to sit through the run: a tap, Enter or Space lands the answer at once.
+        // The first moment is spared so a double click on Submit cannot skip it by accident.
+        const runStartedAt = performance.now();
+        function skipRun(event) {
+            if (event.type === 'keydown' && (event.repeat || (event.key !== 'Enter' && event.key !== ' '))) return;
+            if (performance.now() - runStartedAt < 400) return;
+            event.preventDefault();
+            finishReveal(true);
         }
 
         function handleMotionChange(event) {
@@ -662,6 +963,8 @@ function animateActualAgeReveal(realBubble, startAge, actualAge, presentation) {
                 motionQuery.addListener(handleMotionChange);
             }
         }
+        gmaCard.addEventListener('pointerdown', skipRun);
+        gmaCard.addEventListener('keydown', skipRun);
         realBubble.classList.add('is-travelling');
         realBubble.dataset.revealPhase = segments[0]?.phase || 'direct';
         revealFallbackTimer = window.setTimeout(
@@ -943,7 +1246,8 @@ function launchGmaExactJackpot(presentation) {
         target.dataset.gmaWave = String(targetWave);
         target.dataset.angle = String(((Math.PI * 2) / targetCount) * index);
         target.dataset.radius = String(0.7 + ((index % 4) * 0.1));
-        target.textContent = index % 5 === 0 ? '🏆' : '🎯';
+        // The whole cast comes back for the curtain call.
+        target.textContent = index % 5 === 0 ? '🏆' : index % 2 ? '🎯' : GMA_CAST[(index / 2) % GMA_CAST.length][1];
         target.style.setProperty('--gma-target-size', `${2 + ((index % 5) * 0.38)}rem`);
         target.style.setProperty(
             '--gma-target-delay',
@@ -1437,6 +1741,7 @@ function clearGmaEphemera() {
     cancelGmaExactJackpot();
     cancelGmaTrollTakeover();
     cancelGmaMotionEphemera();
+    clearGmaThrown();
     gmaBannerController?.cancel();
     document.querySelectorAll('.gma-reaction, .gma-celebration-spark, .gma-pop-banner, .gma-exact-jackpot')
         .forEach(element => element.remove());
@@ -1827,6 +2132,7 @@ gmaSubmitBtn.addEventListener('click', async function () {
         cancelGmaMotionEphemera();
         focusGmaCloseControl();
         showGmaGap(userGuess, realAge, isFirstGuess ? 'first' : beatCrowd ? 'crowd' : 'plain');
+        landGmaCast(userGuess, realAge, isFirstGuess ? 'first' : beatCrowd ? 'crowd' : 'plain');
 
         const outcomeDwell = userError === 0 && !prefersReducedGmaMotion()
             ? 16000
