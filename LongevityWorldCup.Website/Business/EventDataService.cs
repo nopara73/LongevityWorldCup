@@ -37,7 +37,7 @@ public record EventItem(string Id, EventType Type, string Text, DateTime Occurre
         else if (Type == EventType.CustomEvent && CustomEventArtwork.ForLinkedPage(Text) is { } artwork)
             json["Artwork"] = new JsonObject
             {
-                ["ImageUrl"] = artwork.PublicUrl,
+                ["ImageUrl"] = artwork.PublicUrl(assetVersions),
                 ["AltText"] = artwork.AltText,
                 ["LinkUrl"] = CustomEventMarkup.GetSingleHyperlink(Text)
             };

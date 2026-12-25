@@ -51,7 +51,7 @@ public sealed class PlayJoinTrackBrowserTests(
             await page.Locator(".play-join-card:not(.play-join-card--pro) summary").ClickAsync();
             await Assertions.Expect(page.Locator(".play-join-card:not(.play-join-card--pro) details")).ToHaveAttributeAsync("open", "");
         }
-        // Compare the resting layout: no hover lift and no entrance still running.
+        // Compare the resting layout once the entrance and hover effects have settled.
         await page.Mouse.MoveAsync(0, 0);
         await WaitForFiniteAnimationsAsync(page);
 

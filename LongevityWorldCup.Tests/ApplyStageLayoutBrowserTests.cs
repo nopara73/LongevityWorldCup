@@ -204,11 +204,11 @@ public sealed class ApplyStageLayoutBrowserTests(
         await page.Locator("#nextButton").PressAsync("Enter");
         await page.WaitForFunctionAsync("() => document.body.dataset.convergenceStage === '4'");
         var upload = page.Locator("#uploadButton");
-        async Task AssertPhotoFocusAsync()
+        async Task AssertPhotoFocusAsync(ILocator trigger)
         {
-            await Assertions.Expect(upload).ToBeFocusedAsync();
+            await Assertions.Expect(trigger).ToBeFocusedAsync();
             await WaitForFiniteAnimationsAsync(page);
-            Assert.True(await upload.EvaluateAsync<bool>("""
+            Assert.True(await trigger.EvaluateAsync<bool>("""
                 button => {
                     const box = button.getBoundingClientRect();
                     const dock = document.querySelector('.convergence-actions').getBoundingClientRect();
@@ -216,7 +216,7 @@ public sealed class ApplyStageLayoutBrowserTests(
                 }
                 """), $"{width}px: the focused photo choice must clear Back and Next.");
         }
-        await AssertPhotoFocusAsync();
+        await AssertPhotoFocusAsync(upload);
         var banner = page.Locator(".convergence-visual");
         await banner.EvaluateAsync(
             "banner => banner.scrollIntoView({ block: 'center', behavior: 'instant' })");
@@ -263,12 +263,22 @@ public sealed class ApplyStageLayoutBrowserTests(
         Assert.Equal(empty.ChoiceHeight, saved.ChoiceHeight, 1);
         await ExpectNoHorizontalOverflowAsync(page);
 
-        // Opening from the banner can leave Upload offscreen when the keyboard takes over.
-        var replacement = await page.RunAndWaitForFileChooserAsync(() => page.Locator("#profileImage").ClickAsync());
-        await replacement.SetFilesAsync(file);
+        // Escape returns to the saved portrait, even when the chooser is offscreen.
+        var adjust = page.Locator(".lwc-crop-adjust");
+        await adjust.ClickAsync();
+        await page.WaitForFunctionAsync("() => document.getElementById('cropperImage').cropper?.ready");
         await Assertions.Expect(page.Locator("#cropButton")).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Escape");
-        await AssertPhotoFocusAsync();
+        await AssertPhotoFocusAsync(adjust);
+
+        // Outside the portrait the banner remains a separate way to choose a new photo.
+        var replacement = await page.RunAndWaitForFileChooserAsync(() => banner.ClickAsync(new()
+        {
+            Position = new() { X = box.Width - 32, Y = box.Height / 2 }
+        }));
+        Assert.Equal("profilePicInput", await replacement.Element.GetAttributeAsync("id"));
+        await replacement.SetFilesAsync(Array.Empty<string>());
+        await Assertions.Expect(adjust).ToBeVisibleAsync();
 
         // From the next step on, the card carries the portrait again.
         await page.Locator("#nextButton").ClickAsync();

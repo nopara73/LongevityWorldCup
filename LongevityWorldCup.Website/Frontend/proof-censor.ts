@@ -1,3 +1,4 @@
+// The frontend build versions this import and the two PDF.js URLs below.
 import { newProofEditPage, paintProofAreas, ProofRedaction } from './proof-helpers.js';
 import type { PdfDocument, PdfJsLibrary, ProofEditPage } from './proof-helpers.js';
 

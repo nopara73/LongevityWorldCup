@@ -1,3 +1,4 @@
+using LongevityWorldCup.Website.Tools;
 using IOPath = System.IO.Path;
 
 namespace LongevityWorldCup.Website.Business;
@@ -16,10 +17,12 @@ public sealed class AthleteCountMilestoneMemeService
         };
 
     private readonly IWebHostEnvironment _env;
+    private readonly AssetVersionProvider _versions;
 
-    public AthleteCountMilestoneMemeService(IWebHostEnvironment env)
+    public AthleteCountMilestoneMemeService(IWebHostEnvironment env, AssetVersionProvider? versions = null)
     {
         _env = env;
+        _versions = versions ?? new AssetVersionProvider(env);
     }
 
     internal static bool IsMemeMilestone(int athleteCount) => MemeFiles.ContainsKey(athleteCount);
@@ -37,7 +40,7 @@ public sealed class AthleteCountMilestoneMemeService
         meme = new AthleteCountMilestoneMeme(
             athleteCount,
             fullPath,
-            $"{SiteBaseUrl}/assets/social/memes/{Uri.EscapeDataString(file.FileName)}",
+            SiteBaseUrl + _versions.AppendVersion($"/assets/social/memes/{Uri.EscapeDataString(file.FileName)}"),
             file.ContentType);
         return true;
     }

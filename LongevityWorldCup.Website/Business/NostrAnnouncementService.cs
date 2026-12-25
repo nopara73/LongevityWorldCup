@@ -105,11 +105,12 @@ public sealed class NostrAnnouncementService(
         {
             var plan = CustomEventSocialComposer.BuildPlan(item.Id, item.Text, NostrProtocol.MaxCharacters, resolveName,
                 includeEventUrl: item.VisibleOnWebsite);
-            text = plan.PostText;
+            var artwork = CustomEventArtwork.ForLinkedPage(item.Text);
+            text = artwork?.Credit?.ApplyNostrMention(plan.PostText, tags) ?? plan.PostText;
             if (string.IsNullOrWhiteSpace(text)) return null;
             if (plan.Mode != CustomEventPostMode.Text)
             {
-                alt = plan.Mode == CustomEventPostMode.Artwork ? CustomEventArtwork.ForLinkedPage(item.Text)!.AltText : plan.TitleText + "\n\n" + plan.BodyText;
+                alt = artwork?.AltText ?? plan.TitleText + "\n\n" + plan.BodyText;
                 // A public image already referenced by a signed note must not change when
                 // another platform renders the same Event using different mention handles.
                 var imageKey = "nostr-" + item.Id + "-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(alt)))[..16];

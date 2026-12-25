@@ -529,6 +529,11 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             }
 
             var athlete = JsonNode.Parse(text)!.AsObject();
+            if (athlete["Biomarkers"] is JsonArray reports)
+            {
+                var draws = BiomarkerDraws.ForScoring(reports);
+                if (!ReferenceEquals(reports, draws)) athlete["Biomarkers"] = draws;
+            }
 
             athlete["CrowdAge"] = 0;
             athlete["CrowdCount"] = 0;

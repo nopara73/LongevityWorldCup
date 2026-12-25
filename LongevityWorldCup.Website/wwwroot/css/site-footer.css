@@ -321,14 +321,19 @@
 }
 
 .footer-integrations .footer-link svg { width: 32px; height: 32px; }
-.footer-integrations .footer-link[data-mcp-url] {
+.footer-integrations .footer-link:is(.footer-plugin, [data-mcp-url]) {
     flex-direction: column;
     gap: 2px;
     font-size: 11px;
     font-weight: 700;
     line-height: 1;
-    letter-spacing: 0.06em;
 }
+.footer-integrations .footer-plugin {
+    width: max-content;
+    min-width: var(--footer-icon-size);
+    padding-inline: 4px;
+}
+.footer-integrations .footer-link[data-mcp-url] { letter-spacing: 0.06em; }
 .footer-integrations .footer-link[data-mcp-url] svg { width: 22px; height: 22px; }
 .footer-integrations .footer-link[aria-current="page"] {
     color: var(--footer-accent);
@@ -447,6 +452,19 @@
 
 .footer-icon-link {
     width: 2.75rem;
+}
+
+/* Hidden until the browser proves it can push; lit while notifications are on. */
+.footer-push-link[hidden] { display: none; }
+.footer-column--follow .footer-push-link.is-on {
+    color: var(--footer-accent);
+}
+.footer-push-link.is-on::before {
+    content: "";
+    position: absolute;
+    inset: 5px;
+    border-radius: var(--lwc-radius-md, 8px);
+    background: color-mix(in srgb, var(--footer-accent) 16%, transparent);
 }
 
 .footer-link.footer-icon-link :is(i, svg) {

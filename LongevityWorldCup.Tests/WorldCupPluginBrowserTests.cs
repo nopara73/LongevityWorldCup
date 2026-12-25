@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using Xunit;
 using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
+using static LongevityWorldCup.Tests.WorldCupPluginTests;
 
 namespace LongevityWorldCup.Tests;
 
@@ -21,13 +22,12 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
     {
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 920 }, ReducedMotion = ReducedMotion.Reduce });
         var page = await context.NewPageAsync();
-        var resource = App.Services.GetRequiredService<PluginCard>().Read(PluginTool.Resource);
-        var html = Assert.IsType<ModelContextProtocol.Protocol.TextResourceContents>(resource.Contents.Single()).Text;
+        using var client = App.CreateClient();
+        var tools = (await Rpc(client, "tools/list", new { }))["tools"]!.AsArray();
         await page.SetContentAsync("""
             <style>body{margin:0}iframe{width:100%;height:900px;border:none}</style>
-            <iframe></iframe>
             <script>
-                const frame = document.querySelector("iframe");
+                const frame = document.createElement("iframe");
                 window.send = m => frame.contentWindow.postMessage({jsonrpc:"2.0", ...m}, "*");
                 window.show = (data,meta) => send({method:"ui/notifications/tool-result",params:{structuredContent:data,_meta:meta}});
                 window.calls = [];
@@ -44,17 +44,38 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
                         if (m.params.name === "get_flag_team") return send({id:m.id,result:{structuredContent:window.team}});
                         const reply = () => send({id:m.id,result:{structuredContent:{kind:"rank",first:5,last:6,track:"Amateur",trackFirst:2,trackLast:3,
                             trackTotal:9,total:12,rows:[],clock:m.params.arguments.clock,difference:m.params.arguments.difference,
-                            source:"https://longevityworldcup.com/leaderboard",calculator:"https://longevityworldcup.com/pheno-age"}}});
+                            source:"https://longevityworldcup.com/leaderboard?utm_source=mcp",
+                            calculator:"https://longevityworldcup.com/"+m.params.arguments.clock+"-age?utm_source=mcp"}}});
                         if (window.delayRank) window.releaseRank = reply;
                         else reply();
                     }
                 };
             </script>
             """);
-        await page.EvaluateAsync("([html,theme])=>{window.theme=theme;frame.srcdoc=html}", new[] { html, theme });
-        await page.Locator("iframe[data-ready]").WaitForAsync();
-        var card = page.Frames.Last();
+        // A host mounts a card from the tool descriptor, before it knows how the answer will be worded.
+        async Task Present(string name, object args)
+        {
+            var data = Data(await Call(client, name, args));
+            var tool = tools.Single(t => t!["name"]!.ToString() == name)!;
+            if (tool["_meta"]?["ui"]?["resourceUri"]?.GetValue<string>() is not { } uri) return;
+            var html = (await Rpc(client, "resources/read", new { uri }))["contents"]![0]!["text"]!.ToString();
+            await page.EvaluateAsync("([html,theme])=>{window.theme=theme;frame.srcdoc=html;document.body.append(frame)}", new[] { html, theme });
+            await page.Locator("iframe[data-ready]").WaitForAsync();
+            await page.EvaluateAsync("data=>show(data)", data.Deserialize<JsonElement>());
+        }
+
+        await Present("get_guide", new { topic = "markers" });
+        Assert.Empty(page.MainFrame.ChildFrames);
+        await Present("check_entry", new
+        {
+            markers = BiomarkerPanelRequirements.Bortz.Select(m => m.Id).Where(id => id != "albumin"),
+            drawYear = 2026
+        });
+        var card = Assert.Single(page.MainFrame.ChildFrames);
         Assert.Equal(theme, await card.EvaluateAsync<string>("document.documentElement.style.colorScheme"));
+        await card.GetByText("One marker to go").WaitForAsync();
+        Assert.Equal(new[] { "8 / 9", "21 / 22" }, await card.Locator(".track .meter strong").AllTextContentsAsync());
+        Assert.Equal(2, await card.GetByText("Albumin", new() { Exact = true }).CountAsync());
         await page.EvaluateAsync("data=>show(data)", new { kind = "censor", source = "https://longevityworldcup.com/plugin/censor",
             instructions = "Review privately", rules = JsonSerializer.SerializeToElement(ProofPrivacy.Shared, PluginHost.Json) });
         await card.GetByText("What to hide").WaitForAsync();
@@ -66,7 +87,7 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         await page.EvaluateAsync("data=>show(data)", JsonSerializer.SerializeToElement(entry, PluginHost.Json));
         await card.GetByText("Amateur panel complete").WaitForAsync();
         Assert.Equal(0, await card.Locator("input,textarea,form").CountAsync());
-        Assert.Equal("https://longevityworldcup.com/pheno-age#import-results", await card.Locator(".review").GetAttributeAsync("href"));
+        Assert.Equal("https://longevityworldcup.com/pheno-age?utm_source=mcp#import-results", await card.Locator(".review").GetAttributeAsync("href"));
         Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
         await card.GetByText("Ask ChatGPT for my file").ClickAsync();
         await card.GetByText("Requested in chat").WaitForAsync();
@@ -79,7 +100,7 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         Assert.Equal(theme == "dark" ? "invert(1)" : "none", await logo.EvaluateAsync<string>("img => getComputedStyle(img).filter"));
         Assert.Equal(0, await card.Locator("main script").CountAsync());
         await page.EvaluateAsync("""
-            show({kind:"calculator",source:"https://longevityworldcup.com/pheno-age",pro:"https://longevityworldcup.com/bortz-age"})
+            show({kind:"calculator",source:"https://longevityworldcup.com/pheno-age?utm_source=mcp",pro:"https://longevityworldcup.com/bortz-age?utm_source=mcp"})
             """);
         var input = card.Locator("textarea").First;
         await input.FillAsync("Age 45 years\nAlbumin 44 g/L\nAlbumin 45 g/L");
@@ -129,6 +150,28 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         Assert.Equal(0, await page.EvaluateAsync<int>("calls.length"));
         await card.GetByText("Preview rank").Nth(index).ClickAsync();
         await card.GetByText("#5–6 of 12 · Ultimate").WaitForAsync();
+        var review = card.Locator(".rank-actions .review");
+        await Assertions.Expect(review).ToBeVisibleAsync();
+        var entryUrl = new Uri((await review.GetAttributeAsync("href"))!);
+        Assert.Equal(PluginHost.Site + "/" + clock + "-age?utm_source=mcp#paste-results", entryUrl.AbsoluteUri);
+        Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        var screenshots = Environment.GetEnvironmentVariable("LWC_AI_SCREENSHOTS");
+        if (!string.IsNullOrEmpty(screenshots))
+        {
+            Directory.CreateDirectory(screenshots);
+            await card.Locator("main").ScreenshotAsync(new() { Path = Path.Combine(screenshots, $"mcp-rank-{width}.png") });
+        }
+        await card.EvaluateAsync("""
+            blocked => Object.defineProperty(navigator, 'clipboard', { value: { async writeText(text) {
+                if (blocked) throw new Error('blocked');
+                window.copied = text;
+            } } })
+            """, index == 0);
+        await card.GetByText("Copy results").ClickAsync();
+        if (index == 0)
+            Assert.Equal(panel, await card.Locator(".rank-actions textarea").InputValueAsync());
+        else
+            Assert.Equal(panel, await card.EvaluateAsync<string>("window.copied"));
         Assert.Equal(clock, await page.EvaluateAsync<string>("calls[0].arguments.clock"));
         Assert.True(await page.EvaluateAsync<bool>("calls.length===1 && calls[0].name==='preview_rank' && Object.keys(calls[0].arguments).length===2 && Number.isFinite(calls[0].arguments.difference)"));
 
@@ -166,7 +209,10 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
             var queries = scope.ServiceProvider.GetRequiredService<PluginQueries>();
             var projection = queries.Run("preview_rank", JsonSerializer.SerializeToElement(new { clock, difference = -8 }));
             await page.EvaluateAsync("data=>show(data)", JsonSerializer.SerializeToElement(projection, PluginHost.Json));
-            Assert.Equal(PluginHost.Site + "/league/" + clock, await card.Locator(".track a").GetAttributeAsync("href"));
+            Assert.Equal(PluginHost.Site + "/league/" + clock + "?utm_source=mcp", await card.Locator(".track a").GetAttributeAsync("href"));
+            await Assertions.Expect(review).ToBeVisibleAsync();
+            Assert.Equal(entryUrl.AbsoluteUri.Replace("#paste-results", "#import-results"), await review.GetAttributeAsync("href"));
+            Assert.Equal(0, await card.GetByText("Copy results").CountAsync());
             Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
             var team = queries.Run("get_flag_team", JsonSerializer.SerializeToElement(new { flag = "USA" }));
             await page.EvaluateAsync("data=>show(data)", JsonSerializer.SerializeToElement(team, PluginHost.Json));
@@ -214,12 +260,11 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         }
         var requests = new System.Collections.Concurrent.ConcurrentQueue<string>();
         page.Request += (_, request) => requests.Enqueue(request.Url + request.PostData);
-        await NavigateAndSettleAsync(page, "/" + clock + "-age");
-        Assert.Equal(0, await page.Locator(".result-import").CountAsync());
-        await page.EvaluateAsync("location.hash='import-results'");
+        await NavigateAndSettleAsync(page, entryUrl.PathAndQuery + entryUrl.Fragment);
         var box = page.Locator(".result-import");
-        await box.GetByText("Paste", new() { Exact = true }).ClickAsync();
         var paste = box.Locator("textarea");
+        await Assertions.Expect(paste).ToBeVisibleAsync();
+        await Assertions.Expect(box.GetByText("Paste", new() { Exact = true })).ToHaveAttributeAsync("aria-expanded", "true");
         foreach (var invalid in new[] { panel.Replace("g/L\ncreatinine", "g/dL\ncreatinine"),
                      panel.Replace("albumin 56", "albumin 400"), panel + "\nbirthDate 2000", panel.Replace("glucose", "albumin"), panel.Replace(clock, "other") })
         {
@@ -257,7 +302,12 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
                     draw.Wbc1000cellsuL === 6 && draw.LymPc === 30 && draw.Date === "2026-02-03";
             }
             """));
-        Assert.DoesNotContain(requests, r => r.Contains("79.12345") || r.Contains("LWC/1") || r.Contains("/mcp"));
+        var started = page.WaitForResponseAsync(r => r.Url.EndsWith("/api/site-statistics/event", StringComparison.Ordinal)
+            && (r.Request.PostData?.Contains("\"eventName\":\"application_started\"", StringComparison.Ordinal) ?? false));
+        await page.Locator("#name").FillAsync("Fixture athlete");
+        using var payload = JsonDocument.Parse((await started).Request.PostData!);
+        Assert.Equal("mcp", payload.RootElement.GetProperty("firstUtmSource").GetString());
+        Assert.DoesNotContain(requests, r => r.Contains("79.12345") || r.Contains("LWC/1") || r.Contains("/mcp") || r.Contains("Fixture athlete"));
 
         foreach (var path in new[] { "/plugin/support", "/plugin/terms" })
         {

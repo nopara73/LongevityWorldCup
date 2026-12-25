@@ -220,7 +220,7 @@ public sealed class EntryJourneyBrowserTests(
     [Theory]
     [InlineData(1440, 900)]
     [InlineData(390, 844)]
-    public async Task JoinEntrance_RisesTitleAndTracksWhileTheFooterStaysReadableAndStill(int width, int height)
+    public async Task JoinEntrance_RaisesTitleWhileTracksAndFooterStayReadableAndStill(int width, int height)
     {
         await using var context = await NewJourneyContextAsync(width, height, dark: false, reducedMotion: false);
         // Keep every animation that starts, so finished ones can still be read.
@@ -238,27 +238,25 @@ public sealed class EntryJourneyBrowserTests(
                 const issues = [];
                 const panel = document.getElementById('joinTrackPanel');
                 const recorded = [...window.__lwcAnimations];
-                const of = element => recorded.filter(a => a.effect?.target === element && !a.effect.pseudoElement);
+                const animationsFor = element => recorded.filter(a => a.effect?.target === element && !a.effect.pseudoElement);
                 const timing = a => a.effect.getComputedTiming();
-                const title = of(panel.querySelector('.play-join-title'));
+                const title = animationsFor(panel.querySelector('.play-join-title'));
                 const rule = recorded.filter(a => a.effect?.target === panel.querySelector('.play-join-title') && a.effect.pseudoElement === '::after');
-                const cards = [...panel.querySelectorAll('.play-join-card')].map(of);
-                const foot = of(panel.querySelector('.play-join-foot'));
+                const stationary = [...panel.querySelectorAll('.play-join-card, .play-join-foot')];
                 if (!title.length) issues.push('title does not rise');
                 if (!rule.length) issues.push('accent rule does not draw');
-                if (cards.some(list => !list.length)) issues.push('a track does not rise');
-                if (getComputedStyle(panel.querySelector('.play-join-foot')).opacity !== '1') issues.push('foot is not immediately readable');
-                const all = [...title, ...rule, ...cards.flat(), ...foot];
-                for (const a of all) {
+                if (stationary.length !== 3) issues.push('expected both tracks and the footer');
+                for (const a of [...title, ...rule, ...stationary.flatMap(animationsFor)]) {
                     const t = timing(a);
                     if (t.duration < 120 || t.duration > 400) issues.push(`${a.animationName} lasts ${t.duration}ms`);
                     if (t.delay + t.duration > 600) issues.push(`${a.animationName} ends after ${t.delay + t.duration}ms`);
                 }
-                if (cards.every(list => list.length) && !(timing(cards[1][0]).delay > timing(cards[0][0]).delay)) issues.push('tracks do not rise one after the other');
-                if (cards.every(list => list.length) && !(timing(cards[0][0]).delay >= timing(title[0] || cards[0][0]).delay)) issues.push('tracks rise before the title');
-                for (const a of foot) {
-                    if (a.effect.getKeyframes().some(k => k.transform && k.transform !== 'none')) issues.push('foot moves while the dock measures it');
-                    if (a.effect.getKeyframes().some(k => k.opacity !== undefined && Number(k.opacity) < 1)) issues.push('foot hides its controls during arrival');
+                for (const element of stationary) {
+                    if (getComputedStyle(element).opacity !== '1') issues.push(`${element.className} is not immediately readable`);
+                    for (const a of animationsFor(element)) {
+                        if (a.effect.getKeyframes().some(k => k.transform && k.transform !== 'none')) issues.push(`${element.className} moves on arrival`);
+                        if (a.effect.getKeyframes().some(k => k.opacity !== undefined && Number(k.opacity) < 1)) issues.push(`${element.className} hides its controls during arrival`);
+                    }
                 }
                 return issues;
             }
@@ -297,7 +295,7 @@ public sealed class EntryJourneyBrowserTests(
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task TrackTiles_LiftOnHoverAndTheChosenTrackHoldsTheRing(bool pro)
+    public async Task TrackTiles_HighlightInPlaceOnHoverAndTheChosenTrackHoldsTheRing(bool pro)
     {
         await using var context = await NewJourneyContextAsync(1280, 720, dark: pro, reducedMotion: false);
         var page = await OpenJoinAsync(context);
@@ -305,13 +303,25 @@ public sealed class EntryJourneyBrowserTests(
 
         var chosen = pro ? ".play-join-card--pro" : ".play-join-card:not(.play-join-card--pro)";
         var other = pro ? ".play-join-card:not(.play-join-card--pro)" : ".play-join-card--pro";
-        Assert.True(await page.EvaluateAsync<bool>(
-            $"() => parseFloat(getComputedStyle(document.querySelector('{chosen}')).transitionDuration) > 0"),
-            "the track tile does not ease its hover lift");
-        await page.Locator(chosen).HoverAsync();
+        var tile = page.Locator(chosen);
+        Assert.True(await tile.EvaluateAsync<bool>("""
+            el => {
+                const style = getComputedStyle(el);
+                const shadow = style.transitionProperty.split(', ').indexOf('box-shadow');
+                return parseFloat(style.transitionDuration.split(', ')[shadow]) > 0;
+            }
+            """), "the track tile does not ease its hover ring");
+        var restingShadow = await tile.EvaluateAsync<string>("el => getComputedStyle(el).boxShadow");
+        var action = tile.Locator(".play-join-card-actions button");
+        const string pageTop = "el => el.getBoundingClientRect().top + scrollY";
+        var restingTop = await action.EvaluateAsync<double>(pageTop);
+        await action.HoverAsync();
         await WaitForFiniteAnimationsAsync(page, chosen);
-        var lift = await page.EvaluateAsync<double>($"() => new DOMMatrix(getComputedStyle(document.querySelector('{chosen}')).transform).m42");
-        Assert.True(lift <= -2, $"hovered tile lifts {lift}px");
+        var hoveredShadow = await tile.EvaluateAsync<string>("el => getComputedStyle(el).boxShadow");
+        Assert.NotEqual(restingShadow, hoveredShadow);
+        Assert.Contains(pro ? "0px 0px 0px 2px" : "0px 0px 0px 1px", hoveredShadow);
+        Assert.Equal("none", await tile.EvaluateAsync<string>("el => getComputedStyle(el).transform"));
+        Assert.Equal(restingTop, await action.EvaluateAsync<double>(pageTop));
 
         // Choose and read the settled state in one task, before the page leaves.
         var state = await page.EvaluateAsync<string[]>(

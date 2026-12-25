@@ -1237,6 +1237,7 @@
         let activeEditor = contentInput;
         let athleteMentionIndex = new Map();
         let athleteMentionItems = [];
+        let mentionDirectoryPending = true;
         let activeMentionContext = null;
         let activeMentionIndex = 0;
         let previewCopyPayloads = new Map();
@@ -1725,27 +1726,28 @@
         }
 
         function applySlackMarkupToHtml(value) {
-            let html = escapeHtml(String(value || ""));
-
-            html = html.replace(/\[strong\]\(([^()]*)\)/gi, (_match, inner) => `<strong><em>${inner}</em></strong>`);
-            html = html.replace(/\[bold\]\(([^()]*)\)/gi, (_match, inner) => `<strong>${inner}</strong>`);
-            html = html.replace(/\[mention\]\(([^()]*)\)/gi, (_match, slug) => {
-                const normalized = String(slug || "").trim();
-                if (!normalized) {
-                    return "";
+            // Parse the original text. Auto-linking rendered HTML can turn a domain
+            // in a link label into a second link, or escape a query string twice.
+            const text = String(value || "");
+            const markup = /\[(strong|bold|mention)\]\(([^()]*)\)|\[([^\[\]]+)\]\((https?:[^)\s]+)\)/gi;
+            const link = (label, href) => `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`;
+            let html = "";
+            let cursor = 0;
+            for (const match of text.matchAll(markup)) {
+                html += formatPlainPostTextToHtml(text.slice(cursor, match.index));
+                const [, kind, inner, label, href] = match;
+                if (href) {
+                    html += link(label, href);
+                } else if (kind.toLowerCase() === "mention") {
+                    const slug = inner.trim();
+                    if (slug) html += link(resolveMentionDisplayName(slug), buildAthleteProfileUrl(slug));
+                } else {
+                    const body = formatPlainPostTextToHtml(inner);
+                    html += kind.toLowerCase() === "strong" ? `<strong><em>${body}</em></strong>` : `<strong>${body}</strong>`;
                 }
-
-                const href = escapeHtml(buildAthleteProfileUrl(normalized));
-                const label = escapeHtml(resolveMentionDisplayName(normalized));
-                return `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`;
-            });
-            html = html.replace(/\[([^\[\]]+)\]\((https?:[^)\s]+)\)/gi, (_match, label, href) => {
-                return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`;
-            });
-            html = html.replace(/(?<!["'=])(https?:\/\/[^\s<>|]+)/gi, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
-            html = html.replace(/(^|[\s(>])((?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<]*)?)/gim, '$1<a href="https://$2" target="_blank" rel="noopener noreferrer">$2</a>');
-
-            return html;
+                cursor = match.index + match[0].length;
+            }
+            return html + formatPlainPostTextToHtml(text.slice(cursor));
         }
 
         function applySlackMarkupToText(value) {
@@ -1935,10 +1937,8 @@
             const { target, start, end } = activeMentionContext;
             // The toolbar supplies the closing parenthesis. A typed mention may not have one yet.
             const afterMention = target.value[end] === ")" ? end + 1 : end;
-            target.setRangeText(item.slug + ")", start, afterMention, "end");
-            target.focus();
+            replaceEditorText(target, start, afterMention, item.slug + ")");
             closeMentionSuggestions();
-            target.dispatchEvent(new Event("input", { bubbles: true }));
         }
 
         function renderMentionSuggestions(matches) {
@@ -1979,6 +1979,8 @@
             }
 
             activeMentionContext = context;
+            // Keep the query until the directory arrives, unless the editor dismisses it.
+            if (mentionDirectoryPending) return;
             const matches = getMentionMatches(context.query);
             if (activeMentionIndex >= matches.length) {
                 activeMentionIndex = 0;
@@ -2439,6 +2441,17 @@
             }
         }
 
+        function replaceEditorText(target, start, end, text) {
+            target.focus();
+            target.setSelectionRange(start, end);
+            // Keep toolbar edits and mention completions in the browser's undo history.
+            try {
+                if (document.execCommand("insertText", false, text)) return;
+            } catch { /* Native insertion is unavailable. */ }
+            target.setRangeText(text, start, end, "end");
+            target.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+
         function insertSnippet(prefix, fallbackText, suffix, selectionStartOffset, selectionEndOffset) {
             const target = activeEditor ?? contentInput;
             const start = target.selectionStart ?? target.value.length;
@@ -2447,13 +2460,12 @@
             const innerText = selectedText || fallbackText;
             const inserted = `${prefix}${innerText}${suffix}`;
 
-            target.value = `${target.value.slice(0, start)}${inserted}${target.value.slice(end)}`;
-            target.focus();
+            replaceEditorText(target, start, end, inserted);
 
             const nextSelectionStart = start + selectionStartOffset(prefix, innerText);
             const nextSelectionEnd = start + selectionEndOffset(prefix, innerText);
             target.setSelectionRange(nextSelectionStart, nextSelectionEnd);
-            target.dispatchEvent(new Event("input", { bubbles: true }));
+            updateMentionSuggestions(target);
         }
 
         function insertBold() {
@@ -2471,13 +2483,11 @@
             const selectedText = target.value.slice(start, end) || "label";
             const inserted = `[${selectedText}](https://example.com/)`;
 
-            target.value = `${target.value.slice(0, start)}${inserted}${target.value.slice(end)}`;
-            target.focus();
+            replaceEditorText(target, start, end, inserted);
 
             const urlStart = start + selectedText.length + 3;
             const urlEnd = urlStart + "https://example.com/".length;
             target.setSelectionRange(urlStart, urlEnd);
-            target.dispatchEvent(new Event("input", { bubbles: true }));
         }
 
         function insertMention() {
@@ -2877,9 +2887,13 @@
                 if (activeMentionContext?.target === el) updateMentionSuggestions(el);
             });
             el.addEventListener("keydown", event => {
-                if (mentionSuggestions.hidden || !activeMentionContext || activeMentionContext.target !== el) {
+                if (activeMentionContext?.target !== el) return;
+                if (event.key === "Escape") {
+                    event.preventDefault();
+                    closeMentionSuggestions();
                     return;
                 }
+                if (mentionSuggestions.hidden) return;
 
                 const matches = getMentionMatches(activeMentionContext.query);
                 if (matches.length === 0) {
@@ -2904,12 +2918,6 @@
                 if (event.key === "Enter" || event.key === "Tab") {
                     event.preventDefault();
                     applyMentionSuggestion(matches[activeMentionIndex]);
-                    return;
-                }
-
-                if (event.key === "Escape") {
-                    event.preventDefault();
-                    closeMentionSuggestions();
                 }
             });
             el.addEventListener("blur", () => {
@@ -2945,8 +2953,9 @@
         window.LwcFieldValidation.bind(titleInput, {
             validate: () => {
                 titleValidationRevealed = true;
-                update();
-                return !!titleInput.value.trim();
+                const valid = !!titleInput.value.trim();
+                if (!valid) update();
+                return valid;
             },
             clear: () => {
                 titleValidationRevealed = false;
@@ -2955,16 +2964,18 @@
             }
         });
 
-        [titleInput, contentInput, sendWebpage, sendSlack, sendX, sendThreads, sendFacebook, sendMastodon, sendNostr, sendReddit, sendBluesky, sendWebPush, sendInstagram, sendTelegram].forEach(el => {
-            el.addEventListener("input", event => {
-                if (event.target === titleInput || event.target === contentInput) {
-                    updateMentionSuggestions(event.target);
-                }
+        // Text fields also fire change on blur. Rebuilding the preview there
+        // removes the pressed link or copy button before it receives the click.
+        [titleInput, contentInput].forEach(el => {
+            el.addEventListener("input", () => {
+                updateMentionSuggestions(el);
                 clearCleanupCommand();
                 update();
             });
+        });
+        [sendWebpage, sendSlack, sendX, sendThreads, sendFacebook, sendMastodon, sendNostr, sendReddit, sendBluesky, sendWebPush, sendInstagram, sendTelegram].forEach(el => {
             el.addEventListener("change", () => {
-                if (el.type === "checkbox") destinationValidationRevealed = true;
+                destinationValidationRevealed = true;
                 clearCleanupCommand();
                 update();
             });
@@ -3009,6 +3020,10 @@
                 athleteMentionIndex = new Map();
             })
             .finally(() => {
+                mentionDirectoryPending = false;
+                if (activeMentionContext?.target === document.activeElement) {
+                    updateMentionSuggestions(document.activeElement);
+                }
                 window.CustomEventMarkup.setMentionResolver(resolveMentionDisplayName);
                 update();
             });
