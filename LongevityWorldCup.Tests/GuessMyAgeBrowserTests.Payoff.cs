@@ -124,7 +124,7 @@ public sealed partial class GuessMyAgePayoffBrowserTests(
                     .every(rect => !maskContext.isPointInPath(mask,
                         rect.left + rect.width / 2 - layerRect.left,
                         rect.top + rect.height / 2 - layerRect.top, 'evenodd'));
-                const trackBottom = range.getBoundingClientRect().bottom;
+                const track = range.getBoundingClientRect();
                 const sparks = window.__gmaSparks.map(spark => ({
                     dx: Number.parseFloat(spark.style.getPropertyValue('--gma-spark-dx')),
                     dy: Number.parseFloat(spark.style.getPropertyValue('--gma-spark-dy')),
@@ -137,7 +137,7 @@ public sealed partial class GuessMyAgePayoffBrowserTests(
                     tone: gap?.dataset.tone ?? '',
                     gapLeftError: gap ? Math.abs(gapRect.left - center(41)) : -1,
                     gapWidthError: gap ? Math.abs(gapRect.width - (center(54) - center(41))) : -1,
-                    gapBelowTrack: gap ? gapRect.top >= trackBottom - 1 : false,
+                    gapOnTrack: gap ? gapRect.top >= track.top - 1 && gapRect.bottom <= track.bottom + 1 : false,
                     gapAnimation,
                     gapHidden: gap?.getAttribute('aria-hidden') ?? '',
                     protectedCenters,
@@ -154,7 +154,7 @@ public sealed partial class GuessMyAgePayoffBrowserTests(
         Assert.Equal("crowd", payoff.GetProperty("tone").GetString());
         Assert.InRange(payoff.GetProperty("gapLeftError").GetDouble(), 0, 2);
         Assert.InRange(payoff.GetProperty("gapWidthError").GetDouble(), 0, 2);
-        Assert.True(payoff.GetProperty("gapBelowTrack").GetBoolean());
+        Assert.True(payoff.GetProperty("gapOnTrack").GetBoolean());
         Assert.Equal("gma-gap-draw", payoff.GetProperty("gapAnimation").GetString());
         Assert.Equal("true", payoff.GetProperty("gapHidden").GetString());
         Assert.True(payoff.GetProperty("protectedCenters").GetBoolean(), "Sparks can paint over the face, labels or controls.");
@@ -172,11 +172,11 @@ public sealed partial class GuessMyAgePayoffBrowserTests(
     }
 
     [Theory]
-    [InlineData(44, 42, 1440, 900, "right", true)]
-    [InlineData(38, 42, 390, 844, "left", true)]
-    [InlineData(54, 60, 320, 700, "right", true)]
-    [InlineData(90, 42, 390, 844, "right", false)]
-    public async Task SettledGuess_StaysReadableBesideTheAnswer(int guess, int crowd, int width, int height, string side, bool beside)
+    [InlineData(44, 42, 1440, 900)]
+    [InlineData(38, 42, 390, 844)]
+    [InlineData(54, 60, 320, 700)]
+    [InlineData(90, 42, 390, 844)]
+    public async Task SettledGuess_HangsUnderItsOwnTickWhileTheAnswerStandsAboveTheRuler(int guess, int crowd, int width, int height)
     {
         await using var context = await NewStageContextAsync(Browser, App.BaseAddress,
             JsonSerializer.Serialize(new { previousCrowdAge = crowd, crowdAge = crowd, crowdCount = 12, actualAge = 41, guessAccepted = true }),
@@ -200,10 +200,10 @@ public sealed partial class GuessMyAgePayoffBrowserTests(
                 return {
                     opacity: getComputedStyle(guess).opacity,
                     text: guess.textContent.trim(),
-                    side: g.left >= answer.right ? 'right' : g.right <= answer.left ? 'left' : 'over',
-                    bottomDelta: Math.abs(g.bottom - answer.bottom),
-                    inCard: g.left >= card.left && g.right <= card.right,
-                    pin: getComputedStyle(guess, '::after').display !== 'none',
+                    answerAbove: answer.bottom <= track.top,
+                    guessBelow: g.top >= track.bottom,
+                    answerIsLarger: answer.height > g.height * 1.5,
+                    inCard: g.left >= card.left && g.right <= card.right && g.bottom <= card.bottom,
                     centerError: Math.abs(g.left + g.width / 2 - (track.left + thumb / 2 + ratio * (track.width - thumb))),
                     sharesLineTone: getComputedStyle(guess).color === getComputedStyle(document.getElementById('gmaGap')).backgroundColor
                 };
@@ -212,11 +212,11 @@ public sealed partial class GuessMyAgePayoffBrowserTests(
 
         Assert.Equal("1", result.GetProperty("opacity").GetString());
         Assert.Equal(guess.ToString(), result.GetProperty("text").GetString());
-        Assert.Equal(side, result.GetProperty("side").GetString());
-        Assert.InRange(result.GetProperty("bottomDelta").GetDouble(), 0, 1);
+        Assert.True(result.GetProperty("answerAbove").GetBoolean(), "The answer covers the ruler.");
+        Assert.True(result.GetProperty("guessBelow").GetBoolean(), "The guess covers the ruler.");
+        Assert.True(result.GetProperty("answerIsLarger").GetBoolean(), "The answer does not stand out from the guess.");
         Assert.True(result.GetProperty("inCard").GetBoolean(), "The settled guess leaves the card.");
-        Assert.Equal(!beside, result.GetProperty("pin").GetBoolean());
-        if (!beside) Assert.InRange(result.GetProperty("centerError").GetDouble(), 0, 2);
+        Assert.InRange(result.GetProperty("centerError").GetDouble(), 0, 2);
         Assert.True(result.GetProperty("sharesLineTone").GetBoolean(), "The guess and the miss line read in different tones.");
     }
 

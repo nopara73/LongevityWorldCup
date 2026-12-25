@@ -41,7 +41,6 @@ public sealed partial class GuessMyAgePayoffBrowserTests
                 card.style.transform = 'scale(1.2)';
                 document.getElementById('gmaGap').getAnimations().forEach(a => a.finish());
                 document.getElementById('gmaRealBubble').getAnimations().forEach(a => a.finish());
-                syncGmaGeometry();
             }
             """);
         var errors = await page.EvaluateAsync<double[]>("""

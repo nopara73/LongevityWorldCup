@@ -659,7 +659,7 @@
 /* The answer drops onto the ruler: a short fall, one firm overshoot, a small rebound. */
 @keyframes gma-real-age-settle {
     0% {
-        transform: translateX(-50%) translateY(-0.45rem) scale(0.9);
+        transform: translateX(-50%) translateY(-0.45rem) scale(var(--gma-land-from, 0.9));
         box-shadow: 0 0.8rem 1.75rem rgba(2, 8, 23, 0.28), 0 0 0 rgba(25, 195, 209, 0);
     }
     34% {
@@ -691,7 +691,7 @@
 }
 
 @keyframes gma-real-age-hop {
-    0% { transform: translateX(-50%) translateY(-0.45rem) scale(0.9); }
+    0% { transform: translateX(-50%) translateY(-0.45rem) scale(var(--gma-land-from, 0.9)); }
     30% { transform: translateX(-50%) translateY(0.1rem) scale(1.14); box-shadow: 0 1rem 2rem rgba(2, 8, 23, 0.3), 0 0 2.4rem var(--gma-settle-glow, rgba(25, 195, 209, 0.72)); }
     48% { transform: translateX(-50%) translateY(-0.7rem) scale(1.04); }
     66% { transform: translateX(-50%) translateY(0) scale(0.98); }
@@ -700,7 +700,7 @@
 }
 
 @keyframes gma-real-age-oof {
-    0% { transform: translateX(-50%) translateY(-0.45rem) scale(0.9); }
+    0% { transform: translateX(-50%) translateY(-0.45rem) scale(var(--gma-land-from, 0.9)); }
     30% { transform: translateX(-50%) translateY(0.1rem) scale(1.12); box-shadow: 0 1rem 2rem rgba(2, 8, 23, 0.3), 0 0 1.6rem var(--gma-settle-afterglow, rgba(25, 195, 209, 0.28)); }
     44% { transform: translateX(-50%) rotate(-7deg) scale(1); }
     58% { transform: translateX(-50%) rotate(6deg) scale(1); }
@@ -709,14 +709,12 @@
     100% { transform: translateX(-50%) scale(1); }
 }
 
-/* The miss as a dimension line under the track: drawn from the guess to the answer. */
+/* The miss lies on the ruler itself: drawn from the guess to the answer. */
 .gma-gap {
     --gma-gap-color: var(--athlete-modal-cream, rgba(246,244,237,.92));
     position: absolute;
-    z-index: 1;
-    height: 6px;
-    margin-top: 6px;
-    border-radius: 999px;
+    z-index: 0;
+    height: var(--gma-line, 12px);
     background: var(--gma-gap-color);
     box-shadow: 0 0 0.6rem color-mix(in srgb, var(--gma-gap-color) 45%, transparent);
     pointer-events: none;
@@ -727,21 +725,6 @@
 .gma-gap[data-from="right"] {
     transform-origin: right center;
 }
-
-.gma-gap::before,
-.gma-gap::after {
-    content: '';
-    position: absolute;
-    top: 50%;
-    width: 3px;
-    height: 16px;
-    border-radius: 2px;
-    background: inherit;
-    transform: translateY(-50%);
-}
-
-.gma-gap::before { left: 0; }
-.gma-gap::after { right: 0; }
 
 .gma-gap[data-tone="crowd"] {
     --gma-gap-color: var(--lwc-accent-bright, #19c3d1);
@@ -1038,15 +1021,6 @@
     visibility: hidden;
     max-height: 0;
     overflow: hidden;
-}
-
-/* Fade once during travel. Only a settled miss brings the guess back. */
-#gmaBubble.gma-bubble-inactive {
-    top: 0;
-    bottom: auto;
-    opacity: 0;
-    transform: translateX(-50%) scale(0.92);
-    z-index: 2;
 }
 
 /* Smooth transitions on track, thumb & bubbles */
@@ -1741,6 +1715,8 @@
     --gma-ruler-room: 1.1rem;
     --gma-card-inset: clamp(1rem, 4vw, 2.25rem);
     --gma-slider-gap: clamp(14px, 2.2vh, 22px);
+    /* Scale the number and padding with text, but keep the pin and thumb clearance fixed. */
+    --gma-bubble-room: max(64px, calc(1.5 * var(--gma-bubble-font, 2.6rem) + 29px));
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto auto minmax(var(--gma-dock-height, 3.5rem), auto);
@@ -1807,12 +1783,10 @@
 }
 #detailsModal .gma-slider-wrap {
     --gma-travel: calc(100% - var(--gma-thumb, 64px));
-    /* Scale the number and padding with text, but keep the pin and thumb clearance fixed. */
-    --gma-bubble-room: max(64px, calc(1.5 * var(--gma-bubble-font, 2.6rem) + 29px));
     grid-area: slider;
     justify-self: stretch;
     width: auto;
-    margin: var(--gma-stack-room, 0px) var(--gma-slider-inset, 0.25rem) var(--gma-slider-gap);
+    margin: 0 var(--gma-slider-inset, 0.25rem) var(--gma-slider-gap);
     padding-top: var(--gma-bubble-room);
     padding-bottom: var(--gma-ruler-room);
 }
@@ -1853,7 +1827,7 @@
 #detailsModal .gma-gap {
     left: var(--percent);
     width: calc(var(--gma-travel) * var(--gma-distance));
-    top: calc(100% - var(--gma-ruler-room));
+    bottom: var(--gma-guess-row);
 }
 #detailsModal .gma-payoff-region,
 #detailsModal .gma-actions {
@@ -1988,7 +1962,7 @@
     border-bottom-color: var(--athlete-modal-cream-border, rgba(246,244,237,.52));
 }
 /* The output sizes the bubble and stays behind for the original reveal. */
-#detailsModal #gmaBubble:not(.gma-bubble-settled) {
+#detailsModal #gmaBubble {
     min-width: clamp(64px, 2.4em, var(--gma-thumb, 64px) + 20px);
     min-height: 44px;
     padding-inline: 0.5rem;
@@ -2040,35 +2014,119 @@
     font-weight: 600;
     font-size: clamp(14px, 1rem, 20px);
 }
-/* Only a guess still pointing directly at its tick gets a pin. */
-#detailsModal #gmaBubble.gma-bubble-settled {
+/*
+ * Once the answer is on its way the slider has done its job as a control, so it thins to a
+ * ruler. The real age stands above it, the guess hangs below at its own tick, and neither
+ * ever has to move aside for the other. The heights always add up to the guessing layout's,
+ * so the card keeps its size.
+ */
+#detailsModal .gma-card.is-revealing {
+    --gma-line: clamp(11px, 1.6vh, 14px);
+    --gma-answer-pin: 12px;
+    --gma-result-gap: 10px;
+    --gma-guess-font: calc(var(--gma-bubble-font, 2.6rem) * 0.66);
+    --gma-guess-row: calc(1.36 * var(--gma-guess-font) + 18px);
+    --gma-answer-room: calc(var(--gma-bubble-room) + var(--gma-track, 3rem) + var(--gma-ruler-room) + var(--gma-slider-gap)
+        - var(--gma-line) - var(--gma-guess-row) - var(--gma-result-gap));
+    --gma-answer-fit: calc((var(--gma-answer-room) - var(--gma-answer-pin) - 6px) / 1.14);
+    --gma-answer-font: min(var(--gma-answer-fit), 5.5rem, 22vw);
+    --gma-freed: min(56px, var(--gma-dock-height, 3.5rem));
+}
+/* With no banner coming, the number lands larger and fills the row the buttons left.
+   Don't keep several rows for hidden buttons when text is enlarged. */
+#detailsModal .gma-card:has(.gma-gap[data-tone="plain"]) {
+    --gma-grown: var(--gma-freed);
+    --gma-land-from: 0.72;
+    --gma-answer-font: min(calc(var(--gma-answer-fit) + var(--gma-grown) * 0.6), 7rem, 25vw);
+    grid-template-rows: auto auto auto 0;
+}
+#detailsModal .gma-card:has(.gma-gap[data-tone="plain"]) .gma-actions {
+    display: none;
+}
+#detailsModal .gma-card.is-revealing .gma-slider-wrap {
+    padding-top: calc(var(--gma-answer-room) + var(--gma-grown, 0px));
+    padding-bottom: var(--gma-guess-row);
+    margin-bottom: var(--gma-result-gap);
+    transition: translate var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), padding var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), margin-bottom var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
+}
+/* While the answer travels, the ruler floats in the middle of the open space. It rises to
+   let a banner in. */
+#detailsModal .gma-card.is-revealing:not(.celebrate-exact, :has(.gma-gap)) .gma-slider-wrap {
+    translate: 0 calc(var(--gma-freed) / 2);
+}
+/* The row and the room above the number trade places at once; only the ruler's slide shows. */
+#detailsModal .gma-card.is-revealing:has(.gma-gap[data-tone="plain"]) .gma-slider-wrap {
+    transition: none;
+    animation: gma-ruler-land var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
+}
+@keyframes gma-ruler-land {
+    from { translate: 0 calc(var(--gma-freed) / -2); }
+}
+#detailsModal .gma-card.is-revealing .gma-slider-wrap::after {
+    bottom: calc(var(--gma-guess-row) - 0.5rem - 4px);
+}
+#detailsModal .guess-mode .gma-card.is-revealing .gma-slider-wrap::before {
+    display: none;
+}
+#detailsModal .gma-card.is-revealing #gmaRange {
+    position: relative;
+    z-index: 1;
+    height: var(--gma-line);
+    background: rgba(255,255,255,.24);
+    transition: height var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
+}
+#detailsModal .gma-card.is-revealing #gmaRange::-moz-range-track {
+    background: transparent;
+}
+#detailsModal .gma-card.is-revealing #gmaRange::-webkit-slider-thumb {
+    transform: scale(0.5);
+}
+#detailsModal .gma-card.is-revealing #gmaRange::-moz-range-thumb {
+    transform: scale(0.5);
+}
+#detailsModal .gma-card.is-revealing #gmaRealBubble {
+    top: auto;
+    bottom: calc(var(--gma-guess-row) + var(--gma-line) + var(--gma-answer-pin));
+    max-inline-size: none;
+    /* Land on the pin, not on the middle of the number. */
+    transform-origin: 50% calc(100% + var(--gma-answer-pin));
+    padding: 0.07em 0.26em;
+    border-radius: 0.36em;
+    font-size: var(--gma-answer-font);
+    font-weight: 700;
+}
+/* A third digit must still fit over the last tick. */
+#detailsModal .gma-card.is-revealing #gmaRealBubble[data-digits="3"] {
+    font-size: min(var(--gma-answer-font), calc((var(--gma-thumb, 64px) + 2 * var(--gma-card-inset)) / 2.2));
+}
+#detailsModal .gma-card.is-revealing #gmaBubble {
     --gma-guess-tone: var(--athlete-modal-cream, rgba(246,244,237,.92));
-    opacity: 1;
-    transform: translateX(-50%);
-    font-size: calc(var(--gma-bubble-font, 2.6rem) * 0.7);
-    padding: 0.27em 0.54em;
+    top: calc(100% - 1.36 * var(--gma-guess-font) - 4px);
+    min-width: 0;
+    min-height: 0;
+    padding: 0.18em 0.5em;
+    font-size: var(--gma-guess-font);
     background: transparent;
     color: var(--gma-guess-tone);
     border-color: var(--gma-guess-tone);
     box-shadow: none;
+    transition: top var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), font-size var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), background var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), color var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), border-color var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
 }
-#detailsModal #gmaBubble.gma-bubble-settled[data-tone="crowd"] {
+#detailsModal .gma-card.is-revealing #gmaBubble[data-tone="crowd"] {
     --gma-guess-tone: var(--lwc-accent-bright, #19c3d1);
 }
-#detailsModal #gmaBubble.gma-bubble-settled[data-tone="first"] {
+#detailsModal .gma-card.is-revealing #gmaBubble[data-tone="first"] {
     --gma-guess-tone: #f4d260;
 }
-#detailsModal #gmaBubble.gma-bubble-settled::after {
-    bottom: -10px;
+#detailsModal .gma-card.is-revealing #gmaBubble::after {
+    top: auto;
+    bottom: 100%;
     width: 2px;
-    height: 8px;
+    height: 14px;
     border: 0;
     border-radius: 1px;
     background: var(--gma-guess-tone);
     transform: translateX(-50%);
-}
-#detailsModal #gmaBubble.gma-bubble-beside::after {
-    display: none;
 }
 /* Skip, Skip all and Submit are one row of equal-height pills spanning the slider. */
 #detailsModal .gma-actions {
@@ -2122,12 +2180,6 @@
     cursor: default;
     transform: none;
     filter: none;
-}
-/* A plain miss reuses the empty button row for a stacked guess. Don't reserve
-   multiple rows of invisible buttons when text is enlarged. */
-#detailsModal .gma-card:has(.gma-gap[data-tone="plain"]) {
-    --gma-empty-row: min(56px, var(--gma-dock-height, 3.5rem));
-    grid-template-rows: auto auto auto max(0px, var(--gma-empty-row) - var(--gma-stack-room, 0px));
 }
 /* When there is a banner, the hidden actions still size its shared dock. */
 #detailsModal .gma-actions.gma-actions-hide {
