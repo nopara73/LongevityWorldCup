@@ -1929,10 +1929,10 @@
 
             if (applicantName && accountEmail) rememberAthleteContactEmail(applicantName, accountEmail);
             // Until the list has them, this phone finds the applicant by their own name and face.
-            if (applicantName && !isFake) {
-                window.LwcApplicationWait?.remember(applicantName, waitingPortrait(cardPortrait),
-                    document.getElementById('flag').value.trim() || null, submissionId);
-            }
+            const waitId = applicantName && !isFake
+                ? window.LwcApplicationWait?.remember(applicantName, waitingPortrait(cardPortrait),
+                    document.getElementById('flag').value.trim() || null)
+                : null;
             if (accountEmail) {
                 setSessionItem('contactEmail', accountEmail);
                 setLocalItem('contactEmail', accountEmail);
@@ -1957,6 +1957,7 @@
                         applicantName: applicantName,
                         accountEmail: accountEmail,
                         submissionType: 'application',
+                        waitId,
                         submissionId: submissionId
                     });
                     setSessionItem(PENDING_PAYMENT_INVOICE_KEY, pendingInvoiceInfo);

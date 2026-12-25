@@ -10,6 +10,42 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
 {
     private const string Rows = ".leaderboard tbody tr[data-athlete-name]";
 
+    [Fact]
+    public async Task WaitingApplicant_UsesOnlyThePairedCheckoutAcrossReloads()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard");
+        await page.WaitForFunctionAsync("() => window.LwcApplicationWait && document.querySelector('tr[data-athlete-name]')");
+        await page.EvaluateAsync("""
+            () => {
+                const put = (storage, key, invoiceId, waitId) => storage.setItem(key, JSON.stringify({
+                    submissionType: 'application', submissionId: 'server-' + invoiceId,
+                    applicantName: 'Waiting Athlete', accountEmail: invoiceId + '@example.test', invoiceId, waitId
+                }));
+                const stale = window.LwcApplicationWait.remember('Waiting Athlete', null, null);
+                put(sessionStorage, 'pendingPaymentInvoice', 'stale', stale);
+                const current = window.LwcApplicationWait.remember('Waiting Athlete', null, null);
+                put(localStorage, 'pendingPaymentInvoicePersistent', 'current', current);
+            }
+            """);
+        Assert.DoesNotContain("submissionId", await page.EvaluateAsync<string>("localStorage.getItem('applicationInReview')"));
+        await page.RouteAsync("**/api/application/payment-status", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """{"success":true,"checkedInvoice":true,"isPaid":false,"status":"new"}"""
+        }));
+        for (var visit = 0; visit < 2; visit++)
+        {
+            var poll = page.WaitForRequestAsync("**/api/application/payment-status");
+            if (visit == 0) await page.GotoAsync("/review?from=waiting-application");
+            else await page.ReloadAsync();
+            Assert.Equal("""{"invoiceId":"current"}""", (await poll).PostData);
+            await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("current@example.test");
+            Assert.Contains("server-stale", await page.EvaluateAsync<string>("sessionStorage.getItem('pendingPaymentInvoice')"));
+            Assert.DoesNotContain("server-current", await page.EvaluateAsync<string>("JSON.stringify(history.state)"));
+        }
+    }
+
     [Theory]
     [InlineData(390, true)]
     [InlineData(1440, false)]
@@ -25,7 +61,7 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
         await page.EvaluateAsync("""
             () => {
                 localStorage.setItem('contactEmailFor:Zzx Pending', 'applicant@example.test');
-                window.LwcApplicationWait.remember('Zzx Pending', null, null, 'application-1');
+                window.LwcApplicationWait.remember('Zzx Pending', null, null);
                 sessionStorage.setItem('reviewSubmission', JSON.stringify({kind:'result', id:'result-2'}));
                 sessionStorage.setItem('contactEmail', 'result@example.test');
             }

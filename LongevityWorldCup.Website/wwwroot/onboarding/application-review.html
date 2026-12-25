@@ -545,14 +545,16 @@
             // A different submission (including one in another tab) may still have a checkout.
             if (requestedReviewSource === 'proof-upload' && invoice.submissionType === 'application') return null;
             const submissionId = normalizeOptionalString(invoice.submissionId);
-            if (waitingApplication && (!receiptId || submissionId !== receiptId || invoice.submissionType !== 'application')) return null;
+            if (waitingApplication) {
+                return receiptId && invoice.waitId === receiptId && invoice.submissionType === 'application' ? invoice : null;
+            }
             if (submissionId && receiptId && submissionId !== receiptId) return null;
             return invoice;
         }
 
         function readPendingPaymentInvoice() {
             const invoice = readReviewInvoice('sessionStorage', PENDING_PAYMENT_INVOICE_KEY);
-            if (invoice || savedReview) return invoice;
+            if (invoice || (savedReview && !waitingApplication)) return invoice;
 
             // A checkout can return in a fresh tab. Adopt the shared handoff once.
             // Reload and Back must stay with this tab even after payment clears it.
@@ -633,7 +635,7 @@
                 const wait = JSON.parse(getLocalItem('applicationInReview') || 'null');
                 if (typeof wait?.sentAt === 'number' && Date.now() - wait.sentAt < 45 * 24 * 60 * 60 * 1000) {
                     waitingName = normalizeOptionalString(wait.name);
-                    if (waitingName) reviewReceipt = { kind: 'application', id: wait.submissionId };
+                    if (waitingName) reviewReceipt = { kind: 'application', id: wait.waitId };
                 }
             } catch (_) {}
         } else {
@@ -743,7 +745,7 @@
         // Arriving here is the milestone: the seal stamps, then the shared burst
         // lands on it once per submission.
         function celebrateReviewArrival() {
-            if (superseded) return;
+            if (superseded || waitingApplication) return;
             const kind = document.querySelector('.application-review-panel').dataset.reviewKind;
             const id = normalizeOptionalString(pendingPaymentInvoice && (pendingPaymentInvoice.submissionId || pendingPaymentInvoice.invoiceId))
                 || (reviewReceipt?.kind === kind ? receiptId : null);

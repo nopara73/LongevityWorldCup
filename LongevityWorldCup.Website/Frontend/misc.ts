@@ -1772,7 +1772,7 @@ function readApplicationWait(): ApplicationWait | null {
             return {
                 name: parsed.name.trim(), sentAt: parsed.sentAt, portrait,
                 flag: typeof parsed.flag === 'string' ? parsed.flag : null,
-                submissionId: typeof parsed.submissionId === 'string' ? parsed.submissionId : null
+                waitId: typeof parsed.waitId === 'string' ? parsed.waitId : null
             };
         }
         if (parsed !== null) window.localStorage.removeItem(APPLICATION_WAIT_KEY);
@@ -1784,16 +1784,19 @@ function readApplicationWait(): ApplicationWait | null {
 window.LwcApplicationWait = {
     href: '/review?from=waiting-application',
     read: readApplicationWait,
-    remember(name, portrait, flag, submissionId) {
+    remember(name, portrait, flag) {
         const trimmed = name.trim();
-        if (!trimmed) return;
-        const wait: ApplicationWait = { name: trimmed, sentAt: Date.now(), portrait, flag, submissionId };
+        if (!trimmed) return null;
+        // Pair this row with its checkout without keeping the submission ID in the waiting list.
+        const waitId = window.crypto.getRandomValues(new Uint32Array(4)).join('-');
+        const wait: ApplicationWait = { name: trimmed, sentAt: Date.now(), portrait, flag, waitId };
         try {
             window.localStorage.setItem(APPLICATION_WAIT_KEY, JSON.stringify(wait));
         } catch (_) {
             // A full store keeps the name without the face.
-            try { window.localStorage.setItem(APPLICATION_WAIT_KEY, JSON.stringify({ ...wait, portrait: null })); } catch (_) { }
+            try { window.localStorage.setItem(APPLICATION_WAIT_KEY, JSON.stringify({ ...wait, portrait: null })); } catch (_) { return null; }
         }
+        return waitId;
     },
     matches(query) {
         const wait = readApplicationWait();
