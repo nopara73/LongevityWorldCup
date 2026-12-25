@@ -183,6 +183,36 @@ public sealed class BiomarkerHistoryBrowserTests(
         Assert.Null(await step.GetAttributeAsync("data-better"));
     }
 
+    [Theory]
+    [InlineData(390, true)]
+    [InlineData(1280, false)]
+    public async Task EscapeAfterReadingHistory_RevealsTheFocusedMarker(int width, bool fromChart)
+    {
+        await using var context = await NewContextAsync(width, false);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/athlete/michael-lustgarten", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var marker = Row(page, "Albumin (g/L)").GetByRole(AriaRole.Button);
+        await marker.PressAsync("Enter");
+        await WaitForChartAsync(page);
+        if (fromChart)
+            await page.GetByRole(AriaRole.Button, new() { Name = "Next Albumin reading" }).PressAsync("Enter");
+
+        // Read the last dated value without moving keyboard focus.
+        await page.Locator(".result-detail-row:not([hidden]) .biomarker-history-table tbody tr").Last
+            .EvaluateAsync("row => row.scrollIntoView({ block: 'center', behavior: 'instant' })");
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(marker).ToHaveAttributeAsync("aria-expanded", "false");
+        await Expect(marker).ToBeFocusedAsync();
+        Assert.True(await marker.EvaluateAsync<bool>("""
+            button => {
+                const bounds = button.getBoundingClientRect();
+                const panel = button.closest('.modal-content');
+                return bounds.top >= panel.querySelector('.modal-sticky-header').getBoundingClientRect().bottom
+                    && bounds.bottom <= panel.getBoundingClientRect().bottom;
+            }
+            """), "The focused marker should be visible below the pinned athlete name.");
+    }
+
     [Fact]
     public async Task History_KeepsGapsAfterTheFirstReadingAndExplainsScoringOnlyInTheDetail()
     {

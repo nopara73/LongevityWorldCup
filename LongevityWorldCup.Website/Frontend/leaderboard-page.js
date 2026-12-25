@@ -7942,9 +7942,10 @@ function createResultScoreGuide(measure, rules) {
 
 function toggleResultDetail(history, measure, row, detail, button) {
     const previous = history.expanded;
-    // Closing a detail above the pressed row takes its height out of the table.
-    const closesAbove = previous && (previous.detail.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING);
-    const pressedTop = closesAbove ? row.getBoundingClientRect().top : null;
+    // Switching details removes height above the row. Reopening one can also
+    // move the row when the browser anchors to content below the chart.
+    const closing = previous?.detail === detail;
+    const pressedTop = closing ? null : row.getBoundingClientRect().top;
     if (previous) {
         previous.chart?.destroy();
         previous.detail.hidden = true;
@@ -7952,7 +7953,11 @@ function toggleResultDetail(history, measure, row, detail, button) {
         previous.row.classList.remove('is-expanded');
         history.expanded = null;
     }
-    if (previous?.detail === detail) return;
+    if (closing) {
+        // Reading the dated values can scroll the focused marker above the pinned name.
+        button.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        return;
+    }
     detail.hidden = false;
     button.setAttribute('aria-expanded', 'true');
     row.classList.add('is-expanded');
@@ -8012,7 +8017,7 @@ function toggleResultDetail(history, measure, row, detail, button) {
     const state = { history, measure, row, detail, button, head, controls, plot, points, caps, chart: null };
     history.expanded = state;
     drawResultPlot(state);
-    if (pressedTop != null) requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
         if (history.expanded !== state || !row.isConnected) return;
         const scroller = row.closest('#detailsModal .modal-content');
         const drift = row.getBoundingClientRect().top - pressedTop;
