@@ -38,6 +38,8 @@ interface LwcTouchApi {
     readonly claim: (owner: object) => boolean;
     readonly release: (owner: object) => void;
     readonly isTouch: () => boolean;
+    readonly isKeyboardTapActive: () => boolean;
+    readonly waitForPress: () => Promise<void> | undefined;
     readonly views: (surface: HTMLElement, options: LwcTouchViewsOptions) => void;
     readonly sheet: (overlay: HTMLElement, options: LwcTouchSheetOptions) => void;
     readonly pull: (surface: HTMLElement) => void;
@@ -68,10 +70,10 @@ interface Window {
     const gestureExclusions = "a, button, input, select, textarea, canvas, iframe, video, [contenteditable]:not([contenteditable='false']), [role='button'], [role='slider'], [role='spinbutton'], [role='menu'], [role='listbox'], .cropper-container, .athlete-share-menu, .site-menu, .sidebar-filter-list, [data-lwc-no-gesture]";
     // Calendar squares already own a whole day slot. Extending an isolated one
     // into an empty day would make the date under a finger ambiguous.
-    // Search evidence, filters and rank ticks own their touch targets in CSS.
+    // Search evidence, filters, empty-state buttons and rank ticks own their touch targets in CSS.
     // Growing them again can intercept nearby taps and rescan the page on each key.
     const smallControls = [
-        "button:not(.event-pulse-cell, .search-reason, .leaderboard-selection-chip, .lb-rail-tick)",
+        "button:not(.event-pulse-cell, .search-reason, .leaderboard-selection-chip, .lb-rail-tick, .show-all-athletes-btn)",
         "[role='button']", "summary", "label.view-badge", "a.modal-link",
         ".athlete-step", ".close", ".sticky-close-btn", ".clear-icon", ".image-nav",
         // Follow icons already have 44px targets. Their menu entrance briefly scales them down.
@@ -282,8 +284,171 @@ interface Window {
         }
     }
 
+    // Touch capture keeps pointerup on the original node, but the browser can
+    // hit-test again for mousedown and click. The browser bars can change the
+    // viewport height even with no keyboard or focused input. Keep just the
+    // pressed surface in place until the browser has decided where to click.
+    let viewportTap: { editing: boolean; release(): void; finish(): void } | undefined;
+
+    function holdViewportTap(hit: Element): void {
+        const target = hit.closest<HTMLElement>(
+            "button, a[href], label, summary, [role=button], [role=tab], [role=option], .rank-td, tr[data-athlete-name]"
+        );
+        if (!target) return;
+
+        const field = document.activeElement;
+        const editing = !!field?.matches("input:not([type=radio], [type=checkbox], [type=range]), textarea");
+        const sheet = target.closest<HTMLElement>(
+            ".flow-action-stack--docked, #leaderboardFilters.expanded, .site-menu[data-layout=sheet] .site-menu-panel, .lwc-share.is-sheet"
+        );
+        const dialog = target.closest<HTMLElement>(".lmx-checkin-dialog-panel");
+        const list = target.closest<HTMLElement>("[role=listbox]");
+        const surface = sheet ?? dialog ?? target.closest<HTMLElement>("#athlete-profile, .lmx-timezone-picker") ?? list;
+        // Application buttons have their own docking and keyboard clearance.
+        const athleteSearch = field?.id === "playAthleteInput";
+        if (editing && !surface && !athleteSearch && !field?.matches("#athleteSearch, #emailInput, #email, .lmx-page input, .lmx-page textarea")) return;
+
+        const listId = editing && field?.matches("[aria-expanded=true]") && field.getAttribute("aria-controls");
+        const popup = list ?? (listId ? document.getElementById(listId) : null);
+        const box = sheet ?? dialog ?? popup;
+        const scroller = target.closest<HTMLElement>(".lmx-checkin-fields, .site-menu-body, .sidebar-filter-list");
+        const scroll = scroller?.scrollTop ?? 0;
+        const top = () => target.getBoundingClientRect().top - (window.visualViewport?.offsetTop ?? 0);
+        const start = top();
+        const height = box?.offsetHeight ?? 0;
+        const translate = surface?.style.translate ?? "";
+        const bottom = sheet?.getBoundingClientRect().bottom ?? 0;
+        const width = window.innerWidth;
+        const initialHeight = window.innerHeight;
+        const pageTop = window.scrollY;
+        let frame = 0;
+        let timeout = 0;
+        let shift = 0;
+        let resized = false;
+        const restore: (() => void)[] = [];
+
+        function holdStyle(element: HTMLElement, property: string, value: string): void {
+            const previous = element.style.getPropertyValue(property);
+            restore.push(() => element.style.setProperty(property, previous));
+            element.style.setProperty(property, value);
+        }
+
+        const align = () => {
+            frame = 0;
+            if (!target.isConnected) return;
+            // A resized sheet can change its own scroll position as well.
+            const scrolled = scroller ? scroller.scrollTop - scroll : 0;
+            const delta = start - top() - (scroller?.contains(target) ? scrolled : 0);
+            if (scroller && scrolled) scroller.scrollTop = scroll;
+            if (Math.abs(delta) < 0.5) return;
+            shift += delta;
+            if (sheet) sheet.style.bottom = `calc(100% - ${bottom + shift}px)`;
+            else if (surface) surface.style.translate = `0 ${shift}px`;
+            else window.scrollBy({ top: -delta, behavior: "instant" });
+        };
+
+        function resize(): void {
+            if (window.innerWidth !== width) return finish();
+            if (!resized) {
+                resized = true;
+                if (surface && !sheet) holdStyle(surface, "transition-property", "none");
+                // Keep the original scroll range at the end of the page,
+                // including room for height-relative spacing above the tap.
+                // A shorter viewport can lift the dock over the pressed link.
+                if (!surface && !athleteSearch) {
+                    if (editing) holdStyle(root, "padding-bottom", `${innerHeight}px`);
+                    else if (pageTop > 0) holdStyle(root, "padding-bottom", `max(0px, 100dvh - ${initialHeight}px)`);
+                    if (root.classList.contains("flow-action-dock-ready")) {
+                        holdStyle(root, "--flow-press-height", `${initialHeight}px`);
+                    }
+                }
+                if (box) {
+                    holdStyle(box, "height", `${height}px`);
+                    holdStyle(box, "min-height", `${height}px`);
+                }
+                if (sheet) holdStyle(sheet, "bottom", `calc(100% - ${bottom}px)`);
+                if (dialog) holdStyle(dialog, "--lwc-tap-height", `${height}px`);
+            }
+            if (!frame) frame = requestAnimationFrame(align);
+        }
+
+        function finish(): void {
+            viewportTap = undefined;
+            window.removeEventListener("resize", resize);
+            window.visualViewport?.removeEventListener("resize", resize);
+            clearTimeout(timeout);
+            cancelAnimationFrame(frame);
+            for (const reset of restore) reset();
+            if (surface && !sheet && resized) surface.style.translate = translate;
+        }
+
+        function release(): void {
+            if (frame) {
+                cancelAnimationFrame(frame);
+                align();
+            }
+            // Scrolling and long presses can end without a click.
+            timeout = window.setTimeout(finish, 500);
+        }
+
+        // Listen after the open popup's own resize handlers. Its refit must
+        // run before we restore the pressed row in the same animation frame.
+        viewportTap = { editing, release, finish };
+        window.addEventListener("resize", resize);
+        window.visualViewport?.addEventListener("resize", resize);
+    }
+
+    // A response can arrive between pointerdown and the browser's native click.
+    // Only allocate a promise when a render actually overlaps a press. Leave
+    // input handling, fetching and scrolling independent of the deferred render.
+    let pressedPointer: number | undefined;
+    let pendingRender: Promise<void> | undefined;
+    let resumeRender: (() => void) | undefined;
+    let releaseTimer = 0;
+
+    function waitForPress(): Promise<void> | undefined {
+        if (pressedPointer === undefined) return;
+        return pendingRender ??= new Promise<void>(resolve => { resumeRender = resolve; });
+    }
+
+    function resumeUpdates(): void {
+        clearTimeout(releaseTimer);
+        pressedPointer = undefined;
+        resumeRender?.();
+        pendingRender = resumeRender = undefined;
+    }
+
+    function cancelTap(): void {
+        viewportTap?.finish();
+        resumeUpdates();
+    }
+
+    window.addEventListener("pointerup", event => {
+        viewportTap?.release();
+        // A drag or a long press may produce no click.
+        if (event.pointerId === pressedPointer) releaseTimer = window.setTimeout(resumeUpdates, 500);
+    }, true);
+    window.addEventListener("click", event => {
+        viewportTap?.finish();
+        if (pressedPointer === undefined || !event.isTrusted || !event.detail) return;
+        // Capture sees clicks stopped by a row or dialog. Wait until the next
+        // task so handlers and native activation can run on the original node.
+        if (!pendingRender) return resumeUpdates();
+        clearTimeout(releaseTimer);
+        releaseTimer = window.setTimeout(resumeUpdates);
+    }, true);
+    window.addEventListener("pointercancel", cancelTap, true);
+    window.addEventListener("pagehide", cancelTap);
+    window.addEventListener("blur", cancelTap);
+
     document.addEventListener("pointerdown", event => {
+        viewportTap?.finish();
+        if (event.isPrimary && event.button === 0) {
+            clearTimeout(releaseTimer);
+            pressedPointer = event.pointerId;
+        }
         if (event.pointerType !== "touch" || !event.isPrimary || multipleTouches || !(event.target instanceof Element)) return;
+        holdViewportTap(event.target);
         clearPress(press, 0);
         const target = event.target.closest<HTMLElement>(tappable);
         if (!target || target.matches(notTappable) || target.closest("[inert]")) { press = null; return; }
@@ -295,6 +460,7 @@ interface Window {
     document.addEventListener("pointermove", event => {
         if (!press || event.pointerId !== press.id) return;
         if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > slop) {
+            cancelTap();
             clearPress(press, 0);
             press = null;
         }
@@ -867,10 +1033,20 @@ interface Window {
     const observer = new MutationObserver(records => {
         cleanRemoved();
         if (!supportsTouch()) return;
+        let returnedCells: Set<Node> | undefined;
         for (const record of records) for (const node of record.addedNodes) {
             // Swagger sizes its own controls. A filter or schema update
             // shouldn't schedule a new pass over every button on the page.
             if (!(node instanceof Element) || apiDocs?.contains(node)) continue;
+            // Phone search moves the original cells, badges and hit areas into a
+            // results row and back. New controls inside those cells still get
+            // their own mutation records.
+            if (node instanceof HTMLTableRowElement && node.matches(".leaderboard-search-results > tr[data-ranked-stripe]")) continue;
+            if (node instanceof HTMLTableCellElement && node.closest("#athleteLeaderboard")) {
+                returnedCells ??= new Set(records.flatMap(({ target, removedNodes }) =>
+                    target instanceof HTMLTableRowElement && target.hasAttribute("data-ranked-stripe") ? [...removedNodes] : []));
+                if (returnedCells.has(node)) continue;
+            }
             if (node.matches("link[rel=stylesheet], style") || node.querySelector("link[rel=stylesheet], style")) {
                 stripHover();
                 for (const link of [node, ...node.querySelectorAll("link[rel=stylesheet]")]) {
@@ -906,5 +1082,5 @@ interface Window {
     else refresh();
     window.addEventListener("load", refresh, { once: true });
 
-    window.LwcTouch = { claim, release, isTouch, views, sheet, pull, scroller, refresh };
+    window.LwcTouch = { claim, release, isTouch, isKeyboardTapActive: () => !!viewportTap?.editing, waitForPress, views, sheet, pull, scroller, refresh };
 })();

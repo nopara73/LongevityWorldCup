@@ -404,42 +404,43 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         function positionList(): void {
             const parent = input.parentElement;
             if (!list || !parent) return;
+            const active = currentFocus >= 0 && window.lwcVisibleOption?.(list);
             const inputBox = input.getBoundingClientRect();
-            const parentBox = parent.getBoundingClientRect();
             const viewport = window.visualViewport;
             const gap = 8;
+            // Read the preferred size without expanding a scrolled list to measure it.
+            const preferredHeight = Math.min(parseFloat(getComputedStyle(list).maxHeight) || Infinity,
+                list.scrollHeight + list.offsetHeight - list.clientHeight);
+            let room: number;
             if (options.inline) {
                 // Long forms can reserve space below the field instead of covering
                 // earlier inputs with an upward-opening popup.
-                list.style.maxHeight = "";
-                const preferredHeight = list.getBoundingClientRect().height;
-            const top = Math.max(viewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(input) ?? 0);
-            const bottom = window.lwcPopupBottom?.(input) ?? window.innerHeight;
-            const room = bottom - top - (list.getBoundingClientRect().top - inputBox.top) - 2 * gap;
-            list.style.maxHeight = Math.min(preferredHeight,
-                Math.max(48, Math.min(room, (viewport?.height ?? window.innerHeight) * 0.42))) + "px";
-                if (currentFocus >= 0) setActive(currentFocus);
-                return;
+                const top = Math.max(viewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(input) ?? 0);
+                const bottom = window.lwcPopupBottom?.(input) ?? window.innerHeight;
+                const available = bottom - top - (list.getBoundingClientRect().top - inputBox.top) - 2 * gap;
+                room = Math.max(48, Math.min(available, (viewport?.height ?? window.innerHeight) * 0.42));
+            } else {
+                const visibleTop = (viewport?.offsetTop ?? 0) + gap;
+                let visibleBottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - gap;
+                const dock = document.querySelector(".flow-action-stack--docked")?.getBoundingClientRect();
+                if (dock && dock.height > 0 && dock.bottom > visibleTop && dock.top < visibleBottom) {
+                    visibleBottom = dock.top - gap;
+                }
+                const above = Math.max(0, inputBox.top - visibleTop - gap);
+                const below = Math.max(0, visibleBottom - inputBox.bottom - gap);
+                const openAbove = below < preferredHeight && above > below;
+                const inputTop = inputBox.top - parent.getBoundingClientRect().top - parent.clientTop + parent.scrollTop;
+                const bottom = openAbove ? parent.clientHeight - inputTop + gap + "px" : "auto";
+                room = openAbove ? above : below;
+                list.style.marginTop = "0";
+                list.style.top = openAbove ? "auto" : inputTop + inputBox.height + gap + "px";
+                list.style.bottom = bottom;
             }
-            const visibleTop = (viewport?.offsetTop ?? 0) + gap;
-            let visibleBottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - gap;
-            const dock = document.querySelector(".flow-action-stack--docked")?.getBoundingClientRect();
-            if (dock && dock.height > 0 && dock.bottom > visibleTop && dock.top < visibleBottom) {
-                visibleBottom = dock.top - gap;
+            list.style.height = room < preferredHeight ? room + "px" : "";
+            if (active) {
+                moveGlider(active);
+                window.lwcKeepPanelFocusVisible?.(list, active);
             }
-
-            // Measure the stylesheet's preferred limit before fitting to the available viewport.
-            list.style.maxHeight = "";
-            const preferredHeight = list.getBoundingClientRect().height;
-            const above = Math.max(0, inputBox.top - visibleTop - gap);
-            const below = Math.max(0, visibleBottom - inputBox.bottom - gap);
-            const openAbove = below < preferredHeight && above > below;
-            list.style.maxHeight = Math.min(preferredHeight, openAbove ? above : below) + "px";
-            list.style.marginTop = "0";
-            const inputTop = inputBox.top - parentBox.top - parent.clientTop + parent.scrollTop;
-            list.style.top = openAbove ? "auto" : inputTop + inputBox.height + gap + "px";
-            list.style.bottom = openAbove ? parent.clientHeight - inputTop + gap + "px" : "auto";
-            if (currentFocus >= 0) setActive(currentFocus);
         }
 
         // One highlight glides between rows instead of each row lighting up.
@@ -463,23 +464,17 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         function setActive(index: number, scroll = true): void {
             const items = optionRows();
             if (!items.length) return;
+            const previous = items[currentFocus];
             currentFocus = (index + items.length) % items.length;
-            items.forEach((item, itemIndex) => {
-                const active = itemIndex === currentFocus;
-                item.classList.toggle("autocomplete-active", active);
-                item.setAttribute("aria-selected", String(active));
-            });
             const activeItem = items[currentFocus];
             if (!activeItem || !list) return;
+            previous?.classList.remove("autocomplete-active");
+            previous?.setAttribute("aria-selected", "false");
+            activeItem.classList.add("autocomplete-active");
+            activeItem.setAttribute("aria-selected", "true");
             moveGlider(activeItem);
             input.setAttribute("aria-activedescendant", activeItem.id);
-            if (scroll) {
-                // Scroll the popup only; navigating suggestions must not move the form.
-                const itemBox = activeItem.getBoundingClientRect();
-                const listBox = list.getBoundingClientRect();
-                if (itemBox.top < listBox.top + 4) list.scrollTop -= listBox.top + 4 - itemBox.top;
-                else if (itemBox.bottom > listBox.bottom - 4) list.scrollTop += itemBox.bottom - listBox.bottom + 4;
-            }
+            if (scroll) window.lwcKeepPanelFocusVisible?.(list, activeItem);
         }
 
         function render(): void {
@@ -495,12 +490,10 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 return;
             }
 
-            // Keep an open list and move its rows: matches that stay glide to
-            // their new place, new ones fade in, instead of rebuilding per key.
+            // Animate the first reveal only. While filtering, a retained flag
+            // can travel several rows and cross a different option mid-tap.
             const reuse = list !== null && list.parentElement === input.parentElement;
-            const previousTops = new Map<string, number>();
             if (reuse) {
-                optionRows().forEach(row => previousTops.set(row.dataset["value"] ?? "", row.offsetTop - list!.scrollTop));
                 optionRows().forEach(row => row.remove());
                 currentFocus = -1;
                 input.removeAttribute("aria-activedescendant");
@@ -522,8 +515,9 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                 });
             }
             const activeList = list!;
+            activeList.style.height = "";
             const busiest = Math.max(1, ...available.map(option => option.count));
-            const rows = matches.map((option, index) => {
+            matches.forEach((option, index) => {
                 const item = document.createElement("div");
                 item.className = "autocomplete-item";
                 item.id = listId + "-option-" + index;
@@ -545,27 +539,13 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
                     dismiss();
                     flyToSlot(tile);
                 });
-                item.addEventListener("pointermove", () => setActive(index, false));
+                item.addEventListener("pointermove", event => {
+                    if (event.pointerType !== "touch" && currentFocus !== index) setActive(index, false);
+                });
                 activeList.appendChild(item);
-                return item;
             });
             if (!reuse) input.parentElement.appendChild(activeList);
             input.setAttribute("aria-expanded", "true");
-            if (prefersMotion()) {
-                rows.forEach((row, index) => {
-                    const before = previousTops.get(row.dataset["value"] ?? "");
-                    if (before !== undefined) {
-                        const delta = before - (row.offsetTop - activeList.scrollTop);
-                        if (Math.abs(delta) > 0.5) {
-                            row.animate([{ transform: `translateY(${delta}px)` }, { transform: "none" }],
-                                { duration: 200, easing: "cubic-bezier(0.2, 0, 0, 1)" });
-                        }
-                    } else {
-                        row.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }],
-                            { duration: 180, delay: reuse ? 40 : index * 28, easing: "cubic-bezier(0, 0, 0, 1)", fill: "backwards" });
-                    }
-                });
-            }
             positionList();
             scheduleInlineClearance();
             // Docking and font/layout changes can move the available space without a viewport event.
@@ -617,7 +597,15 @@ declare const EMBEDDED_FLAG_ICON_CODES: Readonly<Record<string, string>>;
         window.addEventListener("scroll", event => { if (event.target !== list) positionList(); }, true);
         window.visualViewport?.addEventListener("resize", resizeList);
         window.visualViewport?.addEventListener("scroll", positionList);
-        return { refresh() { if (wantsSuggestions && document.activeElement === input) render(); } };
+        // The directory can arrive as the user taps the field below the list.
+        // Recheck focus after that tap without delaying edits to the input.
+        function refresh(): void {
+            if (!wantsSuggestions || document.activeElement !== input) return;
+            const press = window.LwcTouch?.waitForPress?.();
+            if (press) void press.then(refresh);
+            else render();
+        }
+        return { refresh };
     }
 
     window.LwcFlags = {

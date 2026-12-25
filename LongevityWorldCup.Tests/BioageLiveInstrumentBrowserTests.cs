@@ -619,13 +619,17 @@ public sealed class BioageLiveInstrumentBrowserTests(
     [Theory]
     [InlineData("pheno")]
     [InlineData("bortz")]
-    public async Task IncompleteReading_AutomaticUnitCorrectionSurvivesReload(string clock)
+    public async Task IncompleteReading_ConfirmedUnitSurvivesReload(string clock)
     {
         await using var context = await NewContextAsync();
         var page = await context.NewPageAsync();
         await page.GotoAsync($"/{clock}-age");
         await FillBioageStepOneAsync(page, "2026-09-01");
         await page.Locator("#albumin").FillAsync("45");
+        var suggestion = page.Locator("#albumin-unit-suggestion");
+        await Assertions.Expect(suggestion).ToHaveTextAsync("Use g/L");
+        await Assertions.Expect(page.Locator("#albuminUnit")).ToHaveValueAsync("0.1");
+        await suggestion.ClickAsync();
         await Assertions.Expect(page.Locator("#albuminUnit")).ToHaveValueAsync("1");
         await page.WaitForFunctionAsync("clock => JSON.parse(sessionStorage.getItem(`bioageDraft:${clock}:v1`))?.fields?.albuminUnit?.value === '1'", clock);
         var reading = await page.Locator(".bioage-live-readout__value").InnerTextAsync();
@@ -657,6 +661,205 @@ public sealed class BioageLiveInstrumentBrowserTests(
         await page.WaitForTimeoutAsync(500);
         Assert.Equal(metric, await value.InnerTextAsync());
         await Assertions.Expect(page.Locator("#continueButton")).ToBeHiddenAsync();
+    }
+
+    [Fact]
+    public async Task EditingWbc_UpdatesCountHintsWithoutMeasuringOrReplacingTheFields()
+    {
+        await using var context = await NewContextAsync(reduce: false, width: 390, height: 844);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/bortz-age");
+        await FillBioageStepOneAsync(page, "2026-09-01");
+        var wbc = page.Locator("#wbc");
+        await wbc.FillAsync("6.1");
+        await page.Locator("#lymphocyte_percentage").FillAsync("3.5");
+        await page.Locator("#neutrophil_percentage").FillAsync("3.2");
+        await page.Locator("#monocyte_percentage").FillAsync("0.4");
+        await wbc.FocusAsync();
+        var reads = await wbc.EvaluateAsync<int>("""
+            input => {
+                const buttons = [...input.form.querySelectorAll('.bioage-unit-suggestion')];
+                if (buttons.length !== 3) throw new Error('Expected three count suggestions');
+                let reads = 0;
+                const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth').get;
+                for (const card of input.form.querySelectorAll('.biomarker-card')) {
+                    Object.defineProperty(card, 'offsetWidth', { get() { reads++; return width.call(this); } });
+                }
+                for (const value of ['0.3', '6.1', '0.3', '6.1']) {
+                    input.value = value;
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                    if (buttons.some(button => !button.isConnected || button.hidden !== (value === '0.3')))
+                        throw new Error('Count suggestions must follow WBC in place');
+                }
+                return reads;
+            }
+            """);
+        Assert.Equal(0, reads);
+        await Assertions.Expect(wbc).ToBeFocusedAsync();
+    }
+
+    [Theory]
+    [InlineData("5", "2.1", "10⁹/L", "2.2", "10⁹/L", "0.7001", "0.7")]
+    [InlineData("5", "2", "10⁹/L", "55", "%", "0,75", "0,25")]
+    [InlineData("6.54", "28.6", "%", "4.198", "10⁹/L", "0.473", "0.471")]
+    public async Task CombinedDifferentials_BlockFullAndPartialReadings(
+        string total, string lymphocytes, string lymphocyteUnit, string neutrophils, string neutrophilUnit,
+        string excess, string correction)
+    {
+        await using var context = await NewContextAsync(width: 390, height: 844);
+        var page = await context.NewPageAsync();
+        await OpenPanelAsync(page, "bortz");
+        var next = page.Locator("#continueButton");
+        var reading = page.Locator(".bioage-live-readout__value");
+        var monocytes = page.Locator("#monocyte_percentage");
+        await page.Locator("#wbc").FillAsync(total);
+        await page.Locator("#lymphocyte_percentage").FillAsync(lymphocytes);
+        await page.Locator("#lymphocyte_percentageUnit").SelectOptionAsync(new SelectOptionValue { Label = lymphocyteUnit });
+        await page.Locator("#neutrophil_percentage").FillAsync(neutrophils);
+        await page.Locator("#neutrophil_percentageUnit").SelectOptionAsync(new SelectOptionValue { Label = neutrophilUnit });
+        await monocytes.FillAsync(correction);
+        await page.Locator("#monocyte_percentageUnit").SelectOptionAsync(new SelectOptionValue { Label = "10³/µL" });
+        await Assertions.Expect(next).ToBeEnabledAsync();
+
+        await monocytes.FillAsync(excess);
+        Assert.Equal("—", await reading.InnerTextAsync());
+        Assert.False(await page.EvaluateAsync<bool>("() => LwcBioageFlow.flushLiveInstrument()"));
+        await Assertions.Expect(monocytes).ToBeFocusedAsync();
+        await Assertions.Expect(next).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#differential-total-error")).ToBeVisibleAsync();
+        await page.EvaluateAsync("() => proceedToNextPage()");
+        Assert.Null(await page.EvaluateAsync<string?>("sessionStorage.getItem('biomarkerData')"));
+        await page.Locator("#albumin").FillAsync("");
+        await page.EvaluateAsync("() => LwcBioageFlow.flushLiveInstrument()");
+        await Assertions.Expect(reading).ToHaveTextAsync("—");
+        await monocytes.FillAsync(correction);
+        await Assertions.Expect(page.Locator("#differential-total-error")).ToBeHiddenAsync();
+        await Assertions.Expect(reading).Not.ToHaveTextAsync("—");
+    }
+
+    [Theory]
+    [InlineData("pheno", "lymphocyte")]
+    [InlineData("bortz", "lymphocyte_percentage")]
+    [InlineData("bortz", "neutrophil_percentage")]
+    [InlineData("bortz", "monocyte_percentage")]
+    public async Task DifferentialAboveWbc_BlocksFullAndPartialReadingsUntilCorrected(string clock, string id)
+    {
+        await using var context = await NewContextAsync(width: 390, height: 844);
+        var page = await context.NewPageAsync();
+        await OpenPanelAsync(page, clock);
+        var wbc = page.Locator("#wbc");
+        var count = page.Locator($"#{id}");
+        var unit = page.Locator($"#{id}Unit");
+        var next = page.Locator("#continueButton");
+        if (clock == "bortz")
+        {
+            // Leave room for the count being tested before WBC drops below it.
+            await page.Locator("#lymphocyte_percentage").FillAsync("15");
+            await page.Locator("#neutrophil_percentage").FillAsync("20");
+        }
+        await wbc.FillAsync("6.1");
+        await count.FillAsync("3,5");
+        await unit.SelectOptionAsync(new SelectOptionValue { Label = "10³/µL" });
+        await Assertions.Expect(next).ToBeEnabledAsync();
+
+        await wbc.FillAsync("3");
+        Assert.Equal("—", await page.Locator(".bioage-live-readout__value").InnerTextAsync());
+        Assert.False(await page.EvaluateAsync<bool>("() => LwcBioageFlow.flushLiveInstrument()"));
+        await Assertions.Expect(wbc).ToBeFocusedAsync();
+        await Assertions.Expect(next).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator(".bioage-live-readout__value")).ToHaveTextAsync("—");
+        await Assertions.Expect(count).ToHaveValueAsync("3,5");
+        await Assertions.Expect(unit.Locator("option:checked")).ToHaveTextAsync("10³/µL");
+        await Assertions.Expect(page.Locator($"#{id}-entry-error")).ToContainTextAsync("WBC");
+        await page.EvaluateAsync("() => proceedToNextPage()");
+        Assert.Null(await page.EvaluateAsync<string?>("sessionStorage.getItem('biomarkerData')"));
+
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator($"#{id}-entry-error")).ToBeVisibleAsync();
+        await Assertions.Expect(count).ToHaveValueAsync("3,5");
+        await Assertions.Expect(unit.Locator("option:checked")).ToHaveTextAsync("10³/µL");
+        await page.Locator("#albumin").FillAsync("");
+        await page.EvaluateAsync("() => LwcBioageFlow.flushLiveInstrument()");
+        await Assertions.Expect(page.Locator(".bioage-live-readout__value")).ToHaveTextAsync("—");
+        await count.FillAsync("9");
+        await wbc.FillAsync("");
+        await page.EvaluateAsync("() => LwcBioageFlow.flushLiveInstrument()");
+        await Assertions.Expect(page.Locator(".bioage-live-readout__value")).ToHaveTextAsync("—");
+        await Assertions.Expect(count).ToHaveValueAsync("9");
+        await unit.SelectOptionAsync(new SelectOptionValue { Label = "%" });
+        await Assertions.Expect(page.Locator($"#{id}-entry-error")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator(".bioage-live-readout__value")).Not.ToHaveTextAsync("—");
+        await count.FillAsync("101");
+        await Assertions.Expect(page.Locator(".bioage-live-readout__value")).ToHaveTextAsync("—");
+    }
+
+    [Theory]
+    [InlineData("pheno", "lymphocyte")]
+    [InlineData("bortz", "lymphocyte_percentage")]
+    public async Task DifferentialCount_OnlyChangesTheReadingAfterConfirmation(string clock, string id)
+    {
+        await using var context = await NewContextAsync(width: 390, height: 844);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync($"/{clock}-age");
+        await FillBioageStepOneAsync(page, "2026-09-01");
+        var input = page.Locator($"#{id}");
+        var unit = page.Locator($"#{id}Unit");
+        var selected = unit.Locator("option:checked");
+        var suggestion = page.Locator($"#{id}-unit-suggestion");
+        var reading = page.Locator(".bioage-live-readout__value");
+        var wbc = page.Locator("#wbc");
+        await wbc.FillAsync("6");
+        await input.FillAsync("1,");
+        await Assertions.Expect(suggestion).ToBeHiddenAsync();
+        await input.FillAsync("1,8");
+        await Assertions.Expect(suggestion).ToHaveTextAsync("Use 10⁹/L");
+        var original = await suggestion.ElementHandleAsync();
+        await input.PressSequentiallyAsync("00");
+        // A comma followed by three digits is ambiguous. Reuse the action when unambiguous again.
+        await Assertions.Expect(suggestion).ToBeHiddenAsync();
+        await input.PressAsync("Backspace");
+        await Assertions.Expect(suggestion).ToBeVisibleAsync();
+        Assert.True(await original!.EvaluateAsync<bool>("button => button.isConnected && !button.hidden"));
+        await Assertions.Expect(input).ToBeFocusedAsync();
+
+        await wbc.FillAsync("1.8");
+        await Assertions.Expect(suggestion).ToBeHiddenAsync();
+        await wbc.FillAsync("6");
+        await Assertions.Expect(suggestion).ToBeVisibleAsync();
+        await page.EvaluateAsync("() => window.LwcBioageFlow.flushLiveInstrument()");
+        await Assertions.Expect(selected).ToHaveTextAsync("%");
+        Assert.Equal(1.8, await page.EvaluateAsync<double>("([id, clock]) => window.LwcBioageFlow.readBiomarkerModelValue(id, clock)", new[] { id, clock }));
+        var percentage = await reading.InnerTextAsync();
+        await page.ReloadAsync();
+        await Assertions.Expect(reading).ToHaveTextAsync(percentage);
+        await Assertions.Expect(selected).ToHaveTextAsync("%");
+        await Assertions.Expect(suggestion).ToBeVisibleAsync();
+        await input.PressAsync("Tab");
+        await Assertions.Expect(unit).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(suggestion).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(unit).ToBeFocusedAsync();
+        await Assertions.Expect(selected).ToHaveTextAsync("10⁹/L");
+        await Assertions.Expect(suggestion).ToBeHiddenAsync();
+        await Assertions.Expect(reading).Not.ToHaveTextAsync(percentage);
+        await Assertions.Expect(reading).ToHaveTextAsync(new System.Text.RegularExpressions.Regex(@"^\d+\.\d$"));
+        var counted = await reading.InnerTextAsync();
+        await page.ReloadAsync();
+        await Assertions.Expect(selected).ToHaveTextAsync("10⁹/L");
+        await Assertions.Expect(reading).ToHaveTextAsync(counted);
+        await Assertions.Expect(input).ToHaveValueAsync("1,80");
+
+        // 1.8 of 6 is the same reading as 30 %. Respect a subsequent explicit % even for unusually low values.
+        await unit.SelectOptionAsync(new SelectOptionValue { Label = "%" });
+        await input.FillAsync("30");
+        await page.EvaluateAsync("() => window.LwcBioageFlow.flushLiveInstrument()");
+        await Assertions.Expect(reading).ToHaveTextAsync(counted);
+        await input.FillAsync("1.8");
+        await Assertions.Expect(reading).ToHaveTextAsync(percentage);
+        await Assertions.Expect(selected).ToHaveTextAsync("%");
+        await Assertions.Expect(suggestion).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator($".biomarker-card:has(#{id})")).ToHaveAttributeAsync("data-bioage-range", "far");
     }
 
     [Theory]
@@ -883,6 +1086,77 @@ public sealed class BioageLiveInstrumentBrowserTests(
             }
             """);
         Assert.True(contrast >= 4.5, $"{clock} {theme}: waiting field names have only {contrast:F2}:1 contrast.");
+    }
+
+    [Theory]
+    [InlineData("pheno", 390)]
+    [InlineData("bortz", 390)]
+    [InlineData("pheno", 1440)]
+    [InlineData("bortz", 1440)]
+    public async Task LastMeasurement_WaitsForEnterAndFocusesTheResultInAnyOrder(string clock, int width)
+    {
+        await using var context = await NewContextAsync(width: width, height: 844);
+        var page = await context.NewPageAsync();
+        await OpenPanelAsync(page, clock);
+        var readout = page.Locator(".bioage-live-readout");
+        var albumin = page.Locator("#albumin");
+        var result = page.Locator(".bioageform.show");
+        await albumin.FillAsync("");
+        await Assertions.Expect(result).ToHaveCountAsync(0);
+        if (width == 390)
+        {
+            var last = page.Locator(".biomarker-card input").Last;
+            await last.PressAsync("Enter");
+            await Assertions.Expect(albumin).ToBeFocusedAsync();
+            await Assertions.Expect(albumin).ToHaveAttributeAsync("enterkeyhint", "done");
+        }
+        await WaitForManagedActionStacksSettledAsync(page);
+        var top = await page.EvaluateAsync<double>("scrollY");
+        await albumin.PressSequentiallyAsync("45");
+        await Assertions.Expect(readout).ToHaveAttributeAsync("data-complete", "true");
+        await Assertions.Expect(readout).ToHaveAttributeAsync("data-result-place", "below");
+        await Assertions.Expect(albumin).ToBeFocusedAsync();
+        Assert.InRange(Math.Abs(await page.EvaluateAsync<double>("scrollY") - top), 0, 2);
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(result).ToBeFocusedAsync();
+        await Assertions.Expect(readout).ToHaveAttributeAsync("data-result-place", "here");
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator(".bioage-result-share")).ToBeFocusedAsync();
+        await page.EvaluateAsync("window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })");
+        await Assertions.Expect(readout).ToHaveAttributeAsync("data-result-place", "above");
+        await readout.PressAsync("Space");
+        await Assertions.Expect(result).ToBeFocusedAsync();
+        await Assertions.Expect(readout).ToHaveAttributeAsync("data-result-place", "here");
+    }
+
+    [Fact]
+    public async Task ShortResult_AccountsForTheEnlargedDockAndCallsOnlyOnArrival()
+    {
+        await using var context = await NewContextAsync(false, 844, 390);
+        var page = await context.NewPageAsync();
+        await page.AddInitScriptAsync("""
+            window.callsToResult = 0;
+            document.addEventListener('animationstart', e => {
+                if (e.animationName === 'bioage-result-call') callsToResult++;
+            });
+            """);
+        await OpenPanelAsync(page, "bortz");
+        await page.WaitForFunctionAsync("() => callsToResult === 1");
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await WaitForManagedActionStacksSettledAsync(page);
+        await page.Locator("#albumin").FillAsync("46");
+        await Assertions.Expect(page.Locator(".bioage-live-readout")).ToHaveAttributeAsync("data-complete", "true");
+        await WaitForFiniteAnimationsAsync(page);
+        Assert.Equal(1, await page.EvaluateAsync<int>("callsToResult"));
+        await page.Keyboard.PressAsync("Enter");
+        await page.WaitForFunctionAsync("""
+            () => {
+                const figure = document.querySelector('#animatedAge').getBoundingClientRect();
+                const dock = document.querySelector('.flow-action-stack--docked').getBoundingClientRect();
+                return figure.top >= 44 && figure.bottom <= dock.top
+                    && document.querySelector('.bioage-live-readout').dataset.resultPlace === 'here';
+            }
+            """);
     }
 
     [Theory]

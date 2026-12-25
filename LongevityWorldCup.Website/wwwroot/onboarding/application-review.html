@@ -562,6 +562,11 @@
 
         function readStoredContactEmail() {
             const pendingContactEmail = normalizeContactEmail(pendingPaymentInvoice && pendingPaymentInvoice.accountEmail);
+            if (pendingPaymentInvoice && 'accountEmail' in pendingPaymentInvoice && !pendingContactEmail) {
+                // A result can have no contact. Keep that true after the invoice clears.
+                removeSessionItem('contactEmail');
+                return null;
+            }
             if (pendingContactEmail) {
                 // The paid invoice is cleared. Keep its destination in this tab for reload.
                 setStorageItem('sessionStorage', 'contactEmail', pendingContactEmail);
@@ -570,7 +575,8 @@
             }
 
             const sessionContactEmail = normalizeContactEmail(getSessionItem('contactEmail'));
-            if (sessionContactEmail || savedReview) return sessionContactEmail;
+            // A profile edit or result must never borrow another tab's review address.
+            if (sessionContactEmail || savedReview || isEditRequest || isNewResultsUploaded) return sessionContactEmail;
 
             const localContactEmail = normalizeContactEmail(getLocalItem('contactEmail'));
             if (localContactEmail) {
@@ -600,6 +606,16 @@
             return null;
         }
 
+        function readReviewHandoffSource() {
+            if (savedReview) return normalizeReviewSource(savedReview.source);
+            // Leaving an earlier confirmation alert can strand its came-from marker.
+            // The latest receipt identifies the submission, including a full application.
+            if (receiptId && ["application", "result", "edit"].includes(reviewReceipt.kind)) {
+                return normalizeSubmissionTypeReviewSource(reviewReceipt.kind);
+            }
+            return normalizeReviewSource(getSessionItem("came-from"));
+        }
+
         let reviewReceipt = null;
         try { reviewReceipt = JSON.parse(getSessionItem('reviewSubmission') || 'null'); } catch (_) {}
         const receiptId = normalizeOptionalString(reviewReceipt?.id);
@@ -608,8 +624,7 @@
             ? null : history.state?.lwcReview;
         const superseded = savedReview && savedReview.receiptId !== receiptId;
         const reviewParams = new URLSearchParams(window.location.search);
-        const requestedReviewSource = normalizeReviewSource(reviewParams.get("from"))
-            || normalizeReviewSource(savedReview ? savedReview.source : getSessionItem("came-from"));
+        const requestedReviewSource = normalizeReviewSource(reviewParams.get("from")) || readReviewHandoffSource();
         const storedInvoice = superseded || requestedReviewSource === "edit-profile" ? null : readPendingPaymentInvoice();
         const reviewSource = requestedReviewSource
             || normalizeReviewSource(storedInvoice?.reviewSource)

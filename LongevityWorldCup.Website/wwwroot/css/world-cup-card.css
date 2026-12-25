@@ -116,6 +116,12 @@ progress::-moz-progress-bar { background: var(--accent); }
 .missing span { padding: 4px 9px; border-radius: 7px; background: var(--surface); font-size: .88rem; }
 .review { display: inline-flex; min-height: 42px; align-items: center; font-size: .94rem; color: var(--accent); }
 .track:has(.review) { padding-bottom: 4px; }
+.rank-actions { margin-top: 12px; }
+.rank-actions .actions { gap: 8px; }
+.rank-actions .actions > * { flex: 1 1 auto; justify-content: center; }
+.rank-actions .review { padding: 9px 12px; border-radius: 11px; background: var(--accent); color: var(--surface); font-weight: 650; }
+.rank-actions .review:hover { filter: brightness(.91); }
+.rank-actions textarea { margin-top: 8px; }
 footer > small { flex: 1 1 250px; }
 footer > details { font-size: .94rem; }
 footer > details[open] { width: 100%; }

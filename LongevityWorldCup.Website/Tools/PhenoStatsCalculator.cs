@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using LongevityWorldCup.Website.Business;
 
 namespace LongevityWorldCup.Website.Tools;
 
@@ -92,7 +93,7 @@ public static class PhenoStatsCalculator
 
         if (o["Biomarkers"] is JsonArray biomArr)
         {
-            foreach (var entry in biomArr.OfType<JsonObject>())
+            foreach (var entry in BiomarkerDraws.ForScoring(biomArr).OfType<JsonObject>())
             {
                 var entryDate = ReadTestDateUtc(entry) ?? asOf;
 

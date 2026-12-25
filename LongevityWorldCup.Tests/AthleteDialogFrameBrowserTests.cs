@@ -1,4 +1,6 @@
 using Microsoft.Playwright;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
@@ -134,6 +136,34 @@ public sealed partial class AthleteDialogFrameBrowserTests(
     }
 
     [Fact]
+    public async Task EditLink_FollowsTheRememberedProfileAcrossStepsAndTabs()
+    {
+        await using var context = await NewContextAsync(390, 844, dark: true);
+        var page = await context.NewPageAsync();
+        await page.AddInitScriptAsync("localStorage.selectedAthleteName = 'Michael Lustgarten'");
+        await page.GotoAsync("/athlete/michael-lustgarten");
+        await WaitForProfileAsync(page);
+        var edit = page.Locator("#editOwnProfile");
+        await Assertions.Expect(edit).ToBeVisibleAsync();
+        await Assertions.Expect(edit).ToHaveAttributeAsync("href", "/edit-profile#athlete=michael_lustgarten");
+        await page.Keyboard.PressAsync("ArrowRight");
+        await Assertions.Expect(edit).ToBeHiddenAsync();
+        await WaitForProfileAsync(page);
+        await Assertions.Expect(edit).ToBeHiddenAsync();
+        await page.Keyboard.PressAsync("ArrowLeft");
+        await Assertions.Expect(edit).ToBeVisibleAsync();
+
+        var other = await context.NewPageAsync();
+        await other.GotoAsync("/health");
+        await other.EvaluateAsync("localStorage.selectedAthleteName = 'Aaron'");
+        await Assertions.Expect(edit).ToBeHiddenAsync();
+        await other.EvaluateAsync("localStorage.selectedAthleteName = 'Michael Lustgarten'");
+        await Assertions.Expect(edit).ToBeVisibleAsync();
+        await other.EvaluateAsync("localStorage.removeItem('selectedAthleteName')");
+        await Assertions.Expect(edit).ToBeHiddenAsync();
+    }
+
+    [Fact]
     public async Task Steps_StayOutOfTheGuessingGame()
     {
         var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
@@ -152,6 +182,22 @@ public sealed partial class AthleteDialogFrameBrowserTests(
         await page.WaitForTimeoutAsync(300);
         Assert.Equal("/athlete/patrick-ruff", new Uri(page.Url).AbsolutePath);
         await Assertions.Expect(page.Locator("#detailsModal .modal-content.guess-mode")).ToHaveCountAsync(1);
+    }
+
+    [Theory]
+    [InlineData(1440, 900)]
+    [InlineData(390, 844)]
+    public async Task CyberspaceFlag_ShowsFreeOverThePortraitRim(int width, int height)
+    {
+        await using var context = await NewContextAsync(width, height, dark: width < 600);
+        var page = await OpenProfileAsync(context, "/athlete/nopara73", "nopara73");
+        var mark = page.Locator("#modalFlagMark");
+        var tile = mark.Locator(".fi-cyberspace");
+        await Assertions.Expect(mark).ToHaveAttributeAsync("href", "/flag/cyberspace");
+        await Assertions.Expect(mark).ToHaveCSSAsync("border-color", "rgba(0, 0, 0, 0)");
+        await Assertions.Expect(tile).ToHaveCSSAsync("background-image", new System.Text.RegularExpressions.Regex(@"/assets/flags/cyberspace\.svg"));
+        using var flag = Image.Load<Rgba32>(await tile.ScreenshotAsync());
+        FlagFieldBrowserTests.AssertFreeFlag(flag);
     }
 
     [Theory]
