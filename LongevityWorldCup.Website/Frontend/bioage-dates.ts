@@ -156,3 +156,106 @@ interface Window {
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
     else start();
 })();
+
+// Season close comes in mid-January, after the calendar has turned. In that
+// window, and for a season draw sent after close, the Bortz draw date and its
+// hypothetical rank wear the season's own badge: whole when the draw counts
+// for the season, struck through when it no longer can. The normal season
+// shows nothing new.
+(() => {
+    type SeasonState = "counts" | "misses" | null;
+
+    function start(): void {
+        const draw = document.querySelector<HTMLInputElement>("#bortzAgeForm #blood-draw-date");
+        const control = draw?.closest<HTMLElement>(".blood-draw-date-control");
+        const meta = document.querySelector<HTMLMetaElement>('meta[name="lwc-season"]');
+        const season = Number(meta?.content);
+        const closesAt = Date.parse(meta?.dataset.closesAt ?? "");
+        if (!draw || !control || !Number.isInteger(season) || !Number.isFinite(closesAt)) return;
+        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+        const tag = `LWC${String(season).slice(-2)}`;
+
+        // The site's season finish badge and tag; the words are the ones its
+        // badges and the season wording already use.
+        const label: Record<"counts" | "misses", string> = {
+            counts: `${season} Longevity World Cup`,
+            misses: `Check that the draw was in ${season}.`
+        };
+        function stateFor(value: string): SeasonState {
+            const match = /^(\d{4})-\d{2}-\d{2}$/.exec(value);
+            if (!match) return null;
+            const year = Number(match[1]);
+            if (Date.now() >= closesAt) return year === season ? "misses" : null;
+            if (new Date().getFullYear() <= season) return null;
+            return year === season ? "counts" : "misses";
+        }
+        function make(place: string): HTMLElement {
+            const stamp = document.createElement("span");
+            stamp.className = `season-stamp season-stamp--${place}`;
+            stamp.setAttribute("role", "img");
+            stamp.hidden = true;
+            stamp.innerHTML = '<span class="badge-class badge-family-rank season-stamp-badge"><i class="fa fa-ranking-star" aria-hidden="true"></i></span>'
+                + `<span class="season-stamp-tag" aria-hidden="true">${tag}</span>`;
+            return stamp;
+        }
+        function paint(stamp: HTMLElement, state: SeasonState, animate: boolean): void {
+            const was = stamp.hidden ? null : stamp.dataset.state ?? null;
+            stamp.hidden = !state;
+            if (!state) { delete stamp.dataset.state; stamp.removeAttribute("aria-label"); return; }
+            stamp.dataset.state = state;
+            stamp.setAttribute("aria-label", label[state]);
+            if (was === state) return;
+            stamp.classList.remove("is-stamping");
+            if (!animate || reduced.matches) return;
+            void stamp.offsetWidth;
+            stamp.classList.add("is-stamping");
+            window.setTimeout(() => stamp.classList.remove("is-stamping"), 520);
+        }
+
+        const field = make("field");
+        control.append(field);
+        // Beside the value when both fit; under the field otherwise (narrow
+        // phones, large text). The sample is the date as the field shows it.
+        const sample = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(season, 11, 30));
+        const measure = document.createElement("canvas").getContext("2d");
+        function fit(): void {
+            if (field.hidden || !measure) return;
+            const style = getComputedStyle(draw!);
+            const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+            measure.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            const room = draw!.clientWidth - parseFloat(style.paddingLeft) - measure.measureText(sample).width - 3.1 * rem;
+            field.classList.toggle("is-below", field.offsetWidth > room);
+        }
+        new ResizeObserver(fit).observe(control);
+        const rankTarget = document.getElementById("bortzAgeRankPreview");
+        const rank = make("rank");
+        function sync(animate: boolean): void {
+            const state = stateFor(draw!.value);
+            paint(field, state, animate);
+            fit();
+            const summary = rankTarget?.querySelector<HTMLElement>(".bioage-rank-summary");
+            if (!summary) return;
+            const copy = summary.querySelector<HTMLElement>(".bioage-rank-copy") ?? summary;
+            if (rank.parentElement !== copy) { copy.append(rank); rank.hidden = true; }
+            paint(rank, state, animate);
+            summary.classList.toggle("season-stamp-off", state === "misses");
+        }
+
+        draw.addEventListener("input", () => sync(true));
+        draw.addEventListener("change", () => sync(true));
+        // The calculators relabel the field ("Today") whenever they set or
+        // restore its value, including values set without an input event.
+        const relative = control.querySelector(".blood-draw-relative-label");
+        if (relative) new MutationObserver(() => sync(false)).observe(relative, { childList: true, characterData: true, subtree: true });
+        if (rankTarget) new MutationObserver(() => sync(true)).observe(rankTarget, { childList: true });
+        window.addEventListener("pageshow", () => sync(false));
+        document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(false); });
+        // A page left open across New Year or the close turns with them.
+        const turns = [new Date(season + 1, 0, 1).getTime(), closesAt].map(at => at - Date.now()).filter(wait => wait > 0 && wait < 2 ** 31 - 1);
+        turns.forEach(wait => window.setTimeout(() => sync(true), wait + 1000));
+        sync(false);
+    }
+
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
+    else start();
+})();

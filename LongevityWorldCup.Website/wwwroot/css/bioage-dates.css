@@ -329,3 +329,80 @@ body:has([data-bioage-dates]) #lwcToStep2Btn.green.is-arming { animation: bioage
 @media (prefers-reduced-motion: reduce) {
     body:has([data-bioage-dates]) #lwcToStep2Btn.green.is-arming { animation: none; }
 }
+
+/* ---------- Season stamp (bioage-dates.ts decides when it shows)
+   The season's own finish badge and tag. Whole: this draw counts for the
+   season. Struck: it no longer can. */
+.season-stamp {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    position: relative;
+    padding: 0.15rem 0.6rem 0.15rem 0.15rem;
+    border: 1px solid var(--lwc-border, rgba(0, 188, 212, 0.22));
+    border-radius: var(--lwc-radius-pill, 999px);
+    background: var(--lwc-surface, #fff);
+    color: var(--lwc-ink, #243447);
+    font-size: 0.86rem;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    pointer-events: none;
+}
+.season-stamp[hidden] { display: none; }
+.season-stamp .season-stamp-badge {
+    width: 1.65rem;
+    height: 1.65rem;
+    font-size: 0.78rem;
+    background: linear-gradient(135deg, #2a2a2a, #1e1e1e);
+}
+.season-stamp[data-state="counts"] { border-color: var(--lwc-accent, #00bcd4); }
+.season-stamp[data-state="misses"] { color: var(--lwc-muted, #526373); }
+.season-stamp[data-state="misses"] .season-stamp-badge { filter: grayscale(1); opacity: 0.55; }
+.season-stamp[data-state="misses"]::after {
+    content: "";
+    position: absolute;
+    left: 0.25rem;
+    right: 0.25rem;
+    top: calc(50% - 1.25px);
+    height: 2.5px;
+    border-radius: 2px;
+    background: var(--lwc-danger, #b4233b);
+    transform: rotate(-9deg);
+}
+/* In the draw date field, beside the picker button. */
+.bioageform .blood-draw-date-control > .season-stamp {
+    grid-area: 1 / 1;
+    align-self: center;
+    justify-self: end;
+    margin-inline-end: 2.6rem;
+}
+.bioageform .blood-draw-date-control > .season-stamp.is-below {
+    grid-area: 2 / 1;
+    justify-self: start;
+    margin: 0.45rem 0 0;
+}
+.bioageform .blood-draw-date-control:has(> .season-stamp:not([hidden], .is-below)) .blood-draw-relative-label {
+    margin-inline-end: 9rem;
+}
+/* On the rank card, under the place it describes. */
+.season-stamp--rank { order: 5; margin-inline-start: 0.45rem; }
+.bioage-rank-summary.season-stamp-off .bioage-rank-number {
+    opacity: 0.45;
+    filter: grayscale(1);
+    transition: opacity var(--lwc-duration-base, 200ms) var(--lwc-ease, ease), filter var(--lwc-duration-base, 200ms) var(--lwc-ease, ease);
+}
+.bioage-rank-summary.season-stamp-off .bioage-rank-percentile { opacity: 0.55; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .season-stamp.is-stamping { animation: season-stamp-in 240ms cubic-bezier(.2, .9, .3, 1.3) both; }
+    .season-stamp.is-stamping[data-state="misses"]::after { animation: season-strike 180ms 140ms cubic-bezier(.3, 0, .2, 1) both; }
+}
+@keyframes season-stamp-in {
+    from { opacity: 0; transform: scale(1.35) rotate(-6deg); }
+}
+@keyframes season-strike {
+    from { transform: rotate(-9deg) scaleX(0); transform-origin: left center; }
+    to { transform: rotate(-9deg) scaleX(1); transform-origin: left center; }
+}
