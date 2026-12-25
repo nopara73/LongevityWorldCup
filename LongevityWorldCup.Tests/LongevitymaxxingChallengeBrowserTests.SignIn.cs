@@ -226,6 +226,73 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
     }
 
     [Fact]
+    public async Task Signup_LateConfirmationKeepsCorrectionsForTheNextSubmission()
+    {
+        await using var context = await SignInContextAsync();
+        var requests = new ConcurrentQueue<JsonElement>();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/api/longevitymaxxing/signup", async route =>
+        {
+            requests.Enqueue(JsonSerializer.Deserialize<JsonElement>(route.Request.PostData!));
+            started.TrySetResult();
+            await release.Task;
+            await FulfillJsonAsync(route, """{"success":true,"message":"Check your email."}""");
+        });
+        try
+        {
+            var page = await context.NewPageAsync();
+            await page.GotoAsync("/longevitymaxxing");
+            var email = page.Locator("#lmxSignupEmail");
+            var name = page.Locator("#lmxSignupName");
+            var action = page.Locator("#lmxSignupForm button[type=submit]");
+            var firstEmail = new string('a', 60) + "@example.test";
+            await email.FillAsync(firstEmail);
+            await name.FillAsync("First Tester");
+            await action.ClickAsync();
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await email.FillAsync("second@example.test");
+            await name.FillAsync("Second Tester");
+            release.TrySetResult();
+            await Assertions.Expect(action).ToBeEnabledAsync();
+            await Assertions.Expect(email).ToBeVisibleAsync();
+            var feedback = page.Locator("#lmxSignupStatus");
+            await Assertions.Expect(feedback).ToContainTextAsync(firstEmail);
+            Assert.True(await feedback.EvaluateAsync<bool>("el => el.scrollWidth <= el.closest('form').clientWidth"));
+            await action.ClickAsync();
+            await Assertions.Expect(page.Locator("#lmxSignupDonePanel")).ToBeVisibleAsync();
+            Assert.Equal(2, requests.Count);
+            Assert.Equal("second@example.test", requests.Last().GetProperty("email").GetString());
+            Assert.Equal("Second Tester", requests.Last().GetProperty("displayName").GetString());
+        }
+        finally { release.TrySetResult(); }
+    }
+
+    [Fact]
+    public async Task Signup_EditReopensTheSelectedAthleteAndTimeZone()
+    {
+        await using var context = await SignInContextAsync();
+        await context.RouteAsync("**/api/data/athletes", route => FulfillJsonAsync(route, RecoveryAthletes));
+        await context.RouteAsync("**/api/longevitymaxxing/signup", route =>
+            FulfillJsonAsync(route, """{"success":true,"message":"Check your email."}"""));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/longevitymaxxing");
+        await page.Locator("#lmxSignupEmail").FillAsync("reader@example.test");
+        await page.Locator("#lmxSignupForm .lmx-identity-options label").Last.ClickAsync();
+        await page.Locator("#lmxSignupAthlete").FillAsync("Recovery");
+        await page.Locator(".lmx-athlete-option").ClickAsync();
+        await page.Locator("#lmxSignupTimeZoneButton").ClickAsync();
+        await page.Locator("#lmxSignupTimeZoneSearch").FillAsync("Honolulu");
+        await page.Locator("#lmxSignupForm [data-time-zone='Pacific/Honolulu']").ClickAsync();
+        await page.Locator("#lmxSignupForm button[type=submit]").ClickAsync();
+        await page.Locator("#lmxSignupAgain").ClickAsync();
+        await Assertions.Expect(page.Locator("#lmxSignupEmail")).ToHaveValueAsync("reader@example.test");
+        await Assertions.Expect(page.Locator("#lmxSignupAthlete")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#lmxSignupAthlete")).ToHaveAttributeAsync("data-athlete-slug", "recovery-athlete");
+        await Assertions.Expect(page.Locator("#lmxSignupTimeZone")).ToHaveValueAsync("Pacific/Honolulu");
+    }
+
+    [Fact]
     public async Task Signup_UnconfirmedReplyKeepsTheFormReadyForRetry()
     {
         await using var context = await SignInContextAsync();

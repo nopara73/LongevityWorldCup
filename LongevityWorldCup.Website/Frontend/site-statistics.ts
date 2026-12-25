@@ -24,8 +24,9 @@
     type DashboardLoadState = "loading" | "ready" | "unavailable";
     type FunnelFlow = "pheno" | "bortz" | "application" | "challenge";
     type FunnelDefinition = [eventName: string, label: string];
-    type EventFilter = string | { key: string; matches: (event: DashboardEvent) => boolean };
-    type OutcomeTile = [label: string, filter: EventFilter];
+    type OutcomeFilter = string | { key: string; matches: (event: DashboardEvent) => boolean };
+    type EventFilter = OutcomeFilter | { eventName: string; frictionStep: string };
+    type OutcomeTile = [label: string, filter: OutcomeFilter];
 
     interface RawDashboardEvent {
         occurredAtUtc: string;
@@ -563,19 +564,28 @@
         }
         state.flow = el("statsFlow").value;
         const eventName = params.get("event");
+        const frictionStep = params.get("frictionStep");
         const metric = params.get("metric");
         const tile = outcomeTiles.find(([, filter]) => eventName
             ? filter === eventName
             : typeof filter !== "string" && filter.key === metric);
-        state.selectedFilter = tile?.[1] ?? eventName;
+        state.selectedFilter = eventName && frictionStep ? { eventName, frictionStep } : tile?.[1] ?? eventName;
         if (state.tab !== trafficOverviewTab && !state.selectedFilter) selectedDecision = params.get("decision");
         state.selectedSession = params.get("session");
-        if (tile) state.selectedLabel = tile[0];
+        if (eventName && frictionStep) state.selectedLabel = frictionStep;
+        else if (tile) state.selectedLabel = tile[0];
         else if (eventName) state.selectedLabel = primaryFunnelDefinitions().find(([name]) => name === eventName)?.[1] ?? eventName;
+    }
+
+    function selectedFrictionGroup() {
+        const filter = state.selectedFilter;
+        return filter && typeof filter !== "string" && "frictionStep" in filter ? filter : null;
     }
 
     function updateUrl(): void {
         const url = new URL(window.location.href);
+        const filter = state.selectedFilter;
+        const group = selectedFrictionGroup();
         const values: [key: string, value: string, defaultValue: string][] = [
             ["tab", state.tab, trafficOverviewTab],
             ["range", el("statsRange").value, defaultRange],
@@ -583,8 +593,9 @@
             ["device", el("statsDevice").value, "all"],
             ["source", el("statsSource").value, "all"],
             ["selectedFlow", state.selectedFlow, "pheno"],
-            ["event", typeof state.selectedFilter === "string" ? state.selectedFilter : "", ""],
-            ["metric", typeof state.selectedFilter === "object" ? state.selectedFilter?.key ?? "" : "", ""],
+            ["event", typeof filter === "string" ? filter : group?.eventName ?? "", ""],
+            ["frictionStep", group?.frictionStep ?? "", ""],
+            ["metric", filter && typeof filter !== "string" && "key" in filter ? filter.key : "", ""],
             ["decision", selectedDecision ?? "", ""],
             ["session", state.selectedSession || "", ""]
         ];
@@ -786,8 +797,8 @@
     }
 
     function mcpReport(usage?: McpUsage): string {
-        const source = state.filters?.source || "";
-        if (!usage || !["", "ai", "ai:mcp"].includes(source)) return "";
+        const source = state.filters?.source || "all";
+        if (!usage || !["all", "ai", "ai:mcp"].includes(source)) return "";
         const { other, codex, scanners, checks } = usage.totals;
         const calls = other + codex + scanners + checks;
         const breakdown = (heading: string, rows: McpCounts[]): string => `
@@ -1685,10 +1696,7 @@
     function decisionButton(key: string, className: string, label: string, events: DashboardEvent[], html: string, insight?: string): DiagnosticButton {
         decisionEvidence.set(key, { label, events });
         return { key, className, html, insight, select: () => {
-            selectedDecision = key;
-            state.selectedFilter = null;
-            state.selectedSession = null;
-            renderDrilldown();
+            selectDrilldown(null, label, key);
             el("drilldownTitle").focus({ preventScroll: true });
             el("drilldownTitle").scrollIntoView({ block: "nearest" });
         } };
@@ -1885,11 +1893,22 @@
     function wireFeel(): void {
         // The filter band tucks into a slim bar once the page scrolls.
         const header = document.querySelector<HTMLElement>(".stats-header");
-        if (header) {
+        const page = header?.parentElement;
+        if (header && page) {
             let ticking = false;
             const update = (): void => {
                 ticking = false;
-                header.toggleAttribute("data-condensed", window.scrollY > 24);
+                const condensed = window.scrollY > 24;
+                if (header.hasAttribute("data-condensed") === condensed) return;
+
+                // Reserve the expanded row before the sticky filters reflow. Otherwise a
+                // sample can move out from under the pointer between press and release.
+                if (condensed && getComputedStyle(header).position === "sticky") {
+                    page.style.setProperty("--stats-header-space", `${header.getBoundingClientRect().height}px`);
+                } else {
+                    page.style.removeProperty("--stats-header-space");
+                }
+                header.toggleAttribute("data-condensed", condensed);
             };
             window.addEventListener("scroll", () => {
                 if (ticking) return;
@@ -1944,11 +1963,10 @@
                 if (tab === trafficOverviewTab) picker.open = false;
                 selectedDecision = null;
                 state.tab = tab;
-                if (tab === challengeDiagnosticsTab) state.selectedFlow = "challenge";
                 if (tab === onboardingDiagnosticsTab && state.selectedFlow === "challenge") state.selectedFlow = "pheno";
                 state.selectedFilter = null;
                 state.selectedSession = null;
-                state.selectedLabel = `${tab} / all events`;
+                state.selectedLabel = "all events";
                 placeTabIndicator();
                 if (dashboardLoadState === "unavailable" || needsDiagnosticEventReload()) loadDashboard();
                 else void travel(() => {
@@ -2088,6 +2106,10 @@
         renderDiagnosticButtons(el("primaryFunnel"), items, "No funnel data for the active filters.");
     }
 
+    function frictionStep(event: DashboardEvent): string {
+        return event.step || event.errorCode || "general";
+    }
+
     function renderFriction(): void {
         const host = el("frictionRadar");
         const events = frictionEvents(scopedEvents());
@@ -2097,12 +2119,13 @@
             return;
         }
 
-        const grouped = groupBy(events, e => `${e.eventName}|${e.step || e.errorCode || "general"}`);
+        const grouped = groupBy(events, e => JSON.stringify([e.eventName, frictionStep(e)]));
         const rows = Array.from(grouped.entries()).map(([key, items]) => {
-            const [eventName = "event", step = "general"] = key.split("|");
+            const first = items[0]!;
             return {
-                eventName,
-                step,
+                key,
+                eventName: first.eventName,
+                step: frictionStep(first),
                 count: items.length,
                 sessions: new Set(items.map(i => i.sessionHash)).size,
                 flow: mostCommon(items.map(i => i.flow || "site")),
@@ -2110,16 +2133,19 @@
             };
         }).sort((a, b) => b.sessions - a.sessions || b.count - a.count).slice(0, 12);
 
+        const group = selectedFrictionGroup();
         renderDiagnosticButtons(host, rows.map(row => {
             const severity = row.sessions >= 10 ? "high" : row.sessions >= 3 ? "med" : "low";
-            return { key: JSON.stringify([row.eventName, row.step]), className: `friction-row${state.selectedFilter === row.eventName ? " active" : ""}`, html: `
+            const pressed = group?.eventName === row.eventName && group.frictionStep === row.step;
+            if (pressed) state.selectedLabel = row.error;
+            return { key: row.key, pressed, className: `friction-row${pressed ? " active" : ""}`, html: `
                 <span class="friction-name">
                     <strong>${esc(row.error)}</strong>
                     <span>${esc(row.flow)} / ${esc(row.step)} / ${esc(row.eventName)}</span>
                 </span>
                 <span class="friction-count">${row.count} events<br>${row.sessions} sessions</span>
                 <span class="friction-severity ${severity}">${severity}</span>
-            `, select: () => selectDrilldown(row.eventName, row.error) };
+            `, select: () => selectDrilldown({ eventName: row.eventName, frictionStep: row.step }, row.error) };
         }));
     }
 
@@ -2197,7 +2223,9 @@
             state.selectedSession = null;
         const session = state.selectedSession || selected[0]?.sessionHash;
         el("drilldownTitle").textContent = state.selectedLabel || "Drilldown";
-        el("drilldownBreadcrumb").textContent = `${state.tab} / ${flowLabel(state.selectedFlow)} / ${state.selectedLabel || "all events"}`;
+        const flow = state.tab === onboardingDiagnosticsTab && !action ? state.selectedFlow : state.flow;
+        el("drilldownBreadcrumb").textContent = [state.tab, flow === "all" ? "" : flowLabel(flow), state.selectedLabel || "all events"]
+            .filter(Boolean).join(" / ");
         renderSummary(selected);
         renderSamples(selected);
         renderTimeline(session, action?.events ?? state.events);
@@ -2291,7 +2319,7 @@
         }
         if (tab === challengeDiagnosticsTab) return events.filter(e => e.flow === "challenge");
         if (tab === reliabilityDiagnosticsTab) return frictionEvents(events);
-        if (tab === reviewDiagnosticsTab) return events.filter(e => e.flow === "application" || /application|payment|review/.test(e.eventName));
+        if (tab === reviewDiagnosticsTab) return events.filter(e => e.flow === "application" || /(?:^|_)(?:application|payment|review)(?:_|$)/.test(e.eventName));
         if (tab === publicEventsDiagnosticsTab) return events.filter(e => /event|highlight|athlete_profile|league/.test(e.eventName));
         return events;
     }
@@ -2318,15 +2346,18 @@
     }
 
     function filterEvents(events: DashboardEvent[], filter: EventFilter): DashboardEvent[] {
-        return events.filter(typeof filter === "string" ? e => e.eventName === filter : filter.matches);
+        if (typeof filter === "string") return events.filter(e => e.eventName === filter);
+        if ("frictionStep" in filter)
+            return events.filter(e => e.eventName === filter.eventName && isFrictionEvent(e) && frictionStep(e) === filter.frictionStep);
+        return events.filter(filter.matches);
     }
 
     function selectedEvents(events = scopedEvents()): DashboardEvent[] {
         return state.selectedFilter ? filterEvents(events, state.selectedFilter) : events;
     }
 
-    function selectDrilldown(filter: EventFilter | null, label: string): void {
-        selectedDecision = null;
+    function selectDrilldown(filter: EventFilter | null, label: string, decision: string | null = null): void {
+        selectedDecision = decision;
         state.selectedFilter = filter;
         state.selectedSession = null;
         state.selectedLabel = label;

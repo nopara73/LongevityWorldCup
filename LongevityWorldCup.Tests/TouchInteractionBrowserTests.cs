@@ -72,6 +72,27 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
     }
 
     [Fact]
+    public async Task ScrollingFlagSuggestions_DoesNotChangeWhatEnterWillChoose()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true, HasTouch = true,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await AutocompleteInteractionBrowserTests.PrepareAsync(context, "/apply");
+        var input = page.Locator("#flag");
+        await input.FocusAsync();
+        await input.PressAsync("ArrowDown");
+        var list = page.Locator("#flag-autocomplete-list");
+        var expected = await list.Locator("[aria-selected=true]").GetAttributeAsync("data-value");
+        var box = (await list.BoundingBoxAsync())!;
+        await DragAsync(page, (int)(box.X + box.Width / 2), (int)(box.Y + box.Height * .8), 0, -(int)(box.Height * .6));
+        Assert.True(await list.EvaluateAsync<bool>("el => el.scrollTop > 0"));
+        await input.PressAsync("Enter");
+        await Expect(input).ToHaveValueAsync(expected!);
+    }
+
+    [Fact]
     public async Task TouchTargets_FinishMeasuringBeforeInstallingHitAreas()
     {
         await using var context = await ContextAsync();
@@ -131,11 +152,52 @@ public sealed class TouchInteractionBrowserTests(PlaywrightBrowserFixture browse
                 document.querySelector('#board').insertAdjacentHTML('beforeend', `
                     <button class="leaderboard-selection-chip">Search</button>
                     <button class="search-reason">Flag</button>
-                    <button class="lb-rail-tick">3</button>`);
+                    <button class="lb-rail-tick">3</button>
+                    <button class="show-all-athletes-btn">Show all athletes</button>`);
                 await paint();
                 return reads;
             }
             """));
+    }
+
+    [Fact]
+    public async Task MovingAthleteBadges_DoesNotRemeasureThePageButNewControlsStillDo()
+    {
+        await using var context = await ContextAsync();
+        var page = await FixtureAsync(context);
+        var counts = await page.EvaluateAsync<int[]>("""
+            async () => {
+                const paint = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+                document.querySelector('#board').innerHTML = `
+                    <div id="athleteLeaderboard"><table>
+                        <tbody><tr data-athlete-name="A"><td><span class="badge-class" role="button">1</span></td></tr></tbody>
+                        <tbody class="leaderboard-search-results"></tbody>
+                    </table></div>`;
+                await paint();
+                const other = document.querySelector('#hover');
+                const measure = other.getBoundingClientRect.bind(other);
+                let reads = 0;
+                other.getBoundingClientRect = () => { reads++; return measure(); };
+
+                const source = document.querySelector('tr');
+                const result = source.cloneNode(false);
+                result.dataset.rankedStripe = 'odd';
+                result.append(...source.cells);
+                document.querySelector('.leaderboard-search-results').append(result);
+                await paint();
+                const search = reads;
+                source.append(...result.cells);
+                result.remove();
+                await paint();
+                const clear = reads;
+                source.cells[0].append(document.createElement('button'));
+                await paint();
+                return [search, clear, reads];
+            }
+            """);
+        Assert.Equal(0, counts[0]);
+        Assert.Equal(0, counts[1]);
+        Assert.True(counts[2] > 0);
     }
 
     [Fact]

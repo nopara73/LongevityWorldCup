@@ -365,7 +365,8 @@ public sealed class AthleteDataAnalyticsBrowserTests(
                     { Date: '2026-02-30', AlbGL: 1000 },
                     { Date: '2026-04-01', AlbGL: 49, GluMgDl: 180 },
                     { Date: '2026-05-01', CrpMgL: 0.2, AlbGL: null, GluMmolL: Infinity },
-                    null, { Date: null, AlbGL: 999 }, { Date: '2026-06-01', AlbGL: ' ', GluMmolL: false }
+                    null, { Date: null, AlbGL: 999 }, { Date: '2026-06-01', AlbGL: ' ', GluMmolL: false },
+                    { Date: '2026-07-01', GluMgDl: 180, CrpMgL: null }
                 ] };
                 const original = JSON.stringify(athlete);
                 const history = buildBiomarkerHistory(athlete);

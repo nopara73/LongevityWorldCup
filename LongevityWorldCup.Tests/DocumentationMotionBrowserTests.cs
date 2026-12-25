@@ -62,24 +62,36 @@ public sealed class DocumentationMotionBrowserTests(PlaywrightBrowserFixture bro
     [Fact]
     public async Task Rules_InitializeOnceReverseFoldsAndKeepTheirAccessibleState()
     {
-        await using var context = await NewContextAsync(Browser, App, new());
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.NoPreference });
         var page = await context.NewPageAsync();
         await NavigateAndSettleAsync(page, "/ruleset");
         await page.EvaluateAsync("document.dispatchEvent(new Event('DOMContentLoaded'))");
         Assert.Equal(5, await page.Locator(".ruleset-rule-toggle").CountAsync());
         var rule = page.Locator(".ruleset-rule").First;
         var toggle = rule.Locator(".ruleset-rule-toggle");
+        var body = rule.Locator(".ruleset-rule-body");
         var heading = rule.Locator("h2");
         Assert.Equal(await heading.GetAttributeAsync("id"), await toggle.GetAttributeAsync("aria-labelledby"));
         await toggle.FocusAsync();
+        // Hold the close halfway through so Space always reverses a moving fold.
+        await rule.EvaluateAsync("""
+            rule => rule.addEventListener('click', () => {
+                const body = rule.querySelector('.ruleset-rule-body');
+                const fold = body.getAnimations().find(a => a.id === 'documentation-fold');
+                if (!fold) return;
+                fold.pause();
+                fold.currentTime = fold.effect.getComputedTiming().duration / 2;
+            }, { once: true })
+            """);
         await page.Keyboard.PressAsync("Enter");
         Assert.Equal("false", await toggle.GetAttributeAsync("aria-expanded"));
-        await page.EvaluateAsync("() => new Promise(r => requestAnimationFrame(r))");
+        Assert.True(await body.EvaluateAsync<bool>("e => { const opacity = Number(getComputedStyle(e).opacity); return opacity > 0 && opacity < 1; }"),
+            "The rule should be partway through closing before it is reopened.");
         await page.Keyboard.PressAsync("Space");
         await WaitForFoldsAsync(page);
         Assert.Equal("true", await toggle.GetAttributeAsync("aria-expanded"));
-        Assert.Null(await rule.Locator(".ruleset-rule-body").GetAttributeAsync("hidden"));
-        Assert.Equal("1", await rule.Locator(".ruleset-rule-body").EvaluateAsync<string>("e => getComputedStyle(e).opacity"));
+        Assert.Null(await body.GetAttributeAsync("hidden"));
+        Assert.Equal("1", await body.EvaluateAsync<string>("e => getComputedStyle(e).opacity"));
         Assert.True(await toggle.EvaluateAsync<bool>("e => e === document.activeElement"));
     }
 
@@ -132,12 +144,16 @@ public sealed class DocumentationMotionBrowserTests(PlaywrightBrowserFixture bro
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
         await NavigateAndSettleAsync(page, "/history");
+        await PauseBrowserClockAsync(page);
         await page.EvaluateAsync("history.replaceState({returnTo:'reader'}, '', location.href)");
         await page.Locator(".documentation-nav a[href^='#']").Last.EvaluateAsync("e => e.click()");
-        await page.WaitForFunctionAsync("() => scrollY > 30");
+        // Interrupt a moving jump, even if the test host stalls between browser calls.
+        await page.Clock.FastForwardAsync(100);
         var stopped = await page.EvaluateAsync<double>("() => { window.dispatchEvent(new Event('touchstart')); return scrollY; }");
-        await page.WaitForTimeoutAsync(500);
+        Assert.True(stopped > 30);
+        await page.Clock.FastForwardAsync(1000);
         Assert.InRange(Math.Abs(await page.EvaluateAsync<double>("scrollY") - stopped), 0, 1);
         Assert.Equal("reader", await page.EvaluateAsync<string>("history.state.returnTo"));
         Assert.Equal(0, await page.Locator(".is-arriving").CountAsync());

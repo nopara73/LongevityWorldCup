@@ -3,13 +3,63 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Jobs;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Quartz;
 using Xunit;
 
 namespace LongevityWorldCup.Tests;
 
 public sealed class RecoveryBackupTests
 {
+    [Fact]
+    public async Task ShutdownDuringBackup_RecordsTheVerifiedArchiveWithoutClaimingAnActiveSchedule()
+    {
+        using var fixture = new Fixture();
+        var capturing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEventSlim();
+        fixture.Clock.OnRead = () =>
+        {
+            capturing.TrySetResult();
+            if (!resume.Wait(TimeSpan.FromSeconds(15))) throw new TimeoutException("Backup did not resume.");
+        };
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(fixture.Service);
+        var name = Guid.NewGuid().ToString("N");
+        services.AddQuartz(name, q =>
+        {
+            var job = new JobKey("DatabaseBackupJob");
+            q.AddJob<DatabaseBackupJob>(o => o.WithIdentity(job));
+            q.AddTrigger(t => t.ForJob(job).WithIdentity("DatabaseBackupTrigger")
+                .WithCronSchedule("0 5 0 * * ?", x => x.InTimeZone(TimeZoneInfo.Utc)));
+            q.AddTrigger(t => t.ForJob(job).WithIdentity("DatabaseBackupTrigger_Immediate").StartNow());
+        });
+        await using var provider = services.BuildServiceProvider();
+        var scheduler = provider.GetRequiredKeyedService<IScheduler>(name);
+        await scheduler.Start();
+        try
+        {
+            await capturing.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        }
+        finally
+        {
+            var shutdown = scheduler.Shutdown(waitForJobsToComplete: true);
+            resume.Set();
+            await shutdown;
+        }
+
+        var archive = Assert.Single(Directory.GetFiles(fixture.Service.BackupDirectory, "*.zip"));
+        using var status = JsonDocument.Parse(await File.ReadAllTextAsync(
+            Path.Combine(fixture.Service.BackupDirectory, "schedule-status.json")));
+        var receipt = status.RootElement;
+        Assert.Contains(receipt.GetProperty("Status").GetString(), new[] { "ShuttingDown", "Shutdown" });
+        Assert.Equal(JsonValueKind.Null, receipt.GetProperty("NextRunUtc").ValueKind);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(archive))),
+            receipt.GetProperty("Backup").GetProperty("Sha256").GetString());
+    }
+
     [Fact]
     public async Task RealBundleRestoresCommittedDatabaseProofsSubscribersAndSidecarsWithoutCredentials()
     {

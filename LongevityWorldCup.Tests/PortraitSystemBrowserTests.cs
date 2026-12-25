@@ -346,6 +346,53 @@ public sealed class PortraitSystemBrowserTests(
         await ReadyAsync(page);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResponsivePortrait_DecodesTheMeasuredCandidateEvenWhenTheFirstDecodeIsPending(bool finishSmallFirst)
+    {
+        await using var context = await ContextAsync();
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await context.RouteAsync("**/first_thumb_md_abcdef.webp", async route =>
+        {
+            requested.TrySetResult();
+            await release.Task;
+            await route.FulfillAsync(new() { ContentType = "image/svg+xml", Body = Svg });
+        });
+        var page = await OpenAsync(context);
+        try
+        {
+            await page.EvaluateAsync("""
+                src => {
+                    const img = new Image();
+                    img.id = 'testPortrait';
+                    img.className = 'portrait';
+                    img.style.width = '58px';
+                    const decode = img.decode.bind(img);
+                    img.decode = () => {
+                        const key = img.currentSrc.includes('_sm_') ? 'finishSmall' : 'finishMedium';
+                        return decode().then(() => new Promise(resolve => { window[key] = resolve; }));
+                    };
+                    img.src = src;
+                    document.body.append(img);
+                }
+                """, Photo);
+            await page.WaitForFunctionAsync("() => !!window.finishSmall");
+            await page.EvaluateAsync("() => { testPortrait.style.width = '120px'; }");
+            await requested.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            if (finishSmallFirst) await page.EvaluateAsync("() => finishSmall()");
+            release.TrySetResult();
+            await page.WaitForFunctionAsync("() => testPortrait.complete && testPortrait.currentSrc.includes('_md_')");
+            if (!finishSmallFirst) await page.EvaluateAsync("() => finishSmall()");
+            await page.WaitForFunctionAsync("() => !!window.finishMedium");
+            await Assertions.Expect(page.Locator("#testPortrait")).ToHaveAttributeAsync("data-lwc-portrait-state", "loading");
+            await page.EvaluateAsync("() => finishMedium()");
+            await ReadyAsync(page);
+        }
+        finally { release.TrySetResult(); }
+    }
+
     [Fact]
     public async Task RecycledPortrait_WaitsForCurrentDecodeAndNeverOverlaysThePreviousAthlete()
     {
@@ -495,7 +542,8 @@ public sealed class PortraitSystemBrowserTests(
                 document.body.innerHTML='<style>.avatar-fallback{background:orange;color:navy;font-weight:400;box-shadow:0 0 6px orange}</style>'
                     +['brand','organization','illustration','badge','unknown','athlete'].map(role=>
                         `<div id="${role}" class="avatar-fallback" data-lwc-image-role="${role}">FA</div>`).join('');
-                document.querySelector('link[href*=portrait-system]').disabled=true;
+                // Toggle the loaded CSSOM sheet. Re-enabling its link can start another request.
+                document.querySelector('link[href*=portrait-system]').sheet.disabled=true;
                 window.fallbackStyles=()=>['brand','organization','illustration','badge','unknown'].map(id=>{
                     const s=getComputedStyle(document.getElementById(id));
                     return JSON.stringify([s.backgroundImage,s.backgroundColor,s.color,s.fontWeight,s.boxShadow,s.textShadow,s.letterSpacing]);
@@ -504,8 +552,10 @@ public sealed class PortraitSystemBrowserTests(
             }
             """);
         var after = await page.EvaluateAsync<string[]>("""
-            async () => {document.querySelector('link[href*=portrait-system]').disabled=false;
-                await new Promise(requestAnimationFrame);return fallbackStyles();}
+            () => {
+                document.querySelector('link[href*=portrait-system]').sheet.disabled=false;
+                return fallbackStyles();
+            }
             """);
         Assert.Equal(before, after);
         Assert.Contains("gradient", await page.Locator("#athlete").EvaluateAsync<string>("e=>getComputedStyle(e).backgroundImage"));

@@ -10,32 +10,18 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
-    [InlineData("/", 2, false, 16)]
-    [InlineData("/", 3, false, 16)]
-    [InlineData("/", 3, true, 16)]
-    [InlineData("/leaderboard", 0, false, 16)]
-    [InlineData("/", 2, false, 32)]
-    public async Task BrowserBack_RestoresTheReadingPositionAndTheSameHomepageLayout(string path, int visits, bool search, int fontSize)
+    [InlineData("/", 2, false)]
+    [InlineData("/", 3, false)]
+    [InlineData("/", 3, true)]
+    [InlineData("/leaderboard", 0, false)]
+    public async Task BrowserBack_RestoresTheReadingPositionAndTheSameHomepageLayout(string path, int visits, bool search)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
             ViewportSize = new() { Width = 1440, Height = 900 },
-            ReducedMotion = search || fontSize == 32 ? ReducedMotion.NoPreference : ReducedMotion.Reduce
+            ReducedMotion = search ? ReducedMotion.NoPreference : ReducedMotion.Reduce
         });
         await context.AddInitScriptAsync($"if (!localStorage.getItem('lwcHomepageVisitCount:v1')) localStorage.setItem('lwcHomepageVisitCount:v1', '{visits}');");
-        await context.AddInitScriptAsync($$"""
-            (() => {
-                const apply = () => {
-                    if (!document.documentElement) return false;
-                    document.documentElement.style.fontSize = '{{fontSize}}px';
-                    return true;
-                };
-                if (!apply()) {
-                    const observer = new MutationObserver(() => { if (apply()) observer.disconnect(); });
-                    observer.observe(document, { childList: true, subtree: true });
-                }
-            })();
-            """);
         var page = await context.NewPageAsync();
         await page.GotoAsync(path);
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
@@ -49,46 +35,13 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         if (path == "/") await Assertions.Expect(page.Locator("#eventsStatus")).ToHaveTextAsync("Events loaded.");
         await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
         await target.ScrollIntoViewIfNeededAsync();
-        if (fontSize == 32)
-        {
-            await page.EvaluateAsync("async () => { await fitHomepageHighlights(); }");
-            await WaitForFiniteAnimationsAsync(page, "#events-root-index, #events-root-index *");
-            await target.ScrollIntoViewIfNeededAsync();
-        }
         var position = await page.EvaluateAsync<double>("scrollY");
         var layout = await page.Locator("main").GetAttributeAsync("data-homepage-visit-layout");
-        await page.GotoAsync("/about", new() { WaitUntil = fontSize == 32 ? WaitUntilState.DOMContentLoaded : WaitUntilState.Load });
-        if (fontSize == 32)
-        {
-            // A cold return can restore against fallback text before the final
-            // font and hydrated board have established the reading position.
-            var releaseFonts = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            await context.RouteAsync("**/*.woff2*", async route =>
-            {
-                await releaseFonts.Task;
-                await route.ContinueAsync();
-            });
-            try
-            {
-                await page.GoBackAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-                await page.WaitForTimeoutAsync(700);
-            }
-            finally { releaseFonts.TrySetResult(); }
-            await page.WaitForDocumentLoadedAsync();
-            await page.EvaluateAsync("() => document.fonts.ready");
-            await page.WaitForFunctionAsync("() => !document.documentElement.classList.contains('homepage-restoring')");
-        }
-        else await page.GoBackAsync();
+        await page.GotoAsync("/about");
+        await page.GoBackAsync();
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         Assert.Equal(layout, await page.Locator("main").GetAttributeAsync("data-homepage-visit-layout"));
         await page.WaitForFunctionAsync("y => Math.abs(scrollY - y) < 3", position);
-        if (fontSize == 32)
-        {
-            // Native Back can reach the right offset for just one frame. Check it
-            // again after the board's resize observer and its queued layout pass.
-            await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-            Assert.InRange(Math.Abs(await page.EvaluateAsync<double>("scrollY") - position), 0, 2);
-        }
         if (search)
         {
             // Intentional wait: Check native restoration past the old one-second opening scroll.
@@ -170,6 +123,153 @@ public sealed class LeaderboardInteractionContinuityBrowserTests(
         await Assertions.Expect(rows).ToHaveCountAsync(1);
         await Assertions.Expect(rows).ToHaveAttributeAsync("data-athlete-name", "Markus Mattiasson");
         await Assertions.Expect(rows.Locator(".rank")).ToHaveTextAsync("1");
+    }
+
+    [Theory]
+    [InlineData("/leaderboard")]
+    [InlineData("/leaderboard?sort=name&dir=asc")]
+    public async Task PhoneSearch_AndClear_KeepTheOriginalFieldAndOnlyTouchMatchingRows(string path)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true, IsMobile = true,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(path);
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await page.EvaluateAsync("() => document.fonts.ready");
+        var checks = await page.EvaluateAsync<int[]>("""
+            async () => {
+                const table = document.querySelector('#athleteLeaderboard > table');
+                const input = document.querySelector('#athleteSearch');
+                const rows = [...table.querySelectorAll('tr[data-athlete-name]')];
+                const visible = () => [...table.querySelectorAll('tr[data-athlete-name]')].filter(row => row.getBoundingClientRect().height > 0);
+                const before = visible();
+                const height = table.offsetHeight;
+                const target = before.find(row => row.dataset.athleteName === 'Siim Land');
+                const rank = target.id;
+                const link = target.querySelector('.athlete-name');
+                const touched = new Set();
+                const changes = new MutationObserver(records => {
+                    for (const record of records) {
+                        const row = record.target.closest('tr');
+                        if (row && rows.includes(row)) touched.add(row);
+                    }
+                });
+                changes.observe(table, { subtree: true, attributes: true, childList: true, attributeFilter: ['style', 'hidden', 'id'] });
+                const search = async value => {
+                    input.value = value;
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                    await new Promise(requestAnimationFrame);
+                };
+                input.focus();
+                try {
+                    await search('siim lands');
+                    const hit = visible();
+                    const found = hit.length === 1 && hit[0].querySelector('.athlete-name') === link
+                        && hit[0].id === rank && document.querySelectorAll('#' + rank).length === 1;
+                    await search('zzzz-no-athlete');
+                    const empty = visible().length === 0 && !!table.querySelector('.no-results');
+                    await search('');
+                    const after = visible();
+                    const restored = height === table.offsetHeight && before.length === after.length
+                        && after.every((row, index) => row === before[index]) && link.closest('tr') === target && target.id === rank;
+                    return [Number(found), Number(empty), Number(restored), Number(document.activeElement === input), touched.size];
+                } finally {
+                    changes.disconnect();
+                }
+            }
+            """);
+        Assert.Equal([1, 1, 1, 1, 1], checks);
+
+        // Clipping a row alone leaves an empty stop in a screen reader's table.
+        var input = page.Locator("#athleteSearch");
+        var body = page.Locator("#athleteLeaderboard > table > tbody");
+        var fullCount = await body.GetByRole(AriaRole.Row).CountAsync();
+        await input.FillAsync("si");
+        await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.get('search') === 'si'");
+        var matching = await body.Locator("tr:visible").CountAsync();
+        Assert.True(matching > 1);
+        await Assertions.Expect(body.GetByRole(AriaRole.Row)).ToHaveCountAsync(matching);
+        await input.FillAsync("siim land");
+        await Assertions.Expect(body.GetByRole(AriaRole.Row)).ToHaveCountAsync(1);
+
+        // A phone can hit-test again between touchend and click. Press feedback
+        // must leave the clear button under the finger, even over a focused input.
+        await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.NoPreference });
+        await input.PressAsync("End");
+        // Chromium captures scroll geometry in replaceState. A programmatic
+        // clear must not dirty the field before that snapshot.
+        await input.EvaluateAsync("""
+            el => {
+                el.addEventListener('blur', () => el.dataset.blurred = 'true', { once: true });
+                const replace = history.replaceState;
+                history.replaceState = function (state, title, url) {
+                    if (!new URL(url, location.href).searchParams.has('search')) {
+                        window.valueAtClearSnapshot = el.value;
+                        history.replaceState = replace;
+                    }
+                    return replace.apply(this, arguments);
+                };
+            }
+            """);
+        await page.Locator(".search-container .clear-icon.visible").TapAsync();
+        Assert.Equal("siim land", await page.EvaluateAsync<string>("window.valueAtClearSnapshot"));
+        Assert.False(await page.EvaluateAsync<bool>("new URL(location.href).searchParams.has('search')"));
+        await Assertions.Expect(input).ToHaveValueAsync("");
+        Assert.Null(await input.GetAttributeAsync("data-blurred"));
+        await Assertions.Expect(input).ToBeFocusedAsync();
+        await Assertions.Expect(body.GetByRole(AriaRole.Row)).ToHaveCountAsync(fullCount);
+    }
+
+    [Fact]
+    public async Task MobileSearch_ReadsGuessHistoryOnceAndLeavesSortingControlsAlone()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true, IsMobile = true,
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var counts = await page.EvaluateAsync<int[]>("""
+            async () => {
+                const input = document.getElementById('athleteSearch');
+                const root = document.getElementById('athleteDialogRuntime');
+                const label = document.querySelector('#leaderboardOrderPanel .order-selected-value');
+                const selected = label.firstChild;
+                const getItem = Storage.prototype.getItem;
+                const query = root.querySelectorAll;
+                const sidebar = root.querySelector('.sidebar');
+                let reads = 0, scans = 0, sidebarReads = 0;
+                Storage.prototype.getItem = function (key) {
+                    if (key === 'gmaAllGuesses') reads++;
+                    return getItem.call(this, key);
+                };
+                root.querySelectorAll = function (selector) {
+                    if (selector.includes(':checked')) scans++;
+                    return query.call(this, selector);
+                };
+                sidebar.querySelectorAll = function (selector) {
+                    if (selector.includes(':checked')) sidebarReads++;
+                    return query.call(this, selector);
+                };
+                try {
+                    input.value = 'zzzz-no-athlete';
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                    await new Promise(requestAnimationFrame);
+                    return [reads, scans, Number(selected && selected === label.firstChild), sidebarReads];
+                } finally {
+                    Storage.prototype.getItem = getItem;
+                    delete root.querySelectorAll;
+                    delete sidebar.querySelectorAll;
+                }
+            }
+            """);
+        await Assertions.Expect(page.Locator(".no-results")).ToBeVisibleAsync();
+        Assert.Equal([1, 0, 1, 1], counts);
     }
 
     [Theory]

@@ -1326,6 +1326,23 @@ html body #biomarker-checklist .biomarker-item:has(:disabled),
 html body #biomarker-checklist .biomarker-checkbox:disabled { cursor: default; }
 html body #biomarker-checklist .biomarker-item:hover:has(:enabled) { background: var(--lwc-accent-soft); }
 html body #biomarker-checklist .biomarker-item:has(.biomarker-checkbox:checked) { background: var(--lwc-success-soft); }
+/* The entered value closes its row in figures that line up down the list, so
+   the report is read against it line by line. Confirming darkens it to ink. */
+html body #biomarker-checklist .biomarker-item > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+html body #biomarker-checklist .proof-tracker-value {
+    flex: 0 0 auto;
+    max-width: 48%;
+    margin-left: auto;
+    color: var(--lwc-muted);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    text-align: right;
+    transition: color var(--lwc-duration-fast) var(--lwc-ease);
+}
+html body #biomarker-checklist .biomarker-item:has(.biomarker-checkbox:checked) .proof-tracker-value { color: var(--lwc-ink); }
 html body #biomarker-checklist .biomarker-checkbox {
     flex: 0 0 auto;
     width: 20px;
@@ -1706,7 +1723,7 @@ html body .leaderboard table th {
     border-bottom: 1px solid var(--lwc-border);
 }
 
-.leaderboard table tbody tr.tier-pro:nth-child(even):not(:hover):not(:target) {
+.leaderboard table tbody tr.tier-pro:is(:nth-child(even):where(:not([data-ranked-stripe])), [data-ranked-stripe="even"]):not(:hover):not(:target) {
     background: color-mix(in srgb, var(--lwc-surface-muted) 35%, var(--lwc-surface));
 }
 

@@ -96,7 +96,7 @@ public sealed class BioageDecimalInputBrowserTests(PlaywrightBrowserFixture brow
                 await page.Locator("#neutrophil_percentageUnit").SelectOptionAsync(new SelectOptionValue { Label = "10⁹/L" });
                 await page.Locator("#neutrophil_percentage").FillAsync("4.198");
                 await page.Locator("#monocyte_percentageUnit").SelectOptionAsync(new SelectOptionValue { Label = "10⁹/L" });
-                await page.Locator("#monocyte_percentage").FillAsync("0.473");
+                await page.Locator("#monocyte_percentage").FillAsync("0.471");
             }
         }
 

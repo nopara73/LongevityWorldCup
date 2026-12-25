@@ -200,6 +200,14 @@ public abstract class BrowserIntegrationTest(
         }
     }
 
+    protected static async Task ScrollToAndDecodeImageAsync(ILocator image)
+    {
+        await image.EvaluateAsync("img => img.scrollIntoView({ block: 'center', behavior: 'instant' })");
+        // Scrolling schedules the lazy load. Chromium can reject decode() before it starts.
+        await Assertions.Expect(image).ToHaveJSPropertyAsync("complete", true);
+        await image.EvaluateAsync("img => img.decode()");
+    }
+
     // Scroll/view timelines settle at a scroll position, not after elapsed time.
     // Poll finite clock-driven effects with a deadline instead of awaiting every
     // animation's finished promise. A paused effect holds its sampled position.

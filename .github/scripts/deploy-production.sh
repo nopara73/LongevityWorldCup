@@ -65,7 +65,10 @@ tar -xzf "$frontend_stage/frontend-assets.tar.gz" \
 frontend_manifest "$deploy_source/LongevityWorldCup.Website/wwwroot/js" > "$source_manifest"
 test -s "$source_manifest"
 # The isolated source tree has no .git metadata to stamp the assembly.
-dotnet publish "$deploy_source/LongevityWorldCup.Website/LongevityWorldCup.Website.csproj" --configuration Release --output "$publish_output" -p:BuildFrontend=false -p:SourceRevisionId="$verified_sha"
+# Keep the lock in this shell. The .NET compiler server can outlive the deployment.
+dotnet publish "$deploy_source/LongevityWorldCup.Website/LongevityWorldCup.Website.csproj" \
+  --configuration Release --output "$publish_output" \
+  -p:BuildFrontend=false -p:SourceRevisionId="$verified_sha" 9>&-
 if ! grep -a -Fq "$verified_sha" "$publish_output/LongevityWorldCup.Website.dll"; then
   echo "Published assembly is missing the verified revision." >&2
   exit 1
