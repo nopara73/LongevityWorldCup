@@ -73,6 +73,32 @@ public sealed class RulesetFiguresBrowserTests(
         }
     }
 
+    [Theory]
+    [InlineData(390, "/about")]
+    [InlineData(1440, null)]
+    public async Task ReturnBoard_BelongsOnlyToTheRulesetHistoryEntry(int width, string? referrer)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 900 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        const string board = "/league/pheno";
+        var emblem = page.Locator(".rs-return");
+        var next = page.Locator("#where-to-go-next + ul a[href^='/leaderboard'], #where-to-go-next + ul a[href='/league/pheno']");
+        await page.GotoAsync("/ruleset", new() { Referer = new Uri(App.BaseAddress, board).AbsoluteUri });
+        await Assertions.Expect(emblem).ToHaveAttributeAsync("href", board);
+        await page.ReloadAsync();
+        await Assertions.Expect(next).ToHaveAttributeAsync("href", board);
+        await page.GotoAsync("/about");
+        await page.GoBackAsync();
+        await Assertions.Expect(emblem).ToHaveAttributeAsync("href", board);
+        await page.GotoAsync("/about");
+        await page.GotoAsync("/ruleset", new() { Referer = referrer is null ? null : new Uri(App.BaseAddress, referrer).AbsoluteUri });
+        await Assertions.Expect(next).ToHaveAttributeAsync("href", "/leaderboard");
+        await Assertions.Expect(emblem).ToHaveCountAsync(0);
+    }
+
     [Fact]
     public async Task EveryDiagramOfTheRuleset_IsDrawnWithItsOwnNameAndWords()
     {

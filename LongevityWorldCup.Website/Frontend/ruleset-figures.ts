@@ -78,13 +78,14 @@
         return null;
     }
 
-    const storageKey = "lwc-ruleset-return";
-    let board = document.referrer ? boardOf(document.referrer) : null;
-    try {
-        if (board) sessionStorage.setItem(storageKey, document.referrer);
-        else board = boardOf(new URL(sessionStorage.getItem(storageKey) ?? "", location.origin).href);
-    } catch {
-        // Without storage the referrer alone decides.
+    // A reload or Back restores this entry. A fresh visit in the same tab
+    // must never inherit a board from another visit to the ruleset.
+    const restored = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    const saved = restored?.type === "reload" || restored?.type === "back_forward"
+        ? history.state?.rulesetBoard : null;
+    const board = boardOf(typeof saved === "string" ? saved : document.referrer);
+    if (board && !saved) {
+        history.replaceState({ ...history.state, rulesetBoard: document.referrer }, "");
     }
     if (!board) return;
     const target = board;
