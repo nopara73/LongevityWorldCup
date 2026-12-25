@@ -468,6 +468,22 @@ interface HighlightsFiguresApi {
 
 interface StashedBadge { readonly text: string; readonly html: string; }
 
+interface ApplicationWait {
+    name: string;
+    sentAt: number;
+    portrait: string | null;
+    flag: string | null;
+}
+
+interface ApplicationWaitApi {
+    readonly href: string;
+    read(): ApplicationWait | null;
+    remember(name: string, portrait: string | null, flag: string | null): void;
+    matches(query: string): ApplicationWait | null;
+    settle(athletes: ReadonlyArray<readonly string[]>): string | null;
+    takeArrival(name: string): boolean;
+}
+
 interface Window {
     PhenoAge?: PhenoAgeApi;
     BortzAge?: BortzAgeApi;
@@ -527,6 +543,7 @@ interface Window {
     rememberPendingApplicationSubmission(details: PendingApplicationSubmissionDetails): void;
     getPendingApplicationSubmission(submissionKind?: string): PendingApplicationSubmission | null;
     clearPendingApplicationSubmission(submissionId?: string): void;
+    LwcApplicationWait?: ApplicationWaitApi;
     clearPaymentInvoiceForSubmission(submissionId: string): void;
     tryRecoverPendingApplicationSubmission(submissionKind: string): Promise<RecoveredApplicationSubmission | null>;
     submitApplicationWithRecovery(applicantData: unknown, timeoutMs?: number): Promise<ApplicationSubmissionAttempt>;

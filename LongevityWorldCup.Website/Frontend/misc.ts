@@ -1752,6 +1752,78 @@ window.clearPendingApplicationSubmission = function (submissionId?: string) {
     }
 };
 
+// A sent application waits on this phone until the athlete list has its name.
+// Wherever the applicant looks for themselves meanwhile, their own name and
+// face lead back to the review, and the day the list has them, PLAY does too.
+const APPLICATION_WAIT_KEY = 'applicationInReview';
+const APPLICATION_ARRIVAL_KEY = 'applicationArrived';
+const APPLICATION_WAIT_LIFETIME_MS = 45 * 24 * 60 * 60 * 1000;
+
+function normalizeWaitName(value: string): string {
+    return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function readApplicationWait(): ApplicationWait | null {
+    try {
+        const parsed: unknown = JSON.parse(window.localStorage.getItem(APPLICATION_WAIT_KEY) || 'null');
+        if (isRecord(parsed) && typeof parsed.name === 'string' && parsed.name.trim() && typeof parsed.sentAt === 'number'
+            && Date.now() - parsed.sentAt < APPLICATION_WAIT_LIFETIME_MS) {
+            const portrait = typeof parsed.portrait === 'string' && parsed.portrait.startsWith('data:image/') ? parsed.portrait : null;
+            return { name: parsed.name.trim(), sentAt: parsed.sentAt, portrait, flag: typeof parsed.flag === 'string' ? parsed.flag : null };
+        }
+        if (parsed !== null) window.localStorage.removeItem(APPLICATION_WAIT_KEY);
+    } catch (_) {
+    }
+    return null;
+}
+
+window.LwcApplicationWait = {
+    href: '/review',
+    read: readApplicationWait,
+    remember(name, portrait, flag) {
+        const trimmed = name.trim();
+        if (!trimmed) return;
+        const wait: ApplicationWait = { name: trimmed, sentAt: Date.now(), portrait, flag };
+        try {
+            window.localStorage.setItem(APPLICATION_WAIT_KEY, JSON.stringify(wait));
+        } catch (_) {
+            // A full store keeps the name without the face.
+            try { window.localStorage.setItem(APPLICATION_WAIT_KEY, JSON.stringify({ ...wait, portrait: null })); } catch (_) { }
+        }
+    },
+    matches(query) {
+        const wait = readApplicationWait();
+        const terms = normalizeWaitName(query).split(' ').filter(Boolean);
+        if (!wait || !terms.length) return null;
+        const words = normalizeWaitName(wait.name).split(' ');
+        return terms.every(term => words.some(word => word.startsWith(term))) ? wait : null;
+    },
+    // Each athlete is [canonical name, ...other names]. Returns the canonical
+    // name of the athlete the wait became, once.
+    settle(athletes) {
+        const wait = readApplicationWait();
+        if (!wait) return null;
+        const name = normalizeWaitName(wait.name);
+        const arrived = athletes.find(names => names.some(candidate => candidate && normalizeWaitName(candidate) === name));
+        if (!arrived?.[0]) return null;
+        try {
+            window.localStorage.removeItem(APPLICATION_WAIT_KEY);
+            window.localStorage.setItem(APPLICATION_ARRIVAL_KEY, arrived[0]);
+        } catch (_) {
+        }
+        return arrived[0];
+    },
+    takeArrival(name) {
+        try {
+            if (!name || window.localStorage.getItem(APPLICATION_ARRIVAL_KEY) !== name) return false;
+            window.localStorage.removeItem(APPLICATION_ARRIVAL_KEY);
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+};
+
 function matchesSubmissionEntry(pending: PendingApplicationSubmission): boolean {
     if (pending.submissionKind === 'full-application') return pending.entryId === readApplicationEntryId();
     if (pending.submissionKind === 'result-upload') {

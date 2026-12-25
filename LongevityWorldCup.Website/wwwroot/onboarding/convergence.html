@@ -1890,6 +1890,21 @@
                 && /^Application sent, but failed to create BTCPay invoice:/i.test(message.trim());
         }
 
+        // A small square of the card's face: enough for a crest and a row.
+        function waitingPortrait(image) {
+            if (!image || !image.complete || !image.naturalWidth || !image.naturalHeight) return null;
+            try {
+                const canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 160;
+                const side = Math.min(image.naturalWidth, image.naturalHeight);
+                canvas.getContext('2d').drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) * 0.3,
+                    side, side, 0, 0, 160, 160);
+                return canvas.toDataURL('image/jpeg', 0.82);
+            } catch (_) {
+                return null;
+            }
+        }
+
         function getInvoiceId(submitResult) {
             return submitResult
                 && typeof submitResult.invoiceId === 'string'
@@ -1913,6 +1928,11 @@
             setSessionItem('reviewSubmission', JSON.stringify({ kind: 'application', id: submissionId }));
 
             if (applicantName && accountEmail) rememberAthleteContactEmail(applicantName, accountEmail);
+            // Until the list has them, this phone finds the applicant by their own name and face.
+            if (applicantName && !isFake) {
+                window.LwcApplicationWait?.remember(applicantName, waitingPortrait(cardPortrait),
+                    document.getElementById('flag').value.trim() || null);
+            }
             if (accountEmail) {
                 setSessionItem('contactEmail', accountEmail);
                 setLocalItem('contactEmail', accountEmail);

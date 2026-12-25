@@ -141,6 +141,59 @@ html body .play-menu-crest.is-remembered .play-logo-watermark {
     animation: none;
 }
 
+/* The review's current step rides the ring while the applicant waits: the
+   same hourglass the review screen marks, on the arena's bright accent. */
+.play-menu-crest.is-waiting::before {
+    border: 2px dashed color-mix(in srgb, var(--lwc-accent-bright, #19c3d1) 55%, transparent);
+}
+
+.play-menu-crest.is-waiting .play-crest-portrait {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--lwc-accent-bright, #19c3d1) 40%, transparent);
+}
+
+.play-crest-step {
+    position: absolute;
+    right: 6%;
+    bottom: 6%;
+    display: grid;
+    place-items: center;
+    width: max(34px, 22%);
+    aspect-ratio: 1;
+    border: 2px solid var(--lwc-accent-bright, #19c3d1);
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--lwc-accent-bright, #19c3d1) 16%, #0b1216);
+    box-shadow: 0 0 0 4px rgba(0, 0, 0, 0.45), 0 0 24px -4px color-mix(in srgb, var(--lwc-accent-bright, #19c3d1) 70%, transparent);
+    color: var(--lwc-accent-bright, #19c3d1);
+    font-size: calc(var(--play-crest-size) * 0.085);
+    box-sizing: border-box;
+    pointer-events: none;
+}
+
+.play-crest-step > i {
+    font-size: max(14px, 1em);
+}
+
+/* The first visit after the list has them: the review's last stop, in the
+   start button's green. */
+.play-crest-step.is-arrived {
+    border-color: var(--lwc-success, #1f7a38);
+    background: color-mix(in srgb, var(--lwc-success, #1f7a38) 24%, #0b1216);
+    box-shadow: 0 0 0 4px rgba(0, 0, 0, 0.45), 0 0 24px -4px color-mix(in srgb, var(--lwc-success, #1f7a38) 80%, transparent);
+    color: #fff;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .play-menu-crest.is-waiting .play-crest-step > i {
+        animation: play-crest-hourglass 360ms 700ms cubic-bezier(0.6, 0, 0.2, 1) both;
+    }
+}
+
+/* Turned over once as the crest arrives, then left to run. */
+@keyframes play-crest-hourglass {
+    from { transform: none; }
+    to { transform: rotate(180deg); }
+}
+
 @media (prefers-reduced-motion: no-preference) {
     html body .play-menu-crest.is-remembered .play-logo-watermark {
         transition: opacity var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
@@ -528,7 +581,7 @@ html[data-play-entry="join"]:not(.play-route-ready) .play-hub-main {
 }
 
 .play-join-card--pro {
-    border-color: var(--lwc-success, var(--main-action-color, #2e7d32));
+    border-color: var(--lwc-success, var(--lwc-success, #1f7a38));
     background: var(--lwc-success-soft, #f0fdf4);
     box-shadow: none;
 }

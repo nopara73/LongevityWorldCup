@@ -986,32 +986,74 @@
     // dashboard "I'm already an athlete" opens.
     // Follows whoever is remembered now, so a switch on the picker shows on return.
     let crestAthlete: PlayAthlete | null = null;
+    // An applicant the list doesn't have yet takes the crest the same way,
+    // wearing the review's hourglass: "I'm already an athlete" opens their review.
+    let crestWait: ApplicationWait | null = null;
+    function readCrestWait(): ApplicationWait | null {
+        const flow = requirePlayFlow();
+        return flow.hasSubmittedApplication() && !flow.getSavedSelectedAthleteName()
+            ? window.LwcApplicationWait?.read() ?? null
+            : null;
+    }
+
+    // The review's step, pinned to the ring's edge: the hourglass while waiting,
+    // the trophy once on the first visit after the list has them.
+    function setCrestStep(crest: HTMLElement, icon: string | null, arriving = false): void {
+        crest.querySelector('.play-crest-step')?.remove();
+        if (!icon) return;
+        const step = document.createElement('span');
+        step.className = `play-crest-step${arriving ? ' is-arrived' : ''}`;
+        step.innerHTML = `<i class="fas ${icon}"></i>`;
+        crest.appendChild(step);
+        if (!prefersReducedPlayMotion()) {
+            playAnimate(step, arriving
+                ? [{ opacity: 0, transform: 'scale(0.4) rotate(-20deg)' }, { opacity: 1, transform: 'scale(1.12)', offset: 0.7 }, { opacity: 1, transform: 'none' }]
+                : [{ opacity: 0, transform: 'scale(0.6)' }, { opacity: 1, transform: 'none' }],
+            { duration: arriving ? 300 : 220, delay: 120, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+        }
+    }
+
     function renderRememberedCrest(): void {
         const flow = requirePlayFlow();
         const crest = document.querySelector<HTMLElement>('.play-menu-crest');
         if (!crest || !athleteSelection) return;
         const athlete = athleteSelection.getSavedAthlete();
-        if (athlete === crestAthlete) return;
+        const wait = athlete ? null : readCrestWait();
+        if (athlete === crestAthlete && wait?.name === crestWait?.name && wait?.portrait === crestWait?.portrait) return;
         crestAthlete = athlete;
-        const name = athlete ? flow.getAthleteCanonicalName(athlete) : '';
+        crestWait = wait;
+        const name = athlete ? flow.getAthleteCanonicalName(athlete) : wait?.name || '';
         crest.querySelector('.play-crest-portrait')?.remove();
-        crest.classList.remove('is-remembered');
+        setCrestStep(crest, null);
+        crest.classList.remove('is-remembered', 'is-waiting');
         const button = document.getElementById('continueGameBtn');
         button?.removeAttribute('aria-description');
-        if (!athlete) return;
-        button?.setAttribute('aria-description', flow.getAthleteDisplayName(athlete));
-        if (!athlete.ProfilePic && !athlete.ProfilePicLeaderboardThumb && !athlete.ProfilePicThumb) return;
+        if (!athlete && !wait) return;
+        button?.setAttribute('aria-description', athlete ? flow.getAthleteDisplayName(athlete) : name);
+        const arriving = !!athlete && !!window.LwcApplicationWait?.takeArrival(name);
+        const source = athlete
+            ? (athlete.ProfilePic || athlete.ProfilePicLeaderboardThumb || athlete.ProfilePicThumb ? flow.getAthletePictureImageSrc(athlete) : '')
+            : wait?.portrait || '';
+        if (wait) {
+            crest.classList.add('is-waiting');
+            setCrestStep(crest, 'fa-hourglass-half');
+        }
+        if (!source) {
+            if (arriving) setCrestStep(crest, 'fa-trophy', true);
+            return;
+        }
         const portrait = new Image();
         portrait.className = 'play-crest-portrait';
         portrait.alt = '';
         portrait.decoding = 'async';
         portrait.dataset.athlete = name;
-        portrait.src = flow.getAthletePictureImageSrc(athlete);
+        portrait.src = source;
         portrait.decode().then(() => {
-            if (crestAthlete !== athlete || athleteSelection?.getSavedAthlete() !== athlete
+            if (crestAthlete !== athlete || crestWait !== wait || (athlete && athleteSelection?.getSavedAthlete() !== athlete)
                 || crest.querySelector('.play-crest-portrait') || portrait.naturalWidth < 16 || portrait.naturalHeight < 16) return;
-            crest.appendChild(portrait);
+            crest.insertBefore(portrait, crest.querySelector('.play-crest-step'));
             crest.classList.add('is-remembered');
+            if (arriving) setCrestStep(crest, 'fa-trophy', true);
             if (!prefersReducedPlayMotion()) {
                 playAnimate(portrait, [{ opacity: 0, transform: 'scale(0.94)' }, { opacity: 1, transform: 'none' }],
                     { duration: 260, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
@@ -1026,6 +1068,10 @@
         const rememberedAthlete = requireAthleteSelection().getSavedAthlete();
         if (rememberedAthlete && crestAthlete === rememberedAthlete && window.persistSelectedAthlete(rememberedAthlete)) {
             showPlayPanel('dashboard', { historyMode: 'push' });
+            return;
+        }
+        if (!rememberedAthlete && crestWait && readCrestWait()) {
+            window.location.assign(window.LwcApplicationWait?.href || '/review');
             return;
         }
         showPlayPanel('selection', { historyMode: 'push' });
@@ -1123,7 +1169,8 @@
                     }
                 }
                 renderRememberedCrest();
-                if (rememberedName && !crestAthlete) {
+                // The list decides whether a waiting applicant has arrived.
+                if ((rememberedName || crestWait) && !crestAthlete) {
                     void requireAthleteSelection().loadAthletes({ preload: true, savedSelectionTransition: false })
                         .then(renderRememberedCrest, () => {});
                 }

@@ -5391,16 +5391,49 @@ function updateFilterCounts(state, getMatchingEntries, currentEntries, phoneSear
     }
 }
 
+// An applicant searching for their own name before the list has them finds
+// the row they are waiting for: their face and name at an hourglass rank,
+// opening their review.
+function createWaitingRow(wait) {
+    const href = window.LwcApplicationWait.href;
+    const row = getRuntimeElementById('leaderboardRowTemplate').content.firstElementChild.cloneNode(true);
+    row.classList.add('leaderboard-waiting-row');
+    row.querySelector('.rank').innerHTML = '<i class="fas fa-hourglass-half" aria-hidden="true"></i>';
+    row.querySelector('.pro-badge')?.remove();
+    const portrait = row.querySelector('img.portrait');
+    portrait.src = wait.portrait || defaultProfilePic;
+    portrait.loading = 'eager';
+    const portraitLink = row.querySelector('.athlete-profile-link');
+    portraitLink.href = href;
+    portraitLink.setAttribute('aria-label', wait.name);
+    const name = row.querySelector('.athlete-name');
+    name.href = href;
+    name.removeAttribute('title');
+    name.innerHTML = `<span class="athlete-name-content">${escapeHtml(wait.name)}</span>`;
+    row.querySelector('.age-reduction').textContent = '\u2014';
+    row.addEventListener('click', event => {
+        if (!event.target.closest('a')) window.location.assign(href);
+    });
+    return row;
+}
+
 function displayNoResults(tableBody, anyVisible, query) {
-    const existingMessage = tableBody.querySelector('.no-results');
+    const existingMessage = tableBody.querySelector('.no-results, .leaderboard-waiting-row');
 
     if (anyVisible) {
         existingMessage?.remove();
         return;
     }
-    if (existingMessage) {
+    const wait = query.trim() ? window.LwcApplicationWait?.matches(query) : null;
+    if (existingMessage && existingMessage.classList.contains('leaderboard-waiting-row') !== !!wait) {
+        existingMessage.remove();
+    } else if (existingMessage) {
         const host = existingMessage.querySelector('.no-results-empty-state');
         if (host) window.LwcEmptyState?.decorate(host, query.trim() ? 'search' : 'filter');
+        return;
+    }
+    if (wait) {
+        tableBody.appendChild(createWaitingRow(wait));
         return;
     }
     const noResults = document.createElement('tr');

@@ -544,6 +544,8 @@ function createAthleteSelectionController(
     let directory: PlayAthlete[] = [];
     let athletes: PlayAthlete[] = [];
     let searchDirectory: ReturnType<typeof searchEntry>[] = [];
+    // The applicant this phone is waiting for, findable by name until the list has them.
+    let waitingAthlete: PlayAthlete | null = null;
 
     function searchEntry(athlete: PlayAthlete) {
         const name = getAthleteCanonicalName(athlete);
@@ -802,6 +804,12 @@ function createAthleteSelectionController(
             glyph.className = `fas ${glyphClass} athlete-option-division`;
             meta.append(glyph);
         }
+        if (athlete === waitingAthlete) {
+            item.classList.add("athlete-option--waiting");
+            const wait = document.createElement("i");
+            wait.className = "fas fa-hourglass-half athlete-option-wait";
+            meta.append(wait);
+        }
         if (meta.childElementCount) item.append(meta);
 
         item.addEventListener("pointermove", event => {
@@ -810,6 +818,11 @@ function createAthleteSelectionController(
         item.addEventListener("mousedown", event => event.preventDefault());
         item.addEventListener("click", () => {
             if (!item.hasAttribute("role")) return;
+            // Not on the list yet: their own name opens their review.
+            if (athlete === waitingAthlete) {
+                window.location.assign(window.LwcApplicationWait?.href || "/review");
+                return;
+            }
             selectAthlete(athlete);
             if (options.focusConfirmAfterSelection !== false) focusWithoutScrolling(confirmButton);
         });
@@ -1017,6 +1030,15 @@ function createAthleteSelectionController(
                 directory = data;
                 athletes = directory.filter(isValidSelectedAthlete);
                 searchDirectory = athletes.filter(getAthleteCanonicalName).map(searchEntry);
+                // The day the list has the applicant, PLAY remembers them.
+                const arrived = window.LwcApplicationWait?.settle(athletes.map(athlete =>
+                    [getAthleteCanonicalName(athlete), getAthleteDisplayName(athlete)]));
+                if (arrived && !getSavedSelectedAthleteName()) setLocalItem("selectedAthleteName", arrived);
+                const wait = hasSubmittedApplication() ? window.LwcApplicationWait?.read() : null;
+                waitingAthlete = wait
+                    ? { Name: wait.name, DisplayName: wait.name, Flag: wait.flag, ...(wait.portrait ? { ProfilePic: wait.portrait } : {}) }
+                    : null;
+                if (waitingAthlete) searchDirectory.push(searchEntry(waitingAthlete));
                 const seen = new Set<string>();
                 for (const athlete of athletes) {
                     const name = normalizeAthleteSearch(getAthleteDisplayName(athlete));
