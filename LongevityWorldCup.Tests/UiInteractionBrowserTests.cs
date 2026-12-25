@@ -90,6 +90,23 @@ public sealed class UiInteractionBrowserTests(
                 () => document.activeElement.matches('#athleteLeaderboard tr[aria-current="location"] a.athlete-name')
                     && document.activeElement.getAttribute('href') === '/athlete/michael-lustgarten'
                 """), await FocusDiagnosticsAsync(page));
+            // The rows between the leaders and that athlete fold into one mark
+            // with their count. Opening it continues the board from rank 11.
+            var fold = page.Locator("#athleteLeaderboard tr.leaderboard-fold");
+            Assert.True(await fold.EvaluateAsync<bool>("""
+                fold => {
+                    const shown = row => row && !row.hidden && row.style.display !== 'none';
+                    let before = fold.previousElementSibling;
+                    while (before && !shown(before)) before = before.previousElementSibling;
+                    let after = fold.nextElementSibling;
+                    while (after && !(shown(after) && after.dataset.athleteName)) after = after.nextElementSibling;
+                    return shown(fold) && before?.id === 'rank-10' && fold.textContent === `+${Number(after?.dataset.rank) - 11}`;
+                }
+                """), await FocusDiagnosticsAsync(page));
+            await fold.Locator("button").FocusAsync();
+            await page.Keyboard.PressAsync("Enter");
+            await Assertions.Expect(fold).ToBeHiddenAsync();
+            await Assertions.Expect(page.Locator("#rank-11 a.athlete-name")).ToBeFocusedAsync();
         }
         finally { release.TrySetResult(); }
     }

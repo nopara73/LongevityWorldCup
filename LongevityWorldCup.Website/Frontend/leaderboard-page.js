@@ -1142,15 +1142,70 @@ function syncLeaderboardRankTarget({ scroll = false } = {}) {
 let includePodiumGlobal = true
 let maxAthletesGlobal = Infinity;
 // Someone who starts on a shared profile meets that athlete on the short
-// homepage board behind it, below everyone ahead of them.
-const boardArrivalSlug = new URLSearchParams(window.location.search).has('guessmyage')
+// homepage board behind it: the leaders, then the athlete between their
+// nearest neighbours. Further down the board, the rows between fold into
+// one mark with their count, which opens them in place.
+const boardArrivalNeighbours = 3;
+let boardArrivalSlug = new URLSearchParams(window.location.search).has('guessmyage')
     ? '' : getInitialAthleteSlug().replaceAll('_', '-').toLowerCase();
-function getBoardReach(entries) {
-    if (!boardArrivalSlug || !Number.isFinite(maxAthletesGlobal)) return maxAthletesGlobal;
-    const index = entries.findIndex(({ athlete }) =>
-        athlete?.athleteSlug?.replaceAll('_', '-').toLowerCase() === boardArrivalSlug);
-    return Math.max(maxAthletesGlobal, index + 1);
+let boardArrivalOpen = false;
+let boardFoldRow = null;
+function getBoardArrival(entries, searching) {
+    const top = maxAthletesGlobal;
+    const index = boardArrivalSlug && !searching && Number.isFinite(top) ? entries.findIndex(({ athlete }) =>
+        athlete?.athleteSlug?.replaceAll('_', '-').toLowerCase() === boardArrivalSlug) : -1;
+    if (index < top) return { entries: entries.slice(0, top), folded: 0 };
+    const from = index - boardArrivalNeighbours;
+    const end = index + 1 + boardArrivalNeighbours;
+    // A short gap stays open: its mark would hide little more than it covers.
+    if (boardArrivalOpen || from - top < 5) return { entries: entries.slice(0, end), folded: 0 };
+    return { entries: entries.slice(0, top).concat(entries.slice(from, end)), folded: from - top };
 }
+function getBoardFoldRow(folded) {
+    if (!folded) {
+        if (boardFoldRow) boardFoldRow.hidden = true;
+        return null;
+    }
+    if (!boardFoldRow) {
+        boardFoldRow = document.createElement('tr');
+        boardFoldRow.className = 'leaderboard-fold';
+        boardFoldRow.innerHTML = '<td class="rank-td"><button type="button" class="leaderboard-fold-button"><span class="leaderboard-fold-count" aria-hidden="true"></span></button></td><td colspan="4"></td>';
+        // A press anywhere on the fold opens it; the button carries its name.
+        boardFoldRow.addEventListener('click', openBoardFold);
+    }
+    boardFoldRow.hidden = false;
+    boardFoldRow.querySelector('.leaderboard-fold-count').textContent = `+${folded}`;
+    boardFoldRow.querySelector('button').setAttribute('aria-label', `${folded} more athletes`);
+    return boardFoldRow;
+}
+// The opened rows continue from where the mark was, and focus moves on
+// to the first of them (shown only after a keyboard press).
+function openBoardFold(event) {
+    const fold = boardFoldRow;
+    const first = fold?.previousElementSibling;
+    if (!fold || !first) return;
+    const at = fold.getBoundingClientRect().top;
+    boardArrivalOpen = true;
+    performFilter({ updateUrl: false });
+    let next = first.nextElementSibling;
+    while (next && (next.hidden || next.style.display === 'none')) next = next.nextElementSibling;
+    if (!next) return;
+    const scroller = document.scrollingElement?.scrollHeight > innerHeight ? document.scrollingElement : document.body;
+    scroller.scrollBy({ top: next.getBoundingClientRect().top - at, behavior: 'instant' });
+    const row = next.dataset.athleteName ? next : next.nextElementSibling;
+    row?.querySelector('a.athlete-name')?.focus({ preventScroll: true, focusVisible: event?.detail === 0 });
+}
+// Stepping away from a shared profile and closing on an athlete whose row
+// is folded moves the neighbourhood to them.
+window.LwcBoardArrival = {
+    meet(slug) {
+        const next = String(slug || '').replaceAll('_', '-').toLowerCase();
+        if (!boardArrivalSlug || !next || next === boardArrivalSlug) return false;
+        boardArrivalSlug = next;
+        performFilter({ updateUrl: false });
+        return true;
+    }
+};
 let athleteDialogBoardSequence = [];
 let flagDialogMembers = null;
 let flagFinderField = null;
@@ -4824,7 +4879,8 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     if (orderingSnapshot) closeSearchReason();
     leaderboardOrderingSnapshot = orderingSnapshot ?? { key: filterKey, athletes: athleteResults, entries: cohortEntries, archived, field };
     const matchingEntries = window.LwcLeaderboardOrder.sort(cohortEntries, selectedState.ordering);
-    const visibleEntries = matchingEntries.slice(0, getBoardReach(matchingEntries));
+    const boardArrival = getBoardArrival(matchingEntries, uniqueSearchTerms.length > 0);
+    const visibleEntries = boardArrival.entries;
     updateViewAllAthletesButton(selectedState, matchingEntries.length, !orderingSnapshot, updateUrl, boardGliding, archived.length);
     const updateCounts = () => updateFilterCounts(selectedState, getMatchingEntries,
         archived.length ? matchingEntries.concat(archived) : matchingEntries, phoneSearch);
@@ -4984,6 +5040,15 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         const separatorVisible = tierSeparatorRow && tierSeparatorRow.style.display !== 'none';
         if (separatorVisible && firstAmateurIndex > 0 && firstAmateurIndex < visibleOrdered.length) {
             orderedRows.splice(firstAmateurIndex, 0, tierSeparatorRow);
+        }
+        const foldRow = getBoardFoldRow(boardArrival.folded);
+        const foldAfter = foldRow ? orderedRows.indexOf(rowsByName.get(visibleEntries[maxAthletesGlobal - 1].athlete.name)) : -1;
+        if (foldAfter >= 0) {
+            foldRow.style.display = '';
+            orderedRows.splice(foldAfter + 1, 0, foldRow);
+        } else if (boardFoldRow) {
+            boardFoldRow.hidden = true;
+            boardFoldRow.style.display = 'none';
         }
         let nextRow = tableBody.firstElementChild;
         // Hidden athletes keep their DOM positions. Narrowing a search leaves

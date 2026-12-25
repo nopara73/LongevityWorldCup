@@ -14,6 +14,10 @@
 // the shared motion gate, and prefers-reduced-motion keeps all of it off apart
 // from the scroll and focus return.
 
+interface Window {
+    LwcBoardArrival?: { meet(slug: string): boolean };
+}
+
 (() => {
     const modal = document.getElementById("detailsModal");
     if (!modal) return;
@@ -199,6 +203,7 @@
     let openedWithPage = false;
 
     function settleInto(row: HTMLElement): void {
+        row.parentElement?.querySelectorAll("[aria-current='location']").forEach(other => other.removeAttribute("aria-current"));
         row.setAttribute("aria-current", "location");
         const card = content();
         if (!card || !enabled()) return;
@@ -217,7 +222,8 @@
         const slug = currentSlug();
         const arrived = openedWithPage && !state.returnFocusTo;
         openedWithPage = false;
-        const row = slug !== openerSlug || arrived ? findRow(slug) : null;
+        let row = slug !== openerSlug || arrived ? findRow(slug) : null;
+        if (arrived && !row && window.LwcBoardArrival?.meet(slug)) row = findRow(slug);
         if (row) {
             const link = row.querySelector<HTMLElement>("a.athlete-name") || row.querySelector<HTMLElement>("a.athlete-profile-link");
             if (shown(link)) state.returnFocusTo = link;

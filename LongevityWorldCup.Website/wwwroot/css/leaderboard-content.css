@@ -831,6 +831,53 @@
  .leaderboard table tbody tr{ scroll-margin-top:0; }
  #athleteLeaderboard > table > tbody[data-server-rendered] > tr:target,
  #athleteLeaderboard > table > tbody > tr[aria-current="location"]{ background-color:var(--lwc-accent-soft, rgba(8,118,133,.16)); transition:background-color var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease); }
+ /* The rows between the leaders and an arriving athlete fold into one mark:
+    the rank column runs on dotted through their count, and a press anywhere
+    on the fold opens them in place. */
+ #athleteLeaderboard > table > tbody > tr.leaderboard-fold{
+     min-height:0;
+     padding-block:0;
+     background:transparent;
+     cursor:pointer;
+ }
+ #athleteLeaderboard > table > tbody > tr.leaderboard-fold:hover{ background:transparent; transform:none; box-shadow:none; }
+ #athleteLeaderboard > table > tbody > tr.leaderboard-fold > td{ padding-block:0; border-bottom:0; }
+ #athleteLeaderboard > table > tbody > tr.leaderboard-fold > td.rank-td{
+     background:radial-gradient(circle, color-mix(in srgb, var(--lwc-accent) 70%, transparent) 1.5px, transparent 2px) center 1px / 8px 6px repeat-y;
+ }
+ #athleteLeaderboard .leaderboard-fold-button{
+     display:flex;
+     align-items:center;
+     justify-content:center;
+     width:100%;
+     min-height:3.25rem;
+     padding:0;
+     border:0;
+     background:none;
+     cursor:pointer;
+ }
+ #athleteLeaderboard .leaderboard-fold-count{
+     display:grid;
+     place-items:center;
+     min-width:2.25rem;
+     height:1.75rem;
+     box-sizing:border-box;
+     padding:0 .5rem;
+     border:2px solid var(--lwc-accent);
+     border-radius:var(--lwc-radius-pill, 999px);
+     background:var(--lwc-surface);
+     color:var(--lwc-accent);
+     font:700 .75rem/1 Orbitron, Roboto, sans-serif;
+     letter-spacing:.02em;
+     transition:background-color var(--lwc-duration-fast, 160ms) var(--lwc-ease, ease), color var(--lwc-duration-fast, 160ms) var(--lwc-ease, ease), transform var(--lwc-duration-fast, 160ms) var(--lwc-ease, ease);
+ }
+ #athleteLeaderboard tr.leaderboard-fold:hover .leaderboard-fold-count,
+ #athleteLeaderboard .leaderboard-fold-button:focus-visible .leaderboard-fold-count{ background:var(--lwc-accent); color:var(--lwc-on-accent); }
+ #athleteLeaderboard .leaderboard-fold-button:focus-visible{ outline:none; }
+ #athleteLeaderboard .leaderboard-fold-button:focus-visible .leaderboard-fold-count{ outline:3px solid var(--lwc-accent); outline-offset:2px; }
+ @media (prefers-reduced-motion: no-preference){
+     :root:not([data-lwc-motion="off"]) #athleteLeaderboard tr.leaderboard-fold:hover .leaderboard-fold-count{ transform:scale(1.08); }
+ }
 
  /* =========================
     10) Modal
