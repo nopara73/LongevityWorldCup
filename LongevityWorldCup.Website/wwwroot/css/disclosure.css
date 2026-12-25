@@ -55,10 +55,8 @@
 }
 
 /* ------------------------------------------------------------- flag teams */
-/* JS deals the roster in now; the old one-shot entrance would double it.
-   The panel's own grow (motion.css) runs a touch longer so the faces land. */
+/* The portrait and row animations run inside the final roster height. */
 :root[data-lwc-disclosure] .flag-leaderboard .flag-team[open] .flag-team-athletes { animation: none; }
-:root[data-lwc-disclosure] .flag-leaderboard .flag-team { --lwc-details-duration: 280ms; }
 
 /* The chevron turns with a little overshoot, and presses in. */
 :root[data-lwc-disclosure] .flag-leaderboard .flag-team-chevron {

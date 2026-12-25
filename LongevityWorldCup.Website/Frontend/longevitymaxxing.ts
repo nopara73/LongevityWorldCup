@@ -1122,6 +1122,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         refreshSignupCompletion();
         wireSignInForm();
 
+        // The selector displays a name, but the chosen profile is identified by its slug.
+        const signupDraft = () => JSON.stringify([...new FormData(signupForm), requiredInput("lmxSignupAthlete").dataset.athleteSlug]);
         signupForm.addEventListener("submit", async event => {
             event.preventDefault();
             accessTab = "signup";
@@ -1135,13 +1137,15 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                     timeZoneId: requiredSelect("lmxSignupTimeZone").value,
                     athleteLink: getIdentityAthletePayload("signup")
                 };
+                const submitted = signupDraft();
+                setStatus("lmxSignupStatus", "", false);
                 await postJson(`${API}/signup`, payload);
                 window.LwcSiteStats?.trackGoogleKeyEvent?.("challenge_signup_succeeded");
-                setStatus("lmxSignupStatus", "", false);
-                signupForm.reset();
-                clearAthleteSelector("lmxSignupAthlete");
-                setIdentityMode("signup", "participant");
-                setDefaultTimezone(requiredSelect("lmxSignupTimeZone"));
+                if (signupDraft() !== submitted) {
+                    setStatus("lmxSignupStatus", `Check ${signupEmail} for the link. Your changes haven’t been sent.`, false);
+                    return;
+                }
+                // Edit signup reopens this form, including the selected athlete and timezone.
                 signupSubmitted = true;
                 renderAll();
                 window.LwcCelebrate?.play(document.querySelector("#lmxSignupDonePanel .lmx-card-head"), { level: "rise", tone: "success", delay: 120 });
@@ -1399,6 +1403,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                     }
                 }));
             }
+            await window.LwcTouch?.waitForPress?.();
             // A reply or check-in accepted while this request was pending is newer than its snapshot.
             if (generation !== discussionFeedGeneration || acceptedGeneration !== stateAcceptanceGeneration ||
                 token !== accessToken || discussionMutation) return;
@@ -1863,13 +1868,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return document.querySelector<HTMLInputElement>(`input[name="${identityRadioName(scope)}"]:checked`)?.value === "athlete"
             ? "athlete"
             : "participant";
-    }
-
-    function setIdentityMode(scope: IdentityScope, mode: IdentityMode): void {
-        const value = mode === "athlete" ? "athlete" : "participant";
-        const radio = document.querySelector<HTMLInputElement>(`input[name="${identityRadioName(scope)}"][value="${value}"]`);
-        if (radio) radio.checked = true;
-        updateIdentityScope(scope);
     }
 
     function updateIdentityScope(scope: IdentityScope): void {
@@ -9094,6 +9092,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         athleteDirectoryState = "loading";
         athleteSelectors.forEach(selector => selector.refreshDirectory());
         athleteDirectoryPromise = requestJson("/api/data/athletes", { headers: { "Accept": "application/json" } })
+            .finally(() => window.LwcTouch?.waitForPress?.())
             .then(data => {
                 if (!Array.isArray(data)) throw new Error("Invalid athlete directory");
                 return data;
@@ -10154,21 +10153,6 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (input) input.value = value || "";
     }
 
-    function clearAthleteSelector(id: string): void {
-        const selector = athleteSelectors.get(id);
-        if (selector) {
-            selector.clear();
-            return;
-        }
-
-        const input = optionalInput(id);
-        if (!input) return;
-        input.value = "";
-        delete input.dataset.athleteSlug;
-        delete input.dataset.athleteName;
-        input.setCustomValidity?.("");
-    }
-
     function normalizeAthleteSlug(value: unknown): string {
         let raw = String(value || "").trim();
         if (!raw) return "";
@@ -10725,11 +10709,12 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     }
 
     // The keyboard can shrink the visual viewport while vh stays unchanged.
-    // Keep the search and its selected option together in the visible area.
-    function fitTimeZonePicker(picker: HTMLElement): void {
+    // Fit the picker without returning a manually scrolled list to its highlight.
+    function fitTimeZonePicker(picker: HTMLElement, keyboardOption?: HTMLElement): void {
         const popover = picker.querySelector<HTMLElement>(".lmx-timezone-popover");
         const list = picker.querySelector<HTMLElement>(".lmx-timezone-list");
         if (!popover || !list || popover.hidden || !picker.getClientRects().length) return;
+        const active = keyboardOption ?? window.lwcVisibleOption?.(list);
         const topEdge = Math.max(window.visualViewport?.offsetTop ?? 0, window.lwcPageHeaderInset?.(picker) ?? 0);
         const bottomEdge = window.lwcPopupBottom?.(picker) ?? innerHeight;
         const tight = bottomEdge - topEdge < 144;
@@ -10741,16 +10726,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const box = popover.getBoundingClientRect();
         const delta = box.top < top || box.height > bottom - top ? box.top - top : Math.max(0, box.bottom - bottom);
         if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
-        revealTimeZoneOption(list);
-    }
-
-    function revealTimeZoneOption(list: HTMLElement): void {
-        const active = list.querySelector<HTMLElement>(".lmx-timezone-option.active");
-        if (!active) return;
-        const option = active.getBoundingClientRect();
-        const bounds = list.getBoundingClientRect();
-        const delta = option.top < bounds.top ? option.top - bounds.top : Math.max(0, option.bottom - bounds.bottom);
-        if (delta) list.scrollTop += delta;
+        if (active) window.lwcKeepPanelFocusVisible?.(list, active);
     }
 
     function openTimeZonePicker(picker: HTMLElement): void {
@@ -10892,12 +10868,13 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const next = event.key === "ArrowDown"
             ? (current + 1) % options.length
             : (current - 1 + options.length) % options.length;
-        const active = options[next] ?? null;
+        const active = options[next];
+        if (!active) return;
         setActiveTimeZoneOption(picker, active);
         input?.focus({ preventScroll: true });
         // Restoring the full list from one match can expand the picker
         // between a viewport resize and the first keyboard selection.
-        fitTimeZonePicker(picker);
+        fitTimeZonePicker(picker, active);
     }
 
     function getAvailableTimeZones(current: string): string[] {

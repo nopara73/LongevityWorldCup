@@ -19,6 +19,94 @@ public sealed class InternalToolsDashboardBrowserTests(
     private const string Designer = "/internal/custom-event-designer.html";
 
     [Fact]
+    public async Task Designer_UndoAndRedoLinkKeepTheSurroundingDraftAndPreview()
+    {
+        await using var context = await NewContextAsync(1440, ColorScheme.Light);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(Designer);
+        var editor = page.Locator("#contentInput");
+        await editor.PressAsync("Control+a");
+        await page.Keyboard.TypeAsync("Read results today");
+        await editor.EvaluateAsync("field => field.setSelectionRange(5, 12)");
+        await page.Locator("#insertLinkBtn").ClickAsync();
+        const string linked = "Read [results](https://example.com/) today";
+        Assert.Equal(linked, await editor.InputValueAsync());
+        await page.Keyboard.PressAsync("Control+z");
+        Assert.Equal("Read results today", await editor.InputValueAsync());
+        var preview = page.Locator("#eventContentPreview");
+        await Assertions.Expect(preview).ToHaveTextAsync("Read results today");
+        await Assertions.Expect(preview.Locator("a")).ToHaveCountAsync(0);
+        await page.Keyboard.PressAsync("Control+Shift+z");
+        Assert.Equal(linked, await editor.InputValueAsync());
+        await Assertions.Expect(preview.Locator("a")).ToHaveAttributeAsync("href", "https://example.com/");
+    }
+
+    [Fact]
+    public async Task Designer_UndoMentionCompletionRecoversTheTypedQuery()
+    {
+        await using var context = await NewContextAsync(390, ColorScheme.Light);
+        var page = await context.NewPageAsync();
+        await page.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """[{"AthleteSlug":"team-ada","Name":"Ada"}]"""
+        }));
+        await page.GotoAsync(Designer);
+        await page.WaitForFunctionAsync("() => athleteMentionIndex.has('team-ada')");
+        var editor = page.Locator("#titleInput");
+        await editor.FillAsync("Welcome ");
+        await page.Locator("#insertMentionBtn").ClickAsync();
+        await page.Keyboard.TypeAsync("team");
+        await editor.PressAsync("Enter");
+        Assert.Equal("Welcome [mention](team-ada)", await editor.InputValueAsync());
+        await editor.PressAsync("Control+z");
+        Assert.Equal("Welcome [mention](team)", await editor.InputValueAsync());
+        await editor.PressAsync("Control+Shift+z");
+        await Assertions.Expect(page.Locator("#eventTitlePreview")).ToHaveTextAsync("Welcome Ada");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Designer_LateDirectoryOnlyOffersMatchesForAnActiveMention(bool dismiss)
+    {
+        await using var context = await NewContextAsync(390, ColorScheme.Light);
+        var page = await context.NewPageAsync();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/api/data/athletes", async route =>
+        {
+            await release.Task;
+            await route.FulfillAsync(new()
+            {
+                ContentType = "application/json",
+                Body = """[{"AthleteSlug":"team-ada","Name":"Ada"},{"AthleteSlug":"team-ben","Name":"Ben"}]"""
+            });
+        });
+        var editor = page.Locator("#contentInput");
+        try
+        {
+            await page.GotoAsync(Designer, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await page.Locator("#titleInput").FillAsync("Welcome [mention](team-a");
+            await editor.FillAsync("Thanks [mention](team-b");
+            if (dismiss) await editor.PressAsync("Escape");
+        }
+        finally { release.TrySetResult(); }
+
+        if (dismiss)
+        {
+            await page.WaitForFunctionAsync("() => athleteMentionIndex.has('team-ben')");
+            await Assertions.Expect(page.Locator("#mentionSuggestions")).ToBeHiddenAsync();
+            return;
+        }
+
+        var option = page.Locator("#mentionSuggestions .mention-option");
+        await Assertions.Expect(option).ToHaveAttributeAsync("data-slug", "team-ben");
+        await editor.PressAsync("Enter");
+        await Assertions.Expect(editor).ToHaveValueAsync("Thanks [mention](team-ben)");
+        await Assertions.Expect(page.Locator("#eventContentPreview")).ToHaveTextAsync("Thanks Ben");
+    }
+
+    [Fact]
     public async Task Designer_MentionKeyboardSelectionLetsYouContinueWritingAndTabAway()
     {
         await using var context = await NewContextAsync(1440, ColorScheme.Light);
@@ -644,13 +732,22 @@ public sealed class InternalToolsDashboardBrowserTests(
         await Assertions.Expect(page.Locator(".stats-page")).ToHaveAttributeAsync("aria-busy", "false");
         await WaitForFiniteAnimationsAsync(page);
 
-        // A short scroll can be smaller than the change in the sticky header's height.
+        // Changing the header's height must not move a click target between press and release.
+        Task<double> ContentTopAsync() => page.Locator("#statsTabs").EvaluateAsync<double>(
+            "tabs => tabs.getBoundingClientRect().top + scrollY");
+        var contentTop = await ContentTopAsync();
         await page.EvaluateAsync("scrollTo({ top: 48, behavior: 'instant' })");
         var header = page.Locator(".stats-header");
         await Assertions.Expect(header).ToHaveAttributeAsync("data-condensed", "");
         await WaitForFiniteAnimationsAsync(page, ".stats-header, .stats-header *");
         Assert.Equal(48, await page.EvaluateAsync<int>("scrollY"));
         await Assertions.Expect(header).ToHaveAttributeAsync("data-condensed", "");
+        Assert.Equal(contentTop, await ContentTopAsync());
+
+        await page.EvaluateAsync("scrollTo({ top: 0, behavior: 'instant' })");
+        await Assertions.Expect(header).Not.ToHaveAttributeAsync("data-condensed", "");
+        await WaitForFiniteAnimationsAsync(page, ".stats-header, .stats-header *");
+        Assert.Equal(contentTop, await ContentTopAsync());
     }
 
     [Fact]

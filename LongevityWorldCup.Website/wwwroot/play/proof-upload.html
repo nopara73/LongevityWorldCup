@@ -589,10 +589,11 @@
                 grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
             }
 
+            /* Wide enough for a marker's name and its entered value on one line. */
             body:is(.proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-workspace #biomarker-checklist {
-                flex: 1 0 17rem;
+                flex: 1 0 22rem;
                 width: auto;
-                max-width: 20rem;
+                max-width: 27rem;
                 margin: 0;
             }
         }
@@ -664,13 +665,14 @@
             <div class="options-container proof-upload-primary-action flow-action-stack" data-aos="fade" data-aos-duration="700" data-aos-delay="450">
                 <input type="file" id="proofPicInput" accept="image/*,application/pdf,.heic,.heif,.pdf" style="display: none;" multiple>
                 <input type="file" id="proofCameraInput" accept="image/*,.heic,.heif" capture="environment" style="display: none;">
-                <button type="button" id="takeProofPhotoButton" class="option-button flow-action flow-action--secondary camera-capture-action">
+                <button type="button" id="takeProofPhotoButton" class="option-button flow-action flow-action--secondary camera-capture-action" aria-describedby="proofUploadError">
                     <span class="flow-action__label">Take proof photo</span><i class="fa fa-camera" aria-hidden="true"></i>
                 </button>
                 <span class="upload-choice-divider" aria-hidden="true">or</span>
-                <button type="button" id="uploadProofButton" class="option-button green flow-action">
+                <button type="button" id="uploadProofButton" class="option-button green flow-action" aria-describedby="proofUploadError">
                     <span class="flow-action__label">Upload proofs</span><i class="fa fa-file-upload" aria-hidden="true"></i>
                 </button>
+                <span id="proofUploadError" class="error-message upload-problem" aria-live="polite" hidden></span>
             </div>
         </div>
 
@@ -680,8 +682,8 @@
             <div id="biomarker-checklist"></div>
         </div>
 
-        <div class="options-container proof-upload-final-actions flow-action-stack flow-action-stack--hide-disabled-primary" data-flow-dock="auto" data-flow-dock-inline-back-first data-flow-dock-max-height-ratio="0.4" data-flow-dock-when="body.proof-upload-has-proofs, body.proof-upload-preparing" data-aos="fade" data-aos-duration="700" data-aos-delay="450">
-            <button type="button" class="option-button back-button flow-action flow-action--secondary flow-action--icon-left" onclick="window.navigateToFlowDestination('/dashboard')">
+        <div class="options-container proof-upload-final-actions flow-action-stack flow-action-stack--hide-disabled-primary" data-flow-dock="auto" data-flow-dock-inline-back-first data-flow-dock-max-height-ratio="0.3" data-flow-dock-when="body.proof-upload-has-proofs, body.proof-upload-preparing" data-aos="fade" data-aos-duration="700" data-aos-delay="450">
+            <button type="button" class="option-button back-button flow-action flow-action--secondary flow-action--icon-left" aria-describedby="proofUploadError" onclick="window.returnFromProofs ? window.returnFromProofs() : window.navigateToFlowDestination('/dashboard')">
                 <i class="fas fa-arrow-left" aria-hidden="true"></i><span class="flow-action__label">Back</span>
             </button>
             <button id="submitButton" type="submit" class="option-button green flow-action"><span class="flow-action__label">Submit new results</span><i class="fa fa-rocket" aria-hidden="true"></i></button>
@@ -707,6 +709,7 @@
         }
 
         let proofPics = [];
+        let proofReturn = null;
         let isResultUploadSubmitting = false;
         const PENDING_PAYMENT_OFFER_KEY = 'pendingPaymentOffer';
         const PENDING_PAYMENT_INVOICE_KEY = 'pendingPaymentInvoice';
@@ -798,6 +801,12 @@
             removeSessionItem('chronoPhenoDifference');
             removeSessionItem('chronoBortzDifference');
             removeSessionItem('biomarkerDraftKey');
+            removeSessionItem('biomarkerSheet');
+            removeSessionItem('bioageResultPath');
+            removeSessionItem('proofPagesReturn');
+            removeSessionItem('proofReturn');
+            removeSessionItem('proofTrackerTicks');
+            removeSessionItem('bioageResumeResult');
         }
 
         function clearCompletedBioageState() {
@@ -841,10 +850,13 @@
 
             if (!requiredKeys) return hasStoredBiomarkerValues(biomarkerData);
 
-            return biomarkerData
-                && Array.isArray(biomarkerData.Biomarkers)
-                && biomarkerData.Biomarkers.every(entry => entry
-                    && requiredKeys.every(key => hasStoredBiomarkerValue(entry[key])));
+            // Proofs still cover only the new values. A score can also use
+            // approved measurements for this athlete on the exact draw date.
+            const approved = Array.isArray(athlete?.Biomarkers) ? athlete.Biomarkers : [];
+            return biomarkerData && Array.isArray(biomarkerData.Biomarkers)
+                && biomarkerData.Biomarkers.every(entry => entry && hasStoredBiomarkerDate(entry.Date)
+                    && requiredKeys.every(key => hasStoredBiomarkerValue(entry[key])
+                        || approved.some(previous => previous?.Date === entry.Date && hasStoredBiomarkerValue(previous[key]))));
         }
 
         function hasStoredBiomarkerValue(value) {
@@ -975,6 +987,7 @@
         async function finishResultSubmission(submitResult, submissionContext) {
             window.LwcInitialView.hold();
             await window.clearProofRedactionDraft?.('result:' + (submissionContext.applicantName || athlete.Name));
+            proofReturn?.finish();
             const checkoutLink = window.getApplicationCheckoutLink(submitResult);
             const invoiceId = getInvoiceId(submitResult);
             const paymentRequired = isPaymentRequired(submitResult);
@@ -1091,7 +1104,10 @@
                 redactionScope: 'result:' + athlete.Name,
                 cameraButton: takeProofPhotoButton,
                 cameraInput: proofCameraInput,
-                hasUnsubmittedProofs: () => proofPics.length > 0
+                resultReturn: proofReturn,
+                shouldWarnBeforeLeaving: () => proofReturn
+                    ? proofReturn.hasUnsubmittedProofs() && (isResultUploadSubmitting || !proofReturn.canReload())
+                    : proofPics.length > 0
             });
         }
 
@@ -1099,6 +1115,18 @@
 
         document.addEventListener('DOMContentLoaded', () => window.LwcInitialView.run(async function () {
             await waitForPageModules();
+
+            const draftKey = getSessionItem('biomarkerDraftKey');
+            if (draftKey && !draftKey.includes(':update:' + encodeURIComponent(athlete.Name) + ':')) {
+                // A new entrant's result still belongs to /apply. Only discard
+                // an update that is tied to a different selected athlete.
+                if (draftKey.includes(':update:')) {
+                    window.proofRecovery?.discard();
+                    clearStoredBiomarkerHandoff();
+                }
+                window.navigateToFlowDestination('/dashboard');
+                return;
+            }
 
             const pendingSubmission = window.getPendingApplicationSubmission('result-upload');
             if (pendingSubmission) {
@@ -1128,6 +1156,8 @@
             const proofCameraInput = document.getElementById('proofCameraInput');
             const proofImageContainer = document.getElementById('proofImageContainer');
             const biomarkerChecklistContainer = document.getElementById('biomarker-checklist');
+
+            proofReturn = await window.prepareResultProofs?.(athlete.Name, proofPics, biomarkerChecklistContainer, submitButton);
 
             setupProofUploadControls(
                 submitButton,
@@ -1159,7 +1189,8 @@
                     biomarkerData,
                     chronoPhenoDifference,
                     chronoBortzDifference);
-                if (bioageClock === 'pheno') chronoBortzDifference = null;
+                const completeBortz = hasCompleteSubmittedBiomarkerValues(biomarkerData, 'bortz');
+                if (bioageClock === 'pheno' && !completeBortz) chronoBortzDifference = null;
                 const isLegacyUnclockedResult = !bioageClock
                     && getSessionItem('bioageClock') === null
                     && chronoPhenoDifference === null
@@ -1167,7 +1198,7 @@
                     && hasStoredBiomarkerValues(biomarkerData);
                 // The source form identifies the draft. Each clock qualifies independently.
                 const scoresMatch = (chronoPhenoDifference !== null) === hasCompleteSubmittedBiomarkerValues(biomarkerData, 'pheno')
-                    && (chronoBortzDifference !== null) === hasCompleteSubmittedBiomarkerValues(biomarkerData, 'bortz');
+                    && (chronoBortzDifference !== null) === completeBortz;
                 if ((!isLegacyUnclockedResult && (!bioageClock || !scoresMatch))
                     || !biomarkerData?.Biomarkers?.length || !hasStoredBiomarkerDates(biomarkerData)
                     || !hasStoredBiomarkerValues(biomarkerData)) {
@@ -1273,7 +1304,14 @@
                         });
                     });
             });
-            if (isValidSelectedAthlete(athlete)) window.LwcInitialView.complete();
+            if (isValidSelectedAthlete(athlete)) {
+                window.LwcInitialView.complete();
+                if (proofPics.length) {
+                    const first = proofImageContainer.querySelector('.proof-page-preview');
+                    first?.focus({ preventScroll: true });
+                    first?.scrollIntoView({ block: 'center', behavior: 'instant' });
+                }
+            }
         }));
 
         function setSubmitButtonLabel() {

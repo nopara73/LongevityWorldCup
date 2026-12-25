@@ -1893,11 +1893,22 @@
     function wireFeel(): void {
         // The filter band tucks into a slim bar once the page scrolls.
         const header = document.querySelector<HTMLElement>(".stats-header");
-        if (header) {
+        const page = header?.parentElement;
+        if (header && page) {
             let ticking = false;
             const update = (): void => {
                 ticking = false;
-                header.toggleAttribute("data-condensed", window.scrollY > 24);
+                const condensed = window.scrollY > 24;
+                if (header.hasAttribute("data-condensed") === condensed) return;
+
+                // Reserve the expanded row before the sticky filters reflow. Otherwise a
+                // sample can move out from under the pointer between press and release.
+                if (condensed && getComputedStyle(header).position === "sticky") {
+                    page.style.setProperty("--stats-header-space", `${header.getBoundingClientRect().height}px`);
+                } else {
+                    page.style.removeProperty("--stats-header-space");
+                }
+                header.toggleAttribute("data-condensed", condensed);
             };
             window.addEventListener("scroll", () => {
                 if (ticking) return;
@@ -1952,11 +1963,10 @@
                 if (tab === trafficOverviewTab) picker.open = false;
                 selectedDecision = null;
                 state.tab = tab;
-                if (tab === challengeDiagnosticsTab) state.selectedFlow = "challenge";
                 if (tab === onboardingDiagnosticsTab && state.selectedFlow === "challenge") state.selectedFlow = "pheno";
                 state.selectedFilter = null;
                 state.selectedSession = null;
-                state.selectedLabel = `${tab} / all events`;
+                state.selectedLabel = "all events";
                 placeTabIndicator();
                 if (dashboardLoadState === "unavailable" || needsDiagnosticEventReload()) loadDashboard();
                 else void travel(() => {
@@ -2213,7 +2223,9 @@
             state.selectedSession = null;
         const session = state.selectedSession || selected[0]?.sessionHash;
         el("drilldownTitle").textContent = state.selectedLabel || "Drilldown";
-        el("drilldownBreadcrumb").textContent = `${state.tab} / ${flowLabel(state.selectedFlow)} / ${state.selectedLabel || "all events"}`;
+        const flow = state.tab === onboardingDiagnosticsTab && !action ? state.selectedFlow : state.flow;
+        el("drilldownBreadcrumb").textContent = [state.tab, flow === "all" ? "" : flowLabel(flow), state.selectedLabel || "all events"]
+            .filter(Boolean).join(" / ");
         renderSummary(selected);
         renderSamples(selected);
         renderTimeline(session, action?.events ?? state.events);
@@ -2307,7 +2319,7 @@
         }
         if (tab === challengeDiagnosticsTab) return events.filter(e => e.flow === "challenge");
         if (tab === reliabilityDiagnosticsTab) return frictionEvents(events);
-        if (tab === reviewDiagnosticsTab) return events.filter(e => e.flow === "application" || /application|payment|review/.test(e.eventName));
+        if (tab === reviewDiagnosticsTab) return events.filter(e => e.flow === "application" || /(?:^|_)(?:application|payment|review)(?:_|$)/.test(e.eventName));
         if (tab === publicEventsDiagnosticsTab) return events.filter(e => /event|highlight|athlete_profile|league/.test(e.eventName));
         return events;
     }

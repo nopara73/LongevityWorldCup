@@ -344,12 +344,13 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
         var before = Assert.IsType<LocatorBoundingBoxResult>(await bell.BoundingBoxAsync());
         await page.Mouse.MoveAsync(before.X + before.Width / 2, before.Y + before.Height / 2);
         await page.Mouse.DownAsync();
-        // The calendar disappears while the press is held. Neither the heading
-        // width nor the deferred opening scroll may move the bell out from under it.
+        // The data can arrive during the press, but the feed waits for the click to render.
         var feed = await pendingFeed.Task.WaitAsync(TimeSpan.FromSeconds(15));
         await feed.FulfillAsync(new() { ContentType = "application/json", Body = "[]" });
-        await page.Locator(".events-empty-row").WaitForAsync();
+        await page.EvaluateAsync("async () => { await Promise.all([window.getSharedEvents(), window.getSharedAthletes()]); }");
         await page.Clock.FastForwardAsync(600);
+        var emptyRow = page.Locator(".events-empty-row");
+        await Assertions.Expect(emptyRow).ToHaveCountAsync(0);
         var after = Assert.IsType<LocatorBoundingBoxResult>(await bell.BoundingBoxAsync());
         Assert.InRange(Math.Abs(before.X - after.X), 0, 0.5);
         Assert.InRange(Math.Abs(before.Y - after.Y), 0, 0.5);
@@ -362,6 +363,7 @@ public sealed class WebPushBrowserTests(PlaywrightBrowserFixture browserFixture,
             && response.Url.EndsWith("/api/web-push/subscribe", StringComparison.Ordinal));
         Assert.True(response.Ok);
         await response.FinishedAsync();
+        await Assertions.Expect(emptyRow).ToBeVisibleAsync();
         await Assertions.Expect(bell).ToHaveAttributeAsync("aria-pressed", "true");
     }
 
