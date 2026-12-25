@@ -1936,10 +1936,8 @@
             const { target, start, end } = activeMentionContext;
             // The toolbar supplies the closing parenthesis. A typed mention may not have one yet.
             const afterMention = target.value[end] === ")" ? end + 1 : end;
-            target.setRangeText(item.slug + ")", start, afterMention, "end");
-            target.focus();
+            replaceEditorText(target, start, afterMention, item.slug + ")");
             closeMentionSuggestions();
-            target.dispatchEvent(new Event("input", { bubbles: true }));
         }
 
         function renderMentionSuggestions(matches) {
@@ -2440,6 +2438,17 @@
             }
         }
 
+        function replaceEditorText(target, start, end, text) {
+            target.focus();
+            target.setSelectionRange(start, end);
+            // Keep toolbar edits and mention completions in the browser's undo history.
+            try {
+                if (document.execCommand("insertText", false, text)) return;
+            } catch { /* Native insertion is unavailable. */ }
+            target.setRangeText(text, start, end, "end");
+            target.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+
         function insertSnippet(prefix, fallbackText, suffix, selectionStartOffset, selectionEndOffset) {
             const target = activeEditor ?? contentInput;
             const start = target.selectionStart ?? target.value.length;
@@ -2448,13 +2457,12 @@
             const innerText = selectedText || fallbackText;
             const inserted = `${prefix}${innerText}${suffix}`;
 
-            target.value = `${target.value.slice(0, start)}${inserted}${target.value.slice(end)}`;
-            target.focus();
+            replaceEditorText(target, start, end, inserted);
 
             const nextSelectionStart = start + selectionStartOffset(prefix, innerText);
             const nextSelectionEnd = start + selectionEndOffset(prefix, innerText);
             target.setSelectionRange(nextSelectionStart, nextSelectionEnd);
-            target.dispatchEvent(new Event("input", { bubbles: true }));
+            updateMentionSuggestions(target);
         }
 
         function insertBold() {
@@ -2472,13 +2480,11 @@
             const selectedText = target.value.slice(start, end) || "label";
             const inserted = `[${selectedText}](https://example.com/)`;
 
-            target.value = `${target.value.slice(0, start)}${inserted}${target.value.slice(end)}`;
-            target.focus();
+            replaceEditorText(target, start, end, inserted);
 
             const urlStart = start + selectedText.length + 3;
             const urlEnd = urlStart + "https://example.com/".length;
             target.setSelectionRange(urlStart, urlEnd);
-            target.dispatchEvent(new Event("input", { bubbles: true }));
         }
 
         function insertMention() {

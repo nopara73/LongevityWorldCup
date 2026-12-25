@@ -19,6 +19,53 @@ public sealed class InternalToolsDashboardBrowserTests(
     private const string Designer = "/internal/custom-event-designer.html";
 
     [Fact]
+    public async Task Designer_UndoAndRedoLinkKeepTheSurroundingDraftAndPreview()
+    {
+        await using var context = await NewContextAsync(1440, ColorScheme.Light);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(Designer);
+        var editor = page.Locator("#contentInput");
+        await editor.PressAsync("Control+a");
+        await page.Keyboard.TypeAsync("Read results today");
+        await editor.EvaluateAsync("field => field.setSelectionRange(5, 12)");
+        await page.Locator("#insertLinkBtn").ClickAsync();
+        const string linked = "Read [results](https://example.com/) today";
+        Assert.Equal(linked, await editor.InputValueAsync());
+        await page.Keyboard.PressAsync("Control+z");
+        Assert.Equal("Read results today", await editor.InputValueAsync());
+        var preview = page.Locator("#eventContentPreview");
+        await Assertions.Expect(preview).ToHaveTextAsync("Read results today");
+        await Assertions.Expect(preview.Locator("a")).ToHaveCountAsync(0);
+        await page.Keyboard.PressAsync("Control+Shift+z");
+        Assert.Equal(linked, await editor.InputValueAsync());
+        await Assertions.Expect(preview.Locator("a")).ToHaveAttributeAsync("href", "https://example.com/");
+    }
+
+    [Fact]
+    public async Task Designer_UndoMentionCompletionRecoversTheTypedQuery()
+    {
+        await using var context = await NewContextAsync(390, ColorScheme.Light);
+        var page = await context.NewPageAsync();
+        await page.RouteAsync("**/api/data/athletes", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = """[{"AthleteSlug":"team-ada","Name":"Ada"}]"""
+        }));
+        await page.GotoAsync(Designer);
+        await page.WaitForFunctionAsync("() => athleteMentionIndex.has('team-ada')");
+        var editor = page.Locator("#titleInput");
+        await editor.FillAsync("Welcome ");
+        await page.Locator("#insertMentionBtn").ClickAsync();
+        await page.Keyboard.TypeAsync("team");
+        await editor.PressAsync("Enter");
+        Assert.Equal("Welcome [mention](team-ada)", await editor.InputValueAsync());
+        await editor.PressAsync("Control+z");
+        Assert.Equal("Welcome [mention](team)", await editor.InputValueAsync());
+        await editor.PressAsync("Control+Shift+z");
+        await Assertions.Expect(page.Locator("#eventTitlePreview")).ToHaveTextAsync("Welcome Ada");
+    }
+
+    [Fact]
     public async Task Designer_MentionKeyboardSelectionLetsYouContinueWritingAndTabAway()
     {
         await using var context = await NewContextAsync(1440, ColorScheme.Light);
