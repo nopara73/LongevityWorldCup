@@ -1720,7 +1720,8 @@ const eventsPageAssets = document.currentScript.dataset;
 
     // Hovering (or pressing and holding) a name previews the athlete.
     const athletePreview = (function(){
-        const SELECTOR = '.events-board a[href*="/athlete/"]:not(.badge-clickable):not(.placement-link)';
+        // The profile dialog opens a named athlete in place instead of previewing them.
+        const SELECTOR = '.events-board:not(#athleteHighlights .events-board) a[href*="/athlete/"]:not(.badge-clickable):not(.placement-link)';
         let card = null, anchor = null, showTimer = 0, hideTimer = 0, pressTimer = 0, leaveTimer = 0;
         let pendingPreview = null;
         let pressing = false, pressStart = null, suppressClickFor = null;
@@ -1980,7 +1981,7 @@ const eventsPageAssets = document.currentScript.dataset;
     // carries over to where the profile's portrait appears.
     document.addEventListener('lwc:athlete-dialog-before-open', event => {
         const link = event.target;
-        if (!(link instanceof Element) || !link.closest('.events-board, .shared-highlight')) return;
+        if (!(link instanceof Element) || !link.closest('.events-board, .shared-highlight') || link.closest('#athleteHighlights')) return;
         const slug = slugifyLocal(normalizeLinkId(event.detail?.athleteSlug || slugFromAthleteLink(link)));
         const row = link.closest('tr, .shared-highlight');
         const source = athletePreview.portraitFor(slug)
@@ -2155,7 +2156,10 @@ const eventsPageAssets = document.currentScript.dataset;
         const requestedEventId = requested?.id;
         const homepage=!!tbody.closest('#events-root-index');
         const profile=!!tbody.closest('#events-embed-root');
-        const inDialog=profile && window.frameElement?.closest('#detailsModal');
+        const inDialog=profile && !!(window.frameElement?.closest('#detailsModal') || tbody.closest('#detailsModal'));
+        // In the dialog each stamp opens its highlight among the athlete's own on /events.
+        const storyHref=inDialog && !window.frameElement && athletePageTargetSlug
+            ? id => `/events?athlete=${encodeURIComponent(normalizeLinkId(slugifyLocal(athletePageTargetSlug)))}&event=${encodeURIComponent(id)}` : null;
         if (chapters) table._joinedRows = [];
         const timelineRows = [...table.querySelectorAll('tr.main-row')];
         const restoredFeed = !timelineRows.length && performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
@@ -2238,7 +2242,8 @@ const eventsPageAssets = document.currentScript.dataset;
             : iso => esc(formatListDate(new Date(iso), dateFormats));
         function renderRow(r, idx, tr) {
             const occurredAt = r.displayOccurredAt || r.occurredAt;
-            const dateLabel = occurredAt ? formatRowDate(occurredAt) : "";
+            const stamp = occurredAt ? formatRowDate(occurredAt) : "";
+            const dateLabel = stamp && storyHref && r.id ? `<a class="event-stamp-link" href="${esc(storyHref(r.id))}">${stamp}</a>` : stamp;
             const rel = (r.type === EVENT_TYPE.Joined && occurredAt)
                 ? `<span class="event-rel" data-rel-at="${esc(occurredAt)}">${relativeDayLabel(occurredAt)}</span>`
                 : "";
@@ -3283,6 +3288,40 @@ const eventsPageAssets = document.currentScript.dataset;
         return normalizeLinkId(slugifyLocal(s));
     }
 
+    // An athlete's Highlights carry their name and face, the way flag and
+    // league boards carry theirs, with the whole timeline one tap away.
+    const boardTitle={ text: null, document: null };
+    function nameAthleteBoard(slug, athlete){
+        const heading=document.querySelector('.event-board-heading');
+        const title=heading?.querySelector('#eventBoardTitle');
+        if(!title) return;
+        boardTitle.text??=title.textContent.trim();
+        boardTitle.document??=document.title;
+        heading.classList.toggle('is-athlete-board', !!slug);
+        if(!slug){
+            if(title.querySelector('.event-board-athlete')){
+                title.textContent=boardTitle.text;
+                document.title=boardTitle.document;
+            }
+            return;
+        }
+        if(title.dataset.athlete===slug) return;
+        title.dataset.athlete=slug;
+        const name=athleteName(athlete)||slug;
+        const pic=athletePic(athlete);
+        const portrait=pic
+            ? `<img src="${esc(pic)}" alt="" data-lwc-image-role="athlete" data-athlete-name="${esc(name)}" decoding="async">`
+            : `<span class="avatar-fallback">${esc(initialsFromName(name))}</span>`;
+        title.innerHTML=`<a class="event-board-kicker" href="/events">${esc(boardTitle.text)}</a>`
+            +`<span class="event-board-athlete"><a class="event-board-athlete-name" href="${esc(makeAthleteUrlFromSlug(slug))}">`
+            +`<span class="event-board-athlete-portrait">${portrait}</span><span class="event-board-athlete-text">${esc(name)}</span></a>`
+            +`<a class="event-board-athlete-clear" href="/events" aria-label="${esc(boardTitle.text)}" title="${esc(boardTitle.text)}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></a></span>`;
+        title.querySelector('img')?.addEventListener('error', event => {
+            event.target.replaceWith(Object.assign(document.createElement('span'), { className: 'avatar-fallback', textContent: initialsFromName(name) }));
+        }, { once: true });
+        document.title=`${name} · ${boardTitle.document}`;
+    }
+
     window.loadEventsTable=function(maxRows=null,showViewAll=true,athleteId=null,linkNames=true,options=null){
         const feed = window.document.querySelector('main.event-board-page');
         if (feed && !feed.hasAttribute('data-lwc-refresh-ready')) {
@@ -3362,17 +3401,25 @@ const eventsPageAssets = document.currentScript.dataset;
                 }
             })();
 
-            const target=targetArg || targetPath || targetParentPath;
+            // /events?athlete=… keeps the whole timeline, narrowed to one athlete's story.
+            const boardPage=!!root?.closest('.event-board-page');
+            const pageAthlete=(function(){
+                if(targetArg || !boardPage) return "";
+                const slug=normalizeIncomingAthleteId(new URLSearchParams(window.location.search).get('athlete'));
+                return slug && athletesIndex.has(slug) ? slug : "";
+            })();
+            const target=targetArg || pageAthlete || targetPath || targetParentPath;
 
-            allowBadgeClicks = !target;
+            allowBadgeClicks = !target || !!pageAthlete;
 
-            if(root) root.classList.toggle('athlete-scroll', !!target);
+            if(root) root.classList.toggle('athlete-scroll', !!target && !pageAthlete);
 
             athletePageTargetSlug = target || null;
-            openLinksInNewTab = !!target;
+            openLinksInNewTab = !!target && !pageAthlete && !options?.sameTab;
 
             const mode = target ? "athlete" : (n!==null ? "highlights" : "viewAll");
-            const fullTimeline = mode === "viewAll" && !!root?.closest('.event-board-page');
+            const fullTimeline = (mode === "viewAll" || !!pageAthlete) && boardPage;
+            if (boardPage) nameAthleteBoard(pageAthlete, athletesIndex.get(pageAthlete));
 
             if(target){
                 const restored = restoredProfileRows(rows, target);
@@ -3477,6 +3524,15 @@ const eventsPageAssets = document.currentScript.dataset;
 
             rows = groupAthleteBursts(rows, 60000, fullTimeline);
 
+            // A profile tells its story by its latest moments and its first one;
+            // the rest wait on /events.
+            if (options?.story && target) {
+                const { head, tail } = options.story;
+                const hidden = rows.length > head + tail + 1 ? rows.length - head - tail : 0;
+                if (hidden) rows = rows.slice(0, head).concat(rows.slice(-tail));
+                if (root) root.dataset.storyHidden = String(hidden);
+            }
+
             // Only a full set of distinct highlights is prefix-stable. On a
             // sparse feed the requested count changes which repeats are chosen.
             const initialFit = !live && mode === 'highlights' && options?.initialFit
@@ -3488,7 +3544,7 @@ const eventsPageAssets = document.currentScript.dataset;
             if (!live || snapshot === null || snapshot !== loadRoot._chapterSnapshot) {
                 renderRows(rows,athletesIndex,!!linkNames,{
                     snapshotFor, requested,
-                    seenBefore: fullTimeline ? readSeenAt(mode) : 0,
+                    seenBefore: fullTimeline ? readSeenAt(pageAthlete ? "viewAll" : mode) : 0,
                     seenMode: (!live && mode !== "athlete") ? mode : null,
                     layoutOnly: !!options?.layoutOnly && !live,
                     fitRows: initialFit?.measure,
@@ -3498,9 +3554,9 @@ const eventsPageAssets = document.currentScript.dataset;
             } else if (fullTimeline) {
                 updateHighlightFlags(loadRoot.querySelector('table')._joinedRows, athletesIndex);
             }
-            if (mode !== "athlete") {
+            if (mode !== "athlete" || pageAthlete) {
                 feedLoads.set(loadKey, [initialFit ? rows.length : maxRows, showViewAll, athleteId, linkNames, options && { ...options, live: false }]);
-                if (live) writeSeenAt(mode, rows.reduce((max, r) => Math.max(max, +new Date(r.occurredAt || 0) || 0), 0));
+                if (live && !pageAthlete) writeSeenAt(mode, rows.reduce((max, r) => Math.max(max, +new Date(r.occurredAt || 0) || 0), 0));
             }
             if(mode === "highlights"){
                 window.__homepageLastRenderIds = rows.map(r => r && r.id ? String(r.id) : '').filter(Boolean);

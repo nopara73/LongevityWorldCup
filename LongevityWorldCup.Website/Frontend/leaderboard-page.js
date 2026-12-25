@@ -2578,7 +2578,7 @@ function setProfileProBadge(badge, isPro) {
 }
 
 function ensureAthleteModalDeferredSections() {
-    if (getRuntimeElementById('events-frame') && getRuntimeElementById('athlete-biomarkers') && getRuntimeElementById('athlete-proofs')) {
+    if (getRuntimeElementById('athleteHighlights') && getRuntimeElementById('athlete-biomarkers') && getRuntimeElementById('athlete-proofs')) {
         return;
     }
 
@@ -2587,37 +2587,6 @@ function ensureAthleteModalDeferredSections() {
     if (!modalContent || !template) return;
 
     modalContent.appendChild(template.content.cloneNode(true));
-
-    if (typeof window.__sendThemeToEventsFrame === 'function') {
-        const frame = getRuntimeElementById('events-frame');
-        if (frame && !frame.dataset.themeBound) {
-            frame.addEventListener('load', function () {
-                window.__sendThemeToEventsFrame(frame);
-            });
-            frame.dataset.themeBound = '1';
-        }
-    }
-}
-
-function resetAthleteEventsFrame(athleteSlug) {
-    const eventsFrame = getRuntimeElementById('events-frame');
-    if (!eventsFrame) return null;
-
-    const freshFrame = eventsFrame.cloneNode(false);
-    athleteModalFrameResizeObserver?.unobserve(eventsFrame);
-    freshFrame.removeAttribute('src');
-    freshFrame.dataset.expectedAthlete = athleteSlug || '';
-    freshFrame.style.height = '1px';
-    freshFrame.style.visibility = 'hidden';
-    eventsFrame.replaceWith(freshFrame);
-
-    if (typeof window.__sendThemeToEventsFrame === 'function') {
-        freshFrame.addEventListener('load', function () {
-            window.__sendThemeToEventsFrame(freshFrame);
-        });
-    }
-
-    return freshFrame;
 }
 
 function resetModalForLoading(athleteSlug, allowPaging = false) {
@@ -2715,10 +2684,7 @@ function resetModalForLoading(athleteSlug, allowPaging = false) {
     const proofsGallery = getRuntimeElementById('proofsGallery');
     if (proofsGallery) proofsGallery.innerHTML = '';
 
-    const eventsFrame = getRuntimeElementById('events-frame');
-    if (eventsFrame) {
-        resetAthleteEventsFrame(athleteSlug);
-    }
+    window.LwcAthleteHighlights?.reset();
 
     disposeBiomarkerHistory();
     const historySection = getRuntimeElementById('athlete-biomarkers');
@@ -6949,16 +6915,7 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
                 holdAthleteReadingPlace(modalContent, options.place);
             }
 
-            var frame = getRuntimeElementById('events-frame');
-            if (frame) {
-                const frameSrc = `/event-board-embed.html?athlete=${encodeURIComponent(athleteSlug)}&rows=all&viewAll=false&linkNames=false&embed=1&theme=dark`;
-                frame.addEventListener('load', function () {
-                    if (frame.dataset.expectedAthlete === athleteSlug) {
-                        frame.style.visibility = '';
-                    }
-                }, { once: true });
-                frame.src = frameSrc;
-            }
+            window.LwcAthleteHighlights?.show(athleteSlug);
 
             const gmaCard = getRuntimeElementById('guessAgeContainer');
 

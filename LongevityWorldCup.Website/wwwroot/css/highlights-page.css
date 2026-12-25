@@ -1967,3 +1967,110 @@ main.event-board-page:has(> .shared-highlight) { display: flow-root; }
 @keyframes shared-highlight-found {
     from { background-color: color-mix(in srgb, var(--events-header-action) 38%, transparent); }
 }
+
+/* One athlete's Highlights wear their face and name, the way flag and league
+   boards carry theirs. The page's own title steps back above them, and both
+   it and the cross lead back to everyone's. */
+.event-board-heading h1:has(.event-board-athlete) {
+    display: grid;
+    justify-items: start;
+    gap: var(--lwc-space-1, 4px);
+}
+
+.event-board-kicker {
+    color: var(--events-muted);
+    font-size: .8125rem;
+    font-weight: 800;
+    letter-spacing: .08em;
+    line-height: 1.2;
+    text-decoration: none;
+    text-transform: uppercase;
+}
+
+.event-board-kicker:is(:hover, :focus-visible) {
+    color: var(--events-header-ink);
+    text-decoration: underline;
+    text-underline-offset: .2em;
+}
+
+.event-board-athlete {
+    display: flex;
+    align-items: center;
+    gap: var(--lwc-space-2, 8px);
+    max-width: 100%;
+    min-width: 0;
+}
+
+.event-board-athlete-name {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--lwc-space-3, 12px);
+    min-width: 0;
+    color: inherit;
+    text-decoration: none;
+}
+
+.event-board-athlete-name:is(:hover, :focus-visible) .event-board-athlete-text {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: .15em;
+}
+
+.event-board-athlete-portrait {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--card-bg);
+    box-shadow: 0 0 0 2px var(--card-bg), 0 0 0 4px var(--events-header-action);
+}
+
+.event-board-athlete-portrait :is(img, .avatar-fallback) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.event-board-athlete-portrait .avatar-fallback {
+    display: grid;
+    place-items: center;
+    font-size: 1rem;
+}
+
+.event-board-athlete-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.event-board-athlete-clear {
+    display: inline-grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border: 1px solid var(--events-border);
+    border-radius: 50%;
+    color: var(--events-muted);
+    font-size: 1rem;
+    text-decoration: none;
+    transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+.event-board-athlete-clear:is(:hover, :focus-visible) {
+    border-color: var(--events-header-action);
+    background: var(--events-hover-bg);
+    color: var(--events-header-ink);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .event-board-heading.is-athlete-board .event-board-athlete {
+        animation: event-board-athlete-in 240ms cubic-bezier(.2, .8, .2, 1) both;
+    }
+}
+
+@keyframes event-board-athlete-in {
+    from { opacity: 0; transform: translateY(6px); }
+}
