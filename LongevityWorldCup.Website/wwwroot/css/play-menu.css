@@ -3467,6 +3467,261 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
     }
 }
 
+/* ===== Biomarkers to take along =====
+   An open list carries the site's share button in its count row, just before
+   the chevron: a phone hands the list to its own share sheet, a desktop copies
+   it with its link. On a phone the open list reads at arm's length, and on
+   paper it prints as one sheet a lab can tick off. */
+.play-join-biomarkers {
+    position: relative;
+}
+
+.play-join-biomarkers .play-join-biomarkers-share {
+    --lwc-share-trigger-size: 2.25rem;
+    position: absolute;
+    top: 6px;
+    min-width: 0;
+    min-height: 0;
+    right: 2.1rem;
+    transition: opacity var(--lwc-motion-fast, 140ms) ease,
+        transform var(--lwc-motion-base, 200ms) var(--lwc-share-ease-pop, ease),
+        visibility 0s;
+}
+
+/* The circle stays inside the count row; the finger still gets 44px. */
+.play-join-biomarkers .play-join-biomarkers-share::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+}
+
+.play-join-biomarkers details:not([open]) + .play-join-biomarkers-share {
+    visibility: hidden;
+    opacity: 0;
+    transform: scale(0.6);
+    transition-duration: var(--lwc-motion-fast, 140ms), var(--lwc-motion-fast, 140ms), 0s;
+    transition-delay: 0s, 0s, var(--lwc-motion-fast, 140ms);
+}
+
+.play-join-biomarkers details[open] summary {
+    padding-right: calc(0.6rem + var(--lwc-share-trigger-size) + 1.5rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .play-join-biomarkers .play-join-biomarkers-share {
+        transition: none;
+    }
+}
+
+@media (max-width: 600px) {
+    .play-join-biomarkers ul,
+    .play-hub-main .play-join-card .play-join-biomarkers ul {
+        font-size: 1rem;
+        line-height: 1.45;
+    }
+
+    .play-join-biomarkers li + li {
+        margin-top: 0.45rem;
+    }
+
+    .play-join-card--pro .play-join-biomarkers li::before {
+        top: calc((1.45em - 1rem) / 2);
+    }
+}
+
+@media print {
+    @page {
+        margin: 16mm;
+    }
+
+    /* Paper is light whatever the screen's theme. */
+    :root {
+        color-scheme: light !important;
+        --lwc-ink: #000 !important;
+        --lwc-muted: #000 !important;
+        --lwc-canvas: #fff !important;
+        --lwc-surface: #fff !important;
+    }
+
+    html,
+    body,
+    .play-hub-main,
+    .play-join-panel,
+    .play-join-cards,
+    .play-join-card,
+    .play-join-card-head,
+    .play-join-details,
+    .play-join-biomarkers {
+        background: none !important;
+        box-shadow: none !important;
+        color: #000 !important;
+        color-scheme: light;
+    }
+
+    .play-arena,
+    #lwc-site-header .main-logo-image,
+    #lwc-site-header .tagline,
+    #lwc-site-header .site-header-actions,
+    .site-sticky-header,
+    .footer,
+    .play-join-head,
+    .play-join-foot,
+    .play-join-actions,
+    .play-join-meta,
+    .play-join-tagline,
+    .play-join-ribbon-slot,
+    .play-join-card-actions,
+    .play-join-biomarkers-share,
+    .play-join-biomarkers summary::after {
+        display: none !important;
+    }
+
+    .play-hub-main,
+    .play-join-panel,
+    .play-join-cards {
+        display: block !important;
+        width: auto !important;
+        max-width: none !important;
+        min-height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+    }
+
+    /* The site's name heads the sheet, in the header's own words. */
+    #lwc-site-header {
+        position: static !important;
+        display: block !important;
+        min-height: 0 !important;
+        margin: 0 0 5mm !important;
+        padding: 0 !important;
+        border: 0 !important;
+        background: none !important;
+        box-shadow: none !important;
+        transform: none !important;
+    }
+
+    #lwc-site-header .header-link {
+        display: block !important;
+        padding: 0 !important;
+        color: #000 !important;
+        text-decoration: none !important;
+    }
+
+    #lwc-site-header .bannertext {
+        margin: 0 !important;
+        font-size: 9pt !important;
+        font-weight: 700 !important;
+        letter-spacing: 0.14em !important;
+        text-transform: uppercase;
+        color: #000 !important;
+        text-shadow: none !important;
+    }
+
+    /* One open list prints alone; with none or both open, both print. */
+    .play-join-cards:has(details[open]) .play-join-card:not(:has(details[open])) {
+        display: none !important;
+    }
+
+    .play-join-card {
+        display: block !important;
+        margin: 0 0 10mm !important;
+        padding: 0 !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        break-inside: avoid;
+        transform: none !important;
+    }
+
+    .play-join-card-head {
+        padding: 0 !important;
+        border: 0 !important;
+    }
+
+    .play-join-card-head h2 {
+        margin: 0 !important;
+        font-size: 20pt !important;
+        color: #000 !important;
+    }
+
+    .play-join-card-head .track-name,
+    .play-join-card-head .track-label {
+        color: #000 !important;
+    }
+
+    .play-join-details {
+        display: block !important;
+        padding: 0 !important;
+    }
+
+    .play-join-biomarkers,
+    .play-hub-main .play-join-card .play-join-biomarkers {
+        margin: 2mm 0 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        border-top: 1.5pt solid #000 !important;
+        border-radius: 0 !important;
+    }
+
+    .play-join-biomarkers details::details-content {
+        content-visibility: visible;
+        display: block;
+        height: auto;
+    }
+
+    .play-join-biomarkers summary,
+    .play-hub-main .play-join-card .play-join-biomarkers summary {
+        min-height: 0 !important;
+        margin: 0 !important;
+        padding: 2.5mm 0 3mm !important;
+        font-size: 13pt !important;
+        color: #000 !important;
+    }
+
+    .play-join-biomarkers ul,
+    .play-hub-main .play-join-card .play-join-biomarkers ul,
+    .play-hub-main .play-join-card--pro .play-join-biomarkers ul {
+        columns: 2 !important;
+        column-gap: 10mm !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        list-style: none !important;
+        font-size: 12pt !important;
+        line-height: 1.35 !important;
+        color: #000 !important;
+    }
+
+    /* Each biomarker gets an empty box to tick at the lab. */
+    .play-join-biomarkers li,
+    .play-join-card--pro .play-join-biomarkers li,
+    .play-join-card--pro .play-join-biomarkers li[data-twin] {
+        position: relative;
+        margin: 0 !important;
+        padding: 1.6mm 0 1.6mm 7mm !important;
+        border-bottom: 0.5pt solid #999;
+        background: none !important;
+        box-shadow: none !important;
+        color: #000 !important;
+        animation: none !important;
+    }
+
+    .play-join-biomarkers li::before,
+    .play-join-card--pro .play-join-biomarkers li::before,
+    .play-join-card--pro .play-join-biomarkers li[data-twin]::before {
+        content: "" !important;
+        position: absolute;
+        left: 0;
+        top: 2.1mm;
+        width: 3.6mm;
+        height: 3.6mm;
+        border: 1pt solid #000;
+        border-radius: 0.6mm;
+        background: none !important;
+        box-shadow: none !important;
+        animation: none !important;
+    }
+}
+
 /* ==========================================================================
    Athlete dashboard as a command deck.
    The commands (Edit profile, Longevitymaxxing, Update Pheno/Bortz Age, or
