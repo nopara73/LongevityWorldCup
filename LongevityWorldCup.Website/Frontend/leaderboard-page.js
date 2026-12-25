@@ -1141,6 +1141,16 @@ function syncLeaderboardRankTarget({ scroll = false } = {}) {
 
 let includePodiumGlobal = true
 let maxAthletesGlobal = Infinity;
+// Someone who starts on a shared profile meets that athlete on the short
+// homepage board behind it, below everyone ahead of them.
+const boardArrivalSlug = new URLSearchParams(window.location.search).has('guessmyage')
+    ? '' : getInitialAthleteSlug().replaceAll('_', '-').toLowerCase();
+function getBoardReach(entries) {
+    if (!boardArrivalSlug || !Number.isFinite(maxAthletesGlobal)) return maxAthletesGlobal;
+    const index = entries.findIndex(({ athlete }) =>
+        athlete?.athleteSlug?.replaceAll('_', '-').toLowerCase() === boardArrivalSlug);
+    return Math.max(maxAthletesGlobal, index + 1);
+}
 let athleteDialogBoardSequence = [];
 let flagDialogMembers = null;
 let flagFinderField = null;
@@ -4814,7 +4824,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     if (orderingSnapshot) closeSearchReason();
     leaderboardOrderingSnapshot = orderingSnapshot ?? { key: filterKey, athletes: athleteResults, entries: cohortEntries, archived, field };
     const matchingEntries = window.LwcLeaderboardOrder.sort(cohortEntries, selectedState.ordering);
-    const visibleEntries = matchingEntries.slice(0, maxAthletesGlobal);
+    const visibleEntries = matchingEntries.slice(0, getBoardReach(matchingEntries));
     updateViewAllAthletesButton(selectedState, matchingEntries.length, !orderingSnapshot, updateUrl, boardGliding, archived.length);
     const updateCounts = () => updateFilterCounts(selectedState, getMatchingEntries,
         archived.length ? matchingEntries.concat(archived) : matchingEntries, phoneSearch);

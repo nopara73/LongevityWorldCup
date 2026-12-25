@@ -190,17 +190,48 @@
         return body.scrollTop;
     }
 
+    // A profile that opened with the page has nothing to return to. Its
+    // visitor meets the athlete's own row instead, below everyone ahead of
+    // them, and watches the card fold into it. Guess My Age keeps its own close.
+    const startParams = new URLSearchParams(location.search);
+    let startsOnProfile = !startParams.has("guessmyage")
+        && (/^\/athlete\/[^/]+\/?$/i.test(location.pathname) || startParams.has("athlete"));
+    let openedWithPage = false;
+
+    function settleInto(row: HTMLElement): void {
+        row.setAttribute("aria-current", "location");
+        const card = content();
+        if (!card || !enabled()) return;
+        const rowRect = row.getBoundingClientRect();
+        const cardRect = card.getBoundingClientRect();
+        if (!inViewport(rowRect) || !cardRect.height) return;
+        const x = Math.min(cardRect.width, Math.max(0, rowRect.left + rowRect.width / 2 - cardRect.left));
+        const y = Math.min(cardRect.height, Math.max(0, rowRect.top + rowRect.height / 2 - cardRect.top));
+        card.style.setProperty("--athlete-arrival-origin", `${Math.round(x)}px ${Math.round(y)}px`);
+        card.dataset["athleteArrival"] = "";
+    }
+
     function onClosing(state: CloseReturn): void {
         clearMotion();
         resetCounts();
         const slug = currentSlug();
-        const row = slug !== openerSlug ? findRow(slug) : null;
+        const arrived = openedWithPage && !state.returnFocusTo;
+        openedWithPage = false;
+        const row = slug !== openerSlug || arrived ? findRow(slug) : null;
         if (row) {
             const link = row.querySelector<HTMLElement>("a.athlete-name") || row.querySelector<HTMLElement>("a.athlete-profile-link");
             if (shown(link)) state.returnFocusTo = link;
         }
         const target = row ?? state.returnFocusTo;
         if (shown(target)) state.scrollTop = bringRowIntoView(target) ?? state.scrollTop;
+        if (arrived && row) settleInto(row);
+    }
+
+    function clearArrival(): void {
+        const card = content();
+        if (!card || !("athleteArrival" in card.dataset)) return;
+        delete card.dataset["athleteArrival"];
+        card.style.removeProperty("--athlete-arrival-origin");
     }
 
     // A horizontal swipe drags the profile and steps on release.
@@ -551,6 +582,11 @@
     // --- Dialog lifecycle --------------------------------------------------------------
 
     let wasOpen = isOpen();
+    // The page may already show the profile it was opened with.
+    if (wasOpen) {
+        openedWithPage = startsOnProfile;
+        startsOnProfile = false;
+    }
     let observedContent: HTMLElement | null = null;
     let figuresFor = "";
 
@@ -598,6 +634,8 @@
             const source = pendingSource && performance.now() - pendingSource.at < 1500 ? pendingSource : null;
             pendingSource = null;
             openerSlug = source?.slug || currentSlug();
+            openedWithPage = startsOnProfile && !source;
+            startsOnProfile = false;
             const currentGeneration = generation;
             if (source && enabled()) requestAnimationFrame(() => {
                 if (currentGeneration === generation && enabled()) playSafely(() => enterFromRow(source));
@@ -617,7 +655,7 @@
         figuresFor = "";
     });
     modal.addEventListener("athlete-dialog-closing", event => onClosing((event as CustomEvent<CloseReturn>).detail));
-    modal.addEventListener("athlete-dialog-closed", clearMotion);
+    modal.addEventListener("athlete-dialog-closed", () => { clearMotion(); clearArrival(); });
     modal.addEventListener("athlete-dialog-ready", () => playSafely(enterStep));
     observeContent();
 

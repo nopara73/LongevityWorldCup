@@ -6094,6 +6094,12 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
     transform:translateY(8px) scale(.99);
     transition:transform var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
 }
+/* A profile that opened with the page folds into the athlete's own row on the
+   board behind it, which takes the board's "you are here" tint. */
+:root:not([data-lwc-motion="off"]) #detailsModal.fade-out .modal-content[data-athlete-arrival]{
+    transform-origin:var(--athlete-arrival-origin, 50% 50%);
+    transform:scale(.9);
+}
 
 @media (max-width: 768px){
     #detailsModal .modal-content{ --athlete-frame-inset:14px; }
@@ -6191,7 +6197,8 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 @media (prefers-reduced-motion: reduce){
     #detailsModal .modal-content,
     #detailsModal .modal-content[data-athlete-step] #athlete-profile{ animation:none; }
-    #detailsModal.fade-out .modal-content{ transform:none; transition:none; }
+    #detailsModal.fade-out .modal-content,
+    :root:not([data-lwc-motion="off"]) #detailsModal.fade-out .modal-content[data-athlete-arrival]{ transform:none; transition:none; }
 }
 
 /* A genuine network wait is a compact, closable state. Cached steps hydrate in

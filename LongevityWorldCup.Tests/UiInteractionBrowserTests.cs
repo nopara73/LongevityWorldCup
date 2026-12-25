@@ -84,7 +84,12 @@ public sealed class UiInteractionBrowserTests(
             await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
             Assert.False(await page.Locator("header").EvaluateAsync<bool>("e => e.inert"));
             Assert.False(await page.Locator("body").EvaluateAsync<bool>("e => e.classList.contains('no-scroll')"));
-            Assert.True(await page.EvaluateAsync<bool>("document.activeElement.matches('a.header-link')"), await FocusDiagnosticsAsync(page));
+            // A profile that opened with the page has no opener: focus meets the
+            // athlete's own row on the board behind it.
+            Assert.True(await page.EvaluateAsync<bool>("""
+                () => document.activeElement.matches('#athleteLeaderboard tr[aria-current="location"] a.athlete-name')
+                    && document.activeElement.getAttribute('href') === '/athlete/michael-lustgarten'
+                """), await FocusDiagnosticsAsync(page));
         }
         finally { release.TrySetResult(); }
     }
