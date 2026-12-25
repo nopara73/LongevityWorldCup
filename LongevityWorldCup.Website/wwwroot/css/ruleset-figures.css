@@ -784,8 +784,13 @@
     right: 0.75rem;
     display: grid;
     place-items: center;
-    width: 2rem;
-    height: 2rem;
+    box-sizing: border-box;
+    width: 30px;
+    height: 30px;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    line-height: 1;
     border-radius: var(--lwc-radius-sm, 6px);
     background: var(--lwc-accent);
     color: var(--lwc-on-accent, #fff);
@@ -801,10 +806,17 @@
     color: var(--lwc-on-accent, #fff);
 }
 
+/* A 44 px tap area around the square, kept off the first Contents row. */
+.documentation-nav > .rs-return::before {
+    content: "";
+    position: absolute;
+    inset: -10px -7px -4px;
+}
+
 .rs-return-badge {
     position: absolute;
-    right: -0.4rem;
-    bottom: -0.4rem;
+    right: -0.45rem;
+    bottom: -0.1rem;
     display: grid;
     place-items: center;
     width: 1.15rem;
@@ -818,15 +830,19 @@
 
 @media (max-width: 900px) {
     .documentation-nav > .rs-return {
-        top: calc(50% - 1.05rem);
-        right: 3.45rem;
-        width: 2.1rem;
-        height: 2.1rem;
+        top: calc(50% - 16px);
+        right: 3.6rem;
+        width: 32px;
+        height: 32px;
         font-size: 0.95rem;
     }
 
+    .documentation-nav > .rs-return::before {
+        inset: -6px;
+    }
+
     .documentation-nav:has(> .rs-return) .documentation-nav-toggle-icon {
-        margin-left: 2.8rem;
+        margin-left: 3rem;
     }
 }
 
