@@ -523,6 +523,24 @@ public sealed class AthleteCompetitionRankBrowserTests(
         await Assertions.Expect(matches).ToHaveCountAsync(0);
     }
 
+    [Fact]
+    public async Task ChangingOrder_KeepsSimilarNameMatchesInTheArchive()
+    {
+        await using var context = await NewContextAsync(390);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard?search=macloed&sort=age");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var matches = page.Locator(".archive-profile:visible");
+        await Assertions.Expect(matches).ToHaveCountAsync(2);
+
+        await page.Locator("#leaderboardOrderToggle").ClickAsync();
+        await page.Locator("#leaderboardOrderDirection").ClickAsync();
+        Assert.Contains("dir=desc", page.Url);
+        await Assertions.Expect(matches).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator("#leaderboardResultCount")).ToHaveTextAsync("2 disqualified");
+        await Assertions.Expect(page.Locator(".leaderboard .no-results, .leaderboard [id^='rank-']:visible")).ToHaveCountAsync(0);
+    }
+
     [Theory]
     [InlineData("/league/16th-century", 390)]
     [InlineData("/flag/scotland", 1280)]

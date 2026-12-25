@@ -4783,7 +4783,8 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
 
     const field = orderingSnapshot?.field ?? getFieldEntries(selectedState);
     const cohortEntries = similarNames.size ? searchEntries(field, selectedState) : selectedEntries;
-    const archived = matchingArchive(selectedState);
+    // Sorting skips the similar-name search. Keep its archive matches alongside the ranked ones.
+    const archived = orderingSnapshot?.archived ?? matchingArchive(selectedState);
     // Derive header visibility here. A table-wide :has() selector makes a
     // press on one athlete invalidate styles across the ordered standings.
     const header = getRuntimeElementById('leaderboardColumns');
@@ -4811,7 +4812,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     const retainedEmpty = !cohortEntries.length && !archived.length && previous?.entries.length === 0
         && tableBody.querySelector('.no-results-empty-state');
     if (orderingSnapshot) closeSearchReason();
-    leaderboardOrderingSnapshot = orderingSnapshot ?? { key: filterKey, athletes: athleteResults, entries: cohortEntries, field };
+    leaderboardOrderingSnapshot = orderingSnapshot ?? { key: filterKey, athletes: athleteResults, entries: cohortEntries, archived, field };
     const matchingEntries = window.LwcLeaderboardOrder.sort(cohortEntries, selectedState.ordering);
     const visibleEntries = matchingEntries.slice(0, maxAthletesGlobal);
     updateViewAllAthletesButton(selectedState, matchingEntries.length, !orderingSnapshot, updateUrl, boardGliding, archived.length);
