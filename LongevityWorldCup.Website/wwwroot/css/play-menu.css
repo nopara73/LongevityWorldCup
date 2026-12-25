@@ -3513,19 +3513,28 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
     }
 }
 
+/* Each mark sits level with the first line of its name. The mark's own
+   font is tiny, so its offset is measured from the names' line (list items
+   keep the site's 1.5 line height), not from em. */
+.play-join-biomarkers ul {
+    --play-join-line: calc(var(--lwc-type-sm, 0.875rem) * 1.5);
+}
+
+.play-join-card--pro .play-join-biomarkers li::before {
+    top: calc((var(--play-join-line) - 1rem) / 2);
+}
+
+/* On a phone the open list is larger than before, yet every name keeps to
+   one line and the count line plus all 22 stay above the docked actions. */
 @media (max-width: 600px) {
     .play-join-biomarkers ul,
     .play-hub-main .play-join-card .play-join-biomarkers ul {
-        font-size: 1rem;
-        line-height: 1.45;
+        --play-join-line: calc(0.9375rem * 1.5);
+        font-size: 0.9375rem;
     }
 
     .play-join-biomarkers li + li {
-        margin-top: 0.45rem;
-    }
-
-    .play-join-card--pro .play-join-biomarkers li::before {
-        top: calc((1.45em - 1rem) / 2);
+        margin-top: 0.40625rem;
     }
 }
 
@@ -3699,6 +3708,8 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
         margin: 0 !important;
         padding: 1.6mm 0 1.6mm 7mm !important;
         border-bottom: 0.5pt solid #999;
+        border-radius: 0 !important;
+        line-height: 1.35 !important;
         background: none !important;
         box-shadow: none !important;
         color: #000 !important;
@@ -3711,7 +3722,7 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
         content: "" !important;
         position: absolute;
         left: 0;
-        top: 2.1mm;
+        top: calc(1.6mm + (12pt * 1.35 - 3.6mm) / 2);
         width: 3.6mm;
         height: 3.6mm;
         border: 1pt solid #000;
