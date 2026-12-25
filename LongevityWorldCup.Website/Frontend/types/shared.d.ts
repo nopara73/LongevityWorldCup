@@ -620,3 +620,32 @@ interface Window {
         options: { readonly suppressGuessMyAge: boolean }
     ): boolean;
 }
+
+type ResultWaitClock = 'pheno' | 'bortz';
+
+// A result this phone sent, until the public athlete list has its draw.
+interface ResultWait {
+    name: string;
+    displayName: string | null;
+    clocks: ResultWaitClock[];
+    date: string;
+    sentAt: number;
+    prior: string | null;
+}
+
+interface ResultArrival extends ResultWait {
+    arrivedAt: number;
+    shown: string[];
+}
+
+interface ResultWaitApi {
+    readonly href: string;
+    remember(athlete: { readonly Name?: unknown; readonly DisplayName?: unknown; readonly Biomarkers?: unknown } | null | undefined,
+        clocks: readonly string[], dates: readonly unknown[]): void;
+    read(): ResultWait[];
+}
+
+interface Window {
+    LwcResultWait?: ResultWaitApi;
+    getSharedAthletes?: (refresh?: boolean) => Promise<unknown>;
+}

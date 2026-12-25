@@ -1249,6 +1249,10 @@
                         if (submissionWait) void submissionWait(attempt.ok && attempt.submitResult ? 'success' : 'error');
                         else hideLoading();
                         if (attempt.ok && attempt.submitResult) {
+                            // This phone shows the draw as waiting until the athlete list has it.
+                            window.LwcResultWait?.remember(athlete,
+                                [chronoPhenoDifference !== null ? 'pheno' : '', chronoBortzDifference !== null ? 'bortz' : ''],
+                                biomarkerData.Biomarkers.map(entry => entry && entry.Date));
                             return finishResultSubmission(attempt.submitResult, {
                                 submissionId: submissionId,
                                 applicantName: applicantData.name,

@@ -2209,4 +2209,275 @@ window.renderHypotheticalRankResult = function (container, result) {
     `;
 };
 
+// A result sent from this phone waits here until the public athlete list has its
+// draw. Wherever the athlete looks for themselves meanwhile, their own face wears
+// the review's hourglass and the draw's date. Nothing is scored, nothing leaves
+// the phone, and no one else sees it. The day the list has the draw, the mark
+// turns into the review's last stop once, then clears.
+const RESULT_WAIT_KEY = 'resultsInReview';
+const RESULT_ARRIVAL_KEY = 'resultsArrived';
+const RESULT_WAIT_LIFETIME_MS = 45 * 24 * 60 * 60 * 1000;
+const RESULT_ARRIVAL_LIFETIME_MS = 3 * 24 * 60 * 60 * 1000;
+const RESULT_WAIT_HREF = '/review?from=proof-upload';
+const resultWaitDateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+function isResultWait(value: unknown): value is ResultWait {
+    return isRecord(value) && typeof value.name === 'string' && value.name.length > 0
+        && (value.displayName === null || typeof value.displayName === 'string')
+        && typeof value.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.date)
+        && typeof value.sentAt === 'number'
+        && Array.isArray(value.clocks) && value.clocks.every(clock => clock === 'pheno' || clock === 'bortz')
+        && (value.prior === null || typeof value.prior === 'string');
+}
+
+function readResultList<T extends ResultWait>(key: string, lifetime: number, stamp: (entry: T) => number, check: (value: unknown) => value is T): T[] {
+    try {
+        const parsed: unknown = JSON.parse(window.localStorage.getItem(key) || '[]');
+        if (!Array.isArray(parsed)) throw new Error('not a list');
+        const now = Date.now();
+        const list = parsed.filter(check).filter(entry => now - stamp(entry) < lifetime);
+        if (list.length !== parsed.length) writeResultList(key, list);
+        return list;
+    } catch (_) {
+        try { window.localStorage.removeItem(key); } catch (_) { }
+        return [];
+    }
+}
+
+function writeResultList(key: string, list: readonly ResultWait[]): void {
+    try {
+        if (list.length) window.localStorage.setItem(key, JSON.stringify(list));
+        else window.localStorage.removeItem(key);
+    } catch (_) {
+    }
+}
+
+const isResultArrival = (value: unknown): value is ResultArrival =>
+    isResultWait(value) && isRecord(value) && typeof value.arrivedAt === 'number'
+    && Array.isArray(value.shown) && value.shown.every(place => typeof place === 'string');
+const readResultWaits = () => readResultList<ResultWait>(RESULT_WAIT_KEY, RESULT_WAIT_LIFETIME_MS, wait => wait.sentAt, isResultWait);
+const readResultArrivals = () => readResultList<ResultArrival>(RESULT_ARRIVAL_KEY, RESULT_ARRIVAL_LIFETIME_MS, arrival => arrival.arrivedAt, isResultArrival);
+
+function normalizeResultDate(value: unknown): string | null {
+    const match = typeof value === 'string' ? /^(\d{4}-\d{2}-\d{2})/.exec(value) : null;
+    return match?.[1] ?? null;
+}
+
+// What the public list holds for one draw date, so a resent draw clears only
+// when the approved values replace the old ones.
+function readDrawFingerprint(biomarkers: unknown, date: string): string | null {
+    if (!Array.isArray(biomarkers)) return null;
+    const entries = biomarkers
+        .filter((entry): entry is Record<string, unknown> => isRecord(entry) && normalizeResultDate(entry.Date) === date)
+        .map(entry => JSON.stringify(Object.keys(entry).sort().map(key => [key, entry[key]])));
+    return entries.length ? entries.sort().join('|') : null;
+}
+
+function isSameResultAthlete(wait: ResultWait, name: string | null | undefined): boolean {
+    const shown = name?.trim();
+    return !!shown && (wait.name === shown || wait.displayName === shown);
+}
+
+window.LwcResultWait = {
+    href: RESULT_WAIT_HREF,
+    remember(athlete, clocks, dates) {
+        const name = typeof athlete?.Name === 'string' ? athlete.Name.trim() : '';
+        const kept = clocks.filter((clock): clock is ResultWaitClock => clock === 'pheno' || clock === 'bortz');
+        if (!athlete || !name || !kept.length) return;
+        const displayName = typeof athlete.DisplayName === 'string' && athlete.DisplayName.trim() ? athlete.DisplayName.trim() : null;
+        const waits = readResultWaits();
+        for (const date of new Set(dates.map(normalizeResultDate).filter((value): value is string => !!value))) {
+            const earlier = waits.find(wait => wait.name === name && wait.date === date);
+            const wait: ResultWait = {
+                name, displayName, date, sentAt: Date.now(),
+                clocks: Array.from(new Set([...(earlier?.clocks ?? []), ...kept])),
+                // A correction keeps what the list held before the first send.
+                prior: earlier ? earlier.prior : readDrawFingerprint(athlete.Biomarkers, date)
+            };
+            waits.splice(earlier ? waits.indexOf(earlier) : waits.length, earlier ? 1 : 0, wait);
+        }
+        writeResultList(RESULT_WAIT_KEY, waits);
+        void paintResultWaits();
+    },
+    read: readResultWaits
+};
+
+// Each place shows an arrival once; this document keeps the ones it showed.
+const resultArrivalsShownHere = new Map<string, ResultArrival>();
+
+function settleResultWaits(athletes: unknown): void {
+    if (!Array.isArray(athletes)) return;
+    const waits = readResultWaits();
+    const arrived = waits.filter(wait => {
+        const athlete = athletes.find(entry => isRecord(entry) && entry.Name === wait.name);
+        const fingerprint = isRecord(athlete) ? readDrawFingerprint(athlete.Biomarkers, wait.date) : null;
+        return fingerprint !== null && fingerprint !== wait.prior;
+    });
+    if (!arrived.length) return;
+    writeResultList(RESULT_WAIT_KEY, waits.filter(wait => !arrived.includes(wait)));
+    writeResultList(RESULT_ARRIVAL_KEY, [...readResultArrivals(), ...arrived.map(wait => ({ ...wait, arrivedAt: Date.now(), shown: [] }))]);
+}
+
+function takeResultArrival(place: string, name: string | null | undefined, clock?: ResultWaitClock): ResultArrival | null {
+    const shownKey = `${place}:${name}`;
+    const shown = resultArrivalsShownHere.get(shownKey);
+    if (shown) return shown;
+    const arrivals = readResultArrivals();
+    const arrival = arrivals.find(entry => isSameResultAthlete(entry, name) && !entry.shown.includes(place) && (!clock || entry.clocks.includes(clock)));
+    if (!arrival) return null;
+    arrival.shown.push(place);
+    writeResultList(RESULT_ARRIVAL_KEY, arrivals);
+    resultArrivalsShownHere.set(shownKey, arrival);
+    return arrival;
+}
+
+function latestResultWait(name: string | null | undefined, clock?: ResultWaitClock): ResultWait | null {
+    return readResultWaits()
+        .filter(wait => isSameResultAthlete(wait, name) && (!clock || wait.clocks.includes(clock)))
+        .sort((a, b) => b.date.localeCompare(a.date))[0] ?? null;
+}
+
+function formatResultWaitDate(date: string): string {
+    return resultWaitDateFormat.format(new Date(`${date}T00:00:00Z`));
+}
+
+const prefersStillResultMarks = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// The hourglass or, once, the review's last stop for a result, in a circle or
+// with the draw's date beside it.
+function setResultMark(host: Element | null, place: string, wait: ResultWait | null, arrival: ResultArrival | null,
+    options: { readonly withDate?: boolean; readonly link?: boolean; readonly before?: Element | null } = {}): HTMLElement | null {
+    if (!host) return null;
+    const existing = host.querySelector<HTMLElement>(`:scope > .result-wait-mark[data-place="${place}"]`);
+    const shown = arrival ?? wait;
+    if (!shown) {
+        existing?.remove();
+        return null;
+    }
+    const state = arrival ? 'arrived' : 'waiting';
+    const key = `${state}:${shown.date}`;
+    if (existing?.dataset.key === key) return existing;
+    const mark = document.createElement(options.link && !arrival ? 'a' : 'span');
+    mark.className = `result-wait-mark${options.withDate ? ' result-wait-mark--dated' : ''}${arrival ? ' is-arrived' : ''}`;
+    mark.dataset.place = place;
+    mark.dataset.key = key;
+    const date = formatResultWaitDate(shown.date);
+    if (mark instanceof HTMLAnchorElement) mark.href = RESULT_WAIT_HREF;
+    else mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', `Result review · ${date}`);
+    mark.innerHTML = `<i class="fas ${arrival ? 'fa-ranking-star' : 'fa-hourglass-half'}" aria-hidden="true"></i>`
+        + (options.withDate ? `<time datetime="${shown.date}" aria-hidden="true">${date}</time>` : '');
+    if (existing) existing.replaceWith(mark);
+    else host.insertBefore(mark, options.before ?? null);
+    if (arrival && !prefersStillResultMarks()) window.LwcCelebrate?.play(mark, { level: 'rise', tone: 'success', delay: 260 });
+    return mark;
+}
+
+function paintResultWaitPlaces(): void {
+    // The result review: the date it is reviewing, under its trail.
+    const review = document.querySelector('.application-review-panel[data-review-kind="result"] .application-review-head');
+    if (review) setResultMark(review, 'review', readResultWaits().sort((a, b) => b.sentAt - a.sentAt)[0] ?? null, null, { withDate: true });
+
+    // PLAY: the remembered athlete's face on the ring.
+    const crest = document.querySelector<HTMLElement>('.play-menu-crest');
+    const crestName = crest?.querySelector<HTMLElement>('.play-crest-portrait')?.dataset.athlete;
+    if (crest) {
+        const wait = crestName ? latestResultWait(crestName) : null;
+        const arrival = crestName && !wait ? takeResultArrival('crest', crestName) : null;
+        setResultMark(crest, 'crest', wait, arrival);
+        crest.classList.toggle('has-result-wait', !!wait);
+    }
+
+    // The dashboard card: the face, with the date that waits leading to its review.
+    const dashboard = document.getElementById('athleteDashboardPicture');
+    const dashboardName = document.getElementById('athleteDashboardTitle')?.textContent;
+    if (dashboard) {
+        const wait = latestResultWait(dashboardName);
+        setResultMark(dashboard, 'dashboard', wait, wait ? null : takeResultArrival('dashboard', dashboardName), { withDate: true, link: true });
+        dashboard.classList.toggle('has-result-wait', !!wait);
+    }
+
+    // The update form: the date already sent for this clock, under the name, and
+    // on the date field whenever it holds that date again.
+    const head = document.querySelector('.bioage-update-head');
+    const formClock: ResultWaitClock = window.location.pathname.startsWith('/bortz-age') ? 'bortz' : 'pheno';
+    const formName = document.getElementById('mainPageTitleH2')?.textContent;
+    if (head && /[?&]update=1\b/.test(window.location.search)) {
+        const wait = latestResultWait(formName, formClock);
+        const text = head.querySelector('.bioage-update-head-text');
+        setResultMark(text, 'form', wait, wait ? null : takeResultArrival('form', formName, formClock),
+            { withDate: true, before: text?.querySelector('#mainInstructions') ?? null });
+        head.classList.toggle('has-result-wait', !!wait);
+        const draw = document.querySelector<HTMLInputElement>('#blood-draw-date');
+        const control = draw?.closest('.blood-draw-date-control') ?? null;
+        const sent = draw?.value
+            ? readResultWaits().find(entry => isSameResultAthlete(entry, formName) && entry.clocks.includes(formClock) && entry.date === draw.value) ?? null
+            : null;
+        setResultMark(control, 'field', sent, null, { before: control?.firstElementChild ?? null });
+        control?.classList.toggle('is-result-sent', !!sent);
+    }
+
+    // Their own row on a board: the face only; rank and age stay as approved.
+    const waits = readResultWaits();
+    const arrivals = readResultArrivals();
+    document.querySelectorAll<HTMLElement>('tbody tr[data-athlete-name]').forEach(row => {
+        const name = row.dataset.athleteName;
+        const relevant = waits.some(entry => isSameResultAthlete(entry, name)) || arrivals.some(entry => isSameResultAthlete(entry, name))
+            || row.querySelector('.result-wait-mark');
+        if (!relevant) return;
+        const wait = latestResultWait(name);
+        const portrait = row.querySelector('.portrait-wrapper');
+        setResultMark(portrait, 'row', wait, wait ? null : takeResultArrival('row', name));
+        row.classList.toggle('has-result-wait', !!wait);
+    });
+
+    // Their profile: the face, and the waiting date beside the result it follows.
+    const profile = document.querySelector<HTMLElement>('#athlete-profile');
+    if (profile) {
+        const name = document.getElementById('stickyAthletePortrait')?.dataset.athleteName;
+        const wait = latestResultWait(name);
+        setResultMark(profile.querySelector('.portrait-wrapper'), 'profile', wait, wait ? null : takeResultArrival('profile', name));
+        profile.classList.toggle('has-result-wait', !!wait);
+        const picker = document.getElementById('ageResultPicker');
+        const clock: ResultWaitClock = /pheno/i.test(document.getElementById('ageResultSelect')?.getAttribute('aria-label') || '') ? 'pheno' : 'bortz';
+        setResultMark(picker, 'picker', latestResultWait(name, clock), null, { withDate: true });
+    }
+}
+
+let resultWaitFrame = 0;
+let resultWaitObserver: MutationObserver | null = null;
+function scheduleResultWaitPaint(): void {
+    if (resultWaitFrame) return;
+    resultWaitFrame = window.requestAnimationFrame(() => {
+        resultWaitFrame = 0;
+        resultWaitObserver?.disconnect();
+        try {
+            paintResultWaitPlaces();
+        } finally {
+            resultWaitObserver?.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-athlete', 'data-athlete-name', 'aria-label'] });
+        }
+    });
+}
+
+async function paintResultWaits(): Promise<void> {
+    if (!readResultWaits().length && !readResultArrivals().length) return;
+    if (!resultWaitObserver) {
+        resultWaitObserver = new MutationObserver(scheduleResultWaitPaint);
+        document.addEventListener('input', event => { if ((event.target as Element | null)?.id === 'blood-draw-date') scheduleResultWaitPaint(); }, true);
+        document.addEventListener('change', event => { if ((event.target as Element | null)?.id === 'blood-draw-date') scheduleResultWaitPaint(); }, true);
+    }
+    scheduleResultWaitPaint();
+    if (!readResultWaits().length) return;
+    try {
+        const athletes = await (window.getSharedAthletes?.() ?? fetch('/api/data/athletes', { headers: { Accept: 'application/json' } }).then(response => response.ok ? response.json() : null));
+        settleResultWaits(athletes);
+    } catch (_) {
+        // The waiting mark stays until a later page has the list.
+    }
+    scheduleResultWaitPaint();
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { void paintResultWaits(); }, { once: true });
+else void paintResultWaits();
+
 export {};

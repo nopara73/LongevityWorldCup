@@ -744,3 +744,79 @@ html .badge-class.badge-earned:not(.badge-family-domain){
     #detailsModal .modal-badge-strip .modal-badge-item .badge-class,
     #detailsModal .modal-badge-strip .modal-badge-item::before{transition:none}
 }
+
+/* A result sent from this phone while it waits for review: the review's
+   hourglass on the athlete's own face, with the draw's date where there is
+   room, in the same dashed ring and accent circle a waiting application wears.
+   Once the athlete list has the draw, the review's last stop, in green. */
+.result-wait-mark{
+    position:absolute; z-index:3; display:inline-flex; align-items:center; gap:.45rem;
+    box-sizing:border-box; color:var(--lwc-ink); font-size:.84rem; font-weight:700; line-height:1.2;
+    text-decoration:none; white-space:nowrap; pointer-events:none;
+}
+.result-wait-mark > i{
+    display:inline-grid; place-items:center; flex:none; box-sizing:border-box; width:1.75rem; height:1.75rem;
+    border:2px solid var(--lwc-accent); border-radius:999px; background:var(--lwc-accent-soft); color:var(--lwc-accent); font-size:.75rem;
+}
+.result-wait-mark--dated{
+    padding:.15rem .75rem .15rem .15rem; border:1px solid var(--lwc-accent); border-radius:999px;
+    background:var(--lwc-surface); box-shadow:0 6px 16px -10px rgba(0,0,0,.45);
+}
+.result-wait-mark--dated > i{ width:1.6rem; height:1.6rem; font-size:.7rem; }
+a.result-wait-mark{ pointer-events:auto; cursor:pointer; }
+a.result-wait-mark:hover, a.result-wait-mark:focus-visible{ border-color:var(--lwc-accent-hover, var(--lwc-accent)); color:var(--lwc-ink); }
+.result-wait-mark.is-arrived > i{ border-color:var(--lwc-success); background:var(--lwc-success); color:#fff; }
+.result-wait-mark--dated.is-arrived{ border-color:var(--lwc-success); }
+
+/* The result review: under its trail. */
+.application-review-head > .result-wait-mark{ position:relative; z-index:auto; grid-column:-2; justify-self:start; margin-top:.8rem; }
+
+/* PLAY: on the ring's edge, on the arena's bright accent. */
+.play-menu-crest > .result-wait-mark{ right:6%; bottom:6%; }
+.play-menu-crest > .result-wait-mark > i{
+    width:max(34px, calc(var(--play-crest-size) * .22)); height:auto; aspect-ratio:1;
+    border-color:var(--lwc-accent-bright, #19c3d1); background:color-mix(in srgb, var(--lwc-accent-bright, #19c3d1) 16%, #0b1216);
+    color:var(--lwc-accent-bright, #19c3d1); font-size:max(14px, calc(var(--play-crest-size) * .085));
+    box-shadow:0 0 0 4px rgba(0,0,0,.45), 0 0 24px -4px color-mix(in srgb, var(--lwc-accent-bright, #19c3d1) 70%, transparent);
+}
+.play-menu-crest > .result-wait-mark.is-arrived > i{
+    border-color:var(--lwc-success, #1f7a38); background:color-mix(in srgb, var(--lwc-success, #1f7a38) 24%, #0b1216); color:#fff;
+    box-shadow:0 0 0 4px rgba(0,0,0,.45), 0 0 24px -4px color-mix(in srgb, var(--lwc-success, #1f7a38) 80%, transparent);
+}
+.play-menu-crest.has-result-wait::before{ border:2px dashed color-mix(in srgb, var(--lwc-accent-bright, #19c3d1) 55%, transparent); }
+
+/* The dashboard card: the date that waits, opening its review. */
+#athleteDashboardPicture > .result-wait-mark{ top:.7rem; right:.7rem; }
+.play-dashboard-card:has(> #athleteDashboardPicture.has-result-wait){ outline:2px dashed var(--lwc-accent); outline-offset:4px; }
+
+/* The update form: under the name, and on the date field holding that date. */
+.bioage-update-head-text > .result-wait-mark{ position:relative; z-index:auto; margin:.4rem 0 .2rem; }
+.bioage-update-head.has-result-wait .bioage-update-portrait-image{ outline:2px dashed var(--lwc-accent); outline-offset:2px; }
+.blood-draw-date-control > .result-wait-mark{ position:relative; z-index:1; grid-area:1 / 1; align-self:center; justify-self:start; margin-inline-start:.45rem; }
+.blood-draw-date-control > .result-wait-mark > i{ width:1.6rem; height:1.6rem; font-size:.7rem; }
+html body .bioageform .blood-draw-date-control.is-result-sent input{ padding-inline-start:2.6rem; border-style:dashed; }
+html body .bioageform .blood-draw-date-control.is-result-sent .blood-draw-relative-label{ margin-inline-start:calc(2.6rem + 1px); }
+
+/* Their own row: the face only. */
+.leaderboard tr .portrait-wrapper > .result-wait-mark{ top:-5px; right:-7px; }
+.leaderboard tr .portrait-wrapper > .result-wait-mark > i{ width:1.2rem; height:1.2rem; border-width:1.5px; font-size:.55rem; box-shadow:0 0 0 2px var(--lwc-surface); }
+.leaderboard tr.has-result-wait img.portrait{ outline:2px dashed var(--lwc-accent); outline-offset:2px; }
+
+/* Their profile: the face, and the date waiting after the latest result. */
+#athlete-profile .portrait-wrapper > .result-wait-mark{ top:3%; right:3%; }
+#athlete-profile .portrait-wrapper > .result-wait-mark > i{ width:2.2rem; height:2.2rem; font-size:.9rem; box-shadow:0 0 0 3px var(--lwc-surface); }
+#athlete-profile.has-result-wait #modalProfilePic{ outline:2px dashed var(--lwc-accent); outline-offset:3px; }
+#ageResultPicker > .result-wait-mark{ position:relative; z-index:auto; margin-inline-start:.5rem; }
+
+@media (prefers-reduced-motion: no-preference){
+    .result-wait-mark{ animation:result-wait-in 220ms 120ms cubic-bezier(.2,0,0,1) both; }
+    .result-wait-mark:not(.is-arrived) > i::before{ display:inline-block; animation:result-wait-turn 280ms 400ms cubic-bezier(.6,0,.2,1) both; }
+    .result-wait-mark.is-arrived > i{ animation:result-wait-arrive 300ms 140ms cubic-bezier(.2,0,0,1) both; }
+}
+@keyframes result-wait-in{ from{ opacity:0; transform:scale(.7); } }
+@keyframes result-wait-turn{ to{ transform:rotate(180deg); } }
+@keyframes result-wait-arrive{
+    0%{ opacity:0; transform:scale(.4) rotate(-20deg); }
+    70%{ opacity:1; transform:scale(1.12); }
+    100%{ opacity:1; transform:none; }
+}
