@@ -1,7 +1,7 @@
 interface EventsTableOptions {
     useSharedEvents?: boolean;
     sameTab?: boolean;
-    story?: { head: number; tail: number };
+    story?: { root: HTMLElement; head: number; tail: number; retry: () => void };
 }
 
 interface AthleteHighlightsApi {
@@ -11,6 +11,5 @@ interface AthleteHighlightsApi {
 
 interface Window {
     loadEventsTable?: (maxRows: number | null, showViewAll: boolean, athleteId: string | null, linkNames: boolean, options?: EventsTableOptions) => Promise<void>;
-    callScoped?: (root: string | Element, callback: () => void) => void;
     LwcAthleteHighlights?: AthleteHighlightsApi;
 }

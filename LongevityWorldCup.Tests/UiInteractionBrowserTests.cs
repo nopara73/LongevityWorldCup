@@ -31,6 +31,48 @@ public sealed class UiInteractionBrowserTests(
         Body = RivalEvent
     }));
 
+    [Theory]
+    [InlineData(390, false)]
+    [InlineData(1440, true)]
+    public async Task Profile_StoryKeepsTheEventsPageIntact(int width, bool retry)
+    {
+        await using var context = await NewContextAsync(width);
+        await context.RouteAsync("**/api/events**", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json",
+            Body = RivalEvent[..^1] + """
+                ,{"Id":"donation","Type":3,"Text":"tx[abc] sats[8455]","OccurredAt":"2026-10-10T10:00:00Z","Relevance":5}]
+                """
+        }));
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/events");
+        var timeline = page.Locator("main tr[data-event-id='donation'].main-row");
+        await Assertions.Expect(timeline).ToBeVisibleAsync();
+        var original = await timeline.ElementHandleAsync();
+        if (retry)
+            await page.EvaluateAsync("""
+                () => {
+                    const load = window.getSharedEvents;
+                    window.getSharedEvents = (...args) => {
+                        window.getSharedEvents = load;
+                        return Promise.reject(new Error('Story unavailable'));
+                    };
+                }
+                """);
+        await page.EvaluateAsync("() => window.openAthleteModalBySlug('michael-lustgarten', { suppressGuessMyAge: true })");
+        await page.Locator("#detailsModal .modal-content[data-athlete-slug='michael-lustgarten']:not(.is-loading)").WaitForAsync();
+        await page.Locator("#detailsModal #athlete-proofs").EvaluateAsync("e => e.scrollIntoView({ behavior: 'instant' })");
+        var story = page.Locator("#athleteHighlights");
+        if (retry)
+        {
+            await story.GetByRole(AriaRole.Button, new() { Name = "Retry" }).ClickAsync();
+            Assert.True(await original.EvaluateAsync<bool>("row => row.isConnected"));
+        }
+        await Assertions.Expect(story.Locator("tr.main-row[data-event-id='rival']")).ToBeVisibleAsync();
+        await Assertions.Expect(story.Locator(".event-stamp-link")).ToHaveAttributeAsync("href", "/events?athlete=michael-lustgarten&event=rival");
+        Assert.True(await timeline.EvaluateAsync<bool>("(row, original) => row === original", original));
+    }
+
     // Holds the story's events until released, and reports when they were asked for.
     private static Task HoldRivalEventAsync(IBrowserContext context, TaskCompletionSource requested, TaskCompletionSource release)
         => context.RouteAsync("**/api/events**", async route =>

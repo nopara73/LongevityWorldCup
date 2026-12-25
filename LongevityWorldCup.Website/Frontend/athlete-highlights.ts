@@ -61,23 +61,6 @@
         return ready;
     }
 
-    // The Highlights script reads its board by id, as the homepage scopes it.
-    function scoped(root: HTMLElement, callback: () => void): void {
-        if (typeof window.callScoped === "function") {
-            window.callScoped(root, callback);
-            return;
-        }
-        const byId = document.getElementById, one = document.querySelector, all = document.querySelectorAll;
-        document.getElementById = (id: string) => root.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
-        document.querySelector = ((selector: string) => root.querySelector(selector)) as typeof document.querySelector;
-        document.querySelectorAll = ((selector: string) => root.querySelectorAll(selector)) as typeof document.querySelectorAll;
-        try { callback(); } finally {
-            document.getElementById = byId;
-            document.querySelector = one;
-            document.querySelectorAll = all;
-        }
-    }
-
     function reset(): void {
         generation += 1;
         waiting?.disconnect();
@@ -121,13 +104,13 @@
         if (token !== generation || typeof load !== "function") return;
         const board = host.querySelector<HTMLElement>("#events-root");
         const pageBoard = document.querySelector<HTMLElement>("[data-archived-identities]:not(#athleteHighlights *)");
-        if (board && pageBoard && board.dataset["archivedIdentities"] === "[]")
+        if (!board) return;
+        if (pageBoard && board.dataset["archivedIdentities"] === "[]")
             board.dataset["archivedIdentities"] = pageBoard.dataset["archivedIdentities"] ?? "[]";
-        let pending: Promise<void> | undefined;
-        scoped(host, () => {
-            pending = load(null, false, slug, true, { useSharedEvents: true, sameTab: true, story: { head: latest, tail: first } });
+        await load(null, false, slug, true, {
+            useSharedEvents: true, sameTab: true,
+            story: { root: board, head: latest, tail: first, retry: () => { void tell(slug, token); } }
         });
-        await pending;
         if (token !== generation) return;
         finish(host, slug);
     }

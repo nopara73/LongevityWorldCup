@@ -21,47 +21,45 @@ const eventsPageAssets = document.currentScript.dataset;
         `).join("");
     }
 
-    function setEventsLoadingState(preserveExistingRows=false){
-        const root = document.getElementById('events-root');
+    function setEventsLoadingState(root, preserveExistingRows=false){
         if (root) root.setAttribute('aria-busy', 'true');
-        const status = document.getElementById('eventsStatus');
+        const status = root.querySelector('#eventsStatus');
         if (status) {
             status.setAttribute('role', 'status');
             status.textContent = 'Loading events...';
         }
 
-        const tbody = document.querySelector('#eventsTable tbody');
+        const tbody = root.querySelector('#eventsTable tbody');
         if (!tbody) return;
         if (preserveExistingRows && tbody.querySelector('tr.main-row')) return;
         if (tbody.closest('.event-board-page')) window.highlightsCalendar?.showLoading();
-        rowObserver?.disconnect();
+        if (!root.closest('#events-embed-root')) rowObserver?.disconnect();
         resetFeedMore(tbody.closest('table'));
         [...tbody.closest('table').tBodies].slice(1).forEach(body=>body.remove());
         delete tbody.dataset.month;
         tbody.style.removeProperty('--event-month-height');
-        monthHeadingObserver?.disconnect();
+        if (tbody.closest('.event-board-page')) monthHeadingObserver?.disconnect();
         tbody.innerHTML = buildEventSkeletonRows();
     }
 
-    function clearEventsLoadingState(message='Events loaded.'){
-        const root = document.getElementById('events-root');
+    function clearEventsLoadingState(root, message='Events loaded.'){
         if (root) {
             root.setAttribute('aria-busy', 'false');
             root.removeAttribute('data-history-loading');
         }
-        const status = document.getElementById('eventsStatus');
+        const status = root.querySelector('#eventsStatus');
         if (status) status.textContent = message;
     }
 
-    function renderEventsLoadError(retry){
-        const tbody = document.querySelector('#eventsTable tbody');
+    function renderEventsLoadError(root, retry){
+        const tbody = root.querySelector('#eventsTable tbody');
         if (!tbody) return;
-        rowObserver?.disconnect();
+        if (!root.closest('#events-embed-root')) rowObserver?.disconnect();
         resetFeedMore(tbody.closest('table'));
         [...tbody.closest('table').tBodies].slice(1).forEach(body=>body.remove());
         delete tbody.dataset.month;
         tbody.style.removeProperty('--event-month-height');
-        monthHeadingObserver?.disconnect();
+        if (tbody.closest('.event-board-page')) monthHeadingObserver?.disconnect();
         const row = document.createElement('tr');
         const cell = document.createElement('td');
         const recovery = document.createElement('div');
@@ -340,7 +338,7 @@ const eventsPageAssets = document.currentScript.dataset;
         const place = r.type === EVENT_TYPE.NewRank ? r.rank : r.type === EVENT_TYPE.SeasonFinalResult ? r.place : null;
         return `<span class="event-kind" data-kind="${kind[0]}"${lost ? ` data-lost="true"` : place >= 1 && place <= 3 ? ` data-place="${place}"` : ""} aria-hidden="true"><i class="fa-solid ${kind[1]}"></i></span>`;
     }
-    function setViewAllVisible(show){const link=document.getElementById("eventsViewAll"); if(link) link.style.display=show?"":"none";}
+    function setViewAllVisible(root, show){const link=root.querySelector("#eventsViewAll"); if(link) link.style.display=show?"":"none";}
     function parseTimeVar(varName, fallbackMs){
         const v=getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
         if(!v) return fallbackMs;
@@ -2146,10 +2144,10 @@ const eventsPageAssets = document.currentScript.dataset;
     });
 
     function renderRows(rows, athletesIndex, linkNames, options){
-        const tbody = document.querySelector("#eventsTable tbody");
+        const tbody = options.root.querySelector("#eventsTable tbody");
         const table=tbody.closest('table');
         // Reobserve only the surviving, unrevealed rows after reconciliation.
-        rowObserver?.disconnect();
+        if (!tbody.closest('#events-embed-root')) rowObserver?.disconnect();
         const chapters=!!tbody.closest('.event-board-page');
         let sharedDate = chapters && document.querySelector('.shared-highlight-date');
         const requested = options.requested;
@@ -3323,7 +3321,9 @@ const eventsPageAssets = document.currentScript.dataset;
     }
 
     window.loadEventsTable=function(maxRows=null,showViewAll=true,athleteId=null,linkNames=true,options=null){
-        const feed = window.document.querySelector('main.event-board-page');
+        const loadRoot = options?.story?.root ?? document.getElementById('events-root');
+        if (!loadRoot) return Promise.resolve();
+        const feed = loadRoot.closest('main.event-board-page');
         if (feed && !feed.hasAttribute('data-lwc-refresh-ready')) {
             feed.setAttribute('data-lwc-refresh-ready', '');
             feed.addEventListener('lwc:pull-refresh', event => {
@@ -3337,15 +3337,13 @@ const eventsPageAssets = document.currentScript.dataset;
         const requestedPreserveExistingRows = !!(options && options.preserveExistingRows);
         const live = !!(options && options.live);
         const useSharedEvents = !!(options && options.useSharedEvents) && !live;
-        const loadRoot = document.getElementById('events-root');
-        if (!loadRoot) return Promise.resolve();
         const request = {};
         feedRequests.set(loadRoot, request);
         const current = () => loadRoot.isConnected && feedRequests.get(loadRoot) === request;
         const scoped = callback => typeof window.callScoped === 'function' ? window.callScoped(loadRoot.parentElement, callback) : callback();
         const loadKey = loadRoot.parentElement?.id === 'events-root-index' ? 'events-root-index' : 'events-root';
-        if (!live) setEventsLoadingState(requestedPreserveExistingRows || !!loadRoot.querySelector('tr.main-row'));
-        setViewAllVisible(!!showViewAll);
+        if (!live) setEventsLoadingState(loadRoot, requestedPreserveExistingRows || !!loadRoot.querySelector('tr.main-row'));
+        setViewAllVisible(loadRoot, !!showViewAll);
 
         const n=(function(val){ if(val===undefined||val===null||val==="")return null; const nn=typeof val==="string"?parseInt(val,10):Number(val); return Number.isFinite(nn)&&nn>0?Math.floor(nn):null; })(maxRows);
 
@@ -3364,7 +3362,7 @@ const eventsPageAssets = document.currentScript.dataset;
         }
         return ready.finally(() => window.LwcTouch?.waitForPress?.()).then(([events,athletes])=>scoped(()=>{
             if (!current()) return;
-            const root=document.getElementById('events-root');
+            const root = loadRoot;
             const archive = JSON.parse(root?.dataset.archivedIdentities || '[]');
             const athletesIndex=buildAthleteIndex(archive.concat(athletes));
             feedAthletesIndex=athletesIndex;
@@ -3543,7 +3541,7 @@ const eventsPageAssets = document.currentScript.dataset;
             const snapshot = fullTimeline ? chapterSnapshot(rows, snapshotFor, !!linkNames) : null;
             if (!live || snapshot === null || snapshot !== loadRoot._chapterSnapshot) {
                 renderRows(rows,athletesIndex,!!linkNames,{
-                    snapshotFor, requested,
+                    root, snapshotFor, requested,
                     seenBefore: fullTimeline ? readSeenAt(pageAthlete ? "viewAll" : mode) : 0,
                     seenMode: (!live && mode !== "athlete") ? mode : null,
                     layoutOnly: !!options?.layoutOnly && !live,
@@ -3561,19 +3559,18 @@ const eventsPageAssets = document.currentScript.dataset;
             if(mode === "highlights"){
                 window.__homepageLastRenderIds = rows.map(r => r && r.id ? String(r.id) : '').filter(Boolean);
             }
-            clearEventsLoadingState(rows.length ? 'Events loaded.' : 'No events yet.');
+            clearEventsLoadingState(loadRoot, rows.length ? 'Events loaded.' : 'No events yet.');
         })).catch(()=>scoped(()=>{
             if (!current()) return;
             // A missed background refresh leaves the feed as it is.
             if (live) return;
             delete loadRoot._chapterSnapshot;
             loadRoot.style.removeProperty('min-height');
-            clearEventsLoadingState('Events could not load.');
-            const status = document.getElementById('eventsStatus');
+            clearEventsLoadingState(loadRoot, 'Events could not load.');
+            const status = loadRoot.querySelector('#eventsStatus');
             if (status) status.setAttribute('role', 'alert');
-            renderEventsLoadError(() => {
-                window.loadEventsTable(maxRows, showViewAll, athleteId, linkNames, options);
-            });
+            renderEventsLoadError(loadRoot, options?.story?.retry ?? (() => scoped(() =>
+                window.loadEventsTable(maxRows, showViewAll, athleteId, linkNames, options))));
         }));
     };
 
