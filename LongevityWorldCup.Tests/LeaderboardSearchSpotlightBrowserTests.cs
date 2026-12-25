@@ -11,6 +11,50 @@ public sealed class LeaderboardSearchSpotlightBrowserTests(PlaywrightBrowserFixt
     private const string Rows = ".leaderboard tbody tr[data-athlete-name]";
 
     [Theory]
+    [InlineData(390, true)]
+    [InlineData(1440, false)]
+    public async Task WaitingApplicant_CanFindTheirOwnReviewAfterAnotherSubmission(int width, bool revise)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/leaderboard");
+        await page.WaitForFunctionAsync("() => window.LwcApplicationWait && document.querySelector('tr[data-athlete-name]')");
+        await page.EvaluateAsync("""
+            () => {
+                localStorage.setItem('contactEmailFor:Zzx Pending', 'applicant@example.test');
+                window.LwcApplicationWait.remember('Zzx Pending', null, null, 'application-1');
+                sessionStorage.setItem('reviewSubmission', JSON.stringify({kind:'result', id:'result-2'}));
+                sessionStorage.setItem('contactEmail', 'result@example.test');
+            }
+            """);
+        var search = page.Locator("#athleteSearch");
+        var row = page.Locator(".leaderboard-waiting-row .athlete-name");
+        await search.FillAsync("Zzx Pending");
+        await Assertions.Expect(row).ToBeVisibleAsync();
+        if (revise)
+        {
+            await search.FillAsync("Zzx Pendingx");
+            await Assertions.Expect(page.Locator(".no-results-empty-state")).ToBeVisibleAsync();
+            await search.PressAsync("Backspace");
+            await Assertions.Expect(row).ToBeVisibleAsync();
+        }
+        await row.ClickAsync();
+        var panel = page.Locator(".application-review-panel");
+        await Assertions.Expect(panel).ToHaveAttributeAsync("data-review-kind", "application");
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("applicant@example.test");
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("applicant@example.test");
+        Assert.DoesNotContain("example.test", page.Url);
+        Assert.DoesNotContain("example.test", await page.EvaluateAsync<string>("JSON.stringify(history.state)"));
+        await page.GotoAsync("/review");
+        await Assertions.Expect(panel).ToHaveAttributeAsync("data-review-kind", "result");
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("result@example.test");
+    }
+
+    [Theory]
     [InlineData(390)]
     [InlineData(1440)]
     public async Task Typing_KeepsMatchingReasonButtonsAndAnimations_WhileUpdatingTheirEvidence(int width)

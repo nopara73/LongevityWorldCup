@@ -1931,7 +1931,7 @@
             // Until the list has them, this phone finds the applicant by their own name and face.
             if (applicantName && !isFake) {
                 window.LwcApplicationWait?.remember(applicantName, waitingPortrait(cardPortrait),
-                    document.getElementById('flag').value.trim() || null);
+                    document.getElementById('flag').value.trim() || null, submissionId);
             }
             if (accountEmail) {
                 setSessionItem('contactEmail', accountEmail);

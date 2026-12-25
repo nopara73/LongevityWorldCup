@@ -1769,7 +1769,11 @@ function readApplicationWait(): ApplicationWait | null {
         if (isRecord(parsed) && typeof parsed.name === 'string' && parsed.name.trim() && typeof parsed.sentAt === 'number'
             && Date.now() - parsed.sentAt < APPLICATION_WAIT_LIFETIME_MS) {
             const portrait = typeof parsed.portrait === 'string' && parsed.portrait.startsWith('data:image/') ? parsed.portrait : null;
-            return { name: parsed.name.trim(), sentAt: parsed.sentAt, portrait, flag: typeof parsed.flag === 'string' ? parsed.flag : null };
+            return {
+                name: parsed.name.trim(), sentAt: parsed.sentAt, portrait,
+                flag: typeof parsed.flag === 'string' ? parsed.flag : null,
+                submissionId: typeof parsed.submissionId === 'string' ? parsed.submissionId : null
+            };
         }
         if (parsed !== null) window.localStorage.removeItem(APPLICATION_WAIT_KEY);
     } catch (_) {
@@ -1778,12 +1782,12 @@ function readApplicationWait(): ApplicationWait | null {
 }
 
 window.LwcApplicationWait = {
-    href: '/review',
+    href: '/review?from=waiting-application',
     read: readApplicationWait,
-    remember(name, portrait, flag) {
+    remember(name, portrait, flag, submissionId) {
         const trimmed = name.trim();
         if (!trimmed) return;
-        const wait: ApplicationWait = { name: trimmed, sentAt: Date.now(), portrait, flag };
+        const wait: ApplicationWait = { name: trimmed, sentAt: Date.now(), portrait, flag, submissionId };
         try {
             window.localStorage.setItem(APPLICATION_WAIT_KEY, JSON.stringify(wait));
         } catch (_) {

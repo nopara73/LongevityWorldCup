@@ -545,6 +545,7 @@
             // A different submission (including one in another tab) may still have a checkout.
             if (requestedReviewSource === 'proof-upload' && invoice.submissionType === 'application') return null;
             const submissionId = normalizeOptionalString(invoice.submissionId);
+            if (waitingApplication && (!receiptId || submissionId !== receiptId || invoice.submissionType !== 'application')) return null;
             if (submissionId && receiptId && submissionId !== receiptId) return null;
             return invoice;
         }
@@ -556,12 +557,16 @@
             // A checkout can return in a fresh tab. Adopt the shared handoff once.
             // Reload and Back must stay with this tab even after payment clears it.
             const sharedInvoice = readReviewInvoice('localStorage', PENDING_PAYMENT_INVOICE_STORAGE_KEY);
-            if (sharedInvoice) setStorageItem('sessionStorage', PENDING_PAYMENT_INVOICE_KEY, JSON.stringify(sharedInvoice));
+            if (sharedInvoice && !waitingApplication) setStorageItem('sessionStorage', PENDING_PAYMENT_INVOICE_KEY, JSON.stringify(sharedInvoice));
             return sharedInvoice;
         }
 
         function readStoredContactEmail() {
             const pendingContactEmail = normalizeContactEmail(pendingPaymentInvoice && pendingPaymentInvoice.accountEmail);
+            if (waitingApplication) {
+                if (!waitingName) return null;
+                return pendingContactEmail || normalizeContactEmail(getLocalItem('contactEmailFor:' + waitingName));
+            }
             if (pendingPaymentInvoice && 'accountEmail' in pendingPaymentInvoice && !pendingContactEmail) {
                 // A result can have no contact. Keep that true after the invoice clears.
                 removeSessionItem('contactEmail');
@@ -607,6 +612,7 @@
         }
 
         function readReviewHandoffSource() {
+            if (waitingApplication) return null;
             if (savedReview) return normalizeReviewSource(savedReview.source);
             // Leaving an earlier confirmation alert can strand its came-from marker.
             // The latest receipt identifies the submission, including a full application.
@@ -616,14 +622,28 @@
             return normalizeReviewSource(getSessionItem("came-from"));
         }
 
+        const reviewParams = new URLSearchParams(window.location.search);
+        const waitingApplication = reviewParams.get('from') === 'waiting-application';
+        // The initial view is synchronous. Opening an applicant's row must leave
+        // this tab's latest result or edit receipt and its contact untouched.
+        let waitingName = null;
         let reviewReceipt = null;
-        try { reviewReceipt = JSON.parse(getSessionItem('reviewSubmission') || 'null'); } catch (_) {}
+        if (waitingApplication) {
+            try {
+                const wait = JSON.parse(getLocalItem('applicationInReview') || 'null');
+                if (typeof wait?.sentAt === 'number' && Date.now() - wait.sentAt < 45 * 24 * 60 * 60 * 1000) {
+                    waitingName = normalizeOptionalString(wait.name);
+                    if (waitingName) reviewReceipt = { kind: 'application', id: wait.submissionId };
+                }
+            } catch (_) {}
+        } else {
+            try { reviewReceipt = JSON.parse(getSessionItem('reviewSubmission') || 'null'); } catch (_) {}
+        }
         const receiptId = normalizeOptionalString(reviewReceipt?.id);
         // A fresh navigation to the same URL can retain the previous history state.
         const savedReview = performance.getEntriesByType('navigation')[0]?.type === 'navigate'
             ? null : history.state?.lwcReview;
         const superseded = savedReview && savedReview.receiptId !== receiptId;
-        const reviewParams = new URLSearchParams(window.location.search);
         const requestedReviewSource = normalizeReviewSource(reviewParams.get("from")) || readReviewHandoffSource();
         const storedInvoice = superseded || requestedReviewSource === "edit-profile" ? null : readPendingPaymentInvoice();
         const reviewSource = requestedReviewSource
@@ -638,7 +658,7 @@
         // borrow a later submission's address or checkout. Never put an email in history.
         if (!savedReview) {
             history.replaceState({ ...history.state, lwcReview: { source: reviewSource, receiptId } }, '');
-            removeSessionItem("came-from");
+            if (!waitingApplication) removeSessionItem("came-from");
         }
 
         const REVIEW_FINISH_ICONS = {

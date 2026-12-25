@@ -4810,6 +4810,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     const rankedBody = header.parentElement.tBodies[0];
     let tableBody = searchBoard?.results ?? rankedBody;
     const retainedEmpty = !cohortEntries.length && !archived.length && previous?.entries.length === 0
+        && !(query.trim() && window.LwcApplicationWait?.matches(query))
         && tableBody.querySelector('.no-results-empty-state');
     if (orderingSnapshot) closeSearchReason();
     leaderboardOrderingSnapshot = orderingSnapshot ?? { key: filterKey, athletes: athleteResults, entries: cohortEntries, archived, field };
