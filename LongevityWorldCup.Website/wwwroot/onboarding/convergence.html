@@ -1080,6 +1080,7 @@
                     <label for="name">Name <span class="field-requirement">(required)</span></label>
                     <input type="text" id="name" name="name" required aria-required="true" aria-describedby="nameError" minlength="3" maxlength="100" autocomplete="name" autocapitalize="none" spellcheck="false" placeholder="Name or pseudonym">
                     <span id="nameError" class="error-message" aria-live="polite"></span>
+                    <div id="nameAthleteMatch" class="application-athlete-match" hidden></div>
     
                     <!-- Division Field -->
                     <label for="division">Division <span class="field-requirement">(required)</span></label>
@@ -2388,6 +2389,8 @@
         }
 
         let existingAthleteNames;
+        // Who already holds a name, so they can be offered their own way in.
+        let existingAthletesByName = new Map();
         const applicationFieldValidation = new Map();
         // Flag Autocomplete Implementation
         document.addEventListener('DOMContentLoaded', () => window.LwcInitialView.run(async function () {
@@ -2455,7 +2458,22 @@
                     existingAthleteNames = Array.isArray(athletes)
                         ? athletes.flatMap(getExistingAthleteNameCandidates)
                         : [];
+                    existingAthletesByName = new Map();
+                    (Array.isArray(athletes) ? athletes : []).forEach(athlete => {
+                        getExistingAthleteNameCandidates(athlete).forEach(name => {
+                            const key = name.toLowerCase();
+                            // A name two athletes share can't say who is typing it.
+                            existingAthletesByName.set(key, existingAthletesByName.has(key) && existingAthletesByName.get(key) !== athlete ? null : athlete);
+                        });
+                    });
                     applicationFieldValidation.get('name')?.refresh();
+                    // Back from an athlete's update finds the name they typed here:
+                    // their row waits under it again instead of a silent Next.
+                    const restoredName = document.getElementById('name');
+                    if (restoredName.value.trim() && document.activeElement !== restoredName
+                        && existingAthletesByName.get(restoredName.value.trim().toLowerCase())) {
+                        applicationFieldValidation.get('name')?.validate();
+                    }
                     checkFormValidityStage1();
                 });
 
@@ -3027,6 +3045,7 @@
         function setApplicationFieldError(input, message) {
             input.setAttribute('aria-invalid', message ? 'true' : 'false');
             document.getElementById(input.id + 'Error').textContent = message;
+            if (input.id === 'name') showExistingAthleteMatch(message ? input.value : '');
         }
 
         function initializeApplicationFieldValidation() {
@@ -3141,6 +3160,71 @@
             const emailValid = !!normalizeContactEmail(accountEmailInput.value);
             emailChip.classList.toggle('is-lit', emailValid);
             nextButton.disabled = !emailValid;
+        }
+
+        // Someone already on the board who reached the application from a
+        // calculator meets their own row under the name: it leads to their
+        // update, which opens with the sheet they just typed.
+        function existingAthleteDestination(athlete) {
+            const clock = getSessionItem('bioageClock');
+            if (clock === 'pheno') return '/pheno-age?update=1';
+            // An amateur's Bortz sheet goes pro from the dashboard.
+            if (clock === 'bortz' && window.isAthletePro?.(athlete)) return '/bortz-age?update=1';
+            return '/dashboard';
+        }
+
+        function showExistingAthleteMatch(name) {
+            const holder = document.getElementById('nameAthleteMatch');
+            if (!holder) return;
+            const athlete = existingAthletesByName.get(name.trim().toLowerCase()) || null;
+            if (!athlete || athlete.Disqualification) {
+                holder.hidden = true;
+                holder.replaceChildren();
+                delete holder.dataset.athlete;
+                return;
+            }
+            if (!holder.hidden && holder.dataset.athlete === athlete.Name) return;
+            holder.dataset.athlete = athlete.Name;
+
+            const shown = (typeof athlete.DisplayName === 'string' && athlete.DisplayName.trim()) || athlete.Name;
+            const flag = window.LwcFlags?.getCanonicalFlagName(athlete.Flag) || '';
+            const division = typeof athlete.Division === 'string' ? athlete.Division.trim() : '';
+            const row = document.createElement('a');
+            row.className = 'application-athlete-match-row';
+            row.href = existingAthleteDestination(athlete);
+            row.setAttribute('aria-label', [shown, flag, division].filter(Boolean).join(', '));
+            const portrait = document.createElement('img');
+            portrait.className = 'application-athlete-match-thumb';
+            portrait.alt = '';
+            portrait.width = portrait.height = 40;
+            portrait.decoding = 'async';
+            portrait.dataset.lwcImageRole = 'athlete';
+            portrait.dataset.athleteName = shown;
+            portrait.src = athlete.ProfilePicLeaderboardThumb || athlete.ProfilePicThumb || athlete.ProfilePic
+                || '/assets/content-images/play-athlete-placeholder.jpg';
+            const label = document.createElement('span');
+            label.className = 'application-athlete-match-name';
+            label.textContent = shown;
+            const meta = document.createElement('span');
+            meta.className = 'application-athlete-match-meta';
+            meta.setAttribute('aria-hidden', 'true');
+            if (flag && window.LwcFlags) meta.innerHTML = window.LwcFlags.renderFlagTile(flag);
+            const glyph = { "men's": 'fa-mars', "women's": 'fa-venus', open: 'fa-robot' }[division.toLowerCase()];
+            if (glyph) meta.insertAdjacentHTML('beforeend', `<i class="fas ${glyph}"></i>`);
+            const arrow = document.createElement('i');
+            arrow.className = 'fas fa-arrow-right application-athlete-match-go';
+            arrow.setAttribute('aria-hidden', 'true');
+            row.append(portrait, label, meta, arrow);
+            row.addEventListener('click', event => {
+                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                // Read the calculator's clock before choosing the athlete clears its handoff.
+                const destination = existingAthleteDestination(athlete);
+                if (destination !== '/dashboard') clearPendingPaymentOffer();
+                window.location.href = window.persistSelectedAthlete?.(athlete) ? destination : '/select-athlete';
+            });
+            holder.replaceChildren(row);
+            holder.hidden = false;
         }
 
         function getExistingAthleteNameCandidates(athlete) {

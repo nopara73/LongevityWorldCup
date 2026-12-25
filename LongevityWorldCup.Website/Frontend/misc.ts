@@ -910,6 +910,33 @@ window.resolveRememberedAthlete = function (athletes) {
     return match;
 };
 
+// Someone on the board who typed a lab sheet into a public calculator keeps it
+// when they choose themselves: it becomes their update's draft, moved rather
+// than copied, in the same tab-only storage. The keys follow bioage-flow's
+// getBioageDraftKey. An update already started for that athlete wins.
+function carryPublicBioageDrafts(name: string): void {
+    for (const clock of ['pheno', 'bortz']) {
+        const from = `bioageDraft:${clock}:v1`;
+        const to = `bioageDraft:${clock}:update:${encodeURIComponent(name)}:v1`;
+        try {
+            const raw = sessionStorage.getItem(from);
+            if (!raw || sessionStorage.getItem(to) !== null) continue;
+            const draft: unknown = JSON.parse(raw);
+            if (!draft || typeof draft !== 'object') continue;
+            const { version, clock: draftClock, athleteName, fields } = draft as Record<string, unknown>;
+            if (version !== 1 || draftClock !== clock || athleteName || !fields || typeof fields !== 'object') continue;
+            // An update keeps the profile's own birth date.
+            const kept = Object.entries(fields as Record<string, { value?: unknown; selectedIndex?: unknown }>)
+                .filter(([id]) => !id.startsWith('dob-'));
+            const typed = kept.some(([id, field]) => id !== 'blood-draw-date' && !('selectedIndex' in field)
+                && typeof field.value === 'string' && field.value.trim() !== '');
+            if (!typed) continue;
+            sessionStorage.setItem(to, JSON.stringify({ version: 1, clock, step: 2, fields: Object.fromEntries(kept), athleteName: name }));
+            sessionStorage.removeItem(from);
+        } catch { /* The public draft stays where it was. */ }
+    }
+}
+
 // A profile link can enter an existing tab with a different athlete's work.
 // Use the same handoff as Select, including its draft and proof boundaries.
 window.persistSelectedAthlete = function (athlete) {
@@ -933,6 +960,7 @@ window.persistSelectedAthlete = function (athlete) {
         }
         try { localStorage.removeItem('contactEmail'); } catch { /* Storage is blocked. */ }
     }
+    carryPublicBioageDrafts(athlete.Name);
     let draftName;
     try { draftName = JSON.parse(sessionStorage.getItem('tempAthlete') || 'null')?.Name; }
     catch { /* Discard malformed drafts. */ }

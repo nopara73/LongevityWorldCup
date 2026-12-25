@@ -543,3 +543,91 @@ body[data-convergence-stage] #biomarker-checklist .biomarker-item > span {
         padding-block: 6px;
     }
 }
+
+/* Someone already on the board meets their own row under the name, as the
+   athlete picker draws it: portrait, name, flag and division. It leads to
+   their update, which opens with the sheet they just typed. */
+.application-athlete-match[hidden] { display: none; }
+.application-athlete-match { margin: 0.35rem 0 0.9rem; }
+.application-athlete-match-row {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    min-height: 52px;
+    padding: 0.4rem 0.75rem 0.4rem 0.45rem;
+    border: 1px solid var(--lwc-border);
+    border-radius: var(--lwc-radius-md, 8px);
+    background: var(--lwc-surface);
+    box-shadow: var(--lwc-shadow-sm);
+    color: var(--lwc-ink);
+    text-decoration: none;
+    transition: background-color 160ms var(--lwc-ease-standard, ease), box-shadow 160ms var(--lwc-ease-standard, ease);
+}
+.application-athlete-match-row:hover,
+.application-athlete-match-row:focus-visible {
+    background: var(--lwc-accent-soft);
+    box-shadow: inset 3px 0 var(--lwc-accent), var(--lwc-shadow-sm);
+}
+.application-athlete-match-thumb {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--lwc-border);
+    border-radius: var(--lwc-radius-pill, 999px);
+    background: var(--lwc-surface-muted);
+    object-fit: cover;
+    object-position: center 20%;
+    transition: box-shadow 160ms var(--lwc-ease-standard, ease);
+}
+.application-athlete-match-row:hover .application-athlete-match-thumb,
+.application-athlete-match-row:focus-visible .application-athlete-match-thumb {
+    box-shadow: 0 0 0 2px var(--lwc-surface), 0 0 0 4px var(--lwc-accent);
+}
+.application-athlete-match-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+.application-athlete-match-meta {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 0.45rem;
+    color: var(--lwc-muted);
+}
+.application-athlete-match-meta .lwc-flag-tile {
+    display: inline-grid;
+    place-items: center;
+    width: 1.5rem;
+    height: 1.125rem;
+    margin: 0;
+    border-radius: 3px;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--lwc-ink) 14%, transparent);
+}
+.application-athlete-match-meta .lwc-flag-tile--mono {
+    background: var(--lwc-surface-muted);
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+.application-athlete-match-meta .fas { font-size: 0.85rem; }
+.application-athlete-match-go {
+    flex: none;
+    color: var(--lwc-accent);
+    transition: transform 180ms var(--lwc-ease-standard, ease);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .application-athlete-match:not([hidden]) {
+        animation: application-athlete-match-in 220ms var(--lwc-ease-standard, ease-out) both;
+    }
+    .application-athlete-match-row:hover .application-athlete-match-go { transform: translateX(3px); }
+}
+@keyframes application-athlete-match-in {
+    from { opacity: 0; transform: translateY(-4px); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .application-athlete-match-row,
+    .application-athlete-match-thumb,
+    .application-athlete-match-go { transition: none; }
+}
+:root[data-lwc-motion="off"] .application-athlete-match:not([hidden]) { animation: none; }
