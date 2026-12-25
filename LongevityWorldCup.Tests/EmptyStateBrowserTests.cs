@@ -116,10 +116,10 @@ public sealed class EmptyStateBrowserTests(PlaywrightBrowserFixture browserFixtu
                 }
                 """);
             await search.PressSequentiallyAsync("qq");
-            // Count in the frame that observes the shake. It can finish before another browser call.
+            // Count in the frame that sees the shake. It can finish before another browser round trip.
             await using var gestures = await page.WaitForFunctionAsync("""
-                () => document.querySelector('.no-results-empty-state .lwc-empty__float')
-                    .getAnimations().filter(a => !(a instanceof CSSAnimation || a instanceof CSSTransition)).length
+                () => window.reviewEmptyHost.querySelector('.lwc-empty__float').getAnimations()
+                    .filter(a => !(a instanceof CSSAnimation || a instanceof CSSTransition)).length
                 """);
             Assert.Equal(1, await gestures.JsonValueAsync<int>());
             Assert.Equal(1, await page.EvaluateAsync<int>("window.shakeCount"));

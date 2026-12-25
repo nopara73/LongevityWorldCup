@@ -19,14 +19,19 @@ public sealed class WorldCupPluginTests
         BaseAddress = new Uri(PluginHost.Site), AllowAutoRedirect = false, HandleCookies = true
     });
 
-    internal static async Task<JsonNode> Rpc(HttpClient client, string method, object input)
+    private static async Task<HttpResponseMessage> PostRpc(HttpClient client, object message)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
         {
-            Content = JsonContent.Create(new { jsonrpc = "2.0", id = 1, method, @params = input })
+            Content = JsonContent.Create(message)
         };
         request.Headers.Accept.ParseAdd("application/json, text/event-stream");
-        using var response = await client.SendAsync(request);
+        return await client.SendAsync(request);
+    }
+
+    internal static async Task<JsonNode> Rpc(HttpClient client, string method, object input)
+    {
+        using var response = await PostRpc(client, new { jsonrpc = "2.0", id = 1, method, @params = input });
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode} {body[..Math.Min(body.Length, 500)]}");
         if (body.StartsWith("event:") || body.StartsWith("data:"))
@@ -86,6 +91,64 @@ public sealed class WorldCupPluginTests
         using var response = await client.SendAsync(stream);
         Assert.Equal(HttpStatusCode.MethodNotAllowed, response.StatusCode);
         Assert.Contains("/mcp/server-card", string.Join(",", response.Headers.GetValues("Link")));
+    }
+
+    [Fact]
+    public async Task InvalidInitializeParamsReturnBadRequestWithTheOriginalId()
+    {
+        var probe = new LogProbe();
+        await using var factory = new TestWebApplicationFactory(b => b.ConfigureLogging(l => l.AddProvider(probe)));
+        factory.UseKestrel(0);
+        using var client = factory.CreateClient();
+        var empty = new { jsonrpc = "2.0", id = 7, method = "initialize", @params = new { } };
+        using var noAccept = await client.PostAsJsonAsync("/mcp", empty);
+        Assert.Equal(HttpStatusCode.NotAcceptable, noAccept.StatusCode);
+
+        foreach (var message in new object[]
+        {
+            empty,
+            new { jsonrpc = "2.0", id = "init", method = "initialize",
+                @params = new { protocolVersion = "2025-11-25", capabilities = new { }, clientInfo = new { name = "private-client" } } },
+            new { jsonrpc = "2.0", id = 8, method = "initialize" },
+            new { jsonrpc = "2.0", id = 9, method = "initialize", @params = (object?)null },
+            new { jsonrpc = "2.0", id = 10, method = "initialize",
+                @params = new { protocolVersion = "2025-11-25", capabilities = (object?)null, clientInfo = new { name = "test", version = "1" } } }
+        })
+        {
+            using var response = await PostRpc(client, message);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+            var error = await response.Content.ReadFromJsonAsync<JsonNode>();
+            Assert.Equal("2.0", error!["jsonrpc"]!.GetValue<string>());
+            Assert.True(JsonNode.DeepEquals(JsonSerializer.SerializeToNode(message)!["id"], error["id"]));
+            Assert.Equal(-32602, error["error"]!["code"]!.GetValue<int>());
+            Assert.DoesNotContain("private-client", error.ToString());
+        }
+        Assert.DoesNotContain(probe.Messages, line => line.Contains("JsonException") || line.Contains("private-client"));
+        var valid = await Rpc(client, "initialize", new
+        {
+            protocolVersion = "2025-11-25", capabilities = new { }, clientInfo = new { name = "test", version = "1" }
+        });
+        Assert.Equal(PluginHost.ServerName, valid["serverInfo"]!["name"]!.ToString());
+    }
+
+    [Fact]
+    public async Task InitializeStaysRemovedForTheHandshakeFreeProtocol()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        client.DefaultRequestHeaders.Add("MCP-Protocol-Version", "2026-07-28");
+        client.DefaultRequestHeaders.Add("Mcp-Method", "initialize");
+        var meta = new JsonObject
+        {
+            ["io.modelcontextprotocol/protocolVersion"] = "2026-07-28",
+            ["io.modelcontextprotocol/clientInfo"] = new JsonObject { ["name"] = "test", ["version"] = "1" },
+            ["io.modelcontextprotocol/clientCapabilities"] = new JsonObject()
+        };
+        using var response = await PostRpc(client, new { jsonrpc = "2.0", id = 1, method = "initialize", @params = new { _meta = meta } });
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var error = await response.Content.ReadFromJsonAsync<JsonNode>();
+        Assert.Equal(-32601, error!["error"]!["code"]!.GetValue<int>());
     }
 
     [Fact]
@@ -418,6 +481,35 @@ public sealed class WorldCupPluginTests
         Assert.DoesNotContain("Example-Private", raw);
         Assert.DoesNotContain("bortz", raw);
         Assert.Equal(usage.Totals, (await stats.GetDashboardAsync(new())).AiReferrals.McpUsage.Totals);
+    }
+
+    [Fact]
+    public async Task MarkerReferenceReturnsTheCompetitionListsWithoutAssessingAPanel()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = Client(factory);
+        var tools = (await Rpc(client, "tools/list", new { }))["tools"]!.AsArray();
+        var guide = tools.Single(t => t!["name"]!.ToString() == "get_guide")!;
+        Assert.Null(guide["_meta"]!["ui"]);
+        Assert.Null(guide["_meta"]!["openai/outputTemplate"]);
+        Assert.Contains(guide["inputSchema"]!["properties"]!["topic"]!["enum"]!.AsArray(), v => v!.ToString() == "markers");
+
+        var data = Data(await Call(client, "get_guide", new { topic = "markers" }));
+        Assert.Equal(PluginHost.Site + "/ruleset", data["source"]!.ToString());
+        Assert.Null(data["kind"]);
+        Assert.DoesNotContain("missing", data.ToString(), StringComparison.OrdinalIgnoreCase);
+        var sections = data["sections"]!.AsArray();
+        foreach (var (track, panel, calculator) in new[] {
+            ("Amateur", BiomarkerPanelRequirements.Pheno, PluginEntry.Amateur),
+            ("Pro", BiomarkerPanelRequirements.Bortz, PluginEntry.Pro) })
+        {
+            var list = sections.Single(s => s!.ToString().StartsWith(track, StringComparison.Ordinal))!.ToString();
+            Assert.Contains($"{panel.Count} markers", list);
+            Assert.Contains(calculator + PluginEntry.Import, list);
+            foreach (var marker in panel) Assert.Contains($"({marker.Id})", list);
+        }
+        var invalid = await Call(client, "get_guide", new { topic = "markers", markers = new[] { "albumin" } });
+        Assert.True(invalid["isError"]!.GetValue<bool>());
     }
 
     [Fact]

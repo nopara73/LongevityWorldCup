@@ -574,7 +574,8 @@ public sealed class ImageViewerBrowserTests(
         }
         await page.GotoAsync("/");
         var qr = page.Locator("img.qr-code-img");
-        await qr.EvaluateAsync("async e=>{await document.fonts.ready; e.scrollIntoView({block:'center',behavior:'instant'}); await e.decode();}");
+        await page.EvaluateAsync("() => document.fonts.ready");
+        await ScrollToAndDecodeImageAsync(qr);
         await qr.ClickAsync();
         var qrViewer = page.Locator("dialog.lwc-viewer");
         await Assertions.Expect(qrViewer).ToHaveAttributeAsync("data-state", "open");
@@ -606,11 +607,10 @@ public sealed class ImageViewerBrowserTests(
         await BrowserTestApp.RouteExternalResourcesAsync(context);
         // Holds the picture's flight on one end and reads the window of it that shows.
         await context.AddInitScriptAsync("""
-            window.holdFlight = async atEnd => {
+            window.holdFlight = atEnd => {
                 const picture = document.querySelector('dialog.lwc-viewer .lwc-viewer-picture');
-                let flight;
-                while (!(flight = picture.getAnimations().filter(a => a.effect.getKeyframes().some(k => k.transform))).length)
-                    await new Promise(requestAnimationFrame);
+                const flight = picture.getAnimations().filter(a => a.effect.getKeyframes().some(k => k.transform));
+                if (!flight.length) return [];
                 flight.forEach(a => { a.pause(); a.currentTime = atEnd ? a.effect.getComputedTiming().endTime : 0; });
                 const box = picture.getBoundingClientRect(), z = box.width / picture.offsetWidth;
                 const clip = getComputedStyle(picture).clipPath.match(/^inset\(([^)]*?)(?:\s+round\s+([\d.]+)px)?\)$/);
@@ -636,12 +636,25 @@ public sealed class ImageViewerBrowserTests(
 
         AssertRoundFrame(await portrait.EvaluateAsync<double[]>("e => { e.click(); return window.holdFlight(false); }"));
         await Assertions.Expect(viewer).ToHaveAttributeAsync("data-state", "open");
+        // The return flight can finish before the Escape command returns to the test runner.
+        await viewer.EvaluateAsync("""
+            dialog => {
+                window.landingFrame = [];
+                const observer = new MutationObserver(() => {
+                    if (dialog.dataset.state !== 'closing') return;
+                    observer.disconnect();
+                    window.landingFrame = window.holdFlight(true);
+                });
+                observer.observe(dialog, { attributeFilter: ['data-state'] });
+            }
+            """);
         await page.Keyboard.PressAsync("Escape");
-        AssertRoundFrame(await page.EvaluateAsync<double[]>("() => window.holdFlight(true)"));
         await Assertions.Expect(viewer).ToBeHiddenAsync();
+        AssertRoundFrame(await page.EvaluateAsync<double[]>("() => window.landingFrame"));
 
         void AssertRoundFrame(double[] shape)
         {
+            Assert.Equal(5, shape.Length);
             for (var edge = 0; edge < 4; edge++) Assert.InRange(shape[edge], frame[edge] - 1, frame[edge] + 1);
             Assert.True(shape[4] >= (frame[2] - frame[0]) / 2 - 1, $"The flight's corner is {shape[4]}px, not round.");
         }

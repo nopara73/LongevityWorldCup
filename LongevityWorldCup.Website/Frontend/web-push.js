@@ -32,6 +32,8 @@
     if (remembered === 'on' && Notification.permission === 'default') remembered = null;
     let checked = false;
     let earlyOptOut;
+    // A quick check leaves the switch lit, including on reconnect and tab return.
+    const canOptOutDuringCheck = () => !!quietTimer && button.dataset.state === 'on';
     const reduceMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
     function render(message) {
@@ -39,8 +41,10 @@
         const enabled = !blocked && Notification.permission === 'granted' && preference.enabled
             && preference.current && preference.synced === push.identity(preference.current) && !failure;
         const recovery = !!failure || preference.pending.length > 0 || (preference.enabled && !enabled);
-        if (checked || !remembered) button.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+        const canOptOut = canOptOutDuringCheck();
+        if (earlyOptOut || checked || !remembered) button.setAttribute('aria-pressed', enabled && !earlyOptOut ? 'true' : 'false');
         const label = blocked ? 'Notifications blocked — allow them in browser settings'
+            : canOptOut ? 'Turn off announcement notifications'
             : busy ? 'Updating announcement notifications'
             : preference.enabled ? (recovery ? 'Turn off announcement notifications — sync pending' : 'Turn off announcement notifications')
             : recovery ? 'Retry notification preferences' : 'Get announcement notifications';
@@ -48,7 +52,7 @@
         button.title = label;
         // Native disabling drops keyboard focus and hides the reason. The click
         // guard serializes changes and answers a blocked press in words.
-        button.setAttribute('aria-disabled', busy || blocked ? 'true' : 'false');
+        button.setAttribute('aria-disabled', blocked || (busy && !canOptOut) ? 'true' : 'false');
         button.setAttribute('aria-busy', busy ? 'true' : 'false');
         if (!quietTimer) {
             // Blocked stays put: no check can change it, so it never spins.
@@ -125,7 +129,7 @@
     async function finish(error, message) {
         failure = error ? (error instanceof Error ? error.message : 'Notifications could not be updated. Try again.') : '';
         try { preference = await push.state(); } catch { failure ||= 'Notification preferences are unavailable. Try again.'; }
-        // An early opt-out owns the final state, even if the initial read
+        // An early opt-out owns the final state, even if the background read
         // found that another tab had already turned notifications off.
         if (earlyOptOut) {
             const result = await earlyOptOut;
@@ -193,11 +197,10 @@
             return;
         }
         if (busy) {
-            if (!checked && button.dataset.state === 'on' && !earlyOptOut) {
+            if (canOptOutDuringCheck()) {
                 earlyOptOut = turnOff();
                 clearTimeout(quietTimer);
                 quietTimer = undefined;
-                button.setAttribute('aria-pressed', 'false');
                 render();
                 window.lwcMarkPushLinks?.();
             }

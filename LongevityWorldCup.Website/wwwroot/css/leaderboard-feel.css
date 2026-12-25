@@ -134,8 +134,8 @@ main[data-leaderboard-page="full"] #athleteLeaderboard > table > tbody > tr[id^=
 @media (max-width:768px){
     main[data-leaderboard-page="full"] #athleteLeaderboard{ --rank-anchor-context:calc(var(--portrait-size) + 1.25rem); }
     /* The table fills the board; its last column clears the fixed scrubber. */
-    #athleteLeaderboard.has-rank-rail > table > thead th[data-order-key="metric"],
-    #athleteLeaderboard.has-rank-rail > table > tbody td.age-reduction-td {
+    #athleteLeaderboard.has-rank-rail > table > thead:where(:not([data-short-search])) th[data-order-key="metric"],
+    #athleteLeaderboard.has-rank-rail > table > tbody:where(:not(.leaderboard-search-results)) td.age-reduction-td {
         padding-right: var(--rail-clearance, 48px);
     }
 }
