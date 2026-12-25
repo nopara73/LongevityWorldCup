@@ -125,6 +125,14 @@ public sealed class JoinComparisonBrowserTests(PlaywrightBrowserFixture browserF
                 }
                 for (const card of document.querySelectorAll('.play-join-card')) {
                     if (getComputedStyle(card).transform !== 'none') issues.push('card moves');
+                    const summary = card.querySelector('.play-join-biomarkers summary');
+                    const share = card.querySelector('.play-join-biomarkers-share').getBoundingClientRect();
+                    const text = document.createRange();
+                    text.selectNodeContents(summary);
+                    for (const line of text.getClientRects()) {
+                        if (line.right > share.left && line.left < share.right && line.bottom > share.top && line.top < share.bottom)
+                            issues.push(summary.textContent.trim() + ' overlaps Share');
+                    }
                 }
                 if (document.getAnimations().some(a => a.effect?.target?.closest?.('.play-join-biomarkers') && a.playState === 'running')) issues.push('comparison animates');
                 return issues;

@@ -3473,11 +3473,11 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
    it with its link. On a phone the open list reads at arm's length, and on
    paper it prints as one sheet a lab can tick off. */
 .play-join-biomarkers {
+    --lwc-share-trigger-size: min(2.25rem, 44px);
     position: relative;
 }
 
 .play-join-biomarkers .play-join-biomarkers-share {
-    --lwc-share-trigger-size: 2.25rem;
     position: absolute;
     top: 6px;
     min-width: 0;
@@ -3504,7 +3504,29 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
 }
 
 .play-join-biomarkers details[open] summary {
-    padding-right: calc(0.6rem + var(--lwc-share-trigger-size) + 1.5rem);
+    /* Leave the chevron at the edge and reserve the space before it for Share. */
+    gap: calc(var(--lwc-share-trigger-size) + 1rem);
+}
+
+/* With large text, wrap whole words below the controls instead of squeezing
+   every line into the space left beside them. */
+@container play-track (max-width: 14rem) {
+    .play-join-biomarkers details[open] summary {
+        display: block;
+    }
+
+    .play-join-biomarkers details[open] summary::before {
+        content: "";
+        float: right;
+        width: calc(var(--lwc-share-trigger-size) + 2rem);
+        height: var(--lwc-share-trigger-size);
+    }
+
+    .play-join-biomarkers details[open] summary::after {
+        position: absolute;
+        right: 0.6rem;
+        top: calc(6px + (var(--lwc-share-trigger-size) - 0.55rem) / 2);
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3581,6 +3603,7 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
     .play-join-ribbon-slot,
     .play-join-card-actions,
     .play-join-biomarkers-share,
+    .play-join-biomarkers details[open] summary::before,
     .play-join-biomarkers summary::after {
         display: none !important;
     }
