@@ -23,3 +23,106 @@
         }
     }
 })();
+
+// Rules at work (RulesetDestinations.cs owns the links). The Ultimate League mention wears the
+// league's current top three, and a reader who came from a board keeps that board's emblem at
+// hand: one tap returns to the same board, at the same place when the browser still has it.
+(() => {
+    const ultimate = document.querySelector<HTMLElement>(".rs-board--ultimate .rs-emblem");
+    if (ultimate) {
+        void fetch("/api/data/standings", { headers: { Accept: "application/json" } })
+            .then(response => response.ok ? response.json() as Promise<unknown> : [])
+            .then(standings => {
+                const top = (Array.isArray(standings) ? standings : [])
+                    .filter((entry): entry is { thumb: string } => typeof entry?.thumb === "string" && entry.thumb.startsWith("/"))
+                    .slice(0, 3);
+                if (top.length < 3) return;
+                ultimate.replaceChildren(...top.map(entry => {
+                    const face = new Image();
+                    face.alt = "";
+                    face.decoding = "async";
+                    face.src = entry.thumb;
+                    return face;
+                }));
+                ultimate.classList.add("rs-podium");
+            })
+            .catch(() => {});
+    }
+
+    const generations: Readonly<Record<string, string>> = {
+        "silent-generation": "fa-radio", "baby-boomers": "fa-tv", "gen-x": "fa-desktop", millennials: "fa-laptop",
+        "gen-z": "fa-mobile-screen-button", "gen-alpha": "fa-rocket", "16th-century": "fa-scroll"
+    };
+    const leagueIcons: Readonly<Record<string, string>> = {
+        ...generations, amateur: "fa-user-graduate", mens: "fa-mars", womens: "fa-venus", open: "fa-robot", prosperan: "fa-umbrella-beach"
+    };
+
+    // Only a board of this site is a place to return to.
+    function boardOf(address: string): { href: string; icon: string; name: string } | null {
+        let url: URL;
+        try {
+            url = new URL(address);
+        } catch {
+            return null;
+        }
+        if (url.origin !== location.origin) return null;
+        const [kind, slug = ""] = url.pathname.split("/").filter(Boolean);
+        const words = slug.split("-").map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+        const href = url.pathname + url.search + url.hash;
+        if (kind === "leaderboard" && !slug) {
+            const pro = url.searchParams.get("filters") === "professional";
+            return { href, icon: "fa-trophy", name: pro ? "Pro League" : "Ultimate League" };
+        }
+        if (kind === "league" && slug) return { href, icon: leagueIcons[slug] ?? "fa-trophy", name: `${words} League` };
+        if (kind === "flag" && slug) return { href, icon: "fa-flag", name: `${words} League` };
+        return null;
+    }
+
+    const storageKey = "lwc-ruleset-return";
+    let board = document.referrer ? boardOf(document.referrer) : null;
+    try {
+        if (board) sessionStorage.setItem(storageKey, document.referrer);
+        else board = boardOf(new URL(sessionStorage.getItem(storageKey) ?? "", location.origin).href);
+    } catch {
+        // Without storage the referrer alone decides.
+    }
+    if (!board) return;
+    const target = board;
+
+    // Going back keeps the board's scroll place; a fresh visit opens the board itself.
+    type HistoryEntry = { readonly url: string | null; readonly key: string; readonly index: number };
+    const navigation = (window as unknown as {
+        navigation?: { entries(): HistoryEntry[]; currentEntry: HistoryEntry | null; traverseTo(key: string): unknown };
+    }).navigation;
+    function goBack(event: MouseEvent): void {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !navigation?.currentEntry) return;
+        const wanted = new URL(target.href, location.origin).href;
+        const entry = navigation.entries().slice(0, navigation.currentEntry.index).reverse().find(item => item.url === wanted);
+        if (!entry) return;
+        event.preventDefault();
+        navigation.traverseTo(entry.key);
+    }
+
+    const link = document.createElement("a");
+    link.className = "rs-return";
+    link.href = target.href;
+    link.setAttribute("aria-label", target.name);
+    const icon = document.createElement("i");
+    icon.className = `fas ${target.icon}`;
+    icon.setAttribute("aria-hidden", "true");
+    const badge = document.createElement("span");
+    badge.className = "rs-return-badge";
+    badge.setAttribute("aria-hidden", "true");
+    const arrow = document.createElement("i");
+    arrow.className = "fas fa-arrow-left";
+    badge.append(arrow);
+    link.append(icon, badge);
+    link.addEventListener("click", goBack);
+    document.body.append(link);
+
+    // "Where to go next" leads back to the same board.
+    for (const next of Array.from(document.querySelectorAll<HTMLAnchorElement>("#where-to-go-next + ul a[href='/leaderboard']"))) {
+        next.href = target.href;
+        next.addEventListener("click", goBack);
+    }
+})();

@@ -65,7 +65,7 @@ foreach (var page in pages)
     documentHtml = BuildTimeline(documentHtml);
     if (page.Reference)
     {
-        documentHtml = ReferencePage.BuildDocument(RulesetFigures.Draw(documentHtml));
+        documentHtml = RulesetDestinations.Link(ReferencePage.BuildDocument(RulesetFigures.Draw(documentHtml)));
         contentsHtml = ReferencePage.BuildContents(contentsHtml, documentHtml);
     }
     else if (page.CanonicalPath is "/about" or "/privacy")
