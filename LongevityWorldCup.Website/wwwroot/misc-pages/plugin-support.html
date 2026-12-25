@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>Plugin support | Longevity World Cup</title>
+    <!--HEAD-->
+    <link rel="stylesheet" href="{{ASSET_LANDING_PAGE_CSS}}">
+    <style>
+        /* Short pages: main absorbs the spare height so the footer reaches the bottom. */
+        body.landing-policy-page {
+            display: flex;
+            flex-direction: column;
+            min-height: 100vh;
+            min-height: 100svh;
+        }
+
+        .wrap {
+            display: block;
+            flex: 1 0 auto;
+            box-sizing: border-box;
+            width: min(52rem, calc(100% - 32px));
+            margin: clamp(24px, 6vh, 56px) auto 72px;
+        }
+
+        /* The footer's MCP link lands on its section with room under the sticky header. */
+        #mcp {
+            scroll-margin-top: 2rem;
+        }
+
+        @media (max-width: 560px) {
+            .wrap {
+                width: 100%;
+                margin: 0 0 40px;
+            }
+        }
+    </style>
+</head>
+<body class="landing-policy-page">
+    <!--HEADER-->
+    <main class="wrap">
+        <article class="card landing-sheet landing-sheet-bleed">
+            <div class="landing-cover">
+                <p class="meta landing-eyebrow">Longevity World Cup for ChatGPT</p>
+                <h1 class="landing-title">Plugin support</h1>
+                <p class="lead landing-lead">Send questions, corrections and data requests to <a href="mailto:hi@longevityworldcup.com">hi@longevityworldcup.com</a>. Include the feature and what went wrong. Leave out test reports, sign-in codes and personal links.</p>
+            </div>
+            <div class="landing-body">
+                <section class="landing-section" id="mcp">
+                    <div class="landing-section-head"><h2>MCP server</h2></div>
+                    <div class="landing-section-text">
+                        <p>Use this URL in an MCP client that supports Streamable HTTP. No sign-in is required. <a href="https://glama.ai/mcp/connectors/io.github.nopara73/longevity-world-cup">View setup on Glama</a></p>
+                        <code class="landing-code">{{MCP_URL}}</code>
+                        <p>Try “Who leads the Ultimate League?” or “Compare the US and UK flag teams.” The tools are read-only. Keep measurements, personal dates and proofs out of tool requests.</p>
+                    </div>
+                </section>
+                <div class="landing-faq">
+                    <details>
+                        <summary>How do I apply?</summary>
+                        <p>Ask which track your marker names cover. Use one draw. If you’ve calculated a complete panel, you can ask for a results file. Open the <a href="/pheno-age#import-results">pheno age</a> or <a href="/bortz-age#import-results">bortz age</a> calculator, load the file and check the numbers against your report. Enter the dates on LWC. Continue to your profile and proof if you decide to apply.</p>
+                    </details>
+                    <details>
+                        <summary>How do I censor proof?</summary>
+                        <p>Use the <a href="/plugin/censor">proof editor</a> on your device. Mark private details and check each page before saving. Keep reports out of chat.</p>
+                    </details>
+                    <details>
+                        <summary>Calculator unavailable?</summary>
+                        <p>Use the <a href="/pheno-age">pheno age</a> or <a href="/bortz-age">bortz age</a> calculator. For either clock, use values from one draw.</p>
+                    </details>
+                    <details>
+                        <summary>Where did my results go?</summary>
+                        <p>The file contains measurements. Keep it private and delete it after use. The calculator saves your draft in this browser. A panel check or projected rank does not submit anything. You can use the plugin without an account.</p>
+                    </details>
+                </div>
+            </div>
+            <div class="landing-close">
+                <p class="landing-links"><a href="/plugin/support" aria-current="page">Support</a> · <a href="/privacy">Privacy</a> · <a href="/plugin/terms">Terms</a></p>
+            </div>
+        </article>
+    </main>
+    <!--FOOTER-->
+</body>
+</html>

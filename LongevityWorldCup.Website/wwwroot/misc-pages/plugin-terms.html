@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>Plugin terms | Longevity World Cup</title>
+    <!--HEAD-->
+    <link rel="stylesheet" href="{{ASSET_LANDING_PAGE_CSS}}">
+    <style>
+        /* Short pages: main absorbs the spare height so the footer reaches the bottom. */
+        body.landing-policy-page {
+            display: flex;
+            flex-direction: column;
+            min-height: 100vh;
+            min-height: 100svh;
+        }
+
+        .wrap {
+            display: block;
+            flex: 1 0 auto;
+            box-sizing: border-box;
+            width: min(52rem, calc(100% - 32px));
+            margin: clamp(24px, 6vh, 56px) auto 72px;
+        }
+
+        @media (max-width: 560px) {
+            .wrap {
+                width: 100%;
+                margin: 0 0 40px;
+            }
+        }
+    </style>
+</head>
+<body class="landing-policy-page">
+    <!--HEADER-->
+    <main class="wrap">
+        <article class="card landing-sheet landing-sheet-bleed">
+            <div class="landing-cover">
+                <p class="meta landing-eyebrow">Longevity World Cup for ChatGPT</p>
+                <h1 class="landing-title">Plugin terms</h1>
+                <p class="lead landing-lead">By using the plugin you agree to these terms and the <a href="/ruleset">competition rules</a>. You can explore public results without an account.</p>
+            </div>
+            <div class="landing-body">
+                <section class="landing-section">
+                    <div class="landing-section-head"><h2>Competition scores</h2></div>
+                    <div class="landing-section-text">
+                        <p>Scores and rank previews are estimates for sport. They cannot diagnose illness or guide treatment. Official entries and verified results follow the website review process.</p>
+                    </div>
+                </section>
+                <section class="landing-section">
+                    <div class="landing-section-head"><h2>Preparing results</h2></div>
+                    <div class="landing-section-text">
+                        <p>Use only de-identified numbers and units from one draw. Keep test reports, birth dates and private links out of ChatGPT. Check all imported values on LWC before using them in an application.</p>
+                    </div>
+                </section>
+                <section class="landing-section">
+                    <div class="landing-section-head"><h2>Access</h2></div>
+                    <div class="landing-section-text">
+                        <p>LWC may correct results and suspend abusive access. Contact LWC about a previous submission or a change to these terms.</p>
+                    </div>
+                </section>
+            </div>
+            <div class="landing-close">
+                <p class="landing-links"><a href="/plugin/support">Support</a> · <a href="/privacy">Privacy</a> · <a href="/plugin/terms" aria-current="page">Terms</a></p>
+            </div>
+        </article>
+    </main>
+    <!--FOOTER-->
+</body>
+</html>

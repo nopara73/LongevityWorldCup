@@ -206,6 +206,60 @@
     margin-top: var(--lwc-space-5);
 }
 
+/* A value to paste: one muted well in the code face that selects whole on a click. */
+.landing-sheet .landing-code {
+    display: block;
+    padding: var(--lwc-space-3) var(--lwc-space-4);
+    border: 1px solid var(--lwc-border);
+    border-radius: var(--lwc-radius-md);
+    background: var(--lwc-surface-muted);
+    color: var(--lwc-ink);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.95rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    user-select: all;
+}
+
+.landing-sheet .landing-code + * {
+    margin-top: var(--lwc-space-4);
+}
+
+/* Questions: ruled rows that open in place under the sections, with the site's
+   shared disclosure marker, tint and motion (disclosure.css). */
+.landing-faq {
+    border-top: 1px solid var(--lwc-border);
+}
+
+.landing-faq details {
+    border-bottom: 1px solid var(--lwc-border);
+}
+
+.landing-sheet .landing-faq summary {
+    min-height: 3.5rem;
+    padding: var(--lwc-space-3) 0;
+    color: var(--lwc-ink);
+    font-size: 1.0625rem;
+    font-weight: 700;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.landing-sheet .landing-faq details p {
+    max-width: var(--landing-column);
+    margin-bottom: var(--lwc-space-5);
+    color: var(--lwc-muted);
+    font-size: 1.0625rem;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+}
+
+/* The page's own link in a row of sibling pages reads as where you are. */
+.landing-sheet .landing-links a[aria-current="page"] {
+    color: var(--lwc-ink);
+    text-decoration: none;
+}
+
 /* Closing band: the page's way out, full-bleed at the foot of the sheet. */
 .landing-close {
     padding: clamp(1.5rem, 4vw, 2.5rem) var(--landing-pad);
