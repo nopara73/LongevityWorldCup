@@ -13,6 +13,38 @@ public sealed class ApplyJourneyBrowserTests(
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
+    [InlineData(390)]
+    [InlineData(1440)]
+    public async Task ExistingName_MovesTheDraftInTheCurrentTab(int width)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/apply");
+        await page.EvaluateAsync("""
+            () => {
+                sessionStorage.setItem("selectedAthlete", JSON.stringify({Name:"Another athlete"}));
+                sessionStorage.setItem("bioageClock", "pheno");
+                sessionStorage.setItem("bioageDraft:pheno:v1", JSON.stringify({
+                    version:1, clock:"pheno", step:2, fields:{albumin:{value:"4.31"}}
+                }));
+            }
+            """);
+        await page.Locator("#name").FillAsync("Michael Lustgarten");
+        await page.Locator("#name").BlurAsync();
+        var action = page.Locator("#nameAthleteMatch").GetByRole(AriaRole.Button);
+        await Assertions.Expect(action).ToHaveAccessibleNameAsync(new System.Text.RegularExpressions.Regex("Michael Lustgarten"));
+        if (width == 390) await action.PressAsync("Enter");
+        else await action.ClickAsync(new() { Modifiers = [KeyboardModifier.Control] });
+        await page.WaitForURLAsync("**/pheno-age?update=1");
+        await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("4.31");
+        Assert.Equal("Michael Lustgarten", await page.EvaluateAsync<string>("JSON.parse(sessionStorage.selectedAthlete).Name"));
+        Assert.Single(context.Pages);
+    }
+
+    [Theory]
     [InlineData(320)]
     [InlineData(390)]
     [InlineData(768)]

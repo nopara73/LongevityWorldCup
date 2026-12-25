@@ -551,6 +551,11 @@ body[data-convergence-stage] #biomarker-checklist .biomarker-item > span {
 .application-athlete-match { margin: 0.35rem 0 0.9rem; }
 .application-athlete-match-row {
     display: flex;
+    box-sizing: border-box;
+    width: 100%;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
     align-items: center;
     gap: 0.7rem;
     min-height: 52px;

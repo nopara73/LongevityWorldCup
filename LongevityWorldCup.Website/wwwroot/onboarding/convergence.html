@@ -3189,9 +3189,10 @@
             const shown = (typeof athlete.DisplayName === 'string' && athlete.DisplayName.trim()) || athlete.Name;
             const flag = window.LwcFlags?.getCanonicalFlagName(athlete.Flag) || '';
             const division = typeof athlete.Division === 'string' ? athlete.Division.trim() : '';
-            const row = document.createElement('a');
+            // Selecting the athlete and carrying their draft both require this tab.
+            const row = document.createElement('button');
+            row.type = 'button';
             row.className = 'application-athlete-match-row';
-            row.href = existingAthleteDestination(athlete);
             row.setAttribute('aria-label', [shown, flag, division].filter(Boolean).join(', '));
             const portrait = document.createElement('img');
             portrait.className = 'application-athlete-match-thumb';
@@ -3215,9 +3216,7 @@
             arrow.className = 'fas fa-arrow-right application-athlete-match-go';
             arrow.setAttribute('aria-hidden', 'true');
             row.append(portrait, label, meta, arrow);
-            row.addEventListener('click', event => {
-                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                event.preventDefault();
+            row.addEventListener('click', () => {
                 // Read the calculator's clock before choosing the athlete clears its handoff.
                 const destination = existingAthleteDestination(athlete);
                 if (destination !== '/dashboard') clearPendingPaymentOffer();
