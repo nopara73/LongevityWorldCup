@@ -1237,6 +1237,7 @@
         let activeEditor = contentInput;
         let athleteMentionIndex = new Map();
         let athleteMentionItems = [];
+        let mentionDirectoryPending = true;
         let activeMentionContext = null;
         let activeMentionIndex = 0;
         let previewCopyPayloads = new Map();
@@ -1978,6 +1979,8 @@
             }
 
             activeMentionContext = context;
+            // Keep the query until the directory arrives, unless the editor dismisses it.
+            if (mentionDirectoryPending) return;
             const matches = getMentionMatches(context.query);
             if (activeMentionIndex >= matches.length) {
                 activeMentionIndex = 0;
@@ -2884,9 +2887,13 @@
                 if (activeMentionContext?.target === el) updateMentionSuggestions(el);
             });
             el.addEventListener("keydown", event => {
-                if (mentionSuggestions.hidden || !activeMentionContext || activeMentionContext.target !== el) {
+                if (activeMentionContext?.target !== el) return;
+                if (event.key === "Escape") {
+                    event.preventDefault();
+                    closeMentionSuggestions();
                     return;
                 }
+                if (mentionSuggestions.hidden) return;
 
                 const matches = getMentionMatches(activeMentionContext.query);
                 if (matches.length === 0) {
@@ -2911,12 +2918,6 @@
                 if (event.key === "Enter" || event.key === "Tab") {
                     event.preventDefault();
                     applyMentionSuggestion(matches[activeMentionIndex]);
-                    return;
-                }
-
-                if (event.key === "Escape") {
-                    event.preventDefault();
-                    closeMentionSuggestions();
                 }
             });
             el.addEventListener("blur", () => {
@@ -3019,6 +3020,10 @@
                 athleteMentionIndex = new Map();
             })
             .finally(() => {
+                mentionDirectoryPending = false;
+                if (activeMentionContext?.target === document.activeElement) {
+                    updateMentionSuggestions(document.activeElement);
+                }
                 window.CustomEventMarkup.setMentionResolver(resolveMentionDisplayName);
                 update();
             });

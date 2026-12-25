@@ -65,6 +65,47 @@ public sealed class InternalToolsDashboardBrowserTests(
         await Assertions.Expect(page.Locator("#eventTitlePreview")).ToHaveTextAsync("Welcome Ada");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Designer_LateDirectoryOnlyOffersMatchesForAnActiveMention(bool dismiss)
+    {
+        await using var context = await NewContextAsync(390, ColorScheme.Light);
+        var page = await context.NewPageAsync();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/api/data/athletes", async route =>
+        {
+            await release.Task;
+            await route.FulfillAsync(new()
+            {
+                ContentType = "application/json",
+                Body = """[{"AthleteSlug":"team-ada","Name":"Ada"},{"AthleteSlug":"team-ben","Name":"Ben"}]"""
+            });
+        });
+        var editor = page.Locator("#contentInput");
+        try
+        {
+            await page.GotoAsync(Designer, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await page.Locator("#titleInput").FillAsync("Welcome [mention](team-a");
+            await editor.FillAsync("Thanks [mention](team-b");
+            if (dismiss) await editor.PressAsync("Escape");
+        }
+        finally { release.TrySetResult(); }
+
+        if (dismiss)
+        {
+            await page.WaitForFunctionAsync("() => athleteMentionIndex.has('team-ben')");
+            await Assertions.Expect(page.Locator("#mentionSuggestions")).ToBeHiddenAsync();
+            return;
+        }
+
+        var option = page.Locator("#mentionSuggestions .mention-option");
+        await Assertions.Expect(option).ToHaveAttributeAsync("data-slug", "team-ben");
+        await editor.PressAsync("Enter");
+        await Assertions.Expect(editor).ToHaveValueAsync("Thanks [mention](team-ben)");
+        await Assertions.Expect(page.Locator("#eventContentPreview")).ToHaveTextAsync("Thanks Ben");
+    }
+
     [Fact]
     public async Task Designer_MentionKeyboardSelectionLetsYouContinueWritingAndTabAway()
     {
