@@ -364,3 +364,146 @@
         box-shadow: 0 0 0 7px var(--lwc-accent-soft);
     }
 }
+
+/* ---------- 404: the near miss ---------- */
+
+/* An address that almost named someone offers them between the line and Home:
+   bordered rows like the site's pickers, each with its own face, flag, badge or
+   picture. Nothing else on the card changes. */
+.not-found-near {
+    display: grid;
+    gap: 0.5rem;
+    width: min(100%, 22rem);
+    margin: 0.35rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.not-found-near__link {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 58px;
+    padding: 0.45rem 0.95rem 0.45rem 0.5rem;
+    border: 1px solid var(--lwc-border);
+    border-radius: var(--lwc-radius-md, 12px);
+    background: var(--lwc-surface);
+    box-shadow: var(--lwc-shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.06));
+    color: var(--lwc-ink);
+    text-decoration: none;
+    box-sizing: border-box;
+}
+
+.not-found-near__link:hover,
+.not-found-near__link:focus-visible {
+    border-color: var(--lwc-accent);
+    background: var(--lwc-accent-soft);
+}
+
+.not-found-near__mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: var(--lwc-surface-muted);
+    overflow: hidden;
+}
+
+.not-found-near__mark img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.not-found-near__mark--athlete {
+    box-shadow: 0 0 0 2px var(--lwc-surface), 0 0 0 3px var(--lwc-border);
+}
+
+.not-found-near__mark--athlete img {
+    object-position: 50% 30%;
+}
+
+.not-found-near__mark--flag {
+    width: 44px;
+    height: 33px;
+    border-radius: var(--lwc-radius-sm, 4px);
+    background: transparent;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--lwc-ink) 14%, transparent);
+}
+
+.not-found-near__mark--flag .lwc-flag-tile {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    background-size: cover;
+    font-weight: 700;
+}
+
+.not-found-near__mark--league {
+    border: 2px solid var(--lwc-accent);
+    background: var(--lwc-accent-soft);
+    color: var(--lwc-accent);
+    font-size: 1.05rem;
+    box-sizing: border-box;
+}
+
+/* The picture the link showed in the chat it came from. */
+.not-found-near__mark--highlights {
+    width: 84px;
+    height: 44px;
+    border-radius: var(--lwc-radius-sm, 4px);
+}
+
+.not-found-near__name {
+    display: -webkit-box;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 700;
+    line-height: 1.3;
+    text-align: left;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+.not-found-near__go {
+    flex: none;
+    color: var(--lwc-muted);
+    font-size: 0.9rem;
+}
+
+.not-found-near__link:hover .not-found-near__go,
+.not-found-near__link:focus-visible .not-found-near__go {
+    color: var(--lwc-accent);
+}
+
+@media (max-width: 719px) {
+    .not-found-near {
+        width: 100%;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    /* The offer lands as the board rolls; it is usable from the first frame. */
+    .not-found-near > li {
+        animation: nf-near-in 240ms calc(560ms + var(--near-i, 0) * 70ms) var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1)) backwards;
+    }
+
+    .not-found-near__go {
+        transition: transform var(--lwc-motion-fast, 140ms) var(--lwc-ease-standard, ease);
+    }
+
+    .not-found-near__link:hover .not-found-near__go,
+    .not-found-near__link:focus-visible .not-found-near__go {
+        transform: translateX(3px);
+    }
+}
+
+@keyframes nf-near-in {
+    from { opacity: 0; translate: 0 8px; }
+}

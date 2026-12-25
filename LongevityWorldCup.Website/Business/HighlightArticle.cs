@@ -40,6 +40,17 @@ public sealed class HighlightCatalog(EventDataService events, IAthleteSnapshotPr
             key => athletes.GetAthleteSnapshot(key) ?? athletes.GetArchivedProfile(key), versions);
     }
 
+    /// <summary>Every public article once, under its canonical slug.</summary>
+    internal IEnumerable<HighlightArticle> All()
+    {
+        var feed = events.PublicFeed;
+        return feed.Highlights.Values.DistinctBy(item => item.Id)
+            .Where(item => feed.SlugsById.ContainsKey(item.Id))
+            .Select(item => Create(feed.SlugsById[item.Id], item,
+                key => athletes.GetAthleteSnapshot(key) ?? athletes.GetArchivedProfile(key), versions))
+            .ToArray();
+    }
+
     internal static HighlightArticle Create(string slug, EventItem item, Func<string, JsonObject?> profileFor,
         AssetVersionProvider? versions = null)
     {

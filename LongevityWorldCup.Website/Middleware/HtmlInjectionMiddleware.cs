@@ -244,7 +244,7 @@ namespace LongevityWorldCup.Website.Middleware
                             .Replace("{{SEO_OG_IMAGE_WIDTH}}", seo.OgImageWidth.ToString(CultureInfo.InvariantCulture))
                             .Replace("{{SEO_OG_IMAGE_HEIGHT}}", seo.OgImageHeight.ToString(CultureInfo.InvariantCulture))
                             .Replace("{{SEO_STRUCTURED_DATA}}", BuildStructuredDataJson(seo, context, pageSelection));
-                        head = ApplyHeadAssets(head, path ?? string.Empty);
+                        head = ApplyHeadAssets(head, NearMissCatalog.HeadAssetPath(context) ?? path ?? string.Empty);
                     }
 
                     // Replace placeholders within leaderboardContent first (since it contains nested placeholders)
@@ -321,6 +321,7 @@ namespace LongevityWorldCup.Website.Middleware
                         .Replace("{{BODY_CLASS_ATTRIBUTE}}", IsHomepageRequest(context) ? " class=\"home-page\"" : string.Empty);
                     bodyContent = HtmlAssetPlaceholders.Replace(bodyContent, _assetVersionProvider.AppendVersion);
                     bodyContent = bodyContent.Replace("<!--AESTHETIC-SYSTEM-->", string.Empty, StringComparison.Ordinal);
+                    bodyContent = bodyContent.Replace("<!--NEAR-MISSES-->", NearMissCatalog.Script(context), StringComparison.Ordinal);
                     bodyContent = ReplacePageTitle(bodyContent, seo.PageTitle);
                     if (usesSharedHead || optsIntoSharedAestheticSystem)
                     {
@@ -1048,6 +1049,10 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         "/js/bortz-age.js"
                     ],
                     ResizeForKeyboard: true),
+                // A missed athlete, flag, league or highlight address offers what it may have meant.
+                NearMissCatalog.HeadAssetKey => new HeadAssetConfig(
+                    IncludeValidator: false,
+                    ModulePaths: ["/js/misc.js", "/js/flags.js", "/js/leagueIcons.js", "/js/not-found.js"]),
                 _ => HeadAssetConfig.Empty
             };
         }

@@ -1,4 +1,5 @@
 using LongevityWorldCup.Website.Business;
+using LongevityWorldCup.Website.Tools;
 using LongevityWorldCup.Website.ChatGpt;
 
 namespace LongevityWorldCup.Website.Middleware;
@@ -90,6 +91,8 @@ public sealed class PublicRouteMiddleware(RequestDelegate next)
             if (canonicalPath is null)
             {
                 context.Response.StatusCode = StatusCodes.Status404NotFound;
+                // The 404 offers the real ones this address may have meant.
+                NearMissCatalog.Remember(context, parts[1].ToLowerInvariant(), athletes, highlights);
                 return;
             }
         }
