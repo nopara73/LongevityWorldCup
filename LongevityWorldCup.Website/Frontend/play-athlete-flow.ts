@@ -1344,6 +1344,7 @@ function renderAthleteDashboardHeader(
     { titleElement, frameElement, deferPortrait }: AthletePictureTargets & { deferPortrait?: boolean }
 ): Promise<HTMLImageElement | void> {
     const athleteDisplayName = getAthleteDisplayName(athlete);
+    frameElement.dataset.athlete = getAthleteCanonicalName(athlete);
     if (titleElement.textContent !== athleteDisplayName) titleElement.textContent = athleteDisplayName;
     // The confirmed name is ready. A stalled image must not hold the commands
     // behind a loading screen. The frame ignores superseded portrait loads.

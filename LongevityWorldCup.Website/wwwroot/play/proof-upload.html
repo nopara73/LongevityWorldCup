@@ -986,6 +986,10 @@
 
         async function finishResultSubmission(submitResult, submissionContext) {
             window.LwcInitialView.hold();
+            const draw = submissionContext.resultDraw;
+            if (draw && submissionContext.applicantName === athlete.Name) {
+                window.LwcResultWait?.remember(athlete, draw.clocks, draw.dates);
+            }
             await window.clearProofRedactionDraft?.('result:' + (submissionContext.applicantName || athlete.Name));
             proofReturn?.finish();
             const checkoutLink = window.getApplicationCheckoutLink(submitResult);
@@ -1227,12 +1231,18 @@
                 const submissionPayloadKey = window.createApplicationSubmissionPayloadKey(applicantData);
                 const submissionId = window.createApplicationSubmissionId(submissionPayloadKey);
                 applicantData.submissionId = submissionId;
-                window.rememberPendingApplicationSubmission({
-                    submissionId: submissionId,
-                    payloadFingerprint: submissionPayloadKey,
-                    submissionKind: submissionKind,
+                // Retain only the dates and clocks needed for a recovered confirmation.
+                const submissionContext = {
+                    submissionId,
                     applicantName: applicantData.name,
-                    accountEmail: applicantData.accountEmail
+                    accountEmail: applicantData.accountEmail,
+                    resultDraw: {
+                        clocks: [chronoPhenoDifference !== null && 'pheno', chronoBortzDifference !== null && 'bortz'].filter(Boolean),
+                        dates: biomarkerData.Biomarkers.map(entry => entry?.Date)
+                    }
+                };
+                window.rememberPendingApplicationSubmission({
+                    ...submissionContext, payloadFingerprint: submissionPayloadKey, submissionKind
                 });
 
                 const submissionWait = window.LwcWait?.start(submitButton, { message: 'Submitting...' });
@@ -1249,15 +1259,7 @@
                         if (submissionWait) void submissionWait(attempt.ok && attempt.submitResult ? 'success' : 'error');
                         else hideLoading();
                         if (attempt.ok && attempt.submitResult) {
-                            // This phone shows the draw as waiting until the athlete list has it.
-                            window.LwcResultWait?.remember(athlete,
-                                [chronoPhenoDifference !== null ? 'pheno' : '', chronoBortzDifference !== null ? 'bortz' : ''],
-                                biomarkerData.Biomarkers.map(entry => entry && entry.Date));
-                            return finishResultSubmission(attempt.submitResult, {
-                                submissionId: submissionId,
-                                applicantName: applicantData.name,
-                                accountEmail: applicantData.accountEmail
-                            });
+                            return finishResultSubmission(attempt.submitResult, submissionContext);
                         } else {
                             const response = attempt.response;
                             const responseStatus = response && Number.isFinite(response.status) ? response.status : 0;
@@ -1268,11 +1270,7 @@
                                         type: `HTTP ${responseStatus}`,
                                         message: badResponse
                                     });
-                                    return finishResultSubmission({ paymentRequired: true, paymentUnavailable: true }, {
-                                        submissionId: submissionId,
-                                        applicantName: applicantData.name,
-                                        accountEmail: applicantData.accountEmail
-                                    });
+                                    return finishResultSubmission({ paymentRequired: true, paymentUnavailable: true }, submissionContext);
                                 }
                                 void window.trySendApplicationSubmissionReport(applicantData, submissionId, 'failed', submissionKind, {
                                     type: `HTTP ${responseStatus}`,

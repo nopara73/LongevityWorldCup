@@ -24,6 +24,39 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         """;
 
     [Theory]
+    [InlineData(390)]
+    [InlineData(1280)]
+    public async Task ResultWait_StaysWithTheCanonicalAthleteWhenDisplayNamesMatch(int width)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = width, Height = 844 }
+        });
+        var page = await context.NewPageAsync();
+        await SelectAthleteAsync(page);
+        await page.EvaluateAsync("""
+            () => {
+                const athlete = JSON.parse(sessionStorage.selectedAthlete);
+                athlete.DisplayName = 'Shared Alias';
+                sessionStorage.selectedAthlete = JSON.stringify(athlete);
+            }
+            """);
+        await page.GotoAsync("/pheno-age?update=1");
+        await WaitForEntryAsync(page);
+        await page.EvaluateAsync("""
+            () => {
+                const selected = JSON.parse(sessionStorage.selectedAthlete);
+                const other = { ...selected, Name: 'Another athlete' };
+                window.LwcResultWait.remember(other, ['pheno'], ['2026-10-02']);
+                window.LwcResultWait.remember(selected, ['pheno'], ['2026-10-01']);
+            }
+            """);
+        var mark = page.Locator(".bioage-update-head .result-wait-mark");
+        await Assertions.Expect(mark).ToContainTextAsync("1 Oct 2026");
+        await Assertions.Expect(page.Locator("#mainPageTitleH2")).ToHaveTextAsync("Shared Alias");
+    }
+
+    [Theory]
     [InlineData("pheno", 390, true)]
     [InlineData("bortz", 1280, true)]
     [InlineData("pheno", 1280, false)]

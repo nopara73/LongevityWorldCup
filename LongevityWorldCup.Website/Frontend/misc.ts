@@ -1495,6 +1495,13 @@ window.beginApplicationEntry = function (): boolean {
     } catch (_) { return false; }
 };
 
+function pendingResultDraw(value: unknown): PendingResultDraw | null {
+    if (!isRecord(value) || !Array.isArray(value.dates) || !Array.isArray(value.clocks)) return null;
+    const dates = value.dates.map(normalizeResultDate).filter((day): day is string => day !== null);
+    const clocks = value.clocks.filter((clock): clock is ResultWaitClock => clock === 'pheno' || clock === 'bortz');
+    return dates.length && clocks.length ? { dates, clocks } : null;
+}
+
 function readPendingApplicationSubmission(): PendingApplicationSubmission | null {
     let raw: string | null = null;
     try {
@@ -1519,7 +1526,9 @@ function readPendingApplicationSubmission(): PendingApplicationSubmission | null
             return null;
         }
 
+        const resultDraw = parsed.submissionKind === 'result-upload' && pendingResultDraw(parsed.resultDraw);
         return {
+            ...(resultDraw && { resultDraw }),
             submissionId: parsed.submissionId,
             payloadFingerprint: parsed.payloadFingerprint,
             submissionKind: parsed.submissionKind,
@@ -1713,7 +1722,9 @@ window.rememberPendingApplicationSubmission = function (details) {
     const submissionKind = typeof details?.submissionKind === 'string' ? details.submissionKind.trim() : '';
     if (!submissionId || !payloadFingerprint || !submissionKind) return;
 
+    const resultDraw = submissionKind === 'result-upload' && pendingResultDraw(details.resultDraw);
     const pending: PendingApplicationSubmission = {
+        ...(resultDraw && { resultDraw }),
         submissionId,
         payloadFingerprint,
         submissionKind,
@@ -2274,8 +2285,7 @@ function readDrawFingerprint(biomarkers: unknown, date: string): string | null {
 }
 
 function isSameResultAthlete(wait: ResultWait, name: string | null | undefined): boolean {
-    const shown = name?.trim();
-    return !!shown && (wait.name === shown || wait.displayName === shown);
+    return wait.name === name?.trim();
 }
 
 window.LwcResultWait = {
@@ -2390,7 +2400,7 @@ function paintResultWaitPlaces(): void {
 
     // The dashboard card: the face, with the date that waits leading to its review.
     const dashboard = document.getElementById('athleteDashboardPicture');
-    const dashboardName = document.getElementById('athleteDashboardTitle')?.textContent;
+    const dashboardName = dashboard?.dataset.athlete;
     if (dashboard) {
         const wait = latestResultWait(dashboardName);
         setResultMark(dashboard, 'dashboard', wait, wait ? null : takeResultArrival('dashboard', dashboardName), { withDate: true, link: true });
@@ -2399,9 +2409,9 @@ function paintResultWaitPlaces(): void {
 
     // The update form: the date already sent for this clock, under the name, and
     // on the date field whenever it holds that date again.
-    const head = document.querySelector('.bioage-update-head');
+    const head = document.querySelector<HTMLElement>('.bioage-update-head');
     const formClock: ResultWaitClock = window.location.pathname.startsWith('/bortz-age') ? 'bortz' : 'pheno';
-    const formName = document.getElementById('mainPageTitleH2')?.textContent;
+    const formName = head?.dataset.athlete;
     if (head && /[?&]update=1\b/.test(window.location.search)) {
         const wait = latestResultWait(formName, formClock);
         const text = head.querySelector('.bioage-update-head-text');
@@ -2434,7 +2444,7 @@ function paintResultWaitPlaces(): void {
     // Their profile: the face, and the waiting date beside the result it follows.
     const profile = document.querySelector<HTMLElement>('#athlete-profile');
     if (profile) {
-        const name = document.getElementById('stickyAthletePortrait')?.dataset.athleteName;
+        const name = profile.dataset.athlete;
         const wait = latestResultWait(name);
         setResultMark(profile.querySelector('.portrait-wrapper'), 'profile', wait, wait ? null : takeResultArrival('profile', name));
         profile.classList.toggle('has-result-wait', !!wait);

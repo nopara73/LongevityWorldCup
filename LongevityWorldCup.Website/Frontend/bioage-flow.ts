@@ -2245,6 +2245,7 @@ interface Window {
 
         const head = document.createElement('div');
         head.className = 'bioage-update-head';
+        head.dataset.athlete = athlete.Name;
         const text = document.createElement('div');
         text.className = 'bioage-update-head-text';
         text.append(title, instructions);

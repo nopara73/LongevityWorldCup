@@ -169,7 +169,13 @@ interface ApplicationSubmissionReport {
     readonly errorMessage: string | null;
 }
 
+interface PendingResultDraw {
+    readonly dates: readonly string[];
+    readonly clocks: readonly ResultWaitClock[];
+}
+
 interface PendingApplicationSubmission {
+    readonly resultDraw?: PendingResultDraw;
     readonly submissionId: string;
     readonly payloadFingerprint: string;
     readonly submissionKind: string;
@@ -180,6 +186,7 @@ interface PendingApplicationSubmission {
 }
 
 interface PendingApplicationSubmissionDetails {
+    readonly resultDraw?: PendingResultDraw;
     readonly submissionId: string;
     readonly payloadFingerprint: string;
     readonly submissionKind: string;

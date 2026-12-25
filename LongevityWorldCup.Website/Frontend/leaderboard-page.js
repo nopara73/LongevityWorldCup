@@ -7194,6 +7194,8 @@ window.addEventListener('pageshow', event => {
 function populateModal(fullAthleteData, athleteData, rankSummary) {
     restoreInactiveProfileContent(runtimeRoot.querySelector('.athlete-info-table'));
     const ultimateRank = rankSummary ? rankSummary.ultimateRank : athleteData.rank;
+    const resultProfile = getRuntimeElementById('athlete-profile');
+    if (resultProfile) resultProfile.dataset.athlete = fullAthleteData.Name;
     const modalDisplayName = (fullAthleteData.DisplayName && fullAthleteData.DisplayName.trim()) ? fullAthleteData.DisplayName.trim() : fullAthleteData.Name;
     const ruling = fullAthleteData.Disqualification;
     const isPro = !ruling && athleteData.bortzAgeReduction != null && Number.isFinite(athleteData.bortzAgeReduction);
