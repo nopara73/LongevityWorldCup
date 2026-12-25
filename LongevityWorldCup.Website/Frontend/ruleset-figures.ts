@@ -37,11 +37,11 @@
                     .filter((entry): entry is { thumb: string } => typeof entry?.thumb === "string" && entry.thumb.startsWith("/"))
                     .slice(0, 3);
                 if (top.length < 3) return;
+                // Faces are the emblem's paint, not pictures of the document.
                 ultimate.replaceChildren(...top.map(entry => {
-                    const face = new Image();
-                    face.alt = "";
-                    face.decoding = "async";
-                    face.src = entry.thumb;
+                    const face = document.createElement("span");
+                    face.className = "rs-face";
+                    face.style.backgroundImage = `url(${JSON.stringify(entry.thumb)})`;
                     return face;
                 }));
                 ultimate.classList.add("rs-podium");

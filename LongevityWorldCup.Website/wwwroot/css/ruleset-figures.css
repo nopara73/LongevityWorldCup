@@ -762,24 +762,22 @@
     box-shadow: none;
 }
 
-.rs-podium img {
+.rs-face {
     display: block;
     width: 1.85rem;
     height: 1.85rem;
     border-radius: 50%;
-    background: var(--lwc-surface-muted);
+    background: var(--lwc-surface-muted) no-repeat 50% 30% / cover;
     box-shadow: 0 0 0 2px var(--lwc-surface), 0 0 0 3.5px var(--rs-metal, var(--lwc-gold));
-    object-fit: cover;
-    object-position: 50% 30%;
 }
 
-.rs-podium img + img {
+.rs-face + .rs-face {
     margin-left: -0.45rem;
 }
 
-.rs-podium img:nth-child(1) { position: relative; z-index: 3; }
-.rs-podium img:nth-child(2) { position: relative; z-index: 2; --rs-metal: var(--lwc-silver); }
-.rs-podium img:nth-child(3) { position: relative; z-index: 1; --rs-metal: var(--lwc-bronze); }
+.rs-face:nth-child(1) { position: relative; z-index: 3; }
+.rs-face:nth-child(2) { position: relative; z-index: 2; --rs-metal: var(--lwc-silver); }
+.rs-face:nth-child(3) { position: relative; z-index: 1; --rs-metal: var(--lwc-bronze); }
 
 /* Registration: the drawn steps start the game they describe. */
 .documentation-document a.rs-figure-link {
@@ -795,8 +793,8 @@
 
 .documentation-document a.rs-figure-link .rf-title::after {
     content: "\f061";
-    float: right;
-    margin-left: 0.75rem;
+    display: inline-block;
+    margin-left: 0.45em;
     color: var(--lwc-accent);
     font-family: "Font Awesome 6 Free";
     font-weight: 900;
@@ -860,12 +858,12 @@
         transform: translateY(-2px);
     }
 
-    .rs-podium img {
+    .rs-face {
         animation: rs-rise 220ms calc(var(--rs-i, 0) * 60ms) var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1)) backwards;
     }
 
-    .rs-podium img:nth-child(2) { --rs-i: 1; }
-    .rs-podium img:nth-child(3) { --rs-i: 2; }
+    .rs-face:nth-child(2) { --rs-i: 1; }
+    .rs-face:nth-child(3) { --rs-i: 2; }
 
     .rs-return {
         animation: rs-rise 240ms 120ms var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1)) backwards;
