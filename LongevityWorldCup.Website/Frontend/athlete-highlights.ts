@@ -149,7 +149,16 @@
             more.querySelector("a")?.setAttribute("aria-label", `${hidden} more highlights`);
             oldest.before(more);
         }
+        // A story that arrives above where the reader is looking leaves them there.
+        const scroller = host.closest<HTMLElement>(".modal-content");
+        const below = host.nextElementSibling;
+        const before = below?.getBoundingClientRect().top ?? 0;
+        const reading = !!scroller && !!below && before < scroller.getBoundingClientRect().bottom;
         host.hidden = false;
+        if (scroller && below && reading) {
+            const moved = below.getBoundingClientRect().top - before;
+            if (Math.abs(moved) > 0.5) scroller.scrollTop += moved;
+        }
     }
 
     // A tap anywhere on a moment opens it; names and badges keep their own links.

@@ -1097,7 +1097,7 @@ function isBadgeSheet(): boolean {
         : badgeSheetQuery.matches && window.parent === window;
 }
 
-function setBadgeScrollLock(locked: boolean): void {
+function setBadgeScrollLock(locked: boolean, owner?: HTMLElement): void {
     if (locked && !badgeTipScrollLock.length) {
         badgeTipScrollLock = [document.documentElement, document.body].map(element => ({
             element, overflow: element.style.overflow, overscroll: element.style.overscrollBehavior
@@ -1136,6 +1136,16 @@ function setBadgeScrollLock(locked: boolean): void {
             parentView?.addEventListener('resize', refitProfileSheet, options);
             parentView?.visualViewport?.addEventListener('resize', refitProfileSheet, options);
             parentView?.visualViewport?.addEventListener('scroll', refitProfileSheet, options);
+        } else {
+            // The profile's own story sits under the sheet; keep the profile where its badge was read.
+            const story = owner?.closest('#athleteHighlights')?.closest<HTMLElement>('#detailsModal .modal-content');
+            if (story) {
+                profileSheetListeners = new AbortController();
+                const storyTop = story.scrollTop;
+                story.addEventListener('scroll', () => {
+                    if (Math.abs(story.scrollTop - storyTop) > 1) story.scrollTo({ top: storyTop, behavior: 'instant' });
+                }, { passive: true, signal: profileSheetListeners.signal });
+            }
         }
     } else if (!locked) {
         profileSheetListeners?.abort();
@@ -1244,9 +1254,10 @@ function placeBadgeTip(tip: HTMLElement, badge: HTMLElement): void {
 
 function openBadgeCard(tip: HTMLElement, badge: HTMLElement, text: string): void {
     badgeTipChanging = true;
-    // A pointer can activate the badge while focus still belongs to the parent profile.
-    // Give the native dialog its in-frame return target before it takes focus.
-    if (window.frameElement?.closest('#detailsModal') && document.activeElement !== badge) badge.focus({ preventScroll: true });
+    // A pointer can activate the badge while focus still belongs to the profile around it.
+    // Give the native dialog the badge as its return target before it takes focus.
+    const inProfileHistory = !!window.frameElement?.closest('#detailsModal') || !!badge.closest('#athleteHighlights');
+    if (inProfileHistory && document.activeElement !== badge) badge.focus({ preventScroll: true });
     badgeTipMode = 'card';
     const sheet = isBadgeSheet();
     fillBadgeTip(tip, text, badge, 'card');
@@ -1260,7 +1271,7 @@ function openBadgeCard(tip: HTMLElement, badge: HTMLElement, text: string): void
     const dialog = tip as HTMLDialogElement;
     // Place before native dialog focus can scroll an unpositioned control.
     placeBadgeTip(tip, badge);
-    setBadgeScrollLock(sheet);
+    setBadgeScrollLock(sheet, badge);
     if (sheet) dialog.showModal();
     else dialog.show();
     placeBadgeTip(tip, badge);

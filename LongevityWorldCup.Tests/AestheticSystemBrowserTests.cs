@@ -1338,6 +1338,9 @@ public sealed class AestheticSystemBrowserTests(
                 case "event-board-embed.html":
                     await HighlightsEventAnatomyBrowserTests.AssertProfileHistoryContainerBoundariesAsync(page, source.ToArray());
                     break;
+                case "css/athlete-highlights.css":
+                    await HighlightsEventAnatomyBrowserTests.AssertDialogStoryContainerBoundariesAsync(page, source.ToArray());
+                    break;
                 case "css/highlights-page.css":
                     await HighlightsEnlargedTextBrowserTests.AssertLinkBoundariesAsync(page, source.ToArray());
                     break;

@@ -23,11 +23,22 @@ public sealed class UiInteractionBrowserTests(
     }
 
     // A profile's Highlights link to rivals, not to the athlete being read.
+    private const string RivalEvent = """[{"Id":"rival","Type":2,"Text":"slug[michael_lustgarten] rank[30] prev[siim_land]","OccurredAt":"2026-08-01T10:00:00Z","Relevance":10}]""";
+
     private static Task RouteRivalEventAsync(IBrowserContext context) => context.RouteAsync("**/api/events**", route => route.FulfillAsync(new()
     {
         ContentType = "application/json",
-        Body = """[{"Id":"rival","Type":2,"Text":"slug[michael_lustgarten] rank[30] prev[siim_land]","OccurredAt":"2026-08-01T10:00:00Z","Relevance":10}]"""
+        Body = RivalEvent
     }));
+
+    // Holds the story's events until released, and reports when they were asked for.
+    private static Task HoldRivalEventAsync(IBrowserContext context, TaskCompletionSource requested, TaskCompletionSource release)
+        => context.RouteAsync("**/api/events**", async route =>
+        {
+            requested.TrySetResult();
+            await release.Task;
+            await route.FulfillAsync(new() { ContentType = "application/json", Body = RivalEvent });
+        });
 
     [Theory]
     [InlineData(390, 844)]
@@ -63,9 +74,9 @@ public sealed class UiInteractionBrowserTests(
             Assert.True(await page.EvaluateAsync<bool>("!!document.activeElement.closest('#detailsModal')"));
             await CaptureAsync(page, $"profile-{width}");
 
-            var frame = page.FrameLocator("#events-frame");
-            var frameLinks = frame.Locator("a[href]:visible");
-            await Assertions.Expect(frameLinks.First).ToBeVisibleAsync();
+            await RevealAthleteStoryAsync(page);
+            var storyLinks = page.Locator("#athleteHighlights a[href]:visible");
+            await Assertions.Expect(storyLinks.First).ToBeVisibleAsync();
             await page.Locator("#closeAthleteDetailsModal").FocusAsync();
             await page.Keyboard.PressAsync("Shift+Tab");
             Assert.True(await page.EvaluateAsync<bool>("!!document.activeElement.closest('#detailsModal')"));
@@ -74,10 +85,16 @@ public sealed class UiInteractionBrowserTests(
             Assert.True(await page.EvaluateAsync<bool>("document.activeElement.matches('#closeAthleteDetailsModal, #stickyCloseBtn')"),
                 await FocusDiagnosticsAsync(page));
 
-            await frameLinks.Last.FocusAsync();
+            // The story's last link hands focus on to the profile below it.
+            await storyLinks.Last.FocusAsync();
             await page.Keyboard.PressAsync("Tab");
-            Assert.True(await page.EvaluateAsync<bool>("document.activeElement.matches('#closeAthleteDetailsModal, #stickyCloseBtn')"),
-                await FocusDiagnosticsAsync(page));
+            Assert.True(await page.EvaluateAsync<bool>("""
+                () => {
+                    const active = document.activeElement, story = document.getElementById('athleteHighlights');
+                    return !!active.closest('#detailsModal') && !story.contains(active)
+                        && !!(story.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING);
+                }
+                """), await FocusDiagnosticsAsync(page));
             await WaitForVisibleFocusAsync(page);
             await page.Locator("#closeAthleteDetailsModal").FocusAsync();
             await page.Keyboard.PressAsync("Escape");
@@ -126,37 +143,30 @@ public sealed class UiInteractionBrowserTests(
     [Theory]
     [InlineData(1440)]
     [InlineData(390)]
-    public async Task Profile_ReverseTabKeepsNestedFocusVisibleWhenTheEmbedGrows(int width)
+    public async Task Profile_ReverseTabKeepsFocusInPlaceWhenTheStoryArrives(int width)
     {
         await using var context = await NewContextAsync(width, 900);
-        await RouteRivalEventAsync(context);
-        await context.AddInitScriptAsync("""
-            if (window === window.top) {
-                window.holdEmbedHeight = true;
-                window.pendingEmbedHeights = [];
-                window.addEventListener('message', event => {
-                    if (event.data?.type !== 'events-embed-height' || !window.holdEmbedHeight) return;
-                    event.stopImmediatePropagation();
-                    window.pendingEmbedHeights.push({ source: event.source, data: event.data });
-                }, true);
-            }
-            """);
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await HoldRivalEventAsync(context, requested, release);
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/athlete/michael-lustgarten", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Assertions.Expect(page.Locator("#detailsModal .modal-content")).Not.ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-loading"));
-        await Assertions.Expect(page.FrameLocator("#events-frame").Locator("a[href]:visible").First).ToBeVisibleAsync();
-        await page.WaitForFunctionAsync("() => window.pendingEmbedHeights.some(message => message.source === document.getElementById('events-frame').contentWindow && message.data.h > 1)");
-        await page.Locator("#closeAthleteDetailsModal").FocusAsync();
-        await page.Keyboard.PressAsync("Shift+Tab");
-        await page.EvaluateAsync("""
-            () => {
-                window.holdEmbedHeight = false;
-                for (const message of window.pendingEmbedHeights) window.dispatchEvent(new MessageEvent('message', message));
-                window.pendingEmbedHeights = [];
-            }
-            """);
-        await page.WaitForFunctionAsync("() => document.getElementById('events-frame').clientHeight > 1");
-        await WaitForVisibleFocusAsync(page);
+        try
+        {
+            await page.GotoAsync("/athlete/michael-lustgarten", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await Assertions.Expect(page.Locator("#detailsModal .modal-content")).Not.ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-loading"));
+            await page.Locator("#closeAthleteDetailsModal").FocusAsync();
+            await page.Keyboard.PressAsync("Shift+Tab");
+            await WaitForVisibleFocusAsync(page);
+            // Reaching the end asks for the story, which then arrives above the focus.
+            await requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            var before = await page.EvaluateAsync<double>("() => document.activeElement.getBoundingClientRect().top");
+            release.TrySetResult();
+            await WaitForAthleteStoryAsync(page);
+            var after = await page.EvaluateAsync<double>("() => document.activeElement.getBoundingClientRect().top");
+            Assert.True(Math.Abs(after - before) <= 1, $"The focused control moved from {before} to {after}. {await FocusDiagnosticsAsync(page)}");
+            await WaitForVisibleFocusAsync(page);
+        }
+        finally { release.TrySetResult(); }
     }
 
     [Theory]
@@ -177,21 +187,19 @@ public sealed class UiInteractionBrowserTests(
         var page = await context.NewPageAsync();
         await page.GotoAsync("/athlete/michael-lustgarten", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await Assertions.Expect(page.Locator("#detailsModal .modal-content")).Not.ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-loading"));
-        var frame = page.FrameLocator("#events-frame");
-        await frame.Locator("tr[data-event-id='badge-30']").WaitForAsync();
-        await page.WaitForFunctionAsync("() => document.getElementById('events-frame').clientHeight > 1000");
-        foreach (var day in new[] { 2, 15, 29 })
+        await RevealAthleteStoryAsync(page);
+        // The story keeps a career's latest three moments and its first one.
+        foreach (var day in new[] { 2, 3, 30 })
         {
-            var badge = frame.Locator($"tr[data-event-id='badge-{day}'] .badge-class").First;
+            var badge = page.Locator($"#athleteHighlights tr[data-event-id='badge-{day}'] .badge-class").First;
             // Rest the badge mid-screen, and press it only once the profile above has settled.
             var before = await page.EvaluateAsync<double>("""
                 async day => {
                     const dialog = document.querySelector('#detailsModal .modal-content');
-                    const frame = document.getElementById('events-frame');
-                    const badge = frame.contentDocument.querySelector(`tr[data-event-id='badge-${day}'] .badge-class`);
+                    const badge = document.querySelector(`#athleteHighlights tr[data-event-id='badge-${day}'] .badge-class`);
                     dialog.style.scrollBehavior = 'auto';
                     for (let still = 0, i = 0; still < 10 && i < 300; i++) {
-                        const off = frame.getBoundingClientRect().top + badge.getBoundingClientRect().top - 420;
+                        const off = badge.getBoundingClientRect().top - 420;
                         still = Math.abs(off) < 1 ? still + 1 : 0;
                         if (!still) dialog.scrollTop += off;
                         await new Promise(requestAnimationFrame);
@@ -200,9 +208,9 @@ public sealed class UiInteractionBrowserTests(
                 }
                 """, day);
             var spot = (await badge.BoundingBoxAsync())!;
-            if (day == 15)
+            if (day == 3)
             {
-                // Touch activation can leave focus in the outer profile until the dialog opens.
+                // Touch activation can leave focus on the profile until the dialog opens.
                 await badge.EvaluateAsync("""
                     badge => {
                         badge.addEventListener('pointerdown', event => event.preventDefault(), { once: true });
@@ -215,13 +223,9 @@ public sealed class UiInteractionBrowserTests(
             }
             await page.Mouse.ClickAsync(spot.X + spot.Width / 2, spot.Y + spot.Height / 2);
             var phone = width <= 390;
-            // A badge in the middle of a long career can open entirely in the
-            // frame, without updating the leaderboard document behind it.
-            const string card = ".badge-tip[role='dialog']";
-            var localCard = frame.Locator(card);
-            var tip = day == 15 || await localCard.IsVisibleAsync() ? localCard : page.Locator(card);
+            var tip = page.Locator(".badge-tip[role='dialog']");
             await Assertions.Expect(tip).ToBeVisibleAsync();
-            if (day == 15) await Assertions.Expect(badge).ToHaveAttributeAsync("data-focused-at-open", "true");
+            if (day == 3) await Assertions.Expect(badge).ToHaveAttributeAsync("data-focused-at-open", "true");
             var box = (await tip.BoundingBoxAsync())!;
             var owner = (await badge.BoundingBoxAsync())!;
             Assert.InRange(box.Y, 0, 844 - box.Height);
@@ -229,14 +233,14 @@ public sealed class UiInteractionBrowserTests(
             {
                 await Assertions.Expect(tip).ToHaveAttributeAsync("aria-modal", "true");
                 Assert.InRange(box.Y + box.Height, 843, 845);
-                if (day == 15)
+                if (day == 3)
                 {
-                    // The keyboard changes the outer visual viewport while the history iframe keeps its height.
+                    // The keyboard shrinks the visual viewport under the open sheet.
                     await PhonePopupBottomBrowserTests.SetKeyboardViewportAsync(page, 444);
                     var keyboardBox = (await tip.BoundingBoxAsync())!;
                     Assert.InRange(keyboardBox.Y + keyboardBox.Height, 443, 445);
                     await PhonePopupBottomBrowserTests.SetKeyboardViewportAsync(page, 844);
-                    // A wheel gesture on the iframe backdrop must leave the profile in place.
+                    // A wheel gesture on the backdrop must leave the profile in place.
                     await page.Mouse.MoveAsync(width / 2, 250);
                     await page.Mouse.WheelAsync(0, 200);
                     await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
@@ -260,7 +264,7 @@ public sealed class UiInteractionBrowserTests(
             Assert.All(overflow, delta => Assert.InRange(delta, 0, 1));
             Assert.InRange(await tip.EvaluateAsync<int>("e => e.scrollWidth - e.clientWidth"), 0, 1);
             Assert.InRange(await page.Locator("#detailsModal .modal-content").EvaluateAsync<double>("e => e.scrollTop") - before, -1, 1);
-            if (day == 15) await tip.GetByRole(AriaRole.Button, new() { Name = "Close badge details" }).ClickAsync();
+            if (day == 3) await tip.GetByRole(AriaRole.Button, new() { Name = "Close badge details" }).ClickAsync();
             else await page.Keyboard.PressAsync("Escape");
             await Assertions.Expect(tip).ToBeHiddenAsync();
             await Assertions.Expect(badge).ToBeFocusedAsync();
@@ -273,7 +277,7 @@ public sealed class UiInteractionBrowserTests(
     [Theory]
     [InlineData(390)]
     [InlineData(1440)]
-    public async Task Profile_ShortHistoryFitsTheRivalPreviewAndKeepsItsBadgeUntilFocusReturns(int width)
+    public async Task AthleteHighlights_ShortHistoryFitsTheRivalPreviewAndKeepsItsBadgeUntilFocusReturns(int width)
     {
         await using var context = await NewContextAsync(width);
         await context.RouteAsync("**/api/events**", route => route.FulfillAsync(new() {
@@ -296,21 +300,22 @@ public sealed class UiInteractionBrowserTests(
             await route.FulfillAsync(new() { Json = athletes });
         });
         var page = await context.NewPageAsync();
-        await page.GotoAsync("/athlete/michael-lustgarten", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Assertions.Expect(page.Locator("#detailsModal .modal-content")).Not.ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-loading"));
-        var frame = page.FrameLocator("#events-frame");
-        var rival = frame.Locator(".event-message a[href*='/athlete/siim-land']").First;
+        // The profile's story opens a rival in place; the athlete's own
+        // Highlights on /events preview the rival's card.
+        await page.GotoAsync("/events?athlete=michael-lustgarten", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var rival = page.Locator("#events-root .event-message a[href*='/athlete/siim-land']").First;
+        await rival.WaitForAsync();
         await rival.ScrollIntoViewIfNeededAsync();
         await page.Keyboard.PressAsync("Shift");
         await rival.FocusAsync();
-        var preview = frame.Locator("#eventAthletePreview");
+        var preview = page.Locator("#eventAthletePreview");
         await Assertions.Expect(preview).ToBeVisibleAsync();
         Assert.InRange(await preview.EvaluateAsync<int>("e => e.scrollHeight - e.clientHeight"), 0, 1);
         var badge = preview.Locator(".badge-class[role=button]").First;
         await badge.FocusAsync();
         await page.Clock.InstallAsync();
         await page.Keyboard.PressAsync("Enter");
-        var sheet = page.Locator("#detailsModal .badge-tip[role=dialog]");
+        var sheet = page.Locator(".badge-tip[role=dialog]");
         await Assertions.Expect(sheet).ToBeVisibleAsync();
         Assert.InRange(await sheet.Locator(".badge-tip-content").EvaluateAsync<int>("e => e.scrollHeight - e.clientHeight"), 0, 1);
         // Let the preview's pending focusout dismissal run while reading the sheet.
@@ -325,15 +330,12 @@ public sealed class UiInteractionBrowserTests(
     [Theory]
     [InlineData(1440)]
     [InlineData(390)]
-    public async Task Profile_ReverseTabRevealsItsTargetWhileEventFrameIsPending(int width)
+    public async Task Profile_ReverseTabRevealsItsTargetWhileTheStoryIsPending(int width)
     {
         await using var context = await NewContextAsync(width, 900);
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await context.RouteAsync("**/event-board-embed.html**", async route =>
-        {
-            await release.Task;
-            await route.ContinueAsync();
-        });
+        await HoldRivalEventAsync(context, requested, release);
         var page = await context.NewPageAsync();
         try
         {
@@ -341,8 +343,11 @@ public sealed class UiInteractionBrowserTests(
             await Assertions.Expect(page.Locator("#detailsModal .modal-content")).Not.ToHaveClassAsync(new System.Text.RegularExpressions.Regex("is-loading"));
             await page.Locator("#closeAthleteDetailsModal").FocusAsync();
             await page.Keyboard.PressAsync("Shift+Tab");
-            Assert.True(await page.EvaluateAsync<bool>("!!document.activeElement.closest('#detailsModal') && document.activeElement.tagName !== 'IFRAME'"),
+            Assert.True(await page.EvaluateAsync<bool>("!!document.activeElement.closest('#detailsModal') && !document.activeElement.closest('#athleteHighlights')"),
                 await FocusDiagnosticsAsync(page));
+            await WaitForVisibleFocusAsync(page);
+            await requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.True(await page.Locator("#athleteHighlights").IsHiddenAsync());
             await WaitForVisibleFocusAsync(page);
         }
         finally { release.TrySetResult(); }

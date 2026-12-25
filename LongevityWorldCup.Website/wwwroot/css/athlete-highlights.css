@@ -168,6 +168,14 @@
     clip-path:inset(50%);
     white-space:nowrap!important;
 }
+/* A moment that shares its day shows that day while it holds focus. */
+#events-embed-root .events-board tr.day-repeat td.col-date .event-stamp-link:focus-visible time{
+    position:static;
+    width:auto;
+    height:auto;
+    overflow:visible;
+    clip-path:none;
+}
 
 #events-embed-root .events-board td.col-avatar{grid-area:1 / 2;width:auto}
 #events-embed-root .events-board .athlete-td{justify-content:center;min-height:var(--history-line);padding:0}

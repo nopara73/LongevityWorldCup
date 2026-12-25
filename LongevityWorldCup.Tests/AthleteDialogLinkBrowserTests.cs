@@ -845,15 +845,9 @@ public sealed class AthleteDialogLinkBrowserTests(
                 return !image?.src || image.complete;
             }
             """);
-        await page.WaitForFunctionAsync(
-            """
-            () => {
-                const frame = document.getElementById('events-frame');
-                return frame
-                    && frame.style.visibility !== 'hidden'
-                    && Number.parseFloat(frame.style.height) > 1;
-            }
-            """);
+        // Both entry points tell the same story once the reader reaches it.
+        await RevealAthleteStoryAsync(page);
+        await page.Locator("#detailsModal .modal-content").EvaluateAsync("content => content.scrollTo({ top: 0, behavior: 'instant' })");
         await page.WaitForFunctionAsync("() => !!window.Chart?.getChart(document.getElementById('ageRadarChart'))");
         await page.EvaluateAsync("() => document.fonts?.ready || Promise.resolve()");
         await page.EvaluateAsync(
