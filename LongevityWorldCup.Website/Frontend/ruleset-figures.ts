@@ -25,10 +25,11 @@
 })();
 
 // Rules at work (RulesetDestinations.cs owns the links). The Ultimate League mention wears the
-// league's current top three, and a reader who came from a board keeps that board's emblem at
-// hand: one tap returns to the same board, at the same place when the browser still has it.
+// league's current top three at text height, and a reader who came from a board finds that
+// board's emblem in the Contents: one tap returns to the same board, at the same place when the
+// browser still has it.
 (() => {
-    const ultimate = document.querySelector<HTMLElement>(".rs-board--ultimate .rs-emblem");
+    const ultimate = document.querySelector<HTMLElement>(".rs-ultimate .rs-podium");
     if (ultimate) {
         void fetch("/api/data/standings", { headers: { Accept: "application/json" } })
             .then(response => response.ok ? response.json() as Promise<unknown> : [])
@@ -37,14 +38,13 @@
                     .filter((entry): entry is { thumb: string } => typeof entry?.thumb === "string" && entry.thumb.startsWith("/"))
                     .slice(0, 3);
                 if (top.length < 3) return;
-                // Faces are the emblem's paint, not pictures of the document.
+                // Faces are the link's paint, not pictures of the document.
                 ultimate.replaceChildren(...top.map(entry => {
                     const face = document.createElement("span");
                     face.className = "rs-face";
                     face.style.backgroundImage = `url(${JSON.stringify(entry.thumb)})`;
                     return face;
                 }));
-                ultimate.classList.add("rs-podium");
             })
             .catch(() => {});
     }
@@ -118,7 +118,8 @@
     badge.append(arrow);
     link.append(icon, badge);
     link.addEventListener("click", goBack);
-    document.body.append(link);
+    // The Contents card on a wide screen, the pinned section bar on a phone: never over the text.
+    document.querySelector(".documentation-nav")?.prepend(link);
 
     // "Where to go next" leads back to the same board.
     for (const next of Array.from(document.querySelectorAll<HTMLAnchorElement>("#where-to-go-next + ul a[href='/leaderboard']"))) {

@@ -652,39 +652,11 @@
 }
 
 /* ---------- Rules at work (RulesetDestinations.cs, ruleset-figures.ts) ----------
-   Where a rule names a board or a calculator, that name wears the emblem the board itself
-   wears (the teal tile of a league page) and leads there. The Ultimate League wears its
-   current top three. A reader who came from a board keeps that board's emblem at hand. */
-
-.documentation-document a.rs-board {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    max-width: 100%;
-    margin: 0.1rem 0;
-    padding: 0.2rem 0.75rem 0.2rem 0.2rem;
-    border: 1px solid color-mix(in srgb, var(--lwc-accent) 28%, var(--lwc-border));
-    border-radius: var(--lwc-radius-md, 10px);
-    background: var(--lwc-accent-soft);
-    color: var(--lwc-ink);
-    line-height: 1.25;
-    text-decoration: none;
-    vertical-align: middle;
-    box-sizing: border-box;
-}
-
-.documentation-document a.rs-board:hover,
-.documentation-document a.rs-board:focus-visible {
-    border-color: var(--lwc-accent);
-    color: var(--lwc-ink);
-}
-
-.documentation-document a.rs-board:hover .rs-board-name,
-.documentation-document a.rs-board:focus-visible .rs-board-name {
-    text-decoration: underline;
-    text-decoration-color: color-mix(in srgb, var(--lwc-accent) 60%, transparent);
-    text-underline-offset: 0.16em;
-}
+   Where a rule names a board or a calculator, that name leads there in the page's own link
+   style. A track hangs its board's emblem (the teal tile of a league page) in the rail where its
+   stop stood, the generation leagues line up by their emblems, the Ultimate League wears its
+   current top three at text height, and a reader who came from a board finds that board's
+   emblem in the Contents. Nothing changes the line spacing of the rules. */
 
 .rs-emblem {
     display: inline-grid;
@@ -700,34 +672,25 @@
     box-shadow: 0 8px 16px -12px color-mix(in srgb, var(--lwc-accent) 85%, transparent);
 }
 
-/* Tracks: each track opens its clause with its own board, like a league page's title,
-   so the board stands where the rail's stop stood. */
-.documentation-page .documentation-document .ruleset-rule-body > ul:not(#where-to-go-next + ul):has(> li.rs-track) {
-    display: grid;
-    gap: 0.9rem;
-    padding-inline-start: 0;
-}
-
-.documentation-page .documentation-document .ruleset-rule-body > ul:not(#where-to-go-next + ul):has(> li.rs-track) > li.rs-track {
-    margin: 0;
-    padding: 0;
-}
-
-.documentation-page .documentation-document .ruleset-rule-body > ul:not(#where-to-go-next + ul):has(> li.rs-track) > li.rs-track::before,
-.documentation-page .documentation-document .ruleset-rule-body > ul:not(#where-to-go-next + ul):has(> li.rs-track) > li.rs-track::after {
+/* Tracks: the emblem takes the stop's place on the rail; the words keep their indent. */
+.documentation-page .documentation-document .ruleset-rule-body > ul:not(#where-to-go-next + ul) > li.rs-track::before {
     content: none;
 }
 
-.documentation-document li.rs-track > a.rs-board {
-    margin: 0 0.05rem 0.15rem 0;
-    padding: 0.3rem 0.65rem 0.3rem 0.3rem;
-    font-size: 1.05rem;
+.documentation-document a.rs-stop {
+    position: absolute;
+    z-index: 2;
+    top: calc(0.275rem + 0.52em + 6px - 0.8rem);
+    left: calc(0.55rem - var(--rail-indent, 1.9rem) - 0.8rem);
+    display: block;
+    text-decoration: none;
 }
 
-.documentation-document li.rs-track > a.rs-board .rs-emblem {
-    width: 2.5rem;
-    height: 2.5rem;
-    font-size: 1.15rem;
+.documentation-document a.rs-stop .rs-emblem {
+    width: 1.6rem;
+    height: 1.6rem;
+    font-size: 0.78rem;
+    box-shadow: 0 0 0 3px var(--lwc-surface);
 }
 
 /* Point system: the generation leagues, oldest first, by their emblems alone. */
@@ -739,10 +702,9 @@
 }
 
 .documentation-document a.rs-board--emblem {
-    padding: 0;
-    border: 0;
+    display: block;
     border-radius: var(--lwc-radius-md, 10px);
-    background: none;
+    text-decoration: none;
 }
 
 .documentation-document a.rs-board--emblem .rs-emblem {
@@ -752,27 +714,35 @@
     font-size: 1.05rem;
 }
 
-/* Prizes: the Ultimate League's emblem is its current top three. */
-.rs-emblem.rs-podium {
+/* In running text: a text-height icon that the link's underline leaves alone. */
+.rs-inline-icon {
+    display: inline-block;
+    margin-right: 0.3em;
+    font-size: 0.85em;
+}
+
+/* Prizes: the Ultimate League's top three, at text height inside its link. */
+.rs-podium {
     display: inline-flex;
-    align-items: center;
-    width: auto;
-    padding: 0 0 0 0.2rem;
-    background: none;
-    box-shadow: none;
+    margin: 0 0.4em 0 0.2em;
+    vertical-align: -0.22em;
+}
+
+.rs-podium:empty {
+    display: none;
 }
 
 .rs-face {
     display: block;
-    width: 1.85rem;
-    height: 1.85rem;
+    width: 1.2em;
+    height: 1.2em;
     border-radius: 50%;
     background: var(--lwc-surface-muted) no-repeat 50% 30% / cover;
-    box-shadow: 0 0 0 2px var(--lwc-surface), 0 0 0 3.5px var(--rs-metal, var(--lwc-gold));
+    box-shadow: 0 0 0 1.5px var(--lwc-surface), 0 0 0 3px var(--rs-metal, var(--lwc-gold));
 }
 
 .rs-face + .rs-face {
-    margin-left: -0.45rem;
+    margin-left: -0.25em;
 }
 
 .rs-face:nth-child(1) { position: relative; z-index: 3; }
@@ -805,56 +775,73 @@
     border-color: var(--lwc-accent);
 }
 
-/* Back to the board the reader came from: its own emblem with a return badge. */
-.rs-return {
-    position: fixed;
-    z-index: 30;
-    bottom: max(1rem, env(safe-area-inset-bottom));
-    left: max(1rem, env(safe-area-inset-left));
+/* Back to the board the reader came from: its emblem with a return badge, in the Contents
+   card on a wide screen and beside the toggle of the pinned section bar on a phone. */
+.documentation-nav > .rs-return {
+    position: absolute;
+    z-index: 2;
+    top: 0.55rem;
+    right: 0.75rem;
     display: grid;
     place-items: center;
-    width: 3.25rem;
-    height: 3.25rem;
-    border-radius: var(--lwc-radius-md, 10px);
+    width: 2rem;
+    height: 2rem;
+    border-radius: var(--lwc-radius-sm, 6px);
     background: var(--lwc-accent);
     color: var(--lwc-on-accent, #fff);
-    font-size: 1.35rem;
+    font-size: 1rem;
+    font-weight: 400;
     text-decoration: none;
-    box-shadow: 0 14px 28px -14px color-mix(in srgb, var(--lwc-ink) 75%, transparent), 0 0 0 3px var(--lwc-surface);
+    box-shadow: 0 8px 16px -12px color-mix(in srgb, var(--lwc-accent) 85%, transparent);
 }
 
-.rs-return:hover,
-.rs-return:focus-visible {
-    color: var(--lwc-on-accent, #fff);
+.documentation-nav > .rs-return:hover,
+.documentation-nav > .rs-return:focus-visible {
     background: var(--lwc-accent-hover, var(--lwc-accent));
+    color: var(--lwc-on-accent, #fff);
 }
 
 .rs-return-badge {
     position: absolute;
-    right: -0.55rem;
-    bottom: -0.55rem;
+    right: -0.4rem;
+    bottom: -0.4rem;
     display: grid;
     place-items: center;
-    width: 1.6rem;
-    height: 1.6rem;
+    width: 1.15rem;
+    height: 1.15rem;
     border-radius: 50%;
     background: var(--lwc-surface);
     color: var(--lwc-accent);
-    font-size: 0.75rem;
-    box-shadow: 0 0 0 2px var(--lwc-surface-muted), inset 0 0 0 1.5px var(--lwc-accent);
+    font-size: 0.55rem;
+    box-shadow: 0 0 0 1.5px var(--lwc-surface), inset 0 0 0 1.5px var(--lwc-accent);
+}
+
+@media (max-width: 900px) {
+    .documentation-nav > .rs-return {
+        top: calc(50% - 1.05rem);
+        right: 3.45rem;
+        width: 2.1rem;
+        height: 2.1rem;
+        font-size: 0.95rem;
+    }
+
+    .documentation-nav:has(> .rs-return) .documentation-nav-toggle-icon {
+        margin-left: 2.8rem;
+    }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .documentation-document a.rs-board,
-    .rs-return {
-        transition: transform var(--lwc-motion-fast, 140ms) var(--lwc-ease-standard, ease),
-            border-color var(--lwc-motion-fast, 140ms) var(--lwc-ease-standard, ease);
+    .documentation-document a.rs-stop,
+    .documentation-document a.rs-board--emblem,
+    .documentation-nav > .rs-return {
+        transition: transform var(--lwc-motion-fast, 140ms) var(--lwc-ease-standard, ease);
     }
 
-    .documentation-document a.rs-board:hover,
-    .documentation-document a.rs-board:focus-visible,
-    .rs-return:hover,
-    .rs-return:focus-visible {
+    .documentation-document a.rs-stop:hover,
+    .documentation-document a.rs-board--emblem:hover,
+    .documentation-document a.rs-board--emblem:focus-visible,
+    .documentation-nav > .rs-return:hover,
+    .documentation-nav > .rs-return:focus-visible {
         transform: translateY(-2px);
     }
 
@@ -865,11 +852,15 @@
     .rs-face:nth-child(2) { --rs-i: 1; }
     .rs-face:nth-child(3) { --rs-i: 2; }
 
-    .rs-return {
-        animation: rs-rise 240ms 120ms var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1)) backwards;
+    .documentation-nav > .rs-return {
+        animation: rs-arrive 240ms 120ms var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1)) backwards;
     }
 }
 
 @keyframes rs-rise {
-    from { opacity: 0; translate: 0 8px; }
+    from { opacity: 0; translate: 0 4px; }
+}
+
+@keyframes rs-arrive {
+    from { opacity: 0; scale: 0.6; }
 }

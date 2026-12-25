@@ -8,8 +8,13 @@ internal static class RulesetDestinations
     private static string Emblem(string icon) =>
         $"<span class=\"rs-emblem\" aria-hidden=\"true\"><i class=\"fas {icon}\"></i></span>";
 
-    private static string Board(string href, string icon, string words, string? modifier = null) =>
-        $"<a class=\"rs-board{(modifier is null ? string.Empty : " rs-board--" + modifier)}\" href=\"{href}\">{Emblem(icon)}<span class=\"rs-board-name\">{words}</span></a>";
+    // A track's clause hangs its board's emblem in the rail, where the clause's stop stood.
+    private static string Track(string href, string icon, string term) =>
+        $"<li class=\"rs-track\"><a class=\"rs-stop\" href=\"{href}\" tabindex=\"-1\" aria-hidden=\"true\">{Emblem(icon)}</a><strong><a href=\"{href}\">{term}</a></strong>:";
+
+    // In running text a link keeps the page's own link style and at most a text-height icon.
+    private static string Inline(string href, string icon, string words) =>
+        $"<a href=\"{href}\"><i class=\"fas {icon} rs-inline-icon\" aria-hidden=\"true\"></i>{words}</a>";
 
     private static readonly (string Path, string Name, string Icon)[] Generations =
     [
@@ -29,15 +34,15 @@ internal static class RulesetDestinations
     [
         // Tracks: each track opens its own board.
         ("<li><strong>Amateur</strong>: designed for accessibility.",
-            $"<li class=\"rs-track\">{Board("/league/amateur", "fa-user-graduate", "<strong>Amateur</strong>")}: designed for accessibility."),
+            $"{Track("/league/amateur", "fa-user-graduate", "Amateur")} designed for accessibility."),
         ("<li><strong>Pro</strong>: the flagship",
-            $"<li class=\"rs-track\">{Board("/leaderboard?filters=professional", "fa-trophy", "<strong>Pro</strong>")}: the flagship"),
+            $"{Track("/leaderboard?filters=professional", "fa-trophy", "Pro")} the flagship"),
         // Point system: the reader's generation league is one of these boards.
         ("still compete within your generation league.</li>",
             $"still compete within your generation league.{GenerationBoards}</li>"),
-        // Prizes: the Ultimate League wears its current top three (ruleset-figures.ts).
+        // Prizes: the Ultimate League wears its current top three at text height (ruleset-figures.ts).
         ("athletes in the Ultimate League.</li>",
-            $"athletes in the {Board("/leaderboard", "fa-trophy", "Ultimate League", "ultimate")}.</li>"),
+            "athletes in the <a class=\"rs-ultimate\" href=\"/leaderboard\"><span class=\"rs-podium\" aria-hidden=\"true\"></span>Ultimate League</a>.</li>"),
         ("<p>In the Ultimate League, Pro athletes",
             "<p>In the <a href=\"/leaderboard\">Ultimate League</a>, Pro athletes"),
         // Registration: the drawn steps start the game they describe.
@@ -47,9 +52,9 @@ internal static class RulesetDestinations
             "<a class=\"rs-figure-link\" href=\"/play\"><figure class=\"ruleset-figure ruleset-figure--steps\" role=\"img\" aria-label=\"Start registration by selecting Play the game, then I'm new here\">"),
         // Clocks: the calculator and the Pro form are the site's own calculators.
         ("count, the calculator uses your white blood cell count",
-            $"count, {Board("/pheno-age", "fa-calculator", "the calculator")} uses your white blood cell count"),
+            $"count, {Inline("/pheno-age", "fa-calculator", "the calculator")} uses your white blood cell count"),
         ("The Pro form also needs your white blood cell count",
-            $"{Board("/bortz-age", "fa-calculator", "The Pro form")} also needs your white blood cell count"),
+            $"{Inline("/bortz-age", "fa-calculator", "The Pro form")} also needs your white blood cell count"),
         // The site's own pages stay on the site the reader is using.
         ("<a href=\"https://longevityworldcup.com/rejuvenation-olympics\">", "<a href=\"/rejuvenation-olympics\">"),
         ("<a href=\"https://www.longevityworldcup.com/select-athlete\">", "<a href=\"/select-athlete\">")
