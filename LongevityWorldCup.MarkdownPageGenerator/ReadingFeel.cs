@@ -69,6 +69,15 @@ internal static class ReadingFeel
             }
         }
 
+        /* Keep the open contents and the keyboard dismissal target in reach
+           when a turn to landscape would scroll them away with the cover. */
+        @media (max-width: 900px) {
+            .documentation-nav.is-enhanced:is(.is-open, :has(.documentation-nav-toggle:focus-visible)) {
+                position: sticky;
+                top: calc(var(--site-sticky-height, 0px) + 0.5rem);
+            }
+        }
+
         /* Contents rail: the trail up to the current section is a soft accent, and
            one solid marker glides to the section being read. */
         .documentation-nav-links {

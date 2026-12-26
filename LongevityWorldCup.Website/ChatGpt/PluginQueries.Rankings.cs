@@ -23,12 +23,11 @@ internal sealed partial class PluginQueries
         }
     }
 
-    private Ranking SelectRanking(JsonElement args)
+    private (PublicLeaderboardSnapshot Field, int? Year, string AsOf) RankingField(JsonElement args)
     {
-        var view = LeaderboardViewCatalog.Find(args.Optional("view") ?? "ultimate")!;
         var today = Today;
         int? year = args.TryGetProperty("year", out var y) ? y.GetInt32() : null;
-        if (year != null && (view.Slug is not ("improvement" or "bortz-improvement") || year > today.Year))
+        if (year != null && (args.Optional("view") is not ("improvement" or "bortz-improvement") || year > today.Year))
             throw new PluginInputException("Year is available only for improvement views through the current year.");
 
         // The service returns a private copy. Restrict it before computing scores and ranks.
@@ -43,18 +42,37 @@ internal sealed partial class PluginQueries
                             tests.RemoveAt(i);
         }
         var field = new PublicLeaderboardSnapshot(source, today, athletes.GetArchivedProfiles());
-        var (selection, url) = new PluginDirectory(field).Select(args, view);
-        return new(field, selection, view, url, year, today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        return (field, year, today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+    }
+
+    private Ranking SelectRanking(JsonElement args)
+    {
+        var view = LeaderboardViewCatalog.Find(args.Optional("view") ?? "ultimate")!;
+        var (field, year, asOf) = RankingField(args);
+        var (selection, url) = new PluginDirectory(field).Select(args, view, args.Flag("byFlag"));
+        return new(field, selection, view, url, year, asOf);
     }
 
     private StandingsResult Standings(JsonElement args, int offset)
     {
         var around = args.Optional("around");
+        var status = args.Optional("teamStatus");
+        if (status != null && !args.Flag("byFlag"))
+            throw new PluginInputException("Set byFlag to true to filter teams by qualification.");
         if (around != null && (args.Flag("byFlag") || args.TryGetProperty("offset", out _)))
             throw new PluginInputException("Look up an athlete without byFlag or offset.");
         var ranking = SelectRanking(args);
         var selection = ranking.Selection;
         var teams = selection.ByFlag;
+        var qualification = teams ? TeamQualification.Count(selection.FlagTeams) : null;
+        var flags = status == null ? selection.FlagTeams : selection.FlagTeams.Where(t => status switch
+        {
+            "ranked" => t.Rank.HasValue,
+            "incomplete" => !t.Rank.HasValue,
+            "oneShort" => t.ScorersNeeded == 1,
+            "twoShort" => t.ScorersNeeded == 2,
+            _ => false
+        }).ToArray();
         var rows = ranking.Rows;
         if (around != null)
         {
@@ -65,12 +83,13 @@ internal sealed partial class PluginQueries
         return new("standings", selection.RailTitle, ranking.Source,
             around, ranking.AsOf, ranking.Year, args.Optional("region"),
             ranking.Year.HasValue ? "Calendar-year comparison, latest versus worst eligible result" : "Current standings",
-            teams ? FlagLeaderboard.Explanation(selection.View) : ranking.Rules,
-            offset, teams ? selection.FlagTeams.Count : rows.Count,
-            teams ? selection.FlagTeams.Skip(offset).Take(Size).Select(t => new FlagPlacement(
-                t.Rank, t.Flag.Name, t.TotalAthletes, t.View, t.Score, Site + t.Flag.Path, t.Athletes.Select(Row)))
+            teams ? FlagLeaderboard.Explanation(selection.View) + " Unranked scores are partial totals." : ranking.Rules,
+            offset, teams ? flags.Count : rows.Count,
+            teams ? flags.Skip(offset).Take(Size).Select(t => new FlagPlacement(
+                t.Rank, t.Flag.Name, t.TotalAthletes, t.View, t.Score, Site + t.Flag.Path, t.Athletes.Select(Row),
+                t.EligibleAthletes, t.ScorersNeeded))
                 : rows.Skip(offset).Take(Size).Select(Row),
-            ranking.View.Slug, teams ? $"Team total ({ranking.View.Metric})" : ranking.View.Metric, teams);
+            ranking.View.Slug, teams ? $"Team total ({ranking.View.Metric})" : ranking.View.Metric, teams, status, qualification);
     }
 
     // Missing pheno results sort with a zero fallback. That zero is not a measured score.
@@ -120,7 +139,7 @@ internal sealed partial class PluginQueries
         var better = rows.TakeWhile(row => row.EffectiveAgeReductionYears < difference).Count();
         var equal = rows.Skip(better).TakeWhile(row => row.EffectiveAgeReductionYears == difference).Count();
         var ahead = better == 0 ? null : ScoredRow(rows[better - 1], clock);
-        return new(view.Name, Site + view.HtmlPath, better + 1, better + equal + 1, rows.Count + 1,
+        return new(view.Name, Site + view.HtmlPath + PluginHost.Campaign, better + 1, better + equal + 1, rows.Count + 1,
             ahead, difference - ahead?.Score);
     }
 

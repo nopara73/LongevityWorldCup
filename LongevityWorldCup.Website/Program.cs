@@ -67,10 +67,12 @@ namespace LongevityWorldCup.Website
                 {
                     Title = "Longevity World Cup Public API",
                     Version = "v1",
-                    Description = """
+                    Description = $"""
                         Public no-auth JSON endpoints for Longevity World Cup athlete, Event, field, biological aging clock calculation, and rank-preview data.
 
                         The documented endpoints are public data and biological aging clock calculation surfaces used by the website and external clients.
+
+                        AI assistants can also connect to the read-only [MCP server]({PluginHost.Site}/plugin/support#mcp) at `{PluginHost.McpUrl}` over Streamable HTTP without an API key.
 
                         Access for every documented endpoint:
 
@@ -138,6 +140,12 @@ namespace LongevityWorldCup.Website
                         PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
                     }));
                 options.AddPolicy(YouTubePreviewService.RateLimitPolicy, context =>
+                    RateLimitPartition.GetFixedWindowLimiter(ClientIdentifier.From(context), _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
+                    }));
+                // Result cards render from their link, so each client renders only a few a minute.
+                options.AddPolicy(BioageResultOgImageService.RateLimitPolicy, context =>
                     RateLimitPartition.GetFixedWindowLimiter(ClientIdentifier.From(context), _ => new FixedWindowRateLimiterOptions
                     {
                         PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
@@ -221,6 +229,7 @@ namespace LongevityWorldCup.Website
                     Path.Combine(sp.GetRequiredService<IWebHostEnvironment>().ContentRootPath, "wwwroot"),
                 sp.GetRequiredService<TimeProvider>()));
             builder.Services.AddSingleton<CrowdAgeGuessRateLimiter>();
+            builder.Services.AddSingleton<NewsletterRateLimiter>();
             builder.Services.AddSingleton<AthleteDataCorrections>();
             builder.Services.AddSingleton(CompetitionRuling.MacLeod);
             builder.Services.AddSingleton<AthleteDataService>();
@@ -238,10 +247,12 @@ namespace LongevityWorldCup.Website
             builder.Services.AddHttpClient(nameof(YouTubePreviewService))
                 .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
             builder.Services.AddSingleton<PageOgImageService>();
+            builder.Services.AddSingleton<BioageResultOgImageService>();
             builder.Services.AddSingleton<HighlightCatalog>();
             builder.Services.AddSingleton<HighlightOgImageService>();
             builder.Services.AddSingleton<AthleteOgImageService>();
             builder.Services.AddSingleton<LeagueOgImageService>();
+            builder.Services.AddSingleton<BadgeBurstOgImageService>();
             builder.Services.AddSingleton<LeaderboardFactsService>();
             builder.Services.AddSingleton<PublicStandingsService>();
             builder.Services.AddSingleton(sp => new ContentRevisionStore(Path.Combine(

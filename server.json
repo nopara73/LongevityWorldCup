@@ -1,0 +1,34 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.nopara73/longevity-world-cup",
+  "title": "Longevity World Cup",
+  "description": "Explore longevity standings, compare athletes and flag teams, and preview a hypothetical rank.",
+  "version": "1.0.0",
+  "websiteUrl": "https://longevityworldcup.com/plugin/support",
+  "repository": {
+    "url": "https://github.com/nopara73/LongevityWorldCup",
+    "source": "github",
+    "id": "856338875",
+    "subfolder": "LongevityWorldCup.Website/ChatGpt"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://longevityworldcup.com/mcp"
+    }
+  ],
+  "icons": [
+    {
+      "src": "https://longevityworldcup.com/assets/favicon-512x512.png",
+      "mimeType": "image/png",
+      "sizes": ["512x512"],
+      "theme": "light"
+    },
+    {
+      "src": "https://longevityworldcup.com/assets/favicon-dark-512x512.png",
+      "mimeType": "image/png",
+      "sizes": ["512x512"],
+      "theme": "dark"
+    }
+  ]
+}

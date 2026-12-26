@@ -1,4 +1,5 @@
 @model string
+@addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
 @{
     Layout = null;
 }
@@ -8,7 +9,12 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>@Model · Longevity World Cup</title>
-    <link rel="stylesheet" href="/css/world-cup-card.css">
+    @if (Model == "Plugin support")
+    {
+        <link rel="canonical" href="@(LongevityWorldCup.Website.ChatGpt.PluginHost.Site)/plugin/support">
+        <link rel="mcp" href="@LongevityWorldCup.Website.ChatGpt.PluginHost.McpUrl" title="Longevity World Cup MCP server (Streamable HTTP)">
+    }
+    <link rel="stylesheet" href="/css/world-cup-card.css" asp-append-version="true">
 </head>
 <body class="plugin-info">
 <main>
@@ -19,8 +25,9 @@
     {
         <p>Send questions, corrections and data requests to <a href="mailto:hi@@longevityworldcup.com">hi@@longevityworldcup.com</a>. Include the feature and what went wrong. Leave out test reports, sign-in codes and personal links.</p>
         <h2 id="mcp">MCP server</h2>
-        <p>Use this URL in an MCP client that supports Streamable HTTP. No sign-in is required.</p>
+        <p>Use this URL in an MCP client that supports Streamable HTTP. No sign-in is required. <a href="https://glama.ai/mcp/connectors/io.github.nopara73/longevity-world-cup">View setup on Glama</a></p>
         <code>@LongevityWorldCup.Website.ChatGpt.PluginHost.McpUrl</code>
+        <p>Try “Who leads the Ultimate League?” or “Compare the US and UK flag teams.” The tools are read-only. Keep measurements, personal dates and proofs out of tool requests.</p>
         <details>
             <summary>How do I apply?</summary>
             <p>Ask which track your marker names cover. Use one draw. If you’ve calculated a complete panel, you can ask for a results file. Open the <a href="/pheno-age#import-results">pheno age</a> or <a href="/bortz-age#import-results">bortz age</a> calculator, load the file and check the numbers against your report. Enter the dates on LWC. Continue to your profile and proof if you decide to apply.</p>

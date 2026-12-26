@@ -10,7 +10,7 @@ namespace LongevityWorldCup.Website.ChatGpt;
 internal sealed partial class PluginQueries(AthleteDataService athletes, SeasonFinalizerService seasons, EventDataService events,
     HighlightCatalog articles, LongevitymaxxingChallengeService challenge, TimeProvider clock)
 {
-    internal const string Board = Site + "/leaderboard";
+    internal const string Board = Site + "/leaderboard" + Campaign;
     private const string Challenge = Site + "/longevitymaxxing";
     internal const int Size = 10;
     private DateTime Today => clock.GetUtcNow().UtcDateTime.Date;
@@ -28,7 +28,7 @@ internal sealed partial class PluginQueries(AthleteDataService athletes, SeasonF
             "list_flags" => Directory().ListFlags(args, offset),
             "list_divisions" => Directory().ListDivisions(),
             "list_leagues" => Directory().ListLeagues(),
-            "get_flag_team" => Directory().FlagTeam(args.Text("flag")),
+            "get_flag_team" or "compare_flags" => FlagTeams(args),
             "list_athletes" => Directory().ListAthletes(args, offset),
             "get_field_summary" => Directory().Summary(args),
             "get_rank_changes" => Directory().Changes(args, offset),
@@ -40,10 +40,10 @@ internal sealed partial class PluginQueries(AthleteDataService athletes, SeasonF
             "get_season" => Season(args.Number("year"), args.Optional("athlete"), offset),
             "get_highlights" => Highlights(args.Number("days", 7), offset),
             "get_guide" => Guide(args.Text("topic"), offset),
-            "censor_proof" => new CensorResult("censor", Site + "/plugin/censor",
+            "get_proof_redaction_guide" => new CensorResult("censor", Site + "/plugin/censor",
                 "Keep reports out of chat. Mark private details on your device. PDF suggestions can miss identifiers, so review every page before saving. Nothing is submitted.", ProofPrivacy.Shared),
             "open_calculator" => new CalculatorResult("calculator", PluginEntry.Amateur, PluginEntry.Pro,
-                "Enter only de-identified values from a single draw in the local card. No files or personal details."),
+                "Enter only de-identified values from a single draw in the local card. No files or personal details. " + PluginEntry.Next),
             "preview_rank" => PreviewRank(Snapshot(), args.Text("clock"), args.GetProperty("difference").GetDouble()),
             "get_challenge" => ChallengeBoard(offset),
             _ => throw new PluginInputException("Unknown lookup.")
@@ -114,15 +114,23 @@ internal sealed partial class PluginQueries(AthleteDataService athletes, SeasonF
     {
         var (url, text) = topic switch
         {
+            "markers" => ("/ruleset", PluginEntry.MarkerGuide()),
             "rules" => ("/ruleset", Read("Ruleset.md")),
             "history" => ("/history", Read("LongevitySportHistory.md")),
             "rejuvenation-olympics" => ("/rejuvenation-olympics", string.Join("\n\n",
                 Regex.Matches(Read("rejuvenation-olympics.html"), @"<(?:h[123]|p)\b[^>]*>(.*?)</(?:h[123]|p)>", RegexOptions.Singleline)
-                    .Select(m => System.Net.WebUtility.HtmlDecode(Regex.Replace(m.Groups[1].Value, "<[^>]*>", ""))))),
+                    .Select(m => GuideText(m.Groups[1].Value)))),
             _ => ("/longevitymaxxing", "The first check-in is practice. Sleep, exercise, nutrition and vices each earn 0, 1 or 2 points. The latest 14 closed days count. Days close at noon UTC two calendar dates later. Equal scores share a rank. Participation continues after day 14.")
         };
         var sections = Regex.Split(text, @"\r?\n\s*\r?\n").Where(s => !s.StartsWith("![")).ToArray();
         return new(Site + url, sections.Length, sections.Skip(offset).Take(Size).Select(PluginPrivacy.ForDisplay));
+    }
+
+    private static string GuideText(string html)
+    {
+        var text = Regex.Replace(html, @"<br\b[^>]*>", " ", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        text = System.Net.WebUtility.HtmlDecode(Regex.Replace(text, "<[^>]*>", ""));
+        return Regex.Replace(text.Replace("\u00ad", ""), @"\s+", " ").Trim();
     }
 
     private static ChallengeEntry ChallengeRow(LongevitymaxxingLeaderboardRow r) =>

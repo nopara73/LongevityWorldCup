@@ -769,11 +769,23 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
         page.PageError += (_, error) => errors.Add(error);
         await page.GotoAsync("/media");
         await Assertions.Expect(page.Locator(".media-file-row")).ToHaveCountAsync(PressKitAssetCount + 1);
-        if (enlarged) await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        if (enlarged)
+        {
+            // The wider gaps can wrap the tiles before ResizeObserver recalculates their widths.
+            await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+            await page.EvaluateAsync("async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }");
+        }
         var team = page.Locator(".media-kit-group").Filter(new() { Has = page.GetByRole(AriaRole.Heading, new() { Name = "Team", Exact = true }) }).Locator("ul:not(.media-kit-docs)");
-        // Enlarged phone text gives each team picture a row of its own; wider pages share rows.
-        await page.WaitForFunctionAsync("([list, alone]) => (new Set([...list.children].map(tile => Math.round(tile.getBoundingClientRect().top))).size === list.children.length) === alone",
-            new object[] { await team.ElementHandleAsync() ?? throw new InvalidOperationException(), enlarged });
+        var list = await team.ElementHandleAsync() ?? throw new InvalidOperationException();
+        // Enlarging text can wrap the old half-width tiles before the sheet resizes them.
+        await page.WaitForFunctionAsync("""
+            ([list, enlarged]) => {
+                const tiles = Array.from(list.children, tile => tile.getBoundingClientRect());
+                const rows = new Set(tiles.map(tile => Math.round(tile.top)));
+                if (!enlarged) return rows.size < tiles.length;
+                return rows.size === tiles.length && Math.abs(tiles[0].width - list.clientWidth) <= 1;
+            }
+            """, new object[] { list, enlarged });
         var shapes = PictureShapes(files);
         Assert.Empty(await page.EvaluateAsync<string[]>(SheetProblems, shapes));
         var one = page.Locator(".media-kit-group").Filter(new() { Has = page.GetByRole(AriaRole.Heading, new() { Name = "One", Exact = true }) }).Locator("ul");
@@ -781,11 +793,13 @@ public sealed partial class MediaKitBrowserTests(PlaywrightBrowserFixture browse
         var button = team.Locator("button").First;
         await button.FocusAsync();
         var order = await page.Locator(".media-file-name").AllTextContentsAsync();
+        var widths = await team.EvaluateAsync<int[]>("list => Array.from(list.children, tile => tile.offsetWidth)");
         await page.SetViewportSizeAsync(768, 600);
         await page.SetViewportSizeAsync(width, 900);
         await Assertions.Expect(button).ToBeFocusedAsync();
         Assert.Equal(order, await page.Locator(".media-file-name").AllTextContentsAsync());
-        await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        await page.WaitForFunctionAsync("([list, widths]) => [...list.children].every((tile, i) => tile.offsetWidth === widths[i])",
+            new object[] { list, widths });
         Assert.Empty(await page.EvaluateAsync<string[]>(SheetProblems, shapes));
         Assert.Empty(errors);
     }

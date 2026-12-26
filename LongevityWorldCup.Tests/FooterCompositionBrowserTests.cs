@@ -11,17 +11,17 @@ public sealed class FooterCompositionBrowserTests(
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     private static readonly string[] Labels =
-        ["Merch", "GitHub", "History", "Ruleset", "Contact", "Podcast", "Instagram", "YouTube", "X", "Nostr", "Reddit", "Threads", "Mastodon", "Telegram", "RSS", "Browser notifications", "Copy MCP URL", "API docs"];
+        ["Merch", "GitHub", "History", "Ruleset", "Contact", "Media", "Instagram", "YouTube", "X", "Nostr", "Reddit", "Threads", "Mastodon", "Telegram", "RSS", "Browser notifications", "MCP", "API docs"];
 
     private static readonly string[] Destinations =
     [
         "https://merch.longevityworldcup.com/", "https://github.com/nopara73/LongevityWorldCup/",
         "/history", "/ruleset", "mailto:hi@longevityworldcup.com",
-        "https://www.youtube.com/playlist?list=PL4nqc85w185sO4i7eR3oUO_lMmlJ2K1cL",
+        "/stories",
         "https://www.instagram.com/LongevityWorldCup/", "https://www.youtube.com/@longevityworldcup",
         "https://x.com/LongevityWorldC", "https://primal.net/p/npub1dgxhzvhhca4hrpzmakc2n8hpvmawtvlacdy80r4wsaghf4h5486sg8tqtl",
         "https://www.reddit.com/r/LongevityWorldCup/", "https://www.threads.com/@longevityworldcup",
-        "https://mastodon.social/@longevityworldcup", "https://t.me/longevityworldcup", "/feeds/events.rss", "/events#eventBoardTitle",
+        "https://mastodon.social/@longevityworldcup", "https://t.me/longevityworldcup", "/feeds/events.rss", "/events#webPushToggle",
         "/plugin/support#mcp", "/swagger/index.html"
     ];
 
@@ -94,6 +94,8 @@ public sealed class FooterCompositionBrowserTests(
                 });
                 const pages = links.slice(0, 6), platforms = links.slice(6);
                 if (Math.min(...platforms.map(l => l.getBoundingClientRect().top)) < Math.max(...pages.map(l => l.getBoundingClientRect().bottom))) problems.push('groups overlap');
+                const rows = Object.groupBy(platforms, link => Math.round(link.getBoundingClientRect().top));
+                if (Object.values(rows).some(row => row.length === 1)) problems.push('orphaned platform');
                 const featured = links.slice(6, 9).map(l => l.getBoundingClientRect());
                 const remaining = links.slice(9).map(l => l.getBoundingClientRect());
                 if (featured.some(b => Math.abs(b.top - featured[0].top) > 1)) problems.push('featured platforms split across rows');
@@ -221,8 +223,14 @@ public sealed class FooterCompositionBrowserTests(
             ViewportSize = new() { Width = width, Height = 844 }, IsMobile = width < 600, HasTouch = useMenu
         });
         var page = await context.NewPageAsync();
-        var path = useMenu ? "/swagger/index.html" : "/ruleset";
+        var path = useMenu && width > 600 ? "/swagger/index.html" : "/";
         await NavigateAndSettleAsync(page, path);
+        if (path == "/")
+        {
+            var setup = page.GetByRole(AriaRole.Link, new() { Name = "MCP server", Exact = true });
+            await Assertions.Expect(setup).ToBeVisibleAsync();
+            await Assertions.Expect(setup).ToHaveAttributeAsync("href", "/plugin/support#mcp");
+        }
         await page.EvaluateAsync("""
             Object.defineProperty(navigator, 'clipboard', { value: {
                 writeText: async value => { window.copied = value; }
@@ -231,6 +239,7 @@ public sealed class FooterCompositionBrowserTests(
         if (useMenu) await page.Locator("header .site-menu-toggle").TapAsync();
         var tools = page.Locator((useMenu ? "#site-menu" : ".footer") + " .footer-integrations");
         var copy = tools.GetByRole(AriaRole.Link, new() { Name = "Copy MCP server URL" });
+        await Assertions.Expect(copy.GetByText("MCP", new() { Exact = true })).ToBeVisibleAsync();
         var check = copy.Locator(".footer-copy-check");
         await Assertions.Expect(check).ToBeHiddenAsync();
         if (useMenu) await copy.TapAsync();
@@ -361,20 +370,6 @@ public sealed class FooterCompositionBrowserTests(
     }
 
     [Theory]
-    [InlineData(376)]
-    [InlineData(377)]
-    [InlineData(378)]
-    public async Task Footer_IntermediatePhoneWidthsDoNotOrphanAPlatform(int width)
-    {
-        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 844 } });
-        var page = await context.NewPageAsync();
-        await NavigateAndSettleAsync(page, "/ruleset");
-        var rowSizes = await page.Locator(".footer-follow-links .footer-link").EvaluateAllAsync<int[]>(
-            "links => Object.values(Object.groupBy(links, l => Math.round(l.getBoundingClientRect().top))).map(row => row.length)");
-        Assert.DoesNotContain(1, rowSizes);
-    }
-
-    [Theory]
     [InlineData(390, false, 100)]
     [InlineData(390, true, 100)]
     [InlineData(320, false, 200)]
@@ -407,7 +402,8 @@ public sealed class FooterCompositionBrowserTests(
                 Assert.Equal("inset(50%)", await label.EvaluateAsync<string>("l => getComputedStyle(l).clipPath"));
                 await Assertions.Expect(link).ToBeFocusedAsync();
             }
-            else if (i >= 14) Assert.Equal(Labels[i], await link.GetAttributeAsync("title"));
+            else if (i >= 14)
+                Assert.Equal(Labels[i] == "MCP" ? "Copy MCP URL" : Labels[i], await link.GetAttributeAsync("title"));
             await page.Keyboard.PressAsync("Tab");
         }
         await page.EvaluateAsync("() => document.activeElement?.blur()");

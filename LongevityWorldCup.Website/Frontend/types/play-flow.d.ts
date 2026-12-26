@@ -2,6 +2,7 @@ type PlayBrowserStorageName = "localStorage" | "sessionStorage";
 
 interface PlayAthlete {
     Name: string;
+    Disqualification?: unknown;
     DisplayName?: string;
     ProfilePic?: string;
     ProfilePicLeaderboardThumb?: string;
@@ -32,6 +33,7 @@ interface AthleteSelectionRenderOptions {
 
 interface AthleteSelectionLoadOptions {
     savedSelectionTransition?: boolean;
+    preload?: boolean;
 }
 
 interface AthleteSelectionStartOptions {
@@ -58,8 +60,10 @@ interface AthleteSelectionController {
     loadAthletes(options?: AthleteSelectionLoadOptions): Promise<PlayAthlete[]>;
     retryAthleteLoad(): void;
     renderAthleteMatches(): boolean;
-    hydrateStoredAthleteSelection(): boolean;
+    hydrateStoredAthleteSelection(fromTitle?: boolean): boolean;
     hasPendingSavedSelection(): boolean;
+    /** The athlete this browser last picked, once the athlete list is in. */
+    getSavedAthlete(): PlayAthlete | null;
     getCurrentAthlete(): PlayAthlete | null;
     getPreviewReady(): Promise<unknown>;
     setCurrentAthlete(athlete: PlayAthlete | null): void;
@@ -94,8 +98,6 @@ interface PlayAthleteFlowApi {
     getSavedSelectedAthleteName(): string;
     isValidSelectedAthlete(value: unknown): value is PlayAthlete;
     readRequiredSelectedAthlete(): PlayAthlete | null;
-    clearStaleTempAthlete(selectedAthleteName: string): void;
-    persistSelectedAthlete(athlete: PlayAthlete | null): boolean;
     createDefaultAthletePicture(): HTMLPictureElement;
     createDefaultAthleteImage(): HTMLImageElement;
     createAthletePictureImage(altText: string, loading?: "eager" | "lazy"): HTMLImageElement;
@@ -113,13 +115,14 @@ interface PlayAthleteFlowApi {
     createPriceHtmlFallback(result: DiscountBreakdown): string;
     setPendingPaymentOffer(offer: unknown, retryButton?: HTMLButtonElement | null): boolean;
     clearPendingPaymentOffer(): void;
-    renderAthleteDashboardHeader(athlete: PlayAthlete, targets: AthletePictureTargets): Promise<HTMLImageElement | void>;
+    renderAthleteDashboardHeader(athlete: PlayAthlete, targets: AthletePictureTargets & { deferPortrait?: boolean }): Promise<HTMLImageElement | void>;
     renderDashboardActions(athlete: PlayAthlete, options: AthleteDashboardActionsOptions): Promise<void>;
 }
 
 interface LwcFlowActionDockApi {
     refreshNow?: (() => void) | undefined;
     ensureClear?: ((element: Element | null | undefined, options?: {
+        feedback?: HTMLElement;
         followingVisibleSiblingCount?: number;
         includeNextVisibleSibling?: boolean;
         margin?: number;
@@ -128,6 +131,8 @@ interface LwcFlowActionDockApi {
 }
 
 interface Window {
+    resolveRememberedAthlete(athletes: PlayAthlete[]): PlayAthlete | null;
+    persistSelectedAthlete(athlete: PlayAthlete | null, source?: 'apply' | 'play'): boolean;
     modulesReady?: Promise<unknown[]>;
     playAthleteFlow: PlayAthleteFlowApi;
     addActiveDiscountMetadataToPaymentOffer?: (offer: PendingPaymentOffer) => unknown;

@@ -3,6 +3,12 @@ Allow: /
 Allow: /llms.txt
 Allow: /llms-full.txt
 Allow: /.well-known/agent-card.json
+Allow: /.well-known/ai-catalog.json
+Allow: /.well-known/mcp.json
+Allow: /mcp$
+Allow: /mcp/server-card
+Allow: /server.json
+Allow: /plugin/support
 Allow: /ai/index.md
 Allow: /ai/leaderboard.md
 Allow: /ai/athlete-names.md
@@ -65,6 +71,12 @@ Allow: /
 Allow: /llms.txt
 Allow: /llms-full.txt
 Allow: /.well-known/agent-card.json
+Allow: /.well-known/ai-catalog.json
+Allow: /.well-known/mcp.json
+Allow: /mcp$
+Allow: /mcp/server-card
+Allow: /server.json
+Allow: /plugin/support
 Allow: /ai/index.md
 Allow: /ai/leaderboard.md
 Allow: /ai/athlete-names.md

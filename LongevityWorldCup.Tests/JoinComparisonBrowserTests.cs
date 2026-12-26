@@ -90,7 +90,75 @@ public sealed class JoinComparisonBrowserTests(PlaywrightBrowserFixture browserF
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task LabChecklistPrintsSelectedTracksInCalculatorGroupsOnOneSheet(bool amateur, bool pro)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 },
+            ColorScheme = ColorScheme.Dark, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/join");
+        var cards = page.Locator(".play-join-card");
+        if (amateur) await cards.First.Locator("summary").ClickAsync();
+        if (pro) await cards.Last.Locator("summary").ClickAsync();
+        if (amateur || pro)
+        {
+            await page.EvaluateAsync("() => Object.defineProperty(navigator, 'share', { value: undefined })");
+            await page.Locator(".play-join-biomarkers-share:visible").First.ClickAsync();
+            await Assertions.Expect(page.Locator(".lwc-share__copy")).ToBeVisibleAsync();
+        }
+
+        var expected = new List<string> { "Longevity World Cup" };
+        if (amateur || !pro) await AddTrackAsync(cards.First, "Amateur", 9, [0, 4, 6, 7, 8]);
+        if (pro || !amateur) await AddTrackAsync(cards.Last, "Professional", 22, [0, 8, 12, 15, 19, 20]);
+
+        var pdf = await page.PdfAsync(new() { Format = "A4", PrintBackground = true });
+        var pages = await page.EvaluateAsync<string[]>("""
+            async encoded => {
+                const pdf = await import('/js/pdf.min.js');
+                pdf.GlobalWorkerOptions.workerSrc = '/js/pdf.worker.min.js';
+                const task = pdf.getDocument({ data: Uint8Array.fromBase64(encoded) });
+                try {
+                    const doc = await task.promise;
+                    const pages = [];
+                    for (let i = 1; i <= doc.numPages; i++) {
+                        const content = await (await doc.getPage(i)).getTextContent();
+                        pages.push(content.items.map(item => item.str).join(' '));
+                    }
+                    return pages;
+                } finally {
+                    await task.destroy();
+                }
+            }
+            """, Convert.ToBase64String(pdf));
+        Assert.Equal(Compact(string.Concat(expected)), Compact(Assert.Single(pages)));
+
+        static string Compact(string text) => string.Concat(text.Where(c => !char.IsWhiteSpace(c))).ToLowerInvariant();
+
+        async Task AddTrackAsync(ILocator card, string track, int count, int[] starts)
+        {
+            string[] groups = ["Immune", "Liver", "Kidney", "Metabolism", "Inflammation", "Hormones"];
+            var names = await card.Locator("li").AllTextContentsAsync();
+            Assert.Equal(count, names.Count);
+            expected.Add($"{track} athlete {count} biomarkers needed");
+            for (var i = 0; i < count; i++)
+            {
+                var group = Array.IndexOf(starts, i);
+                if (group >= 0) expected.Add(groups[group]);
+                expected.Add(names[i]);
+            }
+        }
+    }
+
+    [Theory]
     [InlineData(320, 640, false, false)]
+    [InlineData(320, 640, true, true)]
+    [InlineData(1280, 720, false, false)]
     [InlineData(390, 844, true, false)]
     [InlineData(600, 900, false, false)]
     [InlineData(768, 1024, false, false)]
@@ -125,6 +193,25 @@ public sealed class JoinComparisonBrowserTests(PlaywrightBrowserFixture browserF
                 }
                 for (const card of document.querySelectorAll('.play-join-card')) {
                     if (getComputedStyle(card).transform !== 'none') issues.push('card moves');
+                    const summary = card.querySelector('.play-join-biomarkers summary');
+                    const button = card.querySelector('.play-join-biomarkers-share');
+                    const share = button.getBoundingClientRect();
+                    const hit = getComputedStyle(button, '::after');
+                    const row = summary.getBoundingClientRect();
+                    const arrow = getComputedStyle(summary, '::after');
+                    const center = arrow.position === 'absolute'
+                        ? row.top + parseFloat(arrow.top) + parseFloat(arrow.height) / 2
+                        : row.top + row.height / 2;
+                    if (Math.abs(center - share.top - share.height / 2) > 1) issues.push('Share and collapse misaligned');
+                    const hitRight = share.left + button.clientLeft + button.clientWidth - parseFloat(hit.right);
+                    if (row.right - hitRight < 44 || parseFloat(hit.width) < 44 || parseFloat(hit.height) < 44)
+                        issues.push('missing separate Share and collapse targets');
+                    const text = document.createRange();
+                    text.selectNodeContents(summary);
+                    for (const line of text.getClientRects()) {
+                        if (line.right > share.left && line.left < share.right && line.bottom > share.top && line.top < share.bottom)
+                            issues.push(summary.textContent.trim() + ' overlaps Share');
+                    }
                 }
                 if (document.getAnimations().some(a => a.effect?.target?.closest?.('.play-join-biomarkers') && a.playState === 'running')) issues.push('comparison animates');
                 return issues;

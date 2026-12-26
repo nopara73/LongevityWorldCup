@@ -56,6 +56,41 @@ class RedditDeliveryAuditTests(unittest.TestCase):
                 audit.observe(self.db, self.observation("visible", **patch), self.now)
         self.assertEqual("review", self.db.execute("SELECT Status FROM SocialDeliveries WHERE Platform='reddit'").fetchone()[0])
 
+    def test_contradictory_evidence_cannot_confirm_or_fail_a_delivery(self):
+        for outcome in ("visible", "removed"):
+            with self.subTest(outcome=outcome), self.assertRaises(ValueError):
+                audit.observe(self.db, self.observation(outcome, evidenceUrl=self.post.replace("abc123", "def456")), self.now)
+        with self.assertRaises(ValueError):
+            audit.observe(self.db, self.observation("visible", evidenceUrl="https://ifttt.com/activity"), self.now)
+        self.assertEqual("review", self.db.execute("SELECT Status FROM SocialDeliveries WHERE Platform='reddit'").fetchone()[0])
+        self.assertEqual([], audit.scan(self.db, self.now)["notifications"])
+
+    def add_other_attempt(self, text, *, event="other", cid=None, hours_ago=0):
+        self.db.execute("""INSERT INTO SocialDeliveries VALUES
+            (?,'reddit','sent',?,?,NULL,?,?,?,NULL,NULL)""",
+            (event, event, json.dumps({"Title": self.title, "Text": text}), cid,
+             (self.now - dt.timedelta(hours=hours_ago)).isoformat(), self.now.isoformat()))
+        self.db.commit()
+
+    def test_visible_post_requires_a_unique_attempt_including_confirmed_attempts(self):
+        self.add_other_attempt(self.text.replace(" ", "\n"), cid="t3_other")
+        with self.assertRaisesRegex(ValueError, "uniquely"):
+            audit.observe(self.db, self.observation("visible", text=self.text.replace(" ", "<br>")), self.now)
+        self.assertEqual(1, audit.scan(self.db, self.now)["dueCount"])
+
+    def test_different_body_or_expired_window_does_not_make_a_visible_post_ambiguous(self):
+        self.add_other_attempt("A different post", event="different")
+        self.add_other_attempt(self.text, hours_ago=3)
+        result = audit.observe(self.db, self.observation("visible", evidenceUrl=self.post + "announcement/comment/"), self.now)
+        self.assertEqual("sent", result["status"])
+
+    def test_a_failure_cannot_claim_a_post_already_assigned_to_another_event(self):
+        self.add_other_attempt("Earlier post", cid="t3_abc123", hours_ago=3)
+        for outcome, evidence in (("removed", self.post), ("rejected", "https://ifttt.com/activity")):
+            with self.subTest(outcome=outcome), self.assertRaisesRegex(ValueError, "already belongs"):
+                audit.observe(self.db, self.observation(outcome, evidenceUrl=evidence), self.now)
+        self.assertEqual([], audit.scan(self.db, self.now)["notifications"])
+
     def test_missing_receipt_and_access_failure_never_claim_a_rejection(self):
         with self.assertRaises(ValueError):
             audit.observe(self.db, self.observation("unconfirmed"), self.now)
@@ -96,16 +131,29 @@ class RedditDeliveryAuditTests(unittest.TestCase):
         self.assertEqual(["unconfirmed", "visible"], [notice["Outcome"] for notice in result["notifications"]])
 
     def test_removal_and_recovery_are_each_reported_once(self):
-        result = audit.observe(self.db, self.observation("removed"), self.now)
+        alternate = self.post.replace("www.", "old.") + "announcement/"
+        result = audit.observe(self.db, self.observation("removed", postUrl=alternate), self.now)
         self.db.execute("UPDATE RedditDeliveryNotices SET NotifiedAtUtc=?", (self.now.isoformat(),))
         self.db.commit()
         again = audit.observe(self.db, self.observation("removed", expectedStatus="failed"), self.now + dt.timedelta(minutes=30))
         self.assertEqual(result["notificationKey"], again["notificationKey"])
         self.assertFalse(again["notificationNeeded"])
+        self.assertEqual([], audit.scan(self.db, self.now)["notifications"])
+        self.add_other_attempt(self.text, cid="t3_other")
         recovery = audit.observe(self.db, self.observation("visible", expectedStatus="failed"), self.now + dt.timedelta(hours=1))
         self.assertTrue(recovery["notificationNeeded"])
         self.assertNotEqual(result["notificationKey"], recovery["notificationKey"])
         self.assertEqual(0, audit.scan(self.db, self.now + dt.timedelta(days=8))["dueCount"])
+
+    def test_permalink_alias_does_not_suppress_a_changed_removal_reason(self):
+        first = audit.observe(self.db, self.observation("removed"), self.now)
+        observation = self.observation("removed", expectedStatus="failed", postUrl=self.post + "title/",
+                                       reasonCode="BannedDomain")
+        changed = audit.observe(self.db, observation, self.now + dt.timedelta(hours=1))
+        self.assertNotEqual(first["notificationKey"], changed["notificationKey"])
+        same = audit.observe(self.db, observation, self.now + dt.timedelta(hours=2))
+        self.assertEqual(changed["notificationKey"], same["notificationKey"])
+        self.assertEqual(2, len(audit.scan(self.db, self.now)["notifications"]))
 
     def test_generic_removal_cannot_poison_blocklist(self):
         with self.assertRaises(ValueError):

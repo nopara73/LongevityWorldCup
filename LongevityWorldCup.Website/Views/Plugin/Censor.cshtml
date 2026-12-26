@@ -4,49 +4,52 @@
     Layout = null;
 }
 <!doctype html>
-<html lang="en">
+<html lang="en" data-lwc-disclosure>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Censor proof · Longevity World Cup</title>
     <link rel="icon" href="/assets/favicon-128x128.png">
-    <link rel="stylesheet" href="/css/aesthetic-system.css">
+    <link rel="stylesheet" href="/css/aesthetic-system.css" asp-append-version="true">
+    <link rel="stylesheet" href="/css/disclosure.css" asp-append-version="true">
     <link rel="stylesheet" href="/css/proof-censor.css" asp-append-version="true">
     <script type="module" src="/js/proof-censor.js" asp-append-version="true"></script>
 </head>
 <body>
-<main>
-    <header>
-        <picture>
-            <source media="(prefers-color-scheme: dark)" srcset="/assets/favicon-dark-128x128.png">
-            <img width="48" height="48" src="/assets/favicon-128x128.png" alt="Longevity World Cup">
-        </picture>
-        <div><h1>Censor proof</h1><p>On your device · No upload</p></div>
+<header class="censor-masthead">
+    <div class="censor-masthead-inner">
+        <img width="40" height="40" src="/assets/favicon-dark-128x128.png" alt="Longevity World Cup">
+        <div class="censor-masthead-title"><h1>Censor proof</h1><p>On your device · No upload</p></div>
         <button id="clear" hidden>Clear</button>
-    </header>
+    </div>
+</header>
+<main>
     <section id="picker">
-        <svg viewBox="0 0 48 48" width="64" height="64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+        <span class="censor-symbol"><svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
             <path d="M29 4H11a3 3 0 0 0-3 3v34a3 3 0 0 0 3 3h26a3 3 0 0 0 3-3V15L29 4Zm0 0v11h11M15 16h7M15 34h11"/>
             <rect x="14" y="22" width="20" height="6" fill="currentColor" rx="1"/>
-        </svg>
+        </svg></span>
         <h2>Hide private details</h2>
         <p>Drag over sensitive areas, then review and save each page.</p>
         <input type="file" id="file" accept="application/pdf,image/png,image/jpeg,image/webp" hidden>
         <button class="primary" id="choose" disabled>Choose PDF or image</button>
-        <small>PDF, PNG, JPEG or WebP</small>
+        <div class="censor-picker-foot" id="picker-foot"><small>PDF, PNG, JPEG or WebP</small><p id="status" role="status"></p></div>
         <noscript>Enable JavaScript to edit on your device.</noscript>
     </section>
-    <p id="status" role="status"></p>
     <section id="work" hidden aria-label="Proof editor">
         <nav aria-label="Report pages">
-            <button id="back" aria-label="Previous page">‹</button>
-            <strong id="counter" aria-live="polite"></strong>
-            <button id="next" aria-label="Next page">›</button>
+            <span class="censor-pager">
+                <button id="back" aria-label="Previous page">‹</button>
+                <strong id="counter" aria-live="polite"></strong>
+                <button id="next" aria-label="Next page">›</button>
+            </span>
+            <div id="tools"></div>
             <button id="crop">Crop</button>
             <button id="review" class="primary">Review</button>
         </nav>
         <button id="suggest" hidden></button>
         <div id="surface"></div>
+        <div id="caption"></div>
     </section>
     <aside aria-label="Proof privacy rules">
         @foreach (var (title, lines) in new[] { ("What to hide", Model.Hide), ("Name and birth date", Model.Identity), ("What to keep", Model.Keep), ("Final checks", Model.Review) })
@@ -59,9 +62,8 @@
     </aside>
 </main>
 <dialog aria-labelledby="check">
-    <h2 id="check">Check this page</h2>
-    <p id="notice"></p>
-    <div class="preview" tabindex="0"><img alt="Flattened proof page"></div>
+    <header class="censor-dialog-head"><h2 id="check">Check this page</h2><p id="notice"></p></header>
+    <div class="preview" role="button" aria-pressed="false" aria-describedby="notice" tabindex="0"><img alt="Flattened proof page"></div>
     <footer>
         <button id="edit">Back to edit</button>
         <a class="primary" id="download">Save PNG</a>

@@ -13,8 +13,9 @@ internal static class SubmittedAgeDifferenceCalculator
         bool includePheno,
         bool includeBortz)
     {
-        var biomarker = biomarkers?.LastOrDefault();
-        if (dateOfBirth is null || biomarker is null || string.IsNullOrWhiteSpace(biomarker.Date))
+        if (dateOfBirth is null || biomarkers is not { Count: > 0 }) return default;
+        var biomarker = BiomarkerDraws.ForSubmission(biomarkers)[^1];
+        if (string.IsNullOrWhiteSpace(biomarker.Date) || BiomarkerDraws.HasExcessDifferentials(biomarker))
             return default;
 
         DateTime birthDate;
@@ -45,7 +46,7 @@ internal static class SubmittedAgeDifferenceCalculator
         }
 
         var resultDateUtc = DateTime.SpecifyKind(resultDate.ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc);
-        var chronologicalAge = (resultDateUtc - birthDate.Date).TotalDays / 365.2425;
+        var chronologicalAge = AthleteBirthDate.AgeAt(birthDate, resultDateUtc);
         if (!double.IsFinite(chronologicalAge) || chronologicalAge < 0)
             return default;
 

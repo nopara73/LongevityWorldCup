@@ -9,6 +9,67 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
+    [InlineData("amateur", 9)]
+    [InlineData("pro", 22)]
+    public async Task JoinLinkOpensOneTrackAndCopiesOnlyItsUrl(string track, int count)
+    {
+        await using var context = await ContextAsync(390, 844);
+        var page = await context.NewPageAsync();
+        var path = "/join?track=" + track;
+        var url = "https://longevityworldcup.com" + path;
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, path);
+        var list = page.Locator(".play-join-biomarkers details[open]");
+        await Assertions.Expect(list).ToHaveCountAsync(1);
+        var title = $"{count} biomarkers needed";
+        await Assertions.Expect(list.Locator("summary")).ToHaveTextAsync(title);
+        var names = await list.Locator("li").AllTextContentsAsync();
+        Assert.Equal(count, names.Count);
+        var text = title + "\n\n" + string.Join("\n", names);
+        var trigger = page.Locator(".play-join-biomarkers-share:visible");
+        await trigger.TapAsync();
+        var email = page.Locator(".lwc-share__destination[data-network=email]");
+        Assert.Equal(text + "\n\n" + url, await email.EvaluateAsync<string>("a => new URL(a.href).searchParams.get('body')"));
+        await page.Locator(".lwc-share__copy").TapAsync();
+        Assert.Equal([url], await page.EvaluateAsync<string[]>("() => window.__copies"));
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(trigger).ToBeFocusedAsync();
+
+        await page.EvaluateAsync("""
+            () => Object.defineProperty(navigator, 'share', { value: async data => { window.__shared = data; } })
+            """);
+        await trigger.TapAsync();
+        Assert.Equal([title, text, url], await page.EvaluateAsync<string[]>("() => [__shared.title, __shared.text, __shared.url]"));
+        await Assertions.Expect(list).ToHaveCountAsync(1);
+    }
+
+    [Theory]
+    [InlineData(320, 640)]
+    [InlineData(844, 390)]
+    [InlineData(1280, 720)]
+    public async Task JoinShareKeepsEveryDestinationInViewAtDoubleTextSize(int width, int height)
+    {
+        await using var context = await ContextAsync(width, height);
+        var page = await context.NewPageAsync();
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, "/join?track=pro");
+        await page.AddStyleTagAsync(new() { Content = "html { font-size: 200% !important; }" });
+        await page.Locator(".play-join-card--pro .play-join-biomarkers-share").ClickAsync();
+        await ExpectPreviewAsync(page);
+        await WaitForFiniteAnimationsAsync(page);
+        await AssertFitAsync(page.Locator(".lwc-share"));
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(page.Locator(".lwc-share__destination[data-network=email]")).ToBeFocusedAsync();
+
+        await page.EvaluateAsync("() => { navigator.clipboard.writeText = async () => { throw new Error('denied'); }; }");
+        await page.Locator(".lwc-share__copy").ClickAsync();
+        var manual = page.Locator(".lwc-share__manual");
+        await Assertions.Expect(manual).ToHaveValueAsync("https://longevityworldcup.com/join?track=pro");
+        await Assertions.Expect(manual).ToBeFocusedAsync();
+        await AssertFitAsync(page.Locator(".lwc-share"));
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator(".lwc-share__destination[data-network=x]")).ToBeFocusedAsync();
+    }
+
+    [Theory]
     [InlineData("bortz")]
     [InlineData("pheno")]
     [InlineData("improvement")]
@@ -26,7 +87,8 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         await page.Keyboard.PressAsync("Escape");
         await page.EvaluateAsync("() => history.replaceState({}, '', '/league/pheno')");
         await page.Locator("#leaderboardTitle [data-lwc-share]").ClickAsync();
-        Assert.StartsWith(view == "pheno" ? "/og/league/pheno.png?v=" : "/og/leaderboard.png?path=%2Fleague%2Fpheno", await page.Locator(".lwc-share__preview img").GetAttributeAsync("src"));
+        await ExpectPreviewAsync(page);
+        Assert.StartsWith("/og/league/pheno.png?v=", await page.Locator(".lwc-share__preview img").GetAttributeAsync("src"));
         Assert.Equal("https://longevityworldcup.com/league/pheno", await SharedUrlAsync(page));
     }
 
@@ -35,14 +97,23 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
     {
         await using var context = await ContextAsync();
         var page = await context.NewPageAsync();
-        await OpenPageAsync(page, "/leaderboard");
-        foreach (var selection in new[] { "league", "flag", "view", "search" })
+        var previews = new List<Uri>();
+        page.Request += (_, request) =>
         {
+            var uri = new Uri(request.Url);
+            if (uri.AbsolutePath == "/og/leaderboard/preview") previews.Add(uri);
+        };
+        await OpenPageAsync(page, "/leaderboard");
+        Assert.Empty(previews);
+        foreach (var selection in new[] { "league", "flag", "view", "search", "multi" })
+        {
+            previews.Clear();
             await page.EvaluateAsync("""
                 selection => {
                     for (const input of document.querySelectorAll('.filter-section input[type=checkbox]')) input.checked = false;
                     if (selection === 'league') [...document.querySelectorAll('input[name=division]')].find(e => e.value.toLowerCase().startsWith('women')).checked = true;
-                    if (selection === 'flag') document.querySelector('input[name=flag][value=Hungary]').checked = true;
+                    if (selection === 'flag' || selection === 'multi') document.querySelector('input[name=flag][value=Hungary]').checked = true;
+                    if (selection === 'multi') document.querySelector('input[name=flag][value=Germany]').checked = true;
                     const radio = document.querySelector('input[name=leaderboardView][value=' + (selection === 'view' ? 'pheno' : 'ultimate') + ']');
                     radio.checked = true;
                     document.getElementById('athleteSearch').value = selection === 'search' ? 'Michael & PhD' : '';
@@ -53,6 +124,13 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
             Assert.NotEqual("/leaderboard", path);
             await page.Locator("#leaderboardTitle [data-lwc-share]").ClickAsync();
             Assert.Equal("https://longevityworldcup.com" + path, await SharedUrlAsync(page));
+            await AssertPageImageAsync(page, path);
+            var preview = Assert.Single(previews);
+            if (selection == "search")
+            {
+                Assert.Contains("preview=neutral", preview.Query);
+                Assert.DoesNotContain("Michael", preview.Query);
+            }
             var title = await page.TitleAsync();
             Assert.Equal(title, await page.Locator(".lwc-share__destination[data-network=email]").EvaluateAsync<string>("a => new URL(a.href).searchParams.get('subject')"));
             await page.Keyboard.PressAsync("Escape");
@@ -138,6 +216,8 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
     [InlineData("/bortz-age", 390, 844, 100)]
     [InlineData("/pheno-age", 1440, 900, 200)]
     [InlineData("/bortz-age", 1024, 768, 200)]
+    [InlineData("/pheno-age", 320, 568, 200)]
+    [InlineData("/bortz-age", 844, 390, 200)]
     public async Task SharingAnActualCalculatedResult_PreservesInputsAndResults(string path, int width, int height, int textPercent)
     {
         await using var context = await ContextAsync(width, height);
@@ -153,7 +233,15 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         var values = await page.Locator("form input, form select").EvaluateAllAsync<string[]>("fields => fields.map(e => e.id + '=' + e.value)");
         var result = await page.Locator(".bio-age-number-container").InnerTextAsync();
         await page.Locator(".bioage-result-share").ClickAsync();
-        Assert.Equal("https://longevityworldcup.com" + path, await SharedUrlAsync(page));
+        // The link carries the result as the card shows it, and none of the inputs.
+        var shared = new Uri(await SharedUrlAsync(page));
+        Assert.Equal("https://longevityworldcup.com" + path, shared.GetLeftPart(UriPartial.Path));
+        var sharedResult = shared.Query.TrimStart('?').Split('&').Select(pair => pair.Split('=')).ToDictionary(pair => pair[0], pair => pair[1]);
+        Assert.Equal(path == "/pheno-age" ? new[] { "age", "gap" } : new[] { "age", "gap", "pheno", "phenoGap" }, sharedResult.Keys);
+        Assert.Equal((await page.Locator("#animatedAge").InnerTextAsync()).Trim(), sharedResult["age"]);
+        await AssertPageImageAsync(page, shared.PathAndQuery);
+        Assert.StartsWith("/og/result" + path + ".png?" + shared.Query.TrimStart('?'),
+            await page.Locator(".lwc-share__preview img").GetAttributeAsync("src"));
         await ExpectPreviewAsync(page);
         await AssertFitAsync(page.Locator(".lwc-share"));
         var preview = await page.Locator(".lwc-share__preview").BoundingBoxAsync();
@@ -182,33 +270,160 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
     }
 
     [Theory]
-    [InlineData(1440, 900, 16)]
-    [InlineData(390, 844, 16)]
-    [InlineData(320, 844, 16)]
-    [InlineData(768, 1024, 16)]
-    [InlineData(844, 390, 16)]
-    [InlineData(1440, 900, 32)]
-    [InlineData(390, 844, 32)]
-    [InlineData(320, 844, 32)]
-    [InlineData(600, 844, 32)]
-    public async Task OrdinaryShareContent_FitsWithoutInternalScrollbars(int width, int height, int textSize)
+    [InlineData("/pheno-age")]
+    [InlineData("/bortz-age")]
+    public async Task ResultShare_WaitsForActivationAndRejectsPendingEdits(string path)
     {
+        await using var context = await ContextAsync(1440, 900);
+        var page = await context.NewPageAsync();
+        var requests = 0;
+        page.Request += (_, request) =>
+        {
+            if (new Uri(request.Url).AbsolutePath.StartsWith("/og/result/", StringComparison.Ordinal))
+                Interlocked.Increment(ref requests);
+        };
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, path);
+        await FlowActionDockBrowserTests.FillBioageStepOneAsync(page, "2026-09-01");
+        if (path == "/pheno-age") await FlowActionDockBrowserTests.FillPhenoBiomarkersAsync(page);
+        else await FlowActionDockBrowserTests.FillBortzBiomarkersAsync(page);
+        await page.Locator("#albumin").PressAsync("Enter");
+        await Assertions.Expect(page.Locator(".bioageform.show")).ToBeFocusedAsync();
+        var share = page.Locator(".bioage-result-share");
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(share).ToBeFocusedAsync();
+        await share.HoverAsync();
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(5, 5);
+        await page.Mouse.UpAsync();
+        Assert.Equal(0, requests);
+
+        await share.PressAsync("Enter");
+        await ExpectPreviewAsync(page);
+        Assert.Equal(1, requests);
+        var first = await SharedUrlAsync(page);
+        await AssertPageImageAsync(page, new Uri(first).PathAndQuery);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(share).ToBeFocusedAsync();
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => {
+                const field = document.getElementById('albumin');
+                field.value = '46';
+                field.dispatchEvent(new Event('input', {bubbles: true}));
+                const trigger = document.querySelector('.bioage-result-share');
+                trigger.click();
+                return trigger.disabled && !document.querySelector('.lwc-share:not([hidden]):not(.is-closing)');
+            }
+            """));
+        await Assertions.Expect(share).ToBeEnabledAsync();
+        await share.ClickAsync();
+        await ExpectPreviewAsync(page);
+        var second = await SharedUrlAsync(page);
+        Assert.NotEqual(first, second);
+        await AssertPageImageAsync(page, new Uri(second).PathAndQuery);
+        Assert.Equal(2, requests);
+    }
+
+    [Theory]
+    [InlineData("/pheno-age")]
+    [InlineData("/bortz-age")]
+    public async Task SharedCard_OpensAboveAFreshFormWithoutReplacingTheReadersDraft(string path)
+    {
+        await using var context = await ContextAsync(390, 844);
+        var page = await context.NewPageAsync();
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, path);
+        await FlowActionDockBrowserTests.FillBioageStepOneAsync(page, "2026-09-01");
+        await page.Locator("#albumin").FillAsync("43");
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, path + "?age=31.8&gap=-9.2");
+        var card = page.Locator(".bioage-shared-result img");
+        await Assertions.Expect(card).ToBeVisibleAsync();
+        Assert.Equal(new Uri((await page.Locator("meta[property='og:image']").GetAttributeAsync("content"))!).PathAndQuery,
+            await card.GetAttributeAsync("src"));
+        Assert.True(await card.EvaluateAsync<bool>("""
+            async img => {
+                await img.decode();
+                const rect = img.getBoundingClientRect();
+                return img.naturalWidth === 1200 && rect.left >= 0 && rect.right <= innerWidth &&
+                    rect.bottom <= document.querySelector('form.bioageform').getBoundingClientRect().top;
+            }
+            """));
+        await Assertions.Expect(page.Locator("#dob-year")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#dob-year")).ToHaveValueAsync("");
+        await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("");
+        await page.Locator("#lwcToStep2Btn").ClickAsync();
+        await Assertions.Expect(page.Locator("#dob-year")).ToBeFocusedAsync();
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, path);
+        await Assertions.Expect(page.Locator("#albumin")).ToHaveValueAsync("43");
+    }
+
+    [Fact]
+    public async Task NativeBortzShare_OmitsAPreviouslyVisiblePhenoAgeWhenItIsNoLongerFinite()
+    {
+        await using var context = await ContextAsync(390, 844);
+        await context.AddInitScriptAsync("""
+            Object.defineProperty(navigator, 'share', {
+                configurable: true, value: async data => { window.shared = data; }
+            });
+            """);
+        var page = await context.NewPageAsync();
+        var images = 0;
+        page.Request += (_, request) =>
+        {
+            if (new Uri(request.Url).AbsolutePath.StartsWith("/og/result/", StringComparison.Ordinal))
+                Interlocked.Increment(ref images);
+        };
+        await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, "/bortz-age");
+        await FlowActionDockBrowserTests.FillBioageStepOneAsync(page, "2026-09-01");
+        await FlowActionDockBrowserTests.FillBortzBiomarkersAsync(page);
+        await FlowActionDockBrowserTests.RevealBioageResultAsync(page);
+        await Assertions.Expect(page.Locator("#phenoAgeRow")).ToBeVisibleAsync();
+        // A synthetic WBC saturates Pheno and also pushes the percentage-derived
+        // Bortz counts outside the preview's supported range.
+        await page.Locator("#wbc").FillAsync("200");
+        await page.Locator("#wbc").PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#phenoAgeRow")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("#animatedAge")).ToHaveTextAsync("182.2");
+        await Assertions.Expect(page.Locator(".bioage-result-share")).ToBeDisabledAsync();
+
+        // Keep the high WBC but supply the original absolute counts (6.54 × 64.2% and 7.2%).
+        foreach (var (id, count) in new[] { ("neutrophil_percentage", "4.19868"), ("monocyte_percentage", "0.47088") })
+        {
+            await page.Locator($"#{id}Unit").SelectOptionAsync(new SelectOptionValue { Label = "10⁹/L" });
+            await page.Locator($"#{id}").FillAsync(count);
+        }
+        await page.Locator("#monocyte_percentage").PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#animatedAge")).ToHaveTextAsync("47.8");
+        await Assertions.Expect(page.Locator("#phenoAgeRow")).ToBeHiddenAsync();
+        await page.Locator(".bioage-result-share").TapAsync();
+        Assert.Equal("https://longevityworldcup.com/bortz-age?age=47.8&gap=1.5",
+            await page.EvaluateAsync<string>("window.shared.url"));
+        Assert.Equal(0, images);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OrdinaryShareContent_FitsWithoutInternalScrollbars(bool touch)
+    {
+        // Touch support is fixed per context. Resize the same sheet within each input mode.
+        (int Width, int Height, int TextSize)[] layouts = touch
+            ? [(390, 844, 16), (320, 844, 16), (320, 844, 32), (390, 844, 32)]
+            : [(1440, 900, 16), (768, 1024, 16), (844, 390, 16), (600, 844, 32), (1440, 900, 32)];
         await using var nativeBrowser = await Browser.BrowserType.LaunchAsync(new() { Headless = true, IgnoreDefaultArgs = ["--hide-scrollbars"] });
-        await using var context = await ContextAsync(width, height, browser: nativeBrowser);
+        await using var context = await ContextAsync(layouts[0].Width, layouts[0].Height, browser: nativeBrowser);
         var page = await context.NewPageAsync();
         await OpenPageAsync(page, "/leaderboard");
-        await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", textSize);
-        // Exercise visible, space-consuming native scrollbars instead of hiding overflow.
         await page.AddStyleTagAsync(new() { Content = "::-webkit-scrollbar { width:15px; height:15px; }" });
-        await page.Locator("#leaderboardTitle [data-lwc-share]").ClickAsync();
-        await ExpectPreviewAsync(page);
-        await AssertFitAsync(page.Locator(".lwc-share"));
-        await page.Keyboard.PressAsync("Shift+Tab");
-        await Assertions.Expect(page.Locator(".lwc-share__destination[data-network=email]")).ToBeFocusedAsync();
-        await page.Keyboard.PressAsync("Tab");
-        await Assertions.Expect(page.Locator(".lwc-share__copy")).ToBeFocusedAsync();
-        await page.Keyboard.PressAsync("Escape");
-        await Assertions.Expect(page.Locator("#leaderboardTitle [data-lwc-share]")).ToBeFocusedAsync();
+        var opener = page.Locator("#leaderboardTitle [data-lwc-share]");
+        foreach (var (width, height, textSize) in layouts)
+        {
+            await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", textSize);
+            await page.SetViewportSizeAndWaitForLayoutAsync(width, height);
+            await opener.ClickAsync();
+            await ExpectPreviewAsync(page);
+            await AssertFitAsync(page.Locator(".lwc-share"));
+            await page.Keyboard.PressAsync("Escape");
+            await Assertions.Expect(opener).ToBeFocusedAsync();
+        }
     }
 
     [Theory]
@@ -245,10 +460,12 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         Assert.Equal(before, await page.EvaluateAsync<double[]>(position));
     }
 
-    [Fact]
-    public async Task EnlargedAthleteShare_RevealsTheSelectedLinkInsideTheShortMenu()
+    [Theory]
+    [InlineData(390)]
+    [InlineData(320)]
+    public async Task EnlargedAthleteShare_RevealsTheSelectedLinkInsideTheShortMenu(int width)
     {
-        await using var context = await ContextAsync(390, 316);
+        await using var context = await ContextAsync(width, 316);
         await context.AddInitScriptAsync("navigator.clipboard.writeText = async () => { throw new Error('denied'); }");
         var page = await context.NewPageAsync();
         await page.BringToFrontAsync();
@@ -502,6 +719,18 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
         await page.BringToFrontAsync();
         await AestheticSystemBrowserTests.NavigateAndSettleAsync(page, path);
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+    }
+
+    private async Task AssertPageImageAsync(IPage page, string path)
+    {
+        using var client = App.CreateClient();
+        var html = await client.GetStringAsync(path);
+        var tag = System.Text.RegularExpressions.Regex.Match(html, """<meta property="og:image" content="([^"]+)"\s*/?>""");
+        Assert.True(tag.Success);
+        var image = new Uri(System.Net.WebUtility.HtmlDecode(tag.Groups[1].Value));
+        Assert.Contains("v=", image.Query);
+        await Assertions.Expect(page.Locator(".lwc-share__preview.is-loaded img")).ToHaveAttributeAsync("src", image.PathAndQuery,
+            new() { Timeout = 30000 });
     }
 
     private static Task ExpectPreviewAsync(IPage page) => page.WaitForFunctionAsync(

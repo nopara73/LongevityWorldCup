@@ -23,7 +23,8 @@ public sealed class AiFreshnessHttpTests
         await using var factory = CreateFactory(source, new SummaryClock());
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         var paths = LeaderboardViewCatalog.Views.Select(view => view.MarkdownPath)
-            .Concat(["/ai/athlete/alpha.md", "/ai/athlete-names.md", "/llms.txt", "/llms-full.txt", "/ai/index.md", "/.well-known/agent-card.json"]);
+            .Concat(["/ai/athlete/alpha.md", "/ai/athlete-names.md", "/llms.txt", "/llms-full.txt", "/ai/index.md", "/.well-known/agent-card.json",
+                "/.well-known/ai-catalog.json", "/mcp/server-card", "/server.json", "/.well-known/mcp.json"]);
         foreach (var path in paths)
         {
             using var get = await client.GetAsync(path);

@@ -65,7 +65,10 @@ tar -xzf "$frontend_stage/frontend-assets.tar.gz" \
 frontend_manifest "$deploy_source/LongevityWorldCup.Website/wwwroot/js" > "$source_manifest"
 test -s "$source_manifest"
 # The isolated source tree has no .git metadata to stamp the assembly.
-dotnet publish "$deploy_source/LongevityWorldCup.Website/LongevityWorldCup.Website.csproj" --configuration Release --output "$publish_output" -p:BuildFrontend=false -p:SourceRevisionId="$verified_sha"
+# Keep the lock in this shell. The .NET compiler server can outlive the deployment.
+dotnet publish "$deploy_source/LongevityWorldCup.Website/LongevityWorldCup.Website.csproj" \
+  --configuration Release --output "$publish_output" \
+  -p:BuildFrontend=false -p:SourceRevisionId="$verified_sha" 9>&-
 if ! grep -a -Fq "$verified_sha" "$publish_output/LongevityWorldCup.Website.dll"; then
   echo "Published assembly is missing the verified revision." >&2
   exit 1
@@ -77,9 +80,18 @@ if ! cmp -s "$source_manifest" "$published_manifest"; then
   exit 1
 fi
 
+# Existing service workers check their original script URL for updates.
+# Capture its content version before activation replaces the live files.
+live_worker="$publish_root/wwwroot/js/web-push-worker.js"
+previous_worker_version=
+if [ -f "$live_worker" ]; then
+  live_worker_hash="$(sha256sum "$live_worker")"
+  previous_worker_version="$(printf '%.16s' "$live_worker_hash")"
+fi
+
 # The application owns the contents of this directory across releases.
 sudo install -d -m 755 -o www-data -g www-data "$publish_root/wwwroot/generated"
 sudo python3 "$deploy_source/.github/scripts/activate_release.py" \
   "$publish_root" "$publish_output" "$published_manifest" \
   sudo -u "$(id -un)" -- sh "$deploy_source/.github/scripts/verify-production.sh" \
-  "$verified_sha" "$work" "$publish_output" "$deploy_source"
+  "$verified_sha" "$work" "$publish_output" "$deploy_source" "$previous_worker_version"

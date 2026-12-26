@@ -115,8 +115,7 @@
 
         <div class="leaderboard-controls-status">
         <div class="leaderboard-identity">
-        <span class="league-emblem" aria-hidden="true" hidden></span>
-        <h2 class="leaderboard-league-title" id="leaderboardLeagueTitle" hidden></h2>
+        <!--LEADERBOARD-LEAGUE-TITLE-->
         <template id="ranking-copy-ultimate"><strong><a href="/ruleset#point-system-ranking">Ultimate League</a></strong> ranks Pro athletes before Amateur athletes, then by effective age reduction and tie-breakers within each track.</template>
         <template id="ranking-copy-bortz"><strong><a href="/bortz-age">Bortz age</a></strong> estimates biological age from advanced blood-test markers.</template>
         <template id="ranking-copy-pheno"><strong><a href="/pheno-age">Pheno age</a></strong> estimates biological age from common blood-test markers.</template>
@@ -131,6 +130,7 @@
             <div class="leaderboard-selection-chips" id="leaderboardSelectionChips"></div>
             <button type="button" id="clearLeaderboardSelection" class="leaderboard-clear-all" hidden>Clear all</button>
         </section>
+        <!--FLAG-STANDING-->
         </div>
         </div>
 
@@ -315,12 +315,12 @@
                 <div class="athlete-header-anchor">
                     <div class="modal-sticky-header" id="modalStickyHeader">
                         <div class="modal-scroll-progress" id="modalScrollProgress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Scroll progress"></div>
+                        <button class="sticky-close-btn" id="stickyCloseBtn" aria-label="Close athlete details">&times;</button>
                         <div class="sticky-header-left">
                             <img class="sticky-athlete-portrait" id="stickyAthletePortrait" alt="" aria-hidden="true" hidden>
                             <span class="sticky-athlete-name" id="stickyAthleteName"></span>
                             <span class="sticky-pro-badge" id="stickyProBadge"></span>
                         </div>
-                        <button class="sticky-close-btn" id="stickyCloseBtn" aria-label="Close athlete details">&times;</button>
                         <div class="athlete-steps" role="group" aria-label="Browse athletes" hidden>
                             <button type="button" class="athlete-step" data-step="previous" aria-label="Previous athlete" disabled><i class="fa fa-chevron-left" aria-hidden="true"></i></button>
                             <button type="button" class="athlete-step" data-step="next" aria-label="Next athlete" disabled><i class="fa fa-chevron-right" aria-hidden="true"></i></button>
@@ -374,6 +374,9 @@
                         </a>
                         <a id="mediaContact" href="#" target="_blank" rel="noopener" class="modal-link" aria-label="Contact the athlete">
                             <i class="fa fa-envelope"></i> Media contact
+                        </a>
+                        <a id="editOwnProfile" class="modal-link" style="display: none">
+                            <i class="fas fa-pen" aria-hidden="true"></i> Edit profile
                         </a>
                     </div>
                     <nav id="athleteRankings" aria-label="Competition rankings" hidden></nav>
@@ -542,7 +545,7 @@
 <!--LEADERBOARD-RUNTIME-SCRIPTS-START-->
 <script type="application/json" id="leaderboardOrderCatalog"><!--ORDER-CATALOG--></script>
 <script src="{{ASSET_LEADERBOARD_ORDERING_JS}}"></script>
-<script src="{{ASSET_LEADERBOARD_PAGE_JS}}" data-chart-library="{{ASSET_CHART_LIBRARY_JS}}" data-default-profile-pic="{{ASSET_HD_LOGO_THUMB_SM}}"></script>
+<script src="{{ASSET_LEADERBOARD_PAGE_JS}}" data-chart-library="{{ASSET_CHART_LIBRARY_JS}}" data-media="{{ASSET_ATHLETE_MEDIA_JS}}" data-media-style="{{ASSET_ATHLETE_MEDIA_CSS}}" data-catalog="{{ASSET_ATHLETE_MEDIA_JSON}}" data-default-profile-pic="{{ASSET_HD_LOGO_THUMB_SM}}"></script>
 <script src="{{ASSET_ATHLETE_BROWSE_MOTION_JS}}"></script>
 <script src="{{ASSET_ATHLETE_STORY_JS}}"></script>
 

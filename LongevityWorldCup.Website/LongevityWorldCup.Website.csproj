@@ -15,6 +15,7 @@
   <ItemGroup>
     <EmbeddedResource Include="DataCorrections/BiomarkerAudit20261018.json" />
     <EmbeddedResource Include="Frontend/clock-units.json" LogicalName="clock-units.json" />
+    <EmbeddedResource Include="../server.json" LogicalName="server.json" />
     <EmbeddedResource Include="../LongevityWorldCup.Plugin/skills/world-cup/references/proof-privacy.json" LogicalName="proof-privacy.json" />
     <EmbeddedResource Include="DataCorrections/ProofImageAliases.json" LogicalName="proof-image-aliases.json" />
     <EmbeddedResource Include="Frontend/flag-icon-codes.json" LogicalName="flag-icon-codes.json" />
@@ -48,8 +49,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="MailKit" Version="5.1.0" />
-    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
+    <PackageReference Include="MailKit" Version="5.1.1" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
     <EmbeddedResource Include="../LongevityWorldCup.Documentation/Ruleset.md;../LongevityWorldCup.Documentation/LongevitySportHistory.md;wwwroot/misc-pages/rejuvenation-olympics.html" />
     <PackageReference Include="NBitcoin.Secp256k1" Version="4.0.5" />
     <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="11.0.1" />
@@ -79,8 +80,8 @@
     <Exec Command="dotnet build &quot;$(DocumentationPageGeneratorProject)&quot; --configuration &quot;$(Configuration)&quot;" />
     <Exec Command="dotnet &quot;$(DocumentationPageGeneratorDll)&quot; &quot;$(RepositoryRoot)&quot; &quot;$(MSBuildProjectDirectory)&quot;" />
     <ItemGroup>
-      <Content Remove="wwwroot/css/athlete-dialog/*.css" />
-      <Content Include="wwwroot/css/athlete-dialog/*.css" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <Content Remove="wwwroot/css/athlete-dialog/*.css;wwwroot/versioned/**/*;wwwroot/error/50?.html" />
+      <Content Include="wwwroot/css/athlete-dialog/*.css;wwwroot/versioned/**/*;wwwroot/error/50?.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>
   </Target>
 

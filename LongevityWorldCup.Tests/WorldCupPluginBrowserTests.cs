@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using Xunit;
 using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
+using static LongevityWorldCup.Tests.WorldCupPluginTests;
 
 namespace LongevityWorldCup.Tests;
 
@@ -21,13 +22,12 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
     {
         await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 920 }, ReducedMotion = ReducedMotion.Reduce });
         var page = await context.NewPageAsync();
-        var resource = App.Services.GetRequiredService<PluginCard>().Read(PluginTool.Resource);
-        var html = Assert.IsType<ModelContextProtocol.Protocol.TextResourceContents>(resource.Contents.Single()).Text;
+        using var client = App.CreateClient();
+        var tools = (await Rpc(client, "tools/list", new { }))["tools"]!.AsArray();
         await page.SetContentAsync("""
             <style>body{margin:0}iframe{width:100%;height:900px;border:none}</style>
-            <iframe></iframe>
             <script>
-                const frame = document.querySelector("iframe");
+                const frame = document.createElement("iframe");
                 window.send = m => frame.contentWindow.postMessage({jsonrpc:"2.0", ...m}, "*");
                 window.show = (data,meta) => send({method:"ui/notifications/tool-result",params:{structuredContent:data,_meta:meta}});
                 window.calls = [];
@@ -41,19 +41,41 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
                     if (m.method === "tools/call") {
                         calls.push(m.params);
                         if (m.params.name === "check_entry") return send({id:m.id,result:{structuredContent:window.requirements}});
+                        if (m.params.name === "get_flag_team") return send({id:m.id,result:{structuredContent:window.team}});
                         const reply = () => send({id:m.id,result:{structuredContent:{kind:"rank",first:5,last:6,track:"Amateur",trackFirst:2,trackLast:3,
                             trackTotal:9,total:12,rows:[],clock:m.params.arguments.clock,difference:m.params.arguments.difference,
-                            source:"https://longevityworldcup.com/leaderboard",calculator:"https://longevityworldcup.com/pheno-age"}}});
+                            source:"https://longevityworldcup.com/leaderboard?utm_source=mcp",
+                            calculator:"https://longevityworldcup.com/"+m.params.arguments.clock+"-age?utm_source=mcp"}}});
                         if (window.delayRank) window.releaseRank = reply;
                         else reply();
                     }
                 };
             </script>
             """);
-        await page.EvaluateAsync("([html,theme])=>{window.theme=theme;frame.srcdoc=html}", new[] { html, theme });
-        await page.Locator("iframe[data-ready]").WaitForAsync();
-        var card = page.Frames.Last();
+        // A host mounts a card from the tool descriptor, before it knows how the answer will be worded.
+        async Task Present(string name, object args)
+        {
+            var data = Data(await Call(client, name, args));
+            var tool = tools.Single(t => t!["name"]!.ToString() == name)!;
+            if (tool["_meta"]?["ui"]?["resourceUri"]?.GetValue<string>() is not { } uri) return;
+            var html = (await Rpc(client, "resources/read", new { uri }))["contents"]![0]!["text"]!.ToString();
+            await page.EvaluateAsync("([html,theme])=>{window.theme=theme;frame.srcdoc=html;document.body.append(frame)}", new[] { html, theme });
+            await page.Locator("iframe[data-ready]").WaitForAsync();
+            await page.EvaluateAsync("data=>show(data)", data.Deserialize<JsonElement>());
+        }
+
+        await Present("get_guide", new { topic = "markers" });
+        Assert.Empty(page.MainFrame.ChildFrames);
+        await Present("check_entry", new
+        {
+            markers = BiomarkerPanelRequirements.Bortz.Select(m => m.Id).Where(id => id != "albumin"),
+            drawYear = 2026
+        });
+        var card = Assert.Single(page.MainFrame.ChildFrames);
         Assert.Equal(theme, await card.EvaluateAsync<string>("document.documentElement.style.colorScheme"));
+        await card.GetByText("One marker to go").WaitForAsync();
+        Assert.Equal(new[] { "8 / 9", "21 / 22" }, await card.Locator(".track .meter strong").AllTextContentsAsync());
+        Assert.Equal(2, await card.GetByText("Albumin", new() { Exact = true }).CountAsync());
         await page.EvaluateAsync("data=>show(data)", new { kind = "censor", source = "https://longevityworldcup.com/plugin/censor",
             instructions = "Review privately", rules = JsonSerializer.SerializeToElement(ProofPrivacy.Shared, PluginHost.Json) });
         await card.GetByText("What to hide").WaitForAsync();
@@ -65,7 +87,7 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         await page.EvaluateAsync("data=>show(data)", JsonSerializer.SerializeToElement(entry, PluginHost.Json));
         await card.GetByText("Amateur panel complete").WaitForAsync();
         Assert.Equal(0, await card.Locator("input,textarea,form").CountAsync());
-        Assert.Equal("https://longevityworldcup.com/pheno-age#import-results", await card.Locator(".review").GetAttributeAsync("href"));
+        Assert.Equal("https://longevityworldcup.com/pheno-age?utm_source=mcp#import-results", await card.Locator(".review").GetAttributeAsync("href"));
         Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
         await card.GetByText("Ask ChatGPT for my file").ClickAsync();
         await card.GetByText("Requested in chat").WaitForAsync();
@@ -78,7 +100,7 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         Assert.Equal(theme == "dark" ? "invert(1)" : "none", await logo.EvaluateAsync<string>("img => getComputedStyle(img).filter"));
         Assert.Equal(0, await card.Locator("main script").CountAsync());
         await page.EvaluateAsync("""
-            show({kind:"calculator",source:"https://longevityworldcup.com/pheno-age",pro:"https://longevityworldcup.com/bortz-age"})
+            show({kind:"calculator",source:"https://longevityworldcup.com/pheno-age?utm_source=mcp",pro:"https://longevityworldcup.com/bortz-age?utm_source=mcp"})
             """);
         var input = card.Locator("textarea").First;
         await input.FillAsync("Age 45 years\nAlbumin 44 g/L\nAlbumin 45 g/L");
@@ -128,6 +150,28 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         Assert.Equal(0, await page.EvaluateAsync<int>("calls.length"));
         await card.GetByText("Preview rank").Nth(index).ClickAsync();
         await card.GetByText("#5–6 of 12 · Ultimate").WaitForAsync();
+        var review = card.Locator(".rank-actions .review");
+        await Assertions.Expect(review).ToBeVisibleAsync();
+        var entryUrl = new Uri((await review.GetAttributeAsync("href"))!);
+        Assert.Equal(PluginHost.Site + "/" + clock + "-age?utm_source=mcp#paste-results", entryUrl.AbsoluteUri);
+        Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        var screenshots = Environment.GetEnvironmentVariable("LWC_AI_SCREENSHOTS");
+        if (!string.IsNullOrEmpty(screenshots))
+        {
+            Directory.CreateDirectory(screenshots);
+            await card.Locator("main").ScreenshotAsync(new() { Path = Path.Combine(screenshots, $"mcp-rank-{width}.png") });
+        }
+        await card.EvaluateAsync("""
+            blocked => Object.defineProperty(navigator, 'clipboard', { value: { async writeText(text) {
+                if (blocked) throw new Error('blocked');
+                window.copied = text;
+            } } })
+            """, index == 0);
+        await card.GetByText("Copy results").ClickAsync();
+        if (index == 0)
+            Assert.Equal(panel, await card.Locator(".rank-actions textarea").InputValueAsync());
+        else
+            Assert.Equal(panel, await card.EvaluateAsync<string>("window.copied"));
         Assert.Equal(clock, await page.EvaluateAsync<string>("calls[0].arguments.clock"));
         Assert.True(await page.EvaluateAsync<bool>("calls.length===1 && calls[0].name==='preview_rank' && Object.keys(calls[0].arguments).length===2 && Number.isFinite(calls[0].arguments.difference)"));
 
@@ -163,26 +207,64 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
         using (var scope = App.Services.CreateScope())
         {
             var queries = scope.ServiceProvider.GetRequiredService<PluginQueries>();
+            var projection = queries.Run("preview_rank", JsonSerializer.SerializeToElement(new { clock, difference = -8 }));
+            await page.EvaluateAsync("data=>show(data)", JsonSerializer.SerializeToElement(projection, PluginHost.Json));
+            Assert.Equal(PluginHost.Site + "/league/" + clock + "?utm_source=mcp", await card.Locator(".track a").GetAttributeAsync("href"));
+            await Assertions.Expect(review).ToBeVisibleAsync();
+            Assert.Equal(entryUrl.AbsoluteUri.Replace("#paste-results", "#import-results"), await review.GetAttributeAsync("href"));
+            Assert.Equal(0, await card.GetByText("Copy results").CountAsync());
+            Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
             var team = queries.Run("get_flag_team", JsonSerializer.SerializeToElement(new { flag = "USA" }));
             await page.EvaluateAsync("data=>show(data)", JsonSerializer.SerializeToElement(team, PluginHost.Json));
             var scorers = card.Locator(".scorers").First;
             await scorers.Locator("summary").ClickAsync();
             Assert.Equal(3, await scorers.Locator("div a").CountAsync());
             Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+            var pair = queries.Run("compare_flags", JsonSerializer.SerializeToElement(new { flag = "USA", opponent = "Hungary" }));
+            await page.EvaluateAsync("data=>show(data)", JsonSerializer.SerializeToElement(pair, PluginHost.Json));
+            await card.GetByRole(AriaRole.Table).WaitForAsync();
+            Assert.Equal(6, await card.Locator("tbody tr").CountAsync());
+            Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+
+            var selection = new { flag = "USA", opponent = "Hungary", view = "pheno", filters = "Women" };
+            var filtered = queries.Run("compare_flags", JsonSerializer.SerializeToElement(selection));
+            var details = queries.Run("get_flag_team", JsonSerializer.SerializeToElement(new { flag = "United States", view = "pheno", filters = "Women" }));
+            await page.EvaluateAsync("""
+                ([args, result, team]) => {
+                    window.team = team;
+                    send({method:'ui/notifications/tool-input',params:{arguments:args}});
+                    show(result);
+                }
+                """, new[] { JsonSerializer.SerializeToElement(selection), JsonSerializer.SerializeToElement(filtered, PluginHost.Json),
+                    JsonSerializer.SerializeToElement(details, PluginHost.Json) });
+            await card.WaitForFunctionAsync("() => document.querySelectorAll('tbody tr').length === 1");
+            var open = card.GetByRole(AriaRole.Button, new() { Name = "Show scorers for United States" });
+            await open.ClickAsync();
+            await card.Locator(".scorers").WaitForAsync();
+            Assert.True(await page.EvaluateAsync<bool>("calls.at(-1).arguments.filters === 'Women' && calls.at(-1).arguments.view === 'pheno' && !('opponent' in calls.at(-1).arguments)"));
+            await card.GetByText("Back to results").ClickAsync();
+            await open.WaitForAsync();
+            Assert.True(await open.EvaluateAsync<bool>("node => document.activeElement === node"));
+            var shortTeams = queries.Run("get_standings", JsonSerializer.SerializeToElement(new { byFlag = true, teamStatus = "oneShort" }));
+            await page.EvaluateAsync("data=>show(data)", JsonSerializer.SerializeToElement(shortTeams, PluginHost.Json));
+            await card.Locator("article .scorer-count").First.WaitForAsync();
+            Assert.Equal(2, await card.Locator("article").First.Locator(".filled").CountAsync());
+            Assert.Equal(0, await card.Locator("article strong").CountAsync());
+            Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
             var roster = queries.Run("list_athletes", JsonSerializer.SerializeToElement(new { sort = "tests" }));
             await page.EvaluateAsync("data=>show(data)", JsonSerializer.SerializeToElement(roster, PluginHost.Json));
+            await card.GetByRole(AriaRole.Heading, new() { Name = "Athletes", Exact = true }).WaitForAsync();
             await card.GetByText("Show 5 more").ClickAsync();
             Assert.Equal(10, await card.Locator("article").CountAsync());
             Assert.True(await card.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
         }
         var requests = new System.Collections.Concurrent.ConcurrentQueue<string>();
         page.Request += (_, request) => requests.Enqueue(request.Url + request.PostData);
-        await NavigateAndSettleAsync(page, "/" + clock + "-age");
-        Assert.Equal(0, await page.Locator(".result-import").CountAsync());
-        await page.EvaluateAsync("location.hash='import-results'");
+        await NavigateAndSettleAsync(page, entryUrl.PathAndQuery + entryUrl.Fragment);
         var box = page.Locator(".result-import");
-        await box.GetByText("Paste", new() { Exact = true }).ClickAsync();
         var paste = box.Locator("textarea");
+        await Assertions.Expect(paste).ToBeVisibleAsync();
+        await Assertions.Expect(box.GetByText("Paste", new() { Exact = true })).ToHaveAttributeAsync("aria-expanded", "true");
         foreach (var invalid in new[] { panel.Replace("g/L\ncreatinine", "g/dL\ncreatinine"),
                      panel.Replace("albumin 56", "albumin 400"), panel + "\nbirthDate 2000", panel.Replace("glucose", "albumin"), panel.Replace(clock, "other") })
         {
@@ -220,7 +302,12 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
                     draw.Wbc1000cellsuL === 6 && draw.LymPc === 30 && draw.Date === "2026-02-03";
             }
             """));
-        Assert.DoesNotContain(requests, r => r.Contains("79.12345") || r.Contains("LWC/1") || r.Contains("/mcp"));
+        var started = page.WaitForResponseAsync(r => r.Url.EndsWith("/api/site-statistics/event", StringComparison.Ordinal)
+            && (r.Request.PostData?.Contains("\"eventName\":\"application_started\"", StringComparison.Ordinal) ?? false));
+        await page.Locator("#name").FillAsync("Fixture athlete");
+        using var payload = JsonDocument.Parse((await started).Request.PostData!);
+        Assert.Equal("mcp", payload.RootElement.GetProperty("firstUtmSource").GetString());
+        Assert.DoesNotContain(requests, r => r.Contains("79.12345") || r.Contains("LWC/1") || r.Contains("/mcp") || r.Contains("Fixture athlete"));
 
         foreach (var path in new[] { "/plugin/support", "/plugin/terms" })
         {
@@ -229,6 +316,163 @@ public sealed class WorldCupPluginBrowserTests(PlaywrightBrowserFixture browserF
             Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
             Assert.NotEmpty(await page.Locator("h1").InnerTextAsync());
         }
+    }
+
+    [Theory]
+    [InlineData(320, 100)]
+    [InlineData(320, 200)]
+    [InlineData(390, 200)]
+    [InlineData(720, 200)]
+    [InlineData(1280, 100)]
+    public async Task LocalProofCropControlsStayInsideTheEditor(int width, int textSize)
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 812 } });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(new Uri(App.BaseAddress, "/plugin/censor").AbsoluteUri);
+        var png = await page.EvaluateAsync<string>("""
+            percent => {
+                document.documentElement.style.fontSize = percent + '%';
+                const canvas = document.createElement('canvas');
+                canvas.width = 420;
+                canvas.height = 540;
+                return canvas.toDataURL().split(',')[1];
+            }
+            """, textSize);
+        await page.Locator("#file").SetInputFilesAsync(new FilePayload
+        {
+            Name = "report.png", MimeType = "image/png", Buffer = Convert.FromBase64String(png)
+        });
+        await page.Locator("#crop").ClickAsync();
+        await Assertions.Expect(page.Locator("#review")).ToHaveTextAsync("Apply crop");
+        await page.EvaluateAsync("document.fonts.ready.then(() => true)");
+        var fits = await page.Locator("#work").EvaluateAsync<bool>("""
+            (work, normalText) => {
+                const box = work.getBoundingClientRect();
+                const pager = work.querySelector('.censor-pager').getBoundingClientRect();
+                return [...work.querySelectorAll('.censor-pager button, #crop, #review')].every(control => {
+                    const r = control.getBoundingClientRect();
+                    return r.left >= box.left && r.right <= box.right && r.width >= 44 && r.height >= 44
+                        && control.scrollWidth <= control.clientWidth + 1
+                        && (!normalText || (r.top < pager.bottom && r.bottom > pager.top));
+                });
+            }
+            """, textSize == 100);
+        Assert.True(fits, "The page controls and both crop actions must fit without clipping.");
+        await page.Locator(".proof-edit-stage").PressAsync("Enter");
+        await page.Locator("#review").ClickAsync();
+        await Assertions.Expect(page.Locator("#crop")).ToHaveTextAsync("Uncrop");
+    }
+
+    [Fact]
+    public async Task LocalProofReviewFitsTheWholePageAndReturnsToTheEditor()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(new Uri(App.BaseAddress, "/plugin/censor").AbsoluteUri);
+        await page.Locator("#file").SetInputFilesAsync(await TallReportAsync(page));
+        var stage = page.Locator(".proof-edit-stage");
+        var preview = page.Locator(".preview");
+        foreach (var (width, height, percent) in new[] { (390, 844, 100), (320, 640, 200), (720, 450, 100), (640, 320, 200), (1440, 900, 100) })
+        {
+            await page.SetViewportSizeAsync(width, height);
+            await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + '%'", percent);
+            await page.Locator("#review").ClickAsync();
+            await page.Locator("dialog[open]").WaitForAsync();
+            await Assertions.Expect(preview).ToBeVisibleAsync();
+            await page.EvaluateAsync("document.fonts.ready.then(() => true)");
+            var fits = await preview.EvaluateAsync<bool>("""
+                view => {
+                    const image = view.querySelector('img').getBoundingClientRect();
+                    const box = view.getBoundingClientRect();
+                    const dialog = view.closest('dialog');
+                    const fits = el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1;
+                    return image.width > 0 && image.height > 0 && image.left >= box.left && image.right <= box.right
+                        && image.top >= box.top && image.bottom <= box.bottom && fits(view) && fits(dialog)
+                        && [...dialog.querySelectorAll('footer, button, a')].every(el => {
+                            const r = el.getBoundingClientRect();
+                            return fits(el) && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth;
+                        });
+                }
+                """);
+            Assert.True(fits, $"Check all four edges and footer controls at {width}x{height}, {percent}% text.");
+            await preview.PressAsync("Enter");
+            Assert.True(await preview.EvaluateAsync<bool>("view => view.scrollHeight > view.clientHeight"));
+            await preview.PressAsync("Space");
+            await Assertions.Expect(preview).ToHaveJSPropertyAsync("scrollTop", 0);
+            await page.Locator("#edit").ClickAsync();
+            await Assertions.Expect(stage).ToBeFocusedAsync();
+            await stage.PressAsync("Enter");
+        }
+        await page.Locator("#review").ClickAsync();
+        await page.Locator("dialog[open]").WaitForAsync();
+        await Assertions.Expect(preview).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(stage).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("dialog img[src], #download[href]")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task LocalProofNudgesKeepUnchangedToolbarAndHints()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(new Uri(App.BaseAddress, "/plugin/censor").AbsoluteUri);
+        await page.Locator("#file").SetInputFilesAsync(await TallReportAsync(page));
+        var stage = page.Locator(".proof-edit-stage");
+        await stage.PressAsync("Enter");
+        await stage.PressAsync("Alt+ArrowRight");
+        var unchanged = await stage.EvaluateAsync<bool>("""
+            stage => {
+                const rect = stage.querySelector('rect[data-area]');
+                const start = rect.x.baseVal.value;
+                const observer = new MutationObserver(() => {});
+                for (const el of document.querySelectorAll('nav, #caption, #suggest'))
+                    observer.observe(el, {childList: true, attributes: true, subtree: true});
+                for (let i = 0; i < 5; i++)
+                    stage.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', altKey: true}));
+                const changes = observer.takeRecords();
+                observer.disconnect();
+                return Math.abs(rect.x.baseVal.value - start - 5) < .01 && !changes.length;
+            }
+            """);
+        Assert.True(unchanged, "Fine adjustments should only move the selection.");
+    }
+
+    [Fact]
+    public async Task LocalProofNavigationDiscardsAnUnfinishedDecode()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(new Uri(App.BaseAddress, "/plugin/censor").AbsoluteUri);
+        await page.EvaluateAsync("""
+            () => {
+                const decode = window.createImageBitmap;
+                window.createImageBitmap = async file => {
+                    const bitmap = await decode(file);
+                    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+                    window.navigatedDuringDecode = true;
+                    return bitmap;
+                };
+            }
+            """);
+        await page.Locator("#file").SetInputFilesAsync(await TallReportAsync(page));
+        await page.WaitForFunctionAsync("() => window.navigatedDuringDecode");
+        await Assertions.Expect(page.Locator("#work[inert]")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator("#picker")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#surface img, dialog img[src], #download[href]")).ToHaveCountAsync(0);
+    }
+
+    private static async Task<FilePayload> TallReportAsync(IPage page)
+    {
+        var png = await page.EvaluateAsync<string>("""
+            () => {
+                const canvas = document.createElement('canvas');
+                canvas.width = 450;
+                canvas.height = 1330;
+                return canvas.toDataURL().split(',')[1];
+            }
+            """);
+        return new FilePayload { Name = "tall.png", MimeType = "image/png", Buffer = Convert.FromBase64String(png) };
     }
 
     [Fact]

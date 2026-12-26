@@ -16,6 +16,199 @@ public sealed class HighlightArticleBrowserTests(
     // Each case publishes its own announcements, so it gets a server of its own.
     protected override bool UseIsolatedApplicationPerTest => true;
 
+    [Fact]
+    public async Task ClippedHighlightAddress_LeavesTheDistinctEndOfEachTitleReadable()
+    {
+        var events = App.Services.GetRequiredService<EventDataService>();
+        const string prefix = "LWC announcements are now on ";
+        events.CreateCustomEvent(prefix + "Reddit", "");
+        events.CreateCustomEvent(prefix + "Telegram", "");
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 320, Height = 640 },
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        var response = await page.GotoAsync("/highlights/lwc-announcements-are-now-on");
+        Assert.Equal(404, response?.Status);
+        var names = page.Locator(".not-found-near__name");
+        await Assertions.Expect(names).ToHaveCountAsync(2);
+        await page.EvaluateAsync("() => document.fonts.ready");
+        Assert.True(await names.EvaluateAllAsync<bool>("""
+            labels => labels.every(label => label.scrollHeight <= label.clientHeight + 1
+                && label.scrollWidth <= label.clientWidth + 1)
+                && document.documentElement.scrollWidth <= document.documentElement.clientWidth
+            """));
+    }
+
+    [Fact]
+    public async Task ComparisonInHeadline_KeepsTheFeedAndArticleReadable()
+    {
+        const string title = "Team results > 100 points & < 200 points";
+        var events = App.Services.GetRequiredService<EventDataService>();
+        var other = events.CreateCustomEvent("Season review", "");
+        var story = events.CreateCustomEvent(title, "Read the full results.");
+
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/events");
+        var headline = page.Locator($"tr[data-event-id='{story}'] .custom-event-headline");
+        await Assertions.Expect(headline).ToHaveTextAsync(title);
+        await Assertions.Expect(page.Locator($"tr[data-event-id='{other}'] .custom-event-headline")).ToBeVisibleAsync();
+        await headline.ClickAsync();
+        await Assertions.Expect(page.Locator("#highlight-title")).ToHaveTextAsync(title);
+    }
+
+    [Fact]
+    public async Task SharedAthleteEvent_OpensAtTheTopAndItsDateLeadsToItsRow()
+    {
+        var events = App.Services.GetRequiredService<EventDataService>();
+        for (var i = 0; i < 30; i++) events.CreateCustomEvent("Later story " + i, "");
+        events.CreateNewRankEvents([("siim_land", new DateTime(2025, 3, 18, 12, 0, 0, DateTimeKind.Utc), 6, "michael_lustgarten")]);
+        var id = events.PublicFeed.Items.Single(item => item.Type == EventType.NewRank && item.OccurredAtUtc.Year == 2025 && item.OccurredAtUtc.Month == 3).Id;
+
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce, IsMobile = true, HasTouch = true
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/events?event=" + id);
+        var row = page.Locator($"tr.main-row.is-linked[data-event-id='{id}']");
+        await Assertions.Expect(row).ToHaveCountAsync(1);
+        await Assertions.Expect(page.Locator("#shared-highlight-title")).ToBeInViewportAsync();
+        await Assertions.Expect(row).Not.ToBeInViewportAsync();
+
+        await page.Locator(".shared-highlight-date").TapAsync();
+        await Assertions.Expect(row).ToBeInViewportAsync();
+        await Assertions.Expect(row).ToBeFocusedAsync();
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator(".shared-highlight-date")).ToBeFocusedAsync();
+        await Assertions.Expect(page.Locator("#shared-highlight-title")).ToBeInViewportAsync();
+
+        await page.GoForwardAsync();
+        await Assertions.Expect(row).ToBeFocusedAsync();
+        await Assertions.Expect(row).ToBeInViewportAsync();
+    }
+
+    [Fact]
+    public async Task SharedGroup_KeepsItsCardAndLocalYearUntilTheReaderFollowsItsDate()
+    {
+        var events = App.Services.GetRequiredService<EventDataService>();
+        var day = new DateTime(2025, 1, 1, 0, 15, 0, DateTimeKind.Utc);
+        events.CreateNewRankEvents(Enumerable.Range(1, 65).Select(i => ("siim_land", day.AddDays(i), 4, (string?)null)));
+        events.CreateBadgeAwardEvents([
+            ("siim_land", day, "Age reduction", "Global", null, 1, false, null, null),
+            ("siim_land", day, "Best domain – liver", "Global", null, 2, false, null, null)
+        ], skipIfExists: false);
+        var id = events.PublicFeed.Items.First(e => e.Type == EventType.BadgeAward && e.OccurredAtUtc == day).Id;
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, TimezoneId = "America/Los_Angeles", ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/events?badges=" + id);
+        var date = page.Locator(".shared-highlight-date[href]");
+        var selected = page.Locator(".event-pulse-cell[aria-current=date][data-day='2024-12-31']");
+        await Assertions.Expect(date).ToContainTextAsync("31 December 2024");
+        await Assertions.Expect(selected).ToBeVisibleAsync();
+        await Assertions.Expect(date).ToBeInViewportAsync();
+        await date.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#linked-highlight")).ToBeFocusedAsync();
+        await Assertions.Expect(selected).ToBeVisibleAsync();
+        await page.GoBackAsync();
+        await Assertions.Expect(date).ToBeFocusedAsync();
+        await Assertions.Expect(date).ToBeInViewportAsync();
+        await Assertions.Expect(selected).ToBeVisibleAsync();
+
+        // The linked day is near the end of the feed, below a newer pinned day.
+        // Opening its calendar transfers focus, but a layout update must not change the date.
+        await page.GoForwardAsync();
+        await Assertions.Expect(page.Locator("#linked-highlight")).ToBeFocusedAsync();
+        var band = page.Locator(".events-month-row.is-pinned");
+        await Assertions.Expect(band.Locator(".events-day-chip")).Not.ToHaveAttributeAsync("data-day", "2024-12-31");
+        await band.Locator(".events-month-calendar").ClickAsync();
+        await page.SetViewportSizeAsync(390, 800);
+        await page.EvaluateAsync("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))");
+        await Assertions.Expect(page.Locator("#eventPulseDrop [aria-current=date]")).ToHaveAttributeAsync("data-day", "2024-12-31");
+        await Assertions.Expect(selected).ToBeInViewportAsync();
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator("#eventPulseDrop")).ToBeHiddenAsync();
+        await Assertions.Expect(date).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task WithdrawnHighlight_DiscardsItsShareAndKeepsTheBoard()
+    {
+        var events = App.Services.GetRequiredService<EventDataService>();
+        var day = new DateTime(2025, 3, 5, 14, 0, 0, DateTimeKind.Utc);
+        events.CreateJoinedEventsForAthletes([("siim_land", day, null, null), ("tiat_lim", day.AddDays(1), null, null)]);
+        var id = events.PublicFeed.Items.Single(e => e.Type == EventType.Joined && e.OccurredAtUtc == day).Id;
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/events?event=" + id);
+        await page.Locator(".shared-highlight [data-lwc-share]").PressAsync("Enter");
+        await Assertions.Expect(page.Locator(".lwc-share")).ToBeVisibleAsync();
+        await page.EvaluateAsync("""
+            async id => {
+                const remaining = (await window.getSharedEvents()).filter(item => item.Id !== id);
+                window.getSharedEvents = async () => remaining;
+                await window.loadEventsTable(Infinity, false, null, true, {live: true});
+            }
+            """, id);
+        await Assertions.Expect(page.Locator(".shared-highlight, #linked-highlight")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator(".lwc-share")).ToBeHiddenAsync();
+        await Assertions.Expect(page.Locator("tr.main-row").First).ToBeVisibleAsync();
+    }
+
+    [Fact]
+    public async Task SharedDate_RevealsAnOlderMemberAgainAfterTheGroupCloses()
+    {
+        var events = App.Services.GetRequiredService<EventDataService>();
+        var day = new DateTime(2024, 3, 18, 1, 0, 0, DateTimeKind.Utc);
+        events.CreateNewRankEvents(Enumerable.Range(1, 65).Select(i => ("siim_land", day.AddDays(i), 4, (string?)null)));
+        events.CreateJoinedEventsForAthletes([("siim_land", day, null, null), ("michael_lustgarten", day.AddMinutes(1), null, null),
+            ("tiat_lim", day.AddMinutes(2), null, null), ("martin_helstab", day.AddMinutes(3), null, null)]);
+        var id = events.PublicFeed.Items.Single(item => item.Type == EventType.Joined && item.OccurredAtUtc == day.AddMinutes(2)).Id;
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 320, Height = 640 }, ReducedMotion = ReducedMotion.Reduce, TimezoneId = "America/Los_Angeles"
+        });
+        var page = await context.NewPageAsync();
+        await page.AddInitScriptAsync("""
+            const firstBatch = new MutationObserver(() => {
+                const row = document.querySelector('.event-board-page tr.main-row[data-event-id]');
+                if (!row) return;
+                firstBatch.disconnect();
+                window.initialRows = row.closest('table').querySelectorAll('tr.main-row[data-event-id]').length;
+            });
+            firstBatch.observe(document, { childList: true, subtree: true });
+            """);
+        await page.GotoAsync("/events?event=" + id, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        var date = page.Locator(".shared-highlight-date[href]");
+        await date.WaitForAsync();
+        Assert.InRange(await page.EvaluateAsync<int>("window.initialRows"), 1, 40);
+        await Assertions.Expect(date).ToContainTextAsync("17 March 2024");
+        await Assertions.Expect(page.Locator(".event-pulse-cell[aria-current=date][data-day='2024-3-17']")).ToBeVisibleAsync();
+        await page.EvaluateAsync("document.documentElement.style.fontSize='200%'");
+        Assert.True(await page.Locator(".shared-highlight").EvaluateAsync<bool>("card => card.scrollWidth <= card.clientWidth"));
+        var member = page.Locator($".event-crowd-member.is-linked[data-event-id='{id}']");
+        await date.PressAsync("Enter");
+        await Assertions.Expect(member).ToBeFocusedAsync();
+        await Assertions.Expect(member).ToBeInViewportAsync();
+        await page.Locator("tr.event-crowd-row.is-open .custom-event-expander").ClickAsync();
+        await page.GoBackAsync();
+        await Assertions.Expect(date).ToBeFocusedAsync();
+        await page.GoForwardAsync();
+        await Assertions.Expect(member).ToBeFocusedAsync();
+        await Assertions.Expect(member).ToBeInViewportAsync();
+        await page.Locator("tr.event-crowd-row.is-open .custom-event-expander").ClickAsync();
+        await page.GoBackAsync();
+        await Assertions.Expect(date).ToBeFocusedAsync();
+        await date.PressAsync("Enter");
+        await Assertions.Expect(member).ToBeInViewportAsync();
+        await Assertions.Expect(member).ToBeFocusedAsync();
+    }
+
     [Theory]
     [InlineData(1440, 900, "light")]
     [InlineData(1024, 768, "dark")]
@@ -52,7 +245,7 @@ public sealed class HighlightArticleBrowserTests(
         Assert.Empty(await page.EvaluateAsync<string[]>(Measure, true));
 
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await page.RouteAsync("**/assets/social/*.png", async route =>
+        await page.RouteAsync("**/assets/social/*.png?v=*", async route =>
         {
             await release.Task;
             await route.ContinueAsync();
@@ -76,22 +269,33 @@ public sealed class HighlightArticleBrowserTests(
         Assert.Empty(await page.EvaluateAsync<string[]>(Measure, false));
     }
 
-    [Fact]
-    public async Task ArticleShareSheet_ShowsAllDestinationsWithDoubleTextOnAShortPhone()
+    [Theory]
+    [InlineData(false, 320, 640, 200)]
+    [InlineData(true, 320, 640, 200)]
+    [InlineData(true, 380, 374, 100)]
+    public async Task HighlightShareSheet_ShowsAllDestinationsOnAShortPhone(bool shared, int width, int height, int textSize)
     {
-        App.Services.GetRequiredService<EventDataService>().CreateCustomEvent("Article share", "");
+        var events = App.Services.GetRequiredService<EventDataService>();
+        var path = "/highlights/article-share";
+        if (shared)
+        {
+            var day = new DateTime(2026, 3, 6, 12, 0, 0, DateTimeKind.Utc);
+            events.CreateNewRankEvents([("martin_helstab", day, 6, "tiat_lim")]);
+            path = "/events?event=" + events.PublicFeed.Items.Single(e => e.Type == EventType.NewRank && e.OccurredAtUtc == day).Id;
+        }
+        else events.CreateCustomEvent("Article share", "");
         await using var context = await NewContextAsync(Browser, App, new()
         {
-            ViewportSize = new() { Width = 320, Height = 640 },
+            ViewportSize = new() { Width = width, Height = height },
             ReducedMotion = ReducedMotion.Reduce,
             IsMobile = true,
             HasTouch = true
         });
         await context.AddInitScriptAsync("Object.defineProperty(navigator, 'share', {value: undefined})");
         var page = await context.NewPageAsync();
-        await NavigateAndSettleAsync(page, "/highlights/article-share");
-        await page.AddStyleTagAsync(new() { Content = "html { font-size: 200% !important; }" });
-        await page.Locator(".highlight-byline [data-lwc-share]").TapAsync();
+        await NavigateAndSettleAsync(page, path);
+        await page.AddStyleTagAsync(new() { Content = $"html {{ font-size: {textSize}% !important; }}" });
+        await page.Locator(shared ? ".shared-highlight [data-lwc-share]" : ".highlight-byline [data-lwc-share]").TapAsync();
         await page.Locator(".lwc-share__preview.is-loaded").WaitForAsync();
         var sheet = page.Locator(".lwc-share");
         await Assertions.Expect(sheet.Locator(".lwc-share__destination").Last).ToBeInViewportAsync(new() { Ratio = 1 });
