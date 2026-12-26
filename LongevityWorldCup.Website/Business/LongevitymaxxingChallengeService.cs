@@ -3438,10 +3438,8 @@ public sealed partial class LongevitymaxxingChallengeService
         return 1d + ((FinalDayScoreMultiplier - 1d) * progress);
     }
 
-    private IReadOnlyList<LongevitymaxxingParticipantNote> GetParticipantNotes(
-        bool publicOnly, DateTimeOffset now, string? postParticipantId = null, int challengeDay = 0,
-        int limit = MaxDiscussionThreads, LongevitymaxxingDiscussionFeedCursor? before = null,
-        IReadOnlyDictionary<LongevitymaxxingDiscussionThreadKey, long>? unread = null)
+    private IReadOnlyList<DiscussionThreadRow> ReadDiscussionPostRows(
+        bool publicOnly, string? postParticipantId = null, int challengeDay = 0)
     {
         return _db.Run(sqlite =>
         {
@@ -3452,11 +3450,12 @@ public sealed partial class LongevitymaxxingChallengeService
                        COALESCE(c.DiscussionUpdatedAtUtc, c.UpdatedAtUtc),
                        COUNT(r.Id),
                        MAX(r.CreatedAtUtc),
-                       EXISTS (SELECT 1 FROM LongevitymaxxingAdviceRequests a
-                           WHERE a.ParticipantId = c.ParticipantId AND a.ChallengeDay = c.ChallengeDay
-                             AND a.Status = 'published' AND a.ActiveAdviceReplyId IS NULL)
+                       a.Status IS 'published' AND a.ActiveAdviceReplyId IS NULL,
+                       CASE a.Status WHEN 'published' THEN a.Story WHEN 'withdrawn' THEN '' END
                 FROM LongevitymaxxingCheckIns c
                 JOIN LongevitymaxxingParticipants p ON p.Id = c.ParticipantId
+                LEFT JOIN LongevitymaxxingAdviceRequests a
+                  ON a.ParticipantId = c.ParticipantId AND a.ChallengeDay = c.ChallengeDay
                 LEFT JOIN LongevitymaxxingDiscussionReplies r
                   ON r.PostParticipantId = c.ParticipantId
                  AND r.PostChallengeDay = c.ChallengeDay
@@ -3471,9 +3470,7 @@ public sealed partial class LongevitymaxxingChallengeService
                         WHERE i.ParticipantId = c.ParticipantId
                           AND i.ChallengeDay = c.ChallengeDay
                     )
-                    OR EXISTS (SELECT 1 FROM LongevitymaxxingAdviceRequests a
-                        WHERE a.ParticipantId = c.ParticipantId AND a.ChallengeDay = c.ChallengeDay
-                          AND a.Status IN ('published', 'withdrawn'))
+                    OR a.Status IN ('published', 'withdrawn')
                   )
                 GROUP BY p.Id, p.DisplayName, c.ChallengeDay, c.ChallengeDate, c.Note,
                          COALESCE(c.DiscussionUpdatedAtUtc, c.UpdatedAtUtc);
@@ -3500,9 +3497,21 @@ public sealed partial class LongevitymaxxingChallengeService
                     postUpdatedAtText,
                     reader.GetInt32(6),
                     latestReplyAt is null || latestReplyAt <= postUpdatedAt ? postUpdatedAt : latestReplyAt.Value,
-                    reader.GetBoolean(8)));
+                    reader.GetBoolean(8),
+                    reader.IsDBNull(9) ? null : reader.GetString(9)));
             }
+            return rows;
+        });
+    }
 
+    private IReadOnlyList<LongevitymaxxingParticipantNote> GetParticipantNotes(
+        bool publicOnly, DateTimeOffset now, string? postParticipantId = null, int challengeDay = 0,
+        int limit = MaxDiscussionThreads, LongevitymaxxingDiscussionFeedCursor? before = null,
+        IReadOnlyDictionary<LongevitymaxxingDiscussionThreadKey, long>? unread = null)
+    {
+        return _db.Run(sqlite =>
+        {
+            var rows = ReadDiscussionPostRows(publicOnly, postParticipantId, challengeDay);
             var selectedRows = rows
                 .Select(row => (Row: row, Position: DiscussionFeedPosition(
                     now, row.ReplyCount, row.LastActivityAtUtc, row.ChallengeDay, row.ParticipantId, needsAdvice: row.NeedsAdvice,
@@ -3539,9 +3548,7 @@ public sealed partial class LongevitymaxxingChallengeService
         });
     }
 
-    private IReadOnlyList<LongevitymaxxingDiscussionSystemPost> GetSystemDiscussionPosts(DateTimeOffset now, string? postId = null,
-        int limit = MaxDiscussionThreads, LongevitymaxxingDiscussionFeedCursor? before = null,
-        IReadOnlyDictionary<LongevitymaxxingDiscussionThreadKey, long>? unread = null)
+    private IReadOnlyList<SystemDiscussionPostRow> ReadSystemPostRows(string? postId = null)
     {
         return _db.Run(sqlite =>
         {
@@ -3579,7 +3586,17 @@ public sealed partial class LongevitymaxxingChallengeService
                     latestReplyAt is null || latestReplyAt <= occurredAt ? occurredAt : latestReplyAt.Value,
                     ReadDiscussionAnnouncement(reader)));
             }
+            return rows;
+        });
+    }
 
+    private IReadOnlyList<LongevitymaxxingDiscussionSystemPost> GetSystemDiscussionPosts(DateTimeOffset now, string? postId = null,
+        int limit = MaxDiscussionThreads, LongevitymaxxingDiscussionFeedCursor? before = null,
+        IReadOnlyDictionary<LongevitymaxxingDiscussionThreadKey, long>? unread = null)
+    {
+        return _db.Run(sqlite =>
+        {
+            var rows = ReadSystemPostRows(postId);
             var selectedRows = rows
                 .Select(row => (Row: row, Position: DiscussionFeedPosition(
                     now, row.ReplyCount, row.LastActivityAtUtc, 0, row.ParticipantId, row.Id,
@@ -4911,7 +4928,8 @@ public sealed partial class LongevitymaxxingChallengeService
         string UpdatedAtUtc,
         int ReplyCount,
         DateTimeOffset LastActivityAtUtc,
-        bool NeedsAdvice = false);
+        bool NeedsAdvice = false,
+        string? AdviceStory = null);
 
     private sealed record SystemDiscussionPostRow(
         string Id,
