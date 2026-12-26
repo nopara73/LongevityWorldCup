@@ -200,6 +200,69 @@ public sealed class DocumentationContentsBarBrowserTests(
     }
 
     [Theory]
+    [InlineData(390, 844)]
+    [InlineData(844, 390)]
+    public async Task ContentsBar_PreservesKeyboardNavigationWhenTheLayoutChanges(int width, int height)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1280, Height = 800 },
+            HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/privacy#storage-and-retention");
+        var toggle = page.Locator(".documentation-nav-toggle");
+        var links = page.Locator(".documentation-nav a[href^='#']");
+        var selected = page.Locator(".documentation-nav a[href='#third-party-services']");
+        await selected.FocusAsync();
+
+        // A zoom or rotation can collapse the rail while a link has focus.
+        await page.SetViewportSizeAsync(width, height);
+        await Assertions.Expect(toggle).ToHaveAttributeAsync("aria-expanded", "true");
+        await Assertions.Expect(selected).ToBeFocusedAsync();
+        await Assertions.Expect(selected).ToBeInViewportAsync(new() { Ratio = .99f });
+        await page.Keyboard.PressAsync("Home");
+        await Assertions.Expect(links.First).ToBeFocusedAsync();
+        await Assertions.Expect(links.First).ToBeInViewportAsync(new() { Ratio = .99f });
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(toggle).ToBeFocusedAsync();
+        await Assertions.Expect(toggle).ToBeInViewportAsync(new() { Ratio = .99f });
+
+        // The toggle itself disappears on a wide screen.
+        await toggle.TapAsync();
+        await page.SetViewportSizeAsync(1280, 800);
+        await Assertions.Expect(page.Locator(".documentation-nav a:focus")).ToBeInViewportAsync();
+        await Assertions.Expect(toggle).ToHaveAttributeAsync("aria-expanded", "false");
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(page.Locator(".documentation-document h2:focus")).ToBeInViewportAsync();
+    }
+
+    [Fact]
+    public async Task ContentsBar_RotatingAnOpenListKeepsTheLinksAndDismissalInReach()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 },
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/privacy#storage-and-retention");
+        var toggle = page.Locator(".documentation-nav-toggle");
+        await toggle.TapAsync();
+        await page.Keyboard.PressAsync("End");
+        var last = page.Locator(".documentation-nav a").Last;
+        await Assertions.Expect(last).ToBeFocusedAsync();
+        await page.SetViewportSizeAsync(844, 390);
+        await Assertions.Expect(last).ToBeInViewportAsync(new() { Ratio = .99f });
+        await page.Keyboard.PressAsync("Home");
+        await Assertions.Expect(page.Locator(".documentation-nav a").First).ToBeInViewportAsync(new() { Ratio = .99f });
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(toggle).ToBeFocusedAsync();
+        await Assertions.Expect(toggle).ToBeInViewportAsync(new() { Ratio = .99f });
+        Assert.True(await page.EvaluateAsync<bool>("window.scrollY > innerHeight"), "Returning to the contents lost the reading position.");
+    }
+
+    [Theory]
     [InlineData(844, 390)]
     [InlineData(320, 422)]
     public async Task ShortScreens_KeepTheStaticContentsAboveTheDocument(int width, int height)

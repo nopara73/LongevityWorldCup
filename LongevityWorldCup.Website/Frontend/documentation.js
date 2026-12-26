@@ -169,11 +169,6 @@ function setDocumentationNavOpen(documentationNav, open) {
             }
         }
     });
-    documentationNav?.addEventListener("focusout", event => {
-        if (event.relatedTarget && !documentationNav.contains(event.relatedTarget)) {
-            setDocumentationNavOpen(documentationNav, false);
-        }
-    });
 
     const navLinks = Array.from(document.querySelectorAll(".documentation-nav a[href^='#']"));
     const headings = navLinks
@@ -664,7 +659,28 @@ function setDocumentationNavOpen(documentationNav, open) {
         });
     };
     window.addEventListener("scroll", () => scheduleGeometry(), { passive: true });
+    // Zooming or rotating can blur a control hidden by the new layout before
+    // the resize event arrives. Handle the transition once, in either order.
+    const compactContents = window.matchMedia("(max-width: 900px)");
+    let wasCompact = compactContents.matches;
+    const adaptContents = focused => {
+        if (!documentationNavToggle || !linksContainer || wasCompact === compactContents.matches) return;
+        wasCompact = compactContents.matches;
+        const keepLink = wasCompact && linksContainer.contains(focused);
+        setDocumentationNavOpen(documentationNav, keepLink);
+        if (keepLink) {
+            linksContainer.classList.add("is-navigating");
+            focused.focus({ preventScroll: true });
+        } else if (!wasCompact && focused === documentationNavToggle) {
+            (activeLink || navLinks[0])?.focus({ preventScroll: true });
+        }
+    };
+    documentationNav?.addEventListener("focusout", event => {
+        if (!event.relatedTarget) adaptContents(event.target);
+        else if (!documentationNav.contains(event.relatedTarget)) setDocumentationNavOpen(documentationNav, false);
+    });
     window.addEventListener("resize", () => {
+        adaptContents(document.activeElement);
         updateGeometry();
         revealActiveLink();
         if (linksContainer && documentationNav.classList.contains("is-open")) window.lwcKeepPanelFocusVisible?.(linksContainer);
