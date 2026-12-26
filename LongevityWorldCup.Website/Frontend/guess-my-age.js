@@ -504,11 +504,18 @@ function keepGmaHistoryInGame(event) {
     if (focus === document.body || modalContent.closest('#detailsModal').contains(focus)) event.preventDefault();
 }
 
+// The first or last key of a composition may report only keyCode 229.
+// Leave candidate selection and confirmation to the input method.
+function isGmaCompositionKey(event) {
+    return event.isComposing || event.keyCode === 229;
+}
+
 // Mobile WebKit may collapse the selection after a tap. The first digit
 // replaces the old guess unless the player explicitly moved the caret.
 let gmaReplaceEntry = false;
 gmaEntry.addEventListener('pointerdown', () => { gmaReplaceEntry = false; });
 gmaSliderWrap.addEventListener('keydown', event => {
+    if (isGmaCompositionKey(event)) return;
     const move = event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End';
     // Word and line navigation also moves the caret with Ctrl, Option or Command.
     if (move && event.target === gmaEntry) gmaReplaceEntry = false;
@@ -552,9 +559,10 @@ modalContent.addEventListener('keyup', event => {
     if (event.key === 'Enter') gmaEnterHeld = false;
 });
 modalContent.addEventListener('keydown', event => {
+    if (isGmaCompositionKey(event)) return;
     const playing = modalContent.classList.contains('guess-mode');
     if (event.key === 'Enter' && !event.repeat) gmaEnterHeld = playing;
-    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     // Focus can move to Submit or Close before release. Skip also leaves guess mode.
     if (event.key === 'Enter' && event.repeat && (playing || (gmaEnterHeld && event.target.id === 'closeAthleteDetailsModal'))) {
         event.preventDefault();

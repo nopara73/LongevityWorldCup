@@ -426,7 +426,24 @@ public sealed class GuessMyAgeStageBrowserTests(
         await page.Keyboard.InsertTextAsync("०");
         await Assertions.Expect(slider).ToHaveValueAsync("130");
         await entry.SelectTextAsync();
-        await page.Keyboard.InsertTextAsync("۳۵");
+        await session.SendAsync("Input.imeSetComposition", new()
+        {
+            ["text"] = "۳۵", ["selectionStart"] = 2, ["selectionEnd"] = 2
+        });
+        await session.SendAsync("Input.insertText", new() { ["text"] = "۳۵" });
+
+        // The last IME key can arrive after compositionend with only code 229.
+        // Choosing or accepting a candidate must not step or submit the guess.
+        foreach (var key in new[] { "ArrowDown", "Enter" })
+        {
+            foreach (var type in new[] { "rawKeyDown", "keyUp" })
+                await session.SendAsync("Input.dispatchKeyEvent", new()
+                {
+                    ["type"] = type, ["key"] = key, ["code"] = key, ["windowsVirtualKeyCode"] = 229
+                });
+            await Assertions.Expect(entry).ToHaveValueAsync("35");
+            await Assertions.Expect(entry).ToBeFocusedAsync();
+        }
         var request = await page.RunAndWaitForRequestAsync(() => submit.TapAsync(), "**/api/Guess/athlete-age**");
         Assert.Contains("ageGuess=35", request.Url);
         await Assertions.Expect(page.Locator("#gmaStatus")).ToContainTextAsync("Your guess: 35.");
