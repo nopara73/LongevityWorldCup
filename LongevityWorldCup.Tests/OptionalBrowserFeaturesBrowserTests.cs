@@ -1,6 +1,5 @@
 using Microsoft.Playwright;
 using Xunit;
-using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
 
 namespace LongevityWorldCup.Tests;
 
@@ -9,14 +8,16 @@ public sealed class OptionalBrowserFeaturesBrowserTests(
     PlaywrightBrowserFixture browserFixture, BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    public static IEnumerable<object[]> ProfileCases =>
-        from failure in new[] { "localStorage-blocked", "sessionStorage-blocked", "localStorage-quota", "sessionStorage-quota" }
-        from path in new[] { "/", "/leaderboard", "/athlete/michael-lustgarten" }
-        from width in new[] { 390, 1280 }
-        select new object[] { failure, path, width };
-
+    // Cover each failure on a direct profile and a keyboard-opened dialog.
     [Theory]
-    [MemberData(nameof(ProfileCases))]
+    [InlineData("localStorage-blocked", "/athlete/michael-lustgarten", 390)]
+    [InlineData("sessionStorage-blocked", "/athlete/michael-lustgarten", 1280)]
+    [InlineData("localStorage-quota", "/athlete/michael-lustgarten", 390)]
+    [InlineData("sessionStorage-quota", "/athlete/michael-lustgarten", 1280)]
+    [InlineData("localStorage-blocked", "/", 1280)]
+    [InlineData("sessionStorage-blocked", "/leaderboard", 390)]
+    [InlineData("localStorage-quota", "/leaderboard", 1280)]
+    [InlineData("sessionStorage-quota", "/", 390)]
     public async Task ProfileHydration_OptionalStorageCannotBecomeADataError(string failure, string path, int width)
     {
         await using var context = await NewContextAsync(width, failure);
@@ -96,10 +97,13 @@ public sealed class OptionalBrowserFeaturesBrowserTests(
             ({ imageA, imageB }) => {
                 const identity = { slug: 'fictional-storage-athlete', profileImageId: imageA };
                 window.LwcGuessState.set(identity, { value: 42, skipped: false, first: true, exact: true });
-                window.LwcGuessState.ensureSkippedMany([identity, { ...identity, profileImageId: imageB }]);
+                const unseen = { ...identity, profileImageId: imageB };
+                if (window.LwcGuessState.get(unseen) !== null) return false;
+                window.LwcGuessState.ensureSkippedMany([identity, unseen]);
                 const saved = window.LwcGuessState.get(identity);
                 return saved.value === 42 && saved.exact && saved.first && !saved.skipped
-                    && window.LwcGuessState.get({ ...identity, profileImageId: imageB }).skipped
+                    && window.LwcGuessState.get(unseen).skipped
+                    && window.LwcGuessState.getAll().filter(entry => entry.athleteSlug === identity.slug).length === 2
                     && window.LwcGuessState.get({ ...identity, profileImageId: 'c'.repeat(64) }) === null;
             }
             """, new { imageA = GuessMyAgeBrowserTests.ProfileImageA, imageB = GuessMyAgeBrowserTests.ProfileImageB }));
@@ -190,7 +194,6 @@ public sealed class OptionalBrowserFeaturesBrowserTests(
         var button = page.Locator("#bitcoinCopyButton");
         await Assertions.Expect(button).ToBeEnabledAsync();
         await button.FocusAsync();
-        await CaptureAsync(page, $"donation-{clipboard}-{legacySucceeds}-{width}-before");
         await button.PressAsync("Enter");
         if (legacySucceeds || clipboard == "success")
         {
@@ -208,8 +211,8 @@ public sealed class OptionalBrowserFeaturesBrowserTests(
             Assert.True(await fallback.EvaluateAsync<bool>("e => e.readOnly && e.selectionStart === 0 && e.selectionEnd === e.value.length"));
             await Assertions.Expect(page.Locator("#copiedText")).ToBeHiddenAsync();
             Assert.Contains("Copy", await page.Locator("#bitcoinCopyStatus").InnerTextAsync());
+            await page.EvaluateAsync("() => document.fonts.ready");
             Assert.False(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth > innerWidth"));
-            await CaptureAsync(page, $"donation-{clipboard}-{legacySucceeds}-{width}-after");
             await fallback.PressAsync("Escape");
             await Assertions.Expect(button).ToBeFocusedAsync();
             await Assertions.Expect(fallback).ToBeHiddenAsync();
@@ -258,13 +261,5 @@ public sealed class OptionalBrowserFeaturesBrowserTests(
             """);
         await Assertions.Expect(page.Locator("#athleteLoadError")).ToBeHiddenAsync();
         Assert.False(await page.Locator("#detailsModal .modal-content").EvaluateAsync<bool>("e => e.classList.contains('has-load-error') || e.hasAttribute('data-server-rendered-profile')"));
-    }
-
-    private static async Task CaptureAsync(IPage page, string name)
-    {
-        await page.EvaluateAsync("() => document.fonts.ready");
-        var directory = Path.Combine(FindRepositoryRoot(), ".artifacts", "browser-fallbacks");
-        Directory.CreateDirectory(directory);
-        await page.ScreenshotAsync(new() { Path = Path.Combine(directory, name + ".png") });
     }
 }

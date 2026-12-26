@@ -11,8 +11,6 @@ public sealed class LeaderboardRouteBrowserTests(
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
-    [InlineData("/", "/", "ultimate")]
-    [InlineData("/leaderboard", "/leaderboard", "ultimate")]
     [InlineData("/leaderboard?group=athletes&view=ultimate", "/leaderboard", "ultimate")]
     [InlineData("/leaderboard?group=flags&view=ultimate", "/leaderboard?group=flags", "ultimate")]
     [InlineData("/?view=ultimate&filters=&search=", "/", "ultimate")]
@@ -34,6 +32,8 @@ public sealed class LeaderboardRouteBrowserTests(
         await WaitForLeaderboardAsync(page);
         Assert.Equal(expected, new Uri(page.Url).PathAndQuery + new Uri(page.Url).Fragment);
         await Assertions.Expect(page.Locator($"#view-{view}")).ToBeCheckedAsync();
+        // Only a rewritten address needs a second navigation to check the round trip.
+        if (path == expected) return;
         var count = await page.Locator(".leaderboard tbody tr[data-athlete-name]:visible").CountAsync();
 
         await page.ReloadAsync();

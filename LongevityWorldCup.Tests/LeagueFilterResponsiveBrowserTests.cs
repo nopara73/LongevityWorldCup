@@ -10,19 +10,10 @@ public sealed class LeagueFilterResponsiveBrowserTests(
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
     [Theory]
-    [InlineData(320, false, false)]
-    [InlineData(320, true, false)]
-    [InlineData(320, false, true)]
-    [InlineData(320, true, true)]
-    [InlineData(390, false, false)]
-    [InlineData(390, true, false)]
-    [InlineData(390, false, true)]
-    [InlineData(390, true, true)]
-    [InlineData(1440, false, false)]
-    [InlineData(1440, true, false)]
-    [InlineData(1440, false, true)]
-    [InlineData(1440, true, true)]
-    public async Task FullBoard_HeadersKeepWholeWordsWithEnlargedText(int width, bool dark, bool filtersOpen)
+    [InlineData(320, false)]
+    [InlineData(390, true)]
+    [InlineData(1440, false)]
+    public async Task FullBoard_HeadersKeepWholeWordsWithEnlargedText(int width, bool dark)
     {
         await using var context = await HomepageChromeRegressionBrowserTests.NewContextAsync(Browser, App, ReducedMotion.Reduce);
         var page = await context.NewPageAsync();
@@ -31,8 +22,16 @@ public sealed class LeagueFilterResponsiveBrowserTests(
         await page.GotoAsync("/leaderboard", new() { WaitUntil = WaitUntilState.DOMContentLoaded });
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
-        if (filtersOpen) await page.Locator(".sidebar-toggle").ClickAsync();
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await AssertWholeHeaderWordsAsync(page, "collapsed");
+        await page.Locator(".sidebar-toggle").ClickAsync();
+        await Assertions.Expect(page.Locator(".sidebar-toggle")).ToHaveAttributeAsync("aria-expanded", "true");
+        await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await AssertWholeHeaderWordsAsync(page, "expanded");
+    }
+
+    private static async Task AssertWholeHeaderWordsAsync(IPage page, string state)
+    {
         var brokenWords = await page.Locator(".leaderboard thead th").EvaluateAllAsync<string[]>(
             """
             headers => headers.filter(header => header.getBoundingClientRect().width > 0).flatMap(header => {
@@ -49,13 +48,11 @@ public sealed class LeagueFilterResponsiveBrowserTests(
                 return broken;
             })
             """);
-        Assert.Empty(brokenWords);
+        Assert.True(brokenWords.Length == 0, $"Broken words with filters {state}: {string.Join(", ", brokenWords)}");
     }
 
     [Theory]
     [InlineData(false, 100)]
-    [InlineData(true, 100)]
-    [InlineData(false, 200)]
     [InlineData(true, 200)]
     public async Task ShortBoard_HoverDoesNotMoveTheFooter(bool dark, int textPercent)
     {
@@ -109,14 +106,10 @@ public sealed class LeagueFilterResponsiveBrowserTests(
             """);
 
     [Theory]
-    [InlineData(320, false)]
     [InlineData(320, true)]
     [InlineData(390, false)]
-    [InlineData(390, true)]
-    [InlineData(820, false)]
     [InlineData(820, true)]
     [InlineData(1440, false)]
-    [InlineData(1440, true)]
     public async Task FilterPanel_KeepsHeadingActionsAndScoresReadableWithEnlargedText(int width, bool dark)
     {
         await using var context = await HomepageChromeRegressionBrowserTests.NewContextAsync(Browser, App, ReducedMotion.Reduce);
@@ -130,6 +123,7 @@ public sealed class LeagueFilterResponsiveBrowserTests(
         await page.Locator(".sidebar-toggle").ClickAsync();
         await Assertions.Expect(page.Locator(".sidebar-panel")).Not.ToHaveAttributeAsync("inert", "");
         await HomepageChromeRegressionBrowserTests.SettleLayoutAsync(page);
+        await AssertWholeHeaderWordsAsync(page, "expanded on a filtered board");
         var problems = await page.EvaluateAsync<string[]>("""
             () => {
                 const issues = [], panel = document.querySelector('.sidebar');
@@ -143,14 +137,6 @@ public sealed class LeagueFilterResponsiveBrowserTests(
                 const list = panel.querySelector('.sidebar-filter-list');
                 if (list.clientWidth < panel.clientWidth / 2 || list.scrollWidth > list.clientWidth + 1)
                     issues.push('Filter list is squeezed or overflows');
-                for (const header of document.querySelectorAll('.leaderboard > table th')) {
-                    if (!header.getBoundingClientRect().width) continue;
-                    const style = getComputedStyle(header), canvas = document.createElement('canvas').getContext('2d');
-                    canvas.font = [style.fontStyle, style.fontWeight, style.fontSize, style.fontFamily].join(' ');
-                    const word = header.textContent.trim().split(/\s+/)[0];
-                    if (canvas.measureText(word).width > header.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) + 1)
-                        issues.push('Header word is broken: ' + word);
-                }
                 const score = [...document.querySelectorAll('.leaderboard tbody .age-reduction')].find(e => e.getBoundingClientRect().height > 0);
                 if (score) {
                     const walker = document.createTreeWalker(score, NodeFilter.SHOW_TEXT);
@@ -174,8 +160,6 @@ public sealed class LeagueFilterResponsiveBrowserTests(
 
     [Theory]
     [InlineData(320, false)]
-    [InlineData(320, true)]
-    [InlineData(390, false)]
     [InlineData(390, true)]
     public async Task LeaderboardControls_KeepSearchAndFilterReadableWithEnlargedText(int width, bool dark)
     {

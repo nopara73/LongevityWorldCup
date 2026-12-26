@@ -415,6 +415,20 @@
         needsAdvice?: boolean;
     }
 
+    interface DiscussionSearchHit {
+        thread: { participantId: string; challengeDay: number; systemPostId: string | null };
+        displayName: string;
+        excerpt: string;
+        replyId: string | null;
+        replyAuthor: string | null;
+        replyCount: number;
+        lastActivityAtUtc: string;
+        needsAdvice: boolean;
+        isUnread: boolean;
+        inRemarks: boolean;
+        isAnnouncement: boolean;
+    }
+
     interface DiscussionFeedPage {
         readContext?: DiscussionReadContext | null;
         threads: { note: ParticipantNote | null; systemPost: DiscussionSystemPost | null }[];
@@ -1323,7 +1337,191 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         });
     }
 
+    // Search results are a separate view. Keep the original feed, editors and pagination intact.
+    let searchThread: string | null = null;
+    let selectedMatch: HTMLAnchorElement | null = null;
+    let selectedMatchTop = 0;
+    let searchVersion = 0;
+    let searchTimer = 0;
+
+    function wireDiscussionSearch(): void {
+        const input = requiredInput("lmxFind");
+        const browse = document.getElementById("lmxDiscussionBrowse")!;
+        const filters = browse.querySelectorAll<HTMLButtonElement>("[data-find]");
+        const results = document.getElementById("lmxFindMatches")!;
+        const clear = requiredButton("lmxFindClear");
+        const more = requiredButton("lmxFindMore");
+        const refresh = (delay = 0) => {
+            window.clearTimeout(searchTimer);
+            const version = ++searchVersion;
+            const query = input.value.trim();
+            const filter = browse.querySelector<HTMLElement>("[data-find][aria-pressed=true]")!.dataset.find!;
+            clear.hidden = !input.value;
+            selectedMatch = null;
+            const active = !!query || filter !== "all";
+            document.getElementById("lmxSearchResults")!.hidden = !active;
+            document.getElementById("lmxFindStatus")!.textContent = active ? "Searching…" : "";
+            results.replaceChildren();
+            more.hidden = true;
+            if (active) searchTimer = window.setTimeout(() => void loadMatches(0), delay);
+            else {
+                // A result can be much older than the current feed page.
+                renderNotes(currentDiscussionNotes(), !!participantState);
+                window.LwcLmxDiscussion?.measure();
+            }
+
+            async function loadMatches(offset: number): Promise<void> {
+                const status = document.getElementById("lmxFindStatus")!;
+                more.setAttribute("aria-disabled", "true");
+                more.onclick = null;
+                results.setAttribute("aria-busy", "true");
+                try {
+                    const page = await postJson(`${API}/discussion/search`, {
+                        accessToken: participantState ? accessToken : null, query, filter, offset
+                    });
+                    if (version !== searchVersion) return;
+                    const first = results.lastElementChild;
+                    results.insertAdjacentHTML("beforeend", page.results.map(hit => discussionMatchHtml(hit, query)).join(""));
+                    if (offset && document.activeElement === more) (first?.nextElementSibling as HTMLElement)?.focus();
+                    status.textContent = page.total ? `${page.total} ${page.total === 1 ? "thread" : "threads"}` :
+                        !query && filter === "unread" ? "You’re caught up" : "No matching discussions";
+                    const next = offset + page.results.length;
+                    more.hidden = !page.results.length || next >= page.total;
+                    more.textContent = "More results";
+                    more.onclick = () => void loadMatches(next);
+                } catch {
+                    if (version !== searchVersion) return;
+                    status.textContent = "Couldn’t search discussions.";
+                    more.hidden = false;
+                    more.textContent = "Retry";
+                    more.onclick = () => void loadMatches(offset);
+                } finally {
+                    if (version === searchVersion) {
+                        results.removeAttribute("aria-busy");
+                        more.removeAttribute("aria-disabled");
+                    }
+                }
+            }
+        };
+        input.addEventListener("input", event => {
+            if (!(event as InputEvent).isComposing) refresh(250);
+        });
+        input.addEventListener("compositionend", () => refresh(250));
+        input.addEventListener("keydown", event => {
+            if (event.isComposing) return;
+            if (event.key === "Enter" || event.key === "ArrowDown") {
+                event.preventDefault();
+                const first = results.querySelector("a");
+                if (first) first.focus();
+                else if (event.key === "Enter") refresh();
+            } else if (event.key === "Escape") {
+                event.preventDefault();
+                clear.click();
+            }
+        });
+        filters.forEach(filter => filter.addEventListener("click", () => {
+            filters.forEach(button => button.setAttribute("aria-pressed", String(button === filter)));
+            refresh();
+        }));
+        clear.addEventListener("click", () => { input.value = ""; refresh(); input.focus(); });
+        requiredButton("lmxFindReset").addEventListener("click", () => {
+            input.value = "";
+            filters[0]!.click();
+            // Go back to reading without bringing up the phone keyboard again.
+            filters[0]!.focus({ preventScroll: true });
+        });
+        results.addEventListener("click", event => {
+            const link = event.target instanceof Element ? event.target.closest("a") : null;
+            if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            selectedMatch = link;
+            selectedMatchTop = link.getBoundingClientRect().top;
+            if (location.hash !== "#discussion") history.pushState({}, "", "/longevitymaxxing#discussion");
+            openDiscussionLink(link.href, undefined, true);
+        });
+        requiredButton("lmxSearchBack").addEventListener("click", () => history.back());
+    }
+
+    function syncDiscussionSearchOwner(): void {
+        ++searchVersion;
+        window.clearTimeout(searchTimer);
+        selectedMatch = null;
+        setSearchThread(null);
+        requiredInput("lmxFind").value = "";
+        requiredButton("lmxFindClear").hidden = true;
+        document.getElementById("lmxSearchResults")!.hidden = true;
+        document.getElementById("lmxFindMatches")!.replaceChildren();
+        document.querySelectorAll<HTMLButtonElement>("#lmxDiscussionBrowse [data-find]").forEach(button => {
+            button.setAttribute("aria-pressed", String(button.dataset.find === "all"));
+            button.hidden = !participantState && (button.dataset.find === "mine" || button.dataset.find === "unread");
+        });
+    }
+
+    function setSearchThread(key: string | null): void {
+        searchThread = key;
+        document.getElementById("lmxNotesPanel")!.classList.toggle("lmx-search-thread", !!key);
+        requiredButton("lmxSearchBack").hidden = !key;
+        document.querySelectorAll<HTMLElement>("#lmxNotes > article").forEach(article =>
+            article.classList.toggle("lmx-match", article.dataset.feedKey === key));
+    }
+
+    const discussionAnnouncementIcon = '<span class="lmx-discussion-author-avatar lmx-announcement-icon"><i class="fas fa-bullhorn" aria-hidden="true"></i></span>';
+
+    function discussionMatchHtml(hit: DiscussionSearchHit, query: string): string {
+        const { thread, replyId, replyAuthor, displayName } = hit;
+        const url = discussionPermalink(thread) + (replyId ? `/reply/${encodeURIComponent(replyId)}` : "");
+        const row = challengeParticipants().find(row => row.participantId === thread.participantId) || null;
+        const matches = discussionWordMatcher(query);
+        const highlight = (text: string) => text.split(/([\p{L}\p{M}\p{N}]+)/u).map(part =>
+            matches(part) ? `<mark>${esc(part)}</mark>` : esc(part)).join("");
+        const count = hit.replyCount;
+        return `<a class="lmx-find-match" href="${escAttr(url)}" data-thread="${escAttr(discussionPermalink(thread))}"${hit.inRemarks ? " data-in-remarks" : ""}>
+            ${hit.isAnnouncement ? discussionAnnouncementIcon : discussionAvatarHtml(thread.participantId, displayName, row)}
+            <span class="lmx-match-content">
+                <span class="lmx-match-title"><strong>${highlight(displayName)}</strong>
+                    ${thread.challengeDay ? `<span class="lmx-day-chip">Day ${thread.challengeDay}</span>` : ""}
+                    ${hit.needsAdvice ? '<span class="lmx-advice-badge">Needs advice</span>' : ""}
+                    ${hit.isUnread ? '<span class="lmx-unread-marker" role="img" aria-label="Unread"></span>' : ""}
+                </span>
+                <span class="lmx-match-text">${replyAuthor ? `<b>${highlight(replyAuthor)}</b> · ` : ""}${highlight(hit.excerpt || (replyId ? "Photo reply" : "Photo"))}</span>
+                <span class="lmx-match-activity">${esc(formatDiscussionTime(hit.lastActivityAtUtc))}${count ? ` · ${count} ${count === 1 ? "reply" : "replies"}` : ""}</span>
+            </span>
+            <i class="fas fa-chevron-right" aria-hidden="true"></i>
+        </a>`;
+    }
+
+    function discussionWordMatcher(query: string): (word: string) => boolean {
+        const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+        const terms = fold(query).match(/[\p{L}\p{N}]+/gu) || [];
+        return word => terms.some(term => fold(word).includes(term));
+    }
+
+    // Highlight text ranges without rewriting links, mentions or an open editor.
+    function highlightDiscussionMatch(target: HTMLElement): void {
+        if (!("highlights" in CSS) || !("Highlight" in window)) return;
+        const query = requiredInput("lmxFind").value.trim();
+        if (!query) return;
+        const matches = discussionWordMatcher(query);
+        const highlight = new Highlight();
+        const body = target.matches("article") ? ":scope > p, .lmx-advice-story > p, .lmx-advice-context > p, .lmx-announcement-content p"
+            : "[data-discussion-reply-body]";
+        target.querySelectorAll(body).forEach(element => {
+            const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                for (const match of node.textContent!.matchAll(/[\p{L}\p{M}\p{N}]+/gu)) {
+                    if (!matches(match[0])) continue;
+                    const range = new Range();
+                    range.setStart(node, match.index);
+                    range.setEnd(node, match.index + match[0].length);
+                    highlight.add(range);
+                }
+            }
+        });
+        CSS.highlights.set("lmx-match", highlight);
+    }
+
     function wireDiscussionFeed(): void {
+        wireDiscussionSearch();
         window.matchMedia(MOBILE_DISCUSSION_ACTIONS_QUERY).addEventListener("change", syncDiscussionReplyActionOrder);
         requiredButton("lmxFeedCompact").addEventListener("click", () => {
             compactDiscussion = !compactDiscussion;
@@ -1538,6 +1736,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (discussionFeedOwner !== owner) {
             if (discussionFeedOwner !== null) linkedDiscussionThread = null;
             discussionFeedOwner = owner;
+            syncDiscussionSearchOwner();
             for (const form of discussionPostEditors.values()) clearPendingNotePhotos(checkInDayKey(form));
             discussionPostEditors.clear();
             adviceStoryEditors.clear();
@@ -1741,6 +1940,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     }
 
     function updateDiscussionFeedControls(): void {
+        document.getElementById("lmxDiscussionBrowse")!.hidden = !discussionFeedOrder.length;
         requiredButton("lmxFeedCompact").hidden = !discussionFeedOrder.length;
         const remaining = discussionFeedVisible < discussionFeedOrder.length || discussionFeedHasHistory;
         const older = requiredButton("lmxFeedOlder");
@@ -2303,6 +2503,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                     discussionFeedAcceptedGeneration = stateAcceptanceGeneration;
                 }
                 acceptDiscussionReadContext(result.readContext);
+                if (selectedMatch?.dataset.thread === key && discussionUnread.get(key)?.unreadCount === 0) {
+                    selectedMatch.querySelector(".lmx-unread-marker")?.remove();
+                }
             }
         } catch { /* Keep the unread cue. A later deliberate opening can retry. */ }
         finally { if (accessToken === token) pendingKeys.forEach(pendingKey => discussionReadPending.delete(pendingKey)); }
@@ -4594,13 +4797,15 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             // Following a reply stays on this page, so pagehide never saves our place for Back.
             const state = history.state;
             if (location.hash === "#discussion") history.replaceState({ ...state, lmxDiscussion: { anchor: discussionFeedAnchor() } }, "");
-            history.pushState({ ...state, lmxDiscussion: null }, "", url.href);
+            if (searchThread) history.replaceState(state, "", url.href);
+            else history.pushState({ ...state, lmxDiscussion: null }, "", url.href);
         }
         void navigateDiscussion(url.hash, thread, readIntent);
     }
 
     async function navigateDiscussion(hash: string, localThread?: HTMLElement, readIntent: boolean | "conversation" = false): Promise<void> {
         const generation = ++discussionNavigationGeneration;
+        CSS.highlights?.delete("lmx-match");
         const tokenAtStart = accessToken;
         const ownerAtStart = participantState?.participant.id;
         document.querySelectorAll(".lmx-discussion-target").forEach(element => element.classList.remove("lmx-discussion-target"));
@@ -4611,6 +4816,18 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             history.replaceState({ ...history.state, lmxDiscussion: {} }, "");
             const bookmark = discussionFeedRestoredAnchor;
             discussionFeedRestoredAnchor = null;
+            if (searchThread && selectedMatch?.isConnected) {
+                setSearchThread(null);
+                const unread = document.querySelector<HTMLButtonElement>("[data-find=unread][aria-pressed=true]");
+                if (unread && !selectedMatch.querySelector(".lmx-unread-marker")) {
+                    unread.click();
+                    unread.focus();
+                    return;
+                }
+                selectedMatch.focus({ preventScroll: true });
+                window.scrollBy({ top: selectedMatch.getBoundingClientRect().top - selectedMatchTop, behavior: "instant" });
+                return;
+            }
             if (bookmark) {
                 requestAnimationFrame(() => {
                     if (generation === discussionNavigationGeneration) restoreDiscussionFeedAnchor(bookmark);
@@ -4624,6 +4841,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         const match = /^#discussion\/(post\/([^/]+)\/(\d+)|system\/([^/]+))(?:\/(replies|reply\/([^/]+)))?$/.exec(hash);
         if (!match) return;
         const permalink = `/longevitymaxxing#discussion/${match[1]}`;
+        if (selectedMatch?.isConnected && (searchThread || selectedMatch.dataset.thread === permalink)) setSearchThread(permalink);
+        else if (!document.getElementById("lmxSearchResults")!.hidden) syncDiscussionSearchOwner();
         const focusAtStart = document.activeElement;
         // Rendering a shorter page can clamp scrollY without any user input.
         // Only real interaction should cancel the requested navigation's focus.
@@ -4674,15 +4893,15 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 if (hasProperties(result, "note") && isParticipantNote(result.note)) note = result.note;
                 else if (hasProperties(result, "systemPost") && isDiscussionSystemPost(result.systemPost)) note = systemDiscussionThread(result.systemPost);
                 else throw new Error("That discussion post is no longer available.");
-                linkedDiscussionThread = note;
+                if (!searchThread) linkedDiscussionThread = note;
             }
             if (!thread) {
                 closeCheckInDialog(true, false);
                 syncDiscussionFeed(notes);
                 const key = discussionPermalink(note!);
-                if (!discussionFeedOrder.includes(key)) discussionFeedOrder.push(key);
+                if (!searchThread && !discussionFeedOrder.includes(key)) discussionFeedOrder.push(key);
                 discussionFeedNotes.set(key, note!);
-                revealDiscussionHistoryThrough(discussionFeedOrder.indexOf(key) + 1);
+                if (!searchThread) revealDiscussionHistoryThrough(discussionFeedOrder.indexOf(key) + 1);
                 renderNotes(notes, !!participantState);
                 thread = Array.from(document.querySelectorAll<HTMLElement>("#lmxNotes article[data-discussion-post-participant-id]"))
                     .find(candidate => candidate.dataset.discussionSystemPostId === (note!.systemPostId || "") &&
@@ -4691,7 +4910,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             }
             if (!thread) return;
             const replyId = match[6] ? decodeURIComponent(match[6]) : null;
-            if (replyId || match[5] === "replies") setDiscussionHistoryExpanded(thread, true);
+            if (searchThread && selectedMatch?.hasAttribute("data-in-remarks"))
+                thread.querySelector<HTMLDetailsElement>(".lmx-advice-context")?.setAttribute("open", "");
+            if (replyId || match[5] === "replies" || searchThread) setDiscussionHistoryExpanded(thread, true);
             const findReply = () => Array.from(thread!.querySelectorAll<HTMLElement>("[data-discussion-reply-id]"))
                 .find(reply => reply.dataset.discussionReplyId === replyId) || null;
             const cursors = new Set<string>();
@@ -4735,7 +4956,11 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 target.classList.add("lmx-discussion-target");
                 target.setAttribute("tabindex", target instanceof HTMLButtonElement ? "0" : "-1");
                 target.focus({ preventScroll: true });
-                target.scrollIntoView({ block: target === thread ? "start" : "center", behavior: "instant" });
+                if (searchThread) highlightDiscussionMatch(target);
+                const fits = thread.offsetHeight + 140 <= innerHeight;
+                if (searchThread && (target === thread || fits))
+                    document.getElementById("lmxNotesPanel")!.scrollIntoView({ block: "start", behavior: "instant" });
+                else target.scrollIntoView({ block: target === thread ? "start" : "center", behavior: "instant" });
             }
             if (readIntent) await acknowledgeDiscussion(thread, readIntent === "conversation" ? undefined : replyId || undefined);
         } catch (err) {
@@ -5189,7 +5414,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         return `<div class="lmx-discussion-post-header">
             <span class="lmx-discussion-post-author">
                 ${note.kind === "announcement"
-                    ? `<span class="lmx-discussion-author-identity"><span class="lmx-discussion-author-avatar lmx-announcement-icon"><i class="fas fa-bullhorn" aria-hidden="true"></i></span><strong role="heading" aria-level="3">${esc(note.announcement?.title || "")}</strong></span>`
+                    ? `<span class="lmx-discussion-author-identity">${discussionAnnouncementIcon}<strong role="heading" aria-level="3">${esc(note.announcement?.title || "")}</strong></span>`
                     : discussionAuthorHtml(note.participantId, note.displayName)}
                 ${note.kind === "participant-joined" ? '<span class="lmx-joined-mark" aria-hidden="true"><i class="fas fa-user-plus"></i></span>' : ""}
                 <small>${advice?.withdrawn || discussionNeedsAdvice(note) ? `<span class="lmx-advice-badge">${advice?.withdrawn ? "Request withdrawn" : "Needs advice"}</span>` : ""}${context}</small>
@@ -5699,8 +5924,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             ? "lmx-discussion-author-avatar"
             : "lmx-discussion-author-avatar placeholder";
         const hydrationAttributes = participantAvatarHydrationAttributes("discussion", participantId, displayName, avatar.hasProfileImage);
-        return `<span class="${avatarClass}" ${hydrationAttributes} aria-hidden="${avatar.hasProfileImage ? "false" : "true"}">
-                <img src="${escAttr(avatar.image)}" alt="${escAttr(avatar.alt)}" loading="lazy" decoding="async">
+        const words = displayName.trim().split(/\s+/);
+        const initial = (word: string) => Array.from(word.toLocaleUpperCase())[0] || "";
+        const initials = initial(words[0]!) + (words.length > 1 ? initial(words.at(-1)!) : "");
+        let hue = 0;
+        for (const character of participantId) hue = (hue * 31 + character.charCodeAt(0) * 67) % 360;
+        return `<span class="${avatarClass}" ${hydrationAttributes} aria-hidden="${!avatar.hasProfileImage}"
+                data-initials="${escAttr(initials || "?")}" style="--avatar-hue:${hue}">
+                ${avatar.hasProfileImage ? `<img src="${escAttr(avatar.image)}" alt="${escAttr(avatar.alt)}" loading="lazy" decoding="async">` : ""}
             </span>`;
     }
 
@@ -7255,7 +7486,9 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             .map(article => [article.dataset.feedKey!, article]));
         container.querySelector(":scope > div")?.remove();
         let previous: HTMLElement | null = null;
-        for (const key of discussionFeedOrder.slice(0, discussionFeedVisible)) {
+        const visibleKeys = discussionFeedOrder.slice(0, discussionFeedVisible);
+        if (searchThread && !visibleKeys.includes(searchThread)) visibleKeys.push(searchThread);
+        for (const key of visibleKeys) {
             const note = discussionFeedNotes.get(key);
             if (!note) continue;
             let article = existing.get(key);
@@ -7295,6 +7528,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 article = replacement;
                 renderedDiscussionNotes.set(article, signature);
             }
+            article.classList.toggle("lmx-match", key === searchThread);
             if (article.previousElementSibling !== previous || article.parentElement !== container) {
                 if (previous) previous.after(article);
                 else container.prepend(article);
@@ -7647,9 +7881,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 }
                 const opener = button.closest("article[data-discussion-post-participant-id]")?.querySelector<HTMLButtonElement>("[data-discussion-reply]");
                 if (!opener) return;
-                openDiscussionReplyComposer(opener);
-                const draft = discussionDrafts.get(discussionDraftKey(opener));
-                if (draft) draft.returnToQuickReply = true;
+                openDiscussionDraft(opener, null, button);
             });
         });
         root.querySelectorAll<HTMLButtonElement>("[data-discussion-copy-link], [data-discussion-reply-to]").forEach(button => {
@@ -7969,6 +8201,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             submittedReplyToId: hasStringProperty(value, "submittedReplyToId") ? value.submittedReplyToId : null,
             replyToId: hasStringProperty(value, "replyToId") ? value.replyToId : null,
             replyTo,
+            returnReplyId: hasStringProperty(value, "returnReplyId") ? value.returnReplyId : null,
+            returnToQuickReply: hasProperties(value, "returnToQuickReply") && value.returnToQuickReply === true,
             isAdvice, adviceRootId,
             needsPhotos: hadPhotos && (!isAdvice || recoveringAdvicePhotos),
             removedPhotoNames: hasProperties(value, "removedPhotoNames") && Array.isArray(value.removedPhotoNames)
@@ -8381,13 +8615,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (!reply || !opener || !participantState || !accessToken) return;
         const key = discussionDraftKey(opener);
         if (activeDiscussionDraft?.key !== key || activeDiscussionDraft.surface !== discussionDraftSurface(button))
-            openDiscussionDraft(opener, null);
+            openDiscussionDraft(opener, null, button);
         const draft = discussionDrafts.get(key);
         const textarea = thread?.querySelector<HTMLTextAreaElement>("[data-discussion-reply-composer] textarea");
         if (!draft || !textarea) return;
-        draft.returnReplyId = reply.id;
-        draft.returnToQuickReply = false;
         if (discussionMutation !== key) {
+            draft.returnReplyId = reply.id;
+            draft.returnToQuickReply = false;
+            discussionDraftSlot(thread, draft);
             draft.replyToId = reply.id;
             draft.replyTo = { displayName: reply.displayName, body: reply.body };
         }
@@ -8414,8 +8649,14 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             }
         }
         updateDiscussionDraftControls();
+        focusDiscussionComposer(textarea);
+    }
+
+    function focusDiscussionComposer(textarea: HTMLTextAreaElement): void {
         textarea.focus({ preventScroll: true });
-        textarea.scrollIntoView({ block: "nearest", behavior: "instant" });
+        const editor = textarea.closest<HTMLElement>("[data-discussion-draft]")!;
+        const fits = editor.offsetHeight + 130 < (window.visualViewport?.height ?? innerHeight);
+        (fits ? editor : textarea).scrollIntoView({ block: "nearest", behavior: "instant" });
     }
 
     function openDiscussionReplyEditor(button: HTMLButtonElement): void {
@@ -8428,7 +8669,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         if (reply && reply.participantId === participantState?.participant.id) openDiscussionDraft(button, reply);
     }
 
-    function openDiscussionDraft(button: HTMLButtonElement, reply: DiscussionReply | null): void {
+    function openDiscussionDraft(button: HTMLButtonElement, reply: DiscussionReply | null, source: HTMLButtonElement = button): void {
         if (!participantState || !accessToken) return;
         const key = discussionDraftKey(button);
         const surface = discussionDraftSurface(button);
@@ -8457,13 +8698,12 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             discussionDrafts.set(key, draft);
         }
         activeDiscussionDraft = { key, surface };
-        draft.returnReplyId = null;
-        draft.returnToQuickReply = false;
+        draft.returnReplyId = source.closest<HTMLElement>("[data-discussion-reply-id]")?.dataset.discussionReplyId || null;
+        draft.returnToQuickReply = source.hasAttribute("data-discussion-quick-reply");
         mountDiscussionDraft(button, draft);
-        const textarea = document.querySelector<HTMLTextAreaElement>("[data-discussion-draft] textarea");
-        textarea?.focus({ preventScroll: true });
         updateDiscussionDraftControls();
-        textarea?.scrollIntoView({ block: "nearest", behavior: "instant" });
+        const textarea = document.querySelector<HTMLTextAreaElement>("[data-discussion-draft] textarea");
+        if (textarea && !source.hasAttribute("data-discussion-reply-to")) focusDiscussionComposer(textarea);
     }
 
     function closeDiscussionDraft(): void {
@@ -8488,6 +8728,20 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             .find(reply => reply.dataset.discussionReplyId === draft.editReplyId) : null;
         const branch = draft.adviceRootId ? Array.from(article?.querySelectorAll<HTMLElement>(".lmx-advice-branch") || [])
             .find(candidate => candidate.dataset.adviceRootId === draft.adviceRootId) : null;
+        // Move the existing slot, not the textarea or its draft, to keep selection and uploads.
+        if (article && !draft.editReplyId && !draft.adviceRootId && !draft.isAdvice) {
+            const slot = article.querySelector<HTMLElement>(".lmx-discussion-reply-slot");
+            const replies = article.querySelector<HTMLElement>(":scope > [data-discussion-replies]");
+            const parent = draft.returnReplyId && replies?.querySelector<HTMLElement>(
+                `[data-discussion-reply-id="${CSS.escape(draft.returnReplyId)}"]`);
+            if (slot && replies) {
+                if (parent) {
+                    if (parent.nextElementSibling !== slot) parent.after(slot);
+                } else if (draft.returnToQuickReply) article.querySelector("[data-discussion-quick-reply]")?.after(slot);
+                else replies.before(slot);
+            }
+            return slot;
+        }
         return item?.querySelector<HTMLElement>("[data-discussion-reply-editor-slot]") ||
             branch?.querySelector<HTMLElement>(".lmx-advice-compose-slot") ||
             (draft.isAdvice ? article?.querySelector<HTMLElement>(".lmx-advice-entry-slot") : null) ||
@@ -9159,7 +9413,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
                 : "lmx-participant-avatar";
             container.className = avatar.hasProfileImage ? baseClass : `${baseClass} placeholder`;
             container.setAttribute("aria-hidden", avatar.hasProfileImage ? "false" : "true");
-            replaceAvatarContents(container, avatar.image, avatar.alt);
+            if (!avatar.hasProfileImage && container.dataset.lmxParticipantAvatar === "discussion") container.replaceChildren();
+            else replaceAvatarContents(container, avatar.image, avatar.alt);
         });
     }
 
@@ -10432,6 +10687,18 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
             isNullableString(value.nextBeforeCreatedAtUtc) && isNullableString(value.nextBeforeReplyId) && hasValidDiscussionReadContext(value);
     }
 
+    function isDiscussionSearchHit(value: unknown): value is DiscussionSearchHit {
+        return hasProperties(value, "thread", "displayName", "excerpt", "replyId", "replyAuthor", "replyCount",
+            "lastActivityAtUtc", "needsAdvice", "isUnread", "inRemarks", "isAnnouncement") &&
+            hasProperties(value.thread, "participantId", "challengeDay", "systemPostId") &&
+            typeof value.thread.participantId === "string" && Number.isSafeInteger(value.thread.challengeDay) &&
+            isNullableString(value.thread.systemPostId) && typeof value.displayName === "string" &&
+            typeof value.excerpt === "string" && isNullableString(value.replyId) && isNullableString(value.replyAuthor) &&
+            Number.isSafeInteger(value.replyCount) && typeof value.lastActivityAtUtc === "string" &&
+            typeof value.needsAdvice === "boolean" && typeof value.isUnread === "boolean" &&
+            typeof value.inRemarks === "boolean" && typeof value.isAnnouncement === "boolean";
+    }
+
     function isDiscussionFeedSnapshot(value: unknown): value is DiscussionFeedSnapshot {
         return hasProperties(value, "keys", "nextCursor") && Array.isArray(value.keys) && value.keys.length <= DISCUSSION_THREAD_LIMIT &&
             value.keys.every(key => hasProperties(key, "participantId", "challengeDay") && typeof key.participantId === "string" &&
@@ -10570,6 +10837,7 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
     async function postJson(url: `${typeof API}/confirm`, payload: object): Promise<AccessResult>;
     async function postJson(url: `${typeof API}/check-in/receipt`, payload: object): Promise<CheckInReceipt>;
     async function postJson(url: `${typeof API}/discussion/replies/page`, payload: object): Promise<DiscussionReplyPage>;
+    async function postJson(url: `${typeof API}/discussion/search`, payload: object): Promise<{ results: DiscussionSearchHit[]; total: number }>;
     async function postJson(url: `${typeof API}/discussion/feed`, payload: object): Promise<DiscussionFeedPage>;
     async function postJson(url: `${typeof API}/discussion/thread`, payload: object): Promise<DiscussionThreadResult>;
     async function postJson(url: `${typeof API}/discussion/read`, payload: object): Promise<DiscussionReadResult>;
@@ -10602,6 +10870,8 @@ const TIME_ZONE_COUNTRY_DATA = "Europe/Andorra=AD|Asia/Dubai=AE|Asia/Kabul=AF|Am
         attempt?.confirmed();
         if (url === `${API}/confirm` && !isAccessResult(data)) throw invalidApiResponse(url);
         if (url === `${API}/discussion/replies/page` && !isDiscussionReplyPage(data)) throw invalidApiResponse(url);
+        if (url === `${API}/discussion/search` && !(hasProperties(data, "results", "total") &&
+            isArrayOf(data.results, isDiscussionSearchHit) && Number.isSafeInteger(data.total))) throw invalidApiResponse(url);
         if (url === `${API}/discussion/feed` && !isDiscussionFeedPage(data)) throw invalidApiResponse(url);
         if (url === `${API}/discussion/thread` && !isDiscussionThreadResult(data)) throw invalidApiResponse(url);
         if (url === `${API}/discussion/read` && !(hasProperties(data, "acknowledgedIds", "readContext") &&

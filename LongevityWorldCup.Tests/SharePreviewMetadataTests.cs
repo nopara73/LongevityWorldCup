@@ -1,4 +1,5 @@
 using LongevityWorldCup.Website;
+using System.Net;
 using System.Net.Http.Json;
 using LongevityWorldCup.Website.Business;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -301,6 +302,16 @@ public sealed class SharePreviewMetadataTests(TestWebApplicationFactory sharedFa
 
         response.EnsureSuccessStatusCode();
         Assert.Equal("image/png", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task RetiredChallengePreview_ReturnsNotFound()
+    {
+        using var client = sharedFactory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var response = await client.GetAsync("/og/page/helstab-kihivas.png");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Null(response.Headers.Location);
     }
 
     [Theory]

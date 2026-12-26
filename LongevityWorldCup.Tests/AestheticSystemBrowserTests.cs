@@ -10,18 +10,6 @@ public sealed class AestheticSystemBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    internal static readonly string[] RepresentativePaths =
-    [
-        "/",
-        "/leaderboard",
-        "/events",
-        "/longevitymaxxing",
-        "/play",
-        "/apply",
-        "/pheno-age",
-        "/ruleset"
-    ];
-
     [Fact]
     public async Task DarkTheme_RendersWithTheIndependentSemanticPalette()
     {
@@ -2252,9 +2240,10 @@ public sealed class AestheticSystemBrowserTests(
         }
     }
 
-    internal static async Task AssertControlBarContainerBoundariesAsync(
+    private static async Task AssertControlBarContainerBoundariesAsync(
         IPage page, ResponsiveContainerCondition[] conditions)
     {
+        Assert.NotEmpty(conditions);
         foreach (var condition in conditions)
         {
             Assert.Equal("lwc-bar", condition.Name);

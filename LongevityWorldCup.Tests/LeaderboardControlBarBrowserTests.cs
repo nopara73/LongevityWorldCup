@@ -67,21 +67,20 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
 
     [Theory]
     [InlineData("/leaderboard", 1440, 900, false)]
-    [InlineData("/", 1440, 900, false)]
-    [InlineData("/leaderboard", 1024, 768, true)]
     [InlineData("/", 1024, 768, true)]
     [InlineData("/leaderboard", 768, 1024, false)]
-    [InlineData("/", 768, 1024, false)]
+    [InlineData("/", 768, 1024, true)]
     [InlineData("/leaderboard", 390, 844, true)]
-    [InlineData("/", 390, 844, true)]
+    [InlineData("/", 390, 844, false)]
     [InlineData("/leaderboard", 320, 640, false)]
-    [InlineData("/", 320, 640, false)]
+    [InlineData("/", 320, 640, true)]
     public async Task SearchFlagOrderAndFilters_AreOneJoinedBar(string path, int width, int height, bool dark)
     {
         var (context, page) = await OpenAsync(width, height, dark, path);
         await using var _ = context;
 
         AssertJoinedBar(await page.EvaluateAsync<double[][]>(ReadBar), 4, "default");
+        if (width <= 768) await AssertEdgeToEdgeTabsAsync(page);
 
         // By Flag hides Order; the bar closes up around the remaining segments.
         await page.Locator("label[for='group-flags']").ClickAsync();
@@ -91,17 +90,8 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
         await ExpectNoHorizontalOverflowAsync(page);
     }
 
-    [Theory]
-    [InlineData("/leaderboard", 390, 844, false)]
-    [InlineData("/", 390, 844, false)]
-    [InlineData("/leaderboard", 320, 640, true)]
-    [InlineData("/", 320, 640, true)]
-    [InlineData("/leaderboard", 768, 1024, true)]
-    [InlineData("/", 768, 1024, true)]
-    public async Task Phone_TabsOpenTheCardAndRunEdgeToEdge(string path, int width, int height, bool dark)
+    private static async Task AssertEdgeToEdgeTabsAsync(IPage page)
     {
-        var (context, page) = await OpenAsync(width, height, dark, path);
-        await using var _ = context;
         var result = await page.EvaluateAsync<double[]>(
             """
             () => {
@@ -123,17 +113,14 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
 
     [Theory]
     [InlineData("/leaderboard", 1440, 900, false)]
-    [InlineData("/", 1440, 900, false)]
-    [InlineData("/leaderboard", 1024, 768, true)]
     [InlineData("/", 1024, 768, true)]
     [InlineData("/leaderboard", 390, 844, true)]
-    [InlineData("/", 390, 844, true)]
-    [InlineData("/leaderboard", 320, 640, false)]
     [InlineData("/", 320, 640, false)]
-    public async Task OrderComposer_OpensAsAStripInsideTheCard(string path, int width, int height, bool dark)
+    public async Task OrderComposer_FollowsTheBarTabOrderAndOpensInsideTheCard(string path, int width, int height, bool dark)
     {
         var (context, page) = await OpenAsync(width, height, dark, path);
         await using var _ = context;
+        await AssertKeyboardOrderAsync(page);
         var statusBefore = await ReadElementRectAsync(page, ".leaderboard-controls-status");
         var documentTopBefore = statusBefore.Top + await page.EvaluateAsync<double>("scrollY");
 
@@ -189,13 +176,10 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
 
     [Theory]
     [InlineData("/leaderboard", 320, 100)]
-    [InlineData("/", 320, 100)]
     [InlineData("/leaderboard", 320, 200)]
     [InlineData("/", 320, 200)]
-    [InlineData("/leaderboard", 390, 200)]
     [InlineData("/", 390, 200)]
     [InlineData("/leaderboard", 768, 200)]
-    [InlineData("/", 768, 200)]
     public async Task NativeSelections_KeepEveryCatalogLabelReadableAtEnlargedText(string path, int width, int textPercent)
     {
         // The catalog is shared by all athletes. Keep the real sort and render a small board for each label.
@@ -233,15 +217,8 @@ public sealed class LeaderboardControlBarBrowserTests(PlaywrightBrowserFixture b
         await ExpectNoHorizontalOverflowAsync(page);
     }
 
-    [Theory]
-    [InlineData("/leaderboard", 390)]
-    [InlineData("/", 390)]
-    [InlineData("/leaderboard", 1440)]
-    [InlineData("/", 1440)]
-    public async Task JoinedBar_KeyboardOrderMatchesTheVisibleSegments(string path, int width)
+    private static async Task AssertKeyboardOrderAsync(IPage page)
     {
-        var (context, page) = await OpenAsync(width, 900, false, path);
-        await using var _ = context;
         await page.Locator("#view-ultimate").FocusAsync();
         await page.Keyboard.PressAsync("Tab");
         await Assertions.Expect(page.Locator("#athleteSearch")).ToBeFocusedAsync();

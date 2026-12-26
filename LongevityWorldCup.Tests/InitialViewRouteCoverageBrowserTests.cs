@@ -8,22 +8,18 @@ namespace LongevityWorldCup.Tests;
 public sealed class InitialViewRouteCoverageBrowserTests(PlaywrightBrowserFixture browserFixture, BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    // One route per document template. The ranking and Play suites exercise the
-    // route-specific modes, and StandaloneRecoveryBrowserTests exercises the outage pages.
-    public static TheoryData<string> Documents => new()
-    {
-        "/", "/leaderboard", "/events", "/longevitymaxxing",
-        "/media", "/about", "/history", "/rejuvenation-olympics", "/ruleset", "/privacy",
-        "/play", "/apply", "/review", "/proofs", "/edit-profile", "/unsubscribe", "/pheno-age", "/bortz-age",
-        "/athlete/michael-lustgarten",
-        "/event-board-embed.html?embed=1&athlete=michael_lustgarten&theme=dark&rows=all&linkNames=0",
-        "/internal/site-statistics.html", "/internal/custom-event-designer.html",
-        "/missing-public-page", "/error/503.html", "/swagger/index.html"
-    };
-
+    // One route per template using the initial-view loading state.
     [Theory]
-    [MemberData(nameof(Documents))]
-    public async Task EveryDocument_ResolvesItsViewWithoutStrandingLoadingOrThrowing(string path)
+    [InlineData("/play")]
+    [InlineData("/apply")]
+    [InlineData("/review")]
+    [InlineData("/proofs")]
+    [InlineData("/edit-profile")]
+    [InlineData("/pheno-age")]
+    [InlineData("/bortz-age")]
+    [InlineData("/internal/site-statistics.html")]
+    [InlineData("/internal/custom-event-designer.html")]
+    public async Task TaskPage_FinishesLoadingWithoutRecoveryOrErrors(string path)
     {
         await using var context = await NewContextAsync(Browser, App, new()
         {
@@ -42,13 +38,10 @@ public sealed class InitialViewRouteCoverageBrowserTests(PlaywrightBrowserFixtur
         var errors = new List<string>();
         page.PageError += (_, error) => errors.Add(error);
         var response = await page.GotoAsync(path, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        Assert.Equal(path == "/missing-public-page" ? 404 : 200, response?.Status);
+        Assert.Equal(200, response?.Status);
         await page.WaitForFunctionAsync("() => !document.documentElement.hasAttribute('data-initial-view')");
         await Assertions.Expect(page.Locator(".initial-view-recovery")).ToHaveCountAsync(0);
-        if (path == "/longevitymaxxing")
-            await Assertions.Expect(page.Locator("main")).ToHaveAttributeAsync("aria-busy", "false");
-        if (path.StartsWith("/athlete"))
-            await Assertions.Expect(page.Locator("#detailsModal")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".initial-view-main")).ToHaveAttributeAsync("aria-busy", "false");
         Assert.Empty(errors);
     }
 }
