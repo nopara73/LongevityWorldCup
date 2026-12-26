@@ -235,6 +235,17 @@ public sealed class GuessMyAgeStageBrowserTests(
         await page.Keyboard.PressAsync("Control+ArrowLeft");
         await page.Keyboard.TypeAsync("1");
         await Assertions.Expect(page.Locator("#gmaRange")).ToHaveValueAsync("112");
+
+        // With Shift, select to the end or beginning of the text instead of stepping.
+        await page.Keyboard.PressAsync("Home");
+        await page.Keyboard.PressAsync("ArrowRight");
+        await page.Keyboard.PressAsync("Shift+ArrowDown");
+        await page.Keyboard.TypeAsync("8");
+        await Assertions.Expect(entry).ToHaveValueAsync("18");
+        await page.Keyboard.PressAsync("ArrowLeft");
+        await page.Keyboard.PressAsync("Shift+ArrowUp");
+        await page.Keyboard.TypeAsync("7");
+        await Assertions.Expect(page.Locator("#gmaRange")).ToHaveValueAsync("78");
     }
 
     [Fact]

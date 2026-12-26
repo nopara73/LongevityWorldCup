@@ -577,7 +577,7 @@ modalContent.addEventListener('keydown', event => {
         focusGmaControl(gmaEntry);
         gmaReplaceEntry = false;
         insertGmaDigits(normalizeGmaDigits(event.key), true);
-    } else if (event.target === gmaEntry && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+    } else if (event.target === gmaEntry && !event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
         event.preventDefault();
         // Invalid input parks the slider at zero. Step from the typed number
         // and only correct an out-of-range guess in the requested direction.
