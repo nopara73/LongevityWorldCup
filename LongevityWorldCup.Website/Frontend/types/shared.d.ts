@@ -169,13 +169,7 @@ interface ApplicationSubmissionReport {
     readonly errorMessage: string | null;
 }
 
-interface PendingResultDraw {
-    readonly dates: readonly string[];
-    readonly clocks: readonly ResultWaitClock[];
-}
-
 interface PendingApplicationSubmission {
-    readonly resultDraw?: PendingResultDraw;
     readonly submissionId: string;
     readonly payloadFingerprint: string;
     readonly submissionKind: string;
@@ -186,7 +180,6 @@ interface PendingApplicationSubmission {
 }
 
 interface PendingApplicationSubmissionDetails {
-    readonly resultDraw?: PendingResultDraw;
     readonly submissionId: string;
     readonly payloadFingerprint: string;
     readonly submissionKind: string;
@@ -630,29 +623,24 @@ interface Window {
 
 type ResultWaitClock = 'pheno' | 'bortz';
 
-// A result this phone sent, until the public athlete list has its draw.
 interface ResultWait {
     name: string;
-    displayName: string | null;
-    clocks: ResultWaitClock[];
     date: string;
+    clocks: ResultWaitClock[];
     sentAt: number;
-    prior: string | null;
-}
-
-interface ResultArrival extends ResultWait {
-    arrivedAt: number;
-    shown: string[];
-}
-
-interface ResultWaitApi {
-    readonly href: string;
-    remember(athlete: { readonly Name?: unknown; readonly DisplayName?: unknown; readonly Biomarkers?: unknown } | null | undefined,
-        clocks: readonly string[], dates: readonly unknown[]): void;
-    read(): ResultWait[];
+    receipt: string;
+    panels: { keys: string[]; signature: string; prior: number }[];
 }
 
 interface Window {
-    LwcResultWait?: ResultWaitApi;
-    getSharedAthletes?: (refresh?: boolean) => Promise<unknown>;
+    LwcResultWait?: {
+        remember(athlete: { Name: string; Biomarkers?: unknown }, clocks: string[], draws: unknown[],
+            submissionId: string, sentAt?: number): void;
+        read(): ResultWait[];
+        reconcile(athletes: unknown): void;
+        menu(): void;
+        form(): void;
+        profile(): void;
+        row(row: HTMLElement): void;
+    };
 }

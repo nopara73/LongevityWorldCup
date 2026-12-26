@@ -986,9 +986,17 @@
 
         async function finishResultSubmission(submitResult, submissionContext) {
             window.LwcInitialView.hold();
-            const draw = submissionContext.resultDraw;
-            if (draw && submissionContext.applicantName === athlete.Name) {
-                window.LwcResultWait?.remember(athlete, draw.clocks, draw.dates);
+            // Recovery already verifies the exact draft before and after its request.
+            // Read that draft before clearing it. A direct reply owns its original payload.
+            if (submissionContext.applicantName === athlete.Name) {
+                try {
+                    const draws = submissionContext.draws ?? JSON.parse(getSessionItem('biomarkerData'))?.Biomarkers;
+                    const clocks = [submissionContext.clock ?? getSessionItem('bioageClock')];
+                    for (const clock of ['pheno', 'bortz']) {
+                        if (hasCompleteSubmittedBiomarkerValues({ Biomarkers: draws }, clock)) clocks.push(clock);
+                    }
+                    window.LwcResultWait?.remember(athlete, clocks, draws, submissionContext.submissionId, submissionContext.createdAt);
+                } catch (_) { /* A missing reminder must never interrupt a received result. */ }
             }
             await window.clearProofRedactionDraft?.('result:' + (submissionContext.applicantName || athlete.Name));
             proofReturn?.finish();
@@ -1232,18 +1240,17 @@
                 const submissionPayloadKey = window.createApplicationSubmissionPayloadKey(applicantData);
                 const submissionId = window.createApplicationSubmissionId(submissionPayloadKey);
                 applicantData.submissionId = submissionId;
-                // Retain only the dates and clocks needed for a recovered confirmation.
                 const submissionContext = {
                     submissionId,
                     applicantName: applicantData.name,
                     accountEmail: applicantData.accountEmail,
-                    resultDraw: {
-                        clocks: [chronoPhenoDifference !== null && 'pheno', chronoBortzDifference !== null && 'bortz'].filter(Boolean),
-                        dates: biomarkerData.Biomarkers.map(entry => entry?.Date)
-                    }
+                    createdAt: Date.now(),
+                    clock: bioageClock,
+                    draws: biomarkerData.Biomarkers
                 };
                 window.rememberPendingApplicationSubmission({
-                    ...submissionContext, payloadFingerprint: submissionPayloadKey, submissionKind
+                    submissionId, payloadFingerprint: submissionPayloadKey, submissionKind,
+                    applicantName: applicantData.name, accountEmail: applicantData.accountEmail
                 });
 
                 const submissionWait = window.LwcWait?.start(submitButton, { message: 'Submitting...' });

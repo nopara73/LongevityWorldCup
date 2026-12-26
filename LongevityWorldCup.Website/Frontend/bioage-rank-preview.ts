@@ -876,6 +876,14 @@ declare global {
         clearTargetAccessibilityState(target);
     }
 
+    // Reuse the calculator's own directory request without delaying the draft.
+    if (invitationParams.get('update') === '1') {
+        void Promise.resolve(window.modulesReady).then(async () => {
+            const results = window.LwcResultWait;
+            if (results?.read().length) results.reconcile(await getSharedAthletes());
+        }).catch(() => {});
+    }
+
     window.LwcBioAgeRankPreview = {
         applicationUrl,
         bindFlagPreview,

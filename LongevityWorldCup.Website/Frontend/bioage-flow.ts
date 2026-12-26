@@ -2301,6 +2301,7 @@ interface Window {
             label.toggleAttribute('hidden', !relative);
             control.classList.toggle('has-relative-date', !!relative);
             season?.sync(now);
+            if (form.classList.contains('bioage-update')) window.LwcResultWait?.form();
             return now;
         };
         // Preserve the selected sample across local midnight. Re-arm daily so

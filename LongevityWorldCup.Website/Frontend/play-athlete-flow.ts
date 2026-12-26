@@ -1015,6 +1015,7 @@ function createAthleteSelectionController(
                 }
 
                 directory = data;
+                window.LwcResultWait?.reconcile(directory);
                 athletes = directory.filter(isValidSelectedAthlete);
                 searchDirectory = athletes.filter(getAthleteCanonicalName).map(searchEntry);
                 const seen = new Set<string>();
@@ -1344,7 +1345,11 @@ function renderAthleteDashboardHeader(
     { titleElement, frameElement, deferPortrait }: AthletePictureTargets & { deferPortrait?: boolean }
 ): Promise<HTMLImageElement | void> {
     const athleteDisplayName = getAthleteDisplayName(athlete);
-    frameElement.dataset.athlete = getAthleteCanonicalName(athlete);
+    const card = frameElement.closest<HTMLElement>('.play-dashboard-card');
+    if (card) {
+        card.dataset.athlete = getAthleteCanonicalName(athlete);
+        window.LwcResultWait?.menu();
+    }
     if (titleElement.textContent !== athleteDisplayName) titleElement.textContent = athleteDisplayName;
     // The confirmed name is ready. A stalled image must not hold the commands
     // behind a loading screen. The frame ignores superseded portrait loads.

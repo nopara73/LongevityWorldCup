@@ -57,6 +57,17 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
         await page.Locator("#blood-draw-date").FillAsync("2026-10-01");
         await Assertions.Expect(page.Locator(".blood-draw-date-control .result-wait-mark")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator("#blood-draw-date")).ToBeEditableAsync();
+        if (width == 390)
+        {
+            await page.SetViewportSizeAsync(195, 422);
+            Assert.True(await page.Locator("#blood-draw-date").EvaluateAsync<bool>("""
+                input => {
+                    const date = input.getBoundingClientRect();
+                    const mark = input.parentElement.querySelector('.result-wait-mark').getBoundingClientRect();
+                    return mark.bottom <= date.top + (date.height - parseFloat(getComputedStyle(input).fontSize)) / 2;
+                }
+                """));
+        }
         await page.Locator("#blood-draw-date").FillAsync("2026-10-02");
         await Assertions.Expect(page.Locator(".blood-draw-date-control .result-wait-mark")).ToHaveCountAsync(0);
     }
@@ -64,7 +75,7 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
     [Fact]
     public async Task ResultWait_OnlyRetiresTheExactCorrectionAndNeverClaimsReviewApproval()
     {
-        await using var context = await NewContextAsync(Browser, App);
+        await using var context = await NewContextAsync(Browser, App, new());
         var page = await context.NewPageAsync();
         await page.GotoAsync("/play");
         await page.WaitForFunctionAsync("() => !!window.LwcResultWait");
