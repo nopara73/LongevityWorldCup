@@ -389,8 +389,14 @@ function readGmaEntry(event) {
 }
 gmaEntry.addEventListener('input', readGmaEntry);
 gmaEntry.addEventListener('compositionend', readGmaEntry);
-gmaSliderWrap.addEventListener('keydown', event => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+modalContent.addEventListener('keydown', event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing || !modalContent.classList.contains('guess-mode')) return;
+    // A response can move focus to Submit or Close before the player lets go.
+    if (event.key === 'Enter' && event.repeat) {
+        event.preventDefault();
+        return;
+    }
+    if (!gmaSliderWrap.contains(event.target)) return;
     if (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End') gmaReplaceEntry = false;
     if (event.key === 'Enter') {
         event.preventDefault();

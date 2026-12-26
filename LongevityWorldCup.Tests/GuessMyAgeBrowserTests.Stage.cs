@@ -58,6 +58,44 @@ public sealed class GuessMyAgeStageBrowserTests(
     }
 
     [Fact]
+    public async Task GuessStage_HeldEnterDoesNotRetryOrDismissAfterFocusMoves()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ReducedMotion = ReducedMotion.Reduce
+        });
+        var attempts = 0;
+        await context.RouteAsync("**/api/Guess/athlete-age**", route => route.FulfillAsync(++attempts == 1
+            ? new() { Status = 503, Body = "{}" }
+            : new()
+            {
+                ContentType = "application/json",
+                Body = """{"previousCrowdAge":42,"crowdAge":42,"crowdCount":4,"actualAge":41,"guessAccepted":true}"""
+            }));
+        var page = await OpenInputRoundAsync(context);
+        var submit = page.Locator("#guessAgeContainer .gma-btn--primary");
+        var close = page.Locator("#closeAthleteDetailsModal");
+
+        // A second keydown before keyup is the operating system repeating the same press.
+        await page.Keyboard.TypeAsync("35");
+        await page.Keyboard.DownAsync("Enter");
+        await Assertions.Expect(submit).ToBeFocusedAsync();
+        await page.Keyboard.DownAsync("Enter");
+        await page.Keyboard.UpAsync("Enter");
+        await Assertions.Expect(submit).ToBeFocusedAsync();
+        Assert.Equal(1, attempts);
+
+        await page.Keyboard.DownAsync("Enter");
+        await Assertions.Expect(close).ToBeFocusedAsync();
+        await page.Keyboard.DownAsync("Enter");
+        await page.Keyboard.UpAsync("Enter");
+        await Assertions.Expect(close).ToBeFocusedAsync();
+        Assert.Equal(2, attempts);
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
+    }
+
+    [Fact]
     public async Task GuessStage_KeyboardKeepsTheFirstDigitWhenItMatchesTheSlider()
     {
         await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
