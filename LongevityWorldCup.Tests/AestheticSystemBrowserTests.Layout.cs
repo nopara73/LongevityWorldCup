@@ -10,6 +10,18 @@ public sealed class AestheticLayoutBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    private static readonly string[] RepresentativePaths =
+    [
+        "/",
+        "/leaderboard",
+        "/events",
+        "/longevitymaxxing",
+        "/play",
+        "/apply",
+        "/pheno-age",
+        "/ruleset"
+    ];
+
     [Fact]
     public async Task RepresentativePages_DoNotOverflowAtNarrowShortAndLandscapeViewports()
     {
@@ -24,6 +36,8 @@ public sealed class AestheticLayoutBrowserTests(
             });
         var viewports = new[]
         {
+            // 320 CSS pixels approximates a 1280px desktop at 400% zoom.
+            new ViewportSize { Width = 320, Height = 720 },
             new ViewportSize { Width = 360, Height = 640 },
             new ViewportSize { Width = 844, Height = 390 },
             new ViewportSize { Width = 1280, Height = 350 }
@@ -40,6 +54,8 @@ public sealed class AestheticLayoutBrowserTests(
                     "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
                 var layout = await MeasureLayoutAsync(page);
 
+                if (viewport.Width == 320)
+                    Assert.True(layout.RootFontSize >= 16, $"{path} reduced the root font below 16px during reflow.");
                 Assert.True(layout.HasVisibleContent, $"{path} rendered no visible main content at {viewport.Width}x{viewport.Height}.");
                 Assert.True(
                     layout.HorizontalOverflow <= 1,

@@ -133,6 +133,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         var accepted = thread.Locator($"[data-discussion-reply-id='{payloads[0]["replyId"]!.GetValue<string>()}']");
         await Assertions.Expect(accepted).ToBeFocusedAsync();
         await Assertions.Expect(accepted.Locator(".lmx-discussion-context-link")).ToContainTextAsync("Dee");
+        await Assertions.Expect(accepted.Locator(".lmx-discussion-context-link")).ToContainTextAsync(updatedParent);
         Assert.Equal(payloads[0]["replyId"]!.GetValue<string>(), payloads[1]["replyId"]!.GetValue<string>());
         Assert.Equal("r3", payloads[1]["replyToId"]!.GetValue<string>());
         Assert.Null(await page.EvaluateAsync<string?>("sessionStorage.getItem('lmx-discussion-drafts:p1')"));
@@ -190,6 +191,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await parentItem.Locator("textarea").FillAsync(revised);
         await parentItem.Locator("[data-reply-edit-submit]").ClickAsync();
         await Assertions.Expect(childContext).ToHaveAttributeAsync("title", revised);
+        await Assertions.Expect(childContext).ToContainTextAsync(revised);
         await thread.Locator("[data-discussion-quick-reply]").ClickAsync();
         await Assertions.Expect(thread.Locator("[data-discussion-compose-context]")).ToContainTextAsync(revised);
         await Assertions.Expect(thread.Locator("textarea")).ToHaveValueAsync("Keep my response draft.");
@@ -199,6 +201,32 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(thread.Locator(".lmx-discussion-composer-heading label")).ToHaveTextAsync("Reply");
         await Assertions.Expect(thread.Locator("[data-discussion-compose-context]")).ToContainTextAsync("Original reply unavailable");
         await Assertions.Expect(thread.Locator("textarea")).ToHaveValueAsync("Keep my response draft.");
+    }
+
+    [Fact]
+    public async Task DiscussionReliability_PhotoOnlyQuoteOpensItsSourceAndStaysAvailableInTheComposer()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() {
+            ViewportSize = new() { Width = 320, Height = 740 }, IsMobile = true, HasTouch = true
+        });
+        var state = ConversationWorkspaceState();
+        foreach (var notes in new[] { state["notes"]!, state["public"]!["notes"]! })
+        {
+            var replies = notes[0]!["replies"]!;
+            replies[0]!["body"] = "";
+            replies[0]!["images"] = JsonSerializer.SerializeToNode(new[] { CheckInImage("/assets/content-images/play-athlete-placeholder.jpg") });
+            replies[1]!["replyToId"] = "r3";
+            replies[1]!["replyTo"] = new JsonObject { ["displayName"] = "Dee", ["body"] = "" };
+        }
+        var page = await OpenDiscussionPolishAsync(context, state);
+        var thread = DiscussionThread(page, "p7", 5);
+        var photo = thread.Locator("[data-discussion-reply-id='r3']");
+        var quote = thread.Locator(".lmx-discussion-context-link");
+        await Assertions.Expect(quote).ToContainTextAsync("Photo reply");
+        await quote.ClickAsync();
+        await Assertions.Expect(photo).ToBeFocusedAsync();
+        await photo.Locator("[data-discussion-reply-to]").ClickAsync();
+        await Assertions.Expect(thread.Locator("[data-discussion-compose-context]")).ToContainTextAsync("Photo reply");
     }
 
     [Fact]

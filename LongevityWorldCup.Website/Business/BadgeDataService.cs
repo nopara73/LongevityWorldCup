@@ -796,7 +796,6 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
         List<AwardRow> awards)
     {
         var nameToSlug = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var slugToObj = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var node in _athletes.Athletes)
         {
@@ -816,25 +815,6 @@ VALUES (@bl, @lc, @lv, @p, @a, @dh, @u);";
                 slug;
 
             nameToSlug[name] = slug;
-            slugToObj[slug] = o;
-        }
-
-        foreach (var (name, slug) in nameToSlug)
-        {
-            if (!slugToObj.TryGetValue(slug, out var obj)) continue;
-            var link = TryGetStringNode(obj, "PodcastLink") ?? TryGetStringNode(obj, "podcastLink");
-            if (!string.IsNullOrWhiteSpace(link))
-            {
-                awards.Add(new AwardRow
-                {
-                    BadgeLabel = "Podcast",
-                    LeagueCategory = "Global",
-                    LeagueValue = null,
-                    Place = null,
-                    AthleteSlug = slug,
-                    DefinitionHash = BuildEditorialRuleHash("Podcast", "has_podcast_link")
-                });
-            }
         }
 
         var firstApplicants = new (string Name, int Place)[]

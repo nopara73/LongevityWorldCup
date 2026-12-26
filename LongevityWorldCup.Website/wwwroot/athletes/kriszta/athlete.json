@@ -1,0 +1,28 @@
+{
+  "Name": "Kriszta",
+  "DisplayName": null,
+  "MediaContact": "krisztalantos@gmail.com",
+  "DateOfBirth": {
+    "Year": 1970,
+    "Month": 2,
+    "Day": 22
+  },
+  "Biomarkers": [
+    {
+      "Date": "2026-01-14",
+      "AlbGL": 44,
+      "CreatUmolL": 72,
+      "GluMmolL": 5.9,
+      "CrpMgL": 1.4,
+      "LymPc": 24,
+      "McvFL": 97,
+      "RdwPc": 12.4,
+      "AlpUL": 47,
+      "Wbc1000cellsuL": 5.32
+    }
+  ],
+  "Division": "Women's",
+  "Flag": "Magyarország",
+  "Why": "I’d like to be part of a community that consciously prioritizes a healthy lifestyle. And I love a bit of competition. :-)",
+  "PersonalLink": "https://www.facebook.com/krisztina.lantos.1?locale=hu_HU"
+}

@@ -1,6 +1,8 @@
 using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
+using LongevityWorldCup.Website;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 
 namespace LongevityWorldCup.Tests;
@@ -14,6 +16,15 @@ public sealed class BrowserTestApp(TestWebApplicationFactory factory, HttpClient
 
     public Uri BaseAddress { get; } = baseAddress;
     public IServiceProvider Services => factory.Services;
+
+    internal void ConfigureWebPush()
+    {
+        var runtime = Services.GetRequiredService<Config>();
+        var test = WebPushTests.Configured();
+        runtime.WebPushVapidSubject = test.WebPushVapidSubject;
+        runtime.WebPushVapidPublicKey = test.WebPushVapidPublicKey;
+        runtime.WebPushVapidPrivateKey = test.WebPushVapidPrivateKey;
+    }
 
     public HttpClient CreateClient()
         => factory.CreateClient(new WebApplicationFactoryClientOptions

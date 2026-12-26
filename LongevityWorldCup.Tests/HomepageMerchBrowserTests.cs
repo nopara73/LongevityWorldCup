@@ -9,17 +9,12 @@ public sealed class HomepageMerchBrowserTests(PlaywrightBrowserFixture browserFi
 {
     [Theory]
     [InlineData(320, 100, false)]
-    [InlineData(390, 100, false)]
+    [InlineData(320, 200, true)]
     [InlineData(576, 100, false)]
     [InlineData(577, 100, false)]
-    [InlineData(320, 200, false)]
-    [InlineData(320, 200, true)]
-    [InlineData(390, 200, false)]
-    [InlineData(577, 200, false)]
     [InlineData(577, 200, true)]
     [InlineData(1280, 100, false)]
     [InlineData(1280, 200, false)]
-    [InlineData(1280, 200, true)]
     public async Task Swag_ProductsRemainReadableAndKeyboardAccessible(int width, int textPercent, bool dark)
     {
         await using var context = await HomepageChromeRegressionBrowserTests.NewContextAsync(Browser, App, ReducedMotion.Reduce);

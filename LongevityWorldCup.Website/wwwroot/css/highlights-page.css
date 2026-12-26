@@ -49,9 +49,13 @@ main.event-board-page {
     margin: 0;
     color: var(--events-header-ink);
     font-size: clamp(1.6rem, 3.2vw, 2.15rem);
-    line-height: 1.1;
+    line-height: 1.2;
     text-align: left;
 }
+
+/* A link to the switch lands on the whole band, never with its top under the header. */
+.event-board-heading h1,
+.event-push-toggle { scroll-margin-top: min(8rem, 32svh); }
 
 .event-board-actions {
     display: flex;
@@ -210,8 +214,10 @@ main.event-board-page {
 
 .event-push-toggle[data-state="attention"] .event-push-thumb { background: var(--lwc-warning-soft, #fff4d6); }
 
-/* Blocked by the browser: a quiet, dashed track that cannot be switched. */
+/* Blocked by the browser: a quiet, dashed track that cannot be switched but
+   still takes focus and answers a press with the toast. */
 .event-push-toggle[data-state="blocked"] {
+    --push-tone: var(--lwc-border-strong, #71808d);
     border-style: dashed;
     border-color: var(--lwc-border-strong, #71808d);
     background: var(--lwc-surface-muted, #eef2f5);
@@ -227,9 +233,9 @@ main.event-board-page {
 
 /* Hover leans the thumb toward where a press will send it; a press squeezes it. */
 @media (hover: hover) {
-    .event-push-toggle:not(:disabled):hover { border-color: var(--push-tone); }
-    .event-push-toggle[data-state="off"]:not(:disabled):hover .event-push-thumb { translate: 3px 0; }
-    .event-push-toggle[data-state="on"]:not(:disabled):hover .event-push-thumb { translate: calc(var(--push-travel) - 3px) 0; }
+    .event-push-toggle:hover { border-color: var(--push-tone); }
+    .event-push-toggle[data-state="off"]:hover .event-push-thumb { translate: 3px 0; }
+    .event-push-toggle[data-state="on"]:hover .event-push-thumb { translate: calc(var(--push-travel) - 3px) 0; }
 }
 
 .event-push-toggle:not([aria-disabled="true"]):active .event-push-thumb { scale: .9; }
@@ -246,7 +252,7 @@ main.event-board-page {
     84% { rotate: 2deg; }
 }
 
-/* The footer shortcut points out the switch, whether it is on or off. */
+/* The footer and menu bell points out the switch, however it stands. */
 .event-push-toggle.is-calling { animation: event-push-call 900ms var(--lwc-ease-standard, ease) 350ms 2; }
 
 @keyframes event-push-call {
@@ -254,6 +260,7 @@ main.event-board-page {
     to { box-shadow: 0 0 0 12px color-mix(in srgb, var(--push-tone) 0%, transparent); }
 }
 
+.event-board-below,
 .event-push-feedback { display: contents; }
 
 .event-push-status {
@@ -308,16 +315,31 @@ main.event-board-page {
         translate var(--lwc-motion-base, 200ms) var(--lwc-ease-enter, ease-out);
 }
 
-/* When the calendar is below the switch, let the message take its own row. */
+/* When the calendar is below the switch, the message opens its own row and
+   the calendar glides down for it and back, rather than jumping twice. */
 @media (width < 1280px) {
-    .event-push-feedback:has([data-shown]) { display: block; flex: 0 0 100%; min-width: 0; }
-    .event-push-status[data-shown] {
+    .event-board-below { display: block; flex: 0 0 100%; min-width: 0; }
+    .event-push-feedback {
+        display: flow-root;
+        height: 0;
+        interpolate-size: allow-keywords;
+        transition: height var(--lwc-motion-move, 260ms) var(--lwc-ease-standard, ease);
+    }
+    .event-push-feedback:has([data-shown]) { height: auto; }
+    /* Let the calendar move clear before the words appear, and fade them
+       out before closing the gap. Instant layouts need no delay. */
+    @supports (interpolate-size: allow-keywords) {
+        .event-push-feedback:not(:has([data-shown])),
+        .event-push-status[data-shown]:not(:empty) {
+            transition-delay: var(--lwc-motion-fast, 140ms);
+        }
+    }
+    .event-push-status {
         position: relative;
         inset: auto;
         max-width: min(21rem, 100%);
-        margin-left: auto;
+        margin: 0 0 var(--lwc-space-3, 12px) auto;
     }
-    .event-push-status:not([data-shown]) { transition: none; }
 }
 
 /* The mark the site's feedback uses, on the toast's first line. */
@@ -354,6 +376,7 @@ main.event-board-page {
     .event-push-toggle,
     .event-push-toggle::before,
     .event-push-thumb,
+    .event-push-feedback,
     .event-push-status,
     .event-push-status[data-shown]:not(:empty) {
         transition: none;
@@ -610,6 +633,43 @@ main.event-board-page {
     }
 }
 
+/* A linked batch opens in context, clear of the sticky month. */
+.event-board-page #eventsTable #linked-highlight:has(.linked-badges) {
+    scroll-margin-block-start: max(calc(var(--event-month-height, 40px) + 12px), min(18svh, 112px));
+}
+
+.event-board-page .linked-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-block: 8px;
+    --badge-size: 32px;
+    --badge-icon-size: 16px;
+    --badge-inline-gap: 0px;
+}
+
+@media (max-width: 600px) {
+    .event-board-page .linked-badges {
+        column-gap: 5px;
+        --badge-size: 29px;
+    }
+}
+
+/* A group of badges shares through the share sheet; its glyph answers a copy as the sheet's own trigger does. */
+.event-board-page .events-board .event-permalink[data-lwc-share] > i {
+    grid-area: 1 / 1;
+    transition: opacity var(--lwc-motion-fast, 140ms) ease;
+}
+
+.event-board-page .events-board .event-permalink[data-lwc-share].is-copied > .lwc-share-trigger__share {
+    opacity: 0;
+}
+
+.event-board-page .events-board .event-permalink[data-lwc-share].is-copied > .lwc-share-trigger__done {
+    opacity: 1;
+    transform: none;
+}
+
 /* The story reads straight down the message column. */
 .event-board-page .events-board tbody tr.custom-event-details,
 .event-board-page .events-board tbody tr.custom-event-row.is-open + tr.custom-event-details {
@@ -804,9 +864,14 @@ main.event-board-page {
         padding-inline: min(1rem, 4vw);
     }
 
-    .event-board-heading {
-        padding-inline: var(--lwc-space-4, 16px);
+    /* Keep room for both actions and the words beside the status icon at large text sizes. */
+    .event-board-heading,
+    .event-feed-link {
+        padding-inline: min(var(--lwc-space-4, 16px), 5vw);
     }
+
+    .event-push-status { padding-left: calc(1.25rem + min(1.125rem, 4vw)); }
+    .event-push-status:not(:empty)::before { left: min(.625rem, 2vw); }
 
     .event-board-heading h1 { font-size: clamp(1.5rem, 7vw, 2rem); }
 
@@ -1062,6 +1127,10 @@ main.event-board-page {
     box-shadow: 0 10px 18px -16px rgba(15, 23, 42, .55);
 }
 
+.event-board-page .events-board tbody tr.events-month-row.is-pinned {
+    box-shadow: var(--lwc-elevation-bar);
+}
+
 .event-board-page .events-board tbody tr.events-month-row.is-pinned > th::after {
     transform: scaleX(1);
 }
@@ -1165,6 +1234,117 @@ main.event-board-page {
     display: block;
 }
 
+/* Below the rail's width the pinned band also carries the day calendar: it
+   unfolds under the band, on the day being read, wherever the reader is. */
+.event-board-page .events-month-calendar { display: none; }
+@media (max-width: 1279.98px) {
+    .event-board-page .events-board tbody tr.events-month-row > th { min-height: 44px; }
+    /* WebKit only turns a tap into a click on an interactive target. Let the
+       native button cover the month and day as well as the chevron. */
+    .event-board-page .events-day-chip { margin-right: 36px; }
+    .event-board-page .events-board .events-month-calendar {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        display: grid;
+        place-items: center end;
+        box-sizing: border-box;
+        width: 100%;
+        min-width: 0;
+        height: 100%;
+        min-height: 0;
+        margin: 0;
+        padding: 0 calc(var(--feed-pad-x) + 2px) 0 0;
+        border: 0;
+        border-radius: var(--radius-md, 8px);
+        background: transparent;
+        box-shadow: none;
+        color: var(--events-header-action);
+        cursor: pointer;
+        visibility: hidden;
+        opacity: 0;
+        transition: opacity 200ms var(--feed-ease, ease), visibility 0s 200ms;
+    }
+    /* Focusing the band's own button must not scroll the band out of its pin,
+       and a focused button never vanishes from under the keyboard. */
+    .event-board-page .events-board tbody tr.events-month-row .events-month-calendar { scroll-margin: 0; }
+    .event-board-page .events-board tbody tr.events-month-row:is(.is-pinned, :focus-within) .events-month-calendar {
+        visibility: visible;
+        opacity: 1;
+        transition: opacity 200ms var(--feed-ease, ease);
+    }
+    .event-board-page .events-month-calendar::before {
+        content: "\f078";
+        font-family: var(--fa-style-family-classic, "Font Awesome 6 Free");
+        font-size: 12px;
+        font-weight: 900;
+        line-height: 1;
+        transition: transform var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+    }
+    .event-board-page .events-month-calendar[aria-expanded="true"]::before { transform: rotate(180deg); }
+    .event-board-page .events-board .events-month-calendar:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: -2px;
+    }
+    @container (max-width: 15rem) {
+        .event-board-page .events-board tbody tr.events-month-row > th {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            gap: 4px;
+            letter-spacing: .04em;
+        }
+        .event-board-page .events-day-chip { margin: 0 0 36px; }
+        .event-board-page .events-board .events-month-calendar {
+            align-items: end;
+            padding-right: calc(var(--feed-pad-x) + 1.125rem - 6px);
+            padding-bottom: calc(var(--lwc-space-2, 8px) + 10px);
+        }
+    }
+}
+/* The sheet is the band's own colour, hung from its lower edge. Bands still
+   pass over it as the next month pins. */
+.event-pulse-drop {
+    --drop-top: calc(max(3.25rem, var(--site-sticky-height, 0px)) + var(--drop-band-height));
+    --pulse-width: calc(var(--drop-width) - 2 * var(--feed-pad-x) - 2px);
+    position: fixed;
+    z-index: 2;
+    top: var(--drop-top);
+    /* Keep a partial year anchored under the chevron without a blank panel to its left. */
+    right: calc(100% - var(--drop-left) - var(--drop-width));
+    width: max-content;
+    max-width: var(--drop-width);
+    max-height: calc(100dvh - var(--drop-top));
+    overflow: auto;
+    overscroll-behavior: contain;
+    box-sizing: border-box;
+    padding: var(--lwc-space-2, 8px) var(--feed-pad-x) var(--lwc-space-3, 12px);
+    border: 1px solid var(--events-border);
+    border-top: 0;
+    border-radius: 0 0 var(--radius-lg, 12px) var(--radius-lg, 12px);
+    background: var(--events-header-bg);
+    box-shadow: 0 18px 28px -18px rgba(15, 23, 42, .55);
+}
+.event-pulse-drop[hidden] { display: none; }
+/* On short screens leave the full seven-day column and year controls side by side. */
+@media (max-height: 380px) and (min-width: 460px) {
+    .event-pulse-drop { padding-block: 4px; }
+    .event-pulse-drop .event-pulse { flex-direction: row; align-items: center; }
+    .event-pulse-drop .event-pulse-grid { min-width: 0; }
+    .event-pulse-drop .event-pulse-years {
+        max-width: 35%;
+        justify-content: center;
+        margin-block: 3px;
+    }
+}
+@media (min-width: 1280px) {
+    .event-pulse-drop { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .event-board-page .events-board tbody tr.events-month-row:is(.is-pinned, :focus-within) .events-month-calendar,
+    .event-board-page .events-board .events-month-calendar,
+    .event-board-page .events-month-calendar::before { transition: none; }
+}
+
 /* The row whose day the band is showing gets a quiet marker on its date. */
 .event-board-page .events-board tbody tr.main-row.is-current-day > td.col-date {
     color: var(--secondary-color, #087685);
@@ -1216,7 +1396,7 @@ main.event-board-page { position: relative; }
 .event-pulse-rail, .event-pulse-slot[hidden], .event-pulse[hidden], .event-pulse-year[hidden] { display: none; }
 .event-pulse,
 :is(.event-pulse-slot, .event-pulse-rail)[data-waiting]::before {
-    --pulse-step: clamp(14px, calc((100cqi - 14px) / 53), 17px);
+    --pulse-step: clamp(14px, calc((var(--pulse-width, 100cqi) - 14px) / 53), 17px);
     --pulse-mark: calc(var(--pulse-step) - 3px);
     --pulse-years: 30px;
     --event-pulse-month: color-mix(in srgb, var(--lwc-border-strong) 70%, transparent);
@@ -1650,4 +1830,255 @@ main.event-board-page { position: relative; }
         border-radius: 3px;
         box-shadow: 0 0 0 2px var(--card-bg);
     }
+}
+
+/* ===== The highlight someone was sent =====
+   A shared link opens on its own highlight, told in full above the timeline in the
+   voice of the announcement pages: accent bar, date, headline. Its row wears the
+   same accent, so it is easy to find among its neighbours. */
+.shared-highlight {
+    --shared-portrait: 72px;
+    container-type: inline-size;
+    position: relative;
+    display: grid;
+    grid-template-columns: var(--shared-portrait) minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--lwc-space-4, 16px);
+    box-sizing: border-box;
+    width: var(--feed-width);
+    margin: var(--feed-clearance) auto 0;
+    padding: var(--lwc-space-5, 24px) var(--feed-pad-x);
+    overflow: hidden;
+    border: 1px solid var(--events-border);
+    border-radius: var(--feed-radius);
+    background: var(--lwc-surface, #fff);
+    box-shadow: var(--lwc-shadow-md);
+    color: var(--lwc-ink);
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+/* Keep the card's own clearance inside the page, so the calendar starts level with it. */
+main.event-board-page:has(> .shared-highlight) { display: flow-root; }
+
+.shared-highlight::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 4px;
+    background: var(--lwc-accent);
+}
+
+.shared-highlight > :is(h2, p) {
+    grid-column: 1 / -1;
+    margin: 0;
+    text-align: left;
+}
+
+.shared-highlight > .shared-highlight-awards {
+    grid-column: 1 / -1;
+    margin: var(--lwc-space-4, 16px) 0 0;
+}
+
+.shared-highlight h2 {
+    margin-top: var(--lwc-space-4, 16px);
+    color: var(--lwc-ink);
+    font-size: clamp(1.5rem, 1.1rem + 1.9vw, 2.15rem);
+    font-weight: 700;
+    line-height: 1.18;
+    letter-spacing: -.02em;
+    text-wrap: pretty;
+}
+
+.shared-highlight h2 a {
+    color: inherit;
+    text-decoration: underline var(--lwc-accent) .07em;
+    text-underline-offset: .14em;
+}
+
+.shared-highlight h2 a:hover { color: var(--lwc-accent); }
+
+.shared-highlight-face { display: inline-block; max-width: 100%; }
+
+.shared-highlight h2 img {
+    width: 1.1em;
+    height: 1.1em;
+    margin-right: .22em;
+    border-radius: 50%;
+    object-fit: cover;
+    vertical-align: -.2em;
+}
+
+.shared-highlight p {
+    margin-top: var(--lwc-space-3, 12px);
+    color: var(--lwc-muted);
+    line-height: 1.5;
+}
+
+.shared-highlight-awards {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 0;
+    list-style: none;
+}
+
+.shared-highlight-awards li { display: flex; }
+
+.shared-highlight-awards .badge-class {
+    width: 40px;
+    height: 40px;
+    font-size: 20px;
+    padding: 0;
+    cursor: pointer !important;
+}
+
+.shared-highlight-portrait {
+    position: relative;
+    display: grid;
+    width: var(--shared-portrait);
+    height: var(--shared-portrait);
+    border-radius: 50%;
+}
+
+.shared-highlight-portrait .avatar {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+    box-shadow: 0 0 0 2px var(--lwc-surface, #fff), 0 0 0 4px var(--lwc-accent);
+    transition: transform var(--lwc-duration-fast, 140ms) var(--lwc-ease, ease);
+}
+
+.shared-highlight-portrait .avatar.is-lifted { opacity: 0; }
+
+.shared-highlight-portrait .event-kind {
+    --event-kind-size: 26px;
+    right: -4px;
+    bottom: -4px;
+}
+
+.shared-highlight .event-kind[data-place="1"] { background: #ffd700; color: #101820; }
+.shared-highlight .event-kind[data-place="2"] { background: #c0c0c0; color: #101820; }
+.shared-highlight .event-kind[data-place="3"] { background: #cd7f32; color: #101820; }
+
+.shared-highlight-emblem {
+    place-items: center;
+    background: var(--lwc-accent-soft, #dff5f7);
+    color: var(--lwc-accent);
+    font-size: calc(var(--shared-portrait) * .42);
+}
+
+.shared-highlight-byline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--lwc-space-2, 8px);
+    color: var(--lwc-muted);
+    font-size: .9375rem;
+}
+
+.shared-highlight-date {
+    display: inline-flex;
+    flex: 1 1 6.5rem;
+    align-items: center;
+    gap: .5em;
+    min-height: 44px;
+    color: inherit;
+    text-decoration: none;
+}
+
+.shared-highlight-date i { opacity: 0; }
+
+.shared-highlight-date[href] {
+    color: var(--lwc-accent);
+    font-weight: 700;
+}
+
+.shared-highlight-date[href] i { opacity: 1; }
+.shared-highlight-date[href]:hover time { text-decoration: underline; }
+
+.event-board-page .events-board tr.main-row.is-linked {
+    background-color: color-mix(in srgb, var(--events-header-action) 10%, transparent);
+    box-shadow: inset 3px 0 0 var(--lwc-accent);
+}
+
+/* Land with its neighbours in view: the name a repeated row leaves out is just above it. */
+.event-board-page #eventsTable #linked-highlight {
+    scroll-margin-block-start: max(var(--event-month-height, 40px) + 8px, 30svh);
+    outline-offset: -3px;
+}
+
+/* A date can reopen a closed roster. Its destination must be in place before fragment navigation. */
+.event-board-page .custom-event-content:has(#linked-highlight) { transition: none; }
+
+@container (width < 16rem) {
+    .shared-highlight-byline { display: contents; }
+    .shared-highlight-byline button { grid-area: 1 / 2; justify-self: end; }
+    .shared-highlight-date { grid-area: 2 / 1 / 3 / -1; margin-top: var(--lwc-space-3, 12px); }
+}
+
+@media (scripting: none) {
+    .shared-highlight-awards { display: grid; }
+    .shared-highlight-awards li { display: list-item; }
+    .shared-highlight-awards .badge-class,
+    .shared-highlight [data-lwc-share],
+    .shared-highlight ~ .event-board-heading .event-board-below,
+    .shared-highlight ~ :is(.event-pulse-rail, .events-board, .options-container) { display: none; }
+}
+
+/* Leave room for every share destination on short screens and at enlarged text sizes. */
+@media (max-height: 768px) {
+    .event-board-page ~ .lwc-share.is-sheet {
+        max-height: calc(var(--lwc-sheet-height, 100dvh) - 12px);
+        gap: 8px;
+        padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .event-board-page ~ .lwc-share.is-sheet :is(.lwc-share__copy, .lwc-share__destination) {
+        padding-block: 6px;
+        row-gap: 6px;
+    }
+
+    .event-board-page ~ .lwc-share.is-sheet .lwc-share__preview {
+        align-self: center;
+        width: min(100%, max(160px, (100dvh - 200px) * 1200 / 630));
+        box-sizing: border-box;
+    }
+}
+
+@media (min-width: 601px) {
+    .shared-highlight {
+        --shared-portrait: 104px;
+        grid-template-rows: auto auto;
+        column-gap: var(--lwc-space-6, 32px);
+        padding-block: calc(var(--lwc-space-5, 24px) + 4px) var(--lwc-space-5, 24px);
+    }
+
+    .shared-highlight-portrait {
+        grid-row: 1 / span 3;
+        align-self: start;
+    }
+
+    .shared-highlight > :is(h2, p),
+    .shared-highlight > .shared-highlight-awards { grid-column: 2; }
+    .shared-highlight h2 { margin-top: var(--lwc-space-1, 4px); }
+}
+
+@media (min-width: 1280px) {
+    .shared-highlight { margin-inline: 0 auto; }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .shared-highlight-portrait:hover .avatar { transform: scale(1.05); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    #linked-highlight:target { animation: shared-highlight-found 1.1s ease-out; }
+}
+
+@keyframes shared-highlight-found {
+    from { background-color: color-mix(in srgb, var(--events-header-action) 38%, transparent); }
 }

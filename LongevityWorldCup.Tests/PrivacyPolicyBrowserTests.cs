@@ -87,7 +87,8 @@ public sealed class PrivacyPolicyBrowserTests(
                     issues.push(`the first chapter floats ${Math.round(firstChapter.top - cover.getBoundingClientRect().bottom)}px below the cover`);
                 const text = article.textContent.replace(/\s+/g, ' ');
                 for (const sentence of [
-                    'This page explains how Longevity World Cup handles information related to the website and its Threads and Facebook integrations.',
+                    'This page explains how Longevity World Cup (LWC) handles information on the website, in the ChatGPT plugin and through its Threads and Facebook integrations.',
+                    'Our web server keeps access logs for about 14 days, rotating them daily.',
                     'refresh access tokens when required for continued operation.',
                     "Use of Threads and Facebook is also subject to Meta's own terms and privacy practices."])
                     if (!text.includes(sentence)) issues.push(`lost wording: ${sentence}`);

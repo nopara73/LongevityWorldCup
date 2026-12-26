@@ -21,12 +21,33 @@ public sealed class HighlightCatalog(EventDataService events, IAthleteSnapshotPr
 {
     internal string? SlugFor(string id) => events.PublicFeed.SlugsById.GetValueOrDefault(id);
 
+    internal SharedHighlight? FindShared(string id) =>
+        events.PublicFeed.Items.FirstOrDefault(item => item.Id == id) is { } item
+            ? SharedHighlight.Create(item, key => athletes.GetAthleteSnapshot(key) ?? athletes.GetArchivedProfile(key)) : null;
+
+    internal SharedHighlight? FindGroup(string id)
+    {
+        if (BadgeBurst.Find(events.PublicFeed.Items, id) is not { } group) return null;
+        var profile = athletes.GetAthleteSnapshot(group.AthleteSlug) ?? athletes.GetArchivedProfile(group.AthleteSlug);
+        return profile is null ? null : SharedHighlight.Create(group, profile);
+    }
+
     internal HighlightArticle? Find(string slug)
     {
         var feed = events.PublicFeed;
         if (!feed.Highlights.TryGetValue(slug, out var item)) return null;
         return Create(feed.SlugsById[item.Id], item,
             key => athletes.GetAthleteSnapshot(key) ?? athletes.GetArchivedProfile(key), versions);
+    }
+
+    // Recovery links only need the published headings, not bodies, posters or preview metadata.
+    internal IEnumerable<(string Slug, string Title)> PublicTitles(Func<string, string> resolve)
+    {
+        foreach (var (slug, item) in events.PublicFeed.Highlights.OrderByDescending(pair => pair.Value.OccurredAtUtc))
+        {
+            var (title, _) = CustomEventMarkup.SplitTitleAndContent(item.Text);
+            yield return (slug, Headline(CustomEventMarkup.ParseLinkedSegments(title, resolve)));
+        }
     }
 
     internal static HighlightArticle Create(string slug, EventItem item, Func<string, JsonObject?> profileFor,
@@ -46,8 +67,7 @@ public sealed class HighlightCatalog(EventDataService events, IAthleteSnapshotPr
         var (title, content) = CustomEventMarkup.SplitTitleAndContent(item.Text);
         var heading = CustomEventMarkup.ParseLinkedSegments(title, Resolve);
         var body = CustomEventMarkup.ParseLinkedSegments(content, Resolve);
-        var headline = Plain(heading);
-        if (headline.Length == 0) headline = "Longevity World Cup announcement";
+        var headline = Headline(heading);
         var summary = Plain(body);
         if (summary.Length == 0) summary = headline;
         if (summary.Length > 185)
@@ -77,6 +97,9 @@ public sealed class HighlightCatalog(EventDataService events, IAthleteSnapshotPr
             Artwork = item.ToJson(versions)["Artwork"] as JsonObject
         };
     }
+
+    private static string Headline(IEnumerable<CustomEventSegment> heading) =>
+        Plain(heading) is { Length: > 0 } title ? title : "Longevity World Cup announcement";
 
     private static string Plain(IEnumerable<CustomEventSegment> parts) =>
         string.Join(' ', string.Concat(parts.Select(part => part.Text)).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));

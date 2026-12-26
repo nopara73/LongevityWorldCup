@@ -54,7 +54,7 @@ function initializeLeaderboardFeel(): void {
 
     function shownRows(): HTMLTableRowElement[] {
         return Array.from(body.querySelectorAll<HTMLTableRowElement>(rowSelector))
-            .filter(row => row.style.display !== "none" && row.getClientRects().length > 0);
+            .filter(row => !row.hidden && row.style.display !== "none" && row.getAttribute("aria-hidden") !== "true");
     }
 
     // 1) Column heads: condense once stuck, with a progress hairline under them.
@@ -212,6 +212,8 @@ function initializeLeaderboardFeel(): void {
     let scrubbing = false;
     let scrubIndex: number | null = null;
     let railDirty = true;
+    let railField = false;
+    let railFont = "";
     let tickKey = "";
     let placedTrackHeight = -1;
     let activePointer: number | null = null;
@@ -257,8 +259,9 @@ function initializeLeaderboardFeel(): void {
     function buildRail(): void {
         railDirty = false;
         balloonRow = null;
+        railFont = getComputedStyle(root).fontSize;
         const fits = phone.matches && window.innerWidth >= 360 && window.innerHeight >= 500
-            && parseFloat(getComputedStyle(root).fontSize) <= 20 && !byFlag?.checked;
+            && parseFloat(railFont) <= 20 && !byFlag?.checked;
         railRows = fits ? shownRows() : [];
         const count = railRows.length;
         if (count >= 30) {
@@ -276,7 +279,7 @@ function initializeLeaderboardFeel(): void {
         const stops = [0, 0.25, 0.5, 0.75, 1].map(fraction => Math.min(count - 1, Math.round(fraction * (count - 1))));
         const marks = [...new Set(stops)].map(index => ({ index, section: false }));
         const separator = body.querySelector<HTMLTableRowElement>("tr.tier-separator");
-        if (separator && separator.style.display !== "none" && separator.getClientRects().length) {
+        if (separator && separator.getAttribute("aria-hidden") !== "true" && separator.style.display !== "none" && separator.getClientRects().length) {
             const after = railRows.findIndex(row => row.compareDocumentPosition(separator) & Node.DOCUMENT_POSITION_PRECEDING);
             if (after > 0) {
                 marks.push({ index: after, section: true });
@@ -317,8 +320,7 @@ function initializeLeaderboardFeel(): void {
     }
 
     function railActive(sticky: number, headHeight: number): boolean {
-        if (!board!.classList.contains("has-rank-rail") || byFlag?.checked
-            || document.querySelector("dialog[open], .modal[style*='display: block'], .sidebar-overlay.active")) return false;
+        if (!board!.classList.contains("has-rank-rail") || byFlag?.checked) return false;
         const box = table!.getBoundingClientRect();
         const headTop = head.getBoundingClientRect().top;
         // The last jump can reach the document's scroll limit before its row
@@ -328,11 +330,20 @@ function initializeLeaderboardFeel(): void {
         // Docking the tools raises the column-head inset. Keep the rank rail's
         // original entry point so it doesn't wake up while crossing the toolbar.
         const siteHeader = parseFloat(root.style.getPropertyValue("--site-sticky-height")) || 52;
-        return headTop <= sticky + 2 && box.top <= (engaged ? sticky : siteHeader) + 2 && box.bottom > bottomLimit;
+        return headTop <= sticky + 2 && box.top <= (engaged ? sticky : siteHeader) + 2 && box.bottom > bottomLimit
+            && !document.querySelector("dialog[open], .modal[style*='display: block'], .sidebar-overlay.active");
     }
 
     function syncRail(): void {
         railFrame = 0;
+        // A short phone search temporarily uses a second body. Keep the
+        // original rail and column widths ready for the unchanged ranking.
+        if (body.hasAttribute("data-search-paused")) {
+            hideRail();
+            if (track.isConnected) track.remove();
+            return;
+        }
+        if (!track.isConnected) rail.prepend(track);
         if (railDirty) buildRail();
         if (railRows.length < 30) return;
         const sticky = stickyTop();
@@ -401,6 +412,7 @@ function initializeLeaderboardFeel(): void {
     }
 
     function jumpTo(index: number, smooth: boolean): void {
+        if (body.hasAttribute("data-search-paused")) return;
         if (railDirty) buildRail();
         const row = railRows[Math.max(0, Math.min(railRows.length - 1, index))];
         if (!row || !row.getClientRects().length) return;
@@ -460,7 +472,16 @@ function initializeLeaderboardFeel(): void {
     // The controller signals in-place rank, filter and metric changes. Also
     // catch row replacements during loading or recovery, without remeasuring
     // the rail for portrait frames or badge updates inside individual rows.
-    document.addEventListener("lwc:standings-ready", invalidateRows);
+    document.addEventListener("lwc:standings-ready", event => {
+        if (body.hasAttribute("data-search-paused") || (railField && (event as CustomEvent).detail?.restoredField)) {
+            landing = null;
+            queueHead();
+            queueRail();
+        } else {
+            railField = Boolean((event as CustomEvent).detail?.fullField);
+            invalidateRows();
+        }
+    });
     new MutationObserver(invalidateRows).observe(body, { childList: true });
     window.addEventListener("resize", () => { endScrub(); invalidateRows(); }, { passive: true });
     window.visualViewport?.addEventListener("resize", () => { endScrub(); queueRail(); }, { passive: true });
@@ -469,7 +490,9 @@ function initializeLeaderboardFeel(): void {
     if (typeof ResizeObserver === "function") {
         new ResizeObserver(() => {
             if (landing && Math.abs(window.scrollY - landing.y) <= 1) alignLanding();
-            refreshRail();
+            if (phone.matches && railFont !== getComputedStyle(root).fontSize) railDirty = true;
+            queueHead();
+            queueRail();
         }).observe(table);
         const geometry = new ResizeObserver(queueRail);
         geometry.observe(head);

@@ -20,7 +20,7 @@ if (model.pheno.length !== 10 || model.bortz.length !== 22) throw Error("Review 
 const zip = new JSZip();
 const add = (path, bytes) => zip.file(path, bytes, {createFolders:false, date:new Date("2026-01-01T00:00:00Z")});
 const skill = "skills/world-cup/";
-for (const path of ["plugin.json","mcp.json",skill+"SKILL.md",skill+"scripts/calculate.py",skill+"references/proof-privacy.json"]) {
+for (const path of [".codex-plugin/plugin.json",".mcp.json",skill+"SKILL.md",skill+"scripts/calculate.py",skill+"references/proof-privacy.json"]) {
     add(path,readFileSync(resolve(plugin,path)));
 }
 add(skill+"scripts/model.json",JSON.stringify(model));

@@ -7,12 +7,19 @@
     <meta name="googlebot" content="noindex, nofollow, noarchive, nosnippet">
     <script>
         (function(){
-            if(new URLSearchParams(window.location.search).get('theme')==='dark'){
+            const query=new URLSearchParams(window.location.search);
+            // A hidden link must stay out of the tab order even before the feed starts.
+            if((query.get('viewAll')||'true')!=='true'){
+                document.documentElement.setAttribute('data-embed-view-all','false');
+            }
+            if(query.get('theme')==='dark'){
                 document.documentElement.setAttribute('data-embed-theme','dark');
             }
         })();
     </script>
     <style>
+        :root[data-embed-view-all="false"] #eventsViewAll { display: none; }
+
         /* The embed is its own document: without these faces its text falls
            back to a different typeface than the dialog around it. */
         @font-face {
@@ -428,7 +435,7 @@
             var rawRows=(q.get('rows')||'5').trim();
             var rows=/^(all|full|0)$/i.test(rawRows)?null:parseInt(rawRows,10);
             if(rows!==null&&(!Number.isFinite(rows)||rows<1))rows=5;
-            var viewAll=(q.get('viewAll')||'true')==='true';
+            var viewAll=!document.documentElement.hasAttribute('data-embed-view-all');
             var athlete=q.get('athlete')||null;
             var ln=q.get('linkNames');
             var linkNames=ln==null?true:!(ln==='false'||ln==='0');

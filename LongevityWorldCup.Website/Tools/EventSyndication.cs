@@ -18,7 +18,7 @@ internal static class EventSyndication
     // An empty feed keeps the date its definition was introduced, never the request clock.
     private static readonly DateTime IntroducedAtUtc = new(2026, 10, 7, 0, 0, 0, DateTimeKind.Utc);
 
-    internal static byte[] Build(IEnumerable<EventItem> events, Func<string, string> athleteName, bool atom)
+    internal static byte[] Build(IEnumerable<EventItem> events, Func<string, string> athleteName, bool atom, AssetVersionProvider? versions = null)
     {
         var entries = events.Where(e => e.VisibleOnWebsite && !string.IsNullOrWhiteSpace(e.Id))
             .OrderByDescending(e => e.OccurredAtUtc).ThenBy(e => e.Id, StringComparer.Ordinal)
@@ -73,7 +73,7 @@ internal static class EventSyndication
                 if (item.Type is EventType.CustomEvent or EventType.General)
                 {
                     if (item.Type == EventType.CustomEvent && CustomEventArtwork.ForLinkedPage(item.Text) is { } artwork)
-                        html += $"<p><img src=\"{WebUtility.HtmlEncode(artwork.PublicUrl)}\" alt=\"{WebUtility.HtmlEncode(artwork.AltText)}\" /></p>";
+                        html += $"<p><img src=\"{WebUtility.HtmlEncode(artwork.PublicUrl(versions))}\" alt=\"{WebUtility.HtmlEncode(artwork.AltText)}\" /></p>";
                     foreach (var link in CustomEventMarkup.GetHyperlinks(item.Text).Distinct(StringComparer.Ordinal))
                     {
                         var encoded = WebUtility.HtmlEncode(XmlText(link));

@@ -457,7 +457,8 @@
 
     #athleteLeaderboard > .sidebar.expanded {
         transform: none;
-        transition: transform 360ms cubic-bezier(0.2, 0.9, 0.25, 1), visibility 0s;
+        /* The closing sheet is inert. The opening filters already take taps. */
+        transition: none;
     }
 
     #athleteLeaderboard > .sidebar.expanded::after {
@@ -564,7 +565,7 @@
 }
 
 @keyframes lwc-deck-tile {
-    from { opacity: 0; transform: translateY(14px); }
+    from { opacity: 0; }
 }
 
 @keyframes lwc-deck-fill {

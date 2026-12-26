@@ -72,8 +72,13 @@ public sealed class SiteStatisticsServiceTests
         await service.RecordServerEventAsync("retained_event", sessionId: "first");
         var error = await Assert.ThrowsAsync<SqliteException>(() => service.GetDashboardAsync(query));
         Assert.Equal(8, error.SqliteErrorCode);
+        service.CountMcpCall("get_standings", "LWC-Test/1");
+        await Assert.ThrowsAsync<SqliteException>(() => service.GetDashboardAsync(query));
         Execute("PRAGMA query_only=OFF");
-        Assert.Equal("retained_event", Assert.Single((await service.GetDashboardAsync(query)).Events).EventName);
+        service.CountMcpCall("get_standings", "LWC-Test/1");
+        var recovered = await service.GetDashboardAsync(query);
+        Assert.Equal(2, recovered.AiReferrals.McpUsage.Totals.Checks);
+        Assert.Equal("retained_event", Assert.Single(recovered.Events).EventName);
 
         Execute("""
             CREATE TRIGGER reject_one_event BEFORE INSERT ON SiteStatisticEvents

@@ -1,133 +1,139 @@
 using System.Text;
 
-namespace LongevityWorldCup.Website.Business
+namespace LongevityWorldCup.Website.Business;
+
+public static class NewsletterService
 {
-    public static class NewsletterService
+    private static readonly SemaphoreSlim FileLock = new(1, 1);
+    private static readonly Encoding DefaultEncoding = new UTF8Encoding(false);
+
+    public static Task<string?> SubscribeAsync(string email, ILogger logger, IWebHostEnvironment environment, CancellationToken ct = default)
+        => UpdateAsync(email, subscribe: true, logger, environment, ct);
+
+    public static Task<string?> UnsubscribeAsync(string email, ILogger logger, IWebHostEnvironment environment, CancellationToken ct = default)
+        => UpdateAsync(email, subscribe: false, logger, environment, ct);
+
+    private static async Task<string?> UpdateAsync(string email, bool subscribe, ILogger logger, IWebHostEnvironment environment, CancellationToken ct)
     {
-        private static readonly object FileLock = new();
-
-        public static async Task<string?> SubscribeAsync(string email, ILogger logger, IWebHostEnvironment environment, CancellationToken ct = default)
+        var path = Path.Combine(environment.ContentRootPath, "AppData", "subscriptions.txt");
+        for (var attempt = 1; ; attempt++)
         {
-            string contentRootPath = environment.ContentRootPath;
-            string dataDir = Path.Combine(contentRootPath, "AppData");
-            if (!Directory.Exists(dataDir))
+            await FileLock.WaitAsync(ct);
+            try
             {
-                Directory.CreateDirectory(dataDir);
+                return await UpdateFileAsync(path, email, subscribe, ct);
             }
-
-            string filePath = Path.Combine(dataDir, "subscriptions.txt");
-
-            int maxRetries = 3;
-            for (int i = 0; i < maxRetries; i++)
+            // FileStream reports the Unix file size limit (EFBIG) as ArgumentOutOfRangeException.
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException)
             {
-                try
+                if (attempt == 3 || ex is not IOException)
                 {
-                    // Use the FileLock to synchronize file access
-                    lock (FileLock)
-                    {
-                        // Open or create the file with exclusive access
-                        using var stream = new FileStream(
-                            filePath,
-                            FileMode.OpenOrCreate,
-                            FileAccess.ReadWrite,
-                            FileShare.None
-                        );
-
-                        using var reader = new StreamReader(stream, new UTF8Encoding(false), leaveOpen: true);
-                        bool hasLines = reader.Peek() >= 0;
-                        while (reader.ReadLine() is { } line)
-                        {
-                            if (string.Equals(line.Trim(), email, StringComparison.OrdinalIgnoreCase))
-                                return "This email is already subscribed.";
-                        }
-
-                        var encoding = reader.CurrentEncoding;
-                        using var writer = new StreamWriter(stream, encoding, leaveOpen: true);
-                        if (hasLines)
-                        {
-                            // ReadLine hides whether the final address had a line ending.
-                            stream.Seek(-encoding.GetByteCount("\n"), SeekOrigin.End);
-                            reader.DiscardBufferedData();
-                            if (reader.Read() is not ('\r' or '\n'))
-                                writer.WriteLine();
-                        }
-                        writer.WriteLine(email);
-                    }
-
-                    break; // Success
-                }
-                catch (IOException ex)
-                {
-                    if (i == maxRetries - 1)
-                    {
-                        logger.LogError(ex, "Error accessing subscription file.");
-                        return "An error occurred while saving your subscription. Please try again later.";
-                    }
-
-                    // Wait before retrying
-                    await Task.Delay(100, ct);
+                    logger.LogError(ex, "Error accessing subscription file.");
+                    return subscribe
+                        ? "An error occurred while saving your subscription. Please try again later."
+                        : "An error occurred while removing your subscription. Please try again later.";
                 }
             }
+            finally
+            {
+                FileLock.Release();
+            }
 
-            return null; // Success
+            await Task.Delay(100, ct);
         }
+    }
 
-        public static async Task<string?> UnsubscribeAsync(string email, ILogger logger, IWebHostEnvironment environment, CancellationToken ct = default)
+    private static async Task<string?> UpdateFileAsync(string path, string email, bool subscribe, CancellationToken ct)
+    {
+        await using var source = OpenList(path);
+        using var reader = new StreamReader(source, DefaultEncoding, leaveOpen: true);
+        var alreadySubscribed = await ContainsEmailAsync(reader, email, ct);
+        if (alreadySubscribed == subscribe)
+            return subscribe ? "This email is already subscribed." : null;
+
+        if (source == Stream.Null)
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+
+        // Publish only a complete sibling file. An open backup keeps reading the previous list.
+        var pending = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var output = RecoveryBundle.CreatePrivateFile(pending);
+        try
         {
-            string contentRootPath = environment.ContentRootPath;
-            string dataDir = Path.Combine(contentRootPath, "AppData");
-            if (!Directory.Exists(dataDir))
+            await using (output)
             {
-                Directory.CreateDirectory(dataDir);
+                if (subscribe)
+                    await AppendAsync(reader, output, email, ct);
+                else
+                    await CopyWithoutAsync(reader, output, email, ct);
+
+                if (!OperatingSystem.IsWindows() && source is FileStream file)
+                    File.SetUnixFileMode(output.SafeFileHandle, File.GetUnixFileMode(file.SafeFileHandle));
+                output.Flush(flushToDisk: true);
             }
 
-            string filePath = Path.Combine(dataDir, "subscriptions.txt");
+            ct.ThrowIfCancellationRequested();
+            File.Move(pending, path, overwrite: true);
+            return null;
+        }
+        finally
+        {
+            if (File.Exists(pending))
+                File.Delete(pending);
+        }
+    }
 
-            int maxRetries = 3;
-            for (int i = 0; i < maxRetries; i++)
-            {
-                try
-                {
-                    lock (FileLock)
-                    {
-                        if (!File.Exists(filePath))
-                        {
-                            return null; // Idempotent success
-                        }
+    private static Stream OpenList(string path)
+    {
+        try
+        {
+            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+                81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return Stream.Null;
+        }
+    }
 
-                        var remainingEmails = new List<string>();
-                        foreach (var line in File.ReadAllLines(filePath))
-                        {
-                            var trimmed = line.Trim();
-                            if (string.IsNullOrWhiteSpace(trimmed))
-                            {
-                                continue;
-                            }
+    private static async Task<bool> ContainsEmailAsync(StreamReader reader, string email, CancellationToken ct)
+    {
+        while (await reader.ReadLineAsync(ct) is { } line)
+        {
+            if (string.Equals(line.Trim(), email, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
 
-                            if (!string.Equals(trimmed, email, StringComparison.OrdinalIgnoreCase))
-                            {
-                                remainingEmails.Add(trimmed);
-                            }
-                        }
+    private static async Task AppendAsync(StreamReader reader, Stream output, string email, CancellationToken ct)
+    {
+        var source = reader.BaseStream;
+        var encoding = reader.CurrentEncoding;
+        source.Position = 0;
+        await source.CopyToAsync(output, ct);
 
-                        File.WriteAllLines(filePath, remainingEmails);
-                    }
+        await using var writer = new StreamWriter(output, encoding, leaveOpen: true);
+        if (source.Length > encoding.Preamble.Length)
+        {
+            // ReadLine hides whether the final address had a line ending.
+            source.Seek(-encoding.GetByteCount("\n"), SeekOrigin.End);
+            reader.DiscardBufferedData();
+            if (reader.Read() is not ('\r' or '\n'))
+                await writer.WriteLineAsync();
+        }
+        await writer.WriteLineAsync(email.AsMemory(), ct);
+    }
 
-                    break; // Success
-                }
-                catch (IOException ex)
-                {
-                    if (i == maxRetries - 1)
-                    {
-                        logger.LogError(ex, "Error accessing subscription file.");
-                        return "An error occurred while removing your subscription. Please try again later.";
-                    }
-
-                    await Task.Delay(100, ct);
-                }
-            }
-
-            return null; // Success
+    private static async Task CopyWithoutAsync(StreamReader reader, Stream output, string email, CancellationToken ct)
+    {
+        reader.BaseStream.Position = reader.CurrentEncoding.Preamble.Length;
+        reader.DiscardBufferedData();
+        await using var writer = new StreamWriter(output, reader.CurrentEncoding, leaveOpen: true);
+        while (await reader.ReadLineAsync(ct) is { } line)
+        {
+            var trimmed = line.Trim();
+            if (trimmed.Length > 0 && !string.Equals(trimmed, email, StringComparison.OrdinalIgnoreCase))
+                await writer.WriteLineAsync(trimmed.AsMemory(), ct);
         }
     }
 }

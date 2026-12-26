@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Playwright;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
@@ -13,6 +14,7 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
     [Theory]
     [InlineData(1440, 900, 100, false)]
     [InlineData(390, 844, 100, true)]
+    [InlineData(320, 680, 150, false)]
     [InlineData(320, 640, 200, false)]
     [InlineData(195, 422, 100, true)]
     public async Task Review_LongFileNamesRemainVisibleAndAccessible(int width, int height, int textPercent, bool dark)
@@ -35,6 +37,12 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await Assertions.Expect(title).ToHaveAttributeAsync("title", files[0].Name);
         Assert.True(await title.EvaluateAsync<bool>("e => e.clientWidth > 40 && e.clientHeight >= parseFloat(getComputedStyle(e).fontSize) && e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1"),
             "The full filename should fit in the editor header, including on touch screens.");
+        if (height >= 680)
+        {
+            Assert.True(await page.Locator(".proof-review-dialog").EvaluateAsync<bool>(
+                "d => d.scrollHeight <= d.clientHeight + 1 && d.scrollWidth <= d.clientWidth + 1"),
+                "The filename should use the available width before pushing the report controls out of view.");
+        }
         await page.Locator(".proof-review-close").FocusAsync();
         await page.Keyboard.PressAsync("Enter");
         await Assertions.Expect(page.Locator(".proof-page-preview").First).ToBeFocusedAsync();
@@ -88,13 +96,40 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
             """, onboarding));
     }
 
+    [Fact]
+    public async Task ApplicationProofEditor_PhoneZoomKeepsThePageAndControlsTogether()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 160, Height = 350 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await PrepareAsync(context, onboarding: true);
+        var file = (await CreatePagesAsync(1))[0];
+        file.Name = "Lab.png";
+        await UploadAsync(page, [file]);
+        await page.Locator(".proof-page-preview").Last.PressAsync("Enter");
+        await EditorReadyAsync(page);
+        var editor = page.Locator(".proof-review-dialog");
+        Assert.True(await editor.EvaluateAsync<bool>("""
+            dialog => dialog.scrollWidth <= dialog.clientWidth + 1 && dialog.scrollHeight <= dialog.clientHeight + 1
+                && [...dialog.querySelectorAll('.proof-edit-zoom button')].every(button => {
+                    const rect = button.getBoundingClientRect();
+                    return rect.width >= 44 && rect.height >= 44 && button.scrollWidth <= button.clientWidth + 1;
+                })
+            """), "The short filename, page and zoom buttons should fit without scrolling.");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator(".proof-page-preview").Last).ToBeFocusedAsync();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ReloadWithProofs_CanBeCancelledWithoutLosingThePages(bool onboarding)
+    public async Task ReloadWithUnsavedProofs_CanBeCancelledWithoutLosingThePages(bool onboarding)
     {
         await using var context = await NewContextAsync(Browser, App, new());
         var page = await PrepareAsync(context, onboarding);
+        // The preview never stores real uploads. Simulate denied storage for results.
+        if (!onboarding) await page.EvaluateAsync("() => { indexedDB.open = () => { throw new Error('unavailable'); }; }");
         await UploadAsync(page, await CreatePagesAsync(2));
         await page.Locator(".biomarker-checkbox").First.CheckAsync();
         var original = await ReadSourcesAsync(page);
@@ -117,6 +152,137 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SavedProofs_RefreshQuietlyUnlessTheHandoffWouldFail(bool navigationApi)
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        if (!navigationApi)
+        {
+            // WebKit can emit pageswap without exposing navigation details.
+            await context.AddInitScriptAsync("""
+                Object.defineProperty(window, 'navigation', { value: undefined });
+                Object.defineProperty(PageSwapEvent.prototype, 'activation', { get: () => null });
+                """);
+        }
+        var page = await PrepareAsync(context, onboarding: false);
+        await UploadAsync(page, await CreatePagesAsync(2));
+        await page.Locator(".biomarker-checkbox").First.CheckAsync();
+        var original = await ReadSourcesAsync(page);
+        await AssertCanCancelExitAsync(page);
+        var dialogs = new List<string>();
+        page.Dialog += async (_, dialog) => { dialogs.Add(dialog.Type); await dialog.AcceptAsync(); };
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+        Assert.Empty(dialogs);
+        Assert.Equal(original, await ReadSourcesAsync(page));
+        await Assertions.Expect(page.Locator(".biomarker-checkbox").First).ToBeCheckedAsync();
+
+        var proofUrl = page.Url;
+        await page.GotoAsync("/dashboard");
+        await page.WaitForFunctionAsync("() => !!window.proofRecovery");
+        Assert.True(await page.EvaluateAsync<bool>("() => !sessionStorage.proofReload && !sessionStorage.proofReloadPath"));
+        var copy = await page.RunAndWaitForPopupAsync(() => page.EvaluateAsync("() => void window.open('/proofs', '_blank')"));
+        await copy.Locator("#proofPicInput[data-listener]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        await Assertions.Expect(copy.Locator(".proof-page-card")).ToHaveCountAsync(0);
+        await copy.CloseAsync();
+        await page.GotoAsync(proofUrl);
+        await page.Locator("#proofPicInput[data-listener]").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(0);
+        await page.GoBackAsync();
+        await page.WaitForFunctionAsync("() => !!window.proofRecovery");
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+        Assert.Equal(original, await ReadSourcesAsync(page));
+        await Assertions.Expect(page.Locator(".biomarker-checkbox").First).ToBeCheckedAsync();
+        Assert.Empty(dialogs);
+
+        await page.EvaluateAsync("""
+            () => {
+                const set = Storage.prototype.setItem;
+                Storage.prototype.setItem = function(key, value) {
+                    if (key === 'proofReload') throw new DOMException('Full', 'QuotaExceededError');
+                    set.call(this, key, value);
+                };
+                window.restoreStorage = () => { Storage.prototype.setItem = set; };
+            }
+            """);
+        Assert.True(await WouldWarnOnExitAsync(page));
+        Assert.True(await page.EvaluateAsync<bool>("() => !sessionStorage.proofReloadPath && !sessionStorage.proofReload"));
+        await page.EvaluateAsync("restoreStorage()");
+        Assert.False(await WouldWarnOnExitAsync(page));
+        await page.EvaluateAsync("() => { const now = Date.now(); Date.now = () => now + 3600001; }");
+        Assert.True(await WouldWarnOnExitAsync(page));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CopyOpenedDuringNavigation_CannotTakeOrDiscardTheOriginalReport(bool navigationApi)
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        if (!navigationApi)
+            await context.AddInitScriptAsync("Object.defineProperty(window, 'navigation', { value: undefined });");
+        var page = await PrepareAsync(context, onboarding: false);
+        await UploadAsync(page, await CreatePagesAsync(2));
+        await page.Locator(".biomarker-checkbox").First.CheckAsync();
+        var original = await ReadSourcesAsync(page);
+
+        // Copy the tab storage before the dashboard has even loaded its scripts.
+        await context.AddInitScriptAsync("""
+            if (window.opener && sessionStorage.proofReload) window.inheritedProof = true;
+            """);
+        await page.AddInitScriptAsync("""
+            if (location.pathname === '/dashboard' && sessionStorage.proofReload) window.open('/dashboard', '_blank');
+            """);
+        var copy = await page.RunAndWaitForPopupAsync(() => page.GotoAsync("/dashboard"));
+        await copy.WaitForFunctionAsync("() => !!window.proofRecovery");
+        Assert.True(await copy.EvaluateAsync<bool>("() => !!window.inheritedProof"));
+        Assert.True(await copy.EvaluateAsync<bool>("() => !sessionStorage.proofReload && !sessionStorage.proofReloadPath"));
+        // A new application discards a parked draft only if this tab owns it.
+        Assert.True(await copy.EvaluateAsync<bool>("() => beginApplicationEntry()"));
+        await copy.WaitForFunctionAsync("() => !sessionStorage.abandonedProofId");
+        await copy.CloseAsync();
+
+        await page.WaitForFunctionAsync("() => !!window.proofRecovery");
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+        Assert.Equal(original, await ReadSourcesAsync(page));
+        await Assertions.Expect(page.Locator(".biomarker-checkbox").First).ToBeCheckedAsync();
+    }
+
+    [Fact]
+    public async Task RefreshDuringRemoval_RestoresOnlyThePagesStillAttached()
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await PrepareAsync(context, onboarding: false);
+        await UploadAsync(page, ProofReviewWorkspaceBrowserTests.CreatePages(4));
+        var original = await ReadSourcesAsync(page);
+        var dialogs = new List<string>();
+        page.Dialog += async (_, dialog) => { dialogs.Add(dialog.Type); await dialog.AcceptAsync(); };
+        await page.EvaluateAsync("""
+            () => {
+                // Keep the old record on disk and leave both writes unacknowledged.
+                const put = IDBObjectStore.prototype.put;
+                IDBObjectStore.prototype.put = function(value, key) {
+                    if (this.transaction.db.name !== 'lwc-proof-keep') return put.call(this, value, key);
+                    this.transaction.addEventListener('complete', event => event.stopImmediatePropagation(), { once: true });
+                    return this.get(key);
+                };
+            }
+            """);
+        await page.Locator(".proof-page-remove").Nth(1).ClickAsync();
+        await page.Locator(".proof-page-remove").Nth(1).ClickAsync();
+        for (var i = 0; i < 2; i++)
+        {
+            await page.ReloadAsync();
+            await Assertions.Expect(page.Locator(".proof-page-card")).ToHaveCountAsync(2);
+            Assert.Equal(new[] { original[0], original[3] }, await ReadSourcesAsync(page));
+            Assert.Empty(dialogs);
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task RemovingAllProofs_ClearsTheExitWarningUntilAnotherUpload(bool onboarding)
@@ -125,12 +291,42 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         var page = await PrepareAsync(context, onboarding);
         var files = await CreatePagesAsync(1);
         await UploadAsync(page, files);
-        Assert.True(await WouldWarnOnExitAsync(page));
+        await AssertCanCancelExitAsync(page);
         while (await page.Locator(".proof-page-remove").CountAsync() > 0)
             await page.Locator(".proof-page-remove").First.ClickAsync();
         Assert.False(await WouldWarnOnExitAsync(page));
         await UploadAsync(page, files);
-        Assert.True(await WouldWarnOnExitAsync(page));
+        await AssertCanCancelExitAsync(page);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FreeSubmission_PreservesAnotherTabsCheckoutForItsReturn(bool onboarding)
+    {
+        await using var context = await NewContextAsync(Browser, App, new());
+        var page = await PrepareAsync(context, onboarding);
+        await page.EvaluateAsync("""
+            async onboarding => {
+                localStorage.setItem('pendingPaymentInvoicePersistent', JSON.stringify({
+                    invoiceId:'upgrade-invoice', submissionId:'upgrade', submissionType:'result', accountEmail:'upgrade@example.test'
+                }));
+                const finish = onboarding ? finishFullApplicationSubmission : finishResultSubmission;
+                await finish({paymentRequired:false}, {applicantName:'Proof Review Test', accountEmail:'free@example.test', submissionId:'free'});
+            }
+            """, onboarding);
+        await page.Locator("#custom-alert-close").ClickAsync();
+        await page.WaitForURLAsync(url => new Uri(url).AbsolutePath == "/review");
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("free@example.test");
+        await Assertions.Expect(page.Locator("[data-step='payment']")).ToBeHiddenAsync();
+
+        var checkout = await context.NewPageAsync();
+        await checkout.RouteAsync("**/api/application/payment-status", route =>
+            route.FulfillAsync(new() { ContentType = "application/json", Body = """{"checkedInvoice":true,"isPaid":true}""" }));
+        await checkout.GotoAsync("/review?from=proof-upload");
+        await Assertions.Expect(checkout.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("upgrade@example.test");
+        await Assertions.Expect(checkout.Locator("[data-step='payment']")).ToHaveClassAsync("is-done");
+        Assert.Null(await checkout.EvaluateAsync<string?>("localStorage.getItem('pendingPaymentInvoicePersistent')"));
     }
 
     [Theory]
@@ -494,8 +690,8 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
             }
             """);
         await UploadAsync(page, [new() { Name = "notes.txt", MimeType = "text/plain", Buffer = [1, 2, 3] }]);
-        await Assertions.Expect(page.Locator("#custom-alert-message")).ToHaveTextAsync("Proof files must be images or PDFs.");
-        await page.Locator("#custom-alert-close").ClickAsync();
+        await Assertions.Expect(page.Locator("#proofUploadError")).ToHaveTextAsync("Proof files must be images or PDFs.");
+        await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
         await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
         Assert.False(await page.EvaluateAsync<bool>("window.__unexpectedProofPreparation"));
         Assert.Equal(original, await ReadSourcesAsync(page));
@@ -529,9 +725,13 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await Assertions.Expect(page.Locator("#proofPicInput")).ToBeEnabledAsync();
         await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
         await page.Locator("#nextButton").ClickAsync();
-        await Assertions.Expect(page.Locator(".proof-upload-notice")).ToContainTextAsync("could not be processed");
+        var problem = page.Locator("#proofUploadError");
+        await Assertions.Expect(problem).ToBeVisibleAsync();
+        await Assertions.Expect(problem).ToHaveTextAsync("Some proof files could not be processed. Please try them again as images or PDFs.");
+        await Assertions.Expect(page.Locator("#uploadProofButton")).ToBeFocusedAsync();
         Assert.Equal(original, await ReadSourcesAsync(page));
         await UploadAsync(page, await CreatePagesAsync(1));
+        await Assertions.Expect(problem).ToBeHiddenAsync();
 
         await page.Locator("#proofPicInput").SetInputFilesAsync(pdf);
         var requestedAgain = await retry.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -615,8 +815,8 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
             window.pdfjsLib = { getDocument: () => ({ promise: Promise.reject(new Error('Unreadable PDF')) }) };
             """);
         await UploadAsync(page, [new() { Name = "broken.pdf", MimeType = "application/pdf", Buffer = [1, 2, 3] }, files[1]]);
-        await Assertions.Expect(page.Locator("#custom-alert-message")).ToHaveTextAsync("Some proof files could not be processed. Please try them again as images or PDFs.");
-        await page.Locator("#custom-alert-close").ClickAsync();
+        await Assertions.Expect(page.Locator("#proofUploadError")).ToHaveTextAsync("Some proof files could not be processed. Please try them again as images or PDFs.");
+        await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
         var sources = await ReadSourcesAsync(page);
         Assert.Equal(2, sources.Length);
         Assert.Equal(original[0], sources[0]);
@@ -704,6 +904,25 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await page.WaitForFunctionAsync("() => !document.querySelector('#proofPicInput').disabled");
     }
 
+    [Fact]
+    public async Task ResultUpload_DoesNotAdoptAnotherAthletesReviewEmail()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await PrepareAsync(context, onboarding: false);
+        await context.RouteAsync("**/api/application/application", route => route.FulfillAsync(new()
+        {
+            ContentType = "application/json", Body = """{"success":true,"paymentRequired":false}"""
+        }));
+        await page.EvaluateAsync("sessionStorage.setItem('contactEmail', 'earlier@example.test')");
+        await UploadAsync(page, await CreatePagesAsync(1));
+        var request = await page.RunAndWaitForRequestAsync(() => page.Locator("#submitButton").ClickAsync(), "**/api/application/application");
+        using var payload = JsonDocument.Parse(request.PostData!);
+        Assert.Null(payload.RootElement.GetProperty("accountEmail").GetString());
+        await page.Locator("#custom-alert-close").ClickAsync();
+        await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("the email address you provided");
+        Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('contactEmailFor:Proof Review Test')"));
+    }
+
     [Theory]
     [InlineData(false, 1440, 900, 413)]
     [InlineData(true, 390, 844, 413)]
@@ -748,7 +967,7 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
         await Assertions.Expect(submit).ToBeEnabledAsync();
         await Assertions.Expect(submit).ToBeFocusedAsync();
         Assert.Equal(original, await page.EvaluateAsync<string[]>("proofPics"));
-        Assert.True(await WouldWarnOnExitAsync(page));
+        await AssertCanCancelExitAsync(page);
         if (onboarding)
         {
             await page.Locator("#backButton").ClickAsync();
@@ -759,6 +978,42 @@ public sealed class ProofReviewBrowserTests(PlaywrightBrowserFixture browserFixt
     }
 
     private static Task<string[]> ReadSourcesAsync(IPage page) => page.Locator("#proofImageContainer img").EvaluateAllAsync<string[]>("images => images.map(image => image.src)");
+
+    private static async Task AssertCanCancelExitAsync(IPage page)
+    {
+        var warned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async void CancelExit(object? sender, IDialog dialog)
+        {
+            await dialog.DismissAsync();
+            if (dialog.Type == "beforeunload") warned.TrySetResult();
+        }
+        page.Dialog += CancelExit;
+        try
+        {
+            // If tab storage is unavailable the link would lose these files.
+            await page.EvaluateAsync("""
+                () => {
+                    const set = Storage.prototype.setItem;
+                    Storage.prototype.setItem = function(key, value) {
+                        if (key === 'proofReload') throw new DOMException('Full', 'QuotaExceededError');
+                        set.call(this, key, value);
+                    };
+                    window.restoreStorage = () => { Storage.prototype.setItem = set; };
+                    const link = document.createElement('a');
+                    link.href = '/dashboard';
+                    document.body.append(link);
+                    link.click();
+                    link.remove();
+                }
+                """);
+            await warned.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            page.Dialog -= CancelExit;
+            await page.EvaluateAsync("restoreStorage()");
+        }
+    }
 
     private static Task<bool> WouldWarnOnExitAsync(IPage page) =>
         page.EvaluateAsync<bool>("!window.dispatchEvent(new Event('beforeunload', {cancelable:true}))");

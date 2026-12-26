@@ -57,8 +57,8 @@ public sealed class ApplyFeelBrowserTests(PlaywrightBrowserFixture browserFixtur
                 window.dropFixture();
             }
             """);
-        await Assertions.Expect(page.Locator("#custom-alert-message")).ToHaveTextAsync("Proof files must be images or PDFs.");
-        await page.Locator("#custom-alert-close").ClickAsync();
+        await Assertions.Expect(page.Locator("#proofUploadError")).ToHaveTextAsync("Proof files must be images or PDFs.");
+        await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
         Assert.True(await page.EvaluateAsync<bool>("""
             () => {
                 document.querySelector('#uploadProofButton').disabled = true;

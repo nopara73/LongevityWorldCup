@@ -101,7 +101,7 @@ internal sealed partial class PluginDirectory(PublicLeaderboardSnapshot snapshot
             if (group == null || selection.ActiveFilters.Count(f => f.Group == group) != 1)
                 throw new PluginInputException($"Filters conflict with {view.Name}. Use the ultimate view to combine categories in filters.");
         }
-        return (selection, Site + view.HtmlPath + QueryString.Create(query));
+        return (selection, Site + view.HtmlPath + QueryString.Create(query).Add("utm_source", "mcp"));
     }
 
     private static string FlagKey(string flag) => FlagCanonicalizer.Resolve(flag).Key;

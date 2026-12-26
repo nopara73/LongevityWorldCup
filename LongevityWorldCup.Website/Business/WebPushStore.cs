@@ -34,6 +34,8 @@ public sealed class WebPushStore
                     PRIMARY KEY (EventId, SubscriptionId),
                     FOREIGN KEY (SubscriptionId) REFERENCES WebPushSubscriptions(Id) ON DELETE CASCADE
                 );
+                CREATE INDEX IF NOT EXISTS IX_WebPushDeliveries_Pending
+                    ON WebPushDeliveries(EventId, NextAttemptAtUtc) WHERE Status = 'pending';
                 CREATE TABLE IF NOT EXISTS WebPushRevocations (Identity TEXT PRIMARY KEY, RevokedAtUtc TEXT NOT NULL);
                 """;
             cmd.ExecuteNonQuery();
@@ -178,16 +180,22 @@ public sealed class WebPushStore
         return Convert.ToInt32(cmd.ExecuteScalar()) != 0;
     });
 
-    internal IReadOnlyList<PushAnnouncement> Pending() => _db.Run(sqlite =>
+    internal IReadOnlyList<PushAnnouncement> Pending(DateTimeOffset? dueBy = null) => _db.Run(sqlite =>
     {
         using var cmd = sqlite.CreateCommand();
-        // Custom announcements still require explicit selection. Automatic announcements
-        // enter this queue only after the shared social eligibility policy accepts them.
+        // Filter before the batch limit. SQLite sorts unscheduled recipients (NULL) first.
+        // No pending recipients means the announcement needs preparation or finalization.
         cmd.CommandText = """
             SELECT e.Id, e.Text, e.VisibleOnWebsite, d.UpdatedAtUtc, d.RecordJson, e.Type
             FROM Events e JOIN SocialDeliveries d ON d.EventId = e.Id AND d.Platform = 'webpush'
-            WHERE d.Status = 'pending' ORDER BY e.OccurredAt LIMIT 20;
+            WHERE d.Status = 'pending' AND (@dueBy IS NULL OR COALESCE((
+                SELECT r.NextAttemptAtUtc FROM WebPushDeliveries r
+                WHERE r.EventId = d.EventId AND r.Status = 'pending'
+                ORDER BY r.NextAttemptAtUtc LIMIT 1
+            ), '') <= @dueBy)
+            ORDER BY e.OccurredAt, e.Id LIMIT 20;
             """;
+        cmd.Parameters.AddWithValue("@dueBy", dueBy is null ? DBNull.Value : Stamp(dueBy.Value));
         using var reader = cmd.ExecuteReader();
         var result = new List<PushAnnouncement>();
         while (reader.Read()) result.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2) != 0,

@@ -7,22 +7,37 @@ import JSZip from "jszip";
 
 const out = resolve("../.artifacts");
 const zip = await JSZip.loadAsync(readFileSync(resolve(out, "longevity-world-cup.zip")), {checkCRC32: true});
-const manifest = JSON.parse(await zip.file("plugin.json").async("string"));
-const extension = manifest.extensions["com.openai"];
+// Root plugin.json selects the portable parser, which rejects the required MCP auth extension.
+assert.equal(zip.file("plugin.json"), null);
+assert.equal(zip.file("mcp.json"), null);
+const manifest = JSON.parse(await zip.file(".codex-plugin/plugin.json").async("string"));
+assert.equal(manifest.skills, "./skills/");
+assert(zip.file("skills/world-cup/SKILL.md"));
+assert.equal(manifest.mcpServers, "./.mcp.json");
+assert.equal(manifest.interface.category, "Data & Analytics");
+const {capabilities} = manifest.interface;
+assert(Array.isArray(capabilities) && capabilities.length > 0 && capabilities.length <= 20);
+assert(capabilities.every(label => typeof label === "string" && label.trim() && label.length <= 120));
 for (const [name,limit] of Object.entries({displayName:30,shortDescription:30,longDescription:4000,developerName:80})) {
-    const text = extension.interface[name];
+    const text = manifest.interface[name];
     assert(text?.trim() && text.length <= limit, name + " is missing or too long");
 }
-const prompts = extension.interface.defaultPrompt;
+const prompts = manifest.interface.defaultPrompt;
 assert(prompts.length <= 3 && new Set(prompts).size === prompts.length);
 assert(prompts.every(p => p.length > 0 && p.length <= 128));
 for (const name of ["logo", "logoDark", "composerIcon", "composerIconDark"])
-    assert(zip.file(extension.interface[name].slice(2)));
-assert.equal(extension.review.test_cases.positive.length, 5);
-assert.equal(extension.review.test_cases.negative.length, 3);
-const server = JSON.parse(await zip.file("mcp.json").async("string")).mcpServers["world-cup"];
-assert.equal(server.url, "https://longevityworldcup.com/mcp");
-assert.deepEqual(server.extensions["com.openai"].auth, {type:"none"});
+    assert(zip.file(manifest.interface[name].slice(2)));
+const cases = manifest.extensions["com.openai"].review.test_cases;
+assert.equal(cases.positive.length, 5);
+assert.equal(cases.negative.length, 3);
+assert.deepEqual(JSON.parse(await zip.file(manifest.mcpServers.slice(2)).async("string")), {
+    mcpServers: {
+        "world-cup": {
+            url: "https://longevityworldcup.com/mcp",
+            extensions: {"com.openai": {auth: {type:"none"}}}
+        }
+    }
+});
 const policy = "skills/world-cup/references/proof-privacy.json";
 assert.equal(await zip.file(policy).async("string"), readFileSync(resolve("../LongevityWorldCup.Plugin", policy), "utf8"));
 assert(!Object.keys(zip.files).some(path => path.includes("process-athlete-applications")));
@@ -88,6 +103,13 @@ for (const [scale,unit] of [[1,"eAG mg/dL"],[18.018,"eAG mmol/L"]])
 const {urea, ...short} = converted;
 assert.deepEqual(run(short).bortz.missing,["urea"]);
 assert(Number.isFinite(run(short).pheno.biologicalAge));
+// A complete Amateur draw can be scored and ranked before any Pro-only values arrive.
+const amateur = Object.fromEntries(Object.entries(panel(base)).slice(0,10));
+const amateurScore = run(amateur);
+assert.deepEqual(amateurScore.pheno, run(panel(base)).pheno);
+assert.equal(amateurScore.bortz.missing.length, 13);
+assert.deepEqual(run({...amateur,age:undefined}).pheno.missing, ["age"]);
+assert.deepEqual(run({...amateur,crp:undefined}).pheno.missing, ["crp"]);
 for (const invalid of [[],[short,short],{birthDate:"invalid"},{wbc:[0,"10⁹/L"]},{albumin:[4.2,"?"]},{age:[true,"years"]}])
     assert(run(invalid,2).error);
 // Test the actual ZIP to catch stale coefficients, stray fields and unit drift.

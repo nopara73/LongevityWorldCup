@@ -15,7 +15,8 @@ public sealed record ApplicationSubmissionResponse(
     bool PaymentRequired,
     string? CheckoutLink,
     string? InvoiceId,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? PaymentUnavailable = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? PaymentUnavailable = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProfileImageId = null);
 
 public sealed class ApplicationSubmissionRetryStore
 {

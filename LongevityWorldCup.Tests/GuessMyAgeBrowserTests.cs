@@ -455,8 +455,10 @@ public sealed class GuessMyAgeBrowserTests(
         Assert.Empty(errors);
     }
 
-    [Fact]
-    public async Task GuessSubmission_EndpointCancelsOnReopenAndIsStaticUnderReducedMotion()
+    [Theory]
+    [InlineData(390, 844, 100)]
+    [InlineData(320, 480, 200)]
+    public async Task GuessSubmission_EndpointCancelsOnReopenAndIsStaticUnderReducedMotion(int width, int height, int textPercent)
     {
         var app = App;
         var browser = Browser;
@@ -465,7 +467,8 @@ public sealed class GuessMyAgeBrowserTests(
             BaseURL = app.BaseAddress.ToString(),
             Locale = "en-US",
             ReducedMotion = ReducedMotion.Reduce,
-            ViewportSize = new ViewportSize { Width = 390, Height = 844 }
+            IsMobile = textPercent > 100, HasTouch = textPercent > 100,
+            ViewportSize = new ViewportSize { Width = width, Height = height }
         });
         await BrowserTestApp.RouteExternalResourcesAsync(context);
 
@@ -527,9 +530,26 @@ public sealed class GuessMyAgeBrowserTests(
         await page.Clock.RunForAsync(2100);
         Assert.Equal(0, rickrollRequests);
 
+        if (textPercent != 100)
+            await page.AddStyleTagAsync(new() { Content = $"html {{ font-size: {textPercent}% !important }}" });
         await range.EvaluateAsync(
             "range => { range.value = range.max; range.dispatchEvent(new Event('input', { bubbles: true })); }");
-        await submit.EvaluateAsync("button => button.click()");
+        if (textPercent > 100)
+        {
+            // Reach Submit by scrolling, then use touch throughout the takeover.
+            var session = await context.NewCDPSessionAsync(page);
+            await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 2.5 });
+            var tap = await submit.EvaluateAsync<float[]>("""
+                button => {
+                    button.scrollIntoView({ block: 'end', inline: 'center', behavior: 'instant' });
+                    const r = button.getBoundingClientRect(), v = visualViewport;
+                    return [r.left + r.width / 2 - v.offsetLeft, r.top + r.height / 2 - v.offsetTop];
+                }
+                """);
+            await page.Touchscreen.TapAsync(tap[0], tap[1]);
+        }
+        else
+            await submit.EvaluateAsync("button => button.click()");
         var takeover = page.Locator("#gmaTrollfaceContainer");
         await takeover.WaitForAsync();
 
@@ -559,6 +579,14 @@ public sealed class GuessMyAgeBrowserTests(
 
         await page.Clock.RunForAsync(2000);
         Assert.Equal(0, await page.Locator(".gma-trollface-container").CountAsync());
+        await Assertions.Expect(range).ToBeFocusedAsync();
+        Assert.True(await page.Locator("#gmaBubble output").EvaluateAsync<bool>("""
+            number => {
+                const r = number.getBoundingClientRect(), v = visualViewport;
+                return r.width > 0 && r.left >= v.offsetLeft - 1 && r.right <= v.offsetLeft + v.width + 1
+                    && r.top >= v.offsetTop - 1 && r.bottom <= v.offsetTop + v.height + 1;
+            }
+            """), "The selected age should be readable when the browser blocks navigation.");
         Assert.False(await page.Locator("#athlete-profile").EvaluateAsync<bool>("element => element.inert"));
         Assert.False(await page.Locator("#guessAgeContainer").EvaluateAsync<bool>("element => element.inert"));
         Assert.Empty(errors);

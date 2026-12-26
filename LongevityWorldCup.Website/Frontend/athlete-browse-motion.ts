@@ -19,7 +19,7 @@
     if (!modal) return;
 
     type Source = { readonly row: HTMLElement; readonly slug: string; readonly at: number };
-    type CloseReturn = { scrollTop: number; returnFocusTo: HTMLElement | null };
+    type CloseReturn = { scrollTop: number; returnFocusTo: HTMLElement | null; sharedProfile: boolean };
     type Figure = { readonly prefix: string; readonly sign: string; readonly value: number; readonly decimals: number; readonly suffix: string };
     type Swipe = { readonly id: number; readonly x: number; readonly y: number; readonly t: number; dx: number; active: boolean; readonly profile: HTMLElement };
 
@@ -172,8 +172,12 @@
         // old percentage margins re-centered visible rows near the bottom,
         // especially when the phone rank rail made names wrap onto more lines.
         const head = row.closest("table")?.tHead;
+        // Only sticky headings can cover a row. A compact table keeps its
+        // column labels for screen readers, clipped beside the first link.
+        const stickyHead = head && getComputedStyle(head).position === "sticky";
         const bannerBottom = document.querySelector("header[role='banner']")?.getBoundingClientRect().bottom ?? 0;
         const coveredTop = Math.max(0, bannerBottom, ...Array.from(head?.querySelectorAll("th") ?? [])
+            .filter(cell => stickyHead || getComputedStyle(cell).position === "sticky")
             .map(cell => cell.getBoundingClientRect().bottom));
         // Native scroll anchoring may already have followed a reflow.
         // Unlock at that position, not the offset from before the resize.
@@ -187,16 +191,18 @@
     }
 
     function onClosing(state: CloseReturn): void {
-        clearMotion();
-        resetCounts();
+        // Read the locked board before the other close handlers remove the
+        // story ring, counts and any open profile controls.
         const slug = currentSlug();
-        const row = slug !== openerSlug ? findRow(slug) : null;
+        const row = state.sharedProfile || slug !== openerSlug ? findRow(slug) : null;
         if (row) {
             const link = row.querySelector<HTMLElement>("a.athlete-name") || row.querySelector<HTMLElement>("a.athlete-profile-link");
             if (shown(link)) state.returnFocusTo = link;
         }
         const target = row ?? state.returnFocusTo;
         if (shown(target)) state.scrollTop = bringRowIntoView(target) ?? state.scrollTop;
+        clearMotion();
+        resetCounts();
     }
 
     // A horizontal swipe drags the profile and steps on release.
@@ -612,7 +618,7 @@
         resetCounts();
         figuresFor = "";
     });
-    modal.addEventListener("athlete-dialog-closing", event => onClosing((event as CustomEvent<CloseReturn>).detail));
+    modal.addEventListener("athlete-dialog-closing", event => onClosing((event as CustomEvent<CloseReturn>).detail), true);
     modal.addEventListener("athlete-dialog-closed", clearMotion);
     modal.addEventListener("athlete-dialog-ready", () => playSafely(enterStep));
     observeContent();

@@ -558,7 +558,12 @@ public sealed class GuessMyAgeCelebrationBrowserTests(
                     window.positionGmaRevealBubble(bubble, actualAge);
                     return true;
                 };
-                HTMLCanvasElement.prototype.getContext = () => {
+                // Podium portraits may still be loading when the celebration starts.
+                const getContext = HTMLCanvasElement.prototype.getContext;
+                window.jackpotRendererAttempts = 0;
+                HTMLCanvasElement.prototype.getContext = function (...args) {
+                    if (!this.classList.contains('gma-exact-confetti-canvas')) return getContext.apply(this, args);
+                    window.jackpotRendererAttempts++;
                     throw new Error('Synthetic jackpot renderer failure');
                 };
                 const range = document.getElementById('gmaRange');
@@ -580,6 +585,7 @@ public sealed class GuessMyAgeCelebrationBrowserTests(
         Assert.True(await page.Locator("#guessAgeContainer").EvaluateAsync<bool>(
             "element => element.classList.contains('celebrate-exact') && !element.classList.contains('is-submitting')"));
         Assert.True(await page.Locator("#gmaRange").IsDisabledAsync());
+        Assert.Equal(1, await page.EvaluateAsync<int>("() => window.jackpotRendererAttempts"));
         Assert.Equal(0, await page.Locator(".gma-exact-jackpot, .gma-exact-confetti-canvas").CountAsync());
         Assert.False(await page.Locator("#modalProfilePic").EvaluateAsync<bool>("element => element.inert"));
         Assert.True(await page.EvaluateAsync<bool>(

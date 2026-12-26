@@ -43,14 +43,19 @@ public sealed class WorldCupPluginParityTests
             .ToDictionary(t => t!["name"]!.ToString(), t => t!["inputSchema"]!["properties"]!.AsObject());
         foreach (var tool in map.Values) Assert.Contains(tool, tools.Keys);
         Assert.Empty(tools["open_calculator"]);
-        Assert.Empty(tools["censor_proof"]);
-        var privacy = await Read(client, "censor_proof", new { });
+        Assert.DoesNotContain("censor_proof", tools.Keys);
+        Assert.Empty(tools["get_proof_redaction_guide"]);
+        var privacy = await Read(client, "get_proof_redaction_guide", new { });
+        Assert.True(JsonNode.DeepEquals(privacy, await Read(client, "censor_proof", new { })));
         Assert.Equal("https://longevityworldcup.com/plugin/censor", privacy["source"]!.ToString());
         Assert.Contains("December 31", privacy["rules"]!["identity"]!.ToString());
         Assert.Contains("QR codes", privacy["rules"]!["hide"]!.ToString());
-        var rejected = await Call(client, "censor_proof", new { file = "synthetic-private-input" });
-        Assert.True(rejected["isError"]!.GetValue<bool>());
-        Assert.DoesNotContain("synthetic-private-input", rejected.ToString());
+        foreach (var name in new[] { "get_proof_redaction_guide", "censor_proof" })
+        {
+            var rejected = await Call(client, name, new { file = "synthetic-private-input" });
+            Assert.True(rejected["isError"]!.GetValue<bool>());
+            Assert.DoesNotContain("synthetic-private-input", rejected.ToString());
+        }
         Assert.Equal(["clock", "difference"], tools["preview_rank"].Select(p => p.Key).Order());
         Assert.All(PluginDirectory.Sorts, key => Assert.Null(LeaderboardOrdering.Find(key)!.SourceKey));
         foreach (var input in new[] { "glucose", "age", "birthDate", "MediaContact", "Proofs", "albumin", "email" })
@@ -323,14 +328,15 @@ public sealed class WorldCupPluginParityTests
         Assert.Equal(summary["total"]!.GetValue<int>(), summary["pro"]!.GetValue<int>() + summary["amateur"]!.GetValue<int>());
         var pros = await Read(client, "get_field_summary", new { filters = "Women's,Pro", region = "Europe" });
         Assert.Equal(summary["pro"]!.GetValue<int>(), pros["total"]!.GetValue<int>());
-        var badges = await Read(client, "list_badges", new { search = "Podcast" });
-        var badge = Rows(badges).Single(r => r["label"]!.ToString() == "Podcast");
-        var holders = await Read(client, "get_badge_holders", new { label = "podcast", league = "Global" });
-        var podcasts = active.Where(a => a!["Badges"]?.AsArray().Any(b => b!["Label"]?.ToString() == "Podcast") == true)
+        Assert.Empty(Rows(await Read(client, "list_badges", new { search = "Podcast" })));
+        var badges = await Read(client, "list_badges", new { search = "First applicants" });
+        var badge = Rows(badges).Single(r => r["label"]!.ToString() == "First applicants");
+        var holders = await Read(client, "get_badge_holders", new { label = "first applicants", league = "Global" });
+        var firstApplicants = active.Where(a => a!["Badges"]?.AsArray().Any(b => b!["Label"]?.ToString() == "First applicants") == true)
             .Select(a => a!["AthleteSlug"]!.ToString()).ToHashSet();
-        Assert.Equal(podcasts.Count, badge["holders"]!.GetValue<int>());
-        Assert.Equal(podcasts.Count, holders["total"]!.GetValue<int>());
-        Assert.All(Rows(holders), a => Assert.Contains(Slug(a), podcasts));
+        Assert.Equal(firstApplicants.Count, badge["holders"]!.GetValue<int>());
+        Assert.Equal(firstApplicants.Count, holders["total"]!.GetValue<int>());
+        Assert.All(Rows(holders), a => Assert.Contains(Slug(a), firstApplicants));
         foreach (var invalid in new object[] { new { sort = "albumin" }, new { status = "archived", sort = "pace" }, new { offset = -1 } })
             Assert.True((await Call(client, "list_athletes", invalid))["isError"]!.GetValue<bool>());
     }

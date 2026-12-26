@@ -633,36 +633,6 @@
             outline-offset: 2px;
         }
 
-        /* About opens on the champion's silhouette, edge to edge under the cover. */
-        .documentation-page-about .documentation-document p:has(> img) {
-            display: block;
-            margin: 0 calc(-1 * var(--doc-pad));
-            padding: 0;
-            border: 0;
-            border-bottom: 1px solid var(--lwc-border, rgba(15, 23, 42, 0.12));
-            border-radius: 0;
-            background: none;
-        }
-
-        .documentation-page-about .documentation-document p > img {
-            width: 100%;
-            max-width: none;
-            max-height: none;
-            aspect-ratio: 16 / 9;
-            border-radius: 0;
-            object-fit: cover;
-            object-position: 50% 8%;
-        }
-
-        .documentation-page-about .documentation-document p:has(> img) + p {
-            margin: 0.85rem 0 0;
-            padding-left: 0.85rem;
-            border-left: 3px solid var(--lwc-accent, var(--primary-color));
-            color: var(--lwc-muted, #506176);
-            font-size: var(--lwc-type-sm, 0.875rem);
-            line-height: 1.5;
-        }
-
         /* History: dated entries on a rail, one marker per entry, the date in a
            pill above a short title. Announced entries are hollow. */
         .documentation-timeline {
@@ -1055,10 +1025,6 @@
                 padding: 0.4rem;
             }
 
-            .documentation-page-about .documentation-document p > img {
-                aspect-ratio: 4 / 3;
-            }
-
             .documentation-document .documentation-next {
                 margin-top: 2.75rem;
                 padding-top: 1.6rem;
@@ -1133,7 +1099,7 @@
         <article class="documentation-document">
 <div class="documentation-cover">
 <h1 id="privacy-policy">Privacy policy</h1>
-<p>This page explains how Longevity World Cup handles information related to the website and its Threads and Facebook integrations.</p>
+<p>This page explains how Longevity World Cup (LWC) handles information on the website, in the ChatGPT plugin and through its Threads and Facebook integrations.</p>
 </div>
 <h2 id="who-we-are" class="documentation-chapter"><span class="documentation-chapter-title">Who we are</span></h2>
 <p>Longevity World Cup operates the website at <a href="https://longevityworldcup.com/">longevityworldcup.com</a> and related social publishing workflows, including Threads and Facebook.</p>
@@ -1142,7 +1108,8 @@
 <p>Numbers you share in chat are processed by ChatGPT. The scoring script runs in the execution environment provided by your client. The alternative calculator card runs in your browser. Neither sends laboratory measurements to LWC’s plugin server. Keep names, dates of birth, identifiable health information, reports, proof and private links out of chat.</p>
 <p>For the Threads integration, the application uses the Threads app ID, Threads app secret, and Threads access token configured by the operator. For the Facebook integration, the application uses the Facebook app ID, Facebook app secret, Facebook page ID, and Facebook page access token configured by the operator. These credentials are used only to authenticate with the relevant Meta APIs and publish content on behalf of the connected Threads profile or Facebook Page.</p>
 <h2 id="how-the-data-is-used" class="documentation-chapter"><span class="documentation-chapter-title">How the data is used</span></h2>
-<p>We use plugin inputs to answer the requested lookup, check panel completeness or calculate a hypothetical placement. The plugin cannot enter you in the competition or change an account. We do not sell plugin data or use it for advertising.</p>
+<p>We use plugin inputs to answer the requested lookup, check panel completeness or calculate a hypothetical placement. The plugin cannot enter you in the competition or change an account. LWC does not sell plugin data or use it for advertising, profiling or model training. We do not send your plugin requests to Threads or Facebook.</p>
+<p>We also use technical connection data to operate the service, protect it against abuse and diagnose failures. Cloudflare processes requests on their way to our hosting provider. A request from ChatGPT can carry the IP address of the service making the call.</p>
 <p>The <a href="https://longevityworldcup.com/plugin/censor">proof editor</a> opens images and PDFs on your device. It does not upload them or save a browser draft. You choose what to hide and download a flattened image for each page. Check the results carefully. Names, medical information and other identifying details may remain visible. Keep both originals and downloads private.</p>
 <p>The Threads and Facebook integrations are used to:</p>
 <ul>
@@ -1153,10 +1120,13 @@
 <h2 id="what-data-is-not-used" class="documentation-chapter"><span class="documentation-chapter-title">What data is not used</span></h2>
 <p>The Threads and Facebook integrations are not intended as general user login systems. They are not designed to collect data from unrelated users or to process private social content beyond what is required for the connected Threads profile or Facebook Page to publish posts.</p>
 <h2 id="storage-and-retention" class="documentation-chapter"><span class="documentation-chapter-title">Storage and retention</span></h2>
-<p>The plugin server does not save a personal panel or application. If you choose to prepare results, the text file or copied block contains the selected measurements and units. It excludes your age, dates and identifiers. Keep it private and delete it when finished. The website reads the file in your browser and saves a local calculator draft just as it does for manual entry. Opening it does not submit an application. If you apply on LWC, we retain submitted materials for review and competition records for the history of the sport. Contact us below for access, correction or deletion.</p>
+<p>We count successful MCP calls by day, tool and broad client category. These totals contain no tool inputs, results or user identifiers. Some links include a shared MCP label so we can measure website visits and application progress from those links. We cannot match an individual tool call to an application using these counts.</p>
+<p>The plugin processes tool inputs for the current request without saving them to an LWC account or database. Our web server keeps access logs for about 14 days, rotating them daily. They record the connecting IP address, time, request method and URL, response status and size, referring page and client software when available. They exclude the request body containing tool inputs. Keep personal information out of URLs.</p>
+<p>You can calculate a score without requesting a rank preview. If you choose to prepare results, the text file or copied block contains the selected measurements and units. It excludes your age, dates and identifiers. Keep it private and delete it when finished. The website reads the file in your browser and saves a local calculator draft just as it does for manual entry. Clear the site's data in your browser to remove local drafts. Opening a file does not submit an application.</p>
+<p>If you apply on LWC, we retain submitted materials for review and competition records for the history of the sport. Contact us below for access, correction or deletion.</p>
 <p>Configured API credentials may be stored by the Longevity World Cup operator in local or server configuration files required for the website to function. They are retained only for as long as needed to operate and maintain the integration.</p>
 <h2 id="third-party-services" class="documentation-chapter"><span class="documentation-chapter-title">Third-party services</span></h2>
-<p>ChatGPT handles conversations, generated files, script inputs and tool results under <a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noopener noreferrer">OpenAI’s privacy policy</a>. Read the <a href="https://longevityworldcup.com/plugin/terms">plugin terms</a> or <a href="https://longevityworldcup.com/plugin/support">get support</a>.</p>
+<p>ChatGPT handles conversations, generated files, script inputs and tool results under <a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noopener noreferrer">OpenAI’s privacy policy</a>. Use ChatGPT’s data controls to manage your conversations. <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">Cloudflare’s privacy policy</a> explains how it handles network data. Read the <a href="https://longevityworldcup.com/plugin/terms">plugin terms</a> or <a href="https://longevityworldcup.com/plugin/support">get support</a>.</p>
 <p>The Threads and Facebook integrations depend on Meta and the relevant Meta APIs. Use of Threads and Facebook is also subject to Meta's own terms and privacy practices.</p>
 <section class="documentation-next">
 <h2 id="contact">Contact</h2>

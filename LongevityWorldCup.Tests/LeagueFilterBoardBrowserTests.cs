@@ -266,7 +266,7 @@ public sealed class LeagueFilterBoardBrowserTests(PlaywrightBrowserFixture brows
                 return parseFloat(getComputedStyle(document.documentElement).fontSize);
             }
             """);
-        foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+        foreach (var delta in condition.BoundaryOffsets)
         {
             var width = condition.Value * root + delta;
             var result = await page.EvaluateAsync<double[]>("""

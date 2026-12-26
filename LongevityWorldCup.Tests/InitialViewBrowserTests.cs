@@ -99,7 +99,6 @@ public sealed class InitialViewBrowserTests(PlaywrightBrowserFixture browserFixt
             var title = page.Locator(selector);
             Assert.True(!await title.IsVisibleAsync() || (await title.TextContentAsync())?.Trim() == expected,
                 "The first painted title must belong to the requested task.");
-            await CaptureAsync(page, path, width, "loading");
             release.TrySetResult();
             await Assertions.Expect(title).ToHaveTextAsync(expected);
             await Assertions.Expect(title).ToBeVisibleAsync();
@@ -110,7 +109,6 @@ public sealed class InitialViewBrowserTests(PlaywrightBrowserFixture browserFixt
             }
             if (path.StartsWith("/review"))
                 await Assertions.Expect(page.Locator("#contactEmailPlaceholder")).ToHaveTextAsync("firstpaint@example.test");
-            await CaptureAsync(page, path, width, "ready");
         }
         finally { release.TrySetResult(); }
     }
@@ -184,7 +182,6 @@ public sealed class InitialViewBrowserTests(PlaywrightBrowserFixture browserFixt
                 await Assertions.Expect(page.Locator(".join-amateur-entry-cell")).ToContainTextAsync("free");
             if (path == "/play" && await page.Locator("#playStartPanel").IsVisibleAsync())
                 await Assertions.Expect(page.Locator(".play-menu-actions button").First).ToContainTextAsync("I'm already an athlete");
-            await CaptureAsync(page, path, width, "loading");
             release.TrySetResult();
             await Assertions.Expect(page.Locator(panel)).ToBeVisibleAsync();
             if (path.StartsWith("/join"))
@@ -196,7 +193,6 @@ public sealed class InitialViewBrowserTests(PlaywrightBrowserFixture browserFixt
                 await Assertions.Expect(page.Locator(".play-menu-actions button").First).ToContainTextAsync("I'm already an athlete");
             if (path == "/dashboard")
                 await Assertions.Expect(page.Locator("#athleteDashboardTitle")).ToHaveTextAsync("Michael Lustgarten");
-            await CaptureAsync(page, path, width, "ready");
         }
         finally { release.TrySetResult(); }
     }
@@ -602,12 +598,4 @@ public sealed class InitialViewBrowserTests(PlaywrightBrowserFixture browserFixt
 
     private static Task NextPaintAsync(IPage page)
         => page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-
-    private static async Task CaptureAsync(IPage page, string path, int width, string state)
-    {
-        var directory = Path.Combine(FindRepositoryRoot(), ".artifacts", "initial-view-audit");
-        Directory.CreateDirectory(directory);
-        var name = path.Trim('/').Replace('?', '-').Replace('=', '-');
-        await page.ScreenshotAsync(new() { Path = Path.Combine(directory, $"{name}-{width}-{state}.png"), FullPage = true });
-    }
 }

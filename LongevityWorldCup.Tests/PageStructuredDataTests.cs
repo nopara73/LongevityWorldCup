@@ -1,7 +1,9 @@
+using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using LongevityWorldCup.Website.Business;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -10,6 +12,41 @@ namespace LongevityWorldCup.Tests;
 [Collection(HttpTestCollections.ReadOnly)]
 public sealed class PageStructuredDataTests(TestWebApplicationFactory factory)
 {
+    [Fact]
+    public async Task Home_AdvertisesFinalServiceUrlsWithoutASingleItemBreadcrumb()
+    {
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var graph = ReadGraph(await client.GetStringAsync("/"));
+        var offers = Single(graph, "Service").GetProperty("hasOfferCatalog").GetProperty("itemListElement");
+        var urls = offers.EnumerateArray().Select(item => item.GetProperty("itemOffered").GetProperty("url").GetString()).ToArray();
+        Assert.Contains("https://longevityworldcup.com/swagger/index.html", urls);
+        foreach (var url in urls)
+        {
+            using var response = await client.GetAsync(url);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+        Assert.DoesNotContain(graph, node => Type(node) == "BreadcrumbList");
+    }
+
+    [Theory]
+    [InlineData("/athlete/ron-lugbill", "Ron Lugbill")]
+    [InlineData("/athlete/ron-lugbill?ctx=pheno", "Ron Lugbill")]
+    [InlineData("/league/mens?view=bortz", "Men's League")]
+    [InlineData("/flag/hungary?filters=Amateur", "Leaderboard: Hungary")]
+    [InlineData("/privacy", "Privacy Policy")]
+    [InlineData("/contribute", "Contribute")]
+    [InlineData("/swagger/index.html", "Longevity World Cup Public API")]
+    public async Task Breadcrumb_NamesTheCanonicalDestination(string path, string label)
+    {
+        using var client = factory.CreateClient();
+        var graph = ReadGraph(await client.GetStringAsync(path));
+        var items = Single(graph, "BreadcrumbList").GetProperty("itemListElement");
+        Assert.Equal(2, items.GetArrayLength());
+        Assert.Equal("https://longevityworldcup.com/", items[0].GetProperty("item").GetString());
+        Assert.Equal("https://longevityworldcup.com" + path.Split('?')[0], items[1].GetProperty("item").GetString());
+        Assert.Equal(label, items[1].GetProperty("name").GetString());
+    }
+
     [Theory]
     [InlineData("/athlete/ron-lugbill")]
     [InlineData("/athlete/ron-lugbill?ctx=pheno&source=test")]
@@ -103,6 +140,25 @@ public sealed class PageStructuredDataTests(TestWebApplicationFactory factory)
         var bortz = Single(ReadGraph(await client.GetStringAsync("/league/bortz")), "ItemList");
         Assert.NotEqual(direct.GetProperty("@id").GetString(), overridden.GetProperty("@id").GetString());
         Assert.Equal(bortz.GetProperty("itemListElement").GetRawText(), overridden.GetProperty("itemListElement").GetRawText());
+    }
+
+    [Theory]
+    [InlineData("/flag/korea-south?view=pheno")]
+    [InlineData("/flag/vive-in-harmonia-diu-vive?view=pheno")]
+    [InlineData("/leaderboard?filters=korea%20south,Men%27s")]
+    public async Task FlagNamesWithCommas_PreserveTheRankingAtGeneratedUrls(string path)
+    {
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var html = await client.GetStringAsync(path);
+        var list = Single(ReadGraph(html), "ItemList");
+        var ranking = list.GetProperty("itemListElement").GetRawText();
+        var targets = new[] { list.GetProperty("url").GetString()!, LeaderboardSharePreviewTests.Meta(html, "og:url") };
+        foreach (var url in targets)
+        {
+            var linked = Single(ReadGraph(await client.GetStringAsync(url)), "ItemList");
+            Assert.Equal(list.GetProperty("@id").GetString(), linked.GetProperty("@id").GetString());
+            Assert.Equal(ranking, linked.GetProperty("itemListElement").GetRawText());
+        }
     }
 
     [Fact]

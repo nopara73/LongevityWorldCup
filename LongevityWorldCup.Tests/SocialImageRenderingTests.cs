@@ -68,6 +68,31 @@ public sealed class SocialImageRenderingTests(TestWebApplicationFactory sharedFa
     }
 
     [Fact]
+    public async Task AnnouncementPng_KeepsPreviousRenditionsAndReusesIdenticalBytes()
+    {
+        var images = sharedFactory.Services.GetRequiredService<CustomEventImageService>();
+        var id = Guid.NewGuid().ToString("N");
+        const string announcement = "Season update\n[mention](test_athlete) made the podium.";
+        var first = await images.RenderAsync(id, announcement, _ => "Sample Athlete");
+        Assert.NotNull(first);
+        var original = await File.ReadAllBytesAsync(first.Value.FullPath);
+        var next = await images.RenderAsync(id, announcement, _ => "@sample");
+        Assert.NotNull(next);
+        Assert.NotEqual(first.Value.PublicUrl, next.Value.PublicUrl);
+        Assert.Equal(original, await File.ReadAllBytesAsync(first.Value.FullPath));
+        Assert.Equal(first, await images.RenderAsync(id, announcement, _ => "Sample Athlete"));
+
+        using var client = sharedFactory.CreateClient();
+        foreach (var asset in new[] { first.Value, next.Value })
+        {
+            var bytes = await File.ReadAllBytesAsync(asset.FullPath);
+            var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+            Assert.Equal($"https://longevityworldcup.com/generated/custom-events/{id}-{hash}.png", asset.PublicUrl);
+            Assert.Equal(bytes, await client.GetByteArrayAsync(new Uri(asset.PublicUrl).AbsolutePath));
+        }
+    }
+
+    [Fact]
     public async Task InstagramImages_AreImmutableJpegsWithinThePublishingLimits()
     {
         var images = sharedFactory.Services.GetRequiredService<InstagramImageService>();

@@ -29,14 +29,24 @@ public sealed class CrowdAgeGuessRateLimiter
         DateTimeOffset nowUtc,
         out TimeSpan retryAfter)
     {
+        using var reservation = TryReserve(clientIdentifier, athleteSlug, profileImageId, nowUtc, out retryAfter);
+        reservation?.Commit();
+        return reservation is not null;
+    }
+
+    internal Reservation? TryReserve(
+        string clientIdentifier,
+        string athleteSlug,
+        string profileImageId,
+        DateTimeOffset nowUtc,
+        out TimeSpan retryAfter)
+    {
         retryAfter = TimeSpan.Zero;
 
         if (string.IsNullOrWhiteSpace(clientIdentifier))
             clientIdentifier = "unknown";
-        if (string.IsNullOrWhiteSpace(athleteSlug))
-            return false;
-        if (string.IsNullOrWhiteSpace(profileImageId))
-            return false;
+        if (string.IsNullOrWhiteSpace(athleteSlug) || string.IsNullOrWhiteSpace(profileImageId))
+            return null;
 
         var key = BuildKey(clientIdentifier, athleteSlug, profileImageId);
 
@@ -49,11 +59,28 @@ public sealed class CrowdAgeGuessRateLimiter
             if (_acceptedUntilByKey.TryGetValue(key, out var acceptedUntil) && acceptedUntil > nowUtc)
             {
                 retryAfter = acceptedUntil - nowUtc;
-                return false;
+                return null;
             }
 
-            _acceptedUntilByKey[key] = nowUtc.Add(_window);
-            return true;
+            var until = nowUtc.Add(_window);
+            _acceptedUntilByKey[key] = until;
+            return new Reservation(this, key, until);
+        }
+    }
+
+    internal sealed class Reservation(CrowdAgeGuessRateLimiter owner, string key, DateTimeOffset until) : IDisposable
+    {
+        private bool _committed;
+
+        public void Commit() => _committed = true;
+
+        public void Dispose()
+        {
+            if (_committed) return;
+            // An expired reservation may already have been replaced by a different vote.
+            lock (owner._lock)
+                if (owner._acceptedUntilByKey.TryGetValue(key, out var current) && current == until)
+                    owner._acceptedUntilByKey.Remove(key);
         }
     }
 

@@ -33,6 +33,8 @@ LWC-Recovery-*.zip
 
 # Generated website assets
 /LongevityWorldCup.Website/wwwroot/js/
+/LongevityWorldCup.Website/wwwroot/versioned/
+/LongevityWorldCup.Website/wwwroot/error/50[234].html
 /LongevityWorldCup.Website/wwwroot/css/athlete-dialog/
 /LongevityWorldCup.Website/wwwroot/css/documentation-reading.css
 /LongevityWorldCup.Website/wwwroot/generated/

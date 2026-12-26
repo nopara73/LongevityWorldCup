@@ -33,6 +33,8 @@ public sealed class AiReferralReportingTests : IDisposable
     [InlineData("google.com", "perplexity", "perplexity", "campaign")]
     [InlineData("claude.ai", "newsletter", "claude", "referrer")]
     [InlineData(null, "lechat", "mistral", "campaign")]
+    [InlineData("chatgpt.com", "MCP", "mcp", "campaign")]
+    [InlineData(null, "mcp-directory", null, null)]
     [InlineData("evilchatgpt.com", null, null, null)]
     [InlineData("chatgpt.com.evil.test", null, null, null)]
     [InlineData("random.chatgpt.com", null, null, null)]
@@ -73,6 +75,40 @@ public sealed class AiReferralReportingTests : IDisposable
             Assert.Null(e.FirstUtmSource);
         });
         Assert.Equal(source == "ai" ? 1 : 0, report.AiReferrals.Totals.Visits);
+    }
+
+    [Fact]
+    public async Task TaggedMcpVisitCarriesThroughToFullApplicationOnly()
+    {
+        await Record("entry", "site_page_viewed", host: "chatgpt.com", tag: "mcp", landing: "/pheno-age");
+        await Record("entry", "calculator_result_generated");
+        await Record("entry", "application_started");
+        await Accepted("entry", "full-application");
+        await Record("update", "site_page_viewed", tag: "mcp");
+        await Accepted("update", "result-upload");
+        await Record("untagged", "site_page_viewed", host: "chatgpt.com");
+        var report = (await Read(source: "ai:mcp")).AiReferrals;
+        var provider = Assert.Single(report.Providers);
+        Assert.Equal("mcp", provider.Key);
+        Assert.Equal(2, provider.Visits);
+        Assert.Equal(1, provider.CalculatorResults);
+        Assert.Equal(1, provider.ApplicationStarts);
+        Assert.Equal(1, provider.Applications);
+        Assert.Equal(0.5, provider.VisitToApplicationRate);
+        Assert.Empty(report.McpUsage.ByDay);
+    }
+
+    [Fact]
+    public async Task McpCountsSurviveFlushesAndRestartWithoutBrowserEvents()
+    {
+        Parallel.For(0, 500, _ => _service.CountMcpCall("get_standings", null));
+        Assert.Equal(500, (await Read()).AiReferrals.McpUsage.Totals.Other);
+        _service.CountMcpCall("get_standings", "unknown");
+        await _service.StopAsync(default);
+        var restarted = new SiteStatisticsService(_database, NullLogger<SiteStatisticsService>.Instance);
+        var report = await restarted.GetDashboardAsync(new());
+        Assert.Equal(501, Assert.Single(report.AiReferrals.McpUsage.ByTool).Other);
+        Assert.Empty(report.Events);
     }
 
     [Fact]

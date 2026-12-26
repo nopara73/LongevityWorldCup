@@ -522,3 +522,34 @@
         transform: none;
     }
 }
+
+/* ===== A file that cannot be used: the sheet and the control that picked it are marked ===== */
+.proof-upload-start .flow-action[aria-invalid="true"] {
+    border-color: var(--lwc-danger) !important;
+    box-shadow: 0 0 0 3px var(--lwc-danger-soft) !important;
+}
+
+.proof-upload-start .flow-action[aria-invalid="true"]:focus-visible {
+    outline-color: var(--lwc-danger) !important;
+}
+
+/* One line for each reason. */
+/* The sentence wraps to its button, so it never widens the docked toolbar. */
+.proof-upload-start .upload-problem:not(:empty) {
+    width: 0;
+    min-width: 100%;
+    margin: var(--lwc-space-1) 0 0;
+    white-space: pre-line;
+}
+
+@media not ((max-height: 480px) and (orientation: landscape)) {
+    :root body:not(.proof-desk-dragging) .proof-upload-main .proof-upload-start:has(.upload-problem:not(:empty)) {
+        border-color: var(--lwc-danger);
+    }
+
+    :root body:not(.proof-desk-dragging, .proof-upload-has-proofs, .proof-upload-preparing) .proof-upload-main .proof-upload-start:has(.upload-problem:not(:empty)) {
+        background:
+            radial-gradient(90% 70% at 50% 100%, var(--lwc-danger-soft), transparent 72%),
+            var(--lwc-surface);
+    }
+}

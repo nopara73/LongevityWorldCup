@@ -3,7 +3,6 @@
    IMPORTANT:
    - Competitive + editorial badges are rendered ONLY if the server includes them in athlete.Badges.
    - No client-side fallbacks for
-   Podcast
    First applicants
    Season badges (S25, S26, ...)
    Pregnancy
@@ -73,7 +72,6 @@ interface RenderedBadgeItem {
     readonly order: number;
     readonly searchText: string;
     readonly ariaLabel?: string;
-    readonly nameLink?: boolean;
     readonly html: string;
 }
 
@@ -89,11 +87,12 @@ function canonicalizeBadgeLabel(label: unknown): string {
 
     const aliases: Readonly<Record<string, string>> = {
         'Age Reduction': 'Age reduction',
-        'Chronological Age - Oldest': 'Chronological age - oldest',
-        'Chronological Age - Youngest': 'Chronological age - youngest',
-        'PhenoAge - Lowest': 'Pheno Age - lowest',
+        'Chronological Age - Oldest': 'Chronological age – oldest',
+        'Chronological Age - Youngest': 'Chronological age – youngest',
+        'PhenoAge - Lowest': 'Pheno Age – lowest',
+        'PhenoAge - lowest': 'Pheno Age – lowest',
         'PhenoAge Best Improvement': 'Pheno Age best improvement',
-        'Bortz Age - Lowest': 'Bortz Age - lowest',
+        'Bortz Age - Lowest': 'Bortz Age – lowest',
         'Bortz Age Best Improvement': 'Bortz Age best improvement',
         'Pheno Pace of Aging': 'Pheno pace of aging',
         'Bortz Pace of Aging': 'Bortz pace of aging',
@@ -104,6 +103,7 @@ function canonicalizeBadgeLabel(label: unknown): string {
         'Crowd - Age Gap (Chrono−Crowd)': 'Crowd – age gap (chrono−crowd)',
         'Crowd Age - lowest': 'Crowd Age – lowest',
         'Crowd Age - Lowest': 'Crowd Age – lowest',
+        'Crowd - Lowest Crowd Age': 'Crowd Age – lowest',
         'Crowd - lowest crowd age': 'Crowd Age – lowest',
         'First Applicants': 'First applicants',
         'Perfect Application': 'Perfect application'
@@ -352,10 +352,9 @@ function pickClickUrl(b: ServerBadge, athlete?: BadgeAthlete | null): string | n
             return slug ? `/league/${slug}` : null;
         }
     }
-    if (label === 'Podcast') {
-        const podcastLink = (athlete && (athlete.podcastLink || athlete.PodcastLink)) || null;
-        if (!podcastLink) return null;
-        return window.normalizeWebUrl(String(podcastLink));
+    // Historical podcast Events still link to the archived conversation.
+    if (label === 'Podcast' && athlete?.ProUpgradeStoryId) {
+        return `/stories#story/${encodeURIComponent(athlete.ProUpgradeStoryId)}`;
     }
     return null;
 }
@@ -665,7 +664,7 @@ function makeTooltipFromServerBadge(
 }
 
 /* -------------------------------------------------
-   ORDERING — match legacy: link → podcast → neutrals → medals
+   ORDERING — link → neutrals → medals
    ------------------------------------------------- */
 function computeOrder(b: ServerBadge): number {
     const label = getLabel(b);
@@ -692,7 +691,6 @@ function computeOrder(b: ServerBadge): number {
         return base + micro;
     }
 
-    if (label === 'Podcast') return 1.10;
     if (label === 'Chronological age – oldest') return 1.11;
     if (label === 'Chronological age – youngest') return 1.12;
     if (label === 'First applicants') return 1.13;
@@ -753,6 +751,7 @@ function rarityAttr(b: ServerBadge): string {
 // Build one server badge bubble HTML
 function describeServerBadge(b: ServerBadge, athlete: BadgeAthlete): RenderedBadgeItem | null {
     const label = getLabel(b);
+    if (label === 'Podcast') return null; // Cached pre-migration roster.
     const year = getSeasonBadgeYear(label);
     if (year !== null) {
         const place = getPlace(b);
@@ -760,20 +759,18 @@ function describeServerBadge(b: ServerBadge, athlete: BadgeAthlete): RenderedBad
     }
     const tooltip = makeTooltipFromServerBadge(b, athlete);
     const url = pickClickUrl(b, athlete);
-    const podcast = label === 'Podcast';
-    const ariaLabel = url ? tooltip + (podcast ? '. Open podcast' : '. Open league') : tooltip;
+    const ariaLabel = url ? tooltip + '. Open league' : tooltip;
     return {
         order: computeOrder(b),
         searchText: tooltip,
         ariaLabel,
-        nameLink: podcast && !!url,
         get html() {
-            const className = `badge-class ${getBadgeFamilyClass(b)}${podcast ? ' badge-podcast' : ''}`;
+            const className = `badge-class ${getBadgeFamilyClass(b)}`;
             const title = escapeAttr(tooltip);
             const attrs = `title="${title}" style="${styleWithBadgeVars(pickBackgroundForServerBadge(b))}"${rarityAttr(b)}`;
             const icon = `<i class="fa ${pickIconForServerBadge(b)}" aria-hidden="true"></i>`;
             return url
-                ? `<a class="${className} badge-clickable" href="${escapeAttr(url)}"${podcast ? ' target="_blank" rel="noopener"' : ''} aria-label="${escapeAttr(ariaLabel)}" ${attrs}>${icon}</a>`
+                ? `<a class="${className} badge-clickable" href="${escapeAttr(url)}" aria-label="${escapeAttr(ariaLabel)}" ${attrs}>${icon}</a>`
                 : `<span class="${className} badge-explained" role="button" aria-haspopup="dialog" tabindex="0" aria-label="${title}" ${attrs}>${icon}</span>`;
         }
     };
@@ -808,8 +805,7 @@ function describeAthleteBadges(athlete: BadgeAthlete, separateNameLinks: boolean
     serverBadges.forEach(b => {
         const item = describeServerBadge(b, athlete);
         if (!item) return;
-        const isNameLink = separateNameLinks && item.nameLink;
-        (isNameLink ? nameLinks : items).push(item);
+        items.push(item);
     });
 
     const chrono = athlete.chronologicalAge ?? athlete.ChronoAge;
@@ -1192,10 +1188,10 @@ function placeBadgeTip(tip: HTMLElement, badge: HTMLElement): void {
     const belowRoom = bottomEdge - belowTop - edge;
     const below = tipRect.height > aboveRoom && belowRoom > aboveRoom;
     const room = below ? belowRoom : aboveRoom;
-    // A keyboard, bottom inset or clipped profile can leave more room beside the badge.
+    // A short viewport can leave more room beside the badge, including at page zoom.
     const deviceLimitsBottom = bottomEdge < view.bottom
         || (window.visualViewport?.height ?? window.innerHeight) < window.innerHeight - 0.5;
-    if ((frame || deviceLimitsBottom) && badgeTipMode === 'card' && tipRect.height > room) {
+    if (badgeTipMode === 'card' && tipRect.height > room) {
         const rightSpace = rightEdge - rect.right - gap;
         const leftSpace = rect.left - gap - leftEdge;
         const onRight = rightSpace >= tipRect.width || (leftSpace < tipRect.width && rightSpace >= leftSpace);

@@ -13,6 +13,37 @@
         homeLink.setAttribute('aria-current', 'page');
     }
 
+    // The server supplies the link only when configured. Highlights has the live
+    // switch, other pages can use its last confirmed state without starting push.
+    if (document.querySelector('.footer-push-link') && window.isSecureContext && 'serviceWorker' in navigator
+        && 'PushManager' in window && 'Notification' in window && window.top === window.self) {
+        const toggle = document.getElementById('webPushToggle');
+        function markPushLinks() {
+            const permission = Notification.permission;
+            let on = toggle?.getAttribute('aria-pressed') === 'true';
+            if (!toggle) {
+                try { on = localStorage.getItem('lwcPush') === 'on'; } catch { /* Storage can be unavailable. */ }
+            }
+            // The site menu clones the footer on first open.
+            document.querySelectorAll('.footer-push-link').forEach(link => {
+                link.hidden = !!toggle?.hidden;
+                link.classList.toggle('is-on', permission === 'granted' && on);
+                const icon = link.querySelector('i');
+                icon.classList.toggle('fa-bell', permission !== 'denied');
+                icon.classList.toggle('fa-bell-slash', permission === 'denied');
+            });
+        }
+        markPushLinks();
+        if (toggle) window.lwcMarkPushLinks = markPushLinks;
+        else {
+            window.addEventListener('storage', event => {
+                if (event.key === 'lwcPush' || event.key === null) markPushLinks();
+            });
+            window.addEventListener('pageshow', event => { if (event.persisted) markPushLinks(); });
+            document.addEventListener('visibilitychange', () => { if (!document.hidden) markPushLinks(); });
+        }
+    }
+
     const footer = document.querySelector('.footer');
     // The dialog clones the footer on first open. Handle both before the menu
     // closes on navigation, and leave the support link usable without clipboard access.

@@ -18,7 +18,7 @@ public sealed class AthleteDialogLinkBrowserTests(
     [InlineData("/", "httpbin.org/profile", "https://httpbin.org/profile")]
     [InlineData("/", "//example.com/profile", "https://example.com/profile")]
     [InlineData("/about", "HTTPS://EXAMPLE.COM/profile", "https://example.com/profile")]
-    public async Task PersonalAndPodcastLinks_PreserveTheirDestinationAcrossAllRenderers(
+    public async Task PersonalLinks_PreserveTheirDestinationAcrossAllRenderers(
         string path, string link, string expectedHref)
     {
         await using var context = await NewContextAsync(Browser, App, width: 1100, height: 760);
@@ -30,7 +30,6 @@ public sealed class AthleteDialogLinkBrowserTests(
             foreach (var athlete in athletes.OfType<JsonObject>())
             {
                 athlete["PersonalLink"] = link;
-                athlete["PodcastLink"] = link;
                 athlete["Badges"] = new JsonArray(new JsonObject { ["BadgeLabel"] = "Podcast" });
             }
             await route.FulfillAsync(new RouteFulfillOptions
@@ -45,10 +44,11 @@ public sealed class AthleteDialogLinkBrowserTests(
         await AssertSharedDialogInstalledAsync(page);
         if (path == "/")
         {
-            await page.WaitForSelectorAsync(".podium-podcast-link");
+            await page.WaitForSelectorAsync(".podium-personal-link");
+            await Assertions.Expect(page.Locator(".podium-podcast-link")).ToHaveCountAsync(0);
             await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
             await Assertions.Expect(page.Locator(".leaderboard .badge-section :is(.badge-personal, .badge-podcast)")).ToHaveCountAsync(0);
-            var links = await page.Locator(".podium-personal-link, .podium-podcast-link, .leaderboard .athlete-name-links a").AllAsync();
+            var links = await page.Locator(".podium-personal-link, .leaderboard .athlete-name-links a").AllAsync();
             Assert.NotEmpty(links);
             foreach (var rendered in links)
                 Assert.Equal(expectedHref, await rendered.GetAttributeAsync("href"));
@@ -68,7 +68,6 @@ public sealed class AthleteDialogLinkBrowserTests(
             var michael = athletes.OfType<JsonObject>().Single(athlete =>
                 athlete["AthleteSlug"]!.GetValue<string>() == "michael_lustgarten");
             michael["PersonalLink"] = "https://example.com/personal";
-            michael["PodcastLink"] = "https://example.com/podcast";
             michael["Badges"] = new JsonArray(new[]
             {
                 "Podcast", "First applicants", "Pregnancy", "Host", "Perfect application", "≥2 submissions"
@@ -79,7 +78,7 @@ public sealed class AthleteDialogLinkBrowserTests(
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         var row = page.Locator(".leaderboard tbody tr[data-athlete-name]")
             .Filter(new() { Has = page.Locator(".athlete-name", new() { HasText = "Michael Lustgarten" }) });
-        await Assertions.Expect(row.Locator(".athlete-identity .athlete-name-links a")).ToHaveCountAsync(2);
+        await Assertions.Expect(row.Locator(".athlete-identity .athlete-name-links a")).ToHaveCountAsync(1);
         await Assertions.Expect(row.Locator(".badge-section > .badge-class")).ToHaveCountAsync(4);
         await Assertions.Expect(row.Locator(".badge-overflow-count")).ToHaveTextAsync("+2");
         await Assertions.Expect(row.Locator(".badge-section :is(.badge-personal, .badge-podcast)")).ToHaveCountAsync(0);
@@ -92,13 +91,13 @@ public sealed class AthleteDialogLinkBrowserTests(
             Assert.Null(await link.GetAttributeAsync("aria-describedby"));
             await Assertions.Expect(page.Locator(".badge-tip")).ToHaveAttributeAsync("aria-hidden", "true");
         }
-        await page.Locator("#athleteSearch").FillAsync("podcast");
+        await page.Locator("#athleteSearch").FillAsync("personal page");
         await Assertions.Expect(row).ToBeVisibleAsync();
         await page.Locator(".clear-icon").ClickAsync();
         await row.Locator(".athlete-name").FocusAsync();
         await page.Keyboard.PressAsync("Enter");
         await WaitForOpenAthleteDialogAsync(page, MichaelSlug);
-        await Assertions.Expect(page.Locator("#modalBadgeStrip .badge-podcast")).ToHaveCountAsync(1);
+        await Assertions.Expect(page.Locator("#modalBadgeStrip :is(.badge-podcast, .fa-microphone)")).ToHaveCountAsync(0);
     }
 
     [Theory]

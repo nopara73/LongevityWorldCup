@@ -145,7 +145,11 @@ public sealed class BrowserTestAppFixture : IAsyncLifetime
     public BrowserTestApp App { get; private set; } = null!;
 
     public async Task InitializeAsync()
-        => App = await BrowserTestApp.StartAsync();
+    {
+        App = await BrowserTestApp.StartAsync();
+        // Shared browser tests exercise the complete footer and menu with a test key.
+        App.ConfigureWebPush();
+    }
 
     public async Task DisposeAsync()
     {
@@ -194,6 +198,14 @@ public abstract class BrowserIntegrationTest(
         {
             output.WriteLine($"{operation}: browser diagnostics unavailable ({error.GetType().Name}: {error.Message})");
         }
+    }
+
+    protected static async Task ScrollToAndDecodeImageAsync(ILocator image)
+    {
+        await image.EvaluateAsync("img => img.scrollIntoView({ block: 'center', behavior: 'instant' })");
+        // Scrolling schedules the lazy load. Chromium can reject decode() before it starts.
+        await Assertions.Expect(image).ToHaveJSPropertyAsync("complete", true);
+        await image.EvaluateAsync("img => img.decode()");
     }
 
     // Scroll/view timelines settle at a scroll position, not after elapsed time.

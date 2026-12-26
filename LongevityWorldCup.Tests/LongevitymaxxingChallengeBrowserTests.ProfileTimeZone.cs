@@ -8,6 +8,61 @@ namespace LongevityWorldCup.Tests;
 
 public sealed partial class LongevitymaxxingChallengeBrowserTests
 {
+    [Fact]
+    public async Task ProfileTimeZone_RestoresEditedCheckInWhenItsDateBecomesEligibleAgain()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { TimezoneId = "Asia/Bangkok" });
+        var state = CheckInWorkspaceState();
+        state["participant"]!["timeZoneId"] = "Asia/Bangkok";
+        var days = state["eligibleDays"]!.AsArray();
+        days.RemoveAt(0);
+        foreach (var day in days) day!["existing"] = SavedCheckIn("");
+        var page = await OpenCheckInWorkspaceAsync(context, state);
+        await page.RouteAsync("**/api/longevitymaxxing/edit", async route =>
+        {
+            var zone = JsonNode.Parse(route.Request.PostData!)!["timeZoneId"]!.GetValue<string>();
+            var result = state.DeepClone();
+            result["participant"]!["timeZoneId"] = zone;
+            if (zone == "Pacific/Honolulu")
+            {
+                var earlier = result["eligibleDays"]!.AsArray();
+                earlier.RemoveAt(1);
+                earlier.Insert(0, new JsonObject
+                {
+                    ["challengeDay"] = 20, ["date"] = "2026-06-27", ["countsForScore"] = true, ["existing"] = SavedCheckIn("")
+                });
+            }
+            await FulfillJsonAsync(route, result.ToJsonString());
+        });
+
+        async Task ChangeZoneAsync(string city, string zone)
+        {
+            await page.Locator("#lmxProfileTab").ClickAsync();
+            await ChooseProfileTimeZoneAsync(page, city, zone);
+            await page.Locator("#lmxSaveProfileButton").ClickAsync();
+            await WaitForTimeZoneSaveAsync(page);
+            await page.Locator("#lmxCheckinTab").ClickAsync();
+        }
+
+        await page.Locator("#lmxCheckinTab").ClickAsync();
+        var latest = page.Locator(".lmx-checkin-switcher button[data-day='22']");
+        await latest.ClickAsync();
+        var form = page.Locator(".lmx-checkin-card");
+        await AnswerHabitAsync(form, "sleep", "yes");
+        await form.Locator("textarea").FillAsync("Morning walk");
+        await AddCheckInPhotosAsync(form, "walk.png");
+        await ChangeZoneAsync("Honolulu", "Pacific/Honolulu");
+        await Assertions.Expect(latest).ToHaveCountAsync(0);
+        await page.Locator(".lmx-checkin-switcher button[data-day='21']").ClickAsync();
+        await Assertions.Expect(form.Locator("textarea")).ToHaveValueAsync("");
+        await Assertions.Expect(form.Locator("[data-photo-previews] img")).ToHaveCountAsync(0);
+        await ChangeZoneAsync("Bangkok", "Asia/Bangkok");
+        await latest.ClickAsync();
+        Assert.Equal("Morning walk", await form.Locator("textarea").InputValueAsync());
+        await Assertions.Expect(form.Locator("[data-key='sleep'] input[value='2']")).ToBeCheckedAsync();
+        await Assertions.Expect(form.Locator("[data-photo-previews] figcaption")).ToHaveTextAsync("walk.png");
+    }
+
     [Theory]
     [InlineData(390, false)]
     [InlineData(1280, true)]

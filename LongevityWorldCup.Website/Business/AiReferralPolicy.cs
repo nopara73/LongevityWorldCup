@@ -14,7 +14,8 @@ public static class AiReferralPolicy
         new AiReferralProvider("copilot", "Copilot", ["copilot.microsoft.com"], ["copilot"]),
         new AiReferralProvider("grok", "Grok", ["grok.com", "www.grok.com"], ["grok"]),
         new AiReferralProvider("deepseek", "DeepSeek", ["chat.deepseek.com"], ["deepseek"]),
-        new AiReferralProvider("mistral", "Mistral", ["chat.mistral.ai"], ["mistral", "lechat"])
+        new AiReferralProvider("mistral", "Mistral", ["chat.mistral.ai"], ["mistral", "lechat"]),
+        new AiReferralProvider("mcp", "MCP", [], ["mcp"])
     });
 
     private static readonly Dictionary<string, AiReferralAttribution> Campaigns =

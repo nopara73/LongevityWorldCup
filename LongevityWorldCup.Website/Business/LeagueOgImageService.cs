@@ -174,8 +174,18 @@ public sealed class LeagueOgImageService
             QueryCollection.Empty, out payload);
     }
 
+    private PublicLeaderboardSnapshot CurrentSnapshot() =>
+        new(_athletes.GetAthletesSnapshot(), DateTime.UtcNow.Date, _athletes.GetArchivedProfiles());
+
     public bool TryGetLeaderboardPayload(string path, IQueryCollection query, out LeagueOgPayload payload)
-        => TryGetLeaderboardPayload(new PublicLeaderboardSnapshot(_athletes.GetAthletesSnapshot(), DateTime.UtcNow.Date, _athletes.GetArchivedProfiles()), path, query, out payload);
+        => TryGetLeaderboardPayload(CurrentSnapshot(), path, query, out payload);
+
+    // Multi-flag selections on a valid board use the site's default card. Unknown routes stay 404.
+    internal bool TryResolveLeaderboard(string path, IQueryCollection query, out LeagueOgPayload? payload)
+    {
+        var snapshot = CurrentSnapshot();
+        return TryGetLeaderboardPayload(snapshot, path, query, out payload) || LeaderboardShareView.IsKnownPath(snapshot, path);
+    }
 
     internal bool TryGetLeaderboardPayload(PublicLeaderboardSnapshot snapshot, string path, IQueryCollection query, out LeagueOgPayload payload)
     {

@@ -23,9 +23,10 @@
     type LegacyTab = "Onboarding" | "Challenge" | "Traffic" | "Reliability" | "Review Queue" | "Events";
     type DashboardLoadState = "loading" | "ready" | "unavailable";
     type FunnelFlow = "pheno" | "bortz" | "application" | "challenge";
-    type FunnelDefinition = [eventName: string, label: string];
-    type EventFilter = string | { key: string; matches: (event: DashboardEvent) => boolean };
-    type OutcomeTile = [label: string, filter: EventFilter];
+    type FunnelDefinition = [eventName: string, label: string, follows?: string];
+    type OutcomeFilter = string | { key: string; matches: (event: DashboardEvent) => boolean };
+    type EventFilter = OutcomeFilter | { eventName: string; frictionStep: string };
+    type OutcomeTile = [label: string, filter: OutcomeFilter];
 
     interface RawDashboardEvent {
         occurredAtUtc: string;
@@ -214,7 +215,23 @@
         startToApplicationRate: number | null;
     }
 
+    interface McpCounts {
+        label: string;
+        other: number;
+        codex: number;
+        scanners: number;
+        checks: number;
+    }
+
+    interface McpUsage {
+        trackingSinceUtc: string;
+        totals: McpCounts;
+        byTool: McpCounts[];
+        byDay: McpCounts[];
+    }
+
     interface AiReport {
+        mcpUsage?: McpUsage;
         interactionTrackingSinceUtc: string;
         providerOptions: { id: string; name: string }[];
         totals: AiMetrics;
@@ -229,6 +246,8 @@
 
     interface DecisionInsight {
         key: string;
+        affected: number;
+        total?: number;
         title: string;
         flow: string;
         evidence: string;
@@ -244,9 +263,12 @@
     interface Investigation {
         insightKey?: string;
         decisionRank?: number;
+        heading?: string;
+        severity?: string;
         title: string;
         reason: string;
         sessions: number;
+        total?: number | undefined;
         events: DashboardEvent[];
     }
 
@@ -254,7 +276,10 @@
         dimension: string;
         segment: string;
         sessions: number;
+        affected: number;
         frictionRate: string;
+        rate: number;
+        average: number;
         delta: string;
         confidence: string;
         level: string;
@@ -266,12 +291,12 @@
 
     interface TrendRow {
         label: string;
-        current: string;
-        previous: string;
-        delta: string;
-        confidence: string;
-        level: string;
+        rate: number | null;
+        previousRate: number | null;
+        sessions: number;
+        previousSessions: number;
         events: DashboardEvent[];
+        higherIsBad?: boolean;
     }
 
     const decisionEvidence = new Map<string, DecisionAction>();
@@ -372,22 +397,24 @@
     let disposeTrafficCrosshair: (() => void) | undefined;
     let selectedTrafficDay: string | null = null;
 
+    // The funnel lists optional actions and failures too. Only compare a step
+    // with a named predecessor when its absence can indicate a drop-off.
     function calculatorFunnel(selectionLabel: string): FunnelDefinition[] {
         return [
             ["onboarding_entry_viewed", "Join page viewed"],
             ["onboarding_clock_selected", selectionLabel],
             ["onboarding_biomarker_requirements_opened", "Biomarkers inspected"],
-            ["onboarding_page_viewed", "Page viewed"],
-            ["calculator_form_visible", "Form visible"],
-            ["calculator_started", "Calculator started"],
+            ["onboarding_page_viewed", "Page viewed", "onboarding_clock_selected"],
+            ["calculator_form_visible", "Form visible", "onboarding_page_viewed"],
+            ["calculator_started", "Calculator started", "calculator_form_visible"],
             ["calculator_field_touched", "First field touched"],
-            ["calculator_field_completed", "Field completed"],
+            ["calculator_field_completed", "Field completed", "calculator_field_touched"],
             ["calculator_required_progress_changed", "Required progress"],
-            ["calculator_all_required_fields_completed", "All fields completed"],
+            ["calculator_all_required_fields_completed", "All fields completed", "calculator_required_progress_changed"],
             ["calculator_validation_failed", "Validation failed"],
-            ["calculator_result_generated", "Result generated"],
+            ["calculator_result_generated", "Result generated", "calculator_started"],
             ["rank_preview_requested", "Rank preview requested"],
-            ["rank_preview_rendered", "Rank preview rendered"],
+            ["rank_preview_rendered", "Rank preview rendered", "rank_preview_requested"],
             ["calculator_continue_clicked", "Continue clicked"],
             ["payment_offer_stored", "Payment offer stored"],
             ["biomarker_handoff_stored", "Biomarker handoff stored"],
@@ -411,7 +438,7 @@
             ["proof_processing_succeeded", "Proof processed"],
             ["proof_processing_failed", "Proof processing failed"],
             ["application_submit_clicked", "Submit clicked"],
-            ["application_submit_succeeded", "Submit accepted"],
+            ["application_submit_succeeded", "Submit accepted", "application_submit_clicked"],
             ["application_submit_failed", "Submit failed"],
             ["payment_unavailable", "Payment unavailable"],
             ["checkout_redirect_started", "Checkout redirect"],
@@ -432,16 +459,16 @@
             ["challenge_athlete_search_result_selected", "Athlete selected"],
             ["challenge_timezone_picker_opened", "Timezone opened"],
             ["challenge_timezone_selected", "Timezone selected"],
-            ["challenge_signup_submitted", "Signup submitted"],
-            ["challenge_signup_succeeded", "Signup accepted"],
+            ["challenge_signup_submitted", "Signup submitted", "challenge_signup_started"],
+            ["challenge_signup_succeeded", "Signup accepted", "challenge_signup_submitted"],
             ["challenge_signup_failed", "Signup failed"],
             ["challenge_confirmation_link_opened", "Confirmation opened"],
             ["challenge_participant_page_opened", "Participant page opened"],
-            ["challenge_participant_state_loaded", "Participant state loaded"],
+            ["challenge_participant_state_loaded", "Participant state loaded", "challenge_participant_page_opened"],
             ["challenge_practice_checkin_started", "Practice started"],
-            ["challenge_practice_checkin_submitted", "Practice submitted"],
+            ["challenge_practice_checkin_submitted", "Practice submitted", "challenge_practice_checkin_started"],
             ["challenge_scored_checkin_started", "Scored check-in started"],
-            ["challenge_scored_checkin_submitted", "Scored check-in submitted"],
+            ["challenge_scored_checkin_submitted", "Scored check-in submitted", "challenge_scored_checkin_started"],
             ["challenge_stop_email_clicked", "Stop emails clicked"]
         ]
     };
@@ -547,19 +574,28 @@
         }
         state.flow = el("statsFlow").value;
         const eventName = params.get("event");
+        const frictionStep = params.get("frictionStep");
         const metric = params.get("metric");
         const tile = outcomeTiles.find(([, filter]) => eventName
             ? filter === eventName
             : typeof filter !== "string" && filter.key === metric);
-        state.selectedFilter = tile?.[1] ?? eventName;
+        state.selectedFilter = eventName && frictionStep ? { eventName, frictionStep } : tile?.[1] ?? eventName;
         if (state.tab !== trafficOverviewTab && !state.selectedFilter) selectedDecision = params.get("decision");
         state.selectedSession = params.get("session");
-        if (tile) state.selectedLabel = tile[0];
+        if (eventName && frictionStep) state.selectedLabel = frictionStep;
+        else if (tile) state.selectedLabel = tile[0];
         else if (eventName) state.selectedLabel = primaryFunnelDefinitions().find(([name]) => name === eventName)?.[1] ?? eventName;
+    }
+
+    function selectedFrictionGroup() {
+        const filter = state.selectedFilter;
+        return filter && typeof filter !== "string" && "frictionStep" in filter ? filter : null;
     }
 
     function updateUrl(): void {
         const url = new URL(window.location.href);
+        const filter = state.selectedFilter;
+        const group = selectedFrictionGroup();
         const values: [key: string, value: string, defaultValue: string][] = [
             ["tab", state.tab, trafficOverviewTab],
             ["range", el("statsRange").value, defaultRange],
@@ -567,8 +603,9 @@
             ["device", el("statsDevice").value, "all"],
             ["source", el("statsSource").value, "all"],
             ["selectedFlow", state.selectedFlow, "pheno"],
-            ["event", typeof state.selectedFilter === "string" ? state.selectedFilter : "", ""],
-            ["metric", typeof state.selectedFilter === "object" ? state.selectedFilter?.key ?? "" : "", ""],
+            ["event", typeof filter === "string" ? filter : group?.eventName ?? "", ""],
+            ["frictionStep", group?.frictionStep ?? "", ""],
+            ["metric", filter && typeof filter !== "string" && "key" in filter ? filter.key : "", ""],
             ["decision", selectedDecision ?? "", ""],
             ["session", state.selectedSession || "", ""]
         ];
@@ -769,6 +806,30 @@
         select.value = selected;
     }
 
+    function mcpReport(usage?: McpUsage): string {
+        const source = state.filters?.source || "all";
+        if (!usage || !["all", "ai", "ai:mcp"].includes(source)) return "";
+        const { other, codex, scanners, checks } = usage.totals;
+        const calls = other + codex + scanners + checks;
+        const breakdown = (heading: string, rows: McpCounts[]): string => `
+            <div class="mcp-table" role="region" aria-label="${heading}" tabindex="0">
+                <table class="stats-table"><thead><tr><th>${heading}</th><th>Other</th><th>Codex</th><th>Scans</th><th>Checks</th></tr></thead>
+                <tbody>${rows.map(row => `<tr><td>${esc(row.label)}</td><td>${formatNumber(row.other)}</td>
+                    <td>${formatNumber(row.codex)}</td><td>${formatNumber(row.scanners)}</td><td>${formatNumber(row.checks)}</td></tr>`).join("")}</tbody></table>
+            </div>`;
+        return `<section class="mcp-usage" aria-label="MCP tool usage">
+            <div class="panel-heading"><h3>MCP tool calls</h3>
+                ${source === "ai:mcp" ? "" : '<button class="stats-button small" type="button" data-ai-source="mcp">View MCP visits</button>'}</div>
+            <div class="ai-rates"><span><strong>${formatNumber(calls)}</strong> successful</span>
+                <span>Other clients <strong>${formatNumber(other)}</strong></span><span>Codex <strong>${formatNumber(codex)}</strong></span>
+                <span>Scanners <strong>${formatNumber(scanners)}</strong></span><span>LWC checks <strong>${formatNumber(checks)}</strong></span></div>
+            <details class="mcp-details"><summary>By tool and UTC day</summary>
+                ${calls ? `<div class="ai-breakdowns">${breakdown("Tool", usage.byTool)}${breakdown("UTC day", usage.byDay)}</div>` : ""}
+                <p>Since ${esc(formatTime(usage.trackingSinceUtc))}. Counts cover whole UTC dates through today. Website filters apply only to visits. Client labels can miss automation. Codex includes development work.</p>
+                <p>Calls exclude discovery and errors. MCP visits start on tagged links. Calls and visits are counted separately and cannot be matched to a person.</p>
+            </details></section>`;
+    }
+
     function renderAiReferrals(): void {
         const host = el("aiReferralReport");
         if (state.tab !== sourceQualityTab) return;
@@ -800,6 +861,7 @@
                 <span>Use &amp; starts since ${esc(formatDay(report.interactionTrackingSinceUtc.slice(0, 10)))}</span></div>
             ${totals.visits ? `<div class="ai-breakdowns"><div><h3>Providers</h3>${rows(report.providers, true)}</div>
                 <div><h3>Landing pages</h3>${rows(report.landingPages, false)}</div></div>` : empty("No identifiable AI visits in this window and filter selection.")}
+            ${mcpReport(report.mcpUsage)}
             <details class="ai-definitions"><summary>Measurement and coverage</summary>
                 <p>Visits and steps count distinct recorded sessions in the selected UTC window and filters; a session can span multiple days. Steps show independent reach, not an ordered funnel. Apps / visits uses all matching sessions; starts → applications uses sessions with both steps divided by sessions that started.</p>
                 <p>Calculator use = user input, change, or submit. Application start = user input or change on the new-application form. These two steps are recorded since ${esc(formatTime(report.interactionTrackingSinceUtc))}; older visits can have results and applications without them. Results and accepted submissions retain their existing history.</p>
@@ -807,21 +869,19 @@
                 <p>Recognized utm_source tags take precedence over recognized referrers. Campaign attribution is a link label, not proof of origin. Missing referrers remain unassigned to AI. These are recorded browser sessions, not verified humans, crawls, or citations. With storage blocked, correlation lasts only for the current document.</p>
             </details>`;
         if (renderedContent.get(host) === markup) return;
-        const previousDetails = host.querySelector("details");
-        const open = previousDetails?.open || false;
+        const open = Array.from(host.querySelectorAll("details[open]"), node => node.className);
         const focused = document.activeElement;
         const provider = focused instanceof HTMLButtonElement && host.contains(focused) ? focused.dataset.aiSource : undefined;
-        const focusedSummary = previousDetails?.querySelector("summary") === focused;
-        const region = focused instanceof HTMLElement && focused.matches(".ai-table-scroll") && host.contains(focused)
+        const focusedSummary = focused?.matches("summary") && host.contains(focused) ? focused.parentElement?.className : null;
+        const region = focused instanceof HTMLElement && focused.matches(".ai-table-scroll, .mcp-table") && host.contains(focused)
             ? focused.getAttribute("aria-label") : null;
         updateContent(host, markup);
-        const details = host.querySelector("details");
-        if (details) details.open = open;
+        for (const details of host.querySelectorAll("details")) details.open = open.includes(details.className);
         if (provider) {
             const button = host.querySelector<HTMLElement>('[data-ai-source="' + CSS.escape(provider) + '"]');
             (button || el("statsSource")).focus({ preventScroll: true });
         } else if (focusedSummary) {
-            details?.querySelector("summary")?.focus({ preventScroll: true });
+            host.querySelector<HTMLElement>("." + CSS.escape(focusedSummary) + " summary")?.focus({ preventScroll: true });
         } else if (region) {
             host.querySelector<HTMLElement>('[aria-label="' + CSS.escape(region) + '"]')?.focus({ preventScroll: true });
         }
@@ -1164,10 +1224,11 @@
         decisionEvidence.clear();
         const active = decisionScopeEvents(defaultEvents());
         const previous = decisionScopeEvents(defaultPreviousEvents());
-        const insights = buildDecisionInsights(active, previous).slice(0, 7);
+        const segments = buildSegmentRows(active, previous);
+        const insights = buildDecisionInsights(active, previous, segments).slice(0, 7);
         renderDecisionBrief(insights, active, previous);
         renderRecommendedInvestigations(insights, active);
-        renderSegmentComparisons(active, previous);
+        renderSegmentComparisons(segments.slice(0, 10));
         renderTrendWatch(active, previous);
         showInsightPair(el("decisionGrid").querySelector(":focus-visible[data-insight], :hover[data-insight]") || document.activeElement);
     }
@@ -1180,12 +1241,19 @@
                 "Inspect active onboarding sessions", active, `
                     <span class="decision-rank">0</span>
                     <span class="decision-body">
-                        <span class="decision-title">No high-confidence product issue detected</span>
-                        <span class="decision-gridline"><strong>Flow</strong><span>${esc(decisionLensLabel())}</span></span>
-                        <span class="decision-gridline"><strong>Evidence</strong><span>${uniqueSessions(active)} sessions across ${active.length} events</span></span>
-                        <span class="decision-gridline"><strong>Hypothesis</strong><span>Current sample is too small or too healthy to prioritize a fix.</span></span>
-                        <span class="decision-gridline"><strong>Action</strong><span>Inspect recent sessions or wait for more data.</span></span>
-                        <span class="decision-footer"><span class="severity low">LOW</span><span>confidence low</span></span>
+                        <span class="decision-head">
+                            <span class="decision-title">No high-confidence product issue detected</span>
+                            <span class="severity low">LOW</span>
+                        </span>
+                        <span class="decision-evidence">
+                            <span class="chip">${esc(decisionLensLabel())}</span>
+                            <span>${uniqueSessions(active)} sessions across ${active.length} events</span>
+                            <span class="decision-footer"><span>confidence low</span></span>
+                        </span>
+                        <span class="decision-reasoning">
+                            <span class="decision-gridline"><strong>Hypothesis</strong><span>Current sample is too small or too healthy to prioritize a fix.</span></span>
+                            <span class="decision-gridline"><strong>Action</strong><span>Inspect recent sessions or wait for more data.</span></span>
+                        </span>
                     </span>`)] : [], "No decision signal yet for the active filters.");
             return;
         }
@@ -1193,15 +1261,21 @@
             "decision:" + insight.key, "decision-card " + insight.severity, insight.title, insight.events, `
                 <span class="decision-rank">${index + 1}</span>
                 <span class="decision-body">
-                    <span class="decision-title">${esc(insight.title)}</span>
-                    <span class="decision-gridline"><strong>Flow</strong><span>${esc(flowLabel(insight.flow))}</span></span>
-                    <span class="decision-gridline"><strong>Evidence</strong><span>${esc(insight.evidence)}</span></span>
-                    <span class="decision-gridline"><strong>Hypothesis</strong><span>${esc(insight.hypothesis)}</span></span>
-                    <span class="decision-gridline"><strong>Action</strong><span>${esc(insight.action)}</span></span>
-                    <span class="decision-footer">
+                    <span class="decision-head">
+                        <span class="decision-title">${esc(insight.title)}</span>
                         <span class="severity ${escAttr(insight.severity)}">${esc(insight.severity.toUpperCase())}</span>
-                        <span>${esc(insight.confidence)} confidence</span>
-                        <span>${esc(insight.trend)}</span>
+                    </span>
+                    <span class="decision-evidence">
+                        <span class="chip">${esc(flowLabel(insight.flow))}</span>
+                        <span>${esc(insight.evidence)}</span>
+                        <span class="decision-footer">
+                            <span>${esc(insight.confidence)} confidence</span>
+                            <span>${esc(insight.trend)}</span>
+                        </span>
+                    </span>
+                    <span class="decision-reasoning">
+                        <span class="decision-gridline"><strong>Hypothesis</strong><span>${esc(insight.hypothesis)}</span></span>
+                        <span class="decision-gridline"><strong>Action</strong><span>${esc(insight.action)}</span></span>
                     </span>
                 </span>`,
             insight.key)));
@@ -1210,25 +1284,34 @@
     function renderRecommendedInvestigations(insights: DecisionInsight[], active: DashboardEvent[]): void {
         const items = buildRecommendedInvestigations(insights, active).slice(0, Math.max(6, insights.length));
         el("investigationMeta").textContent = `${items.length} next clicks`;
+        // Evidence can include successful sessions for comparison. Only the
+        // affected sessions set the shared scale and the length of each bar.
+        const most = Math.max(1, ...items.map(item => item.sessions));
         renderDiagnosticButtons(el("recommendedInvestigations"), items.map(item => decisionButton(
-            "investigation:" + (item.insightKey || item.title), "investigation-row", item.title, item.events, `
-                <strong>${item.decisionRank ? `<span class="decision-rank" aria-hidden="true">${item.decisionRank}</span>` : ""}${esc(item.title)}</strong>
-                <span>${esc(item.reason)}</span>
-                <em>${esc(item.sessions)} sessions</em>`,
+            "investigation:" + (item.insightKey || item.title), `investigation-row ${item.severity || ""}`.trim(), item.title, item.events, `
+                <span class="decision-rank" aria-hidden="true">${item.decisionRank || ""}</span>
+                <strong>${esc(item.heading || item.title)}</strong>
+                <em>${item.sessions}${item.total === undefined ? "" : ` of ${item.total}`} sessions</em>
+                ${item.heading ? "" : `<span>${esc(item.reason)}</span>`}
+                ${meter(item.sessions / most, "investigation-meter")}`,
             item.insightKey)), "No concrete investigation is ready for this sample.");
     }
 
-    function renderSegmentComparisons(active: DashboardEvent[], previous: DashboardEvent[]): void {
+    function renderSegmentComparisons(rows: SegmentRow[]): void {
         const host = el("segmentComparisons");
-        const rows = buildSegmentRows(active, previous).slice(0, 10);
         el("segmentMeta").textContent = `${rows.length} segments`;
+        // Every friction meter shares one scale and carries the overall rate as a tick,
+        // so a segment above average reads as a bar past the line.
+        const scale = Math.max(0.05, ...rows.map(row => Math.max(row.rate, row.average)));
+        host.style.setProperty("--segment-rows", String(Math.max(1, Math.ceil(rows.length / 2))));
         renderDiagnosticButtons(host, rows.map(row => decisionButton(
             JSON.stringify(["comparison", row.dimension, row.segment]), "segment-row " + row.level,
             `${row.dimension}: ${row.segment}`, row.events, `
                 <span><strong>${esc(row.segment)}</strong><em>${esc(row.dimension)}</em></span>
                 <span>${row.sessions} sessions</span>
                 <span>${esc(row.frictionRate)} friction</span>
-                <span>${esc(row.delta)}</span>`)),
+                <span>${esc(row.delta)}</span>
+                ${meter(row.rate / scale, "segment-meter", row.average / scale)}`)),
             "No segment comparison is available yet.");
     }
 
@@ -1236,28 +1319,67 @@
         const host = el("trendWatch");
         const rows = buildTrendRows(active, previous);
         el("trendMeta").textContent = `${rows.length} metrics`;
-        renderDiagnosticButtons(host, rows.map(row => decisionButton(
-            "trend:" + row.label, "trend-row " + row.level, row.label, row.events, `
-                <span><strong>${esc(row.label)}</strong><em>${esc(row.confidence)}</em></span>
-                <span>${esc(row.current)}</span>
-                <span>${esc(row.previous)}</span>
-                <span>${esc(row.delta)}</span>`)),
-            "No previous-period trend data yet.");
+        renderDiagnosticButtons(host, rows.map(row => {
+            const { rate, previousRate, sessions, previousSessions } = row;
+            const delta = rate === null || previousRate === null ? null : rate - previousRate;
+            const change = delta === null ? 0 : row.higherIsBad ? -delta : delta;
+            const level = change <= -0.15 ? "high" : change < -0.05 ? "med" : change > 0.05 ? "good" : "low";
+            const confidence = rate === null ? "no current data" : previousRate === null ? "baseline pending"
+                : `${confidenceFor(sessions, previousSessions)} confidence`;
+            return decisionButton("trend:" + row.label, "trend-row " + level, row.label, row.events, `
+                <span><strong>${esc(row.label)}</strong><em>${esc(confidence)}</em></span>
+                <span><span class="sr-only">Current </span>${rate === null ? "—" : `${percentNumber(rate)} (${sessions} sessions)`}</span>
+                <span><span class="sr-only">Previous </span>${previousRate === null ? "no baseline" : percentNumber(previousRate)}</span>
+                <span>${delta === null ? "" : percentagePoints(delta)}</span>
+                ${trendTrack(row)}`);
+        }), "No previous-period trend data yet.");
     }
 
-    function buildDecisionInsights(active: DashboardEvent[], previous: DashboardEvent[]): DecisionInsight[] {
+    function percentagePoints(delta: number): string {
+        const points = Math.round(delta * 100);
+        return `${points > 0 ? "+" : ""}${points} pp`;
+    }
+
+    function clampShare(value: number): number {
+        return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+    }
+
+    function shareStyle(value: number): string {
+        return `${clampShare(value) * 100}%`;
+    }
+
+    function meter(share: number, className: string, mark?: number): string {
+        const tick = mark === undefined ? "" : `<b style="left:clamp(1px, ${shareStyle(mark)}, 100% - 1px)"></b>`;
+        return `<span class="${className}" aria-hidden="true"><i style="width:${shareStyle(share)}"></i>${tick}</span>`;
+    }
+
+    // Previous period to current on one 0-100% rail: a hollow mark where it was,
+    // a solid one where it is, joined by the distance it moved.
+    function trendTrack(row: TrendRow): string {
+        const { rate, previousRate } = row;
+        const position = (value: number) => `calc(6px + (100% - 12px) * ${clampShare(value)})`;
+        const line = rate === null || previousRate === null ? "" :
+            `<i style="left:${position(Math.min(rate, previousRate))};width:calc((100% - 12px) * ${Math.abs(rate - previousRate)})"></i>`;
+        return `<span class="trend-track" aria-hidden="true">
+            ${line}
+            ${previousRate === null ? "" : `<b class="trend-was" style="left:${position(previousRate)}"></b>`}
+            ${rate === null ? "" : `<b class="trend-now" style="left:${position(rate)}"></b>`}
+        </span>`;
+    }
+
+    function buildDecisionInsights(active: DashboardEvent[], previous: DashboardEvent[], segments: SegmentRow[]): DecisionInsight[] {
         const insights: DecisionInsight[] = [
             ...joinTrackSelectionInsights(active, previous),
             ...funnelBottleneckInsights(active, previous),
             ...frictionInsights(active, previous),
             ...continuationInsights(active, previous),
-            ...segmentIssueInsights(active, previous)
+            ...segmentIssueInsights(segments)
         ];
 
         const seen = new Set<string>();
         return insights
             .filter(item => {
-                const key = `${item.title}|${item.flow}|${item.evidence}`;
+                const key = item.key;
                 if (seen.has(key)) return false;
                 seen.add(key);
                 return item.events.length > 0;
@@ -1265,16 +1387,21 @@
             .sort((a, b) => b.score - a.score);
     }
 
+    // A flow filter can remove one side of Join or the calculator → proof handoff.
+    function includesOnboardingFlows(): boolean {
+        return state.flow === "all" && (state.tab === onboardingDiagnosticsTab || state.tab === sourceQualityTab);
+    }
+
     function joinTrackSelectionInsights(active: DashboardEvent[], previous: DashboardEvent[]): DecisionInsight[] {
-        if (state.tab === challengeDiagnosticsTab) return [];
+        if (!includesOnboardingFlows()) return [];
         const entrySessions = sessionsForNames(active, ["onboarding_entry_viewed"]);
         const selectedSessions = sessionsForNames(active, ["onboarding_clock_selected"]);
         const base = entrySessions.size;
         if (base < 3) return [];
 
         const missing = difference(entrySessions, selectedSessions);
-        const dropRate = missing.length / base;
-        if (dropRate < 0.35 && missing.length < 3) return [];
+        const dropRate = missing.size / base;
+        if (dropRate < 0.35 && missing.size < 3) return [];
 
         const previousEntries = sessionsForNames(previous, ["onboarding_entry_viewed"]);
         const previousSelected = sessionsForNames(previous, ["onboarding_clock_selected"]);
@@ -1282,21 +1409,23 @@
             ? Math.max(0, previousEntries.size - intersectionSize(previousEntries, previousSelected)) / previousEntries.size
             : null;
         const support = active.filter(e =>
-            (missing.includes(e.sessionHash) && e.eventName === "onboarding_entry_viewed") ||
+            (missing.has(e.sessionHash) && e.eventName === "onboarding_entry_viewed") ||
             (entrySessions.has(e.sessionHash) && e.eventName === "onboarding_clock_selected"));
         const trend = trendPhrase(dropRate, previousDropRate, true);
 
         return [{
             key: "join-track",
+            affected: missing.size,
+            total: base,
             title: "Join track selection bottleneck",
             flow: "onboarding",
-            evidence: `${missing.length} of ${base} Join sessions did not choose Pro or Amateur (${percentNumber(dropRate)})`,
+            evidence: `${missing.size} of ${base} Join sessions did not choose Pro or Amateur (${percentNumber(dropRate)})`,
             hypothesis: "The Join page is being seen, but the next track choice may not be obvious or the traffic may be repeated refresh noise.",
             action: "Inspect the anonymous Join sessions, then compare repeated page-view bursts against sessions that choose a track.",
             confidence: confidenceFor(base, previousEntries.size),
-            severity: severityFor(dropRate, missing.length),
+            severity: severityFor(dropRate, missing.size),
             trend,
-            score: 72 + dropRate * 70 + missing.length * 5 + trendScore(trend),
+            score: 72 + dropRate * 70 + missing.size * 5 + trendScore(trend),
             events: support
         }];
     }
@@ -1306,38 +1435,39 @@
         const insights: DecisionInsight[] = [];
         flows.forEach(flow => {
             const defs = funnelDefs[flow];
-            for (let index = 1; index < defs.length; index++) {
-                const currentDefinition = defs[index];
-                const previousDefinition = defs[index - 1];
-                if (!currentDefinition || !previousDefinition) continue;
-                const [eventName, label] = currentDefinition;
-                const [priorName, priorLabel] = previousDefinition;
-                if ((flow === "pheno" || flow === "bortz") && eventName === "onboarding_clock_selected") continue;
+            for (const [eventName, label, priorName] of defs) {
+                if (!priorName) continue;
+                const priorLabel = defs.find(([name]) => name === priorName)?.[1];
+                if (!priorLabel) continue;
                 const priorSessions = sessionsForFunnelStep(active, flow, priorName);
                 const reachedSessions = sessionsForFunnelStep(active, flow, eventName);
                 const base = priorSessions.size;
                 if (base < 3) continue;
 
                 const missing = difference(priorSessions, reachedSessions);
-                const dropRate = missing.length / base;
-                if (dropRate < 0.35 && missing.length < 3) continue;
+                const dropRate = missing.size / base;
+                if (dropRate < 0.35 && missing.size < 3) continue;
 
-                const previousPrior = sessionsForFunnelStep(previous, flow, priorName).size;
-                const previousReached = sessionsForFunnelStep(previous, flow, eventName).size;
-                const previousDropRate = previousPrior ? Math.max(0, previousPrior - previousReached) / previousPrior : null;
-                const support = active.filter(e => missing.includes(e.sessionHash) || e.eventName === eventName || e.eventName === priorName);
+                const previousPrior = sessionsForFunnelStep(previous, flow, priorName);
+                const previousReached = sessionsForFunnelStep(previous, flow, eventName);
+                const previousDropRate = previousPrior.size
+                    ? difference(previousPrior, previousReached).size / previousPrior.size
+                    : null;
+                const support = active.filter(e => e.flow === flow && priorSessions.has(e.sessionHash));
                 const trend = trendPhrase(dropRate, previousDropRate, true);
                 insights.push({
                     key: JSON.stringify(["funnel", flow, eventName]),
+                    affected: missing.size,
+                    total: base,
                     title: `${flowLabel(flow)} bottleneck at ${label}`,
                     flow,
-                    evidence: `${missing.length} of ${base} sessions dropped after ${priorLabel} (${percentNumber(dropRate)})`,
+                    evidence: `${missing.size} of ${base} sessions dropped after ${priorLabel} (${percentNumber(dropRate)})`,
                     hypothesis: hypothesisFor(eventName),
                     action: actionFor(eventName),
-                    confidence: confidenceFor(base, previousPrior),
-                    severity: severityFor(dropRate, missing.length),
+                    confidence: confidenceFor(base, previousPrior.size),
+                    severity: severityFor(dropRate, missing.size),
                     trend,
-                    score: 45 + dropRate * 70 + missing.length * 3 + flowPriority(flow) + trendScore(trend),
+                    score: 45 + dropRate * 70 + missing.size * 3 + flowPriority(flow) + trendScore(trend),
                     events: support
                 });
             }
@@ -1346,19 +1476,23 @@
     }
 
     function frictionInsights(active: DashboardEvent[], previous: DashboardEvent[]): DecisionInsight[] {
-        const grouped = groupBy(frictionEvents(active), e => `${e.flow || "site"}|${e.eventName}|${e.step || e.errorCode || "general"}`);
+        const grouped = groupBy(frictionEvents(active), e => JSON.stringify(["friction", e.flow || "site", e.eventName, frictionStep(e)]));
         return Array.from(grouped.entries()).map(([key, items]) => {
-            const [flow = "site", eventName = "event", step = "general"] = key.split("|");
+            const first = items[0]!;
+            const flow = first.flow || "site";
+            const eventName = first.eventName;
+            const step = frictionStep(first);
             const affected = uniqueSessions(items);
             const flowSessions = uniqueSessions(active.filter(e => (e.flow || "site") === flow)) || uniqueSessions(active);
-            const matchingPrevious = frictionEvents(previous).filter(e => (e.flow || "site") === flow && e.eventName === eventName && (e.step || e.errorCode || "general") === step);
+            const matchingPrevious = frictionEvents(previous).filter(e => (e.flow || "site") === flow && e.eventName === eventName && frictionStep(e) === step);
             const previousAffected = uniqueSessions(matchingPrevious);
             const previousFlowSessions = uniqueSessions(previous.filter(e => (e.flow || "site") === flow));
             const activeRate = affected / Math.max(1, flowSessions);
             const previousRate = previousFlowSessions ? previousAffected / previousFlowSessions : null;
             const trend = trendPhrase(activeRate, previousRate, true);
             return {
-                key: JSON.stringify(["friction", flow, eventName, step]),
+                key,
+                affected,
                 title: `${friendlyEvent(eventName)} repeats at ${step}`,
                 flow,
                 evidence: `${affected} affected sessions (${items.length} events)`,
@@ -1378,22 +1512,24 @@
         const calcResults = sessionsForNames(active, ["calculator_result_generated"]);
         const proofOpened = sessionsForNames(active, ["proof_flow_opened"]);
         const calcMissing = difference(calcResults, proofOpened);
-        if (calcResults.size >= 2 && calcMissing.length > 0) {
+        if (includesOnboardingFlows() && calcResults.size >= 2 && calcMissing.size > 0) {
             const previousRate = missingRate(previous, ["calculator_result_generated"], ["proof_flow_opened"]);
-            const activeRate = calcMissing.length / calcResults.size;
-            const support = active.filter(e => calcMissing.includes(e.sessionHash));
+            const activeRate = calcMissing.size / calcResults.size;
+            const support = active.filter(e => calcMissing.has(e.sessionHash));
             const trend = trendPhrase(activeRate, previousRate, true);
             insights.push({
                 key: "calculator-proof",
+                affected: calcMissing.size,
+                total: calcResults.size,
                 title: "Calculator completions are not reaching proof flow",
                 flow: "application",
-                evidence: `${calcMissing.length} of ${calcResults.size} result sessions stopped before proof/profile upload`,
+                evidence: `${calcMissing.size} of ${calcResults.size} result sessions stopped before proof/profile upload`,
                 hypothesis: "The continue handoff, payment offer storage, or proof entry step may be unclear or brittle.",
                 action: "Inspect these sessions, then tighten the continue state and handoff recovery.",
                 confidence: confidenceFor(calcResults.size, sessionsForNames(previous, ["calculator_result_generated"]).size),
-                severity: severityFor(activeRate, calcMissing.length),
+                severity: severityFor(activeRate, calcMissing.size),
                 trend,
-                score: 54 + activeRate * 80 + calcMissing.length * 6 + trendScore(trend),
+                score: 54 + activeRate * 80 + calcMissing.size * 6 + trendScore(trend),
                 events: support
             });
         }
@@ -1401,22 +1537,24 @@
         const signups = sessionsForNames(active, ["challenge_signup_succeeded"]);
         const practice = sessionsForNames(active, ["challenge_practice_checkin_submitted"]);
         const noPractice = difference(signups, practice);
-        if (signups.size >= 2 && noPractice.length > 0) {
+        if (signups.size >= 2 && noPractice.size > 0) {
             const previousRate = missingRate(previous, ["challenge_signup_succeeded"], ["challenge_practice_checkin_submitted"]);
-            const activeRate = noPractice.length / signups.size;
-            const support = active.filter(e => noPractice.includes(e.sessionHash));
+            const activeRate = noPractice.size / signups.size;
+            const support = active.filter(e => noPractice.has(e.sessionHash));
             const trend = trendPhrase(activeRate, previousRate, true);
             insights.push({
                 key: "challenge-practice",
+                affected: noPractice.size,
+                total: signups.size,
                 title: "Challenge signups are not reaching practice check-in",
                 flow: "challenge",
-                evidence: `${noPractice.length} of ${signups.size} signup sessions stopped before practice`,
+                evidence: `${noPractice.size} of ${signups.size} signup sessions stopped before practice`,
                 hypothesis: "Post-confirmation or participant-page activation may not be obvious enough.",
                 action: "Inspect signup-to-practice sessions and improve the first check-in prompt.",
                 confidence: confidenceFor(signups.size, sessionsForNames(previous, ["challenge_signup_succeeded"]).size),
-                severity: severityFor(activeRate, noPractice.length),
+                severity: severityFor(activeRate, noPractice.size),
                 trend,
-                score: 50 + activeRate * 72 + noPractice.length * 6 + trendScore(trend),
+                score: 50 + activeRate * 72 + noPractice.size * 6 + trendScore(trend),
                 events: support
             });
         }
@@ -1425,9 +1563,10 @@
         if (missingReview.length > 0) {
             const affected = uniqueSessions(missingReview);
             const previousAffected = uniqueSessions(previous.filter(e => e.eventName === "application_review_context_missing" && !isBenignMissingContextEvent(e)));
-            const trend = trendPhrase(affected, previousAffected || null, true);
+            const trend = trendPhrase(affected, previous.some(e => e.flow === "application") ? previousAffected : null, true);
             insights.push({
                 key: "review-context",
+                affected,
                 title: "Application review opens without stored context",
                 flow: "application",
                 evidence: `${affected} sessions opened review without stored context (${missingReview.length} events)`,
@@ -1444,12 +1583,14 @@
         return insights;
     }
 
-    function segmentIssueInsights(active: DashboardEvent[], previous: DashboardEvent[]): DecisionInsight[] {
-        return buildSegmentRows(active, previous)
+    function segmentIssueInsights(rows: SegmentRow[]): DecisionInsight[] {
+        return rows
             .filter(row => row.level === "high" || row.level === "med")
             .slice(0, 3)
             .map(row => ({
                 key: JSON.stringify(["segment", row.dimension, row.segment]),
+                affected: row.affected,
+                total: row.sessions,
                 title: `${row.segment} ${row.dimension} segment is over-friction`,
                 flow: row.flow || "site",
                 evidence: `${row.frictionRate} friction across ${row.sessions} sessions (${row.delta})`,
@@ -1467,15 +1608,22 @@
         const items: Investigation[] = insights.map((insight, index) => ({
             decisionRank: index + 1,
             insightKey: insight.key,
+            heading: insights.some(other => other !== insight && other.title === insight.title)
+                ? `${flowLabel(insight.flow)} · ${insight.title}` : insight.title,
+            severity: insight.severity,
             title: `Inspect: ${insight.title}`,
             reason: insight.evidence,
-            sessions: uniqueSessions(insight.events),
+            sessions: insight.affected,
+            total: insight.total,
             events: insight.events
         }));
         addInvestigation(items, active, ["proof_processing_failed", "proof_file_rejected"], "Inspect failed proof upload sessions", "Proof upload friction blocks application completion.");
-        addInvestigation(items, active, ["application_review_context_missing"], "Inspect application-review sessions with missing context", "Missing review context points at brittle storage or handoff recovery.");
-        addInvestigation(items, active, ["challenge_signup_succeeded"], "Inspect Challenge signups that did not reach practice", "Activation depends on the first eligible practice check-in.", sessionsMissing(active, ["challenge_signup_succeeded"], ["challenge_practice_checkin_submitted"]));
-        addInvestigation(items, active, ["calculator_result_generated"], "Inspect calculator completions without proof flow", "These sessions generated a result but did not open proof/profile upload.", sessionsMissing(active, ["calculator_result_generated"], ["proof_flow_opened"]));
+        if (!items.some(item => item.insightKey === "review-context"))
+            addInvestigation(items, active, ["application_review_context_missing"], "Inspect application-review sessions with missing context", "Missing review context points at brittle storage or handoff recovery.");
+        if (!items.some(item => item.insightKey === "challenge-practice"))
+            addInvestigation(items, active, ["challenge_signup_succeeded"], "Inspect Challenge signups that did not reach practice", "Activation depends on the first eligible practice check-in.", sessionsMissing(active, ["challenge_signup_succeeded"], ["challenge_practice_checkin_submitted"]));
+        if (includesOnboardingFlows() && !items.some(item => item.insightKey === "calculator-proof"))
+            addInvestigation(items, active, ["calculator_result_generated"], "Inspect calculator completions without proof flow", "These sessions generated a result but did not open proof/profile upload.", sessionsMissing(active, ["calculator_result_generated"], ["proof_flow_opened"]));
         return items.filter(item => item.events.length > 0);
     }
 
@@ -1485,9 +1633,9 @@
         names: string[],
         title: string,
         reason: string,
-        sessionFilter?: string[]
+        sessionFilter?: ReadonlySet<string>
     ): void {
-        const filtered = events.filter(e => names.includes(e.eventName) && !isBenignMissingContextEvent(e) && (!sessionFilter || sessionFilter.includes(e.sessionHash)));
+        const filtered = events.filter(e => names.includes(e.eventName) && !isBenignMissingContextEvent(e) && (!sessionFilter || sessionFilter.has(e.sessionHash)));
         if (!filtered.length || items.some(item => item.title === title)) return;
         items.push({ title, reason, sessions: uniqueSessions(filtered), events: filtered });
     }
@@ -1507,8 +1655,10 @@
             grouped.forEach((events, segment) => {
                 const sessions = uniqueSessions(events);
                 if (sessions < 2) return;
-                const rate = frictionSessionRate(events);
-                const previousMatching = previous.filter(e => picker(e) === segment);
+                const affected = uniqueSessions(frictionEvents(events));
+                const rate = affected / sessions;
+                // Classifying the prior window as new/returning would require a third window.
+                const previousMatching = dimension === "session" ? [] : previous.filter(e => picker(e) === segment);
                 const previousSessionCount = uniqueSessions(previousMatching);
                 const previousRate = previousSessionCount ? frictionSessionRate(previousMatching) : null;
                 const delta = rate - overallRate;
@@ -1517,8 +1667,11 @@
                     dimension,
                     segment,
                     sessions,
+                    affected,
                     frictionRate: percentNumber(rate),
-                    delta: `${delta >= 0 ? "+" : ""}${percentNumber(delta)} vs avg`,
+                    rate,
+                    average: overallRate,
+                    delta: `${percentagePoints(delta)} vs avg`,
                     confidence: confidenceFor(sessions, previousSessionCount),
                     level: delta >= 0.25 && sessions >= 4 ? "high" : delta >= 0.12 ? "med" : "low",
                     trend,
@@ -1534,7 +1687,7 @@
     function buildTrendRows(active: DashboardEvent[], previous: DashboardEvent[]): TrendRow[] {
         const rows = [
             rateTrend("Calculator result conversion", active, previous, ["calculator_started"], ["calculator_result_generated"]),
-            rateTrend("Result to proof handoff", active, previous, ["calculator_result_generated"], ["proof_flow_opened"]),
+            includesOnboardingFlows() ? rateTrend("Result to proof handoff", active, previous, ["calculator_result_generated"], ["proof_flow_opened"]) : null,
             rateTrend("Application submit conversion", active, previous, ["proof_flow_opened"], ["application_submit_succeeded"]),
             rateTrend("Challenge signup to practice", active, previous, ["challenge_signup_succeeded"], ["challenge_practice_checkin_submitted"]),
             frictionTrend("Friction rate", active, previous)
@@ -1552,36 +1705,25 @@
         const starts = sessionsForNames(active, startNames);
         const previousStarts = sessionsForNames(previous, startNames);
         if (starts.size === 0 && previousStarts.size === 0) return null;
-        const rate = starts.size ? intersectionSize(starts, sessionsForNames(active, finishNames)) / starts.size : 0;
-        const previousRate = previousStarts.size ? intersectionSize(previousStarts, sessionsForNames(previous, finishNames)) / previousStarts.size : 0;
-        const hasBaseline = previousStarts.size > 0;
-        const delta = hasBaseline ? rate - previousRate : 0;
-        const events = active.filter(e => startNames.includes(e.eventName) || finishNames.includes(e.eventName));
         return {
             label,
-            current: `${percentNumber(rate)} (${starts.size} sessions)`,
-            previous: hasBaseline ? percentNumber(previousRate) : "no baseline",
-            delta: hasBaseline ? `${delta >= 0 ? "+" : ""}${percentNumber(delta)}` : "baseline pending",
-            confidence: hasBaseline ? `${confidenceFor(starts.size, previousStarts.size)} confidence` : "baseline pending",
-            level: !hasBaseline ? "low" : delta <= -0.15 ? "high" : delta < -0.05 ? "med" : delta > 0.05 ? "good" : "low",
-            events
+            sessions: starts.size,
+            previousSessions: previousStarts.size,
+            rate: starts.size ? intersectionSize(starts, sessionsForNames(active, finishNames)) / starts.size : null,
+            previousRate: previousStarts.size ? intersectionSize(previousStarts, sessionsForNames(previous, finishNames)) / previousStarts.size : null,
+            events: active.filter(e => starts.has(e.sessionHash) && (startNames.includes(e.eventName) || finishNames.includes(e.eventName)))
         };
     }
 
     function frictionTrend(label: string, active: DashboardEvent[], previous: DashboardEvent[]): TrendRow | null {
-        const activeRate = frictionSessionRate(active);
-        const previousRate = frictionSessionRate(previous);
         if (!active.length && !previous.length) return null;
-        const previousSessionCount = uniqueSessions(previous);
-        const hasBaseline = previousSessionCount > 0;
-        const delta = hasBaseline ? activeRate - previousRate : 0;
         return {
             label,
-            current: percentNumber(activeRate),
-            previous: hasBaseline ? percentNumber(previousRate) : "no baseline",
-            delta: hasBaseline ? `${delta >= 0 ? "+" : ""}${percentNumber(delta)}` : "baseline pending",
-            confidence: hasBaseline ? `${confidenceFor(uniqueSessions(active), previousSessionCount)} confidence` : "baseline pending",
-            level: !hasBaseline ? "low" : delta >= 0.15 ? "high" : delta > 0.05 ? "med" : delta < -0.05 ? "good" : "low",
+            sessions: uniqueSessions(active),
+            previousSessions: uniqueSessions(previous),
+            rate: active.length ? frictionSessionRate(active) : null,
+            previousRate: previous.length ? frictionSessionRate(previous) : null,
+            higherIsBad: true,
             events: frictionEvents(active)
         };
     }
@@ -1646,13 +1788,25 @@
     function decisionButton(key: string, className: string, label: string, events: DashboardEvent[], html: string, insight?: string): DiagnosticButton {
         decisionEvidence.set(key, { label, events });
         return { key, className, html, insight, select: () => {
-            selectedDecision = key;
-            state.selectedFilter = null;
-            state.selectedSession = null;
-            renderDrilldown();
+            selectDrilldown(null, label, key);
             el("drilldownTitle").focus({ preventScroll: true });
-            el("drilldownTitle").scrollIntoView({ block: "nearest" });
+            revealDrilldown();
         } };
+    }
+
+    // The evidence opens below the lists, so bring the whole panel up under the
+    // stuck bar rather than leaving only its heading peeking at the bottom edge.
+    function revealDrilldown(): void {
+        const bar = window.matchMedia("(max-width: 900px)").matches
+            ? el("statsTabs")
+            : document.querySelector<HTMLElement>(".stats-header");
+        // Where the bar will rest once it sticks, wherever it sits right now.
+        const cover = bar ? (parseFloat(getComputedStyle(bar).top) || 0) + bar.getBoundingClientRect().height : 0;
+        const offset = el("drilldownPanel").getBoundingClientRect().top - cover - 12;
+        // A short trip glides so the reader sees where the evidence lives; a long one
+        // (phones stack every list above it) jumps instead of scrolling for a second.
+        const glide = feelMotion() && Math.abs(offset) <= window.innerHeight * 2;
+        if (Math.abs(offset) > 4) window.scrollBy({ top: offset, behavior: glide ? "smooth" : "auto" });
     }
 
     let pairedButtons: HTMLElement[] = [];
@@ -1846,11 +2000,22 @@
     function wireFeel(): void {
         // The filter band tucks into a slim bar once the page scrolls.
         const header = document.querySelector<HTMLElement>(".stats-header");
-        if (header) {
+        const page = header?.parentElement;
+        if (header && page) {
             let ticking = false;
             const update = (): void => {
                 ticking = false;
-                header.toggleAttribute("data-condensed", window.scrollY > 24);
+                const condensed = window.scrollY > 24;
+                if (header.hasAttribute("data-condensed") === condensed) return;
+
+                // Reserve the expanded row before the sticky filters reflow. Otherwise a
+                // sample can move out from under the pointer between press and release.
+                if (condensed && getComputedStyle(header).position === "sticky") {
+                    page.style.setProperty("--stats-header-space", `${header.getBoundingClientRect().height}px`);
+                } else {
+                    page.style.removeProperty("--stats-header-space");
+                }
+                header.toggleAttribute("data-condensed", condensed);
             };
             window.addEventListener("scroll", () => {
                 if (ticking) return;
@@ -1905,11 +2070,10 @@
                 if (tab === trafficOverviewTab) picker.open = false;
                 selectedDecision = null;
                 state.tab = tab;
-                if (tab === challengeDiagnosticsTab) state.selectedFlow = "challenge";
                 if (tab === onboardingDiagnosticsTab && state.selectedFlow === "challenge") state.selectedFlow = "pheno";
                 state.selectedFilter = null;
                 state.selectedSession = null;
-                state.selectedLabel = `${tab} / all events`;
+                state.selectedLabel = "all events";
                 placeTabIndicator();
                 if (dashboardLoadState === "unavailable" || needsDiagnosticEventReload()) loadDashboard();
                 else void travel(() => {
@@ -1926,22 +2090,18 @@
     function renderOutcomeStrip(): void {
         const host = el("outcomeStrip");
         const events = scopedEvents();
+        const totalSessions = uniqueSessions(events);
         renderDiagnosticButtons(host, outcomeTiles.map(([label, filter]) => {
             const tileEvents = filterEvents(events, filter);
-            const value = label === "Friction"
-                ? uniqueSessions(tileEvents)
-                : label === "Error rate"
-                    ? percent(uniqueSessions(tileEvents), uniqueSessions(events))
-                    : label === "Submissions accepted"
-                        ? uniqueSessions(tileEvents)
-                        : tileEvents.length;
-            const footer = label === "Friction"
-                ? `${tileEvents.length} events`
-                : label === "Error rate"
-                    ? `${tileEvents.length}/${events.length} events`
-                    : `${uniqueSessions(tileEvents)} sessions`;
+            const sessions = uniqueSessions(tileEvents);
+            const value = label === "Error rate" ? (totalSessions ? percent(sessions, totalSessions) : "—")
+                : label === "Friction" || label === "Submissions accepted" ? sessions
+                : tileEvents.length;
+            const footer = label === "Friction" ? `${tileEvents.length} events`
+                : label === "Error rate" && totalSessions ? `${sessions}/${totalSessions} sessions`
+                : `${sessions} sessions`;
             return { key: label, className: `metric-tile${state.selectedLabel === label ? " active" : ""}`, html: `
-                <span class="metric-label">${esc(label)}</span>
+                <span class="metric-label">${esc(label).replace(/\//g, "/<wbr>")}</span>
                 <strong class="metric-value">${esc(String(value))}</strong>
                 <span class="metric-footer"><span>${esc(footer)}</span>${spark(tileEvents)}</span>
             `, select: () => selectDrilldown(filter, label) };
@@ -2049,6 +2209,10 @@
         renderDiagnosticButtons(el("primaryFunnel"), items, "No funnel data for the active filters.");
     }
 
+    function frictionStep(event: DashboardEvent): string {
+        return event.step || event.errorCode || "general";
+    }
+
     function renderFriction(): void {
         const host = el("frictionRadar");
         const events = frictionEvents(scopedEvents());
@@ -2058,12 +2222,13 @@
             return;
         }
 
-        const grouped = groupBy(events, e => `${e.eventName}|${e.step || e.errorCode || "general"}`);
+        const grouped = groupBy(events, e => JSON.stringify([e.eventName, frictionStep(e)]));
         const rows = Array.from(grouped.entries()).map(([key, items]) => {
-            const [eventName = "event", step = "general"] = key.split("|");
+            const first = items[0]!;
             return {
-                eventName,
-                step,
+                key,
+                eventName: first.eventName,
+                step: frictionStep(first),
                 count: items.length,
                 sessions: new Set(items.map(i => i.sessionHash)).size,
                 flow: mostCommon(items.map(i => i.flow || "site")),
@@ -2071,16 +2236,19 @@
             };
         }).sort((a, b) => b.sessions - a.sessions || b.count - a.count).slice(0, 12);
 
+        const group = selectedFrictionGroup();
         renderDiagnosticButtons(host, rows.map(row => {
             const severity = row.sessions >= 10 ? "high" : row.sessions >= 3 ? "med" : "low";
-            return { key: JSON.stringify([row.eventName, row.step]), className: `friction-row${state.selectedFilter === row.eventName ? " active" : ""}`, html: `
+            const pressed = group?.eventName === row.eventName && group.frictionStep === row.step;
+            if (pressed) state.selectedLabel = row.error;
+            return { key: row.key, pressed, className: `friction-row${pressed ? " active" : ""}`, html: `
                 <span class="friction-name">
                     <strong>${esc(row.error)}</strong>
                     <span>${esc(row.flow)} / ${esc(row.step)} / ${esc(row.eventName)}</span>
                 </span>
                 <span class="friction-count">${row.count} events<br>${row.sessions} sessions</span>
                 <span class="friction-severity ${severity}">${severity}</span>
-            `, select: () => selectDrilldown(row.eventName, row.error) };
+            `, select: () => selectDrilldown({ eventName: row.eventName, frictionStep: row.step }, row.error) };
         }));
     }
 
@@ -2158,7 +2326,9 @@
             state.selectedSession = null;
         const session = state.selectedSession || selected[0]?.sessionHash;
         el("drilldownTitle").textContent = state.selectedLabel || "Drilldown";
-        el("drilldownBreadcrumb").textContent = `${state.tab} / ${flowLabel(state.selectedFlow)} / ${state.selectedLabel || "all events"}`;
+        const flow = state.tab === onboardingDiagnosticsTab && !action ? state.selectedFlow : state.flow;
+        el("drilldownBreadcrumb").textContent = [state.tab, flow === "all" ? "" : flowLabel(flow), state.selectedLabel || "all events"]
+            .filter(Boolean).join(" / ");
         renderSummary(selected);
         renderSamples(selected);
         renderTimeline(session, action?.events ?? state.events);
@@ -2252,7 +2422,7 @@
         }
         if (tab === challengeDiagnosticsTab) return events.filter(e => e.flow === "challenge");
         if (tab === reliabilityDiagnosticsTab) return frictionEvents(events);
-        if (tab === reviewDiagnosticsTab) return events.filter(e => e.flow === "application" || /application|payment|review/.test(e.eventName));
+        if (tab === reviewDiagnosticsTab) return events.filter(e => e.flow === "application" || /(?:^|_)(?:application|payment|review)(?:_|$)/.test(e.eventName));
         if (tab === publicEventsDiagnosticsTab) return events.filter(e => /event|highlight|athlete_profile|league/.test(e.eventName));
         return events;
     }
@@ -2279,15 +2449,18 @@
     }
 
     function filterEvents(events: DashboardEvent[], filter: EventFilter): DashboardEvent[] {
-        return events.filter(typeof filter === "string" ? e => e.eventName === filter : filter.matches);
+        if (typeof filter === "string") return events.filter(e => e.eventName === filter);
+        if ("frictionStep" in filter)
+            return events.filter(e => e.eventName === filter.eventName && isFrictionEvent(e) && frictionStep(e) === filter.frictionStep);
+        return events.filter(filter.matches);
     }
 
     function selectedEvents(events = scopedEvents()): DashboardEvent[] {
         return state.selectedFilter ? filterEvents(events, state.selectedFilter) : events;
     }
 
-    function selectDrilldown(filter: EventFilter | null, label: string): void {
-        selectedDecision = null;
+    function selectDrilldown(filter: EventFilter | null, label: string, decision: string | null = null): void {
+        selectedDecision = decision;
         state.selectedFilter = filter;
         state.selectedSession = null;
         state.selectedLabel = label;
@@ -2521,19 +2694,13 @@
     }
 
     function sessionsForFunnelStep(events: DashboardEvent[], flow: string, name: string): Set<string> {
-        return new Set<string>(events.filter(e => e.eventName === name && eventBelongsToFlowStep(e, flow, name)).map(e => e.sessionHash));
+        return new Set(events.filter(e => e.eventName === name && e.flow === flow).map(e => e.sessionHash));
     }
 
-    function eventBelongsToFlowStep(event: DashboardEvent, flow: string, name: string): boolean {
-        if (flow === "pheno" || flow === "bortz") {
-            if (name === "onboarding_entry_viewed") return event.flow === "onboarding" || event.flow === flow;
-            return event.flow === flow;
-        }
-        return event.flow === flow;
-    }
-
-    function difference(left: ReadonlySet<string>, right: ReadonlySet<string>): string[] {
-        return Array.from(left).filter(item => !right.has(item));
+    function difference(left: ReadonlySet<string>, right: ReadonlySet<string>): Set<string> {
+        const missing = new Set(left);
+        right.forEach(item => missing.delete(item));
+        return missing;
     }
 
     function intersectionSize(left: ReadonlySet<string>, right: ReadonlySet<string>): number {
@@ -2544,14 +2711,14 @@
         return count;
     }
 
-    function sessionsMissing(events: DashboardEvent[], startNames: string[], finishNames: string[]): string[] {
+    function sessionsMissing(events: DashboardEvent[], startNames: string[], finishNames: string[]): Set<string> {
         return difference(sessionsForNames(events, startNames), sessionsForNames(events, finishNames));
     }
 
     function missingRate(events: DashboardEvent[], startNames: string[], finishNames: string[]): number | null {
         const starts = sessionsForNames(events, startNames);
         if (!starts.size) return null;
-        return difference(starts, sessionsForNames(events, finishNames)).length / starts.size;
+        return difference(starts, sessionsForNames(events, finishNames)).size / starts.size;
     }
 
     function frictionSessionRate(events: DashboardEvent[]): number {

@@ -197,15 +197,17 @@ public sealed class FlagLeaderboardBrowserTests(PlaywrightBrowserFixture browser
     }
 
     [Theory]
-    [InlineData(1280, 16)]
-    [InlineData(976, 16)]
-    [InlineData(976, 20)]
-    [InlineData(800, 16)]
-    [InlineData(390, 16)]
-    [InlineData(390, 32)]
-    public async Task OpenFilters_KeepFlagNamesAndScoresReadableAcrossClocks(int width, int rootFontSize)
+    [InlineData("ultimate")]
+    [InlineData("pheno")]
+    [InlineData("bortz")]
+    [InlineData("crowd")]
+    public async Task OpenFilters_KeepFlagNamesAndScoresReadableAcrossClocks(string view)
     {
-        await using var context = await NewContextAsync(Browser, App, new() { ViewportSize = new() { Width = width, Height = 1100 }, ReducedMotion = ReducedMotion.Reduce });
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1280, Height = 1100 },
+            ReducedMotion = ReducedMotion.Reduce
+        });
         await RouteAthleteFixtureAsync(context, athletes =>
         {
             foreach (var athlete in athletes.OfType<JsonObject>())
@@ -215,13 +217,15 @@ public sealed class FlagLeaderboardBrowserTests(PlaywrightBrowserFixture browser
             }
         });
         var page = await context.NewPageAsync();
-        foreach (var view in new[] { "ultimate", "pheno", "bortz", "crowd" })
+        await page.GotoAsync($"/leaderboard?group=flags&filters=women%27s&view={view}");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        await page.Locator(".sidebar-toggle").ClickAsync();
+        foreach (var (width, rootFontSize) in new[] { (1280, 16), (976, 16), (976, 20), (800, 16), (390, 16), (390, 32) })
         {
-            await page.GotoAsync($"/leaderboard?group=flags&filters=women%27s&view={view}");
-            await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
             await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", rootFontSize);
-            await page.Locator(".sidebar-toggle").ClickAsync();
+            await page.SetViewportSizeAndWaitForLayoutAsync(width, 1100);
             await Assertions.Expect(page.Locator(".sidebar")).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("expanded"));
+            await Assertions.Expect(page.Locator(".flag-team summary").First).ToBeVisibleAsync();
             await page.EvaluateAsync("() => document.fonts.ready");
             await page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
             var failures = await page.EvaluateAsync<string[]>(

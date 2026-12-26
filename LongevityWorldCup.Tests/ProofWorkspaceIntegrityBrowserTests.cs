@@ -46,8 +46,8 @@ public sealed class ProofWorkspaceIntegrityBrowserTests(PlaywrightBrowserFixture
             new() { Name = "oversized.png", MimeType = "image/png", Buffer = new byte[8 * 1024 * 1024] },
             files[1]
         ]);
-        await Assertions.Expect(page.Locator("#custom-alert-message")).ToHaveTextAsync("Some proof files could not be processed. Please try them again as images or PDFs.");
-        await page.Locator("#custom-alert-close").ClickAsync();
+        await Assertions.Expect(page.Locator("#proofUploadError")).ToHaveTextAsync("Some proof files could not be processed. Please try them again as images or PDFs.");
+        await Assertions.Expect(page.Locator("#custom-alert")).ToBeHiddenAsync();
         var sources = await SourcesAsync(page);
         Assert.Equal(new[] { original[0], "data:image/png;base64," + Convert.ToBase64String(files[1].Buffer) }, sources);
         Assert.Equal(sources, await page.EvaluateAsync<string[]>("proofPics"));

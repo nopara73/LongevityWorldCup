@@ -515,7 +515,6 @@ public sealed partial class BadgeFamilyBrowserTests(
             var michael = athletes.OfType<JsonObject>().Single(athlete =>
                 athlete["AthleteSlug"]!.GetValue<string>() == "michael_lustgarten");
             michael["PersonalLink"] = null;
-            michael["PodcastLink"] = null;
             // Sorted by the renderer: the row shows submissions, pace and the liver hexagon, then "+4".
             michael["Badges"] = badges ?? new JsonArray(
                 new JsonObject { ["BadgeLabel"] = "Age reduction", ["LeagueCategory"] = "Global", ["Place"] = 1 },

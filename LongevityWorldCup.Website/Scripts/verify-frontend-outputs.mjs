@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { versionScriptImports } from "./version-script-imports.mjs";
 import { vendorScripts } from "./vendor-scripts.mjs";
 
 const websiteRoot = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -45,7 +46,8 @@ if (new Set(expectedOutputs).size !== expectedOutputs.length) {
 
 for (const name of runtimeSources.filter(path => path.endsWith(".js") && !path.includes("/"))) {
     const output = join(outputRoot, name);
-    if (existsSync(output) && !readFileSync(join(sourceRoot, name)).equals(readFileSync(output))) {
+    const expected = versionScriptImports(outputRoot, name, readFileSync(join(sourceRoot, name)));
+    if (existsSync(output) && !expected.equals(readFileSync(output))) {
         console.error(`Classic script output differs from source: ${name}`);
         process.exitCode = 1;
     }

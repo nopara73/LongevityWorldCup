@@ -54,7 +54,8 @@ public sealed partial class SiteStatisticsService
             sessions.GroupBy(s => s.Provider).Select(g => SummarizeAiSessions(g.Key,
                 AiReferralPolicy.Providers.Single(p => p.Id == g.Key).Name, g.ToList())).OrderByDescending(r => r.Visits).ThenBy(r => r.Label).ToArray(),
             sessions.GroupBy(s => s.LandingRoute).Select(g => SummarizeAiSessions(g.Key, g.Key, g.ToList()))
-                .OrderByDescending(r => r.Visits).ThenBy(r => r.Label).ToArray());
+                .OrderByDescending(r => r.Visits).ThenBy(r => r.Label).ToArray(),
+            ReadMcpUsage(sqlite, from, to));
     }
 
     private static SiteStatisticsAiMetrics SummarizeAiSessions(string key, string label, IReadOnlyList<AiSession> sessions)
@@ -75,7 +76,8 @@ public sealed partial class SiteStatisticsService
 
 public sealed record SiteStatisticsAiProvider(string Id, string Name);
 public sealed record SiteStatisticsAiReport(string InteractionTrackingSinceUtc, IReadOnlyList<SiteStatisticsAiProvider> ProviderOptions,
-    SiteStatisticsAiMetrics Totals, IReadOnlyList<SiteStatisticsAiMetrics> Providers, IReadOnlyList<SiteStatisticsAiMetrics> LandingPages);
+    SiteStatisticsAiMetrics Totals, IReadOnlyList<SiteStatisticsAiMetrics> Providers, IReadOnlyList<SiteStatisticsAiMetrics> LandingPages,
+    McpUsageReport McpUsage);
 
 public sealed record SiteStatisticsAiMetrics(string Key, string Label, long Visits, long Events, long PageViews,
     long ReferrerVisits, long CampaignVisits, long CalculatorUses, long CalculatorResults, long ApplicationStarts,

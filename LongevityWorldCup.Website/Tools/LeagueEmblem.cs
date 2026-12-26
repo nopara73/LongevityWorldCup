@@ -1,4 +1,5 @@
 using System.Text.Json;
+using LongevityWorldCup.Website.Business;
 
 namespace LongevityWorldCup.Website.Tools;
 
@@ -15,6 +16,8 @@ internal static class LeagueEmblem
             .Values.SelectMany(group => group).ToDictionary(StringComparer.OrdinalIgnoreCase);
     }
 
+    public static string Glyph(string name) => Glyphs.GetValueOrDefault(name, "fa-trophy");
+
     public static string[] Classes(string[] tracks, IEnumerable<string> divisions, IEnumerable<string> generations,
         IEnumerable<string> exclusive, IEnumerable<string> flags)
     {
@@ -22,21 +25,24 @@ internal static class LeagueEmblem
         var leagues = (tracks.Length == 1 ? tracks : Array.Empty<string>())
             .Concat(divisions.Order(StringComparer.Ordinal)).Concat(generations.Order(StringComparer.Ordinal))
             .Concat(exclusive.Order(StringComparer.Ordinal));
-        return leagues.Select(name => "fas " + Glyphs.GetValueOrDefault(name, "fa-trophy") + " filter-icon")
+        return leagues.Select(name => "fas " + Glyph(name) + " filter-icon")
             .Concat(flags.Order(StringComparer.Ordinal).Select(name => FlagIconCatalog.GetCode(name) is { } code
                 ? $"fi fi-{code} lwc-flag-icon" : "fas fa-flag filter-icon"))
             .Take(2).ToArray();
     }
 
-    public static string Render(IReadOnlyList<string> classes, bool singleFlag)
+    public static string Render(PublicLeaderboardSelection selection)
     {
-        var marks = classes.Select((value, index) =>
+        var marks = selection.EmblemClasses.Select((value, index) =>
         {
             var tag = value.StartsWith("fi ", StringComparison.Ordinal) ? "span" : "i";
             var role = index == 0 ? "league-emblem-mark" : "league-emblem-badge";
             return $"""<{tag} class="{value} {role}" aria-hidden="true"></{tag}>""";
         });
-        var shareCard = singleFlag ? "flag" : "board";
+        var shareCard = selection.ActiveFilters.Count(filter => filter.Group == "flag") switch
+        {
+            0 => "board", 1 => "flag", _ => "generic"
+        };
         return $"""<span class="league-emblem" aria-hidden="true" data-share-card="{shareCard}">{string.Concat(marks)}</span>""";
     }
 }

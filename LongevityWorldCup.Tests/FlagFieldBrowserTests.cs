@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 using Xunit;
 using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
 using static LongevityWorldCup.Tests.AutocompleteInteractionBrowserTests;
@@ -12,6 +14,58 @@ public sealed class FlagFieldBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    [Fact]
+    public async Task Cyberspace_InsetsThePickerDashesInsideTheWhiteFlag()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ReducedMotion = ReducedMotion.Reduce, DeviceScaleFactor = 2, ColorScheme = ColorScheme.Light
+        });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/apply");
+        var input = page.Locator("#flag");
+        var empty = page.Locator(".lwc-flag-slot[data-state=empty] .lwc-flag-tile");
+        await Assertions.Expect(empty).ToHaveCSSAsync("outline-style", "dashed");
+        using var reference = Image.Load<Rgba32>(await empty.ScreenshotAsync());
+
+        await input.FillAsync("Cyber");
+        var suggestion = page.Locator("#flag-autocomplete-list [role=option] .fi-cyberspace");
+        var artwork = new Regex(@"/assets/flags/cyberspace\.svg\?v=[a-f0-9]{16}");
+        await Assertions.Expect(suggestion).ToHaveCSSAsync("background-image", artwork);
+        await suggestion.ClickAsync();
+        await Assertions.Expect(input).ToHaveValueAsync("Cyberspace");
+        var selected = page.Locator(".lwc-flag-slot[data-state=flag] .fi-cyberspace");
+        await Assertions.Expect(selected).ToHaveCSSAsync("background-image", artwork);
+        await Assertions.Expect(selected).ToHaveCSSAsync("box-shadow", "none");
+
+        using var flag = Image.Load<Rgba32>(await selected.ScreenshotAsync());
+        Assert.Equal(reference.Size, flag.Size);
+        AssertFreeFlag(flag);
+
+        // At 2x, the top dashes sit three pixels inside the white field. Skip the rounded corners.
+        var columns = Enumerable.Range(10, flag.Width - 20);
+        int DashCount(Image<Rgba32> image, int y) => columns.Count(x => image[x, y].R < 210);
+        int TopEdge(Image<Rgba32> image) => Enumerable.Range(0, image.Height / 3).First(y => DashCount(image, y) > 4);
+        var top = TopEdge(flag);
+        Assert.InRange(top - TopEdge(reference), 2, 4);
+        Assert.All(columns, x => Assert.Equal(new Rgba32(255, 255, 255), flag[x, top - 2]));
+        Assert.InRange(DashCount(flag, top), 10, flag.Width - 26);
+    }
+
+    internal static void AssertFreeFlag(Image<Rgba32> flag)
+    {
+        // Sample the white field above and below FREE, then check for ink in each letter.
+        var white = new Rgba32(255, 255, 255);
+        Assert.Equal(white, flag[flag.Width / 2, flag.Height / 4]);
+        Assert.Equal(white, flag[flag.Width / 2, 3 * flag.Height / 4]);
+        for (var letter = 0; letter < 4; letter++)
+        {
+            var left = (letter + 1) * flag.Width / 6;
+            var columns = Enumerable.Range(left, flag.Width / 6);
+            Assert.Contains(columns, x => flag[x, flag.Height / 2].R < 120);
+        }
+    }
+
     [Theory]
     [InlineData("/apply", "flag", 1280)]
     [InlineData("/edit-profile", "flagDisplayInput", 390)]
@@ -36,7 +90,7 @@ public sealed class FlagFieldBrowserTests(
             await input.FillAsync(query);
             var tile = page.Locator($"#{id}-autocomplete-list [role=option] .fi-{code}");
             await Assertions.Expect(tile).ToBeVisibleAsync();
-            await Assertions.Expect(tile).ToHaveCSSAsync("background-image", new Regex(Regex.Escape(artwork)));
+            await Assertions.Expect(tile).ToHaveCSSAsync("background-image", new Regex(Regex.Escape(artwork) + @"\?v=[a-f0-9]{16}"));
             using var response = await client.GetAsync(artwork);
             response.EnsureSuccessStatusCode();
             Assert.StartsWith("image/", response.Content.Headers.ContentType?.MediaType);

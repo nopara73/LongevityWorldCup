@@ -15,9 +15,8 @@ public sealed partial class LongevitymaxxingChallengeService
         DateTimeOffset now)
     {
         var window = GetLeaderboardScoringWindow(settings, now);
-        var points = FilterLeaderboardPerformanceDays(byDay, window.StartDay, window.EndDay)
-            .Values.Sum(checkIn => GetScoredPoints(settings, participant, checkIn, byDay));
+        var score = new ParticipantScores(settings, participant, byDay, window.StartDay, window.EndDay);
         var athlete = GetAthleteTieBreak(BuildAthleteTieBreaks(), participant.AthleteSlug);
-        return new(points, athlete.AthletesBehind);
+        return new(score.TotalPoints, athlete.AthletesBehind);
     }
 }

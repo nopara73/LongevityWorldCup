@@ -801,10 +801,11 @@ public sealed partial class SiteStatisticsService : IHostedService
         await _flushGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (_pendingWrite.Count == 0 && Volatile.Read(ref _queuedEventCount) <= 0)
+            if (_pendingWrite.Count == 0 && Volatile.Read(ref _queuedEventCount) <= 0 && !HasMcpCalls)
                 return;
 
             await EnsureInitializedAsync(ct).ConfigureAwait(false);
+            await FlushMcpCallsAsync(ct).ConfigureAwait(false);
             while (true)
             {
                 while (_pendingWrite.Count < FlushBatchSize && _queuedEvents.TryDequeue(out var item))
@@ -1021,6 +1022,14 @@ public sealed partial class SiteStatisticsService : IHostedService
                     );
                     CREATE TABLE IF NOT EXISTS SiteStatisticFeatures (Name TEXT PRIMARY KEY, EnabledAtUtc TEXT NOT NULL);
                     INSERT OR IGNORE INTO SiteStatisticFeatures VALUES ('ai-funnel-v1', @enabledAtUtc);
+                    INSERT OR IGNORE INTO SiteStatisticFeatures VALUES ('mcp-tools-v1', @enabledAtUtc);
+                    CREATE TABLE IF NOT EXISTS McpToolUsage (
+                        DayUtc TEXT NOT NULL,
+                        Tool TEXT NOT NULL,
+                        Client TEXT NOT NULL,
+                        Calls INTEGER NOT NULL,
+                        PRIMARY KEY (DayUtc, Tool, Client)
+                    ) WITHOUT ROWID;
                     CREATE INDEX IF NOT EXISTS IX_SiteStatisticSessions_FirstSeenAtUtc ON SiteStatisticSessions(FirstSeenAtUtc);
                     CREATE INDEX IF NOT EXISTS IX_SiteStatisticSessions_FirstSource ON SiteStatisticSessions(FirstSource);
                     """;

@@ -84,7 +84,7 @@ internal sealed partial class PluginQueries
                 competitions.Select(c => c.Score(first)), asOf, year);
         }
 
-        return new FlagComparison("flagComparison", competitions.Length == 1 ? competitions[0].Url : Board + "?group=flags",
+        return new FlagComparison("flagComparison", competitions.Length == 1 ? competitions[0].Url : Board + "&group=flags",
             asOf, year, rules + " Equal totals share rank. Gaps use unrounded totals from ranked teams on the same clock.",
             competitions.Select(c => c.Compare(first, second)).ToArray());
     }

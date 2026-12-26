@@ -24,12 +24,31 @@ public sealed class HighlightArticleTests
         var before = events.PublicFeed;
         Assert.DoesNotContain(id, await client.GetStringAsync("/api/events"));
         Assert.DoesNotContain(path, await client.GetStringAsync("/sitemap.xml"));
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(path)).StatusCode);
+        using var miss = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.NotFound, miss.StatusCode);
+        Assert.DoesNotContain("Scheduled news", await miss.Content.ReadAsStringAsync());
         clock.Advance(TimeSpan.FromMinutes(5));
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(path)).StatusCode);
         Assert.NotEqual(before.ETag, events.PublicFeed.ETag);
         Assert.Contains(path, await client.GetStringAsync("/sitemap.xml"));
         Assert.Contains(id, await client.GetStringAsync("/api/events"));
+    }
+
+    [Fact]
+    public async Task RecoveryCatalog_EscapesScriptClosersAndOmitsArticleBodies()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient();
+        const string title = "Results </script><script>example</script>";
+        factory.Services.GetRequiredService<EventDataService>().CreateCustomEvent(title, "Article body only");
+        using var response = await client.GetAsync("/highlights/results");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(title, html);
+        Assert.DoesNotContain("Article body only", html);
+        var json = html.Split("id=\"notFoundNearMisses\">")[1].Split("</script>")[0];
+        using var data = JsonDocument.Parse(json);
+        Assert.Contains(data.RootElement.GetProperty("items").EnumerateArray(), item => item.GetProperty("n").GetString() == title);
     }
 
     [Fact]
@@ -67,6 +86,96 @@ public sealed class HighlightArticleTests
         Assert.Empty(await head.Content.ReadAsByteArrayAsync());
         using var png = await client.GetAsync("/og/highlight/" + slug + ".png");
         Assert.Equal("image/png", png.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task SharedAthleteEventOpensAndPreviewsAsWhatHappened()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient();
+        var events = factory.Services.GetRequiredService<EventDataService>();
+        events.CreateNewRankEvents([("siim_land", new DateTime(2026, 11, 18, 12, 0, 0, DateTimeKind.Utc), 6, "michael_lustgarten")]);
+        var id = events.PublicFeed.Items.Single(item => item.Type == EventType.NewRank && item.OccurredAtUtc.Day == 18 && item.OccurredAtUtc.Month == 11).Id;
+
+        var html = await client.GetStringAsync("/events?event=" + id);
+        const string sentence = "Siim Land took 6th place in Ultimate League from Michael Lustgarten, PhD";
+        Assert.Contains($"<title>{sentence} | Longevity World Cup</title>", html);
+        Assert.Contains($"property=\"og:title\" content=\"{sentence} | Longevity World Cup\"", html);
+        Assert.Contains($"property=\"og:url\" content=\"https://longevityworldcup.com/events?event={id}\"", html);
+        Assert.Contains($"https://longevityworldcup.com/og/event.png?event={id}&amp;v=", html);
+        Assert.DoesNotContain("/og/athlete/", html);
+        Assert.Contains("property=\"og:description\" content=\"18 November 2026 UTC\"", html);
+        Assert.Contains("<link rel=\"canonical\" href=\"https://longevityworldcup.com/events\"", html);
+        Assert.Contains("data-athlete-slug=\"siim-land\">Siim Land</a> took 6th place", html);
+        Assert.Contains("href=\"/athlete/michael-lustgarten\"", html);
+        Assert.Contains("18 November 2026", html);
+
+        foreach (var path in new[] { "/events", "/events?event=unknown" })
+            Assert.DoesNotContain("shared-highlight-title", await client.GetStringAsync(path));
+    }
+
+    [Fact]
+    public async Task SharedImagesFollowThePublicEventEvenWhenAnAthleteHasSeveral()
+    {
+        await using var factory = new TestWebApplicationFactory();
+        using var client = factory.CreateClient();
+        var events = factory.Services.GetRequiredService<EventDataService>();
+        var day = new DateTime(2026, 10, 5, 12, 0, 0, DateTimeKind.Utc);
+        events.CreateNewRankEvents([("siim_land", day, 6, "michael_lustgarten"), ("siim_land", day.AddMinutes(1), 4, null)]);
+        var items = events.PublicFeed.Items.Where(item => item.Type == EventType.NewRank && item.OccurredAtUtc.Date == day.Date && item.Text.StartsWith("slug[siim_land]", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(2, items.Length);
+        var id = items[0].Id;
+        async Task<string> ImageUrl(string eventId)
+        {
+            var html = await client.GetStringAsync("/events?event=" + eventId);
+            return WebUtility.HtmlDecode(html.Split("property=\"og:image\" content=\"")[1].Split('"')[0]);
+        }
+
+        var url = await ImageUrl(id);
+        var other = await ImageUrl(items[1].Id);
+        Assert.NotEqual(other, url);
+        using var image = await client.GetAsync(url);
+        image.EnsureSuccessStatusCode();
+        Assert.Equal("image/png", image.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("immutable", image.Headers.CacheControl!.ToString());
+        Assert.NotEqual(await client.GetByteArrayAsync(other), await image.Content.ReadAsByteArrayAsync());
+        using var stale = await client.GetAsync("/og/event.png?event=" + id + "&v=stale");
+        Assert.True(stale.Headers.CacheControl!.MustRevalidate);
+        Assert.Equal(await image.Content.ReadAsByteArrayAsync(), await stale.Content.ReadAsByteArrayAsync());
+
+        factory.Services.GetRequiredService<DatabaseManager>().Run(sqlite =>
+        {
+            using var cmd = sqlite.CreateCommand();
+            cmd.CommandText = "UPDATE Events SET VisibleOnWebsite = 0 WHERE Id = @id";
+            cmd.Parameters.AddWithValue("@id", id);
+            Assert.Equal(1, cmd.ExecuteNonQuery());
+        });
+        events.ReloadIntoCache();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(url)).StatusCode);
+        Assert.DoesNotContain("shared-highlight-title", await client.GetStringAsync("/events?event=" + id));
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(other)).StatusCode);
+    }
+
+    [Fact]
+    public void NamesCannotEndTheHeadlineOrAddADestination()
+    {
+        var item = new EventItem("id", EventType.Joined, "slug[odd_name]", DateTime.UtcNow, 5, true);
+        const string name = "O’Neil\uE002 & Q\nhttps://example.org";
+        var shared = SharedHighlight.Create(item, _ => new System.Text.Json.Nodes.JsonObject { ["Name"] = name })!;
+        Assert.Null(shared.Link);
+        Assert.Equal(name + " joined Longevity World Cup", shared.Headline);
+    }
+
+    [Fact]
+    public void SharedHighlight_ShowsAnyAthleteNameAsPlainText()
+    {
+        var item = new EventItem("a&b", EventType.Joined, "slug[odd_name]", new DateTime(2026, 11, 18, 0, 0, 0, DateTimeKind.Utc), 5, true);
+        var highlight = SharedHighlight.Create(item, _ => new System.Text.Json.Nodes.JsonObject { ["Name"] = "<b>O'Neil</b> \"Q\" & Co" })!;
+        Assert.Equal("<b>O'Neil</b> \"Q\" & Co joined Longevity World Cup", highlight.Headline);
+        var html = LongevityWorldCup.Website.Tools.SharedHighlightHtml.Render(highlight);
+        Assert.Contains("&lt;b&gt;O&#39;Neil&lt;/b&gt; &quot;Q&quot; &amp; Co</a> joined", html);
+        Assert.DoesNotContain("<b>", html);
+        Assert.Contains("data-share-url=\"/events?event=a%26b\"", html);
     }
 
     [Fact]

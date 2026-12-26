@@ -11,7 +11,7 @@ public record AthleteForX(
     double? ChronoAge,
     double? PhenoAgeDiffFromBaseline,
     double? BortzAgeDiffFromBaseline,
-    string? PodcastLink,
+    string? EpisodeUrl,
     string? XHandle,
     string? MediaContact,
     string? ThreadsHandle = null,

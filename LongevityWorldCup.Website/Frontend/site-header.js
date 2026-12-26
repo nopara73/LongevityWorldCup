@@ -39,7 +39,7 @@
 // Linked ranks and Highlights may be ready long after the page becomes
 // interactive. A native fragment scroll is fine, but never pull the reader
 // back to the original destination after they take control.
-if (/^#rank-[1-9]\d*$/.test(location.hash) || new URLSearchParams(location.search).has('event')) {
+if (/^#(?:rank-[1-9]\d*$|flag-team-)/.test(location.hash) || [...new URLSearchParams(location.search).keys()].some(key => /^(event|badges)$/i.test(key))) {
     const initialJump = new AbortController();
     window.lwcInitialJump = initialJump.signal;
     for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'popstate', 'pagehide']) {
@@ -82,10 +82,18 @@ window.lwcKeepPanelWheel = event => {
     const limit = panel.scrollHeight - panel.clientHeight;
     if (event.deltaY < 0 ? panel.scrollTop <= 0 : panel.scrollTop >= limit - .5) event.preventDefault();
 };
-// A resize does not repeat the browser's native focus scroll. Keep the
-// selected control in its own panel without moving the underlying page.
-window.lwcKeepPanelFocusVisible = panel => {
-    const active = document.activeElement;
+// Only carry a visible highlight through a refit. The reader may have
+// scrolled to a different part of the list since the last arrow key.
+window.lwcVisibleOption = list => {
+    const option = list.querySelector('[role="option"][aria-selected="true"]');
+    if (!option) return null;
+    const box = option.getBoundingClientRect();
+    const top = list.getBoundingClientRect().top + list.clientTop;
+    return box.top >= top - 1 && box.bottom <= top + list.clientHeight + 1 ? option : null;
+};
+// Comboboxes keep DOM focus in the input. Scroll only the panel, even
+// when its keyboard selection is an active descendant.
+window.lwcKeepPanelFocusVisible = (panel, active = document.activeElement) => {
     if (!active || !panel.contains(active) || active === panel || panel.scrollHeight <= panel.clientHeight) return;
     const bounds = panel.getBoundingClientRect();
     const item = active.getBoundingClientRect();
@@ -117,6 +125,28 @@ let condenseProgress = 0;
 let condenseTarget = 0;
 let condenseFrame = 0;
 let lastCondenseTime = 0;
+let headerPress = null;
+
+// A click needs the same control on press and release. Hold either header
+// even if scrolling starts after the press. Dragging off still cancels.
+function holdHeader(event) {
+    if (!condenseFit || !event.isPrimary || event.button > 1 || !event.target.closest('a[href], button')) return;
+    cancelAnimationFrame(condenseFrame);
+    condenseFrame = 0;
+    headerPress = event.pointerId;
+}
+function resumeHeader(event) {
+    if (headerPress === null || (event.pointerId != null && event.pointerId !== headerPress)) return;
+    headerPress = null;
+    requestAnimationFrame(() => followHeaderScroll(window.scrollY));
+}
+mainSiteHeader?.addEventListener('pointerdown', holdHeader);
+stickySiteHeader?.addEventListener('pointerdown', holdHeader);
+window.addEventListener('pointerup', resumeHeader, true);
+window.addEventListener('pointercancel', resumeHeader, true);
+window.addEventListener('blur', resumeHeader);
+window.addEventListener('pagehide', resumeHeader);
+
 function arrivedFromHistory() {
     return window.navigation?.activation?.navigationType === 'traverse'
         || performance.getEntriesByType('navigation')[0]?.type === 'back_forward';
@@ -221,6 +251,7 @@ function handleScroll(scrollPos) {
 // Small steps meet the finger directly. Reversals continue from the last paint.
 function followHeaderScroll(scrollPos, fitted = false) {
     if (!Number.isFinite(stickyVisibilityThreshold)) return;
+    if (headerPress !== null && condenseFit) return;
     condenseTarget = condenseFit ? Math.min(1, Math.max(0, scrollPos / condenseFit.travel)) : 0;
     // A viewport resize (including mobile browser chrome) can refit mid-flight.
     // Keep the painted position while motion is still available.
@@ -957,7 +988,6 @@ function fetchWithTimeout(url, options = {}, timeout = 10000) {
             nodes.push(copy);
         }
         body.replaceChildren(...nodes);
-        body.querySelectorAll('.footer-link').forEach((link, index) => link.style.setProperty('--site-menu-i', String(index)));
         window.LwcNavGlide?.(body.querySelector('.site-menu-pages'));
         return true;
     }
