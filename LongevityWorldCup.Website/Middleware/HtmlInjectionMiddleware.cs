@@ -150,9 +150,6 @@ namespace LongevityWorldCup.Website.Middleware
                     var subProgressBar = await ReadPartialAsync("sub-progress-bar.html", bodyContent.Contains("<!--SUB-PROGRESS-BAR-->", StringComparison.Ordinal));
                     var needsAthleteDialogRuntime = !containsLeaderboardContent && ShouldInjectAthleteDialogRuntime(path);
                     var leaderboardContent = CompactStaticMarkup(await ReadPartialAsync("leaderboard-content.html", containsLeaderboardContent || needsAthleteDialogRuntime));
-                    const string fullBoard = "<main data-leaderboard-page=\"full\">";
-                    var isFullBoard = bodyContent.Contains(fullBoard, StringComparison.Ordinal);
-                    if (isFullBoard) leaderboardContent = leaderboardContent.Replace(LeagueEmblem.TitlePlaceholder, string.Empty, StringComparison.Ordinal);
                     var guessMyAge = await ReadPartialAsync("guess-my-age.html",
                         bodyContent.Contains("<!--GUESS-MY-AGE-->", StringComparison.Ordinal) || leaderboardContent.Contains("<!--GUESS-MY-AGE-->", StringComparison.Ordinal));
                     var homepageMerch = await ReadPartialAsync("homepage-merch.html", bodyContent.Contains("<!--HOMEPAGE-MERCH-->", StringComparison.Ordinal));
@@ -200,6 +197,8 @@ namespace LongevityWorldCup.Website.Middleware
                         bodyContent = bodyContent.Replace("<!--SHARED-BIOAGE-RESULT-->", card, StringComparison.Ordinal);
                     }
                     var leaderboardPath = GetRequestCanonicalPath(context);
+                    const string fullBoard = "<main data-leaderboard-page=\"full\">";
+                    var isFullBoard = bodyContent.Contains(fullBoard, StringComparison.Ordinal);
                     PublicLeaderboardSelection? pageSelection = null;
                     if (leaderboardPath == "/leaderboard" || IsLeagueRoute(leaderboardPath) || IsFlagRoute(leaderboardPath)
                         || (leaderboardPath == "/" && !context.Request.Query.ContainsKey("athlete")
@@ -213,9 +212,6 @@ namespace LongevityWorldCup.Website.Middleware
                             bodyContent = bodyContent.Replace(fullBoard, "<main data-leaderboard-page=\"full\" data-league>", StringComparison.Ordinal)
                                 .Replace(LeagueEmblem.Placeholder, LeagueEmblem.Render(selection.EmblemClasses, singleFlag: selection.Flag is not null), StringComparison.Ordinal);
                         }
-                        if (selection.LeagueTitle.Length > 0 && isFullBoard)
-                            bodyContent = bodyContent.Replace(LeagueEmblem.TitlePlaceholder, LeagueEmblem.TitlePlaceholder
-                                .Replace(" hidden></h2>", $">{System.Net.WebUtility.HtmlEncode(selection.LeagueTitle)}</h2>", StringComparison.Ordinal), StringComparison.Ordinal);
                         if (leaderboardPath != "/" && (selection.ByFlag || selection.DocumentTitle.Length > 0))
                             seo = seo with { PageTitle = $"{(selection.ByFlag ? selection.RailTitle : selection.DocumentTitle)} | Longevity World Cup" };
                         var title = selection.ByFlag ? selection.RailTitle : selection.DocumentTitle.Length > 0 ? selection.DocumentTitle : selection.RailTitle;
@@ -257,7 +253,12 @@ namespace LongevityWorldCup.Website.Middleware
                     string? championPortrait = null;
                     if (containsLeaderboardContent)
                     {
-                        leaderboardContent = ApplyPublicContent(leaderboardContent, context, pageSelection, out championPortrait);
+                        leaderboardContent = ApplyPublicContent(leaderboardContent, context, pageSelection, out championPortrait, out var leagueTitle);
+                        // The full board owns the heading. Only the preview needs it inside the shared controls.
+                        const string titleSlot = "<!--LEADERBOARD-LEAGUE-TITLE-->";
+                        var heading = LeaderboardHtmlRenderer.RenderLeagueTitle(leagueTitle);
+                        if (isFullBoard) bodyContent = bodyContent.Replace(titleSlot, heading, StringComparison.Ordinal);
+                        leaderboardContent = leaderboardContent.Replace(titleSlot, isFullBoard ? "" : heading, StringComparison.Ordinal);
                         leaderboardContent = ApplyLongevitymaxxingPromo(leaderboardContent);
                     }
 
@@ -556,9 +557,11 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     $"{Environment.NewLine}{content}{Environment.NewLine}");
         }
 
-        private string ApplyPublicContent(string html, HttpContext context, PublicLeaderboardSelection? pageSelection, out string? championPortrait)
+        private string ApplyPublicContent(string html, HttpContext context, PublicLeaderboardSelection? pageSelection,
+            out string? championPortrait, out string leagueTitle)
         {
             championPortrait = null;
+            leagueTitle = pageSelection?.LeagueTitle ?? "";
             try
             {
                 var path = GetRequestCanonicalPath(context);
@@ -588,11 +591,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         html = PublicProfileHtmlRenderer.SetContent(html, "rankingExplanation", explanation)
                             .Replace("class=\"ranking-explanation\"", "class=\"ranking-explanation is-visible\"", StringComparison.Ordinal);
                     html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardMetricHeader", selection.MetricLabel);
-                    if (selection.LeagueTitle.Length > 0)
-                    {
-                        html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardLeagueTitle", System.Net.WebUtility.HtmlEncode(selection.LeagueTitle))
-                            .Replace("id=\"leaderboardLeagueTitle\" hidden", "id=\"leaderboardLeagueTitle\"", StringComparison.Ordinal);
-                    }
+                    leagueTitle = selection.LeagueTitle;
                     html = Regex.Replace(html, "(<span class=\"collapsed-title\"[^>]*>).*?(</span>)",
                         match => match.Groups[1].Value.TrimEnd('>') +
                             $" title=\"{System.Net.WebUtility.HtmlEncode(selection.RailTitle)}\" aria-label=\"{System.Net.WebUtility.HtmlEncode(selection.RailTitle)}\">" +

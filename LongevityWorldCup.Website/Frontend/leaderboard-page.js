@@ -5217,6 +5217,7 @@ function measureCollapsedTitleHeight() {
 
 const fullLeaderboard = runtimeRoot.closest('main[data-leaderboard-page="full"]');
 const leagueEmblem = fullLeaderboard?.querySelector('.league-emblem');
+const leagueHeading = (fullLeaderboard || runtimeRoot).querySelector('#leaderboardLeagueTitle');
 
 function leagueEmblemClasses(state) {
     // Follow the filter panel's group order. Sort within a group so server
@@ -5282,7 +5283,6 @@ function updateLeagueMasthead(state, heading, titleChanged, animateLeague) {
 
 function updateLeaderboardTitles(state, animateLeague = false) {
     const presentation = buildLeaderboardPresentation(state);
-    const leagueHeading = fullLeaderboard?.querySelector('#leaderboardLeagueTitle') || getRuntimeElementById('leaderboardLeagueTitle');
     if (leagueHeading) {
         const title = presentation.leagueTitle || '';
         const titleChanged = leagueHeading.textContent !== title;
@@ -5488,11 +5488,12 @@ getRuntimeElementById('leaderboardSelectionChips')?.addEventListener('click', ev
     const neighbor = button.nextElementSibling || button.previousElementSibling || toggle;
     currentSelectionChoices.find(item => item.key === button.dataset.chipKey)?.remove();
     performFilter({ animateLeague: event.isTrusted });
-    (neighbor?.isConnected ? neighbor : toggle)?.focus({ preventScroll: true });
+    // A collapsed masthead can move the next keyboard target out of view.
+    (neighbor?.isConnected ? neighbor : toggle)?.focus({ preventScroll: event.detail !== 0 });
 });
-getRuntimeElementById('clearLeaderboardSelection')?.addEventListener('click', () => {
+getRuntimeElementById('clearLeaderboardSelection')?.addEventListener('click', event => {
     showAllAthletes();
-    getRuntimeElementById('athleteSearch')?.focus({ preventScroll: true });
+    getRuntimeElementById('athleteSearch')?.focus({ preventScroll: event.detail !== 0 });
 });
 getRuntimeElementById('showLeaderboardResults')?.addEventListener('click', event => closeSidebar({ restoreFocus: true, focusVisible: event.detail === 0 }));
 clearSidebarFiltersButton?.addEventListener('click', function (event) {

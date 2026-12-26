@@ -258,7 +258,10 @@ main[data-leaderboard-page="full"][data-league] .leaderboard-masthead-row > h1 >
     grid-area:page; align-self:end; color:var(--lwc-muted); font-size:var(--lwc-type-sm, .875rem); font-weight:700; line-height:1.3; letter-spacing:0;
 }
 main[data-leaderboard-page="full"][data-league] .leaderboard-masthead-row > h1 > .lwc-share-trigger,
-main[data-leaderboard-page="full"][data-league] .leaderboard-masthead-row > h1::after{ grid-area:share; margin-inline-start:var(--lwc-space-3, 12px); }
+main[data-leaderboard-page="full"][data-league] .leaderboard-masthead-row > h1::after{
+    /* The pending share button's flex basis has no effect in this grid. */
+    grid-area:share; width:var(--lwc-share-trigger-size); margin-inline-start:var(--lwc-space-3, 12px);
+}
 main[data-leaderboard-page="full"] .league-emblem{ display:none; }
 main[data-leaderboard-page="full"][data-league] .league-emblem:not([hidden]){
     --emblem-size:max(64px, 2.5rem);

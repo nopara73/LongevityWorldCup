@@ -43,6 +43,7 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
     [InlineData(390, false, "/leaderboard")]
     [InlineData(1440, true, "/")]
     [InlineData(390, true, "/")]
+    [InlineData(390, false, "/")]
     public async Task FilteredLeague_KeepsItsIdentityAcrossClocksAndInitialRendering(int width, bool javaScript, string path)
     {
         await using var context = await NewContextAsync(Browser, App, new()
@@ -56,6 +57,9 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
         if (javaScript)
             await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         var heading = page.Locator("#leaderboardLeagueTitle");
+        await Assertions.Expect(heading).ToHaveCountAsync(1);
+        var slot = path == "/leaderboard" ? ".leaderboard-masthead" : ".leaderboard-identity";
+        await Assertions.Expect(page.Locator($"{slot} #leaderboardLeagueTitle")).ToBeVisibleAsync();
         await Assertions.Expect(heading).ToHaveTextAsync("Hungary Women's League");
         await Assertions.Expect(heading).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator(".collapsed-title")).ToHaveTextAsync("HUNGARY WOMEN'S LEAGUE");
@@ -153,12 +157,15 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
 
         // Searching, changing the clock and restoring native controls must
         // preserve the mark and must not replay the visitor's last choice.
-        await emblem.EvaluateAsync("e => window.priorLeagueMark = e.firstElementChild");
+        await page.EvaluateAsync("""
+            window.leagueControls = [...document.querySelectorAll(
+                '.league-emblem-mark, #leaderboardLeagueTitle, #leaderboardTitle [data-lwc-share], .leaderboard-selection-chip')]
+            """);
         await page.Locator("#athleteSearch").FillAsync("a");
         await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.get('search') === 'a'");
         await page.Locator("label[for=view-pheno]").ClickAsync();
         await Assertions.Expect(page.Locator("#view-pheno")).ToBeCheckedAsync();
-        Assert.True(await emblem.EvaluateAsync<bool>("e => e.firstElementChild === window.priorLeagueMark"));
+        Assert.True(await page.EvaluateAsync<bool>("leagueControls.length === 4 && leagueControls.every(e => e.isConnected)"));
         await page.EvaluateAsync("""
             () => {
                 document.querySelector('input[name=generation][value="Gen X"]').checked = false;
@@ -168,6 +175,65 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
             """);
         await Assertions.Expect(emblem.Locator(".league-emblem-mark.fa-laptop")).ToBeVisibleAsync();
         Assert.Equal(reduced ? 0 : 2, await page.EvaluateAsync<int>("window.mastheadAnimations"));
+    }
+
+    [Fact]
+    public async Task LeagueMasthead_ReservesShareButtonSpaceBeforeMount()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 360, Height = 800 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/flag/live-long-enough-to-live-forever");
+        var sizes = await page.Locator("#leaderboardTitle [data-lwc-share]").EvaluateAsync<double[]>("""
+            share => {
+                const host = share.parentElement;
+                const title = document.getElementById('leaderboardLeagueTitle');
+                share.remove();
+                const pending = title.getBoundingClientRect();
+                host.append(share);
+                const ready = title.getBoundingClientRect();
+                return [pending.width, ready.width, pending.height, ready.height];
+            }
+            """);
+        Assert.Equal(sizes[0], sizes[1], 1);
+        Assert.Equal(sizes[2], sizes[3], 1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClearingLeagueByKeyboard_KeepsTheNextControlInView(bool clearAll)
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 195, Height = 422 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/leaderboard?filters=cyberspace,hungary");
+        await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+        var chips = page.Locator(".leaderboard-selection-chip");
+        if (clearAll)
+            await page.Locator("#clearLeaderboardSelection").PressAsync("Enter");
+        else
+        {
+            await chips.Last.PressAsync("Enter");
+            await Assertions.Expect(chips).ToHaveCountAsync(1);
+            await Assertions.Expect(chips).ToBeFocusedAsync();
+            await Assertions.Expect(page.Locator("#clearLeaderboardSelection")).ToBeHiddenAsync();
+            await page.Keyboard.PressAsync("Enter");
+        }
+        await Assertions.Expect(chips).ToHaveCountAsync(0);
+        var target = page.Locator(clearAll ? "#athleteSearch" : ".sidebar-toggle");
+        await Assertions.Expect(target).ToBeFocusedAsync();
+        await Assertions.Expect(target).ToBeInViewportAsync(new() { Ratio = 1 });
+        Assert.True(await target.EvaluateAsync<bool>("""
+            e => {
+                const r = e.getBoundingClientRect();
+                return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            }
+            """));
     }
 
     [Theory]
@@ -615,6 +681,7 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
         await Assertions.Expect(page.Locator("#clearLeaderboardSelection")).ToBeHiddenAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Remove Women's filter", Exact = true }).ClickAsync();
         await Assertions.Expect(page.Locator(".leaderboard-selection-chip")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator(".sidebar-toggle")).ToBeFocusedAsync();
         Assert.Equal("/leaderboard", new Uri(page.Url).PathAndQuery);
         Assert.Equal($"{await Rows(page).CountAsync()} athletes", await page.Locator("#leaderboardResultCount").InnerTextAsync());
     }
