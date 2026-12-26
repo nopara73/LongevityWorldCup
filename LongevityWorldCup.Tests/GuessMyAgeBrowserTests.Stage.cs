@@ -293,6 +293,19 @@ public sealed class GuessMyAgeStageBrowserTests(
         await Assertions.Expect(page.Locator("#gmaRange")).ToHaveValueAsync("130");
         await EntryInViewAsync();
 
+        // A tap inside the visible track can leave half of the age offscreen.
+        var slider = page.Locator("#gmaRange");
+        var y = await slider.EvaluateAsync<float>("""
+            slider => {
+                const r = slider.getBoundingClientRect();
+                return r.top + r.height / 2 - visualViewport.offsetTop;
+            }
+            """);
+        await page.Touchscreen.TapAsync(4, y);
+        await Assertions.Expect(slider).Not.ToHaveValueAsync("130");
+        await Assertions.Expect(slider).ToBeFocusedAsync();
+        await EntryInViewAsync();
+
         await page.Keyboard.TypeAsync("85");
         await EntryInViewAsync();
         for (var i = 0; i < 12; i++) await page.Keyboard.DownAsync("ArrowUp");

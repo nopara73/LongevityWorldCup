@@ -439,7 +439,16 @@ modalContent.closest('#detailsModal').addEventListener('touchstart', event => {
 
 function endGmaTouchEdit(event) {
     if (event.type === 'touchcancel') cancelGmaTouchEdit();
-    if (!Array.from(event.touches).some(touch => touch.target === gmaRange)) gmaTouchEdit = null;
+    if (Array.from(event.touches).some(touch => touch.target === gmaRange)) return;
+    const edit = gmaTouchEdit;
+    gmaTouchEdit = null;
+    // A thumb can fit at the screen edge while a digit falls outside it.
+    // Reveal the number only after the player finishes a real change.
+    if (edit && !edit.cancelled && edit.age !== gmaRange.value && isGmaMagnified()
+        && document.activeElement === gmaRange) {
+        const label = gmaBubble.offsetWidth > window.visualViewport.width ? gmaNumber : gmaBubble;
+        label.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    }
 }
 gmaRange.addEventListener('touchend', endGmaTouchEdit);
 gmaRange.addEventListener('touchcancel', endGmaTouchEdit);
