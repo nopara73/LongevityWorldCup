@@ -50,12 +50,42 @@ public sealed class AboutPageBrowserTests(
             rail);
     }
 
+    [Fact]
+    public async Task AboutScenes_LoadLazilyWithBothImageSizesAvailable()
+    {
+        await using var context = await NewContextAsync(Browser, App, new() { ReducedMotion = ReducedMotion.Reduce });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/about");
+
+        foreach (var scene in new[] { "arena", "bloodwork" })
+        {
+            var path = $"/assets/content-images/apply-{scene}";
+            var image = page.Locator($".documentation-document img[src^='{path}-1280.webp']");
+            Assert.Equal("lazy", await image.GetAttributeAsync("loading"));
+            var sources = await image.GetAttributeAsync("srcset");
+            foreach (var width in new[] { 640, 1280 })
+            {
+                var url = $"{path}-{width}.webp";
+                Assert.Contains($"{url} {width}w", sources);
+                var response = await context.APIRequest.GetAsync(url);
+                Assert.Equal(200, response.Status);
+                var size = SixLabors.ImageSharp.Image.Identify(await response.BodyAsync());
+                Assert.Equal(width, size.Width);
+                if (width == 1280)
+                    Assert.Equal(size.Height.ToString(), await image.GetAttributeAsync("height"));
+            }
+        }
+    }
+
     [Theory]
     [InlineData(1440, 900, 100)]
     [InlineData(820, 1180, 100)]
+    [InlineData(844, 390, 100)]
+    [InlineData(568, 320, 100)]
     [InlineData(390, 844, 100)]
     [InlineData(390, 844, 200)]
     [InlineData(320, 640, 100)]
+    [InlineData(320, 640, 200)]
     public async Task AboutPage_OpensOnItsPosterRunsPicturesEdgeToEdgeAndEndsOnWholeTileLinks(int width, int height, int textPercent)
     {
         await using var context = await NewContextAsync(Browser, App, new()
@@ -82,6 +112,12 @@ public sealed class AboutPageBrowserTests(
                     const image = picture.getBoundingClientRect();
                     if (Math.abs(image.left - article.left) > 2 || Math.abs(image.right - article.right) > 2)
                         issues.push(`${picture.alt} spans ${image.left}-${image.right}, article ${article.left}-${article.right}`);
+                    // Both stadium scenes have a face just inside the right edge.
+                    if (!picture.closest('.documentation-cover')) {
+                        const chip = getComputedStyle(picture.parentElement, '::before');
+                        if (parseFloat(chip.right) + parseFloat(chip.width) > image.width * 0.14)
+                            issues.push(`expand icon covers the right figure in ${picture.alt}`);
+                    }
                 }
                 const cover = document.querySelector('.documentation-cover');
                 const poster = cover.querySelector(':scope > p:has(> img)').getBoundingClientRect();
@@ -89,13 +125,20 @@ public sealed class AboutPageBrowserTests(
                 const credit = cover.querySelector(':scope > p:has(> img) + p').getBoundingClientRect();
                 const story = cover.querySelector(':scope > p:has(> img) + p + p').getBoundingClientRect();
                 if (title.top - poster.top < 110) issues.push('the title covers the figure');
+                if (innerHeight <= 500 && innerWidth > innerHeight) {
+                    const text = document.createRange();
+                    text.selectNodeContents(cover.querySelector('h1'));
+                    if (text.getBoundingClientRect().bottom > innerHeight)
+                        issues.push('the title is below the first screen in landscape');
+                }
                 if (title.bottom > credit.top || credit.bottom > poster.bottom) issues.push('the title and credit leave the poster');
                 if (story.top < poster.bottom) issues.push('the story starts on the poster');
                 const tiles = [...document.querySelectorAll('#where-to-go-next + ul > li')];
                 if (tiles.length !== 5) issues.push(`expected 5 destination tiles, found ${tiles.length}`);
                 for (const tile of tiles) {
                     const link = tile.querySelector('a');
-                    tile.scrollIntoView({ block: 'center' });
+                    // A tall tile can extend below the viewport when centered at large text sizes.
+                    tile.scrollIntoView({ block: 'end' });
                     const box = tile.getBoundingClientRect();
                     const target = document.elementFromPoint(box.right - 6, box.bottom - 6);
                     if (!target || !link.contains(target) && target !== link)

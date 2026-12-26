@@ -76,7 +76,7 @@ foreach (var page in pages)
     documentHtml = BuildCover(BuildNextSteps(documentHtml));
     if (page.CanonicalPath == "/about")
     {
-        documentHtml = BuildAboutPictures(documentHtml);
+        documentHtml = AboutPage.BuildPictures(documentHtml);
     }
 
     var pageHtml = NormalizeGeneratedHtml(RenderPage(title, documentHtml, contentsHtml, page));
@@ -238,22 +238,6 @@ static string BuildCover(string documentHtml)
         TimeSpan.FromSeconds(1));
 }
 
-// About opens on its poster, so that picture loads first. The stadium scenes wait for
-// the reader and take the width the screen needs.
-static string BuildAboutPictures(string documentHtml)
-{
-    documentHtml = documentHtml.Replace(
-        "<img src=\"/assets/content-images/play-athlete-placeholder.webp\"",
-        "<img src=\"/assets/content-images/play-athlete-placeholder.webp\" width=\"1024\" height=\"1024\" fetchpriority=\"high\"",
-        StringComparison.Ordinal);
-    return Regex.Replace(
-        documentHtml,
-        "<img src=\"(?<scene>/assets/content-images/apply-[a-z]+)-1280\\.webp\"",
-        match => $"<img src=\"{match.Groups["scene"].Value}-1280.webp\" srcset=\"{match.Groups["scene"].Value}-640.webp 640w, {match.Groups["scene"].Value}-1280.webp 1280w\" sizes=\"(max-width: 900px) 100vw, 880px\" width=\"1280\" height=\"427\" loading=\"lazy\"",
-        RegexOptions.None,
-        TimeSpan.FromSeconds(1));
-}
-
 // The closing section (next-step links, or the contact note) sits in its own band at
 // the foot of the document.
 static string BuildNextSteps(string documentHtml)
@@ -396,6 +380,12 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
     var canonicalPath = WebUtility.HtmlEncode(page.CanonicalPath);
     var sourceUrl = WebUtility.HtmlEncode(page.SourceUrl);
     var pageClass = WebUtility.HtmlEncode("documentation-page-" + page.CanonicalPath.Trim('/'));
+    var pageStyle = page.CanonicalPath switch
+    {
+        "/about" => AboutPage.Style,
+        _ when page.Reference => ReferencePage.Style,
+        _ => string.Empty
+    };
     // Pages with a dated timeline load the living-timeline layer.
     var hasTimeline = documentHtml.Contains("class=\"documentation-timeline\"", StringComparison.Ordinal);
     var timelineStyle = hasTimeline ? "\n    <link rel=\"stylesheet\" href=\"{{ASSET_HISTORY_TIMELINE_CSS}}\">" : string.Empty;
@@ -1041,113 +1031,6 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
             outline-offset: 2px;
         }
 
-        /* About: pictures run edge to edge. Inside a chapter they are stadium scenes. */
-        .documentation-page-about .documentation-document p:has(> img) {
-            display: block;
-            margin: 1.6rem calc(-1 * var(--doc-pad)) 1.75rem;
-            padding: 0;
-            border: 0;
-            border-radius: 0;
-            background: none;
-        }
-
-        .documentation-page-about .documentation-document p > img {
-            width: 100%;
-            max-width: none;
-            max-height: none;
-            height: auto;
-            aspect-ratio: 3;
-            border-radius: 0;
-            object-fit: cover;
-        }
-
-        /* It opens on the champion's poster: the silhouette in its own light, with the
-           title and the credit at its feet. The figure keeps its room above the title,
-           so larger text makes the poster taller and never covers the face. */
-        .documentation-page-about .documentation-cover {
-            display: grid;
-            grid-template-rows: 15.5rem auto auto;
-            padding-top: 0;
-        }
-
-        .documentation-page-about .documentation-cover > p {
-            grid-column: 1;
-        }
-
-        .documentation-page-about .documentation-cover > p:has(> img) {
-            grid-area: 1 / 1 / 4;
-            display: grid;
-            max-width: none;
-            margin-block: 0;
-            border-radius: inherit;
-            overflow: hidden;
-            background: #15181b radial-gradient(ellipse 60% 75% at 50% 40%, #59524b, #34312e 55%, #15181b);
-        }
-
-        .documentation-page-about .documentation-cover > p > img {
-            height: 28.5rem;
-            margin-top: -2.25rem;
-            aspect-ratio: auto;
-            object-fit: contain;
-            /* Its light melts into the poster's ground, and dims where the title stands. */
-            -webkit-mask: radial-gradient(circle closest-side, #000 68%, transparent), linear-gradient(#000 46%, rgba(0, 0, 0, 0.25) 61%);
-            -webkit-mask-composite: source-in;
-            mask: radial-gradient(circle closest-side, #000 68%, transparent) intersect, linear-gradient(#000 46%, rgba(0, 0, 0, 0.25) 61%);
-        }
-
-        .documentation-page-about .documentation-cover > h1 {
-            grid-area: 2 / 1;
-            z-index: 1;
-            margin-bottom: 1rem;
-            color: #fff;
-        }
-
-        .documentation-page-about .documentation-cover > h1::after {
-            background: var(--lwc-accent-bright, #19c3d1);
-        }
-
-        .documentation-page-about .documentation-cover > p:has(> img) + p {
-            grid-row: 3;
-            z-index: 1;
-            max-width: none;
-            margin-bottom: 1.5rem;
-            color: rgba(255, 255, 255, 0.84);
-            font-size: var(--lwc-type-sm, 0.875rem);
-            line-height: 1.5;
-        }
-
-        .documentation-page-about .documentation-cover > p:has(> img) + p a {
-            color: #fff;
-        }
-
-        .documentation-page-about .documentation-cover > p:has(> img) + p + p {
-            margin-top: var(--doc-pad);
-        }
-
-        /* A phone on its side sees the title without scrolling. */
-        @media (min-width: 601px) and (max-height: 500px) {
-            .documentation-page-about .documentation-cover {
-                grid-template-rows: 8.5rem auto auto;
-            }
-
-            .documentation-page-about .documentation-cover > p > img {
-                height: 17rem;
-                margin-top: -1.5rem;
-            }
-        }
-
-        /* Paper and forced colours drop the poster's dark ground. */
-        @media print, (forced-colors: active) {
-            .documentation-page-about .documentation-cover > p:has(> img) {
-                grid-row-end: 2;
-            }
-
-            .documentation-page-about .documentation-cover > :is(h1, p:has(> img) + p),
-            .documentation-page-about .documentation-cover > p:has(> img) + p a {
-                color: CanvasText;
-            }
-        }
-
         /* History: dated entries on a rail, one marker per entry, the date in a
            pill above a short title. Announced entries are hollow. */
         .documentation-timeline {
@@ -1540,23 +1423,6 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
                 padding: 0.4rem;
             }
 
-            .documentation-page-about .documentation-document p:has(> img) {
-                margin-inline: calc(-1 * var(--doc-pad));
-            }
-
-            .documentation-page-about .documentation-document p > img {
-                aspect-ratio: 5 / 2;
-            }
-
-            .documentation-page-about .documentation-cover {
-                grid-template-rows: 55vw auto auto;
-            }
-
-            .documentation-page-about .documentation-cover > p > img {
-                height: 100vw;
-                margin-top: -5vw;
-            }
-
             .documentation-document .documentation-next {
                 margin-top: 2.75rem;
                 padding-top: 1.6rem;
@@ -1606,7 +1472,7 @@ static string RenderPage(string title, string documentHtml, string contentsHtml,
                 transition: none;
             }
         }
-    </style>{{(page.Reference ? ReferencePage.Style : string.Empty)}}
+    </style>{{pageStyle}}
     <link rel="stylesheet" href="{{"{{ASSET_DOCUMENTATION_READING_CSS}}"}}">{{timelineStyle}}{{figureStyle}}
 </head>
 <body>
