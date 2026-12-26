@@ -19,7 +19,7 @@ node Scripts/athlete-media.mjs --add ../.artifacts/reviewed.json --refresh
 node Scripts/athlete-media.mjs --links
 ```
 
-1. Check candidate names against the [video index](AgentKnowledgeBase/youtube/nopara73_adam_ficsor_youtube_videos.md), the recording or transcript and the athlete's profile. Skip uncertain matches. Choose specific works from an athlete's own site or a publisher. Avoid importing entire feeds.
+1. Check candidate names against the [video index](AgentKnowledgeBase/youtube/nopara73_adam_ficsor_youtube_videos.md), the recording or transcript and the athlete's profile. The index is a dated snapshot. Check newer uploads directly and review descriptions, chapters and introductions for panelists who are missing from titles. Skip uncertain matches. Choose specific works from an athlete's own site or a publisher. Avoid importing entire feeds.
 2. Keep each story’s `id` unchanged when correcting a title or URL. The importer assigns a stable ID on first save. If the title cannot generate a unique ID, supply a short, descriptive lowercase ID with hyphens. When consolidating stories, keep previously shared IDs in `formerIds` on the surviving story.
 3. For additions, pass a JSON array of reviewed records to `--add`. Copy an example from the catalog. Use roster folder names as credit keys, with `by` for authors, `with` for participants and `about` for subjects. Supply a descriptive title, HTTPS source URL, publisher, format and `watch`, `listen` or `read`. Only include known dates, durations and languages. Use `full` when a standalone feature also has a longer conversation and `alternates` for other links to the same publication. Set `featured` to include the story in the carousel on Athlete media.
 4. On a weekly run, add `--week-ending YYYY-MM-DD` to the `--add` command using the preceding Sunday. The importer accepts only new stories dated within those seven days and rejects new upgrade credits. Run the same import twice to check that the second pass changes nothing.
@@ -28,9 +28,9 @@ node Scripts/athlete-media.mjs --links
 
 ## December 2026 review
 
-The review added 65 stories across eight languages. After consolidating 24 excerpts into their original recordings, the catalog has 161 stories for 49 athletes, including 56 videos, 43 audio episodes and 62 written works. Links to Max’s excerpts now open his interview. The link to Benjamin Garden’s Short opens his first-person video.
+The review added 66 stories across eight languages, including [the Immortal Combat panel with Markus Mattiasson, Max and Michael Lustgarten](https://www.youtube.com/watch?v=se17uhF1WK8). After consolidating 24 excerpts into their original recordings, the catalog has 162 stories for 49 athletes, including 57 videos, 43 audio episodes and 62 written works. Links to Max’s excerpts now open his interview. The link to Benjamin Garden’s Short opens his first-person video.
 
-All 52 remaining YouTube entries returned a video title and channel from the World Cup’s [YouTube preview service](../LongevityWorldCup.Website/Controllers/YouTubePreviewController.cs). Check playback and publication dates separately. A channel name alone cannot confirm who is speaking in a video.
+All 53 YouTube entries returned a video title and channel from the World Cup’s [YouTube preview service](../LongevityWorldCup.Website/Controllers/YouTubePreviewController.cs). Check playback and publication dates separately. A channel name alone cannot confirm who is speaking in a video.
 
 ## Launch coverage
 
