@@ -124,7 +124,8 @@ public sealed class LeaderboardSidebarMotionBrowserTests(
         await page.GotoAsync("/leaderboard?filters=women%27s");
         await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
         await page.Locator(".sidebar-toggle").ClickAsync();
-        await page.Locator(".sidebar").EvaluateAsync("e => Promise.all(e.getAnimations().map(a => a.finished))");
+        // The controls are in place immediately. The backdrop fades on body::before.
+        await WaitForFiniteAnimationsAsync(page, "body, .sidebar");
         Assert.Equal("1", await page.EvaluateAsync<string>("getComputedStyle(document.body, '::before').opacity"));
         var issues = await page.EvaluateAsync<string[]>("""
             () => {
@@ -142,7 +143,8 @@ public sealed class LeaderboardSidebarMotionBrowserTests(
             }
             """);
         Assert.Empty(issues);
-        await page.Locator(".sidebar").EvaluateAsync("e => Promise.all(e.getAnimations().map(a => a.finished))");
+        await WaitForFiniteAnimationsAsync(page, "body, .sidebar");
+        Assert.Equal("1", await page.EvaluateAsync<string>("getComputedStyle(document.body, '::before').opacity"));
         Assert.True(await page.EvaluateAsync<bool>("document.body.classList.contains('sidebar-drawer-open') && !document.body.classList.contains('sidebar-drawer-closing')"));
         await page.Locator(".sidebar-close").ClickAsync();
         await page.WaitForFunctionAsync("() => !document.body.classList.contains('sidebar-drawer-open')");

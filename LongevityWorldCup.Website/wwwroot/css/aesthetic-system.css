@@ -1326,6 +1326,23 @@ html body #biomarker-checklist .biomarker-item:has(:disabled),
 html body #biomarker-checklist .biomarker-checkbox:disabled { cursor: default; }
 html body #biomarker-checklist .biomarker-item:hover:has(:enabled) { background: var(--lwc-accent-soft); }
 html body #biomarker-checklist .biomarker-item:has(.biomarker-checkbox:checked) { background: var(--lwc-success-soft); }
+/* The entered value closes its row in figures that line up down the list, so
+   the report is read against it line by line. Confirming darkens it to ink. */
+html body #biomarker-checklist .biomarker-item > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+html body #biomarker-checklist .proof-tracker-value {
+    flex: 0 0 auto;
+    max-width: 48%;
+    margin-left: auto;
+    color: var(--lwc-muted);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    text-align: right;
+    transition: color var(--lwc-duration-fast) var(--lwc-ease);
+}
+html body #biomarker-checklist .biomarker-item:has(.biomarker-checkbox:checked) .proof-tracker-value { color: var(--lwc-ink); }
 html body #biomarker-checklist .biomarker-checkbox {
     flex: 0 0 auto;
     width: 20px;
@@ -1607,12 +1624,26 @@ label {
 }
 
 /* Ranking is comparison-heavy: keep the table quiet, aligned, and numeric. */
-main[data-leaderboard-page="full"] > h1 {
+main[data-leaderboard-page="full"] > .leaderboard-masthead {
     margin-block: 0 var(--lwc-space-5);
     /* The page scrolls this title to the sticky header; the padding keeps it clear of it. */
     padding-top: var(--lwc-space-5);
+}
+main[data-leaderboard-page="full"] .leaderboard-masthead-row > h1 {
+    margin: 0;
+    padding: 0;
     font-size: clamp(1.6rem, 3vw, 2rem);
     text-align: left;
+}
+/* A phone on its side keeps the title's compact line. */
+@media (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {
+    main[data-leaderboard-page="full"] > .leaderboard-masthead {
+        margin-bottom: 0.65rem;
+        padding-top: 0;
+    }
+    main[data-leaderboard-page="full"] #leaderboardTitle {
+        margin: 0;
+    }
 }
 
 #athleteDialogRuntime > .content {
@@ -1706,7 +1737,7 @@ html body .leaderboard table th {
     border-bottom: 1px solid var(--lwc-border);
 }
 
-.leaderboard table tbody tr.tier-pro:nth-child(even):not(:hover):not(:target) {
+.leaderboard table tbody tr.tier-pro:is(:nth-child(even):where(:not([data-ranked-stripe])), [data-ranked-stripe="even"]):not(:hover):not(:target) {
     background: color-mix(in srgb, var(--lwc-surface-muted) 35%, var(--lwc-surface));
 }
 
@@ -1717,8 +1748,7 @@ html body .leaderboard table th {
     vertical-align: middle;
 }
 
-.leaderboard .badge-personal,
-.leaderboard .badge-podcast {
+.leaderboard .badge-personal {
     margin: 0;
     background: transparent !important;
     border: 0 !important;
@@ -1728,9 +1758,7 @@ html body .leaderboard table th {
 }
 
 .leaderboard .badge-personal:hover,
-.leaderboard .badge-podcast:hover,
-.leaderboard .badge-personal:focus-visible,
-.leaderboard .badge-podcast:focus-visible {
+.leaderboard .badge-personal:focus-visible {
     background: var(--lwc-surface-muted) !important;
     color: var(--lwc-accent) !important;
     box-shadow: none;

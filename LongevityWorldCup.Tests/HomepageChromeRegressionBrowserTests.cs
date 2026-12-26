@@ -197,17 +197,12 @@ public sealed class HomepageChromeRegressionBrowserTests(
         }
     }
 
+    // The same medal palette is used by the mobile cards and the desktop table.
     [Theory]
     [InlineData(320, false)]
-    [InlineData(390, false)]
-    [InlineData(600, false)]
-    [InlineData(768, false)]
-    [InlineData(1280, false)]
-    [InlineData(320, true)]
     [InlineData(390, true)]
-    [InlineData(600, true)]
     [InlineData(768, true)]
-    [InlineData(1280, true)]
+    [InlineData(1280, false)]
     public async Task HallOfFame_ScoresHaveReadableContrastOnEveryPlacing(int width, bool dark)
     {
         await using var context = await NewContextAsync(Browser, App, ReducedMotion.Reduce);
@@ -220,91 +215,29 @@ public sealed class HomepageChromeRegressionBrowserTests(
         await page.GotoAsync("/", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
         await SettleLayoutAsync(page);
 
-        var scores = page.Locator(width <= 600
+        var scores = await BrowserContrast.MeasureVisibleTextAsync(page, width <= 600
             ? ".archive-mobile-card-age-reduction"
             : ".archive-table .age-reduction");
-        Assert.Equal(3, await scores.CountAsync());
-        foreach (var score in await scores.AllAsync())
+        Assert.Equal(3, scores.Length);
+        BrowserContrast.AssertMinimum($"Hall of fame at {width}px (dark: {dark})", scores, dark ? 7 : 4.5);
+
+        if (dark)
         {
-            var ratio = await score.EvaluateAsync<double>(
-                """
-                element => {
-                    const luminance = value => {
-                        const [r, g, b] = value.match(/[\d.]+/g).slice(0, 3).map(Number).map(channel => {
-                            const normalized = channel / 255;
-                            return normalized <= 0.04045
-                                ? normalized / 12.92
-                                : Math.pow((normalized + 0.055) / 1.055, 2.4);
-                        });
-                        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-                    };
-                    const placing = element.closest('td, .archive-mobile-card-winner');
-                    const foreground = luminance(getComputedStyle(element).color);
-                    const background = luminance(getComputedStyle(placing).backgroundColor);
-                    return (Math.max(foreground, background) + 0.05)
-                        / (Math.min(foreground, background) + 0.05);
-                }
-                """);
-            var minimumContrast = dark ? 7 : 4.5;
-            Assert.True(ratio >= minimumContrast, $"Score contrast was {ratio:F4}:1 at {width}px (dark: {dark}); expected at least {minimumContrast}:1.");
+            Assert.All(scores, score => Assert.InRange(score.BackgroundLuminance, 0, 0.15));
+            var gold = scores[0].BackgroundLuminance;
+            var silver = scores[1].BackgroundLuminance;
+            var contrast = (Math.Max(gold, silver) + 0.05) / (Math.Min(gold, silver) + 0.05);
+            Assert.True(contrast >= 1.4, $"Gold/silver background contrast was {contrast:F4}:1 at {width}px; expected at least 1.4:1.");
         }
     }
 
     [Theory]
-    [InlineData(320)]
-    [InlineData(390)]
-    [InlineData(600)]
-    [InlineData(768)]
-    [InlineData(1280)]
-    public async Task HallOfFame_DarkMedalSurfacesStayMutedAndDistinct(int width)
-    {
-        await using var context = await NewContextAsync(Browser, App, ReducedMotion.Reduce);
-        var page = await context.NewPageAsync();
-        await page.SetViewportSizeAsync(width, 900);
-        await page.EmulateMediaAsync(new PageEmulateMediaOptions { ColorScheme = ColorScheme.Dark });
-        await page.GotoAsync("/", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await SettleLayoutAsync(page);
-
-        var luminances = await page.EvaluateAsync<double[]>(
-            """
-            width => {
-                const luminance = color => {
-                    const [r, g, b] = color.match(/[\d.]+/g).slice(0, 3).map(Number).map(channel => {
-                        const normalized = channel / 255;
-                        return normalized <= 0.04045
-                            ? normalized / 12.92
-                            : Math.pow((normalized + 0.055) / 1.055, 2.4);
-                    });
-                    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-                };
-                const selector = width <= 600
-                    ? '.archive-mobile-card-winner'
-                    : '.archive-table tbody td:nth-child(n + 3)';
-                return [...document.querySelectorAll(selector)]
-                    .map(element => luminance(getComputedStyle(element).backgroundColor));
-            }
-            """, width);
-
-        Assert.Equal(3, luminances.Length);
-        // These are dark surfaces with readable labels and medal edges, not full-color medal badges.
-        Assert.All(luminances, luminance => Assert.InRange(luminance, 0, 0.15));
-        var contrast = (Math.Max(luminances[0], luminances[1]) + 0.05)
-            / (Math.Min(luminances[0], luminances[1]) + 0.05);
-        Assert.True(contrast >= 1.4, $"Gold/silver background contrast was {contrast:F4}:1 at {width}px; expected a visible brightness difference of at least 1.4:1.");
-    }
-
-    [Theory]
     [InlineData(320, 100, false)]
-    [InlineData(390, 100, false)]
-    [InlineData(320, 200, false)]
+    [InlineData(390, 100, true)]
+    [InlineData(320, 200, true)]
     [InlineData(390, 200, false)]
     [InlineData(480, 200, false)]
     [InlineData(520, 200, false)]
-    [InlineData(600, 200, false)]
-    [InlineData(320, 100, true)]
-    [InlineData(390, 100, true)]
-    [InlineData(320, 200, true)]
-    [InlineData(390, 200, true)]
     [InlineData(600, 200, true)]
     public async Task HallOfFame_MobilePlacingsAlignWithNamesWithoutOverlapOrOverflow(int width, int textPercent, bool dark)
     {

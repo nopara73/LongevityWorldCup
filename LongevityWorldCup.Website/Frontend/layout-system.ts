@@ -6,7 +6,7 @@
 (() => {
     const selectors = [
         '[data-lwc-reflow]', '.lwc-grid', '.lwc-grid--cards', '.lwc-grid--tiles',
-        '.media-kit-tiles', '.media-kit-featured', '.lwc-merch-grid', '.homepage-faq-grid',
+        '.media-kit-tiles', '.media-kit-featured', '.lwc-merch-grid',
         '.lmx-habit-grid', '.badge-gallery', '.athlete-badges-grid'
     ].join(',');
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');

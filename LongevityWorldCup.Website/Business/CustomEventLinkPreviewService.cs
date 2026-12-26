@@ -10,118 +10,94 @@ public sealed record CustomEventLinkPreview(
     string Description,
     string Image);
 
-public sealed class CustomEventLinkPreviewService(IHttpClientFactory httpClientFactory, ILogger<CustomEventLinkPreviewService> log, YouTubePreviewService youtube)
+public sealed class CustomEventLinkPreviewService(
+    IHttpClientFactory httpClientFactory,
+    ILogger<CustomEventLinkPreviewService> log,
+    YouTubePreviewService youtube,
+    AssetVersionProvider? versions = null)
 {
-    private readonly IHttpClientFactory _httpClientFactory = httpClientFactory;
-    private readonly ILogger<CustomEventLinkPreviewService> _log = log;
+    private const int MaxMetadataBytes = 256 * 1024;
+    private static readonly TimeSpan MetadataTimeout = TimeSpan.FromSeconds(6);
 
     public async Task<CustomEventLinkPreview?> FetchAsync(string url, CancellationToken ct = default)
     {
-        if (!TryNormalizeHttpUrl(url, out var normalizedUrl, out _))
+        ct.ThrowIfCancellationRequested();
+        var trimmed = url?.Trim();
+        if (string.IsNullOrEmpty(trimmed) || trimmed.Length > 2048 ||
+            !Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("http" or "https") || uri.UserInfo.Length > 0)
             return null;
 
+        var normalizedUrl = uri.ToString();
         var videoId = YouTubePreviewService.TryGetVideoId(normalizedUrl);
-        if (videoId is not null && await youtube.FetchAsync(videoId, ct) is { } preview)
-            return new(normalizedUrl, "YouTube", preview.Title, preview.AuthorName, preview.ThumbnailUrl);
-        var pagePreview = await TryFetchMicrolinkAsync(normalizedUrl, ct);
-        if (CustomEventArtwork.ForUrl(normalizedUrl) is { } artwork)
-            return pagePreview is null
-                ? new(normalizedUrl, GetDomain(normalizedUrl) is "longevityworldcup.com" ? "Longevity World Cup" : GetDomain(normalizedUrl),
-                    artwork.PreviewTitle ?? GetDomain(normalizedUrl), artwork.PreviewDescription ?? "", artwork.PublicUrl)
-                : pagePreview with { Image = artwork.PublicUrl };
-        return pagePreview;
+        var metadata = videoId is not null && await youtube.FetchAsync(videoId, ct) is { } video
+            ? new Metadata("YouTube", video.Title, video.AuthorName, video.ThumbnailUrl)
+            : await TryFetchMicrolinkAsync(uri, ct);
+
+        // The selected artwork belongs to the destination, regardless of the metadata provider.
+        var artwork = CustomEventArtwork.ForUrl(normalizedUrl);
+        if (metadata is null && artwork is null)
+            return null;
+
+        var domain = uri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? uri.Host[4..] : uri.Host;
+        return new CustomEventLinkPreview(
+            normalizedUrl,
+            metadata?.Publisher ?? (artwork is not null && domain == "longevityworldcup.com" ? "Longevity World Cup" : domain),
+            metadata?.Title ?? artwork?.PreviewTitle ?? domain,
+            metadata?.Description ?? artwork?.PreviewDescription ?? "",
+            artwork?.PublicUrl(versions) ?? metadata?.Image ?? "");
     }
 
-    private async Task<CustomEventLinkPreview?> TryFetchMicrolinkAsync(string url, CancellationToken ct)
+    private async Task<Metadata?> TryFetchMicrolinkAsync(Uri uri, CancellationToken ct)
     {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(MetadataTimeout);
         try
         {
-            var endpoint = $"https://api.microlink.io/?url={Uri.EscapeDataString(url)}&audio=false&video=false&screenshot=false&force=true";
+            var endpoint = $"https://api.microlink.io/?url={Uri.EscapeDataString(uri.ToString())}&audio=false&video=false&screenshot=false&force=true";
             using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
             request.Headers.Accept.ParseAdd("application/json");
 
-            using var response = await _httpClientFactory.CreateClient().SendAsync(request, ct);
+            using var response = await httpClientFactory.CreateClient()
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
             if (!response.IsSuccessStatusCode)
             {
-                _log.LogDebug("Microlink preview fetch failed for {Url}: {StatusCode}", url, response.StatusCode);
+                log.LogDebug("Microlink preview fetch failed for {Host}: {StatusCode}", uri.Host, response.StatusCode);
                 return null;
             }
 
-            await using var stream = await response.Content.ReadAsStreamAsync(ct);
-            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-            if (!document.RootElement.TryGetProperty("data", out var data))
+            await response.Content.LoadIntoBufferAsync(MaxMetadataBytes, deadline.Token);
+            await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
+            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: deadline.Token);
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
                 return null;
 
-            var domain = FirstNonEmpty(
-                GetNestedString(data, "publisher"),
-                GetNestedString(data, "author"),
-                GetDomain(url));
-            var title = FirstNonEmpty(GetNestedString(data, "title"), GetDomain(url));
-            var description = GetNestedString(data, "description") ?? "";
-            var image = FirstNonEmpty(
-                GetNestedString(data, "image", "url"),
-                GetNestedString(data, "logo", "url"),
-                "");
-
-            return new CustomEventLinkPreview(url, domain, title, description, image);
+            return new Metadata(
+                ReadText(data, "publisher") ?? ReadText(data, "author"),
+                ReadText(data, "title"),
+                ReadText(data, "description"),
+                ReadText(data, "image", "url") ?? ReadText(data, "logo", "url"));
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or IOException or JsonException)
         {
-            _log.LogDebug(ex, "Microlink preview fetch failed for {Url}", url);
+            log.LogDebug(ex, "Microlink preview fetch failed for {Host}", uri.Host);
             return null;
         }
     }
 
-    private static bool TryNormalizeHttpUrl(string? value, out string normalizedUrl, out Uri? uri)
+    private static string? ReadText(JsonElement element, params string[] path)
     {
-        normalizedUrl = "";
-        uri = null;
-
-        var trimmed = value?.Trim();
-        if (string.IsNullOrWhiteSpace(trimmed) || trimmed.Length > 2048)
-            return false;
-
-        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var parsed))
-            return false;
-
-        if (parsed.Scheme != Uri.UriSchemeHttp && parsed.Scheme != Uri.UriSchemeHttps)
-            return false;
-
-        normalizedUrl = parsed.ToString();
-        uri = parsed;
-        return true;
-    }
-
-    private static string GetDomain(string url)
-    {
-        return Uri.TryCreate(url, UriKind.Absolute, out var uri)
-            ? uri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? uri.Host[4..] : uri.Host
-            : url;
-    }
-
-    private static string? GetNestedString(JsonElement element, params string[] path)
-    {
-        var current = element;
         foreach (var part in path)
         {
-            if (current.ValueKind != JsonValueKind.Object || !current.TryGetProperty(part, out current))
+            if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(part, out element))
                 return null;
         }
 
-        return current.ValueKind == JsonValueKind.String
-            ? current.GetString()?.Trim()
-            : null;
+        var text = element.ValueKind == JsonValueKind.String ? element.GetString()?.Trim() : null;
+        return string.IsNullOrEmpty(text) ? null : text;
     }
 
-    private static string FirstNonEmpty(params string?[] values)
-    {
-        foreach (var value in values)
-        {
-            if (!string.IsNullOrWhiteSpace(value))
-                return value.Trim();
-        }
-
-        return "";
-    }
-
+    private sealed record Metadata(string? Publisher, string? Title, string? Description, string? Image);
 }

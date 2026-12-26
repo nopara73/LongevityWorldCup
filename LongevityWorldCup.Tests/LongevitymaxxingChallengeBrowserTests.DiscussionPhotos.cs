@@ -111,6 +111,8 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             Assert.Contains("replacement.webp", body);
             if (++uploads == 1) { uploadId = id; await route.FulfillAsync(new() { Status = 503 }); return; }
             Assert.Equal(uploadId, id);
+            // The photo-only retry must accept a caption edited in another tab.
+            own["note"] = "Newer remarks.";
             own["images"] = new JsonArray(JsonSerializer.SerializeToNode(photo));
             UpdateNotes();
             state["updatedDiscussionThread"] = own.DeepClone();
@@ -122,6 +124,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await Assertions.Expect(save).ToBeEnabledAsync();
         await save.ClickAsync();
         await Assertions.Expect(editor).ToHaveCountAsync(0);
+        await Assertions.Expect(thread.Locator(":scope > p")).ToHaveTextAsync("Newer remarks.");
         await Assertions.Expect(thread.Locator(".lmx-note-photo img")).ToHaveCountAsync(1);
         Assert.Equal(2, uploads);
     }
@@ -144,6 +147,8 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             var payload = JsonNode.Parse(route.Request.PostData!)!;
             Assert.Equal("ari.webp", (string?)Assert.Single(payload["removedPhotoNames"]!.AsArray()));
             var updated = editable!.DeepClone();
+            Assert.Equal((string?)payload["originalBody"], (string?)payload["body"]);
+            updated["body"] = "Caption from another tab.";
             updated["images"] = new JsonArray();
             await FulfillJsonAsync(route, updated.ToJsonString());
         });
@@ -162,7 +167,7 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
         await editor.Locator("[data-reply-edit-submit]").ClickAsync();
         await Assertions.Expect(editor).ToHaveCountAsync(0);
         await Assertions.Expect(reply.Locator(".lmx-reply-photos img")).ToHaveCountAsync(0);
-        await Assertions.Expect(reply.Locator("[data-discussion-reply-body]")).ToContainTextAsync("An actual child reply");
+        await Assertions.Expect(reply.Locator("[data-discussion-reply-body]")).ToHaveTextAsync("Caption from another tab.");
     }
 
     [Theory]
