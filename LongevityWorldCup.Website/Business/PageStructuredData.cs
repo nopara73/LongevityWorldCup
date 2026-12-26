@@ -109,7 +109,7 @@ public sealed class PageStructuredData(AthleteDataService athletes)
                 return SiteUrl + flag.Path;
         }
         return SiteUrl + "/leaderboard?filters=" +
-               Uri.EscapeDataString(string.Join(',', filters.Select(f => f.ToLowerInvariant()).Order(StringComparer.Ordinal))) +
+               Uri.EscapeDataString(LeaderboardShareView.JoinFilters(filters.Select(f => f.ToLowerInvariant()).Order(StringComparer.Ordinal))) +
                (view == "ultimate" ? "" : "&view=" + view);
     }
 

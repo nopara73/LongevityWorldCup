@@ -142,6 +142,25 @@ public sealed class PageStructuredDataTests(TestWebApplicationFactory factory)
         Assert.Equal(bortz.GetProperty("itemListElement").GetRawText(), overridden.GetProperty("itemListElement").GetRawText());
     }
 
+    [Theory]
+    [InlineData("/flag/korea-south?view=pheno")]
+    [InlineData("/flag/vive-in-harmonia-diu-vive?view=pheno")]
+    [InlineData("/leaderboard?filters=korea%20south,Men%27s")]
+    public async Task FlagNamesWithCommas_PreserveTheRankingAtGeneratedUrls(string path)
+    {
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var html = await client.GetStringAsync(path);
+        var list = Single(ReadGraph(html), "ItemList");
+        var ranking = list.GetProperty("itemListElement").GetRawText();
+        var targets = new[] { list.GetProperty("url").GetString()!, LeaderboardSharePreviewTests.Meta(html, "og:url") };
+        foreach (var url in targets)
+        {
+            var linked = Single(ReadGraph(await client.GetStringAsync(url)), "ItemList");
+            Assert.Equal(list.GetProperty("@id").GetString(), linked.GetProperty("@id").GetString());
+            Assert.Equal(ranking, linked.GetProperty("itemListElement").GetRawText());
+        }
+    }
+
     [Fact]
     public async Task EmptySelection_HasAnEmptyListAndSearchWaitsForRenderedMatches()
     {

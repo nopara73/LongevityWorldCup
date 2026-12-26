@@ -28,6 +28,8 @@ public sealed class LeaderboardSharePreviewTests(TestWebApplicationFactory facto
     [InlineData("/league/gen-alpha")]
     [InlineData("/flag/hungary")]
     [InlineData("/flag/united-states")]
+    [InlineData("/flag/korea-south")]
+    [InlineData("/flag/vive-in-harmonia-diu-vive")]
     [InlineData("/flag/conquer-aging-or-die-trying")]
     [InlineData("/flag/live-long-enough-to-live-forever")]
     [InlineData("/flag/hungary?filters=Women%27s")]
