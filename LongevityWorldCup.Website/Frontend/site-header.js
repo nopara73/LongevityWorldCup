@@ -39,7 +39,7 @@
 // Linked ranks and Highlights may be ready long after the page becomes
 // interactive. A native fragment scroll is fine, but never pull the reader
 // back to the original destination after they take control.
-if (/^#rank-[1-9]\d*$/.test(location.hash) || [...new URLSearchParams(location.search).keys()].some(key => /^(event|badges)$/i.test(key))) {
+if (/^#(?:rank-[1-9]\d*$|flag-team-)/.test(location.hash) || [...new URLSearchParams(location.search).keys()].some(key => /^(event|badges)$/i.test(key))) {
     const initialJump = new AbortController();
     window.lwcInitialJump = initialJump.signal;
     for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'popstate', 'pagehide']) {
