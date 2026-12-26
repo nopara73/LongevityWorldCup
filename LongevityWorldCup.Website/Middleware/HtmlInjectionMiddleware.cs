@@ -116,10 +116,12 @@ namespace LongevityWorldCup.Website.Middleware
         public async Task Invoke(HttpContext context)
         {
             var path = context.Request.Path.Value;
+            string? nearMisses = null;
             if (string.Equals(path, "/error/404.html", StringComparison.OrdinalIgnoreCase))
             {
                 context.Response.StatusCode = StatusCodes.Status404NotFound;
                 context.Response.Headers.CacheControl = "no-store";
+                nearMisses = NearMissCatalog.Script(context);
             }
             var article = context.Items[typeof(HighlightArticle)] as HighlightArticle;
             var templatePath = ResolveHtmlTemplatePath(path);
@@ -184,6 +186,11 @@ namespace LongevityWorldCup.Website.Middleware
                     var ageVisualization = await ReadPartialAsync("age-visualization.html",
                         bodyContent.Contains("<!--AGE-VISUALIZATION-->", StringComparison.Ordinal) || leaderboardContent.Contains("<!--AGE-VISUALIZATION-->", StringComparison.Ordinal));
                     var seo = GetSeoMeta(context);
+                    if (seo.CanonicalPath == "/ruleset")
+                    {
+                        var flags = context.RequestServices.GetRequiredService<AthleteDataService>().GetPublicProfileFlags();
+                        bodyContent = bodyContent.Replace("{{RULESET_BOARDS}}", RulesetBoards(flags), StringComparison.Ordinal);
+                    }
                     if (CalculatorPages.ContainsKey(seo.CanonicalPath))
                     {
                         var cards = context.RequestServices.GetRequiredService<BioageResultOgImageService>();
@@ -201,6 +208,8 @@ namespace LongevityWorldCup.Website.Middleware
                         bodyContent = bodyContent.Replace("<!--SHARED-BIOAGE-RESULT-->", card, StringComparison.Ordinal);
                     }
                     var leaderboardPath = GetRequestCanonicalPath(context);
+                    const string fullBoard = "<main data-leaderboard-page=\"full\">";
+                    var isFullBoard = bodyContent.Contains(fullBoard, StringComparison.Ordinal);
                     PublicLeaderboardSelection? pageSelection = null;
                     if (leaderboardPath == "/leaderboard" || IsLeagueRoute(leaderboardPath) || IsFlagRoute(leaderboardPath)
                         || (leaderboardPath == "/" && !context.Request.Query.ContainsKey("athlete")
@@ -209,21 +218,21 @@ namespace LongevityWorldCup.Website.Middleware
                         var snapshot = GetPublicLeaderboardSnapshot(context);
                         var selection = snapshot.Select(leaderboardPath, context.Request.Query);
                         pageSelection = selection;
-                        const string fullBoard = "<main data-leaderboard-page=\"full\">";
-                        if (selection.EmblemClasses.Count > 0 && bodyContent.Contains(fullBoard, StringComparison.Ordinal))
+                        if (selection.EmblemClasses.Count > 0 && isFullBoard)
                         {
-                            bodyContent = bodyContent.Replace(fullBoard, "<main data-leaderboard-page=\"full\" data-league>", StringComparison.Ordinal);
-                            leaderboardContent = leaderboardContent.Replace(LeagueEmblem.Placeholder,
-                                LeagueEmblem.Render(selection.EmblemClasses, singleFlag: selection.Flag is not null), StringComparison.Ordinal);
+                            bodyContent = bodyContent.Replace(fullBoard, "<main data-leaderboard-page=\"full\" data-league>", StringComparison.Ordinal)
+                                .Replace(LeagueEmblem.Placeholder, LeagueEmblem.Render(selection), StringComparison.Ordinal);
                         }
+                        seo = GetLeaderboardSeoMeta(context, selection) ?? seo;
                         if (leaderboardPath != "/" && (selection.ByFlag || selection.DocumentTitle.Length > 0))
                             seo = seo with { PageTitle = $"{(selection.ByFlag ? selection.RailTitle : selection.DocumentTitle)} | Longevity World Cup" };
                         var title = selection.ByFlag ? selection.RailTitle : selection.DocumentTitle.Length > 0 ? selection.DocumentTitle : selection.RailTitle;
                         // Keep search canonical policy separate from a social object's exact selected view.
-                        seo = seo with { OgTitle = title, OgImageUrl = BuildDefaultOgImageUrl(),
-                            OgUrl = SiteBaseUrl + leaderboardPath + context.Request.QueryString };
                         if (_leagueOgImages.IsConfigured && _leagueOgImages.TryGetLeaderboardPayload(snapshot, leaderboardPath, context.Request.Query, out var payload))
                             seo = seo with { OgTitle = payload.PreviewTitle, OgImageUrl = _leagueOgImages.BuildVersionedImageUrl(SiteBaseUrl, payload), OgUrl = SiteBaseUrl + payload.SharePath };
+                        else
+                            seo = seo with { OgTitle = title, OgImageUrl = BuildDefaultOgImageUrl(),
+                                OgUrl = SiteBaseUrl + LeaderboardShareView.SharePathWithBoardParameters(leaderboardPath, context.Request.Query) };
                     }
 
                     if (usesSharedHead)
@@ -248,7 +257,7 @@ namespace LongevityWorldCup.Website.Middleware
                             .Replace("{{SEO_OG_IMAGE_WIDTH}}", seo.OgImageWidth.ToString(CultureInfo.InvariantCulture))
                             .Replace("{{SEO_OG_IMAGE_HEIGHT}}", seo.OgImageHeight.ToString(CultureInfo.InvariantCulture))
                             .Replace("{{SEO_STRUCTURED_DATA}}", BuildStructuredDataJson(seo, context, pageSelection));
-                        head = ApplyHeadAssets(head, path ?? string.Empty);
+                        head = ApplyHeadAssets(head, path ?? string.Empty, !string.IsNullOrEmpty(nearMisses));
                     }
 
                     // Replace placeholders within leaderboardContent first (since it contains nested placeholders)
@@ -257,7 +266,12 @@ namespace LongevityWorldCup.Website.Middleware
                     string? championPortrait = null;
                     if (containsLeaderboardContent)
                     {
-                        leaderboardContent = ApplyPublicContent(leaderboardContent, context, pageSelection, out championPortrait);
+                        leaderboardContent = ApplyPublicContent(leaderboardContent, context, pageSelection, out championPortrait, out var leagueTitle);
+                        // The full board owns the heading. Only the preview needs it inside the shared controls.
+                        const string titleSlot = "<!--LEADERBOARD-LEAGUE-TITLE-->";
+                        var heading = LeaderboardHtmlRenderer.RenderLeagueTitle(leagueTitle);
+                        if (isFullBoard) bodyContent = bodyContent.Replace(titleSlot, heading, StringComparison.Ordinal);
+                        leaderboardContent = leaderboardContent.Replace(titleSlot, isFullBoard ? "" : heading, StringComparison.Ordinal);
                         leaderboardContent = ApplyLongevitymaxxingPromo(leaderboardContent);
                     }
 
@@ -344,6 +358,9 @@ namespace LongevityWorldCup.Website.Middleware
                     bodyContent = bodyContent.Replace("<!--SHARED-HIGHLIGHT-->",
                         context.Items[typeof(SharedHighlight)] is SharedHighlight shared ? SharedHighlightHtml.Render(shared) : string.Empty, StringComparison.Ordinal);
 
+                    if (nearMisses is not null)
+                        bodyContent = bodyContent.Replace("<!--NEAR-MISSES-->", nearMisses, StringComparison.Ordinal);
+
                     // Write the modified content to the response
                     context.Response.ContentType = "text/html";
                     context.Response.Headers["X-Robots-Tag"] = seo.Robots;
@@ -377,9 +394,12 @@ namespace LongevityWorldCup.Website.Middleware
                 : null;
         }
 
-        private string ApplyHeadAssets(string html, string path)
+        private string ApplyHeadAssets(string html, string path, bool hasNearMisses)
         {
-            var config = GetHeadAssetConfig(path);
+            var config = hasNearMisses
+                ? new HeadAssetConfig(IncludeValidator: false,
+                    ModulePaths: ["/js/misc.js", "/js/flags.js", "/js/leagueIcons.js", "/js/not-found.js"])
+                : GetHeadAssetConfig(path);
             var optionalHeadScripts = BuildOptionalHeadScripts(config);
             var pageDataPrefetch = BuildPageDataPrefetch(path);
             var usesSharedPageData = pageDataPrefetch.Length > 0;
@@ -404,6 +424,8 @@ namespace LongevityWorldCup.Website.Middleware
             var earlyAthleteArrival = IsAthleteRoute(path)
                 ? "addEventListener('pagereveal',e=>e.viewTransition?.types?.add('lwc-athlete-arrival'),{once:true});"
                 : string.Empty;
+            if (path is "/bortz-age" or "/onboarding/bortz-age.html")
+                html += FormattableString.Invariant($"<meta name=\"lwc-season\" content=\"{SeasonFinalizerService.SeasonYear}\" data-closes-at=\"{SeasonFinalizerService.ClosesAtUtc:yyyy-MM-ddTHH:mm:ss.fffK}\" />");
             return html
                 .Replace("{{EARLY_ATHLETE_ARRIVAL}}", earlyAthleteArrival)
                 .Replace("{{KEYBOARD_VIEWPORT}}", config.ResizeForKeyboard ? ", interactive-widget=resizes-content" : string.Empty)
@@ -425,7 +447,7 @@ namespace LongevityWorldCup.Website.Middleware
 
             return IsLeagueRoute(path) || IsFlagRoute(path)
                 || path.ToLowerInvariant() is "/leaderboard/leaderboard.html"
-                    or "/event-board/event-board.html" or "/event-board-embed.html"
+                    or "/event-board/event-board.html" or "/event-board-embed.html" or "/misc-pages/stories.html"
                 ? "window.getSharedAthletes().catch(() => {});"
                 : string.Empty;
         }
@@ -556,9 +578,11 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     $"{Environment.NewLine}{content}{Environment.NewLine}");
         }
 
-        private string ApplyPublicContent(string html, HttpContext context, PublicLeaderboardSelection? pageSelection, out string? championPortrait)
+        private string ApplyPublicContent(string html, HttpContext context, PublicLeaderboardSelection? pageSelection,
+            out string? championPortrait, out string leagueTitle)
         {
             championPortrait = null;
+            leagueTitle = pageSelection?.LeagueTitle ?? "";
             try
             {
                 var path = GetRequestCanonicalPath(context);
@@ -588,11 +612,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         html = PublicProfileHtmlRenderer.SetContent(html, "rankingExplanation", explanation)
                             .Replace("class=\"ranking-explanation\"", "class=\"ranking-explanation is-visible\"", StringComparison.Ordinal);
                     html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardMetricHeader", selection.MetricLabel);
-                    if (selection.LeagueTitle.Length > 0)
-                    {
-                        html = PublicProfileHtmlRenderer.SetContent(html, "leaderboardLeagueTitle", System.Net.WebUtility.HtmlEncode(selection.LeagueTitle))
-                            .Replace("id=\"leaderboardLeagueTitle\" hidden", "id=\"leaderboardLeagueTitle\"", StringComparison.Ordinal);
-                    }
+                    leagueTitle = selection.LeagueTitle;
                     html = Regex.Replace(html, "(<span class=\"collapsed-title\"[^>]*>).*?(</span>)",
                         match => match.Groups[1].Value.TrimEnd('>') +
                             $" title=\"{System.Net.WebUtility.HtmlEncode(selection.RailTitle)}\" aria-label=\"{System.Net.WebUtility.HtmlEncode(selection.RailTitle)}\">" +
@@ -603,6 +623,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                         .Replace($"name=\"agingClockView\" value=\"{selection.View}\"", $"name=\"agingClockView\" value=\"{selection.View}\" checked", StringComparison.Ordinal)
                         .Replace("id=\"athleteSearch\"", $"id=\"athleteSearch\" value=\"{System.Net.WebUtility.HtmlEncode(search)}\"", StringComparison.Ordinal);
                     html = LeaderboardHtmlRenderer.ApplySelectionChips(html, selection, search);
+                    if (selection.Flag is not null && (path == "/leaderboard" || IsFlagRoute(path) || IsLeagueRoute(path)))
+                        html = html.Replace("<!--FLAG-STANDING-->", FlagLeaderboardHtmlRenderer.RenderStanding(selection, context.Request.Query), StringComparison.Ordinal);
                     html = html.Replace("<!--LEADERBOARD-ARCHIVES-->", LeaderboardHtmlRenderer.RenderArchives(snapshot.Archives, selection), StringComparison.Ordinal);
                 }
                 if (selection is not null && ShouldRenderLeaderboardRows(context))
@@ -1110,21 +1132,6 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 return athleteSeo;
             }
 
-            if (TryGetLeaderboardViewSeoMeta(context, out var leaderboardViewSeo))
-            {
-                return leaderboardViewSeo;
-            }
-
-            if (TryGetFlagSeoMeta(context, out var flagSeo))
-            {
-                return flagSeo;
-            }
-
-            if (TryGetLeagueSeoMeta(context, out var leagueSeo))
-            {
-                return leagueSeo;
-            }
-
             return baseSeo;
         }
 
@@ -1196,6 +1203,16 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     "Highlights",
                     noCardDescription,
                     BuildPageOgImageUrl("events", defaultOgImage)
+                ),
+                "/stories" => new SeoMeta(
+                    canonicalPath,
+                    "Watch, listen to and read stories by, with and about Longevity World Cup athletes.",
+                    "index, follow",
+                    canonicalUrl,
+                    "Athlete media | Longevity World Cup",
+                    "Athlete media",
+                    noCardDescription,
+                    defaultOgImage
                 ),
                 "/media" => new SeoMeta(
                     canonicalPath,
@@ -1364,6 +1381,17 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 || normalizedPath.Contains("/join-game", StringComparison.OrdinalIgnoreCase);
         }
 
+        // Share the public route and emblem catalogs. No referrer, search or ranking data
+        // goes into the document, and the browser never needs to probe a return URL.
+        private static string RulesetBoards(string?[] flags)
+        {
+            var boards = LeaderboardViewCatalog.Views.ToDictionary(view => view.HtmlPath, view =>
+                new[] { view.Name, LeagueEmblem.Glyph(PublicLeaderboardSnapshot.LeagueFilters.GetValueOrDefault(view.Slug, "")) });
+            foreach (var flag in FlagRouteCatalog.BuildRoutes(flags))
+                boards[flag.Path] = [flag.Name + " League", "fa-flag"];
+            return EncodeMeta(JsonSerializer.Serialize(boards));
+        }
+
         private static string EncodeMeta(string value)
         {
             return System.Net.WebUtility.HtmlEncode(value ?? string.Empty);
@@ -1393,10 +1421,14 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             var rawContext = context.Request.Query.TryGetValue("ctx", out var ctxQuery)
                 ? ctxQuery.ToString()
                 : null;
-            if (!_athleteOgImages.IsConfigured || !_athleteOgImages.TryGetCurrentPayload(rawSlug, rawContext, out var payload))
-            {
+            if (!_athleteOgImages.IsConfigured)
                 return false;
-            }
+
+            // An athlete can lose eligibility for a shared ranking while the profile stays public.
+            // Use the current profile card without changing the fallback page's indexing policy.
+            var hasRequestedCard = _athleteOgImages.TryGetCurrentPayload(rawSlug, rawContext, out var payload);
+            if (!hasRequestedCard && (string.IsNullOrWhiteSpace(rawContext) || !_athleteOgImages.TryGetCurrentPayload(rawSlug, out payload)))
+                return false;
 
             var canonicalPath = $"/athlete/{payload.RouteSlug}";
             var canonicalUrl = $"{SiteBaseUrl}{canonicalPath}";
@@ -1408,113 +1440,82 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             seo = new SeoMeta(
                 canonicalPath,
                 payload.Description,
-                "index, follow",
+                hasRequestedCard ? "index, follow" : baseSeo.Robots,
                 canonicalUrl,
                 title,
                 payload.Disqualified ? title : payload.Name,
                 payload.Disqualified ? payload.Description : "",
                 ogImageUrl
-            );
+            ) { BreadcrumbLabel = payload.Name };
 
             return true;
         }
 
-        private bool TryGetLeagueSeoMeta(HttpContext context, out SeoMeta seo)
+        private SeoMeta? GetLeaderboardSeoMeta(HttpContext context, PublicLeaderboardSelection selection)
         {
-            seo = null!;
-            if (!TryResolveLeagueSlug(context, out var leagueSlug))
+            var path = GetRequestCanonicalPath(context);
+            // Named routes keep their document identity even when a query changes the displayed list.
+            if (IsFlagRoute(path))
             {
-                return false;
+                var flags = GetPublicLeaderboardSnapshot(context).DistinctFlagNames();
+                return FlagRouteCatalog.TryResolve(path["/flag/".Length..], flags, out var flag)
+                    ? GetFlagSeoMeta(flag) : null;
             }
 
-            if (!LeagueOgImageService.TryGetLeagueDisplayName(leagueSlug, out var displayName))
+            var slug = selection.View;
+            if (IsLeagueRoute(path))
+                slug = path["/league/".Length..];
+            else if (selection.View == "ultimate")
             {
-                return false;
+                // A combination has no dedicated page. Choosing its first filter made the
+                // canonical depend on filter order, even when the rendered rankings were identical.
+                if (selection.ActiveFilters is [var filter])
+                {
+                    if (selection.Flag is { } selectedFlag)
+                        return GetFlagSeoMeta(selectedFlag);
+                    if (LeagueOgImageService.TryNormalizeLeagueSlug(filter.Value, out var leagueSlug))
+                        slug = leagueSlug;
+                }
+                else if (path == "/" && selection.ActiveFilters.Count == 0 && !RequestsUltimateLeague(context.Request.Query))
+                    return null;
             }
 
-            var requestCanonicalPath = GetRequestCanonicalPath(context);
-            var canonicalPath = string.Equals(requestCanonicalPath, "/leaderboard", StringComparison.OrdinalIgnoreCase) &&
-                                string.Equals(leagueSlug, "ultimate", StringComparison.OrdinalIgnoreCase)
-                ? "/leaderboard"
-                : $"/league/{leagueSlug}";
-            var canonicalUrl = $"{SiteBaseUrl}{canonicalPath}";
-            var title = $"{displayName} | Longevity World Cup";
-            var description = string.Equals(leagueSlug, "ultimate", StringComparison.OrdinalIgnoreCase)
+            if (LeaderboardViewCatalog.Find(slug) is not { } league)
+                return null;
+
+            var canonicalUrl = SiteBaseUrl + league.HtmlPath;
+            if (LeaderboardViewSeoBySlug.TryGetValue(slug, out var viewSeo))
+                return new SeoMeta(league.HtmlPath, viewSeo.Description, "index, follow", canonicalUrl,
+                    viewSeo.Title, viewSeo.Title.Replace(" | Longevity World Cup", "", StringComparison.Ordinal),
+                    "", BuildPageOgImageUrl($"view-{slug}", BuildDefaultOgImageUrl())) { BreadcrumbLabel = league.Name };
+
+            var description = slug == "ultimate"
                 ? "Compare longevity athletes in the Ultimate League: Pro and Amateur rankings, biological age reduction, biomarker results, and athlete profiles."
-                : $"Explore {displayName} longevity rankings, compare biological age reduction, and view athlete profiles and submitted biomarker results.";
-            var ogImageUrl = BuildDefaultOgImageUrl();
-
-            seo = new SeoMeta(
-                canonicalPath,
-                description,
-                "index, follow",
-                canonicalUrl,
-                title,
-                displayName,
-                "",
-                ogImageUrl
-            );
-            return true;
+                : $"Explore {league.Name} longevity rankings, compare biological age reduction, and view athlete profiles and submitted biomarker results.";
+            return new SeoMeta(league.HtmlPath, description, "index, follow", canonicalUrl,
+                $"{league.Name} | Longevity World Cup", league.Name, "", BuildDefaultOgImageUrl()) { BreadcrumbLabel = league.Name };
         }
 
-        private bool TryGetFlagSeoMeta(HttpContext context, out SeoMeta seo)
+        private static bool RequestsUltimateLeague(IQueryCollection query) =>
+            string.Equals(query["view"].FirstOrDefault(), "ultimate", StringComparison.OrdinalIgnoreCase) ||
+            (LeagueOgImageService.TryNormalizeLeagueSlug(query["filters"].FirstOrDefault(), out var slug) && slug == "ultimate");
+
+        private SeoMeta GetFlagSeoMeta(FlagRouteInfo flagRoute)
         {
-            seo = null!;
-            var canonicalRequestPath = GetRequestCanonicalPath(context);
-            if (!IsFlagRoute(canonicalRequestPath))
-            {
-                return false;
-            }
-
-            var rawSlug = canonicalRequestPath["/flag/".Length..].Trim('/');
-            var availableFlags = GetPublicLeaderboardSnapshot(context).DistinctFlagNames();
-            if (!FlagRouteCatalog.TryResolve(rawSlug, availableFlags, out var flagRoute))
-            {
-                return false;
-            }
-
             var canonicalUrl = $"{SiteBaseUrl}{flagRoute.Path}";
-            var title = $"Leaderboard: {flagRoute.Name} | Longevity World Cup";
+            var label = $"Leaderboard: {flagRoute.Name}";
             var description = $"Current Longevity World Cup athletes representing {flagRoute.Name}.";
 
-            seo = new SeoMeta(
+            return new SeoMeta(
                 flagRoute.Path,
                 description,
                 "index, follow",
                 canonicalUrl,
-                title,
-                $"Leaderboard: {flagRoute.Name}",
+                $"{label} | Longevity World Cup",
+                label,
                 "",
                 BuildDefaultOgImageUrl()
-            );
-            return true;
-        }
-
-        private bool TryGetLeaderboardViewSeoMeta(HttpContext context, out SeoMeta seo)
-        {
-            seo = null!;
-            if (!TryResolveLeaderboardViewSlug(context, out var viewSlug) ||
-                !LeaderboardViewSeoBySlug.TryGetValue(viewSlug, out var viewSeo))
-            {
-                return false;
-            }
-
-            var canonicalPath = $"/league/{viewSlug}";
-            var canonicalUrl = $"{SiteBaseUrl}{canonicalPath}";
-            var defaultOgImage = BuildDefaultOgImageUrl();
-            var ogImageUrl = BuildPageOgImageUrl($"view-{viewSlug}", defaultOgImage);
-
-            seo = new SeoMeta(
-                canonicalPath,
-                viewSeo.Description,
-                "index, follow",
-                canonicalUrl,
-                viewSeo.Title,
-                viewSeo.Title.Replace(" | Longevity World Cup", "", StringComparison.Ordinal),
-                "",
-                ogImageUrl
-            );
-            return true;
+            ) { BreadcrumbLabel = label };
         }
 
         private static bool IsLeagueRoute(string? path)
@@ -1554,84 +1555,9 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 return false;
             }
 
-            rawSlug = athleteQuery.ToString();
+            // Match URLSearchParams.get("athlete") in the profile opener.
+            rawSlug = athleteQuery.FirstOrDefault() ?? "";
             return !string.IsNullOrWhiteSpace(rawSlug);
-        }
-
-        private static bool TryResolveLeagueSlug(HttpContext context, out string leagueSlug)
-        {
-            leagueSlug = "";
-            var canonicalPath = GetRequestCanonicalPath(context);
-
-            if (IsLeagueRoute(canonicalPath))
-            {
-                var raw = canonicalPath["/league/".Length..].Trim('/');
-                return LeagueOgImageService.TryNormalizeLeagueSlug(raw, out leagueSlug);
-            }
-
-            if (!string.Equals(canonicalPath, "/", StringComparison.Ordinal) &&
-                !string.Equals(canonicalPath, "/leaderboard", StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
-            if (context.Request.Query.TryGetValue("filters", out var filters))
-            {
-                var first = filters.ToString()
-                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                    .FirstOrDefault();
-                if (!string.IsNullOrWhiteSpace(first) &&
-                    LeagueOgImageService.TryNormalizeLeagueSlug(first, out leagueSlug))
-                {
-                    return true;
-                }
-            }
-
-            if (string.Equals(canonicalPath, "/leaderboard", StringComparison.OrdinalIgnoreCase))
-            {
-                return LeagueOgImageService.TryNormalizeLeagueSlug("ultimate", out leagueSlug);
-            }
-
-            return false;
-        }
-
-        private static bool TryResolveLeaderboardViewSlug(HttpContext context, out string viewSlug)
-        {
-            viewSlug = "";
-            var canonicalPath = GetRequestCanonicalPath(context);
-
-            if (IsLeagueRoute(canonicalPath))
-            {
-                var raw = NormalizeLeaderboardViewSlug(canonicalPath["/league/".Length..].Trim('/'));
-                if (LeaderboardViewSeoBySlug.ContainsKey(raw))
-                {
-                    viewSlug = raw.ToLowerInvariant();
-                    return true;
-                }
-            }
-
-            if ((!string.Equals(canonicalPath, "/", StringComparison.Ordinal) &&
-                 !string.Equals(canonicalPath, "/leaderboard", StringComparison.OrdinalIgnoreCase)) ||
-                !context.Request.Query.TryGetValue("view", out var viewQuery))
-            {
-                return false;
-            }
-
-            var candidate = NormalizeLeaderboardViewSlug(viewQuery.ToString().Trim());
-            if (!LeaderboardViewSeoBySlug.ContainsKey(candidate))
-            {
-                return false;
-            }
-
-            viewSlug = candidate;
-            return true;
-        }
-
-        private static string NormalizeLeaderboardViewSlug(string value)
-        {
-            return string.Equals(value, "pheno-improvement", StringComparison.OrdinalIgnoreCase)
-                ? "improvement"
-                : value.ToLowerInvariant();
         }
 
         private string BuildStructuredDataJson(SeoMeta seo, HttpContext context, PublicLeaderboardSelection? pageSelection)
@@ -1643,7 +1569,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     ["@type"] = "ListItem",
                     ["position"] = 1,
                     ["name"] = "Home",
-                    ["item"] = SiteBaseUrl
+                    ["item"] = SiteBaseUrl + "/"
                 }
             };
 
@@ -1653,7 +1579,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 {
                     ["@type"] = "ListItem",
                     ["position"] = 2,
-                    ["name"] = GetBreadcrumbLabel(seo.CanonicalPath),
+                    ["name"] = seo.BreadcrumbLabel ?? GetBreadcrumbLabel(seo.CanonicalPath),
                     ["item"] = seo.CanonicalUrl
                 });
             }
@@ -1809,7 +1735,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                             {
                                 ["@type"] = "Service",
                                 ["name"] = "Pheno Age and Bortz Age calculation API",
-                                ["url"] = $"{SiteBaseUrl}/swagger"
+                                ["url"] = $"{SiteBaseUrl}/swagger/index.html"
                             }
                         },
                         new Dictionary<string, object>
@@ -1850,19 +1776,15 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             if (dateModified.HasValue)
                 webpage["dateModified"] = dateModified.Value.ToString("yyyy-MM-ddTHH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
-            var breadcrumbList = new Dictionary<string, object>
+            var graph = new List<object> { organization, website, webpage };
+            if (breadcrumbItems.Count > 1)
             {
-                ["@type"] = "BreadcrumbList",
-                ["itemListElement"] = breadcrumbItems
-            };
-
-            var graph = new List<object>
-            {
-                organization,
-                website,
-                webpage,
-                breadcrumbList
-            };
+                graph.Add(new Dictionary<string, object>
+                {
+                    ["@type"] = "BreadcrumbList",
+                    ["itemListElement"] = breadcrumbItems
+                });
+            }
 
             if (context.Items[typeof(HighlightArticle)] is HighlightArticle article)
             {
@@ -2066,16 +1988,17 @@ $@"<div id=""{AthleteDialogRuntimeId}""
 
             return canonicalPath switch
             {
-                "/leaderboard" => "Leaderboard",
+                "/contribute" => "Contribute",
+                "/privacy" => "Privacy Policy",
+                "/swagger/index.html" => "Longevity World Cup Public API",
                 "/longevitymaxxing" => "Longevitymaxxing Challenge",
-                "/events" => "Events",
+                "/events" => "Highlights",
+                "/stories" => "Athlete media",
                 "/media" => "Media",
                 "/about" => "About",
                 "/history" => "History",
                 "/ruleset" => "Ruleset",
                 "/rejuvenation-olympics" => "Coming from the Rejuvenation Olympics?",
-                _ when canonicalPath.StartsWith("/league/", StringComparison.OrdinalIgnoreCase) => "Leaderboard",
-                _ when canonicalPath.StartsWith("/flag/", StringComparison.OrdinalIgnoreCase) => "Leaderboard",
                 _ => "Page"
             };
         }
@@ -2098,6 +2021,8 @@ $@"<div id=""{AthleteDialogRuntimeId}""
             int OgImageHeight = 630
         )
         {
+            // The selected view can change the page and preview titles without renaming the canonical route.
+            public string? BreadcrumbLabel { get; init; }
             public string? OgUrl { get; init; }
             public BioageResultCard? SharedResult { get; init; }
         }

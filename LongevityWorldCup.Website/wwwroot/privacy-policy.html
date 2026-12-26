@@ -633,36 +633,6 @@
             outline-offset: 2px;
         }
 
-        /* About opens on the champion's silhouette, edge to edge under the cover. */
-        .documentation-page-about .documentation-document p:has(> img) {
-            display: block;
-            margin: 0 calc(-1 * var(--doc-pad));
-            padding: 0;
-            border: 0;
-            border-bottom: 1px solid var(--lwc-border, rgba(15, 23, 42, 0.12));
-            border-radius: 0;
-            background: none;
-        }
-
-        .documentation-page-about .documentation-document p > img {
-            width: 100%;
-            max-width: none;
-            max-height: none;
-            aspect-ratio: 16 / 9;
-            border-radius: 0;
-            object-fit: cover;
-            object-position: 50% 8%;
-        }
-
-        .documentation-page-about .documentation-document p:has(> img) + p {
-            margin: 0.85rem 0 0;
-            padding-left: 0.85rem;
-            border-left: 3px solid var(--lwc-accent, var(--primary-color));
-            color: var(--lwc-muted, #506176);
-            font-size: var(--lwc-type-sm, 0.875rem);
-            line-height: 1.5;
-        }
-
         /* History: dated entries on a rail, one marker per entry, the date in a
            pill above a short title. Announced entries are hollow. */
         .documentation-timeline {
@@ -1053,10 +1023,6 @@
             .documentation-document p:has(> img) {
                 margin: 1.35rem 0 1.6rem;
                 padding: 0.4rem;
-            }
-
-            .documentation-page-about .documentation-document p > img {
-                aspect-ratio: 4 / 3;
             }
 
             .documentation-document .documentation-next {

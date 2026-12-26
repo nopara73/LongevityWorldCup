@@ -1,7 +1,6 @@
 using Microsoft.Playwright;
 using System.Text.Json;
 using Xunit;
-using static LongevityWorldCup.Tests.AestheticSystemBrowserTests;
 
 namespace LongevityWorldCup.Tests;
 
@@ -51,9 +50,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             await Assertions.Expect(page.Locator("#lmxSignupPanel")).ToBeHiddenAsync();
             await Assertions.Expect(page.Locator("#lmxHeroHighlights")).ToBeHiddenAsync();
             await Assertions.Expect(page.Locator("#lmxAccessLoadingPanel")).ToBeVisibleAsync();
-            var screenshots = Path.Combine(FindRepositoryRoot(), ".artifacts", "initial-views");
-            Directory.CreateDirectory(screenshots);
-            await page.ScreenshotAsync(new() { Path = Path.Combine(screenshots, $"checkin-{width}-{access}-loading.png") });
             releaseScript.TrySetResult();
             await participantRequested.Task.WaitAsync(TimeSpan.FromSeconds(20));
             await Assertions.Expect(page.Locator(".lmx-action-card")).ToBeHiddenAsync();
@@ -64,7 +60,6 @@ public sealed partial class LongevitymaxxingChallengeBrowserTests
             await Assertions.Expect(page.Locator("#lmxParticipantPanel.lmx-checkin-dialog-panel")).ToBeVisibleAsync();
             await Assertions.Expect(page.Locator("main")).ToHaveAttributeAsync("aria-busy", "false");
             await Assertions.Expect(page.Locator("#lmxSignupPanel")).ToBeHiddenAsync();
-            await page.ScreenshotAsync(new() { Path = Path.Combine(screenshots, $"checkin-{width}-{access}-ready.png") });
         }
         finally
         {

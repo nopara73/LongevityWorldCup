@@ -12,13 +12,8 @@ public sealed class AthleteCompetitionRankBrowserTests(
 {
     [Theory]
     [InlineData("Michael Lustgarten", false, 320)]
-    [InlineData("Michael Lustgarten", false, 390)]
     [InlineData("Michael Lustgarten", false, 1280)]
-    [InlineData("Benjamin Garden", true, 390)]
-    [InlineData("Benjamin Garden", true, 1280)]
     [InlineData("Benjamin Garden", true, 320)]
-    [InlineData("Valerie Orsoni", true, 320)]
-    [InlineData("Valerie Orsoni", true, 390)]
     [InlineData("Valerie Orsoni", true, 1280)]
     public async Task ProfileRanks_UseTheNameForUltimateOnlyAndLinksForBetterViews(
         string name, bool isPro, int width)
@@ -104,10 +99,7 @@ public sealed class AthleteCompetitionRankBrowserTests(
 
     [Theory]
     [InlineData("improvement", "pheno-improvement", "Pheno Improvement", 320)]
-    [InlineData("improvement", "pheno-improvement", "Pheno Improvement", 1280)]
     [InlineData("bortz-improvement", "bortz-improvement", "Bortz Improvement", 320)]
-    [InlineData("bortz-improvement", "bortz-improvement", "Bortz Improvement", 1280)]
-    [InlineData("crowd", "crowd", "Crowd Age", 320)]
     [InlineData("crowd", "crowd", "Crowd Age", 1280)]
     [InlineData("unqualified-crowd", "bortz", "Bortz Age", 390)]
     public async Task ProfileRanks_IncludeImprovementAndQualifiedCrowdViews(

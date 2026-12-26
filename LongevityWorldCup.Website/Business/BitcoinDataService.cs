@@ -10,119 +10,98 @@ namespace LongevityWorldCup.Website.Business
         private const int MinConfirmations = 3;
 
         private readonly IHttpClientFactory _httpClientFactory;
-        private readonly IMemoryCache _cache;
+        private readonly CachedLookup<decimal> _usdRate;
+        private readonly CachedLookup<long> _balance;
         private readonly EventDataService _events;
         private readonly ILogger<BitcoinDataService> _log;
 
         public BitcoinDataService(IHttpClientFactory httpClientFactory, IMemoryCache cache, EventDataService events, ILogger<BitcoinDataService> log)
         {
             _httpClientFactory = httpClientFactory;
-            _cache = cache;
             _events = events;
             _log = log;
-        }
-
-        public async Task<decimal> GetBtcUsdAsync(CancellationToken ct = default)
-        {
-            const string cacheKey = "btcToUsdRate";
-            if (_cache.TryGetValue(cacheKey, out decimal cachedUsdRate))
-                return cachedUsdRate;
-
-            var client = _httpClientFactory.CreateClient();
-            async Task<decimal?> TryGetPriceAsync(string url, string currency, string field)
-            {
-                try
-                {
-                    var json = await client.GetStringAsync(url, ct);
-                    using var doc = JsonDocument.Parse(json);
-                    return doc.RootElement.GetProperty(currency).GetProperty(field).GetDecimal();
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-                {
-                    _log.LogDebug(ex, "Bitcoin price request failed for {Url}", url);
-                    return null;
-                }
-            }
-
-            var usd = await TryGetPriceAsync("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd", "bitcoin", "usd")
-                ?? await TryGetPriceAsync("https://blockchain.info/ticker", "USD", "last")
-                ?? throw new InvalidOperationException("Both primary and fallback APIs failed for BTC to USD rate.");
-            return _cache.Set(cacheKey, usd, TimeSpan.FromMinutes(1));
+            _usdRate = new(cache, "btcToUsdRate", TimeSpan.FromMinutes(1), FetchUsdRateAsync);
+            _balance = new(cache, $"balance_{MinConfirmations}conf_{DonationAddress}", TimeSpan.FromMinutes(3), FetchBalanceAsync);
         }
 
         public string GetDonationAddress() => DonationAddress;
 
-        public async Task<long> GetTotalReceivedSatoshisAsync(CancellationToken ct = default)
+        public Task<decimal> GetBtcUsdAsync(CancellationToken ct = default) => _usdRate.GetAsync(ct);
+
+        public Task<long> GetTotalReceivedSatoshisAsync(CancellationToken ct = default) => _balance.GetAsync(ct);
+
+        private async Task<decimal> FetchUsdRateAsync()
         {
-            var cacheExpiration = TimeSpan.FromMinutes(3);
-            var cacheKey = $"balance_{MinConfirmations}conf_{DonationAddress}";
-            if (_cache.TryGetValue(cacheKey, out long cachedTotal))
-                return cachedTotal;
+            using var client = _httpClientFactory.CreateClient();
+            return await TryReadAsync(client, "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd",
+                       json => ReadRate(json, "bitcoin", "usd"))
+                ?? await TryReadAsync(client, "https://blockchain.info/ticker", json => ReadRate(json, "USD", "last"))
+                ?? throw new InvalidOperationException("Both primary and fallback APIs failed for BTC to USD rate.");
+        }
 
-            var client = _httpClientFactory.CreateClient();
+        private static decimal? ReadRate(string json, string currency, string field)
+        {
+            using var doc = JsonDocument.Parse(json);
+            var rate = doc.RootElement.GetProperty(currency).GetProperty(field).GetDecimal();
+            return rate > 0 ? rate : null;
+        }
 
-            // Primary: blockchain.info one-shot confirmed balance with confirmations filter
-            async Task<long?> TryPrimaryAsync()
-            {
-                try
+        private async Task<long> FetchBalanceAsync()
+        {
+            using var client = _httpClientFactory.CreateClient();
+            var primary = $"https://blockchain.info/q/addressbalance/{DonationAddress}?confirmations={MinConfirmations}";
+            var fallback = $"https://api.blockcypher.com/v1/btc/main/addrs/{DonationAddress}/balance?confirmations={MinConfirmations}";
+            return await TryReadAsync<long>(client, primary, text =>
+                       long.TryParse(text, CultureInfo.InvariantCulture, out var sats) && sats >= 0 ? sats : null)
+                ?? await TryReadAsync<long>(client, fallback, json =>
                 {
-                    var url = $"https://blockchain.info/q/addressbalance/{DonationAddress}?confirmations={MinConfirmations}";
-                    using var resp = await client.GetAsync(url, ct);
-                    if (!resp.IsSuccessStatusCode) return null;
-
-                    var s = (await resp.Content.ReadAsStringAsync(ct)).Trim();
-                    return long.TryParse(s, out var sats) ? sats : null;
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-                {
-                    _log.LogDebug(ex, "addressbalance primary failed");
-                    return null;
-                }
-            }
-
-            // Fallback: BlockCypher one-shot confirmed balance with confirmations filter
-            async Task<long?> TryFallbackAsync()
-            {
-                try
-                {
-                    // If you have a BlockCypher token, append &token=YOURTOKEN
-                    var url = $"https://api.blockcypher.com/v1/btc/main/addrs/{DonationAddress}/balance?confirmations={MinConfirmations}";
-                    using var resp = await client.GetAsync(url, ct);
-                    if (!resp.IsSuccessStatusCode) return null;
-
-                    var json = await resp.Content.ReadAsStringAsync(ct);
                     using var doc = JsonDocument.Parse(json);
+                    var sats = doc.RootElement.GetProperty("balance").GetInt64();
+                    return sats >= 0 ? sats : null;
+                })
+                ?? throw new InvalidOperationException("Both primary and fallback APIs failed for confirmed UTXO balance.");
+        }
 
-                    if (doc.RootElement.TryGetProperty("balance", out var balEl) &&
-                        balEl.ValueKind == JsonValueKind.Number)
+        private async Task<T?> TryReadAsync<T>(HttpClient client, string url, Func<string, T?> parse) where T : struct
+        {
+            // Leave room for both providers within the browser's ten-second public data deadline.
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            try
+            {
+                return parse(await client.GetStringAsync(url, deadline.Token));
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException
+                or KeyNotFoundException or InvalidOperationException or FormatException)
+            {
+                _log.LogDebug(ex, "Prize data request failed for {Url}", url);
+                return null;
+            }
+        }
+
+        private sealed class CachedLookup<T>(IMemoryCache cache, string key, TimeSpan lifetime, Func<Task<T>> fetch)
+            where T : struct
+        {
+            private readonly Lock _gate = new();
+            private Task<T>? _refresh;
+
+            public Task<T> GetAsync(CancellationToken ct)
+            {
+                if (ct.IsCancellationRequested) return Task.FromCanceled<T>(ct);
+                lock (_gate)
+                {
+                    // A completed refresh has already published its value, or failed and can be retried.
+                    if (_refresh is null || _refresh.IsCompleted)
                     {
-                        return balEl.GetInt64();
+                        if (cache.TryGetValue(key, out T value)) return Task.FromResult(value);
+                        _refresh = RefreshAsync();
                     }
 
-                    return null;
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-                {
-                    _log.LogDebug(ex, "BlockCypher balance fallback failed");
-                    return null;
+                    // A visitor can leave without canceling the bounded refresh for everyone else.
+                    return _refresh.WaitAsync(ct);
                 }
             }
 
-            var primary = await TryPrimaryAsync();
-            if (primary is long p)
-            {
-                _cache.Set(cacheKey, p, cacheExpiration);
-                return p;
-            }
-
-            var fb = await TryFallbackAsync();
-            if (fb is long f)
-            {
-                _cache.Set(cacheKey, f, cacheExpiration);
-                return f;
-            }
-
-            throw new InvalidOperationException("Both primary and fallback APIs failed for confirmed UTXO balance.");
+            private async Task<T> RefreshAsync() => cache.Set(key, await fetch(), lifetime);
         }
 
         public async Task<int> CheckDonationAddressAndCreateEventsAsync(CancellationToken ct = default)

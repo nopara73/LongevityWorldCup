@@ -143,7 +143,54 @@ public sealed class UiInteractionBrowserTests(
             await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
             Assert.False(await page.Locator("header").EvaluateAsync<bool>("e => e.inert"));
             Assert.False(await page.Locator("body").EvaluateAsync<bool>("e => e.classList.contains('no-scroll')"));
-            Assert.True(await page.EvaluateAsync<bool>("document.activeElement.matches('a.header-link')"), await FocusDiagnosticsAsync(page));
+            // A profile that opened with the page has no opener: focus meets the
+            // athlete's own row on the board behind it.
+            Assert.True(await page.EvaluateAsync<bool>("""
+                () => document.activeElement.matches('#athleteLeaderboard tr[aria-current="location"] a.athlete-name')
+                    && document.activeElement.getAttribute('href') === '/athlete/michael-lustgarten'
+                """), await FocusDiagnosticsAsync(page));
+            // The rows between the leaders and that athlete fold into one mark
+            // with their count. Opening it continues the board from rank 11.
+            var fold = page.Locator("#athleteLeaderboard tr.leaderboard-fold");
+            Assert.True(await fold.EvaluateAsync<bool>("""
+                fold => {
+                    const shown = row => row && !row.hidden && row.style.display !== 'none';
+                    let before = fold.previousElementSibling;
+                    while (before && !shown(before)) before = before.previousElementSibling;
+                    let after = fold.nextElementSibling;
+                    while (after && !(shown(after) && after.dataset.athleteName)) after = after.nextElementSibling;
+                    return shown(fold) && before?.id === 'rank-10' && fold.textContent === `+${Number(after?.dataset.rank) - 11}`;
+                }
+                """), await FocusDiagnosticsAsync(page));
+            Assert.True(await fold.Locator(".leaderboard-fold-count").EvaluateAsync<bool>("""
+                async count => {
+                    await document.fonts.ready;
+                    const text = document.createRange();
+                    text.selectNodeContents(count);
+                    const label = text.getBoundingClientRect();
+                    const box = count.getBoundingClientRect();
+                    return count.scrollWidth <= count.clientWidth && count.scrollHeight <= count.clientHeight
+                        && label.left >= box.left + 3 && label.right <= box.right - 3;
+                }
+                """));
+            var leader = await page.Locator("#rank-10 a.athlete-name").ElementHandleAsync();
+            await page.EvaluateAsync("""
+                document.addEventListener('lwc:standings-ready', () => window.boardFiltered = true);
+                """);
+            await fold.Locator("button").FocusAsync();
+            await page.Keyboard.PressAsync("Enter");
+            await Assertions.Expect(fold).ToBeHiddenAsync();
+            await Assertions.Expect(page.Locator("#rank-11 a.athlete-name")).ToBeFocusedAsync();
+            await Assertions.Expect(page.Locator("#leaderboard-peek")).ToBeHiddenAsync();
+            Assert.True(await leader.EvaluateAsync<bool>("link => link.isConnected && !window.boardFiltered"));
+
+            // Editing the board must not resurrect the closed profile on reload.
+            await page.Locator("#athleteSearch").FillAsync("lustgarten");
+            await page.WaitForFunctionAsync("() => new URL(location.href).searchParams.has('search')");
+            Assert.Equal("/", new Uri(page.Url).AbsolutePath);
+            await Assertions.Expect(page.Locator("#athleteLeaderboard [aria-current=location]")).ToHaveCountAsync(0);
+            await page.Locator("#athleteSearch").ClearAsync();
+            await Assertions.Expect(page.Locator("#athleteLeaderboard tr[data-athlete-name]:visible")).ToHaveCountAsync(7);
         }
         finally { release.TrySetResult(); }
     }
@@ -338,7 +385,7 @@ public sealed class UiInteractionBrowserTests(
             var response = await route.FetchAsync();
             var athletes = System.Text.Json.Nodes.JsonNode.Parse(await response.TextAsync())!.AsArray();
             var siim = athletes.Single(athlete => (string?)athlete?["Name"] == "Siim Land")!;
-            siim["Badges"] = System.Text.Json.Nodes.JsonNode.Parse("""[{"Label":"Podcast"}]""");
+            siim["Badges"] = System.Text.Json.Nodes.JsonNode.Parse("""[{"Label":"Perfect application"}]""");
             await route.FulfillAsync(new() { Json = athletes });
         });
         var page = await context.NewPageAsync();

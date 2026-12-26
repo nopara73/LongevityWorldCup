@@ -612,11 +612,18 @@ public sealed class ProofUploadBrowserTests(
         {
             Assert.Equal(1, requests);
             Assert.Equal("first", await page.EvaluateAsync<string>("JSON.parse(sessionStorage.reviewSubmission).id"));
+            Assert.True(await page.EvaluateAsync<bool>("""
+                () => {
+                    const [wait] = window.LwcResultWait.read();
+                    return wait?.name === 'Alex River' && wait.date === '2026-06-01' && wait.clocks.join() === 'pheno';
+                }
+                """));
             Assert.Null(await page.EvaluateAsync<string?>("key => sessionStorage.getItem(key)", draftKey));
             return;
         }
 
         Assert.Equal(change == "during-recovery" ? 1 : 0, requests);
+        Assert.Empty(await page.EvaluateAsync<string[]>("() => window.LwcResultWait.read().map(wait => wait.date)"));
         await Assertions.Expect(page.Locator("#character-title")).ToHaveTextAsync(change == "athlete" ? "Blake West" : "Alex River");
         Assert.Equal(change is "values" or "during-recovery" ? "7.3" : "5.1", await page.EvaluateAsync<string>(
             "key => JSON.parse(sessionStorage.getItem(key)).fields.wbc.value", draftKey));

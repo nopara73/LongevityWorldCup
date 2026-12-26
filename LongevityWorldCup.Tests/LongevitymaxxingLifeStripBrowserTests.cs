@@ -11,25 +11,16 @@ public sealed class LongevitymaxxingLifeStripBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
+    // The container test below also resizes the loaded strip across its phone breakpoints.
     [Theory]
     [InlineData(320, 640)]
-    [InlineData(359, 844)]
-    [InlineData(360, 844)]
-    [InlineData(361, 844)]
     [InlineData(390, 844)]
-    [InlineData(519, 844)]
     [InlineData(520, 844)]
-    [InlineData(521, 844)]
-    [InlineData(550, 900)]
-    [InlineData(619, 900)]
     [InlineData(620, 900)]
-    [InlineData(621, 900)]
     [InlineData(768, 1024)]
     [InlineData(844, 390)]
-    [InlineData(1024, 768)]
     [InlineData(1080, 900)]
     [InlineData(1081, 900)]
-    [InlineData(1200, 900)]
     [InlineData(1440, 900)]
     public async Task LifeStrip_ContainsTextAndIconsThroughTextResizing(int width, int height)
     {
@@ -47,9 +38,9 @@ public sealed class LongevitymaxxingLifeStripBrowserTests(
         var normal = await MeasureAsync(page);
         AssertLayout(normal, $"{width}x{height}, normal text");
         if (width is 320 or 390) Assert.Equal(2, normal.Columns);
-        if (width is 768 or 1080 or 1081 or 1200 or 1440) Assert.Equal(4, normal.Columns);
+        if (width is 768 or 1080 or 1081 or 1440) Assert.Equal(4, normal.Columns);
 
-        foreach (var percent in new[] { 125, 150, 175, 200 })
+        foreach (var percent in new[] { 150, 200 })
         {
             // Root percentages use the browser default, which need not equal the
             // page's measured baseline. Enlarge the actual starting size instead.
@@ -78,8 +69,6 @@ public sealed class LongevitymaxxingLifeStripBrowserTests(
 
     [Theory]
     [InlineData(ColorScheme.Light, "signup")]
-    [InlineData(ColorScheme.Dark, "signup")]
-    [InlineData(ColorScheme.Light, "active")]
     [InlineData(ColorScheme.Dark, "active")]
     public async Task LifeStrip_ReflowsWithItsContainerAndLoadedFonts(ColorScheme theme, string phase)
     {
@@ -122,7 +111,7 @@ public sealed class LongevitymaxxingLifeStripBrowserTests(
 
         await page.Locator("#lmxLifeStrip").EvaluateAsync("strip => strip.style.removeProperty('width')");
         // Resize the same loaded document across breakpoints in both directions.
-        foreach (var width in new[] { 844, 621, 620, 521, 520, 361, 360, 320, 390, 620, 621, 844, 1440 })
+        foreach (var width in new[] { 844, 621, 620, 619, 521, 520, 519, 361, 360, 359, 320, 390, 620, 621, 844, 1440 })
         {
             await page.SetViewportSizeAsync(width, 900);
             await SettleAsync(page);

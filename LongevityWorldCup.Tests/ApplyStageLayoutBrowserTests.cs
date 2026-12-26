@@ -155,7 +155,7 @@ public sealed class ApplyStageLayoutBrowserTests(
         foreach (var font in new[] { 16, 32 })
         {
             await page.EvaluateAsync("font => document.documentElement.style.fontSize = font + 'px'", font);
-            foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+            foreach (var delta in condition.BoundaryOffsets)
             {
                 var width = condition.Value * font + delta;
                 var layout = await upload.EvaluateAsync<double[]>("""

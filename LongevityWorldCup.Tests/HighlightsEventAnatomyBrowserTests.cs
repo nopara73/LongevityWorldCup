@@ -571,7 +571,7 @@ public sealed class HighlightsEventAnatomyBrowserTests(
             {
                 await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", fontSize);
                 var threshold = condition.Value * fontSize;
-                foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                foreach (var delta in condition.BoundaryOffsets)
                 {
                     // The container is the whole frame, so the frame itself crosses the boundary.
                     var width = (int)threshold + delta;

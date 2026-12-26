@@ -9,6 +9,22 @@ namespace LongevityWorldCup.Tests;
 public sealed class LongevitymaxxingDiscussionFeedApiTests(TestWebApplicationFactory factory)
 {
     [Fact]
+    public async Task DiscussionSearchApi_DoesNotCacheResultsOrAllowAnonymousPersonalFilters()
+    {
+        using var client = factory.CreateClient();
+        const string path = "/api/longevitymaxxing/discussion/search";
+        using var page = await client.PostAsJsonAsync(path, new { query = "walk" });
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.True(page.Headers.CacheControl?.NoStore is true);
+        var body = JsonNode.Parse(await page.Content.ReadAsStringAsync())!;
+        Assert.InRange(body["results"]!.AsArray().Count, 0, 20);
+        using var personal = await client.PostAsJsonAsync(path, new { query = "", filter = "unread" });
+        Assert.Equal(HttpStatusCode.Unauthorized, personal.StatusCode);
+        using var invalid = await client.PostAsJsonAsync(path, new { query = new string('a', 101) });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
+    [Fact]
     public async Task DiscussionFeedApi_BoundsPublicPagesAndRejectsInvalidAccessAndCursors()
     {
         using var client = factory.CreateClient();

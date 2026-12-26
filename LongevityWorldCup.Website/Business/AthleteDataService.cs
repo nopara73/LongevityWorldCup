@@ -147,136 +147,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         _db.Run(sqlite =>
         {
             FormSubmission.Initialize(sqlite);
-            using (var cmd = sqlite.CreateCommand())
-            {
-                cmd.CommandText = @"
-        CREATE TABLE IF NOT EXISTS Athletes (
-            Key        TEXT PRIMARY KEY,
-            AgeGuesses TEXT NOT NULL
-        )";
-                cmd.ExecuteNonQuery();
-
-                TryAddAthletesColumn(sqlite, "JoinedAt TEXT");
-
-                // Ensure Placements, CurrentPlacement, LastAgeDiff columns exist
-                cmd.CommandText = "PRAGMA table_info(Athletes);";
-                var hasPlacements = false;
-                var hasCurrentPlacement = false;
-                var hasLastAgeDiff = false;
-                var hasTestSig = false; // track if our signature column exists
-                var hasHadBortz = false;
-                var hasLastLowestPhenoAge = false;
-                var hasLastLowestBortzAge = false;
-                var hasLastLowestPhenoAgeDate = false;
-                var hasLastLowestBortzAgeDate = false;
-                var hasCrowdAgeProfileImageId = false;
-                var hasCrowdAgeTop10Placement = false;
-                var hasPhenoImprovementTop10Placement = false;
-                var hasBortzImprovementTop10Placement = false;
-                using (var r = cmd.ExecuteReader())
-                {
-                    while (r.Read())
-                    {
-                        var colName = r.GetString(1);
-                        if (string.Equals(colName, "Placements", StringComparison.OrdinalIgnoreCase))
-                            hasPlacements = true;
-                        if (string.Equals(colName, "CurrentPlacement", StringComparison.OrdinalIgnoreCase))
-                            hasCurrentPlacement = true;
-                        if (string.Equals(colName, "LastAgeDiff", StringComparison.OrdinalIgnoreCase))
-                            hasLastAgeDiff = true;
-                        if (string.Equals(colName, TestSigColumn, StringComparison.OrdinalIgnoreCase))
-                            hasTestSig = true;
-                        if (string.Equals(colName, HadBortzColumn, StringComparison.OrdinalIgnoreCase))
-                            hasHadBortz = true;
-                        if (string.Equals(colName, LastLowestPhenoAgeColumn, StringComparison.OrdinalIgnoreCase))
-                            hasLastLowestPhenoAge = true;
-                        if (string.Equals(colName, LastLowestBortzAgeColumn, StringComparison.OrdinalIgnoreCase))
-                            hasLastLowestBortzAge = true;
-                        if (string.Equals(colName, LastLowestPhenoAgeDateColumn, StringComparison.OrdinalIgnoreCase))
-                            hasLastLowestPhenoAgeDate = true;
-                        if (string.Equals(colName, LastLowestBortzAgeDateColumn, StringComparison.OrdinalIgnoreCase))
-                            hasLastLowestBortzAgeDate = true;
-                        if (string.Equals(colName, CrowdAgeProfileImageIdColumn, StringComparison.OrdinalIgnoreCase))
-                            hasCrowdAgeProfileImageId = true;
-                        if (string.Equals(colName, CrowdAgeTop10PlacementColumn, StringComparison.OrdinalIgnoreCase))
-                            hasCrowdAgeTop10Placement = true;
-                        if (string.Equals(colName, PhenoImprovementTop10PlacementColumn, StringComparison.OrdinalIgnoreCase))
-                            hasPhenoImprovementTop10Placement = true;
-                        if (string.Equals(colName, BortzImprovementTop10PlacementColumn, StringComparison.OrdinalIgnoreCase))
-                            hasBortzImprovementTop10Placement = true;
-                    }
-                }
-
-                if (!hasPlacements)
-                {
-                    TryAddAthletesColumn(sqlite, "Placements TEXT NOT NULL DEFAULT '[]'");
-
-                    using var backfill = sqlite.CreateCommand();
-                    backfill.CommandText = "UPDATE Athletes SET Placements='[]' WHERE Placements IS NULL OR Placements='';";
-                    backfill.ExecuteNonQuery();
-                }
-
-                if (!hasCurrentPlacement)
-                {
-                    TryAddAthletesColumn(sqlite, "CurrentPlacement INTEGER NULL");
-                }
-
-                if (!hasLastAgeDiff)
-                {
-                    TryAddAthletesColumn(sqlite, "LastAgeDiff REAL NULL");
-                }
-
-                // add single signature column (one-time)
-                if (!hasTestSig)
-                {
-                    TryAddAthletesColumn(sqlite, $"{TestSigColumn} TEXT NULL");
-                }
-
-                if (!hasHadBortz)
-                {
-                    TryAddAthletesColumn(sqlite, $"{HadBortzColumn} INTEGER NULL");
-                }
-
-                if (!hasLastLowestPhenoAge)
-                {
-                    TryAddAthletesColumn(sqlite, $"{LastLowestPhenoAgeColumn} REAL NULL");
-                }
-
-                if (!hasLastLowestBortzAge)
-                {
-                    TryAddAthletesColumn(sqlite, $"{LastLowestBortzAgeColumn} REAL NULL");
-                }
-
-                if (!hasLastLowestPhenoAgeDate)
-                {
-                    TryAddAthletesColumn(sqlite, $"{LastLowestPhenoAgeDateColumn} TEXT NULL");
-                }
-
-                if (!hasLastLowestBortzAgeDate)
-                {
-                    TryAddAthletesColumn(sqlite, $"{LastLowestBortzAgeDateColumn} TEXT NULL");
-                }
-
-                if (!hasCrowdAgeProfileImageId)
-                {
-                    TryAddAthletesColumn(sqlite, $"{CrowdAgeProfileImageIdColumn} TEXT NULL");
-                }
-
-                if (!hasCrowdAgeTop10Placement)
-                {
-                    TryAddAthletesColumn(sqlite, $"{CrowdAgeTop10PlacementColumn} INTEGER NULL");
-                }
-
-                if (!hasPhenoImprovementTop10Placement)
-                {
-                    TryAddAthletesColumn(sqlite, $"{PhenoImprovementTop10PlacementColumn} INTEGER NULL");
-                }
-
-                if (!hasBortzImprovementTop10Placement)
-                {
-                    TryAddAthletesColumn(sqlite, $"{BortzImprovementTop10PlacementColumn} INTEGER NULL");
-                }
-            }
+            InitializeAthleteSchema(sqlite);
         });
 
         _athleteWatcher = new FileSystemWatcher(Path.Combine(env.WebRootPath, "athletes"))
@@ -297,9 +168,9 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             // Capture source changes before enumeration. Only consume them once the
             // initial roster and its database-backed competition state are ready.
             StartAthleteWatcher();
-            (_athletes, _archivedProfiles) = LoadInitialAthletesAsync(failedThumbnails).GetAwaiter().GetResult();
+            var roster = LoadInitialAthletesAsync(failedThumbnails).GetAwaiter().GetResult();
             _db.DatabaseChanged += OnDatabaseChanged;
-            InitializeCompetitionState();
+            PublishRoster(roster, _serviceStartUtc, migrateLegacyGuesses: true);
         }
         catch
         {
@@ -316,99 +187,100 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         _reloadWorkerTask = ProcessReloadRequestsAsync(failedThumbnails, _reloadWorkerCts.Token);
     }
 
-    private void InitializeCompetitionState()
+    // The caller holds _reloadLock. Readers must see the previous roster or the
+    // fully hydrated replacement, including its placements and competition Events.
+    private void PublishRoster((JsonArray Active, JsonArray Archived) roster, DateTime publishedAtUtc, bool migrateLegacyGuesses)
     {
-        var newlyJoined = EnsureDbRowsForNewAthletes(_athletes, _serviceStartUtc);
-
-        _eventDataService.SyncAcceptedResultEvents(GetAthletesSnapshot(), _serviceStartUtc);
-
-        // Existing guesses predate profile-image versioning. Treat the image that is
-        // public at migration time as their continuity baseline; future image changes
-        // then create a clean boundary without deleting the historical guesses.
-        SyncAgeGuessProfileImageIds(migrateLegacyGuesses: true);
-
-        // Finally, set JoinedAt=now for any that are still null
-        if (newlyJoined.Count > 0)
+        ScoredRoster standings;
+        lock (_athletesJsonLock)
         {
-            _db.Run(sqlite =>
+            EnsureDbRowsForNewAthletes(roster.Active, publishedAtUtc);
+            _eventDataService.SyncAcceptedResultEvents(roster.Active, publishedAtUtc);
+
+            var previous = (_athletes, _archivedProfiles);
+            (_athletes, _archivedProfiles) = roster;
+            try
             {
-                using var fillNow = sqlite.CreateCommand();
-                var keys = newlyJoined.Select(x => x.Athlete["AthleteSlug"]!.GetValue<string>()).ToList();
-                var placeholders = string.Join(",", keys.Select((_, i) => $"@k{i}"));
-                fillNow.CommandText = $"UPDATE Athletes SET JoinedAt=@now WHERE (JoinedAt IS NULL OR JoinedAt='') AND Key IN ({placeholders})";
-                fillNow.Parameters.AddWithValue("@now", _serviceStartUtc.ToString("o"));
-                for (int i = 0; i < keys.Count; i++) fillNow.Parameters.AddWithValue($"@k{i}", keys[i]);
-                fillNow.ExecuteNonQuery();
-            });
+                // Only startup can assign legacy guesses to a matching portrait.
+                SyncAgeGuessProfileImageIds(migrateLegacyGuesses);
+                var (joinDates, pendingJoins) = ReadAthleteJoins();
+                standings = RefreshStandings(joinDates, publishedAtUtc);
+                // A file may have been removed or archived between attempts.
+                pendingJoins.IntersectWith(standings.Scores.Keys);
+                SyncCompetitionEvents(standings, pendingJoins, joinDates);
+                DetectAndEmitAthleteCountMilestones(joinDates);
+            }
+            catch
+            {
+                // SQLite operations have their own transactions. Never serve a
+                // partially hydrated in-memory roster when any of them fails.
+                (_athletes, _archivedProfiles) = previous;
+                throw;
+            }
         }
 
-        // Hydrate persisted age‐guess stats from SQLite
+        PushAthleteDirectoryToEvents(standings);
+    }
+
+    private ScoredRoster RefreshStandings(IReadOnlyDictionary<string, DateTime> joinDates, DateTime asOfUtc)
+    {
         ReloadCrowdStatsCore();
-        SyncCrowdAgeTop10Placements(emitEvents: false);
-        HydrateAgeImprovementIntoAthletesJson();
-        var joinDates = ReadAthleteJoinDates();
-        HydrateNewFlagsIntoAthletesJson(joinDates);
-        var (rankedRows, currentRanks) = HydrateCurrentPlacementIntoAthletesJson();
-        HydrateBadgesIntoAthletesJson();           // badges into athlete JSON
-
-        // persist biomarker/test signature for all athletes (so we can detect new/changed tests later)
-        var signatures = GetBiomarkerSignatures();
-        var (changedSigsAtStartup, correctedAtStartup) = SyncBiomarkerSignatures(signatures);
-        SyncAgeImprovementTop10Placements(emitEvents: true, eventSubjectSlugs: changedSigsAtStartup);
-        SyncPhenoAgeTop10Placements(signatures, correctedAtStartup);
+        // A portrait change can remove a competitor without creating a Crowd Age Event.
+        RefreshCrowdAgeTop10Placements(asOfUtc);
+        var standings = new ScoredRoster(GetAthletesSnapshot(), asOfUtc);
+        HydrateStandingsIntoAthletesJson(standings, joinDates);
         HydratePlacementsIntoAthletesJson();
-        var becameProAtStartup = SyncProTrackStates(newlyJoined.Select(x => x.Athlete["AthleteSlug"]!.GetValue<string>()));
-        becameProAtStartup.RemoveAll(item => correctedAtStartup.Contains(item.AthleteSlug));
-        var bioAgeImprovementsAtStartup = SyncBestBioAgeStates(
-            changedSigsAtStartup,
-            newlyJoined.Select(x => x.Athlete["AthleteSlug"]!.GetValue<string>()));
-
-        // Build payload with current rank for each newcomer (after CurrentPlacement is hydrated)
-        if (newlyJoined.Count > 0)
-        {
-            var payload = BuildJoinedPayloadWithReplaced(newlyJoined, currentRanks);
-            _eventDataService.CreateJoinedEventsForAthletes(payload, skipIfExists: true);
-        }
-
-        if (becameProAtStartup.Count > 0)
-        {
-            _eventDataService.CreateBecameProEvents(becameProAtStartup, skipIfExists: true);
-        }
-
-        if (bioAgeImprovementsAtStartup.Count > 0)
-        {
-            _eventDataService.CreateBiologicalAgeImprovementEvents(bioAgeImprovementsAtStartup, skipIfExists: true);
-        }
-
-        DetectAndEmitRankUpsForSlugs(
-            currentRanks, BuildAgeDiffMap(rankedRows),
-            changedSlugs: changedSigsAtStartup,
-            newcomerSlugs: newlyJoined.Select(x => x.Athlete["AthleteSlug"]!.GetValue<string>())
-        );
-
-        DetectAndEmitAthleteCountMilestones(joinDates);
-
-        PushAthleteDirectoryToEvents();
+        HydrateBadgesIntoAthletesJson();
+        return standings;
     }
 
-    private static void TryAddAthletesColumn(SqliteConnection sqlite, string columnDefinition)
+    private void SyncCompetitionEvents(ScoredRoster standings, IReadOnlySet<string> newcomers,
+        IReadOnlyDictionary<string, DateTime> joinDates)
     {
-        using var alter = sqlite.CreateCommand();
-        alter.CommandText = $"ALTER TABLE Athletes ADD COLUMN {columnDefinition};";
-        try
-        {
-            alter.ExecuteNonQuery();
-        }
-        catch (SqliteException ex) when (IsDuplicateColumnException(ex))
-        {
-            // Parallel test hosts can race between PRAGMA table_info and ALTER TABLE.
-        }
-    }
+        // Score and sort before reserving the database for this roster.
+        var signatures = standings.Athletes.OfType<JsonObject>().ToDictionary(
+            athlete => athlete["AthleteSlug"]!.GetValue<string>(), ComputeBiomarkerSignature, StringComparer.OrdinalIgnoreCase);
+        var byEventSlug = signatures.ToDictionary(row => NormalizeAthleteSlug(row.Key), row => row.Value, StringComparer.OrdinalIgnoreCase);
+        var pheno = BuildBiologicalAgeLeaderboard("pheno", standings.Scores.Values);
+        var phenoImprovement = TopImprovements("pheno");
+        var bortzImprovement = TopImprovements("bortz");
+        var pros = standings.Order.Where(row => row.HasBortz).Select(row => row.Slug).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var ageDifferences = standings.AgeDifferences();
+        var nowUtc = DateTime.UtcNow;
+        var correctedDates = 0;
 
-    private static bool IsDuplicateColumnException(SqliteException ex)
-    {
-        return ex.SqliteErrorCode == 1 &&
-               ex.Message.Contains("duplicate column name", StringComparison.OrdinalIgnoreCase);
+        // A failed publication must leave the old signatures and placements available
+        // for the next reload, including a retry after a process restart.
+        _eventDataService.WriteCompetitionEvents((sqlite, tx) =>
+        {
+            var (changed, corrected) = SyncBiomarkerSignatures(sqlite, tx, signatures);
+            SyncAgeImprovementTop10Placements(sqlite, tx, "pheno", PhenoImprovementTop10PlacementColumn, phenoImprovement, changed, nowUtc);
+            SyncAgeImprovementTop10Placements(sqlite, tx, "bortz", BortzImprovementTop10PlacementColumn, bortzImprovement, changed, nowUtc);
+            EventDataService.SyncPhenoAgeTop10Events(sqlite, tx, pheno, byEventSlug, corrected, nowUtc);
+
+            // Join and rank Events must refer to the same previous standings.
+            var placements = newcomers.Count > 0 || changed.Count > 0
+                ? new PlacementChanges(standings, LoadStoredCurrentPlacements(sqlite, tx), newcomers)
+                : null;
+            if (placements is not null && newcomers.Count > 0)
+                PublishPendingJoins(sqlite, tx, placements, joinDates);
+            SyncProTrackStates(sqlite, tx, pros, newcomers, corrected, nowUtc);
+            correctedDates = SyncBestBioAgeStates(sqlite, tx, standings.Scores, changed, newcomers);
+            if (placements is not null)
+            {
+                var climbs = placements.Climbs(changed, nowUtc);
+                if (climbs.Count > 0)
+                    EventDataService.InsertNewRankEvents(sqlite, tx, climbs, placements.Previous);
+            }
+
+            // Even passive shifts replace the baseline, after all changes have been compared.
+            SaveCurrentPlacements(sqlite, tx, standings.Ranks, ageDifferences);
+        });
+        _eventDataService.LogBiologicalAgeDateCorrections(correctedDates);
+
+        Dictionary<string, AgeImprovementLeaderboardEntry> TopImprovements(string clock) =>
+            AgeImprovementRanking.Rank(standings.Scores.Values, clock).Take(10)
+                .ToDictionary(row => row.Slug, StringComparer.OrdinalIgnoreCase);
     }
 
     private void OnDatabaseChanged()
@@ -423,20 +295,15 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             if (Volatile.Read(ref _disposed) != 0)
                 return;
 
-            ReloadCrowdStatsCore();
-            SyncCrowdAgeTop10Placements(emitEvents: false);
-            HydrateAgeImprovementIntoAthletesJson();
-            HydratePlacementsIntoAthletesJson();
-            HydrateNewFlagsIntoAthletesJson(ReadAthleteJoinDates());
-            HydrateCurrentPlacementIntoAthletesJson(); // NOTE: no DB persist here
-            HydrateBadgesIntoAthletesJson();           // badges refresh when DB changed
+            // A database refresh must not publish result Events or replace the rank baseline.
+            var standings = RefreshStandings(ReadAthleteJoins().Dates, DateTime.UtcNow);
+            PushAthleteDirectoryToEvents(standings);
         }
         finally
         {
             _reloadLock.Release();
         }
 
-        PushAthleteDirectoryToEvents();
         AthletesChanged?.Invoke();
     }
 
@@ -449,29 +316,33 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             .Where(t => !string.IsNullOrWhiteSpace(t.Slug))
             .ToDictionary(t => t.Slug, t => t.Obj, StringComparer.OrdinalIgnoreCase);
 
-        return ReadAthleteJoinDates()
+        return ReadAthleteJoins().Dates
             .Where(joined => bySlug.ContainsKey(joined.Key))
             .Select(joined => (bySlug[joined.Key], joined.Value))
             .ToList();
     }
 
-    private Dictionary<string, DateTime> ReadAthleteJoinDates()
+    private (Dictionary<string, DateTime> Dates, HashSet<string> Pending) ReadAthleteJoins()
     {
         return _db.Run(sqlite =>
         {
             using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = "SELECT Key, JoinedAt FROM Athletes WHERE JoinedAt IS NOT NULL";
+            cmd.CommandText = "SELECT Key, JoinedAt, JoinEventPending FROM Athletes WHERE JoinedAt IS NOT NULL";
 
             var dates = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+            var pending = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {
                 var value = reader.GetString(1);
                 var culture = value.Length > 4 && value[4] == '-' ? CultureInfo.InvariantCulture : CultureInfo.CurrentCulture;
-                if (DateTime.TryParse(value, culture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var joined))
-                    dates[reader.GetString(0)] = joined;
+                if (!DateTime.TryParse(value, culture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var joined))
+                    continue;
+                var slug = reader.GetString(0);
+                dates[slug] = joined;
+                if (reader.GetBoolean(2)) pending.Add(slug);
             }
-            return dates;
+            return (dates, pending);
         });
     }
 
@@ -494,6 +365,40 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         }
     }
 
+    private static Dictionary<string, (int Count, string? Upgrade)> ReadStoryIndex(string webRoot)
+    {
+        var result = new Dictionary<string, (int Count, string? Upgrade)>(StringComparer.OrdinalIgnoreCase);
+        var path = Path.Combine(webRoot, "assets", "athlete-media.json");
+        if (!File.Exists(path)) return result;
+
+        using var catalog = JsonDocument.Parse(File.ReadAllBytes(path));
+        foreach (var story in catalog.RootElement.EnumerateArray())
+        {
+            var credits = story.GetProperty("credits");
+            foreach (var credit in credits.EnumerateObject())
+            {
+                var (count, upgrade) = result.GetValueOrDefault(credit.Name);
+                result[credit.Name] = (count + 1, upgrade);
+            }
+
+            if (!story.TryGetProperty("proUpgradeFor", out var guests)) continue;
+            var id = story.GetProperty("id").GetString();
+            foreach (var guest in guests.EnumerateArray())
+            {
+                var slug = guest.GetString();
+                if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(slug)
+                    || story.GetProperty("source").GetString() != "Immortal Combat"
+                    || story.GetProperty("format").GetString() != "interview"
+                    || !credits.TryGetProperty(slug, out var role) || role.GetString() != "with")
+                    throw new InvalidDataException($"Invalid Pro upgrade credit on story {id}.");
+                var current = result[slug];
+                result[slug] = (current.Count, current.Upgrade ?? id);
+            }
+        }
+
+        return result;
+    }
+
     private async Task<(JsonArray Active, JsonArray Archived)> LoadAthletesAsync(
         List<FailedThumbnail> failedThumbnails, CancellationToken cancellationToken = default)
     {
@@ -506,6 +411,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         // Each image is published before the next athlete reuses this scan's buffer.
         using var portraitBuffer = new MemoryStream();
         var activeGeneratedProfileAssets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var stories = ReadStoryIndex(_env.WebRootPath);
         var athletesDir = Path.Combine(_env.WebRootPath, "athletes");
         var files = Directory.EnumerateFiles(athletesDir, "athlete.json", SearchOption.AllDirectories);
 
@@ -544,6 +450,16 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
 
             // so we can look up this JsonObject later by slug
             athlete["AthleteSlug"] = folderName.Replace('-', '_'); // e.g. "michelle_franz_montan"
+
+            // Both values come only from the editorial catalog. A story count
+            // alone never entitles an athlete to a discount.
+            athlete.Remove("ProUpgradeStoryId");
+            athlete.Remove("StoryCount");
+            if (stories.TryGetValue(folderName, out var media))
+            {
+                athlete["StoryCount"] = media.Count;
+                if (media.Upgrade is not null) athlete["ProUpgradeStoryId"] = media.Upgrade;
+            }
 
             portraitTime.Start();
             // PROFILE PIC: look for "{key}.*" in that same folder
@@ -1038,71 +954,13 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             var reloadedAthletes = await LoadAthletesAsync(failedThumbnails, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
 
-            // Readers must never observe the base JSON between its reset of derived
-            // values and the database-backed hydration that follows. Holding the
-            // snapshot lock publishes the entire reload as one atomic transition.
-            lock (_athletesJsonLock)
-            {
-                var publishedAtUtc = DateTime.UtcNow;
-                var newlyJoined = EnsureDbRowsForNewAthletes(reloadedAthletes.Active, publishedAtUtc);
-                (_athletes, _archivedProfiles) = reloadedAthletes;
-
-                _eventDataService.SyncAcceptedResultEvents(GetAthletesSnapshot(), publishedAtUtc);
-
-                SyncAgeGuessProfileImageIds(migrateLegacyGuesses: false);
-                ReloadCrowdStatsCore();
-                // A new profile image can remove the athlete from the Crowd Age field.
-                // Keep stored placements current without publishing incidental social events.
-                SyncCrowdAgeTop10Placements(emitEvents: false);
-                HydrateAgeImprovementIntoAthletesJson();
-                HydratePlacementsIntoAthletesJson();
-                var joinDates = ReadAthleteJoinDates();
-                HydrateNewFlagsIntoAthletesJson(joinDates);
-                var (rankedRows, currentRanks) = HydrateCurrentPlacementIntoAthletesJson();
-                HydrateBadgesIntoAthletesJson();           // badges into athlete JSON
-
-                // recompute and persist biomarker/test signatures after reload
-                var signatures = GetBiomarkerSignatures();
-                var (changedSigs, correctedSlugs) = SyncBiomarkerSignatures(signatures);
-                SyncAgeImprovementTop10Placements(emitEvents: true, eventSubjectSlugs: changedSigs);
-                SyncPhenoAgeTop10Placements(signatures, correctedSlugs);
-                var becamePro = SyncProTrackStates(newlyJoined.Select(x => x.Athlete["AthleteSlug"]!.GetValue<string>()));
-                becamePro.RemoveAll(item => correctedSlugs.Contains(item.AthleteSlug));
-                var bioAgeImprovements = SyncBestBioAgeStates(
-                    changedSigs,
-                    newlyJoined.Select(x => x.Athlete["AthleteSlug"]!.GetValue<string>()));
-
-                if (newlyJoined.Count > 0)
-                {
-                    var payload = BuildJoinedPayloadWithReplaced(newlyJoined, currentRanks);
-                    _eventDataService.CreateJoinedEventsForAthletes(payload, skipIfExists: true);
-                }
-
-                if (becamePro.Count > 0)
-                {
-                    _eventDataService.CreateBecameProEvents(becamePro, skipIfExists: true);
-                }
-
-                if (bioAgeImprovements.Count > 0)
-                {
-                    _eventDataService.CreateBiologicalAgeImprovementEvents(bioAgeImprovements, skipIfExists: true);
-                }
-
-                DetectAndEmitRankUpsForSlugs(
-                    currentRanks, BuildAgeDiffMap(rankedRows),
-                    changedSlugs: changedSigs,
-                    newcomerSlugs: newlyJoined.Select(x => x.Athlete["AthleteSlug"]!.GetValue<string>())
-                );
-
-                DetectAndEmitAthleteCountMilestones(joinDates);
-            }
+            PublishRoster(reloadedAthletes, DateTime.UtcNow, migrateLegacyGuesses: false);
         }
         finally
         {
             _reloadLock.Release();
         }
 
-        PushAthleteDirectoryToEvents();
         AthletesChanged?.Invoke();
         return failedThumbnails;
     }
@@ -1160,19 +1018,18 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         => TryAddAgeGuess(athleteSlug, profileImageId, ageGuess, out _);
 
     public bool TryAddAgeGuess(string athleteSlug, string profileImageId, int ageGuess, out double? previousCrowdAge)
-        => SubmitAgeGuess(athleteSlug, profileImageId, ageGuess, null, static () => true, out previousCrowdAge) == GuessOutcome.Recorded;
+        => SubmitAgeGuess(athleteSlug, profileImageId, ageGuess, null, null, out previousCrowdAge) == GuessOutcome.Recorded;
 
     internal enum GuessOutcome { ProfileChanged, RateLimited, Recorded, Replayed }
 
+    private readonly record struct GuessResult(GuessOutcome Outcome, double? PreviousMedian = null,
+        double Median = 0, int Count = 0, bool Queued = false);
+
     internal GuessOutcome SubmitAgeGuess(string athleteSlug, string profileImageId, int ageGuess,
-        Guid? submissionId, Func<bool> tryAccept, out double? previousCrowdAge)
+        Guid? submissionId, Func<CrowdAgeGuessRateLimiter.Reservation?>? reserve, out double? previousCrowdAge)
     {
         using var operation = _reloadOperations.Enter();
         previousCrowdAge = null;
-        double? priorMedian = null;
-        int cnt;
-        double median;
-
         _reloadLock.Wait();
         try
         {
@@ -1182,88 +1039,100 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 return GuessOutcome.ProfileChanged;
             }
 
-            cnt = 0;
-            median = 0;
+            var now = DateTime.UtcNow;
+            // Snapshot the field before entering SQLite. The 100th vote can qualify the subject.
+            var field = GetCrowdAgeRankCandidates(now, includeSlug: canonicalAthleteSlug);
             var submission = FormSubmission.Create("age-guess", submissionId, new { canonicalAthleteSlug, profileImageId, ageGuess });
-
-            var outcome = _db.Run(sqlite =>
+            var result = _db.Run(sqlite =>
             {
                 using var transaction = sqlite.BeginTransaction(deferred: false);
-                // A replay must keep the original comparison, even after other people vote.
+                // A replay keeps the original comparison and consumes no rate limit.
                 if (submission?.Read(sqlite, transaction) is string previous)
+                    return new GuessResult(GuessOutcome.Replayed, JsonSerializer.Deserialize<double?>(previous));
+
+                using var reservation = reserve?.Invoke();
+                if (reserve is not null && reservation is null) return new GuessResult(GuessOutcome.RateLimited);
+
+                var vote = AppendAgeGuess(sqlite, transaction, canonicalAthleteSlug, currentProfileImageId, ageGuess, now);
+                if (vote is null) return new GuessResult(GuessOutcome.ProfileChanged);
+                var (priorMedian, median, count) = vote.Value;
+                var subject = field.FindIndex(candidate => candidate.Slug == canonicalAthleteSlug);
+                if (subject >= 0)
                 {
-                    priorMedian = JsonSerializer.Deserialize<double?>(previous);
-                    return GuessOutcome.Replayed;
+                    var candidate = field[subject];
+                    field[subject] = candidate with
+                    {
+                        CrowdAge = median,
+                        CrowdCount = count,
+                        CrowdAgeReduction = median - AthleteBirthDate.AgeAt(candidate.DobUtc, now)
+                    };
                 }
-                if (!tryAccept()) return GuessOutcome.RateLimited;
-                using var selectJsonCmd = sqlite.CreateCommand();
-                selectJsonCmd.Transaction = transaction;
-                selectJsonCmd.CommandText =
-                    "SELECT AgeGuesses FROM Athletes WHERE Key = @key";
-                selectJsonCmd.Parameters.AddWithValue("@key", canonicalAthleteSlug);
-                if (selectJsonCmd.ExecuteScalar() is not string existingJson)
-                    return GuessOutcome.ProfileChanged;
 
-                var ageArray = JsonSerializer.Deserialize<List<JsonObject>>(existingJson) ?? [];
-                var ages = GetSortedGuesses(ageArray, currentProfileImageId);
-                if (ages.Count > 0)
-                    priorMedian = GetMedian(ages);
-
-                ageArray.Add(new JsonObject
-                {
-                    ["TimestampUtc"] = DateTime.UtcNow.ToString("o"),
-                    ["AgeGuess"] = ageGuess,
-                    [ProfileImageIdProperty] = currentProfileImageId
-                });
-
-                // store back
-                var updatedJson = JsonSerializer.Serialize(ageArray);
-                using var updateCmd = sqlite.CreateCommand();
-                updateCmd.Transaction = transaction;
-                updateCmd.CommandText =
-                    "UPDATE Athletes SET AgeGuesses = @ages WHERE Key = @key";
-                updateCmd.Parameters.AddWithValue("@ages", updatedJson);
-                updateCmd.Parameters.AddWithValue("@key", canonicalAthleteSlug);
-                if (updateCmd.ExecuteNonQuery() != 1)
-                    return GuessOutcome.ProfileChanged;
-
+                var queued = SaveCrowdAgeTop10Placements(sqlite, transaction, field, now, canonicalAthleteSlug);
                 submission?.Complete(sqlite, transaction, JsonSerializer.Serialize(priorMedian));
                 transaction.Commit();
-                var index = ages.BinarySearch(ageGuess);
-                ages.Insert(index < 0 ? ~index : index, ageGuess);
-                median = GetMedian(ages);
-                cnt = ages.Count;
-                return GuessOutcome.Recorded;
+                reservation?.Commit();
+                return new GuessResult(GuessOutcome.Recorded, priorMedian, median, count, queued);
             });
 
-            previousCrowdAge = priorMedian;
-            if (outcome != GuessOutcome.Recorded) return outcome;
+            previousCrowdAge = result.PreviousMedian;
+            if (result.Outcome != GuessOutcome.Recorded) return result.Outcome;
+
             lock (_athletesJsonLock)
             {
-                var athleteJson = _athletes
-                    .OfType<JsonObject>()
-                    .FirstOrDefault(o => string.Equals(
-                        o["AthleteSlug"]?.GetValue<string>(),
-                        canonicalAthleteSlug,
-                        StringComparison.OrdinalIgnoreCase));
-
-                if (athleteJson != null)
-                {
-                    athleteJson["CrowdCount"] = cnt;
-                    athleteJson["CrowdAge"] = median;
-                }
+                var athlete = FindAthleteBySlugLocked(canonicalAthleteSlug)!;
+                athlete["CrowdCount"] = result.Count;
+                athlete["CrowdAge"] = result.Median;
             }
 
-            SyncCrowdAgeTop10Placements(emitEvents: true, eventSubjectSlugs: new[] { canonicalAthleteSlug });
+            if (result.Queued)
+            {
+                try
+                {
+                    _eventDataService.PublishPendingCrowdAgeAnnouncements();
+                }
+                catch (SqliteException ex)
+                {
+                    // The vote and draft are durable. The scheduled publisher retries the draft.
+                    _logger?.LogWarning(ex, "Deferred Crowd Age announcement for {AthleteSlug}", canonicalAthleteSlug);
+                }
+            }
         }
         finally
         {
             _reloadLock.Release();
         }
 
-        PushAthleteDirectoryToEvents();
         AthletesChanged?.Invoke();
         return GuessOutcome.Recorded;
+    }
+
+    private static (double? PreviousMedian, double Median, int Count)? AppendAgeGuess(
+        SqliteConnection sqlite, SqliteTransaction transaction, string slug, string imageId, int guess, DateTime now)
+    {
+        using var command = sqlite.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT AgeGuesses FROM Athletes WHERE Key=@slug";
+        command.Parameters.AddWithValue("@slug", slug);
+        if (command.ExecuteScalar() is not string history) return null;
+
+        var guesses = JsonSerializer.Deserialize<List<JsonObject>>(history) ?? [];
+        var ages = GetSortedGuesses(guesses, imageId);
+        double? previous = ages.Count > 0 ? GetMedian(ages) : null;
+        guesses.Add(new JsonObject
+        {
+            ["TimestampUtc"] = now.ToString("o"),
+            ["AgeGuess"] = guess,
+            [ProfileImageIdProperty] = imageId
+        });
+
+        command.CommandText = "UPDATE Athletes SET AgeGuesses=@ages WHERE Key=@slug";
+        command.Parameters.AddWithValue("@ages", JsonSerializer.Serialize(guesses));
+        if (command.ExecuteNonQuery() != 1) return null;
+
+        var index = ages.BinarySearch(guess);
+        ages.Insert(index < 0 ? ~index : index, guess);
+        return (previous, GetMedian(ages), ages.Count);
     }
 
     /// <summary>
@@ -1443,127 +1312,6 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         return age;
     }
 
-    public JsonArray GetRankingsOrder(DateTime? asOfUtc = null)
-        => BuildRankingsOrder(GetAthletesSnapshot(), asOfUtc ?? DateTime.UtcNow);
-
-    internal static JsonArray BuildRankingsOrder(JsonArray athletesSnapshot, DateTime asOfUtc)
-        => BuildRankingsOrder(athletesSnapshot, PhenoStatsCalculator.BuildAll(athletesSnapshot, asOfUtc.Date));
-
-    internal static JsonArray BuildRankingsOrder(JsonArray athletesSnapshot,
-        Dictionary<string, PhenoStatsCalculator.Result> statsMap)
-    {
-        var results = new List<(CompetitionRankCandidate Candidate, JsonObject Obj)>();
-
-        foreach (var athlete in athletesSnapshot.OfType<JsonObject>())
-        {
-            var slug = athlete["AthleteSlug"]?.GetValue<string>() ?? "";
-            if (!statsMap.TryGetValue(slug, out var r)) continue;
-            if (!r.DobUtc.HasValue) continue;
-
-            var candidate = CompetitionRanking.UltimateCandidate(slug, r);
-
-            var chronoToday = r.ChronoAge.HasValue ? Math.Round(r.ChronoAge.Value, 2) : 0;
-            var lowestPheno = r.LowestPhenoAge.HasValue ? Math.Round(r.LowestPhenoAge.Value, 2) : chronoToday;
-
-            var obj = new JsonObject
-            {
-                ["AthleteSlug"] = slug,
-                ["Name"] = candidate.Name,
-                ["ChronologicalAge"] = chronoToday,
-                ["LowestPhenoAge"] = lowestPheno,
-                ["AgeDifference"] = Math.Round(candidate.EffectiveReduction, 2)
-            };
-            if (r.LowestBortzAge.HasValue)
-                obj["LowestBortzAge"] = Math.Round(r.LowestBortzAge.Value, 2);
-            if (r.PhenoAgeDiffFromBaseline.HasValue)
-                obj["PhenoAgeDiffFromBaseline"] = Math.Round(r.PhenoAgeDiffFromBaseline.Value, 2);
-            if (r.PhenoAgeImprovementFromWorst.HasValue)
-                obj["PhenoAgeImprovementFromWorst"] = Math.Round(r.PhenoAgeImprovementFromWorst.Value, 2);
-            if (r.BortzAgeDiffFromBaseline.HasValue)
-                obj["BortzAgeDiffFromBaseline"] = Math.Round(r.BortzAgeDiffFromBaseline.Value, 2);
-            if (r.BortzAgeImprovementFromWorst.HasValue)
-                obj["BortzAgeImprovementFromWorst"] = Math.Round(r.BortzAgeImprovementFromWorst.Value, 2);
-
-            results.Add((candidate, obj));
-        }
-
-        var arr = new JsonArray();
-        var objectBySlug = results.ToDictionary(t => t.Candidate.Slug, t => t.Obj, StringComparer.OrdinalIgnoreCase);
-        foreach (var candidate in CompetitionRanking.SortByCompetitionRules(results.Select(t => t.Candidate)))
-        {
-            var o = objectBySlug[candidate.Slug];
-            arr.Add(o);
-        }
-
-        return arr;
-    }
-
-    public HypotheticalRankResult CalculateHypotheticalRank(double chronologicalAge, double biologicalAge, DateTime dobUtc, bool hasBortz)
-    {
-        var asOf = DateTime.UtcNow.Date;
-        var athletesSnapshot = GetAthletesSnapshot();
-        var statsMap = PhenoStatsCalculator.BuildAll(athletesSnapshot, asOf);
-        var candidates = new List<CompetitionRankCandidate>();
-
-        foreach (var athlete in athletesSnapshot.OfType<JsonObject>())
-        {
-            var slug = athlete["AthleteSlug"]?.GetValue<string>() ?? "";
-            if (string.IsNullOrWhiteSpace(slug)) continue;
-            if (!statsMap.TryGetValue(slug, out var r)) continue;
-            if (!r.DobUtc.HasValue) continue;
-
-            candidates.Add(CompetitionRanking.UltimateCandidate(slug, r));
-        }
-
-        return CompetitionRanking.CalculateHypothetical(candidates, chronologicalAge, biologicalAge, dobUtc, hasBortz);
-    }
-
-    public IReadOnlyList<AthleteForX> GetAthletesForX() => BuildAthletesForX(GetAthletesSnapshot());
-
-    private static IReadOnlyList<AthleteForX> BuildAthletesForX(JsonArray snapshot)
-    {
-        var order = BuildRankingsOrder(snapshot, DateTime.UtcNow);
-        var extBySlug = new Dictionary<string, (string? PodcastLink, string? XHandle, string? MediaContact, string? DisplayName, string? ThreadsHandle, string? InstagramHandle)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var o in snapshot.OfType<JsonObject>())
-        {
-            var slug = o["AthleteSlug"]?.GetValue<string>();
-            if (string.IsNullOrWhiteSpace(slug)) continue;
-            var link = o["PodcastLink"]?.GetValue<string>() ?? o["podcastLink"]?.GetValue<string>();
-            var media = o["MediaContact"]?.GetValue<string>();
-            var displayName = o["DisplayName"]?.GetValue<string>();
-            var handle = AthleteSocialProfiles.ResolveMention(o, SocialPlatform.X);
-            extBySlug[slug] = (
-                string.IsNullOrWhiteSpace(link) ? null : link.Trim(),
-                handle,
-                string.IsNullOrWhiteSpace(media) ? null : media.Trim(),
-                string.IsNullOrWhiteSpace(displayName) ? null : displayName.Trim(),
-                AthleteSocialProfiles.ResolveMention(o, SocialPlatform.Threads),
-                AthleteSocialProfiles.ResolveMention(o, SocialPlatform.Instagram));
-        }
-        var list = new List<AthleteForX>();
-        var rank = 0;
-        foreach (var o in order.OfType<JsonObject>())
-        {
-            rank++;
-            var slug = o["AthleteSlug"]?.GetValue<string>();
-            if (string.IsNullOrWhiteSpace(slug)) continue;
-            extBySlug.TryGetValue(slug, out var ext);
-            var name = ext.DisplayName ?? o["Name"]?.GetValue<string>() ?? "";
-            double? lowestPheno = null;
-            if (o["LowestPhenoAge"] is JsonValue pv && pv.TryGetValue<double>(out var p)) lowestPheno = p;
-            double? lowestBortz = null;
-            if (o["LowestBortzAge"] is JsonValue bv && bv.TryGetValue<double>(out var b)) lowestBortz = b;
-            double? chrono = null;
-            if (o["ChronologicalAge"] is JsonValue cv && cv.TryGetValue<double>(out var c)) chrono = c;
-            double? phenoDiff = null;
-            if (o["PhenoAgeDiffFromBaseline"] is JsonValue pdv && pdv.TryGetValue<double>(out var pd)) phenoDiff = pd;
-            double? bortzDiff = null;
-            if (o["BortzAgeDiffFromBaseline"] is JsonValue bdv && bdv.TryGetValue<double>(out var bd)) bortzDiff = bd;
-            list.Add(new AthleteForX(slug, name, rank, lowestPheno, lowestBortz, chrono, phenoDiff, bortzDiff, ext.PodcastLink, ext.XHandle, ext.MediaContact, ext.ThreadsHandle, ext.InstagramHandle));
-        }
-        return list;
-    }
-
     public bool TryGetCrowdAgeLeaderboardEntry(string athleteSlug, out CrowdAgeLeaderboardEntry entry)
     {
         entry = null!;
@@ -1579,7 +1327,7 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         var candidate = sorted[index];
         entry = new CrowdAgeLeaderboardEntry(
             NormalizeAthleteSlug(candidate.Slug),
-            candidate.Name,
+            candidate.DisplayName ?? candidate.Name,
             index + 1,
             candidate.CrowdAge,
             candidate.CrowdAgeReduction,
@@ -1615,13 +1363,6 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         return false;
     }
 
-    private void SyncPhenoAgeTop10Placements(IReadOnlyDictionary<string, string> signatures, IReadOnlySet<string> correctedSlugs)
-    {
-        var byEventSlug = signatures.ToDictionary(row => NormalizeAthleteSlug(row.Key), row => row.Value, StringComparer.OrdinalIgnoreCase);
-        _eventDataService.SyncPhenoAgeTop10Events(
-            GetBiologicalAgeLeaderboard("pheno"), byEventSlug, correctedSlugs, DateTime.UtcNow);
-    }
-
     public bool TryGetBiologicalAgeLeaderboardEntry(string athleteSlug, string clock, out BiologicalAgeLeaderboardEntry entry)
     {
         var normalized = NormalizeAthleteSlug(athleteSlug);
@@ -1633,14 +1374,17 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         BuildBiologicalAgeLeaderboard(clock, GetAthletesSnapshot(), DateTime.UtcNow.Date);
 
     internal static IReadOnlyList<BiologicalAgeLeaderboardEntry> BuildBiologicalAgeLeaderboard(
-        string clock, JsonArray athletes, DateTime asOf)
+        string clock, JsonArray athletes, DateTime asOf) =>
+        BuildBiologicalAgeLeaderboard(clock, PhenoStatsCalculator.BuildAll(athletes, asOf).Values);
+
+    private static IReadOnlyList<BiologicalAgeLeaderboardEntry> BuildBiologicalAgeLeaderboard(
+        string clock, IEnumerable<PhenoStatsCalculator.Result> scores)
     {
         if (!string.Equals(clock, "pheno", StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(clock, "bortz", StringComparison.OrdinalIgnoreCase))
             return [];
         var useBortz = string.Equals(clock, "bortz", StringComparison.OrdinalIgnoreCase);
-        var stats = PhenoStatsCalculator.BuildAll(athletes, asOf);
-        var ranked = stats.Values
+        var ranked = scores
             .Where(result => result.DobUtc.HasValue)
             .Select(result => new
             {
@@ -1666,13 +1410,13 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             row.BiologicalAge!.Value, row.AgeReduction!.Value)).ToList();
     }
 
-    private IReadOnlyList<CrowdAgeRankCandidate> GetCrowdAgeRankCandidates()
+    private List<CrowdAgeRankCandidate> GetCrowdAgeRankCandidates(DateTime? asOfUtc = null, string? includeSlug = null)
     {
         lock (_athletesJsonLock)
-            return BuildCrowdAgeRankCandidates(_athletes, DateTime.UtcNow.Date);
+            return BuildCrowdAgeRankCandidates(_athletes, (asOfUtc ?? DateTime.UtcNow).Date, includeSlug);
     }
 
-    private static List<CrowdAgeRankCandidate> BuildCrowdAgeRankCandidates(JsonArray athletes, DateTime asOf)
+    private static List<CrowdAgeRankCandidate> BuildCrowdAgeRankCandidates(JsonArray athletes, DateTime asOf, string? includeSlug)
     {
         var list = new List<CrowdAgeRankCandidate>();
         foreach (var o in athletes.OfType<JsonObject>())
@@ -1686,216 +1430,154 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             int crowdCount = 0;
             if (o["CrowdCount"] is JsonValue cc && cc.TryGetValue<int>(out var cnt))
                 crowdCount = cnt;
-            if (crowdCount < CrowdAgeLeaderboardMinimumGuessCount) continue;
+            if (crowdCount < CrowdAgeLeaderboardMinimumGuessCount && slug != includeSlug) continue;
 
-            var name = o["DisplayName"]?.GetValue<string>() ?? o["Name"]?.GetValue<string>() ?? slug;
             if (AthleteBirthDate.ReadUtc(o) is not { } dobUtc)
                 continue;
 
-            var chronologicalAge = CalculateAgeAtDate(dobUtc, asOf);
-            var crowdAgeReduction = crowdAge - chronologicalAge;
-
-            list.Add(new CrowdAgeRankCandidate(slug, name, crowdAge, crowdAgeReduction, crowdCount, dobUtc));
+            var name = o["Name"]?.GetValue<string>() ?? slug;
+            var reduction = crowdAge - AthleteBirthDate.AgeAt(dobUtc, asOf);
+            list.Add(new CrowdAgeRankCandidate(slug, name, crowdAge, reduction, crowdCount, dobUtc)
+            {
+                DisplayName = o["DisplayName"]?.GetValue<string>()
+            });
         }
 
         return list;
     }
 
-    private IReadOnlyList<(string Slug, int Place, double CrowdAge, int CrowdCount)> GetCrowdAgeTop10Snapshot()
+    private void RefreshCrowdAgeTop10Placements(DateTime asOfUtc)
     {
-        return CompetitionRanking.SortByCrowdAgeRules(GetCrowdAgeRankCandidates())
-            .Take(10)
-            .Select((candidate, index) => (
-                candidate.Slug,
-                Place: index + 1,
-                candidate.CrowdAge,
-                candidate.CrowdCount))
-            .ToList();
-    }
-
-    private void SyncCrowdAgeTop10Placements(bool emitEvents, IEnumerable<string>? eventSubjectSlugs = null)
-    {
-        var currentTop10 = GetCrowdAgeTop10Snapshot();
-        var currentBySlug = currentTop10.ToDictionary(x => x.Slug, x => x, StringComparer.OrdinalIgnoreCase);
-        var eventSubjects = BuildTop10EventSubjectSet(emitEvents, eventSubjectSlugs);
-        var changed = new List<(string AthleteSlug, DateTime OccurredAtUtc, int Place, int? PreviousPlace, string? PreviousSlug, double CrowdAge, int CrowdCount)>();
-        var nowUtc = DateTime.UtcNow;
-
+        var field = GetCrowdAgeRankCandidates(asOfUtc);
         _db.Run(sqlite =>
         {
-            using var tx = sqlite.BeginTransaction();
-
-            using var select = sqlite.CreateCommand();
-            select.Transaction = tx;
-            select.CommandText = $"SELECT Key, {CrowdAgeTop10PlacementColumn} FROM Athletes";
-
-            var stored = new List<(string Slug, int? Place)>();
-            using (var r = select.ExecuteReader())
-            {
-                while (r.Read())
-                {
-                    var slug = r.GetString(0);
-                    var place = r.IsDBNull(1) ? (int?)null : r.GetInt32(1);
-                    stored.Add((slug, place));
-                }
-            }
-
-            var previousSlugByPlace = stored
-                .Where(x => x.Place is >= 1 and <= 10)
-                .GroupBy(x => x.Place!.Value)
-                .ToDictionary(g => g.Key, g => g.First().Slug);
-
-            using var update = sqlite.CreateCommand();
-            update.Transaction = tx;
-            update.CommandText = $"UPDATE Athletes SET {CrowdAgeTop10PlacementColumn}=@place WHERE Key=@slug";
-            var pPlace = update.Parameters.Add("@place", SqliteType.Integer);
-            var pSlug = update.Parameters.Add("@slug", SqliteType.Text);
-
-            foreach (var (slug, previousPlace) in stored)
-            {
-                currentBySlug.TryGetValue(slug, out var current);
-                int? currentPlace = current.Place is >= 1 and <= 10 ? current.Place : null;
-
-                if (emitEvents &&
-                    currentPlace.HasValue &&
-                    previousPlace != currentPlace)
-                {
-                    previousSlugByPlace.TryGetValue(currentPlace.Value, out var previousSlug);
-                    if (string.Equals(previousSlug, slug, StringComparison.OrdinalIgnoreCase))
-                        previousSlug = null;
-
-                    if (ShouldEmitTop10PlacementChangeEvent(slug, previousPlace, currentPlace.Value, previousSlug, eventSubjects))
-                    {
-                        changed.Add((
-                            slug,
-                            nowUtc,
-                            currentPlace.Value,
-                            previousPlace,
-                            previousSlug,
-                            current.CrowdAge,
-                            current.CrowdCount));
-                    }
-                }
-
-                if (previousPlace == currentPlace) continue;
-
-                pPlace.Value = currentPlace.HasValue ? currentPlace.Value : DBNull.Value;
-                pSlug.Value = slug;
-                update.ExecuteNonQuery();
-            }
-
-            tx.Commit();
+            using var transaction = sqlite.BeginTransaction();
+            SaveCrowdAgeTop10Placements(sqlite, transaction, field, asOfUtc, votedSlug: null);
+            transaction.Commit();
         });
-
-        if (changed.Count > 0)
-            _eventDataService.CreateCrowdAgeTop10ChangeEvents(changed);
     }
 
-    private IReadOnlyCollection<PhenoStatsCalculator.Result> CalculateCurrentAthleteScores() =>
-        PhenoStatsCalculator.BuildAll(GetAthletesSnapshot(), DateTime.UtcNow.Date).Values;
+    private static bool SaveCrowdAgeTop10Placements(SqliteConnection sqlite, SqliteTransaction transaction,
+        IEnumerable<CrowdAgeRankCandidate> field, DateTime now, string? votedSlug)
+    {
+        var current = CompetitionRanking.SortByCrowdAgeRules(
+                field.Where(candidate => candidate.CrowdCount >= CrowdAgeLeaderboardMinimumGuessCount))
+            .Take(10)
+            .Select((candidate, index) => (Candidate: candidate, Place: index + 1))
+            .ToDictionary(row => row.Candidate.Slug, StringComparer.Ordinal);
+
+        // Only the previous and current top ten can need a placement update.
+        using var command = sqlite.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"""
+            SELECT Key, {CrowdAgeTop10PlacementColumn} FROM Athletes
+            WHERE {CrowdAgeTop10PlacementColumn} IS NOT NULL;
+            """;
+        var previous = new Dictionary<string, int>(StringComparer.Ordinal);
+        var previousHolders = new Dictionary<int, string>();
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                var slug = reader.GetString(0);
+                var place = reader.GetInt32(1);
+                previous[slug] = place;
+                previousHolders.TryAdd(place, slug);
+            }
+        }
+
+        command.CommandText = $"UPDATE Athletes SET {CrowdAgeTop10PlacementColumn}=@place WHERE Key=@slug";
+        var placeParameter = command.Parameters.Add("@place", SqliteType.Integer);
+        var slugParameter = command.Parameters.Add("@slug", SqliteType.Text);
+        foreach (var slug in previous.Keys.Union(current.Keys, StringComparer.Ordinal))
+        {
+            var ranked = current.TryGetValue(slug, out var row);
+            if (ranked && previous.TryGetValue(slug, out var oldPlace) && oldPlace == row.Place) continue;
+            placeParameter.Value = ranked ? row.Place : DBNull.Value;
+            slugParameter.Value = slug;
+            command.ExecuteNonQuery();
+        }
+
+        // A refresh or a passive shift never creates an announcement.
+        if (votedSlug is null || !current.TryGetValue(votedSlug, out var subject) ||
+            !previousHolders.TryGetValue(subject.Place, out var displaced)) return false;
+        int? from = previous.TryGetValue(votedSlug, out var prior) ? prior : null;
+        if (!CrowdAgeAnnouncementPolicy.IsEligibleChange(subject.Place, from)) return false;
+
+        return EventDataService.QueueCrowdAgeTop10Changes(sqlite, transaction,
+            [(votedSlug, now, subject.Place, from, displaced, subject.Candidate.CrowdAge, subject.Candidate.CrowdCount)], now);
+    }
 
     private IReadOnlyList<AgeImprovementLeaderboardEntry> GetAgeImprovementStandings(string clock) =>
-        AgeImprovementRanking.Rank(CalculateCurrentAthleteScores(), clock);
+        AgeImprovementRanking.Rank(PhenoStatsCalculator.BuildAll(GetAthletesSnapshot(), DateTime.UtcNow.Date).Values, clock);
 
-    private void SyncAgeImprovementTop10Placements(bool emitEvents, IEnumerable<string>? eventSubjectSlugs = null)
+    private static void SyncAgeImprovementTop10Placements(
+        SqliteConnection sqlite, SqliteTransaction tx, string clock, string placementColumn,
+        IReadOnlyDictionary<string, AgeImprovementLeaderboardEntry> currentBySlug,
+        IReadOnlySet<string> eventSubjects, DateTime nowUtc)
     {
-        var scores = CalculateCurrentAthleteScores();
-        SyncAgeImprovementTop10Placements("pheno", PhenoImprovementTop10PlacementColumn, scores, emitEvents, eventSubjectSlugs);
-        SyncAgeImprovementTop10Placements("bortz", BortzImprovementTop10PlacementColumn, scores, emitEvents, eventSubjectSlugs);
-    }
-
-    private void SyncAgeImprovementTop10Placements(
-        string clock,
-        string placementColumn,
-        IReadOnlyCollection<PhenoStatsCalculator.Result> scores,
-        bool emitEvents,
-        IEnumerable<string>? eventSubjectSlugs)
-    {
-        var currentBySlug = AgeImprovementRanking.Rank(scores, clock)
-            .Take(10)
-            .ToDictionary(row => row.Slug, StringComparer.OrdinalIgnoreCase);
-        var eventSubjects = BuildTop10EventSubjectSet(emitEvents, eventSubjectSlugs);
         var changed = new List<(string AthleteSlug, DateTime OccurredAtUtc, string Clock, int Place, int? PreviousPlace, string? PreviousSlug, double Improvement, double AgeReduction)>();
-        var nowUtc = DateTime.UtcNow;
 
-        _db.Run(sqlite =>
+        using var select = sqlite.CreateCommand();
+        select.Transaction = tx;
+        select.CommandText = $"SELECT Key, {placementColumn} FROM Athletes";
+
+        var stored = new List<(string Slug, int? Place)>();
+        using (var r = select.ExecuteReader())
         {
-            using var tx = sqlite.BeginTransaction();
-
-            using var select = sqlite.CreateCommand();
-            select.Transaction = tx;
-            select.CommandText = $"SELECT Key, {placementColumn} FROM Athletes";
-
-            var stored = new List<(string Slug, int? Place)>();
-            using (var r = select.ExecuteReader())
+            while (r.Read())
             {
-                while (r.Read())
+                var slug = r.GetString(0);
+                var place = r.IsDBNull(1) ? (int?)null : r.GetInt32(1);
+                stored.Add((slug, place));
+            }
+        }
+
+        var previousSlugByPlace = stored
+            .Where(x => x.Place is >= 1 and <= 10)
+            .GroupBy(x => x.Place!.Value)
+            .ToDictionary(g => g.Key, g => g.First().Slug);
+
+        using var update = sqlite.CreateCommand();
+        update.Transaction = tx;
+        update.CommandText = $"UPDATE Athletes SET {placementColumn}=@place WHERE Key=@slug";
+        var pPlace = update.Parameters.Add("@place", SqliteType.Integer);
+        var pSlug = update.Parameters.Add("@slug", SqliteType.Text);
+
+        foreach (var (slug, previousPlace) in stored)
+        {
+            currentBySlug.TryGetValue(slug, out var current);
+            int? currentPlace = current?.Rank;
+
+            if (current is not null && previousPlace != current.Rank)
+            {
+                previousSlugByPlace.TryGetValue(current.Rank, out var previousSlug);
+                if (string.Equals(previousSlug, slug, StringComparison.OrdinalIgnoreCase))
+                    previousSlug = null;
+
+                if (ShouldEmitTop10PlacementChangeEvent(slug, previousPlace, current.Rank, previousSlug, eventSubjects))
                 {
-                    var slug = r.GetString(0);
-                    var place = r.IsDBNull(1) ? (int?)null : r.GetInt32(1);
-                    stored.Add((slug, place));
+                    changed.Add((
+                        slug,
+                        nowUtc,
+                        clock,
+                        current.Rank,
+                        previousPlace,
+                        previousSlug,
+                        current.Improvement,
+                        current.AgeReduction));
                 }
             }
 
-            var previousSlugByPlace = stored
-                .Where(x => x.Place is >= 1 and <= 10)
-                .GroupBy(x => x.Place!.Value)
-                .ToDictionary(g => g.Key, g => g.First().Slug);
+            if (previousPlace == currentPlace) continue;
 
-            using var update = sqlite.CreateCommand();
-            update.Transaction = tx;
-            update.CommandText = $"UPDATE Athletes SET {placementColumn}=@place WHERE Key=@slug";
-            var pPlace = update.Parameters.Add("@place", SqliteType.Integer);
-            var pSlug = update.Parameters.Add("@slug", SqliteType.Text);
-
-            foreach (var (slug, previousPlace) in stored)
-            {
-                currentBySlug.TryGetValue(slug, out var current);
-                int? currentPlace = current?.Rank;
-
-                if (emitEvents && current is not null && previousPlace != current.Rank)
-                {
-                    previousSlugByPlace.TryGetValue(current.Rank, out var previousSlug);
-                    if (string.Equals(previousSlug, slug, StringComparison.OrdinalIgnoreCase))
-                        previousSlug = null;
-
-                    if (ShouldEmitTop10PlacementChangeEvent(slug, previousPlace, current.Rank, previousSlug, eventSubjects))
-                    {
-                        changed.Add((
-                            slug,
-                            nowUtc,
-                            clock,
-                            current.Rank,
-                            previousPlace,
-                            previousSlug,
-                            current.Improvement,
-                            current.AgeReduction));
-                    }
-                }
-
-                if (previousPlace == currentPlace) continue;
-
-                pPlace.Value = currentPlace.HasValue ? currentPlace.Value : DBNull.Value;
-                pSlug.Value = slug;
-                update.ExecuteNonQuery();
-            }
-
-            tx.Commit();
-        });
+            pPlace.Value = currentPlace.HasValue ? currentPlace.Value : DBNull.Value;
+            pSlug.Value = slug;
+            update.ExecuteNonQuery();
+        }
 
         if (changed.Count > 0)
-            _eventDataService.CreateAgeImprovementTop10ChangeEvents(changed, skipIfExists: true);
-    }
-
-    private static HashSet<string> BuildTop10EventSubjectSet(bool emitEvents, IEnumerable<string>? eventSubjectSlugs)
-    {
-        if (!emitEvents)
-            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        return (eventSubjectSlugs ?? Enumerable.Empty<string>())
-            .Where(slug => !string.IsNullOrWhiteSpace(slug))
-            .Select(slug => slug.Trim())
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            EventDataService.InsertAgeImprovementTop10ChangeEvents(sqlite, tx, changed);
     }
 
     internal static bool ShouldEmitTop10PlacementChangeEvent(
@@ -1914,16 +1596,11 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         return !previousPlace.HasValue || currentPlace < previousPlace.Value;
     }
 
-    private static double CalculateAgeAtDate(DateTime birthDateUtc, DateTime atDateUtc)
-    {
-        return Math.Round((atDateUtc.Date - birthDateUtc.Date).TotalDays / 365.2425, 2);
-    }
-
     public IReadOnlyList<string> GetRecentNewcomersForX()
     {
         var cutoff = DateTime.UtcNow.AddDays(-7);
         var active = GetActiveAthleteSlugs();
-        return ReadAthleteJoinDates()
+        return ReadAthleteJoins().Dates
             .Where(row => row.Value >= cutoff && active.Contains(row.Key))
             .Select(row => row.Key)
             .ToList();
@@ -2265,85 +1942,27 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         return list;
     }
 
-    private void HydrateAgeImprovementIntoAthletesJson()
-    {
-        var snapshot = GetAthletesSnapshot();
-        var statsMap = PhenoStatsCalculator.BuildAll(snapshot, DateTime.UtcNow.Date);
-
-        lock (_athletesJsonLock)
-        {
-            foreach (var athleteJson in _athletes.OfType<JsonObject>())
-            {
-                var slug = athleteJson["AthleteSlug"]?.GetValue<string>();
-                if (string.IsNullOrWhiteSpace(slug) ||
-                    !statsMap.TryGetValue(slug, out var stats))
-                {
-                    athleteJson.Remove("PhenoAgeImprovementFromWorst");
-                    athleteJson.Remove("BortzAgeImprovementFromWorst");
-                    continue;
-                }
-
-                if (stats.PhenoAgeImprovementFromWorst.HasValue &&
-                    double.IsFinite(stats.PhenoAgeImprovementFromWorst.Value))
-                {
-                    athleteJson["PhenoAgeImprovementFromWorst"] = stats.PhenoAgeImprovementFromWorst.Value;
-                }
-                else
-                {
-                    athleteJson.Remove("PhenoAgeImprovementFromWorst");
-                }
-
-                if (stats.BortzAgeImprovementFromWorst.HasValue &&
-                    double.IsFinite(stats.BortzAgeImprovementFromWorst.Value))
-                {
-                    athleteJson["BortzAgeImprovementFromWorst"] = stats.BortzAgeImprovementFromWorst.Value;
-                }
-                else
-                {
-                    athleteJson.Remove("BortzAgeImprovementFromWorst");
-                }
-            }
-        }
-    }
-
-    // compute IsNew from SQLite JoinedAt using the NewAthleteWindow
-    private void HydrateNewFlagsIntoAthletesJson(IReadOnlyDictionary<string, DateTime> joinedByKey)
+    private void HydrateStandingsIntoAthletesJson(ScoredRoster standings, IReadOnlyDictionary<string, DateTime> joinDates)
     {
         var cutoffUtc = DateTime.UtcNow - NewAthleteWindow;
-
-        lock (_athletesJsonLock)
-        {
-            foreach (var athleteJson in _athletes.OfType<JsonObject>())
-            {
-                var slug = athleteJson["AthleteSlug"]?.GetValue<string>();
-                var isNew = false;
-
-                if (!string.IsNullOrEmpty(slug) && joinedByKey.TryGetValue(slug, out var joinedAt))
-                    isNew = joinedAt >= cutoffUtc;
-
-                athleteJson["IsNew"] = isNew;
-            }
-        }
-    }
-
-    private (JsonArray Rows, Dictionary<string, int> Ranks) HydrateCurrentPlacementIntoAthletesJson()
-    {
-        var order = GetRankingsOrder();
-        var map = BuildRankMap(order);
-
         lock (_athletesJsonLock)
         {
             foreach (var athlete in _athletes.OfType<JsonObject>())
             {
-                var slug = athlete["AthleteSlug"]?.GetValue<string>();
-                if (!string.IsNullOrWhiteSpace(slug) && map.TryGetValue(slug, out var pos))
-                    athlete["CurrentPlacement"] = pos;
-                else
-                    athlete["CurrentPlacement"] = null;
+                var slug = athlete["AthleteSlug"]!.GetValue<string>();
+                standings.Scores.TryGetValue(slug, out var stats);
+                SetImprovement(athlete, "PhenoAgeImprovementFromWorst", stats?.PhenoAgeImprovementFromWorst);
+                SetImprovement(athlete, "BortzAgeImprovementFromWorst", stats?.BortzAgeImprovementFromWorst);
+                athlete["IsNew"] = joinDates.TryGetValue(slug, out var joinedAt) && joinedAt >= cutoffUtc;
+                athlete["CurrentPlacement"] = standings.Ranks.TryGetValue(slug, out var rank) ? rank : null;
             }
         }
 
-        return (order, map);
+        static void SetImprovement(JsonObject athlete, string key, double? improvement)
+        {
+            if (improvement is double value && double.IsFinite(value)) athlete[key] = value;
+            else athlete.Remove(key);
+        }
     }
 
     // Public entry-point so other services (e.g., BadgeDataService) can trigger a badges refresh.
@@ -2479,6 +2098,25 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
                 .Distinct(StringComparer.Ordinal).ToArray();
     }
 
+    // Copy only link fields from one publication. No mutable profile, lab or proof data leaves the lock.
+    internal IReadOnlyList<(string Slug, string Name, string? DisplayName, string? Portrait)> GetPublicProfileLinks()
+    {
+        static string? Text(JsonNode? node) =>
+            node is JsonValue value && value.TryGetValue(out string? text) && !string.IsNullOrWhiteSpace(text) ? text : null;
+
+        lock (_athletesJsonLock)
+        {
+            var links = new List<(string, string, string?, string?)>(_athletes.Count + _archivedProfiles.Count);
+            foreach (var athlete in _athletes.Concat(_archivedProfiles).OfType<JsonObject>())
+            {
+                if (Text(athlete["AthleteSlug"]) is not { } slug || Text(athlete["Name"]) is not { } name) continue;
+                links.Add((slug, name, Text(athlete["DisplayName"]),
+                    Text(athlete["ProfilePicThumb"]) ?? Text(athlete["ProfilePicLeaderboardThumb"]) ?? Text(athlete["ProfilePic"])));
+            }
+            return links;
+        }
+    }
+
     internal int AthleteCount
     {
         get
@@ -2529,54 +2167,45 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private List<(JsonObject Athlete, DateTime JoinedAt)> EnsureDbRowsForNewAthletes(JsonArray athletes, DateTime joinedAtUtc)
+    private void EnsureDbRowsForNewAthletes(JsonArray athletes, DateTime joinedAtUtc)
     {
-        List<string> slugs;
-        lock (_athletesJsonLock)
-        {
-            slugs = athletes
-                .OfType<JsonObject>()
-                .Select(a => a["AthleteSlug"]!.GetValue<string>())
-                .ToList();
-        }
-
-        if (slugs.Count == 0) return [];
-        var inserted = _db.Run(sqlite =>
+        if (athletes.Count == 0) return;
+        _db.Run(sqlite =>
         {
             using var transaction = sqlite.BeginTransaction();
             using var cmd = sqlite.CreateCommand();
             cmd.Transaction = transaction;
-            cmd.CommandText = "INSERT OR IGNORE INTO Athletes (Key, AgeGuesses, JoinedAt) VALUES (@k, '[]', @joined)";
+            cmd.CommandText = """
+                INSERT INTO Athletes (Key, AgeGuesses, JoinedAt, JoinEventPending)
+                VALUES (@k, '[]', @joined, 1) ON CONFLICT(Key) DO NOTHING;
+                """;
             var key = cmd.Parameters.Add("@k", SqliteType.Text);
             cmd.Parameters.AddWithValue("@joined", joinedAtUtc.ToString("o"));
-            var newSlugs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var slug in slugs)
+            foreach (var athlete in athletes.OfType<JsonObject>())
             {
-                key.Value = slug;
-                if (cmd.ExecuteNonQuery() == 1) newSlugs.Add(slug);
+                key.Value = athlete["AthleteSlug"]!.GetValue<string>();
+                cmd.ExecuteNonQuery();
             }
             transaction.Commit();
-            return newSlugs;
         });
+    }
 
-        var newlyJoined = new List<(JsonObject, DateTime)>();
-        if (inserted.Count == 0)
-            return newlyJoined;
-
-        lock (_athletesJsonLock)
+    private static void PublishPendingJoins(SqliteConnection sqlite, SqliteTransaction transaction,
+        PlacementChanges placements, IReadOnlyDictionary<string, DateTime> joinDates)
+    {
+        using var claim = sqlite.CreateCommand();
+        claim.Transaction = transaction;
+        claim.CommandText = "UPDATE Athletes SET JoinEventPending=0 WHERE Key=@slug AND JoinEventPending=1;";
+        var key = claim.Parameters.Add("@slug", SqliteType.Text);
+        var claimed = new List<(string Slug, DateTime JoinedAtUtc, int? Rank, string? ReplacedSlug)>();
+        foreach (var join in placements.Joins(joinDates))
         {
-            foreach (var athleteJson in athletes.OfType<JsonObject>())
-            {
-                var slug = athleteJson["AthleteSlug"]!.GetValue<string>();
-                if (!inserted.Contains(slug))
-                    continue;
-
-                athleteJson["IsNew"] = true;
-                newlyJoined.Add((athleteJson, joinedAtUtc));
-            }
+            key.Value = join.Slug;
+            if (claim.ExecuteNonQuery() == 1) claimed.Add(join);
         }
 
-        return newlyJoined;
+        // A failed join or first rank rolls back the claim too, even across a restart.
+        EventDataService.InsertJoinedEvents(sqlite, transaction, claimed);
     }
 
     private Dictionary<string, string> GetCurrentProfileImageIds(StringComparer comparer, bool includeArchived = false)
@@ -2691,246 +2320,146 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
         });
     }
 
-    private static Dictionary<string, int> BuildRankMap(JsonArray order)
-    {
-        var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        for (int i = 0; i < order.Count; i++)
-        {
-            if (order[i] is JsonObject o)
-            {
-                var slug = o["AthleteSlug"]?.GetValue<string>();
-                if (!string.IsNullOrWhiteSpace(slug))
-                    map[slug] = i + 1;
-            }
-        }
-
-        return map;
-    }
-
-    private Dictionary<string, int?> LoadStoredCurrentPlacements()
+    private static Dictionary<string, int?> LoadStoredCurrentPlacements(SqliteConnection sqlite, SqliteTransaction tx)
     {
         var map = new Dictionary<string, int?>(StringComparer.OrdinalIgnoreCase);
-        _db.Run(sqlite =>
-        {
-            using var cmd = sqlite.CreateCommand();
-            cmd.CommandText = "SELECT Key, CurrentPlacement FROM Athletes";
-            using var r = cmd.ExecuteReader();
-            while (r.Read())
-            {
-                var key = r.GetString(0);
-                int? cp = r.IsDBNull(1) ? (int?)null : r.GetInt32(1);
-                map[key] = cp;
-            }
-        });
-
+        using var cmd = sqlite.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "SELECT Key, CurrentPlacement FROM Athletes";
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+            map[reader.GetString(0)] = reader.IsDBNull(1) ? null : reader.GetInt32(1);
         return map;
     }
 
-    private static Dictionary<string, double> BuildAgeDiffMap(JsonArray order)
+    private static void SyncProTrackStates(
+        SqliteConnection sqlite, SqliteTransaction tx, IReadOnlySet<string> current,
+        IReadOnlySet<string> newcomers, IReadOnlySet<string> corrected, DateTime nowUtc)
     {
-        var map = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-        for (int i = 0; i < order.Count; i++)
-        {
-            if (order[i] is JsonObject o)
-            {
-                var slug = o["AthleteSlug"]?.GetValue<string>();
-                if (string.IsNullOrWhiteSpace(slug)) continue;
-                if (o["AgeDifference"] is JsonValue jv && jv.TryGetValue<double>(out var diff) &&
-                    !double.IsNaN(diff) && !double.IsInfinity(diff))
-                {
-                    map[slug] = diff;
-                }
-            }
-        }
-
-        return map;
-    }
-
-    private List<(string AthleteSlug, DateTime OccurredAtUtc)> SyncProTrackStates(IEnumerable<string>? newcomerSlugs)
-    {
-        var newcomers = newcomerSlugs?.ToHashSet(StringComparer.OrdinalIgnoreCase)
-                        ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var current = BuildProTrackMap();
-        var nowUtc = DateTime.UtcNow;
         var becamePro = new List<(string AthleteSlug, DateTime OccurredAtUtc)>();
 
-        _db.Run(sqlite =>
+        using var select = sqlite.CreateCommand();
+        select.Transaction = tx;
+        select.CommandText = $"SELECT Key, {HadBortzColumn} FROM Athletes";
+
+        var stored = new List<(string Slug, int? HadBortz)>();
+        using (var r = select.ExecuteReader())
         {
-            using var tx = sqlite.BeginTransaction();
-
-            using var select = sqlite.CreateCommand();
-            select.Transaction = tx;
-            select.CommandText = $"SELECT Key, {HadBortzColumn} FROM Athletes";
-
-            var stored = new List<(string Slug, int? HadBortz)>();
-            using (var r = select.ExecuteReader())
+            while (r.Read())
             {
-                while (r.Read())
-                {
-                    var slug = r.GetString(0);
-                    int? hadBortz = r.IsDBNull(1) ? null : r.GetInt32(1);
-                    stored.Add((slug, hadBortz));
-                }
+                var slug = r.GetString(0);
+                int? hadBortz = r.IsDBNull(1) ? null : r.GetInt32(1);
+                stored.Add((slug, hadBortz));
             }
-
-            using var update = sqlite.CreateCommand();
-            update.Transaction = tx;
-            update.CommandText = $"UPDATE Athletes SET {HadBortzColumn}=@hadBortz WHERE Key=@slug";
-            var pHadBortz = update.Parameters.Add("@hadBortz", SqliteType.Integer);
-            var pSlug = update.Parameters.Add("@slug", SqliteType.Text);
-
-            foreach (var (slug, hadBortz) in stored)
-            {
-                var hasBortzNow = current.TryGetValue(slug, out var isPro) && isPro;
-                if (hadBortz == 0 && hasBortzNow && !newcomers.Contains(slug))
-                {
-                    becamePro.Add((slug, nowUtc));
-                }
-
-                var currentValue = hasBortzNow ? 1 : 0;
-                if (hadBortz == currentValue) continue;
-
-                pHadBortz.Value = currentValue;
-                pSlug.Value = slug;
-                update.ExecuteNonQuery();
-            }
-
-            tx.Commit();
-        });
-
-        return becamePro;
-    }
-
-    private Dictionary<string, bool> BuildProTrackMap()
-    {
-        var map = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-        var rankings = GetRankingsOrder();
-        foreach (var o in rankings.OfType<JsonObject>())
-        {
-            var slug = o["AthleteSlug"]?.GetValue<string>();
-            if (string.IsNullOrWhiteSpace(slug)) continue;
-
-            map[slug] = o["LowestBortzAge"] is JsonValue bortzVal &&
-                        bortzVal.TryGetValue<double>(out var bortzAge) &&
-                        double.IsFinite(bortzAge);
         }
 
-        return map;
+        using var update = sqlite.CreateCommand();
+        update.Transaction = tx;
+        update.CommandText = $"UPDATE Athletes SET {HadBortzColumn}=@hadBortz WHERE Key=@slug";
+        var pHadBortz = update.Parameters.Add("@hadBortz", SqliteType.Integer);
+        var pSlug = update.Parameters.Add("@slug", SqliteType.Text);
+
+        foreach (var (slug, hadBortz) in stored)
+        {
+            var hasBortzNow = current.Contains(slug);
+            if (hadBortz == 0 && hasBortzNow && !newcomers.Contains(slug) && !corrected.Contains(slug))
+                becamePro.Add((slug, nowUtc));
+
+            var currentValue = hasBortzNow ? 1 : 0;
+            if (hadBortz == currentValue) continue;
+
+            pHadBortz.Value = currentValue;
+            pSlug.Value = slug;
+            update.ExecuteNonQuery();
+        }
+
+        if (becamePro.Count > 0)
+            EventDataService.InsertBecameProEvents(sqlite, tx, becamePro);
     }
 
-    private List<(string AthleteSlug, DateTime OccurredAtUtc, string Clock, double PreviousAge, double NewAge)> SyncBestBioAgeStates(
-        IEnumerable<string>? changedSlugs,
-        IEnumerable<string>? newcomerSlugs)
+    private static int SyncBestBioAgeStates(
+        SqliteConnection sqlite, SqliteTransaction tx,
+        IReadOnlyDictionary<string, PhenoStatsCalculator.Result> scores,
+        IReadOnlySet<string> changed,
+        IReadOnlySet<string> newcomers)
     {
-        var changed = changedSlugs?.ToHashSet(StringComparer.OrdinalIgnoreCase)
-                      ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var newcomers = newcomerSlugs?.ToHashSet(StringComparer.OrdinalIgnoreCase)
-                        ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var current = BuildBestBioAgeMap();
         var improvements = new List<(string AthleteSlug, DateTime OccurredAtUtc, string Clock, double PreviousAge, double NewAge)>();
         var eventDateCorrections = new List<(string AthleteSlug, string Clock, double NewAge, DateTime ResultDateUtc)>();
 
-        _db.Run(sqlite =>
+        using var select = sqlite.CreateCommand();
+        select.Transaction = tx;
+        select.CommandText =
+            $"SELECT Key, {LastLowestPhenoAgeColumn}, {LastLowestBortzAgeColumn}, " +
+            $"{LastLowestPhenoAgeDateColumn}, {LastLowestBortzAgeDateColumn} FROM Athletes";
+
+        var stored = new List<(string Slug, double? LastPheno, double? LastBortz, DateTime? LastPhenoDateUtc, DateTime? LastBortzDateUtc)>();
+        using (var r = select.ExecuteReader())
         {
-            using var tx = sqlite.BeginTransaction();
-
-            using var select = sqlite.CreateCommand();
-            select.Transaction = tx;
-            select.CommandText =
-                $"SELECT Key, {LastLowestPhenoAgeColumn}, {LastLowestBortzAgeColumn}, " +
-                $"{LastLowestPhenoAgeDateColumn}, {LastLowestBortzAgeDateColumn} FROM Athletes";
-
-            var stored = new List<(string Slug, double? LastPheno, double? LastBortz, DateTime? LastPhenoDateUtc, DateTime? LastBortzDateUtc)>();
-            using (var r = select.ExecuteReader())
+            while (r.Read())
             {
-                while (r.Read())
-                {
-                    var slug = r.GetString(0);
-                    var lastPheno = r.IsDBNull(1) ? (double?)null : r.GetDouble(1);
-                    var lastBortz = r.IsDBNull(2) ? (double?)null : r.GetDouble(2);
-                    var lastPhenoDateUtc = r.IsDBNull(3) ? null : ParseStoredResultDate(r.GetString(3));
-                    var lastBortzDateUtc = r.IsDBNull(4) ? null : ParseStoredResultDate(r.GetString(4));
-                    stored.Add((slug, lastPheno, lastBortz, lastPhenoDateUtc, lastBortzDateUtc));
-                }
+                var slug = r.GetString(0);
+                var lastPheno = r.IsDBNull(1) ? (double?)null : r.GetDouble(1);
+                var lastBortz = r.IsDBNull(2) ? (double?)null : r.GetDouble(2);
+                var lastPhenoDateUtc = r.IsDBNull(3) ? null : ParseStoredResultDate(r.GetString(3));
+                var lastBortzDateUtc = r.IsDBNull(4) ? null : ParseStoredResultDate(r.GetString(4));
+                stored.Add((slug, lastPheno, lastBortz, lastPhenoDateUtc, lastBortzDateUtc));
             }
-
-            using var update = sqlite.CreateCommand();
-            update.Transaction = tx;
-            update.CommandText =
-                $"UPDATE Athletes SET {LastLowestPhenoAgeColumn}=@pheno, {LastLowestBortzAgeColumn}=@bortz, " +
-                $"{LastLowestPhenoAgeDateColumn}=@phenoDate, {LastLowestBortzAgeDateColumn}=@bortzDate WHERE Key=@slug";
-            var pPheno = update.Parameters.Add("@pheno", SqliteType.Real);
-            var pBortz = update.Parameters.Add("@bortz", SqliteType.Real);
-            var pPhenoDate = update.Parameters.Add("@phenoDate", SqliteType.Text);
-            var pBortzDate = update.Parameters.Add("@bortzDate", SqliteType.Text);
-            var pSlug = update.Parameters.Add("@slug", SqliteType.Text);
-
-            foreach (var (slug, lastPheno, lastBortz, lastPhenoDateUtc, lastBortzDateUtc) in stored)
-            {
-                current.TryGetValue(slug, out var currentAges);
-                var currentPheno = currentAges.Pheno;
-                var currentBortz = currentAges.Bortz;
-                var currentPhenoDateUtc = currentAges.PhenoDateUtc;
-                var currentBortzDateUtc = currentAges.BortzDateUtc;
-                var canEmit = changed.Contains(slug) && !newcomers.Contains(slug);
-
-                if (!lastPhenoDateUtc.HasValue && currentPheno.HasValue && currentPhenoDateUtc.HasValue)
-                    eventDateCorrections.Add((slug, "pheno", currentPheno.Value, currentPhenoDateUtc.Value));
-
-                if (!lastBortzDateUtc.HasValue && currentBortz.HasValue && currentBortzDateUtc.HasValue)
-                    eventDateCorrections.Add((slug, "bortz", currentBortz.Value, currentBortzDateUtc.Value));
-
-                if (ShouldEmitBiologicalAgeImprovement(canEmit, lastPheno, lastPhenoDateUtc, currentPheno, currentPhenoDateUtc))
-                    improvements.Add((slug, currentPhenoDateUtc!.Value, "pheno", lastPheno!.Value, currentPheno!.Value));
-
-                if (ShouldEmitBiologicalAgeImprovement(canEmit, lastBortz, lastBortzDateUtc, currentBortz, currentBortzDateUtc))
-                    improvements.Add((slug, currentBortzDateUtc!.Value, "bortz", lastBortz!.Value, currentBortz!.Value));
-
-                if (SameNullableDouble(lastPheno, currentPheno) &&
-                    SameNullableDouble(lastBortz, currentBortz) &&
-                    SameNullableDate(lastPhenoDateUtc, currentPhenoDateUtc) &&
-                    SameNullableDate(lastBortzDateUtc, currentBortzDateUtc))
-                    continue;
-
-                pPheno.Value = currentPheno.HasValue ? currentPheno.Value : DBNull.Value;
-                pBortz.Value = currentBortz.HasValue ? currentBortz.Value : DBNull.Value;
-                pPhenoDate.Value = currentPhenoDateUtc.HasValue ? currentPhenoDateUtc.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : DBNull.Value;
-                pBortzDate.Value = currentBortzDateUtc.HasValue ? currentBortzDateUtc.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : DBNull.Value;
-                pSlug.Value = slug;
-                update.ExecuteNonQuery();
-            }
-
-            tx.Commit();
-        });
-
-        if (eventDateCorrections.Count > 0)
-            _eventDataService.ReconcileBiologicalAgeImprovementEventDates(eventDateCorrections);
-
-        return improvements;
-    }
-
-    private Dictionary<string, (double? Pheno, DateTime? PhenoDateUtc, double? Bortz, DateTime? BortzDateUtc)> BuildBestBioAgeMap()
-    {
-        var snapshot = GetAthletesSnapshot();
-        var statsMap = PhenoStatsCalculator.BuildAll(snapshot, DateTime.UtcNow.Date);
-        var map = new Dictionary<string, (double? Pheno, DateTime? PhenoDateUtc, double? Bortz, DateTime? BortzDateUtc)>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var result in statsMap.Values)
-        {
-            var pheno = result.SubmissionCount > 0 && result.LowestPhenoAge.HasValue && double.IsFinite(result.LowestPhenoAge.Value)
-                ? result.LowestPhenoAge
-                : null;
-            var bortz = result.BortzSubmissionCount > 0 && result.LowestBortzAge.HasValue && double.IsFinite(result.LowestBortzAge.Value)
-                ? result.LowestBortzAge
-                : null;
-            map[result.Slug] = (
-                pheno,
-                pheno.HasValue ? result.LowestPhenoAgeDateUtc : null,
-                bortz,
-                bortz.HasValue ? result.LowestBortzAgeDateUtc : null);
         }
 
-        return map;
+        using var update = sqlite.CreateCommand();
+        update.Transaction = tx;
+        update.CommandText =
+            $"UPDATE Athletes SET {LastLowestPhenoAgeColumn}=@pheno, {LastLowestBortzAgeColumn}=@bortz, " +
+            $"{LastLowestPhenoAgeDateColumn}=@phenoDate, {LastLowestBortzAgeDateColumn}=@bortzDate WHERE Key=@slug";
+        var pPheno = update.Parameters.Add("@pheno", SqliteType.Real);
+        var pBortz = update.Parameters.Add("@bortz", SqliteType.Real);
+        var pPhenoDate = update.Parameters.Add("@phenoDate", SqliteType.Text);
+        var pBortzDate = update.Parameters.Add("@bortzDate", SqliteType.Text);
+        var pSlug = update.Parameters.Add("@slug", SqliteType.Text);
+
+        foreach (var (slug, lastPheno, lastBortz, lastPhenoDateUtc, lastBortzDateUtc) in stored)
+        {
+            scores.TryGetValue(slug, out var result);
+            // The no-submission pheno fallback is a ranking score, never a personal best.
+            var currentPheno = result is { SubmissionCount: > 0, LowestPhenoAge: double pheno } && double.IsFinite(pheno)
+                ? result.LowestPhenoAge : null;
+            var currentBortz = result is { BortzSubmissionCount: > 0, LowestBortzAge: double bortz } && double.IsFinite(bortz)
+                ? result.LowestBortzAge : null;
+            var currentPhenoDateUtc = currentPheno.HasValue ? result?.LowestPhenoAgeDateUtc : null;
+            var currentBortzDateUtc = currentBortz.HasValue ? result?.LowestBortzAgeDateUtc : null;
+            var canEmit = changed.Contains(slug) && !newcomers.Contains(slug);
+
+            if (!lastPhenoDateUtc.HasValue && currentPheno.HasValue && currentPhenoDateUtc.HasValue)
+                eventDateCorrections.Add((slug, "pheno", currentPheno.Value, currentPhenoDateUtc.Value));
+
+            if (!lastBortzDateUtc.HasValue && currentBortz.HasValue && currentBortzDateUtc.HasValue)
+                eventDateCorrections.Add((slug, "bortz", currentBortz.Value, currentBortzDateUtc.Value));
+
+            if (ShouldEmitBiologicalAgeImprovement(canEmit, lastPheno, lastPhenoDateUtc, currentPheno, currentPhenoDateUtc))
+                improvements.Add((slug, currentPhenoDateUtc!.Value, "pheno", lastPheno!.Value, currentPheno!.Value));
+
+            if (ShouldEmitBiologicalAgeImprovement(canEmit, lastBortz, lastBortzDateUtc, currentBortz, currentBortzDateUtc))
+                improvements.Add((slug, currentBortzDateUtc!.Value, "bortz", lastBortz!.Value, currentBortz!.Value));
+
+            if (SameNullableDouble(lastPheno, currentPheno) &&
+                SameNullableDouble(lastBortz, currentBortz) &&
+                SameNullableDate(lastPhenoDateUtc, currentPhenoDateUtc) &&
+                SameNullableDate(lastBortzDateUtc, currentBortzDateUtc))
+                continue;
+
+            pPheno.Value = currentPheno.HasValue ? currentPheno.Value : DBNull.Value;
+            pBortz.Value = currentBortz.HasValue ? currentBortz.Value : DBNull.Value;
+            pPhenoDate.Value = currentPhenoDateUtc.HasValue ? currentPhenoDateUtc.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : DBNull.Value;
+            pBortzDate.Value = currentBortzDateUtc.HasValue ? currentBortzDateUtc.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : DBNull.Value;
+            pSlug.Value = slug;
+            update.ExecuteNonQuery();
+        }
+
+        var correctedDates = eventDateCorrections.Count == 0 ? 0 :
+            EventDataService.ReconcileBiologicalAgeImprovementEventDates(sqlite, tx, eventDateCorrections);
+        if (improvements.Count > 0)
+            EventDataService.InsertBiologicalAgeImprovementEvents(sqlite, tx, improvements);
+        return correctedDates;
     }
 
     private static bool IsImproved(double? previous, double? current)
@@ -2975,6 +2504,13 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
     internal static void SaveCurrentPlacements(SqliteConnection sqlite, Dictionary<string, int> current, Dictionary<string, double> currentAgeDiffs)
     {
         using var transaction = sqlite.BeginTransaction();
+        SaveCurrentPlacements(sqlite, transaction, current, currentAgeDiffs);
+        transaction.Commit();
+    }
+
+    private static void SaveCurrentPlacements(SqliteConnection sqlite, SqliteTransaction transaction,
+        Dictionary<string, int> current, Dictionary<string, double> currentAgeDiffs)
+    {
         using var command = sqlite.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
@@ -3016,285 +2552,55 @@ public partial class AthleteDataService : IAthleteSnapshotProvider, IDisposable
             difference.Value = (object?)change.Difference ?? DBNull.Value;
             command.ExecuteNonQuery();
         }
-        transaction.Commit();
     }
 
-    /// <summary>
-    /// For the given set of slugs (whose biomarker signatures changed),
-    /// compare current full-table ranks against the last persisted snapshot and
-    /// emit NewRank events for any numeric improvement (smaller number is better).
-    /// Newcomers are excluded (handled by Join pipeline). Then persist the new snapshot.
-    /// If there is no baseline (all NULL) => first run: persist only, do not emit.
-    /// </summary>
-    private void DetectAndEmitRankUpsForSlugs(Dictionary<string, int> afterAll, Dictionary<string, double> ageDifferences,
-        IEnumerable<string> changedSlugs, IEnumerable<string>? newcomerSlugs)
-    {
-        var before = LoadStoredCurrentPlacements();
-
-        // FIRST RUN GUARD: no baseline => persist only
-        var hasAnyBaseline = before.Values.Any(v => v.HasValue);
-        if (!hasAnyBaseline)
-        {
-            _db.Run(sqlite => SaveCurrentPlacements(sqlite, afterAll, ageDifferences));
-            return;
-        }
-
-        var changed = new HashSet<string>(changedSlugs ?? Enumerable.Empty<string>(), StringComparer.OrdinalIgnoreCase);
-
-        var newcomers = newcomerSlugs?.ToHashSet(StringComparer.OrdinalIgnoreCase)
-                        ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        // AFTER: full ranking (slug -> rank) and helper (rank -> slug)
-        var afterAllByRank = afterAll.ToDictionary(kv => kv.Value, kv => kv.Key);
-
-        // BEFORE: rank -> slug (used to try to find the previous holder at a given rank)
-        var beforeByRank = new Dictionary<int, string>(capacity: before.Count);
-        foreach (var kv in before)
-        {
-            if (kv.Value is int r && r >= 1) beforeByRank[r] = kv.Key;
-        }
-
-        var nowUtc = DateTime.UtcNow;
-        var changes = new List<(string AthleteSlug, DateTime OccurredAtUtc, int Rank, string? ReplacedSlug)>();
-
-        if (changed.Count > 0)
-        {
-            foreach (var slug in changed)
-            {
-                // skip if this athlete isn't ranked now (shouldn't happen, but be defensive)
-                if (!afterAll.TryGetValue(slug, out var newRank)) continue;
-
-                // newcomers handled elsewhere
-                if (newcomers.Contains(slug)) continue;
-
-                // need a baseline rank to compare
-                if (!before.TryGetValue(slug, out var prevRankNullable) || !prevRankNullable.HasValue) continue;
-
-                var prevRank = prevRankNullable.Value;
-                if (newRank >= prevRank) continue; // no numeric improvement
-
-                // try to identify who was replaced at this new rank (best effort)
-                string? replacedSlug = null;
-
-                // 1) exact previous holder of the new rank
-                if (beforeByRank.TryGetValue(newRank, out var prevHolder) &&
-                    !string.Equals(prevHolder, slug, StringComparison.OrdinalIgnoreCase))
-                {
-                    replacedSlug = prevHolder;
-                }
-
-                // 2) fallback: somebody who was >= newRank and moved down (or disappeared)
-                if (replacedSlug is null)
-                {
-                    string? candidate = null;
-                    var bestPrev = int.MaxValue;
-
-                    foreach (var p in before)
-                    {
-                        if (!p.Value.HasValue) continue;
-                        var pr = p.Value.Value;
-                        if (pr < newRank) continue;
-                        if (string.Equals(p.Key, slug, StringComparison.OrdinalIgnoreCase)) continue;
-
-                        // moved down or disappeared
-                        if (!afterAll.TryGetValue(p.Key, out var ar) || ar > pr)
-                        {
-                            if (pr < bestPrev)
-                            {
-                                bestPrev = pr;
-                                candidate = p.Key;
-                            }
-                        }
-                    }
-
-                    replacedSlug = candidate;
-                }
-
-                // 3) last-ditch: the athlete that sits right below the new rank now
-                if (replacedSlug is null && afterAllByRank.TryGetValue(newRank + 1, out var afterNext))
-                    replacedSlug = afterNext;
-
-                changes.Add((slug, nowUtc, newRank, replacedSlug));
-            }
-
-            if (changes.Count > 0)
-                _eventDataService.CreateNewRankEvents(changes, skipIfExists: true, previousRanks: before);
-        }
-
-        // Persist full snapshot AFTER emitting events (always, even if no changes)
-        _db.Run(sqlite => SaveCurrentPlacements(sqlite, afterAll, ageDifferences));
-    }
-
-
-    /// <summary>
-    /// Build the joined payload enriched with the previous holder of each newcomer's rank.
-    /// </summary>
-    private IEnumerable<(string Slug, DateTime JoinedAtUtc, int? Rank, string? ReplacedSlug)>
-        BuildJoinedPayloadWithReplaced(IEnumerable<(JsonObject Athlete, DateTime JoinedAt)> newlyJoined,
-            Dictionary<string, int> afterAll)
-    {
-        // Snapshot BEFORE the join (what was persisted last time)
-        var before = LoadStoredCurrentPlacements();
-
-        // rank -> slug map for BEFORE
-        var beforeByRank = new Dictionary<int, string>();
-        foreach (var kv in before)
-            if (kv.Value is int r && r >= 1)
-                beforeByRank[r] = kv.Key;
-
-        // AFTER maps (current in-memory ranking)
-        var afterAllByRank = afterAll.ToDictionary(kv => kv.Value, kv => kv.Key);
-
-        var newcomerSet = newlyJoined
-            .Select(x => x.Athlete["AthleteSlug"]!.GetValue<string>())
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var x in newlyJoined)
-        {
-            var slug = x.Athlete["AthleteSlug"]!.GetValue<string>();
-            int? rank = afterAll.TryGetValue(slug, out var currentRank) ? currentRank : null;
-
-            string? replaced = null;
-
-            if (rank.HasValue)
-            {
-                var newRank = rank.Value;
-
-                // 1) whoever held that rank before
-                if (beforeByRank.TryGetValue(newRank, out var prevHolder) &&
-                    !string.Equals(prevHolder, slug, StringComparison.OrdinalIgnoreCase))
-                {
-                    replaced = prevHolder;
-                }
-
-                // 2) fallback: find someone who was >= newRank and moved down/got pushed out
-                if (replaced is null)
-                {
-                    string? candidate = null;
-                    var bestPrev = int.MaxValue;
-                    foreach (var p in before)
-                    {
-                        if (!p.Value.HasValue) continue;
-                        var pr = p.Value.Value;
-                        if (pr < newRank) continue;
-                        if (string.Equals(p.Key, slug, StringComparison.OrdinalIgnoreCase)) continue;
-
-                        // moved down (or disappeared)
-                        if (!afterAll.TryGetValue(p.Key, out var ar) || ar > pr)
-                        {
-                            if (pr < bestPrev)
-                            {
-                                bestPrev = pr;
-                                candidate = p.Key;
-                            }
-                        }
-                    }
-
-                    replaced = candidate;
-                }
-
-                // 3) last-ditch: the person that sits right below newcomer now (but exclude newcomers)
-                if (replaced is null && afterAllByRank.TryGetValue(newRank + 1, out var afterNext) && !newcomerSet.Contains(afterNext))
-                    replaced = afterNext;
-            }
-
-            yield return (slug, x.JoinedAt, rank, replaced);
-        }
-    }
-
-    private void PushAthleteDirectoryToEvents()
-    {
-        var athletesSnapshot = GetAthletesSnapshot();
-        _eventDataService.SetAthletesForX(BuildAthletesForX(athletesSnapshot));
-        var bioList = new List<(string Slug, double? ChronologicalAge, double? LowestPhenoAge, double? LowestBortzAge)>();
-        foreach (var o in athletesSnapshot.OfType<JsonObject>())
-        {
-            var slug = o["AthleteSlug"]?.GetValue<string>();
-            if (string.IsNullOrWhiteSpace(slug)) continue;
-
-            double? chrono = null;
-            double? pheno = null;
-            double? bortz = null;
-
-            if (o["ChronoAge"] is JsonValue chronoVal && chronoVal.TryGetValue<double>(out var chronoOut))
-                chrono = chronoOut;
-            else if (o["ChronologicalAge"] is JsonValue chronologicalAgeVal && chronologicalAgeVal.TryGetValue<double>(out var chronologicalAgeOut))
-                chrono = chronologicalAgeOut;
-
-            if (o["LowestPhenoAge"] is JsonValue phenoVal && phenoVal.TryGetValue<double>(out var phenoOut))
-                pheno = phenoOut;
-
-            if (o["LowestBortzAge"] is JsonValue bortzVal && bortzVal.TryGetValue<double>(out var bortzOut))
-                bortz = bortzOut;
-
-            bioList.Add((slug, chrono, pheno, bortz));
-        }
-
-        _eventDataService.SetAthleteBio(bioList);
-    }
-
-    // ===== biomarker/test signature helpers (single-column persistence) =====
-
-    private Dictionary<string, string> GetBiomarkerSignatures()
-    {
-        lock (_athletesJsonLock)
-        {
-            return _athletes.OfType<JsonObject>().ToDictionary(
-                athlete => athlete["AthleteSlug"]!.GetValue<string>(), ComputeBiomarkerSignature, StringComparer.OrdinalIgnoreCase);
-        }
-    }
-
-    private (List<string> Changed, HashSet<string> Corrected) SyncBiomarkerSignatures(IReadOnlyDictionary<string, string> signatures)
+    private (HashSet<string> Changed, HashSet<string> Corrected) SyncBiomarkerSignatures(
+        SqliteConnection sqlite, SqliteTransaction tx, IReadOnlyDictionary<string, string> signatures)
     {
         var signatureJson = JsonSerializer.Serialize(signatures);
-        return _db.Run(sqlite =>
+        AthleteDataCorrections.EnsureTrackingTable(sqlite, tx);
+
+        using var select = sqlite.CreateCommand();
+        select.Transaction = tx;
+        select.CommandText = $"""
+            SELECT desired.key, stored.{TestSigColumn}
+            FROM json_each(@signatures) AS desired
+            LEFT JOIN Athletes AS stored ON stored.Key = desired.key
+            WHERE stored.{TestSigColumn} IS NOT desired.value;
+            """;
+        select.Parameters.AddWithValue("@signatures", signatureJson);
+        var transitions = new List<(string Slug, string? Previous)>();
+        using (var reader = select.ExecuteReader())
         {
-            using var tx = sqlite.BeginTransaction();
-            AthleteDataCorrections.EnsureTrackingTable(sqlite, tx);
+            while (reader.Read())
+                transitions.Add((reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1)));
+        }
 
-            using var select = sqlite.CreateCommand();
-            select.Transaction = tx;
-            select.CommandText = $"""
-                SELECT desired.key, stored.{TestSigColumn}
-                FROM json_each(@signatures) AS desired
-                LEFT JOIN Athletes AS stored ON stored.Key = desired.key
-                WHERE stored.{TestSigColumn} IS NOT desired.value;
-                """;
-            select.Parameters.AddWithValue("@signatures", signatureJson);
-            var transitions = new List<(string Slug, string? Previous)>();
-            using (var reader = select.ExecuteReader())
-            {
-                while (reader.Read())
-                    transitions.Add((reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1)));
-            }
+        using var update = sqlite.CreateCommand();
+        update.Transaction = tx;
+        update.CommandText = $"UPDATE Athletes SET {TestSigColumn}=@signature WHERE Key=@slug";
+        var key = update.Parameters.Add("@slug", SqliteType.Text);
+        var signature = update.Parameters.Add("@signature", SqliteType.Text);
+        var changed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (slug, previous) in transitions)
+        {
+            var current = signatures[slug];
+            key.Value = slug;
+            signature.Value = current;
+            update.ExecuteNonQuery();
+            if (_corrections.IsSilentTransition(slug, previous, current))
+                AthleteDataCorrections.RememberPending(sqlite, tx, slug, current);
+            else
+                changed.Add(slug);
+        }
 
-            using var update = sqlite.CreateCommand();
-            update.Transaction = tx;
-            update.CommandText = $"UPDATE Athletes SET {TestSigColumn}=@signature WHERE Key=@slug";
-            var key = update.Parameters.Add("@slug", SqliteType.Text);
-            var signature = update.Parameters.Add("@signature", SqliteType.Text);
-            var changed = new List<string>();
-            foreach (var (slug, previous) in transitions)
-            {
-                var current = signatures[slug];
-                key.Value = slug;
-                signature.Value = current;
-                update.ExecuteNonQuery();
-                if (_corrections.IsSilentTransition(slug, previous, current))
-                    AthleteDataCorrections.RememberPending(sqlite, tx, slug, current);
-                else
-                    changed.Add(slug);
-            }
-
-            // A restart can occur after signatures are committed but before awards are rebased.
-            var corrected = AthleteDataCorrections.ReadPendingBaselines(sqlite, tx)
-                .Where(row => signatures.TryGetValue(row.AthleteSlug, out var current) && current == row.CorrectedSignature)
-                .Select(row => row.AthleteSlug)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            changed.RemoveAll(corrected.Contains);
-            tx.Commit();
-            return (changed, corrected);
-        });
+        // A restart can occur after signatures are committed but before awards are rebased.
+        var corrected = AthleteDataCorrections.ReadPendingBaselines(sqlite, tx)
+            .Where(row => signatures.TryGetValue(row.AthleteSlug, out var current) && current == row.CorrectedSignature)
+            .Select(row => row.AthleteSlug)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        changed.ExceptWith(corrected);
+        return (changed, corrected);
     }
 
     internal static string ComputeBiomarkerSignature(JsonObject athlete)
