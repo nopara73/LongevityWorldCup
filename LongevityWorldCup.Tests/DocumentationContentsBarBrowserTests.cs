@@ -301,6 +301,22 @@ public sealed class DocumentationContentsBarBrowserTests(
         await page.Keyboard.PressAsync("Home");
         await Assertions.Expect(page.Locator(".documentation-nav a").First).ToBeFocusedAsync();
         await FocusInViewAsync();
+
+        // Pan to the right edge. The whole link spans the screen, but its
+        // title can be completely outside the magnified viewport.
+        await page.EvaluateAsync("document.activeElement.scrollIntoView({ inline: 'end', block: 'nearest', behavior: 'instant' })");
+        await page.WaitForFunctionAsync("() => visualViewport.offsetLeft > 120");
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator(".documentation-nav a").Nth(1)).ToBeFocusedAsync();
+        await page.WaitForFunctionAsync("""
+            () => {
+                const title = document.createRange();
+                title.selectNodeContents(document.activeElement);
+                const left = title.getBoundingClientRect().left;
+                return left >= visualViewport.offsetLeft - 1 && left < visualViewport.offsetLeft + visualViewport.width;
+            }
+            """);
+        await FocusInViewAsync();
         await page.Keyboard.PressAsync("End");
         await Assertions.Expect(last).ToBeFocusedAsync();
         await FocusInViewAsync();
