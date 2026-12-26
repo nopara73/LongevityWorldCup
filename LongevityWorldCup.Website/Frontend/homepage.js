@@ -79,6 +79,10 @@ let homepageHighlightsRequested = false;
 function stabilizeHomepageFragmentTarget(initialContentReady) {
     const requestedHash = window.location.hash;
     if (!requestedHash || requestedHash === '#') return;
+    // Back already has a reading position. Replaying the original fragment
+    // would pull the reader away from the link they just followed.
+    if (history.state?.lwcHomepageFaq?.focus
+        && performance.getEntriesByType('navigation')[0]?.type === 'back_forward') return;
 
     let targetId;
     try {
@@ -1271,4 +1275,94 @@ if (typeof ResizeObserver === 'function' && bitcoinAddressStub) {
         if (show || podium.classList.contains('podium--leaving')) step(show, items, poses, style);
         return boardMotion.length > 0;
     };
+})();
+
+// The Hall of fame keeps its names and scores in the page. The faces join from
+// the athletes the board already loads; without them the metal rings stand.
+(function () {
+    const faces = document.querySelectorAll('.archive-face[data-champion]');
+    if (!faces.length || typeof window.getSharedAthletes !== 'function') return;
+    window.getSharedAthletes().then(athletes => {
+        const bySlug = new Map(athletes.map(athlete => [String(athlete.AthleteSlug || '').replace(/_/g, '-'), athlete]));
+        faces.forEach(face => {
+            const athlete = bySlug.get(face.dataset.champion);
+            const portrait = athlete?.ProfilePicThumb || athlete?.ProfilePicLeaderboardThumb;
+            if (!portrait || face.firstChild) return;
+            const image = new Image(56, 56);
+            image.alt = '';
+            image.loading = 'lazy';
+            image.decoding = 'async';
+            image.dataset.lwcImageRole = 'athlete';
+            image.addEventListener('error', () => image.remove(), { once: true });
+            image.src = portrait;
+            face.append(image);
+        });
+    }).catch(() => { /* The board reports a failed load itself. */ });
+})();
+
+// Phone disclosures share the same answers as the wide ledger. Keep the
+// reader's choices on this history entry, including when Back reloads it.
+(function () {
+    const grid = document.querySelector('.homepage-faq-grid');
+    if (!grid || typeof window.matchMedia !== 'function') return;
+    const phone = window.matchMedia('(max-width: 600px)');
+    const saved = performance.getEntriesByType('navigation')[0]?.type === 'back_forward'
+        ? history.state?.lwcHomepageFaq : null;
+    const expanded = new Set(saved?.open ?? [0]);
+
+    grid.querySelectorAll('.homepage-faq-item').forEach((item, index) => {
+        const question = item.querySelector('h3');
+        const answer = item.querySelector('.homepage-faq-answer');
+        const toggle = document.createElement('button');
+        question.id = `homepage-faq-question-${index + 1}`;
+        question.tabIndex = -1;
+        answer.id = `homepage-faq-answer-${index + 1}`;
+        toggle.type = 'button';
+        toggle.className = 'homepage-faq-toggle';
+        toggle.setAttribute('aria-controls', answer.id);
+        toggle.setAttribute('aria-labelledby', question.id);
+        question.after(toggle);
+
+        const render = (animate = false) => {
+            const open = !phone.matches || expanded.has(index);
+            item.classList.toggle('has-toggled', animate);
+            item.classList.toggle('is-open', open);
+            toggle.hidden = !phone.matches;
+            toggle.setAttribute('aria-expanded', String(open));
+            if (open) answer.removeAttribute('hidden');
+            else answer.setAttribute('hidden', 'until-found');
+        };
+        toggle.addEventListener('click', () => {
+            if (expanded.has(index)) {
+                if (answer.contains(document.activeElement)) toggle.focus({ preventScroll: true });
+                expanded.delete(index);
+            } else expanded.add(index);
+            render(true);
+        });
+        answer.addEventListener('beforematch', () => {
+            expanded.add(index);
+            render();
+        });
+        phone.addEventListener('change', () => {
+            if (!phone.matches && document.activeElement === toggle) question.focus({ preventScroll: true });
+            if (phone.matches && answer.contains(document.activeElement)) expanded.add(index);
+            render();
+            if (phone.matches && document.activeElement === question) toggle.focus({ preventScroll: true });
+        });
+        if (!saved && location.hash === '#' + answer.id) expanded.add(index);
+        if (saved?.focus && [...answer.querySelectorAll('a')].some(a => a.getAttribute('href') === saved.focus)) {
+            expanded.add(index);
+        }
+        render();
+    });
+
+    const links = [...document.querySelectorAll('#hall-of-fame a, #faq a')];
+    window.addEventListener('pagehide', () => {
+        const focus = links.includes(document.activeElement) ? document.activeElement.getAttribute('href') : null;
+        history.replaceState({ ...history.state, lwcHomepageFaq: { open: [...expanded], focus } }, '');
+    });
+    if (saved?.focus) {
+        const link = links.find(a => a.getAttribute('href') === saved.focus && a.getClientRects().length);
+        if (document.activeElement === document.body) link?.focus({ preventScroll: true });
+    }
 })();
