@@ -119,6 +119,21 @@ public sealed class HighlightArticleBrowserTests(
         await Assertions.Expect(date).ToBeFocusedAsync();
         await Assertions.Expect(date).ToBeInViewportAsync();
         await Assertions.Expect(selected).ToBeVisibleAsync();
+
+        // The linked day is near the end of the feed, below a newer pinned day.
+        // Opening its calendar transfers focus, but a layout update must not change the date.
+        await page.GoForwardAsync();
+        await Assertions.Expect(page.Locator("#linked-highlight")).ToBeFocusedAsync();
+        var band = page.Locator(".events-month-row.is-pinned");
+        await Assertions.Expect(band.Locator(".events-day-chip")).Not.ToHaveAttributeAsync("data-day", "2024-12-31");
+        await band.Locator(".events-month-calendar").ClickAsync();
+        await page.SetViewportSizeAsync(390, 800);
+        await page.EvaluateAsync("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))");
+        await Assertions.Expect(page.Locator("#eventPulseDrop [aria-current=date]")).ToHaveAttributeAsync("data-day", "2024-12-31");
+        await Assertions.Expect(selected).ToBeInViewportAsync();
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator("#eventPulseDrop")).ToBeHiddenAsync();
+        await Assertions.Expect(date).ToBeFocusedAsync();
     }
 
     [Fact]

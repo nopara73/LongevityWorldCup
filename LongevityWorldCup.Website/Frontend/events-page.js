@@ -1391,6 +1391,7 @@ const eventsPageAssets = document.currentScript.dataset;
         let frame = 0;
         let lastRow = null;
         let lastHeading = null;
+        let readingLink = false;
         const update = () => {
             frame = 0;
             const first = table.tBodies[0]?.firstElementChild;
@@ -1411,8 +1412,12 @@ const eventsPageAssets = document.currentScript.dataset;
             const atTop = !heading && group === table.tBodies[0];
             const linked = table._sharedDay && document.activeElement?.id === 'linked-highlight'
                 ? document.activeElement.getBoundingClientRect() : null;
-            const sharedDay = atTop || (linked && linked.bottom > (band?.bottom ?? stickyTop) && linked.top < innerHeight)
-                ? table._sharedDay : null;
+            // Moving focus into the calendar must not switch away from a linked
+            // day when more rows arrive. Resume following as soon as the reader moves on.
+            if (linked) readingLink = linked.bottom > (band?.bottom ?? stickyTop) && linked.top < innerHeight;
+            else if (readingLink && (current !== lastRow ||
+                !heading?.querySelector('.events-month-calendar:is(:focus, [aria-expanded="true"])'))) readingLink = false;
+            const sharedDay = atTop || readingLink ? table._sharedDay : null;
             const readingDay = sharedDay || current?.dataset.day || (atTop ? group?._readingRows?.[0]?.dataset.day : null);
             window.highlightsCalendar?.setReadingDay(readingDay, !!current);
             if (lastHeading !== heading && lastHeading) {
