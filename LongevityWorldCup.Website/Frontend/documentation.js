@@ -164,9 +164,7 @@ function setDocumentationNavOpen(documentationNav, open) {
         if (event.key === "Escape" && documentationNav?.classList.contains("is-open")) {
             const focusWasInside = documentationNav.contains(document.activeElement);
             setDocumentationNavOpen(documentationNav, false);
-            if (focusWasInside) {
-                documentationNavToggle?.focus();
-            }
+            if (focusWasInside && documentationNavToggle) focusContentsItem(documentationNavToggle);
         }
     });
 
@@ -193,6 +191,28 @@ function setDocumentationNavOpen(documentationNav, open) {
 
     // One solid marker glides along the rail to the section being read.
     const linksContainer = documentationNav?.querySelector(".documentation-nav-links");
+    const focusContentsItem = item => {
+        item.focus({ preventScroll: true });
+        if (linksContainer) window.lwcKeepPanelFocusVisible?.(linksContainer);
+        const magnified = window.visualViewport?.scale > 1;
+        if (!magnified && item !== documentationNavToggle) return;
+        const bounds = item.getBoundingClientRect();
+        const inLayout = bounds.top >= 0 && bounds.bottom <= window.innerHeight;
+        if (inLayout && !magnified) return;
+
+        // At high zoom the number column can take up most of the visible
+        // width. Pan to the start of the title when that happens.
+        const label = document.createRange();
+        label.selectNodeContents(item);
+        const indent = label.getBoundingClientRect().left - bounds.left;
+        const alignText = item !== documentationNavToggle && indent > window.visualViewport.width / 2;
+        if (alignText) item.style.scrollMarginInlineStart = `${-indent}px`;
+        const top = window.scrollY;
+        item.scrollIntoView({ block: "nearest", inline: "start", behavior: "instant" });
+        if (alignText) item.style.removeProperty("scroll-margin-inline-start");
+        // Scroll padding can move the article even when the sticky bar fits.
+        if (inLayout && window.scrollY !== top) window.scrollTo({ top, behavior: "instant" });
+    };
     linksContainer?.addEventListener("focusin", () => {
         if (documentationNav.classList.contains("is-open")) linksContainer.classList.add("is-navigating");
     });
@@ -222,8 +242,7 @@ function setDocumentationNavOpen(documentationNav, open) {
         } else if (event.key === "ArrowDown") next = links[Math.min(index + 1, links.length - 1)];
         else next = index === 0 ? documentationNavToggle : (index < 0 ? links.at(-1) : links[index - 1]);
         event.preventDefault();
-        next.focus({ preventScroll: true });
-        window.lwcKeepPanelFocusVisible?.(linksContainer);
+        focusContentsItem(next);
     });
     const ink = document.createElement("span");
     ink.className = "documentation-nav-ink";
@@ -643,7 +662,10 @@ function setDocumentationNavOpen(documentationNav, open) {
         document.documentElement.style.setProperty("--documentation-anchor-offset", `${offset}px`);
         if (documentationNavToggle) {
             if (linksContainer) syncDocumentationList(linksContainer, documentationNav.classList.contains("is-open"));
-            const available = Math.max(44, innerHeight - documentationNavToggle.getBoundingClientRect().bottom - 8);
+            // Pinch zoom can leave most of the layout viewport below the visible screen.
+            const view = window.visualViewport;
+            const bottom = view?.scale > 1 ? view.height + view.offsetTop : innerHeight;
+            const available = Math.max(44, bottom - documentationNavToggle.getBoundingClientRect().bottom - 8);
             documentationNav.style.setProperty("--documentation-list-height", `${available}px`);
         }
         // Text, loaded fonts and the header action can resize without a viewport
@@ -667,11 +689,17 @@ function setDocumentationNavOpen(documentationNav, open) {
         geometryFrame = requestAnimationFrame(() => {
             geometryFrame = 0;
             updateGeometry();
-            if (repositionInk) placeInk(false);
+            if (repositionInk) {
+                if (linksContainer && documentationNav.classList.contains("is-open")) window.lwcKeepPanelFocusVisible?.(linksContainer);
+                placeInk(false);
+            }
             repositionInk = false;
         });
     };
     window.addEventListener("scroll", () => scheduleGeometry(), { passive: true });
+    window.visualViewport?.addEventListener("resize", () => {
+        if (documentationNav?.classList.contains("is-open")) scheduleGeometry(true);
+    });
     // Zooming or rotating can blur a control hidden by the new layout before
     // the resize event arrives. Handle the transition once, in either order.
     const compactContents = window.matchMedia("(max-width: 900px)");

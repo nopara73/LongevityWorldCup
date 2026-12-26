@@ -269,6 +269,48 @@ public sealed class DocumentationContentsBarBrowserTests(
     }
 
     [Fact]
+    public async Task ContentsBar_PinchZoomKeepsKeyboardFocusInViewWithoutScrollingTheArticle()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 },
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/privacy#storage-and-retention");
+        var toggle = page.Locator(".documentation-nav-toggle");
+        await toggle.TapAsync();
+        var readingPosition = await page.EvaluateAsync<double>("scrollY");
+        await page.Keyboard.PressAsync("End");
+        var last = page.Locator(".documentation-nav a").Last;
+        await Assertions.Expect(last).ToBeFocusedAsync();
+
+        // A pinch changes the visible area without resizing the layout viewport.
+        var session = await context.NewCDPSessionAsync(page);
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 2 });
+        Task FocusInViewAsync() => page.WaitForFunctionAsync("""
+            () => {
+                const r = document.activeElement.getBoundingClientRect();
+                const v = visualViewport;
+                return v.scale >= 1.9 && r.height > 0 && r.top >= v.offsetTop - 1
+                    && r.bottom <= v.offsetTop + v.height + 1;
+            }
+            """);
+        await FocusInViewAsync();
+        await Assertions.Expect(last).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Home");
+        await Assertions.Expect(page.Locator(".documentation-nav a").First).ToBeFocusedAsync();
+        await FocusInViewAsync();
+        await page.Keyboard.PressAsync("End");
+        await Assertions.Expect(last).ToBeFocusedAsync();
+        await FocusInViewAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(toggle).ToBeFocusedAsync();
+        await FocusInViewAsync();
+        Assert.Equal(readingPosition, await page.EvaluateAsync<double>("scrollY"));
+    }
+
+    [Fact]
     public async Task ContentsBar_RotatingAnOpenListKeepsTheLinksAndDismissalInReach()
     {
         await using var context = await NewContextAsync(Browser, App, new()
