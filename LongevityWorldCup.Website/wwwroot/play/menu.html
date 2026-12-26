@@ -98,6 +98,9 @@
                         <div class="play-join-biomarkers">
                             <details data-disclosure="off">
                                 <summary class="play-biomarkers-summary">9 biomarkers needed</summary>
+                                <button type="button" class="join-checklist-open" aria-haspopup="dialog" data-checklist="amateur">
+                                    <i class="fas fa-file-lines" aria-hidden="true"></i>Check my blood test<span></span><i class="fas fa-chevron-right" aria-hidden="true"></i>
+                                </button>
                                 <ul>
                                     <li data-twin="wbc" data-lab-group="Immune">White blood cell count (WBC)</li>
                                     <li data-twin="lym">Lymphocytes</li>
@@ -144,7 +147,7 @@
                                 </div>
                             </dd>
                             <dt>Testing window</dt>
-                            <dd>2026</dd>
+                            <dd id="joinProTestingWindow">2026</dd>
                             <dt>Aging clocks</dt>
                             <dd>
                                 <a href="https://github.com/nopara73/LongevityWorldCup/blob/master/LongevityWorldCup.Documentation/pheno-age.pdf"
@@ -161,6 +164,9 @@
                         <div class="play-join-biomarkers">
                             <details data-disclosure="off">
                                 <summary class="play-biomarkers-summary">22 biomarkers needed</summary>
+                                <button type="button" class="join-checklist-open" aria-haspopup="dialog" data-checklist="pro">
+                                    <i class="fas fa-file-lines" aria-hidden="true"></i>Check my blood test<span></span><i class="fas fa-chevron-right" aria-hidden="true"></i>
+                                </button>
                                 <ul>
                                     <li data-twin="wbc" data-lab-group="Immune">White blood cell count (WBC)</li>
                                     <li data-twin="lym">Lymphocytes</li>
@@ -281,6 +287,25 @@
             </div>
         </section>
     </main>
+    <dialog id="joinChecklist" class="join-checklist" aria-labelledby="joinChecklistTitle" aria-describedby="joinChecklistHint" closedby="any">
+        <div class="join-checklist-head">
+            <h2 id="joinChecklistTitle">Blood test checklist</h2>
+            <button type="button" class="join-checklist-done" autofocus>Done</button>
+        </div>
+        <p id="joinChecklistHint">Check off biomarkers from one blood draw.<span></span></p>
+        <div class="join-checklist-tracks" role="group" aria-label="Track">
+            <button type="button" data-track="amateur">Amateur <span></span></button>
+            <button type="button" data-track="pro">Pro <span></span></button>
+        </div>
+        <div class="join-checklist-actions">
+            <button type="button" class="join-checklist-filter"></button>
+            <button type="button" class="join-checklist-clear">Clear all</button>
+        </div>
+        <div class="join-checklist-items">
+            <p class="join-checklist-complete" hidden><i class="fas fa-circle-check" aria-hidden="true"></i>All biomarkers checked</p>
+        </div>
+        <span class="visually-hidden" role="status"></span>
+    </dialog>
     <!--FOOTER-->
     <script>
         (function () {
