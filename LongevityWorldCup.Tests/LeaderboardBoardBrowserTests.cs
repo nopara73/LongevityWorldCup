@@ -608,18 +608,20 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
     }
 
     [Theory]
-    [InlineData(481)]
-    [InlineData(901)]
-    [InlineData(1100)]
-    public async Task EnlargedColumnLabels_KeepTheirWordsInsideTheirAssociatedColumns(int width)
+    [InlineData("ultimate")]
+    [InlineData("bortz")]
+    [InlineData("pheno")]
+    [InlineData("crowd")]
+    [InlineData("improvement")]
+    [InlineData("bortz-improvement")]
+    public async Task EnlargedColumnLabels_KeepTheirWordsInsideTheirAssociatedColumns(string view)
     {
-        var (context, page) = await OpenAsync(width, 900, false);
+        var (context, page) = await OpenAsync(481, 900, false, $"/leaderboard?view={view}");
         await using var _ = context;
-        await context.AddInitScriptAsync("document.addEventListener('DOMContentLoaded', () => document.documentElement.style.fontSize = '200%')");
-        foreach (var view in new[] { "ultimate", "bortz", "pheno", "crowd", "improvement", "bortz-improvement" })
+        await page.EvaluateAsync("() => document.documentElement.style.fontSize = '200%'");
+        foreach (var width in new[] { 481, 901, 1100 })
         {
-            await NavigateAndSettleAsync(page, $"/leaderboard?view={view}");
-            await Assertions.Expect(page.Locator("#leaderboardStatus")).ToHaveTextAsync("Leaderboard loaded.");
+            await page.SetViewportSizeAndWaitForLayoutAsync(width, 900);
             var overflow = await page.Locator(".leaderboard table thead th").EvaluateAllAsync<string[]>("""
                 heads => heads.flatMap(head => {
                     const box = head.getBoundingClientRect();
@@ -630,7 +632,7 @@ public sealed class LeaderboardBoardBrowserTests(PlaywrightBrowserFixture browse
                         .map(() => head.textContent.trim());
                 })
                 """);
-            Assert.Empty(overflow);
+            Assert.True(overflow.Length == 0, $"{view} at {width}px: {string.Join(", ", overflow)}");
             Assert.True(await page.GetByRole(AriaRole.Columnheader).CountAsync() >= 3, "The ranking keeps its accessible column headers.");
             await ExpectNoHorizontalOverflowAsync(page);
         }

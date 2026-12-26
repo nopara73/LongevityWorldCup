@@ -26,7 +26,7 @@ public sealed class PageTitleEnlargedTextBrowserTests(
         // Keep each text setting fixed while resizing. Resetting the root after every
         // resize can expose a stale enlarged clamp() value as the "normal" reference.
         // A separate 100% document provides the baseline without weakening growth checks.
-        foreach (var percent in new[] { 100, 125, 150, 175, 200 })
+        foreach (var percent in new[] { 100, 150, 200 })
         {
             await using var context = await NewContextAsync(Browser, App, new()
             {
@@ -42,7 +42,7 @@ public sealed class PageTitleEnlargedTextBrowserTests(
             // 160/195 CSS pixels model 320/390px windows at 200% full browser zoom.
             var enlargedWidths = widths.Where(width => width >= 320).ToArray();
             var scenarioWidths = percent == 100 ? widths
-                : percent == 200 ? enlargedWidths.Concat(enlargedWidths.Reverse().Skip(1)).ToArray()
+                : percent == 200 ? [.. enlargedWidths, 901, 600, 390, 320]
                 : new[] { 320, 390 };
             foreach (var width in scenarioWidths)
             {

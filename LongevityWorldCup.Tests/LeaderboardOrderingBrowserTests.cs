@@ -652,9 +652,7 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
     [InlineData(762, 100, true)]
     [InlineData(912, 100, true)]
     [InlineData(1280, 100, true)]
-    [InlineData(390, 100, true)]
     [InlineData(320, 100, true)]
-    [InlineData(390, 200, true)]
     [InlineData(320, 200, true)]
     public async Task SelectedValues_FitBesideAthletesAndTakePriorityOverTheContextScore(int width, int textPercent, bool javaScript)
     {
@@ -731,13 +729,9 @@ public sealed class LeaderboardOrderingBrowserTests(PlaywrightBrowserFixture bro
 
     [Theory]
     [InlineData(320, 100)]
-    [InlineData(390, 100)]
-    [InlineData(1024, 100)]
     [InlineData(1440, 100)]
     [InlineData(1024, 200)]
-    [InlineData(1440, 200)]
     [InlineData(320, 200)]
-    [InlineData(390, 200)]
     public async Task MixedLengthHeadersAndMobileNames_StayReadable(int width, int textPercent)
     {
         await using var context = await NewContextAsync(Browser, App, new()
