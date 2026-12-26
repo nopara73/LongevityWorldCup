@@ -558,12 +558,15 @@ function normalizeGmaCorrection(event) {
     const digits = normalizeGmaDigits(raw);
     if (digits === raw) return false;
     event.preventDefault();
+    insertGmaCorrection(digits, Array.from(left).length);
+    return true;
+}
+
+function insertGmaCorrection(digits, caret) {
     insertGmaDigits(digits, true);
     // A whole-field replacement leaves Redo's caret at the end.
-    const caret = Array.from(left).length;
     gmaEntry.setSelectionRange(caret, caret);
     gmaCorrection = caret < digits.length ? { digits, caret } : null;
-    return true;
 }
 
 // Mobile WebKit may collapse the selection after a tap. The first digit
@@ -602,12 +605,38 @@ gmaEntry.addEventListener('beforeinput', event => {
 let gmaComposition = null;
 gmaEntry.addEventListener('compositionstart', () => {
     const { value, selectionStart, selectionEnd } = gmaEntry;
-    gmaComposition = /^\d{0,3}$/.test(value) ? { value, start: selectionStart, end: selectionEnd } : null;
+    gmaComposition = { value, start: selectionStart, end: selectionEnd };
 });
+
+function replayGmaComposition(prior, text, raw, digits, caret) {
+    if (!prior || !text || document.activeElement !== gmaEntry) return;
+    const { value, start, end } = prior;
+    const left = value.slice(0, start);
+    const right = value.slice(end);
+    if (left + text + right !== raw) return;
+
+    // Undo only the native IME edit observed in this focused entry. Assigning
+    // .value alone leaves stale digits that Redo can append to a later guess.
+    if (prior.edited === raw && raw !== value) {
+        try { document.execCommand('undo'); } catch { /* Restore the entry below. */ }
+    }
+    if (gmaEntry.value !== value) gmaEntry.value = value;
+    const committed = normalizeGmaDigits(text);
+    if (committed && left + committed + right === digits) {
+        gmaEntry.setSelectionRange(start, end);
+        insertGmaDigits(committed, false);
+    } else {
+        // Correcting an invalid guess may also normalize the other digits.
+        insertGmaCorrection(digits, caret);
+    }
+}
+
 function readGmaEntry(event) {
     gmaReplaceEntry = false;
     // Editing the value during composition cancels some phone keyboards' input.
     if (event.isComposing) {
+        if (gmaComposition && event.isTrusted && event.inputType === 'insertCompositionText' && document.activeElement === gmaEntry)
+            gmaComposition.edited = gmaEntry.value;
         gmaSubmitBtn.disabled = true;
         return;
     }
@@ -629,16 +658,7 @@ function readGmaEntry(event) {
         // by counting digits, since a single digit can occupy two code units.
         const offset = index => raw.slice(0, index).match(/\p{Decimal_Number}/gu)?.length || 0;
         const { selectionStart, selectionEnd, selectionDirection } = gmaEntry;
-        // A direct value change drops the browser's Undo step. Replay just
-        // the committed replacement when it accounts for the entire edit.
-        if (prior && document.activeElement === gmaEntry) {
-            const committed = normalizeGmaDigits(event.data || '');
-            if (committed && prior.value.slice(0, prior.start) + committed + prior.value.slice(prior.end) === digits) {
-                gmaEntry.value = prior.value;
-                gmaEntry.setSelectionRange(prior.start, prior.end);
-                insertGmaDigits(committed, false);
-            }
-        }
+        replayGmaComposition(prior, event.data, raw, digits, offset(selectionStart));
         if (gmaEntry.value !== digits) gmaEntry.value = digits;
         gmaEntry.setSelectionRange(offset(selectionStart), offset(selectionEnd), selectionDirection);
     }
