@@ -2108,35 +2108,6 @@ public sealed class AestheticSystemBrowserTests(
                 await NavigateAndSettleAsync(page, "/join");
                 continue;
             }
-            if (condition.Name == "join-heading")
-            {
-                Assert.Equal("min", condition.Bound);
-                Assert.Equal("rem", condition.Unit);
-                var issues = await page.Locator(".play-join-head").EvaluateAsync<string[]>("""
-                    (head, threshold) => {
-                        const issues = [];
-                        const originalStyle = head.style.cssText;
-                        head.style.boxSizing = 'content-box';
-                        for (const delta of [-1, 0, 1, 0, -1]) {
-                            const width = threshold + delta;
-                            head.style.inlineSize = width + 'px';
-                            const title = head.querySelector('.play-join-title').getBoundingClientRect();
-                            const intro = head.querySelector('.play-join-intro').getBoundingClientRect();
-                            const shortcut = head.querySelector('#joinCheckTest').getBoundingClientRect();
-                            if (Math.abs(parseFloat(getComputedStyle(head).width) - width) > 0.1
-                                || head.scrollWidth > head.clientWidth + 1 || !shortcut.width)
-                                issues.push(`Checklist shortcut does not fit at ${width}px`);
-                            if (width < threshold ? shortcut.top < intro.bottom - 1
-                                : shortcut.left < title.right - 1 || shortcut.bottom > intro.top + 1)
-                                issues.push(`Expected shortcut ${width < threshold ? 'below the intro' : 'beside the title'} at ${width}px`);
-                        }
-                        head.style.cssText = originalStyle;
-                        return issues;
-                    }
-                    """, condition.Value * rootFontSize);
-                Assert.Empty(issues);
-                continue;
-            }
             Assert.Equal("play-track", condition.Name);
             Assert.Equal("max", condition.Bound);
             Assert.Equal(18, condition.Value);
