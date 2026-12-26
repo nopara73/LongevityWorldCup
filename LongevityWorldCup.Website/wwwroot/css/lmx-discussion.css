@@ -38,6 +38,13 @@
     box-shadow: inset 0 0 0 1px var(--lmx-border);
 }
 .lmx-page .lmx-discussion-jump:hover { box-shadow: inset 0 0 0 1px var(--lmx-accent); }
+@media (max-width: 200px) {
+    .lmx-page .lmx-discussion-jump {
+        gap: var(--lwc-space-1);
+        padding-inline: var(--lwc-space-2);
+    }
+    .lmx-page .lmx-discussion-jump > i:first-child { display: none; }
+}
 .lmx-page .lmx-discussion-jump > span {
     position: absolute;
     top: -.5rem;
