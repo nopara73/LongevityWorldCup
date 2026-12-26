@@ -1,3 +1,4 @@
+using LongevityWorldCup.Website.Business;
 using Microsoft.Playwright;
 using System.Text.RegularExpressions;
 using Xunit;
@@ -16,6 +17,8 @@ public sealed class TransactionalEmailBrowserTests(
     [InlineData(1440, "outlook")]
     [InlineData(390, "inline-only")]
     [InlineData(320, "inline-only")]
+    [InlineData(320, "inline-enlarged-text")]
+    [InlineData(160, "inline-only")]
     [InlineData(320, "enlarged-text")]
     [InlineData(195, "zoom-reflow")]
     [InlineData(160, "zoom-reflow")]
@@ -48,9 +51,23 @@ public sealed class TransactionalEmailBrowserTests(
                 html = html.Replace("max-width:560px;", "").Replace("table-layout:fixed;", "");
             }
             await page.SetContentAsync(html);
-            if (mode == "enlarged-text")
+            if (mode is "enlarged-text" or "inline-enlarged-text")
                 await page.EvaluateAsync("() => { for (const e of document.querySelectorAll('h1,p,a,span,td')) { const size=parseFloat(getComputedStyle(e).fontSize); e.dataset.textSize=size; } for (const e of document.querySelectorAll('[data-text-size]')) e.style.setProperty('font-size', (+e.dataset.textSize*2)+'px','important'); }");
             await ExpectNoHorizontalOverflowAsync(page);
+            if (name == "application" && mode.EndsWith("enlarged-text", StringComparison.Ordinal))
+            {
+                var offset = await page.EvaluateAsync<double>("""
+                    () => {
+                        const top = selector => {
+                            const range = document.createRange();
+                            range.selectNodeContents(document.querySelector(selector));
+                            return range.getClientRects()[0].top;
+                        };
+                        return Math.abs(top('.lwc-email-reply-mark') - top('.lwc-email-reply'));
+                    }
+                    """);
+                Assert.True(offset <= 5, $"The envelope should align with the first reply line, offset was {offset}px.");
+            }
             if (mode == "outlook")
                 Assert.InRange(await page.Locator(".lwc-email-shell").EvaluateAsync<double>("e => e.getBoundingClientRect().width"), 559, 561);
 
@@ -87,6 +104,31 @@ public sealed class TransactionalEmailBrowserTests(
                 if (!noCss)
                     Assert.True((await stop.BoundingBoxAsync())!.Height >= 44);
             }
+        }
+    }
+
+    [Fact]
+    public async Task WithoutCss_LongParticipantNamesStayIntactAndFitThePhone()
+    {
+        await using var context = await Browser.NewContextAsync(new() { ViewportSize = new() { Width = 320, Height = 844 } });
+        await context.RouteAsync("**/*", route => route.AbortAsync());
+        var page = await context.NewPageAsync();
+        var name = new string('W', 70) + "Éva & 李";
+        const string url = "https://example.test/challenge?token=test";
+        var digest = new LongevitymaxxingDiscussionDigest(1, 0,
+            [new(LongevitymaxxingDiscussionActivityKind.Mention, 2, "2026-10-19", 1, [name])], ["n1"]);
+        foreach (var html in new[]
+        {
+            TransactionalEmailFamilyTests.SubmissionHtml(name),
+            SmtpLongevitymaxxingEmailSender.BuildAccessLinkEmailContent(name, url).HtmlBody,
+            SmtpLongevitymaxxingEmailSender.BuildDailyReminderEmailContent(
+                TransactionalEmailFamilyTests.Reminder(digest: digest), url, TransactionalEmailFamilyTests.StopUrl).HtmlBody
+        })
+        {
+            var withoutStyles = Regex.Replace(html, "<style>.*?</style>", "", RegexOptions.Singleline);
+            await page.SetContentAsync(Regex.Replace(withoutStyles, " style=\"[^\"]*\"", ""));
+            Assert.Contains(name, await page.Locator("body").TextContentAsync());
+            await ExpectNoHorizontalOverflowAsync(page);
         }
     }
 
@@ -132,6 +174,26 @@ public sealed class TransactionalEmailBrowserTests(
             Assert.True(Math.Abs(left - right) <= 1, $"{name}: the card should be centred ({left} vs {right}).");
             Assert.True(Math.Abs(headWidth - cardWidth) <= 1, $"{name}: the masthead should span the card.");
             Assert.True(headline >= 24, $"{name}: the headline should lead the message, was {headline}px.");
+            if (name == "application")
+            {
+                var crest = page.Locator(".lwc-email-crest");
+                Assert.True(await crest.EvaluateAsync<bool>("img => img.complete && !img.naturalWidth && !img.offsetHeight"));
+                var brand = page.Locator(".lwc-email-masthead .lwc-email-signoff");
+                Assert.True(await brand.IsVisibleAsync());
+                Assert.Equal("Longevity World Cup", await brand.InnerTextAsync());
+            }
+            if (name == "lmx-daily" && width == 390)
+            {
+                var action = page.Locator(".lwc-email-action-link");
+                Assert.Contains("Check in for 2026-10-20", await action.InnerTextAsync());
+                Assert.True(await action.EvaluateAsync<bool>("""
+                    link => {
+                        const range = document.createRange();
+                        range.selectNodeContents(link);
+                        return range.getBoundingClientRect().height <= parseFloat(getComputedStyle(link).lineHeight);
+                    }
+                    """), "The check-in date should fit on the same line as the action.");
+            }
             if (name != "change-request")
             {
                 Assert.True(actionWidth >= contentWidth - 2, $"{name}: the main step should span the card ({actionWidth} of {contentWidth}).");

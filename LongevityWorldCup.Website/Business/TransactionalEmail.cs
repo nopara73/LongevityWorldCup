@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace LongevityWorldCup.Website.Business;
@@ -49,16 +50,36 @@ internal sealed partial class TransactionalEmail
 
     internal static string Encode(string text) => WebUtility.HtmlEncode(text);
 
+    // Without CSS, even one long participant name can widen every row of the email.
+    // A 320px phone fits nine wide letters in a default h1, twice that in body text.
+    [GeneratedRegex(@"[\p{L}\p{N}_]{10,}")]
+    private static partial Regex LongWord();
+
+    private static string EncodeWrappable(string text, int columns = 18)
+    {
+        var html = new StringBuilder();
+        var start = 0;
+        foreach (var word in LongWord().EnumerateMatches(text))
+        {
+            for (var i = word.Index + columns; i < word.Index + word.Length; i += columns)
+            {
+                html.Append(Encode(text[start..i])).Append("<wbr>");
+                start = i;
+            }
+        }
+        return html.Append(Encode(text[start..])).ToString();
+    }
+
     // Chromium and WebKit break after the hyphens of 2026-10-20; keep dates on one line.
-    private static string EncodeKeepingDatesWhole(string text)
-        => IsoDate().Replace(Encode(text), match => $"<span style=\"white-space:nowrap;\">{match.Value}</span>");
+    private static string KeepDatesWhole(string encoded)
+        => IsoDate().Replace(encoded, match => $"<span style=\"white-space:nowrap;\">{match.Value}</span>");
 
     [GeneratedRegex(@"\b\d{4}-\d{2}-\d{2}\b")]
     private static partial Regex IsoDate();
 
     // A name that should not break at its hyphens where the line has room for it.
     internal static string Whole(string text)
-        => $"<span class=\"lwc-email-whole\" style=\"white-space:nowrap;\">{Encode(text)}</span>";
+        => $"<span style=\"display:inline-block;max-width:100%;\">{Encode(text)}</span>";
 
     internal static string Link(string url, string text)
         => $"<a href=\"{EncodeLinkUrl(url)}\" style=\"color:{Accent};font-weight:700;text-decoration:underline;\" class=\"lwc-email-link\">{Encode(text)}</a>";
@@ -104,8 +125,8 @@ internal sealed partial class TransactionalEmail
         return Block(
             "<table role=\"presentation\" class=\"lwc-email-action\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"border-collapse:separate;\">" +
             $"<tr><td class=\"lwc-email-action-cell\" align=\"center\" bgcolor=\"{Accent}\" style=\"background:{Accent};border-radius:12px;box-shadow:0 10px 22px -12px rgba(8,118,133,0.75);mso-padding-alt:16px 20px;\">" +
-            $"<a href=\"{EncodeLinkUrl(url)}\" class=\"lwc-email-action-link\" style=\"display:block;padding:16px 20px;font-family:{FontStack};font-size:18px;line-height:1.35;font-weight:700;letter-spacing:0.01em;color:#ffffff;text-decoration:none;text-align:center;border-radius:12px;border-bottom:3px solid {AccentDeep};\">" +
-            $"<font color=\"#ffffff\">{(before is null ? "" : Aside(before) + " ")}{EncodeKeepingDatesWhole(label)}&nbsp;&rarr;{(after is null ? "" : " " + Aside(after))}</font></a></td></tr></table>", 24);
+            $"<a href=\"{EncodeLinkUrl(url)}\" class=\"lwc-email-action-link\" style=\"display:block;padding:16px 4%;font-family:{FontStack};font-size:18px;line-height:1.35;font-weight:700;letter-spacing:0.01em;color:#ffffff;text-decoration:none;text-align:center;border-radius:12px;border-bottom:3px solid {AccentDeep};\">" +
+            $"<font color=\"#ffffff\">{(before is null ? "" : Aside(before) + " ")}{KeepDatesWhole(Encode(label))}&nbsp;&rarr;{(after is null ? "" : " " + Aside(after))}</font></a></td></tr></table>", 24);
     }
 
     internal TransactionalEmail Notice(string text) => Block(
@@ -116,7 +137,7 @@ internal sealed partial class TransactionalEmail
     // A perk: a tinted coupon whose heading is the perk's existing first line.
     internal TransactionalEmail Panel(string heading, string bodyHtml) => Block(
         "<table role=\"presentation\" class=\"lwc-email-panel\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"border-collapse:separate;\">" +
-        $"<tr><td class=\"lwc-email-panel-cell\" bgcolor=\"{SurfaceAccent}\" style=\"background:{SurfaceAccent};border:2px dashed {AccentLine};border-radius:14px;padding:18px 22px 20px;font-family:{FontStack};font-size:15px;line-height:1.55;color:{Ink};\">" +
+        $"<tr><td class=\"lwc-email-panel-cell\" bgcolor=\"{SurfaceAccent}\" style=\"background:{SurfaceAccent};border:2px dashed {AccentLine};border-radius:14px;padding:18px 4% 20px;font-family:{FontStack};font-size:15px;line-height:1.55;color:{Ink};\">" +
         $"<p class=\"lwc-email-panel-title lwc-email-ink\" style=\"margin:0 0 10px;font-size:16px;line-height:1.4;font-weight:700;color:{Ink};\">{Encode(heading)}</p>" +
         $"{bodyHtml}</td></tr></table>", 24);
 
@@ -132,12 +153,12 @@ internal sealed partial class TransactionalEmail
     internal TransactionalEmail Sheet(string heading, IEnumerable<string> items, string note)
     {
         var rows = items.Select(item =>
-            $"<tr><td class=\"lwc-email-list-row\" style=\"padding:12px 18px;border-bottom:1px solid {Border};font-family:{FontStack};font-size:15px;line-height:1.5;color:{Ink};\">{EncodeKeepingDatesWhole(item)}</td></tr>");
+            $"<tr><td class=\"lwc-email-list-row\" style=\"padding:12px 4%;border-bottom:1px solid {Border};font-family:{FontStack};font-size:15px;line-height:1.5;color:{Ink};\">{KeepDatesWhole(EncodeWrappable(item))}</td></tr>");
         return Block(
             $"<table role=\"presentation\" class=\"lwc-email-sheet\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"border-collapse:separate;border:1px solid {Border};border-radius:12px;\">" +
-            $"<tr><td class=\"lwc-email-sheet-title\" bgcolor=\"{SurfaceAccent}\" style=\"background:{SurfaceAccent};border-bottom:1px solid {Border};border-radius:11px 11px 0 0;padding:12px 18px;font-family:{FontStack};font-size:15px;line-height:1.4;font-weight:700;color:{Ink};\">{Encode(heading)}</td></tr>" +
+            $"<tr><td class=\"lwc-email-sheet-title\" bgcolor=\"{SurfaceAccent}\" style=\"background:{SurfaceAccent};border-bottom:1px solid {Border};border-radius:11px 11px 0 0;padding:12px 4%;font-family:{FontStack};font-size:15px;line-height:1.4;font-weight:700;color:{Ink};\">{Encode(heading)}</td></tr>" +
             string.Concat(rows) +
-            $"<tr><td class=\"lwc-email-subtle\" style=\"padding:12px 18px;font-family:{FontStack};font-size:14px;line-height:1.5;color:{Subtle};\">{Encode(note)}</td></tr></table>", 24);
+            $"<tr><td class=\"lwc-email-subtle\" style=\"padding:12px 4%;font-family:{FontStack};font-size:14px;line-height:1.5;color:{Subtle};\">{Encode(note)}</td></tr></table>", 24);
     }
 
     // The closing band: the reply prompt beside its mark, with the community invite under it on the same edge.
@@ -145,7 +166,7 @@ internal sealed partial class TransactionalEmail
     {
         _closing =
             "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>" +
-            $"<td aria-hidden=\"true\" class=\"lwc-email-reply-mark\" width=\"1\" valign=\"top\" style=\"padding:0 11px 0 0;font-family:{FontStack};font-size:17px;line-height:24px;color:{Accent};\">&#9993;&#xFE0E;</td>" +
+            $"<td aria-hidden=\"true\" class=\"lwc-email-reply-mark\" width=\"1\" valign=\"top\" style=\"padding:0 11px 0 0;font-family:{FontStack};font-size:17px;line-height:1.41;color:{Accent};\">&#9993;&#xFE0E;</td>" +
             $"<td valign=\"top\"><p class=\"lwc-email-reply lwc-email-ink\" style=\"margin:0;font-family:{FontStack};font-size:16px;line-height:1.5;font-weight:700;color:{Ink};\">{Encode(replyPrompt)}</p>" +
             $"<p class=\"lwc-email-community lwc-email-muted\" style=\"margin:8px 0 0;font-family:{FontStack};font-size:15px;line-height:1.55;color:{Muted};\">{communityHtml}</p></td></tr></table>";
         return this;
@@ -161,25 +182,26 @@ internal sealed partial class TransactionalEmail
     private string Opening()
     {
         const string heading = "font-weight:700;letter-spacing:-0.01em;color:#ffffff;";
-        var title = _headline ?? _greeting;
-        var size = title.Length <= 36 ? 30 : 24;
+        var size = (_headline ?? _greeting).Length <= 36 ? 30 : 24;
+        var title = _headline is null ? EncodeWrappable(_greeting, 9) : Encode(_headline);
         return
-            (_headline is null ? "" : $"<p class=\"lwc-email-greeting\" style=\"margin:22px 0 0;font-family:{FontStack};font-size:16px;line-height:1.5;color:{OnChromeMuted};\"><font color=\"{OnChromeMuted}\">{Encode(_greeting)}</font></p>") +
-            $"<h1 class=\"lwc-email-headline{(_headline is null ? " lwc-email-greeting" : "")}\" style=\"margin:{(_headline is null ? 22 : 6)}px 0 0;font-family:{FontStack};font-size:{size}px;line-height:1.28;{heading}\"><font color=\"#ffffff\">{Encode(title)}</font></h1>";
+            (_headline is null ? "" : $"<p class=\"lwc-email-greeting\" style=\"margin:22px 0 0;font-family:{FontStack};font-size:16px;line-height:1.5;color:{OnChromeMuted};\"><font color=\"{OnChromeMuted}\">{EncodeWrappable(_greeting)}</font></p>") +
+            $"<h1 class=\"lwc-email-headline{(_headline is null ? " lwc-email-greeting" : "")}\" style=\"margin:{(_headline is null ? 22 : 6)}px 0 0;font-family:{FontStack};font-size:{size}px;line-height:1.28;{heading}\"><font color=\"#ffffff\">{title}</font></h1>";
     }
 
     internal string Render()
     {
+        // Proportional side padding also leaves room for the date and coupon when media queries are stripped.
         var footerLinks = _footerLinks.Count == 0
             ? ""
-            : $"<tr><td class=\"lwc-email-foot\" align=\"center\" style=\"padding:16px 32px 0;font-family:{FontStack};font-size:13px;line-height:1.5;color:{Subtle};\">{string.Join(" &middot; ", _footerLinks)}</td></tr>";
+            : $"<tr><td class=\"lwc-email-foot\" align=\"center\" style=\"padding:16px 5.7% 0;font-family:{FontStack};font-size:13px;line-height:1.5;color:{Subtle};\">{string.Join(" &middot; ", _footerLinks)}</td></tr>";
         var blocks = string.Concat(_blocks.Select((block, index) =>
             $"<tr><td style=\"padding:0 0 {(index == _blocks.Count - 1 ? 0 : block.Gap)}px;\">{block.Html}</td></tr>"));
         // The last part of the card carries its rounded foot and its shadow.
         const string foot = "border-radius:0 0 14px 14px;box-shadow:0 18px 40px -28px rgba(15,23,42,0.35);";
         var closing = _closing is null
             ? ""
-            : $"<tr><td class=\"lwc-email-closing\" bgcolor=\"{SurfaceMuted}\" style=\"background:{SurfaceMuted};border:1px solid {Border};border-top:0;{foot}padding:20px 32px 22px;overflow-wrap:anywhere;word-break:break-word;\">{_closing}</td></tr>";
+            : $"<tr><td class=\"lwc-email-closing\" bgcolor=\"{SurfaceMuted}\" style=\"background:{SurfaceMuted};border:1px solid {Border};border-top:0;{foot}padding:20px 5.7% 22px;overflow-wrap:anywhere;word-break:break-word;\">{_closing}</td></tr>";
 
         return
             "<!DOCTYPE html><html lang=\"en\" xmlns=\"http://www.w3.org/1999/xhtml\"><head>" +
@@ -193,6 +215,9 @@ internal sealed partial class TransactionalEmail
             ".lwc-email-headline,.lwc-email-action-link,.lwc-email-sheet-title,.lwc-email-panel-title{text-wrap:balance;}" +
             ".lwc-email-action-link:hover{background:#065d68;}" +
             $".lwc-email-action-link:focus-visible,.lwc-email-link:focus-visible,.lwc-email-foot-link:focus-visible{{outline:3px solid {Ink};outline-offset:3px;}}" +
+            "@media (min-width:601px){" +
+            ".lwc-email-masthead,.lwc-email-card,.lwc-email-closing,.lwc-email-foot{padding-left:32px !important;padding-right:32px !important;}" +
+            "}" +
             "@media (max-width:600px){" +
             ".lwc-email-pad{padding:12px 8px !important;}" +
             ".lwc-email-masthead,.lwc-email-card,.lwc-email-closing,.lwc-email-foot{padding-left:20px !important;padding-right:20px !important;}" +
@@ -204,7 +229,6 @@ internal sealed partial class TransactionalEmail
             ".lwc-email-pad{padding-left:4px !important;padding-right:4px !important;}" +
             ".lwc-email-masthead,.lwc-email-card,.lwc-email-closing,.lwc-email-foot{padding-left:12px !important;padding-right:12px !important;}" +
             ".lwc-email-panel-cell{padding:14px 10px !important;}" +
-            ".lwc-email-whole{white-space:normal !important;}" +
             ".lwc-email-code{padding:3px 4px !important;letter-spacing:0.04em !important;}" +
             ".lwc-email-action-link{padding-left:10px !important;padding-right:10px !important;}" +
             "}" +
@@ -243,17 +267,17 @@ internal sealed partial class TransactionalEmail
             "</style></head>" +
             $"<body class=\"lwc-email-body\" bgcolor=\"{Canvas}\" text=\"{Ink}\" link=\"{Accent}\" vlink=\"{Accent}\" alink=\"{Accent}\" style=\"margin:0;padding:0;background:{Canvas};\">" +
             $"<table role=\"presentation\" class=\"lwc-email-canvas\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" bgcolor=\"{Canvas}\" style=\"background:{Canvas};\">" +
-            "<tr><td class=\"lwc-email-pad\" align=\"center\" style=\"padding:32px 16px;\">" +
+            "<tr><td class=\"lwc-email-pad\" align=\"center\" style=\"padding:32px 2%;\">" +
             "<!--[if mso]><table role=\"presentation\" width=\"560\" align=\"center\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:560px;mso-table-lspace:0pt;mso-table-rspace:0pt;\"><tr><td><![endif]-->" +
             "<table role=\"presentation\" class=\"lwc-email-shell\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:100%;max-width:560px;table-layout:fixed;border-collapse:separate;mso-table-lspace:0pt;mso-table-rspace:0pt;\">" +
-            $"<tr><td class=\"lwc-email-masthead\" bgcolor=\"{Chrome}\" style=\"background:{Chrome};background-image:radial-gradient(ellipse 60% 120% at 100% 0%,rgba(25,195,209,0.22),rgba(25,195,209,0) 70%);border-radius:14px 14px 0 0;padding:20px 32px 28px;overflow-wrap:anywhere;word-break:break-word;\">" +
+            $"<tr><td class=\"lwc-email-masthead\" bgcolor=\"{Chrome}\" style=\"background:{Chrome};background-image:radial-gradient(ellipse 60% 120% at 100% 0%,rgba(25,195,209,0.22),rgba(25,195,209,0) 70%);border-radius:14px 14px 0 0;padding:20px 5.7% 28px;overflow-wrap:anywhere;word-break:break-word;\">" +
             "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>" +
             $"<td class=\"lwc-email-signoff\" valign=\"middle\" style=\"font-family:{FontStack};font-size:15px;line-height:1.4;font-weight:700;color:#ffffff;\"><font color=\"#ffffff\">{SignOff}</font></td>" +
             // No height and an empty alt: a client that blocks the crest then leaves no broken-picture box beside the name.
             $"<td width=\"44\" align=\"right\" valign=\"middle\" style=\"width:44px;\"><img class=\"lwc-email-crest\" src=\"{LogoUrl}\" width=\"44\" alt=\"\" style=\"display:block;width:44px;height:auto;border:0;border-radius:11px;\" /></td></tr></table>" +
             Opening() + "</td></tr>" +
             $"<tr><td class=\"lwc-email-accent\" bgcolor=\"{AccentBright}\" style=\"background:{AccentBright};background-image:linear-gradient(90deg,{Accent} 0%,{AccentBright} 35%,#8be6eb 50%,{AccentBright} 65%,{Accent} 100%);height:4px;line-height:4px;font-size:0;\">&nbsp;</td></tr>" +
-            $"<tr><td class=\"lwc-email-card\" bgcolor=\"{Surface}\" style=\"background:{Surface};border:1px solid {Border};border-top:0;{(_closing is null ? foot : "")}padding:26px 32px 28px;overflow-wrap:anywhere;word-break:break-word;\">" +
+            $"<tr><td class=\"lwc-email-card\" bgcolor=\"{Surface}\" style=\"background:{Surface};border:1px solid {Border};border-top:0;{(_closing is null ? foot : "")}padding:26px 5.7% 28px;overflow-wrap:anywhere;word-break:break-word;\">" +
             $"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">{blocks}</table></td></tr>" +
             closing + footerLinks +
             "</table><!--[if mso]></td></tr></table><![endif]--></td></tr></table></body></html>";
