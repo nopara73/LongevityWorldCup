@@ -238,7 +238,7 @@ public sealed class GuessMyAgeStageBrowserTests(
     }
 
     [Fact]
-    public async Task GuessStage_SteppingTheTypedAgeKeepsItInViewAtPinchZoom()
+    public async Task GuessStage_TypedAgeStaysInViewWhenSteppingOrCommittingCompositionAtPinchZoom()
     {
         await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
         {
@@ -263,6 +263,16 @@ public sealed class GuessMyAgeStageBrowserTests(
         await page.Keyboard.UpAsync("ArrowUp");
         await Assertions.Expect(page.Locator("#gmaEntry")).ToBeFocusedAsync();
         await Assertions.Expect(page.Locator("#gmaEntry")).ToHaveValueAsync("97");
+        await EntryInViewAsync();
+
+        // Commit a digit at the other end of the track with a phone keyboard.
+        await page.Keyboard.PressAsync("Control+a");
+        await session.SendAsync("Input.imeSetComposition", new()
+        {
+            ["text"] = "７", ["selectionStart"] = 1, ["selectionEnd"] = 1
+        });
+        await session.SendAsync("Input.insertText", new() { ["text"] = "７" });
+        await Assertions.Expect(page.Locator("#gmaEntry")).ToHaveValueAsync("7");
         await EntryInViewAsync();
     }
 

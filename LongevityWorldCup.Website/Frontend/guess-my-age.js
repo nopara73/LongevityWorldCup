@@ -401,6 +401,8 @@ function followGmaZoomedFocus(event) {
 }
 gmaCard.addEventListener('focusin', followGmaZoomedFocus);
 gmaCard.addEventListener('input', followGmaZoomedFocus);
+// Some keyboards send their last input while composition is still active.
+gmaCard.addEventListener('compositionend', followGmaZoomedFocus);
 
 // Native sliders can change on first contact, before the browser recognizes
 // a scroll or a second finger. Keep the original entry, even if invalid.
