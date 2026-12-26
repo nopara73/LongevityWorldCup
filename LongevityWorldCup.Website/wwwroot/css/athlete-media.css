@@ -1,6 +1,6 @@
 /* Keep the existing photo zoom, flag and Pro badge as separate targets. */
 #detailsModal .am-ring {
-    position:absolute; inset:-10px; z-index:1;
+    position:absolute; inset:clamp(-10px,-5cqw,-9px); z-index:1;
     display:block; width:auto; height:auto; min-width:0; min-height:0; max-width:none;
     color:#64e5e0; background:none; border:0; border-radius:50%; padding:0;
     pointer-events:none; box-shadow:none; transform:none;
@@ -19,27 +19,28 @@
 #detailsModal .am-caught circle { stroke-width:1.3; stroke-dasharray:none; }
 #detailsModal .am-badge svg { display:block; flex:none; }
 #detailsModal .am-badge {
-    position:absolute; width:max-content; top:21%; left:89%; transform:translate(-19%,-50%);
-    display:inline-flex; gap:5px; align-items:center; padding:0 13px; height:36px;
+    position:absolute; width:max-content; top:22%; left:89%; transform:translate(-19%,-50%);
+    display:inline-flex; gap:5px; align-items:center; padding:0 clamp(9px,5cqw,13px); height:clamp(32px,17cqw,36px);
     pointer-events:auto; cursor:pointer; white-space:nowrap;
     color:#092932; background:#64e5e0; border-radius:100px;
     box-shadow:0 0 0 3px #101820,0 3px 13px #04252b6b;
-    font:bold 14px/1 Roboto,sans-serif; text-transform:none; letter-spacing:0;
+    font:bold clamp(13px,7cqw,14px)/1 Roboto,sans-serif; text-transform:none; letter-spacing:0;
 }
 #detailsModal .am-badge::before { content:""; position:absolute; inset:-6px 0; }
 #detailsModal .am-caught .am-badge { color:#edf6fc; background:#24313b; border:1px solid #72818a; }
 #detailsModal .am-ring:hover .am-badge { background:#bcfff5; color:#092932; }
 #detailsModal .am-ring:focus-visible .am-badge { outline:3px solid white; outline-offset:4px; }
 #detailsModal #athlete-profile .portrait-wrapper:has(.am-ring:hover) #modalProfilePic { transform:none; }
-@container portrait (max-width:185px) {
-    #detailsModal .am-ring { inset:-9px; }
-    #detailsModal .am-badge { height:32px; font-size:13px; padding:0 9px; top:23%; left:90%; gap:4px; }
-}
 @media(max-width:360px) {
     #detailsModal .am-badge { left:84%; font-size:12px; padding:0 7px; }
 }
 @media(max-height:740px) {
     #detailsModal .am-badge { top:31%; left:94%; }
+}
+
+@media(max-width:275px) {
+    #detailsModal .am-badge { top:32%; left:83%; transform:translate(-26%,-50%); padding-inline:6px; gap:3px; }
+    #detailsModal .am-noun { display:none; }
 }
 
 /* The collection and individual stories share the same graphite surface. */
@@ -309,6 +310,28 @@ dialog.am-dialog .am-full { align-self:flex-start; color:var(--am-teal); margin-
     #athlete-media .am-card strong { font-size:17px; margin:4px 0; letter-spacing:-.2px; }
     .am-card>span:last-child { font-size:13px; }
     .am-card .am-tile i { padding:5px; bottom:4px; left:4px; }
+}
+/* At high browser zoom a phone can have only 160 CSS pixels across. */
+@media(max-width:300px) {
+    dialog.am-dialog { --pad:9px; }
+    .am-shelf .am-top .am-portrait, .am-items .am-tile, .am-items button>svg { display:none; }
+    dialog.am-dialog .am-top { gap:5px; }
+    dialog.am-dialog .am-top h2 { font-size:18px; overflow-wrap:anywhere; }
+    dialog.am-dialog .am-top p { font-size:13px; }
+    dialog.am-dialog .am-shelf nav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+    dialog.am-dialog .am-shelf nav button { padding-inline:2px; gap:3px; }
+    dialog.am-dialog .am-detail [data-back] { font-size:0; gap:0; width:42px; padding:0; flex:none; }
+    dialog.am-dialog .am-detail .am-top>span { white-space:nowrap; font-size:12px; }
+    dialog.am-dialog .am-copy h2 { font-size:24px; }
+    .am-actions { flex-wrap:wrap; justify-content:center; }
+    dialog.am-dialog .am-actions .am-action { width:100%; }
+    dialog.am-dialog a.am-all { font-size:13px; }
+    #athlete-media { padding-inline:10px; overflow-wrap:anywhere; }
+    #athlete-media .am-intro { padding:90px 10px 72px; }
+    #athlete-media .am-intro strong { font-size:24px; }
+    .am-turn { bottom:13px; }
+    #athlete-media .am-card { display:flex; }
+    .am-card .am-tile { width:100%; aspect-ratio:1.9; margin-bottom:8px; }
 }
 @media(prefers-reduced-motion:reduce) {
     :is(#athlete-media,dialog.am-dialog) :is(button,a) { transition:none; }

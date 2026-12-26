@@ -394,7 +394,7 @@ export function mountProfile(modal: HTMLElement, stories: Story[], slug: string)
         const n = items.filter(isNew).length;
         button.classList.toggle('am-caught', !n);
         button.setAttribute('aria-label', `Open ${storiesLabel(items.length)}, ${n ? n + ' new' : 'caught up'}`);
-        button.innerHTML = `<svg class="am-orbit" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="49" pathLength="360"/></svg><span class="am-badge">${icon(n ? 'watch' : 'check',14)}${storiesLabel(items.length)}</span>`;
+        button.innerHTML = `<svg class="am-orbit" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="49" pathLength="360"/></svg><span class="am-badge">${icon(n ? 'watch' : 'check',14)}<span>${items.length}<span class="am-noun"> ${items.length === 1 ? 'story' : 'stories'}</span></span></span>`;
     }
     refresh();
     // Surface newly imported stories without reordering the collection while reading it.
