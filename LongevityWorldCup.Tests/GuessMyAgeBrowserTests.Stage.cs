@@ -80,6 +80,36 @@ public sealed class GuessMyAgeStageBrowserTests(
     }
 
     [Fact]
+    public async Task GuessStage_ArrowKeysCorrectTheTypedAgeWithoutJumpingToTheOtherEnd()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 1280, Height = 720 }
+        });
+        var page = await OpenInputRoundAsync(context);
+        var entry = page.Locator("#gmaEntry");
+        var submit = page.Locator("#guessAgeContainer .gma-btn--primary");
+
+        await page.Keyboard.TypeAsync("131");
+        await page.Keyboard.PressAsync("ArrowUp");
+        await Assertions.Expect(entry).ToHaveValueAsync("131");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+        await page.Keyboard.PressAsync("ArrowDown");
+        await Assertions.Expect(entry).ToHaveValueAsync("130");
+        await Assertions.Expect(submit).ToBeEnabledAsync();
+        await page.Keyboard.PressAsync("ArrowDown");
+        await Assertions.Expect(page.Locator("#gmaRange")).ToHaveValueAsync("129");
+
+        await page.Keyboard.TypeAsync("0");
+        await page.Keyboard.PressAsync("ArrowDown");
+        await Assertions.Expect(entry).ToHaveValueAsync("0");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+        await page.Keyboard.PressAsync("ArrowUp");
+        await Assertions.Expect(entry).ToHaveValueAsync("1");
+        await Assertions.Expect(entry).ToBeFocusedAsync();
+    }
+
+    [Fact]
     public async Task GuessStage_MobileDecimalDigitsKeepTheirValueThroughCorrectionAndSubmit()
     {
         await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()

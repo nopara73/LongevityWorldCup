@@ -386,8 +386,12 @@ gmaSliderWrap.addEventListener('keydown', event => {
         insertGmaDigits(event.key, true);
     } else if (event.target === gmaEntry && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
         event.preventDefault();
-        const age = gmaRange.valueAsNumber + (event.key === 'ArrowUp' ? 1 : -1);
-        gmaRange.value = String(Math.max(1, age));
+        // Invalid input parks the slider at zero. Step from the typed number
+        // and only correct an out-of-range guess in the requested direction.
+        const age = Number(gmaEntry.value);
+        const up = event.key === 'ArrowUp';
+        if (gmaEntry.value && (up ? age > +gmaRange.max : age < 1)) return;
+        gmaRange.value = String(Math.max(1, age + (up ? 1 : -1)));
         syncRange(gmaRange);
         gmaEntry.select();
     }
