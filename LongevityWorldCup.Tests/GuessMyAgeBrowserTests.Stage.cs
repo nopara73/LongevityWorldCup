@@ -375,29 +375,30 @@ public sealed class GuessMyAgeStageBrowserTests(
         Task SendAsync(string type, params object[] points) =>
             touch.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = type, ["touchPoints"] = points });
 
-        await entry.TapAsync();
-        await page.Keyboard.InsertTextAsync("131");
+        await entry.FillAsync("35");
+        await range.ScrollIntoViewIfNeededAsync();
         var box = (await range.BoundingBoxAsync())!;
         var x = box.X + box.Width / 2;
         var y = box.Y + box.Height / 2;
-        // A vertical swipe starts on the track before the browser takes over scrolling.
+        await SendAsync("touchStart", new { x = x - 20, y, id = 1 }, new { x = x + 20, y, id = 2 });
+        await SendAsync("touchMove", new { x = x - 52, y, id = 1 }, new { x = x + 52, y, id = 2 });
+        await SendAsync("touchEnd");
+        await Assertions.Expect(range).ToHaveValueAsync("35");
+        await range.TapAsync();
+        await Assertions.Expect(range).ToHaveValueAsync("65");
+        await Assertions.Expect(entry).ToHaveValueAsync("65");
+
+        // Swipe last so momentum scrolling can't move the track under a later gesture.
+        await entry.FillAsync("131");
+        await range.ScrollIntoViewIfNeededAsync();
+        box = (await range.BoundingBoxAsync())!;
+        y = box.Y + box.Height / 2;
         await SendAsync("touchStart", new { x, y });
         await SendAsync("touchMove", new { x, y = y - 60 });
         await SendAsync("touchEnd");
         await Assertions.Expect(entry).ToHaveValueAsync("131");
         await Assertions.Expect(entry).ToHaveAttributeAsync("aria-invalid", "true");
         await Assertions.Expect(submit).ToBeDisabledAsync();
-
-        await entry.FillAsync("35");
-        box = (await range.BoundingBoxAsync())!;
-        y = box.Y + box.Height / 2;
-        await SendAsync("touchStart", new { x = x - 20, y, id = 1 }, new { x = x + 20, y, id = 2 });
-        await SendAsync("touchMove", new { x = x - 52, y, id = 1 }, new { x = x + 52, y, id = 2 });
-        await SendAsync("touchEnd");
-        await Assertions.Expect(range).ToHaveValueAsync("35");
-        await page.Touchscreen.TapAsync(x, y);
-        await Assertions.Expect(range).ToHaveValueAsync("65");
-        await Assertions.Expect(entry).ToHaveValueAsync("65");
     }
 
     [Theory]
