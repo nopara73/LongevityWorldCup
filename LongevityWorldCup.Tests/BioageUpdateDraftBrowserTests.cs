@@ -60,15 +60,11 @@ public sealed class BioageUpdateDraftBrowserTests(PlaywrightBrowserFixture brows
             await page.WaitForSelectorAsync("#lwcStepsShell", new() { State = WaitForSelectorState.Attached });
             await Assertions.Expect(page.Locator("#lwcStepsShell")).ToBeHiddenAsync();
             await Assertions.Expect(page.Locator("#dobFieldset")).ToBeHiddenAsync();
-            var screenshots = Path.Combine(FindRepositoryRoot(), ".artifacts", "initial-views");
-            Directory.CreateDirectory(screenshots);
-            await page.ScreenshotAsync(new() { Path = Path.Combine(screenshots, $"calculator-{clock}-{width}-{update}-loading.png") });
             release.TrySetResult();
             await WaitForEntryAsync(page);
             await Assertions.Expect(page.Locator("#lwc-step-2")).ToBeVisibleAsync();
             await Assertions.Expect(page.Locator("#lwcStepsShell")).ToBeVisibleAsync();
             if (update) await Assertions.Expect(page.Locator("#mainPageTitleH2")).ToHaveTextAsync("Draft Test Athlete");
-            await page.ScreenshotAsync(new() { Path = Path.Combine(screenshots, $"calculator-{clock}-{width}-{update}-ready.png") });
         }
         finally { release.TrySetResult(); }
     }

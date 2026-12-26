@@ -113,7 +113,7 @@ public class ThreadsEventService
             resolveAthlete ?? SlugToName,
             sampleForBasis: BuildSampleSize,
             getFieldSizeForLeague: GetFieldSizeForLeague,
-            getPodcastLinkForSlug: GetPodcast,
+            getEpisodeUrlForSlug: GetPodcast,
             getLowestPhenoAgeForSlug: GetLowestPhenoAge,
             getLowestBortzAgeForSlug: GetLowestBortzAge,
             getChronoAgeForSlug: GetChronoAge,
@@ -151,7 +151,7 @@ public class ThreadsEventService
             rawText,
             SlugToName,
             getFieldSizeForLeague: GetFieldSizeForLeague,
-            getPodcastLinkForSlug: GetPodcast,
+            getEpisodeUrlForSlug: GetPodcast,
             getLowestPhenoAgeForSlug: GetLowestPhenoAge,
             getLowestBortzAgeForSlug: GetLowestBortzAge,
             getChronoAgeForSlug: GetChronoAge,
@@ -237,7 +237,7 @@ public class ThreadsEventService
     private string? GetPodcast(string slug)
     {
         lock (_lockObj)
-            return _bySlug.TryGetValue(slug, out var a) ? a.PodcastLink : null;
+            return _bySlug.TryGetValue(slug, out var a) ? a.EpisodeUrl : null;
     }
 
     private double? GetLowestPhenoAge(string slug)

@@ -10,18 +10,6 @@ public sealed class AestheticSystemBrowserTests(
     BrowserTestAppFixture appFixture)
     : BrowserIntegrationTest(browserFixture, appFixture)
 {
-    internal static readonly string[] RepresentativePaths =
-    [
-        "/",
-        "/leaderboard",
-        "/events",
-        "/longevitymaxxing",
-        "/play",
-        "/apply",
-        "/pheno-age",
-        "/ruleset"
-    ];
-
     [Fact]
     public async Task DarkTheme_RendersWithTheIndependentSemanticPalette()
     {
@@ -1228,13 +1216,14 @@ public sealed class AestheticSystemBrowserTests(
         IPage page,
         ResponsiveContainerCondition[] conditions)
     {
-        // The generated documentation tables and the homepage podium each share a rendered probe.
+        // The generated documentation tables, homepage podium and challenge posts each share a rendered probe.
         // Keep every distinct boundary declared by their source files.
         var renderedConditions = conditions.Select(condition => condition.Source switch
         {
             "misc-pages/about.html" or "misc-pages/ruleset.html" or "privacy-policy.html"
                 => condition with { Source = "misc-pages/history.html" },
             "css/homepage-first-screen.css" => condition with { Source = "css/leaderboard-podium.css" },
+            "css/lmx-discussion.css" => condition with { Source = "css/longevitymaxxing.css" },
             _ => condition
         });
         foreach (var source in renderedConditions.Distinct().GroupBy(condition => condition.Source))
@@ -2252,9 +2241,10 @@ public sealed class AestheticSystemBrowserTests(
         }
     }
 
-    internal static async Task AssertControlBarContainerBoundariesAsync(
+    private static async Task AssertControlBarContainerBoundariesAsync(
         IPage page, ResponsiveContainerCondition[] conditions)
     {
+        Assert.NotEmpty(conditions);
         foreach (var condition in conditions)
         {
             Assert.Equal("lwc-bar", condition.Name);
@@ -3006,7 +2996,9 @@ public sealed class AestheticSystemBrowserTests(
                 continue;
             }
             Assert.Null(condition.Name);
-            const string surface = "lmx-note";
+            Assert.Equal("px", condition.Unit);
+            Assert.True(condition.Value is 280 or 380, $"Missing discussion layout check at {condition.Value}px.");
+            var checkDiscard = condition.Value == 380;
             // Cross the boundary in both directions on the same component.
             foreach (var delta in new[] { -1, 0, 1, 0, -1 })
             {
@@ -3029,21 +3021,30 @@ public sealed class AestheticSystemBrowserTests(
                                         <button class="lmx-discussion-reply">Reply</button>
                                     </span>
                                 </div>
-                                <p>A complete opening post that wraps within its card.</p>`;
+                                <p>A complete opening post that wraps within its card.</p>
+                                <div class="lmx-discussion-reply-slot">
+                                    <button class="lmx-discussion-quiet-action lmx-discussion-discard" aria-label="Discard reply draft">
+                                        <i class="fas fa-trash-can" aria-hidden="true"></i><span>Discard</span>
+                                    </button>
+                                </div>`;
+                            tile.className = 'lmx-note';
                             (document.querySelector('main') || document.body).append(tile);
                         }
-                        tile.className = argument.Surface;
                         tile.style.boxSizing = 'content-box';
                         tile.style.inlineSize = `${argument.InlineSize}px`;
                         tile.style.maxInlineSize = 'none';
                         tile.style.flex = 'none';
                         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                         const header = tile.querySelector('.lmx-discussion-post-header');
+                        const discard = tile.querySelector('.lmx-discussion-discard');
+                        const icon = getComputedStyle(discard.querySelector('i')).display !== 'none';
+                        const label = getComputedStyle(discard.querySelector('span')).display !== 'none';
+                        if (icon === label) throw new Error(`Expected one visible Discard cue at ${argument.InlineSize}px`);
                         const root = document.documentElement;
                         const body = document.body;
                         return {
                             ContainerWidth: parseFloat(getComputedStyle(tile).width),
-                            IsCompact: getComputedStyle(header).display === 'grid',
+                            IsCompact: argument.CheckDiscard ? icon : getComputedStyle(header).display === 'grid',
                             BodyIndent: parseFloat(getComputedStyle(tile.querySelector('p')).marginLeft),
                             HorizontalOverflow: Math.max(
                                 0,
@@ -3053,14 +3054,15 @@ public sealed class AestheticSystemBrowserTests(
                         };
                     }
                     """,
-                    new { InlineSize = inlineSize, Surface = surface });
+                    new { InlineSize = inlineSize, CheckDiscard = checkDiscard });
 
                 var conditionMatches = condition.Bound == "min"
                     ? inlineSize >= thresholdPixels
                     : inlineSize <= thresholdPixels;
                 Assert.Equal(inlineSize, diagnostics.ContainerWidth, 1);
                 Assert.Equal(conditionMatches, diagnostics.IsCompact);
-                Assert.Equal(conditionMatches ? 0 : 3 * rootFontSize, diagnostics.BodyIndent, 1);
+                if (!checkDiscard)
+                    Assert.Equal(conditionMatches ? 0 : 3 * rootFontSize, diagnostics.BodyIndent, 1);
                 Assert.True(
                     diagnostics.HorizontalOverflow <= 1,
                     $"Container query from {condition.Source} caused {diagnostics.HorizontalOverflow}px " +
@@ -3159,7 +3161,7 @@ public sealed class AestheticSystemBrowserTests(
         if (normalized == "index.html" || normalized.Contains("site-statistics")) return "/";
         if (normalized.Contains("leaderboard") || normalized.Contains("guess-my-age") || normalized.Contains("badges")) return "/leaderboard";
         if (normalized.Contains("event-board")) return "/events";
-        if (normalized.Contains("longevitymaxxing")) return "/longevitymaxxing";
+        if (normalized.Contains("longevitymaxxing") || normalized.Contains("lmx-discussion")) return "/longevitymaxxing";
         if (normalized.Contains("play-menu")) return "/play";
         if (normalized.Contains("convergence")
             || normalized.Contains("apply-flow-feel")

@@ -292,7 +292,7 @@ public sealed class UiInteractionBrowserTests(
             var response = await route.FetchAsync();
             var athletes = System.Text.Json.Nodes.JsonNode.Parse(await response.TextAsync())!.AsArray();
             var siim = athletes.Single(athlete => (string?)athlete?["Name"] == "Siim Land")!;
-            siim["Badges"] = System.Text.Json.Nodes.JsonNode.Parse("""[{"Label":"Podcast"}]""");
+            siim["Badges"] = System.Text.Json.Nodes.JsonNode.Parse("""[{"Label":"Perfect application"}]""");
             await route.FulfillAsync(new() { Json = athletes });
         });
         var page = await context.NewPageAsync();
