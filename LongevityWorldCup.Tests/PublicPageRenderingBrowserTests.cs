@@ -263,7 +263,20 @@ public sealed class PublicPageRenderingBrowserTests(PlaywrightBrowserFixture bro
         await Assertions.Expect(page.Locator("#detailsModal")).ToBeHiddenAsync();
         Assert.Equal("/", new Uri(page.Url).AbsolutePath);
         await Assertions.Expect(page.Locator(".podium [data-athlete-name]:visible")).ToHaveCountAsync(3);
-        await Assertions.Expect(page.Locator(".leaderboard table tbody tr[data-athlete-name]:visible")).ToHaveCountAsync(7);
+        // The homepage board behind a profile that opened with the page keeps its
+        // leaders, then shows that athlete between their nearest neighbours.
+        // Closing lands on their row.
+        var rows = page.Locator(".leaderboard table tbody tr[data-athlete-name]:visible");
+        var own = rows.Filter(new() { Has = page.Locator("a.athlete-name[href='/athlete/michael-lustgarten']") });
+        await Assertions.Expect(own).ToHaveAttributeAsync("aria-current", "location");
+        await Assertions.Expect(own.Locator("a.athlete-name")).ToBeFocusedAsync();
+        Assert.Equal("rank-10", await rows.Nth(6).GetAttributeAsync("id"));
+        Assert.InRange(await own.EvaluateAsync<int>("""
+            row => {
+                const shown = [...row.parentElement.querySelectorAll('tr[data-athlete-name]')].filter(r => r.getClientRects().length);
+                return shown.length - 1 - shown.indexOf(row);
+            }
+            """), 0, 3);
     }
 
     [Fact]

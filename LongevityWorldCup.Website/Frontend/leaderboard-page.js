@@ -1112,7 +1112,11 @@ function normalizeLeaderboardUrl() {
 let currentRankRow = null;
 function syncLeaderboardRankTarget({ scroll = false } = {}) {
     const hash = window.location.hash;
-    const row = /^#rank-[1-9]\d*$/.test(hash) ? (searchBoard?.results ?? runtimeRoot).querySelector(hash + ':not([aria-hidden="true"])') : null;
+    const fragment = /^#rank-[1-9]\d*$/.test(hash);
+    // A late pageshow can reconcile the controls just after a quick close.
+    // Keep the shared landing until a real selection replaces it.
+    const row = fragment ? (searchBoard?.results ?? runtimeRoot).querySelector(hash + ':not([aria-hidden="true"])')
+        : boardArrival?.landed ?? null;
     // Native :target can stay on the old element when hydration or filtering
     // assigns its rank to a different athlete without navigating.
     if (row !== currentRankRow) {
@@ -1120,7 +1124,7 @@ function syncLeaderboardRankTarget({ scroll = false } = {}) {
         row?.setAttribute('aria-current', 'location');
         currentRankRow = row;
     }
-    if (!scroll || !row?.getClientRects().length) return;
+    if (!scroll || !fragment || !row?.getClientRects().length) return;
 
     // The fragment identifies the athlete. Leave the preceding visible athlete
     // in view too, including any intervening track separator or wrapped names.
@@ -1141,6 +1145,59 @@ function syncLeaderboardRankTarget({ scroll = false } = {}) {
 
 let includePodiumGlobal = true
 let maxAthletesGlobal = Infinity;
+// Only a direct, ranked profile has no calling page to return to. Keep the
+// homepage leaders and at most three neighbours either side of that athlete.
+let boardArrival = null;
+let boardFoldRow = null;
+
+function getBoardPreview(entries) {
+    const top = maxAthletesGlobal;
+    const index = boardArrival ? boardArrival.athlete.rank - 1 : -1;
+    if (index < top) return { entries: entries.slice(0, top), folded: 0 };
+    const from = index - 3;
+    const end = index + 4;
+    // A short gap stays open: its mark would hide little more than it covers.
+    if (boardArrival.expanded || from - top < 5) return { entries: entries.slice(0, end), folded: 0 };
+    return { entries: entries.slice(0, top).concat(entries.slice(from, end)), folded: from - top };
+}
+
+function getBoardFoldRow(folded) {
+    if (!folded) {
+        if (boardFoldRow) boardFoldRow.hidden = true;
+        return null;
+    }
+    if (!boardFoldRow) {
+        boardFoldRow = document.createElement('tr');
+        boardFoldRow.className = 'leaderboard-fold';
+        boardFoldRow.innerHTML = '<td class="rank-td"><button type="button" class="leaderboard-fold-button"><span class="leaderboard-fold-count" aria-hidden="true"></span></button></td><td colspan="4"></td>';
+        boardFoldRow.addEventListener('click', openBoardFold);
+    }
+    boardFoldRow.hidden = false;
+    boardFoldRow.querySelector('.leaderboard-fold-count').textContent = `+${folded}`;
+    boardFoldRow.querySelector('button').setAttribute('aria-label', `${folded} more athletes`);
+    return boardFoldRow;
+}
+
+// A step beyond the visible group changes only the preview. Do this with
+// the profile update so closing never has to filter or lay out a new board.
+function followSharedProfile(athlete) {
+    const board = boardArrival?.board;
+    if (!boardArrival?.pending || !board || board.matchingEntries[athlete.rank - 1]?.athlete !== athlete) return;
+    const row = board.rowsByName.get(athlete.name);
+    if (athlete.rank <= maxAthletesGlobal || (row && !row.hidden)) return;
+    boardArrival.athlete = athlete;
+    renderLeaderboardRows(board, getBoardPreview(board.matchingEntries));
+}
+
+function openBoardFold(event) {
+    const board = boardArrival?.board;
+    if (!board || boardArrival.expanded) return;
+    boardArrival.expanded = true;
+    renderLeaderboardRows(board, getBoardPreview(board.matchingEntries));
+    const first = board.matchingEntries[maxAthletesGlobal].athlete;
+    board.rowsByName.get(first.name).querySelector('a.athlete-name').focus({ preventScroll: true, focusVisible: event.detail === 0 });
+}
+
 let athleteDialogBoardSequence = [];
 let flagDialogMembers = null;
 let flagFinderField = null;
@@ -1793,9 +1850,14 @@ function LoadLeaderboard(includePodium = true, maxAthletes = Infinity, refresh =
             } else if (athleteParam) {
                 // A profile selected while the index was loading takes priority
                 // over the containing page's initial URL (including close/back).
+                const normalizedAthlete = normalizeAthleteSlugForLookup(athleteParam);
+                const athleteData = getAthleteData(normalizedAthlete);
+                if (includePodiumGlobal && Number.isFinite(maxAthletesGlobal) && !reloadedProfileReturn
+                    && !athleteDialogReturnFocus && !new URLSearchParams(location.search).has('guessmyage')
+                    && athleteData?.rank > 0 && athleteResults[athleteData.rank - 1] === athleteData) {
+                    boardArrival = { athlete: athleteData, pending: true };
+                }
                 if (currentAthleteModalRequestId === 0) {
-                    const normalizedAthlete = window.slugifyName(athleteParam, false);
-                    const athleteData = getAthleteData(normalizedAthlete);
                     if (athleteData) {
                         fetchFullAthleteData(normalizedAthlete, athleteData, { historyMode: 'replace' });
                     } else {
@@ -3488,20 +3550,31 @@ function closeModal(options) {
     if (badgeShelf) setModalBadgeExplainer(badgeShelf, null);
 
     currentAthleteModalRequestId++;
-    // Resolve the return synchronously, before measuring the closing transition.
-    // Motion can choose the visible athlete's row without racing scroll unlock.
-    const closeReturn = { scrollTop: savedBodyScroll, returnFocusTo: resolveAthleteModalOpener(athleteDialogReturnFocus) };
-    modal.dispatchEvent(new CustomEvent('athlete-dialog-closing', { detail: closeReturn }));
-    savedBodyScroll = closeReturn.scrollTop;
-    const returnFocus = captureAthleteModalOpener(closeReturn.returnFocusTo) || athleteDialogReturnFocus;
+    const returnFocusTo = resolveAthleteModalOpener(athleteDialogReturnFocus);
+    const sharedProfile = Boolean(boardArrival?.pending && !returnFocusTo);
+    if (boardArrival) boardArrival.pending = false;
+    const closeReturn = { scrollTop: savedBodyScroll, returnFocusTo, sharedProfile };
 
     // Keep the card and the page behind it still until their shared fade ends.
+    modal.classList.toggle('shared-profile', sharedProfile);
     modalContent.inert = true;
     modal.classList.add('fade-out');
     if (modal._closeTimer) {
         clearTimeout(modal._closeTimer);
     }
-    modal._closeTimer = finishAfterTransition(modal, 'opacity', () => {
+    modal._closeTimer = finishAfterTransition(modal, 'opacity', finishClose);
+
+    // Read the locked board after the fade has resolved styles. The row and
+    // transition then share one layout pass, even on a cold profile visit.
+    modal.dispatchEvent(new CustomEvent('athlete-dialog-closing', { detail: closeReturn }));
+    savedBodyScroll = closeReturn.scrollTop;
+    if (sharedProfile && closeReturn.returnFocusTo) {
+        boardArrival.landed = closeReturn.returnFocusTo.closest('tr[data-athlete-name], .podium-item');
+        syncLeaderboardRankTarget();
+    }
+    const returnFocus = captureAthleteModalOpener(closeReturn.returnFocusTo) || athleteDialogReturnFocus;
+
+    function finishClose() {
         modal._closeTimer = 0;
         if (!modal.classList.contains('fade-out')) return;
         athleteDialogReturnFocus = null;
@@ -3509,8 +3582,6 @@ function closeModal(options) {
         modal.classList.remove('fade-out');
         modalContent.inert = false;
         releaseAthleteModal();
-        restoreBodyScroll();
-        restoreAthleteHistoryScroll();
 
         if (modalContent.classList.contains('gma-result-ready')) {
             modalContent.classList.remove('guess-mode', 'gma-fast', 'gma-result-ready');
@@ -3525,6 +3596,10 @@ function closeModal(options) {
         // focus can return, adding a long pause after the fade has finished.
 
         resetPageTitle();
+        // Finish the DOM updates before scroll restoration lays out the page
+        // so the focus check below can reuse that layout.
+        restoreBodyScroll();
+        restoreAthleteHistoryScroll();
         const returnFocusElement = resolveAthleteModalOpener(returnFocus);
         const focusTarget = returnFocusElement?.isConnected && !returnFocusElement.closest('[inert], [hidden]')
             && returnFocusElement.getClientRects().length ? returnFocusElement : document.querySelector('a.header-link');
@@ -3538,7 +3613,7 @@ function closeModal(options) {
         }
         focusTarget?.focus({ preventScroll: true });
         modal.dispatchEvent(new Event('athlete-dialog-closed'));
-    });
+    }
 }
 
 function debounceFilterAthletes(trusted) {
@@ -4536,6 +4611,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     const filterKey = JSON.stringify({ ...selectedState, ordering: undefined, search: searchInput.value });
     const podium = includePodiumGlobal && runtimeRoot.querySelector('.podium');
     const showPodium = includePodiumGlobal && !hasActiveLeaderboardState(selectedState);
+    if (boardArrival && !showPodium) boardArrival = null;
     let boardGliding = false;
     if (window.setHomepagePodiumVisible) {
         boardGliding = window.setHomepagePodiumVisible(showPodium, Boolean(renderedLeaderboardSelection && (updateUrl || orderingOnly)));
@@ -4827,7 +4903,8 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
     if (orderingSnapshot) closeSearchReason();
     leaderboardOrderingSnapshot = orderingSnapshot ?? { key: filterKey, athletes: athleteResults, entries: cohortEntries, archived, field };
     const matchingEntries = window.LwcLeaderboardOrder.sort(cohortEntries, selectedState.ordering);
-    const visibleEntries = matchingEntries.slice(0, maxAthletesGlobal);
+    const preview = getBoardPreview(matchingEntries);
+    const visibleEntries = preview.entries;
     updateViewAllAthletesButton(selectedState, matchingEntries.length, !orderingSnapshot, updateUrl, boardGliding, archived.length);
     const updateCounts = () => updateFilterCounts(selectedState, getMatchingEntries,
         archived.length ? matchingEntries.concat(archived) : matchingEntries, phoneSearch);
@@ -4886,6 +4963,60 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         .filter(row => row.dataset.athleteName).map(row => [row.dataset.athleteName, row]));
     leaderboardOrderingSnapshot.rowsByName = rowsByName;
     athleteDialogBoardSequence = matchingEntries.map(entry => entry.athlete);
+    const hidePodiumRowsInTable = includePodiumGlobal && selectedState.ordering.sort === 'rank' && selectedDivisions.length === 0 && selectedFlags.length === 0 && selectedGenerations.length === 0 && selectedExclusiveLeagues.length === 0 &&
+        !leagueTrackFilterActive && currentLeaderboardView === 'ultimate' && uniqueSearchTerms.length === 0;
+    const board = { tableBody, rowsByName, matchingEntries, selectedState, metricLabel, hidePodiumRowsInTable, searchOnly };
+    if (boardArrival) boardArrival.board = board;
+    const { filteredAthletes, podiumItems, tableVisibleAthletes } = renderLeaderboardRows(board, preview, rowMotion);
+
+    // An ordering change cannot alter the search or sidebar membership. Keep
+    // their DOM and computed counts intact instead of rebuilding them per click.
+    if (!orderingSnapshot) {
+        updateSearch(rowsByName);
+        for (const item of podiumItems) {
+            const name = item.querySelector('.athlete-name');
+            if (!name) continue;
+            const athlete = athletesByName.get(item.dataset.athleteName);
+            highlightName(name, athlete && filteredAthletes.includes(athlete) ? similarNames.get(athlete) || uniqueSearchTerms : []);
+        }
+    }
+
+    // Add or remove 'blurred' class from podium items based on filtering
+    podiumItems.forEach(item => {
+        const athleteName = item.getAttribute('data-athlete-name');
+        const athleteInFiltered = filteredAthletes.some(athlete => athlete.name === athleteName);
+        if (athleteInFiltered) {
+            // Remove 'blurred' class
+            item.classList.remove('blurred');
+        } else {
+            // Add 'blurred' class
+            item.classList.add('blurred');
+        }
+    });
+
+    if (!orderingSnapshot && !searchOnly) updateLeaderboardTitles(selectedState, animateLeague);
+
+    // Display "No Results Found" if Necessary
+    displayNoResults(tableBody, tableVisibleAthletes.length > 0 || archived.length > 0, query);
+    updateLeaderboardStructuredData(visibleEntries, selectedState);
+
+    // Hide podium athletes' rows if no filters/search are applied and includePodiumGlobal is true
+    if (hidePodiumRowsInTable) {
+        runtimeRoot.querySelectorAll('.leaderboard table tbody tr.podium-athlete').forEach(row => {
+            row.style.display = 'none';
+        });
+    }
+
+    if (!orderingSnapshot && !searchOnly && typeof AOS !== 'undefined') {
+        AOS.refresh();
+    }
+
+    finishLeaderboardFilter(selectedState, { updateUrl, orderingOnly });
+}
+
+function renderLeaderboardRows(board, { entries: visibleEntries, folded }, rowMotion) {
+    const { tableBody, rowsByName, matchingEntries, selectedState, metricLabel, hidePodiumRowsInTable, searchOnly } = board;
+    const currentLeaderboardView = selectedState.view;
     const filteredAthletes = visibleEntries.map(entry => entry.athlete);
 
     for (const athlete of filteredAthletes) {
@@ -4936,8 +5067,6 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         }
     });
 
-    const hidePodiumRowsInTable = includePodiumGlobal && selectedState.ordering.sort === 'rank' && selectedDivisions.length === 0 && selectedFlags.length === 0 && selectedGenerations.length === 0 && selectedExclusiveLeagues.length === 0 &&
-        !leagueTrackFilterActive && currentLeaderboardView === 'ultimate' && uniqueSearchTerms.length === 0;
     const tableVisibleAthletes = hidePodiumRowsInTable
         ? filteredAthletes.filter(athlete => athlete.rank > 3)
         : filteredAthletes;
@@ -4988,6 +5117,11 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         if (separatorVisible && firstAmateurIndex > 0 && firstAmateurIndex < visibleOrdered.length) {
             orderedRows.splice(firstAmateurIndex, 0, tierSeparatorRow);
         }
+        const foldRow = getBoardFoldRow(folded);
+        const foldAfter = foldRow ? orderedRows.indexOf(rowsByName.get(visibleEntries[maxAthletesGlobal - 1].athlete.name)) : -1;
+        if (foldAfter >= 0) {
+            orderedRows.splice(foldAfter + 1, 0, foldRow);
+        }
         let nextRow = tableBody.firstElementChild;
         // Hidden athletes keep their DOM positions. Narrowing a search leaves
         // the surviving rows in order without remounting their portraits and icons.
@@ -4999,50 +5133,7 @@ function performFilter({ updateUrl = true, orderingOnly = false, animateLeague =
         }
         return orderedRows;
     }, rowMotion);
-
-    // An ordering change cannot alter the search or sidebar membership. Keep
-    // their DOM and computed counts intact instead of rebuilding them per click.
-    if (!orderingSnapshot) {
-        updateSearch(rowsByName);
-        for (const item of podiumItems) {
-            const name = item.querySelector('.athlete-name');
-            if (!name) continue;
-            const athlete = athletesByName.get(item.dataset.athleteName);
-            highlightName(name, athlete && filteredAthletes.includes(athlete) ? similarNames.get(athlete) || uniqueSearchTerms : []);
-        }
-    }
-
-    // Add or remove 'blurred' class from podium items based on filtering
-    podiumItems.forEach(item => {
-        const athleteName = item.getAttribute('data-athlete-name');
-        const athleteInFiltered = filteredAthletes.some(athlete => athlete.name === athleteName);
-        if (athleteInFiltered) {
-            // Remove 'blurred' class
-            item.classList.remove('blurred');
-        } else {
-            // Add 'blurred' class
-            item.classList.add('blurred');
-        }
-    });
-
-    if (!orderingSnapshot && !searchOnly) updateLeaderboardTitles(selectedState, animateLeague);
-
-    // Display "No Results Found" if Necessary
-    displayNoResults(tableBody, tableVisibleAthletes.length > 0 || archived.length > 0, query);
-    updateLeaderboardStructuredData(visibleEntries, selectedState);
-
-    // Hide podium athletes' rows if no filters/search are applied and includePodiumGlobal is true
-    if (hidePodiumRowsInTable) {
-        runtimeRoot.querySelectorAll('.leaderboard table tbody tr.podium-athlete').forEach(row => {
-            row.style.display = 'none';
-        });
-    }
-
-    if (!orderingSnapshot && !searchOnly && typeof AOS !== 'undefined') {
-        AOS.refresh();
-    }
-
-    finishLeaderboardFilter(selectedState, { updateUrl, orderingOnly });
+    return { filteredAthletes, podiumItems, tableVisibleAthletes };
 }
 
 function finishLeaderboardFilter(state, { updateUrl, orderingOnly, restoredField = false }) {
@@ -6213,7 +6304,7 @@ function getAthletelessURL() {
 }
 
 function getLeaguelessURL() {
-    const url = new URL(window.location.href);
+    const url = getAthletelessURL();
     const isCanonicalLeaderboardRoute = /^\/(?:league|flag)\/[^/]+\/?$/i.test(url.pathname);
     if (isCanonicalLeaderboardRoute) {
         url.pathname = document.querySelector('[data-leaderboard-page="full"]')
@@ -6849,6 +6940,7 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
     const requestId = ++currentAthleteModalRequestId;
     syncAthleteDialogHistory(athleteSlug, options);
     const modalContent = resetModalForLoading(athleteSlug, options?.historyMode === 'step');
+    if (boardArrival?.pending) followSharedProfile(athleteData);
     if (modalContent && options?.historyMode !== 'step') delete modalContent.dataset.athleteStep;
 
     const athletesRequest = window.getSharedAthletes();
