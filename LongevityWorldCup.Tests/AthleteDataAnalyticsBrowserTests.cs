@@ -108,6 +108,7 @@ public sealed class AthleteDataAnalyticsBrowserTests(
     [InlineData(195, 100, "7.246376811594203", "−0.353623188405797")]
     [InlineData(390, 100, "7.246378", "−0.353622")]
     [InlineData(390, 150, "7.246378", "−0.353622")]
+    [InlineData(1440, 125, "7.246378", "−0.353622")]
     public async Task FullPrecisionReadingsAndChanges_FitTheResultTable(int width, int textPercent, string reading, string change)
     {
         await using var context = await NewContextAsync(width, true);
@@ -130,6 +131,8 @@ public sealed class AthleteDataAnalyticsBrowserTests(
             row => {
                 const list = row.closest('#biomarkerResultList');
                 if (list.scrollWidth > list.clientWidth + 1) return false;
+                for (const value of list.querySelectorAll('.result-clock .biomarker-overview-current'))
+                    if (value.scrollHeight > value.clientHeight + 1 || value.scrollWidth > value.clientWidth + 1) return false;
                 return [...row.querySelectorAll('.biomarker-overview-change, .biomarker-overview-current')].every(el => {
                     const cell = el.closest('td').getBoundingClientRect();
                     const range = document.createRange(); range.selectNodeContents(el);

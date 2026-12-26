@@ -4165,7 +4165,6 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 #detailsModal .result-clock .biomarker-overview-current{
     font-size:1.7rem;
     font-weight:700;
-    line-height:1.1;
     letter-spacing:-.01em;
 }
 #detailsModal .result-summary.result-first-biomarker > *{ border-top:1px solid var(--athlete-modal-border); }
@@ -4754,7 +4753,6 @@ main[data-leaderboard-page="full"] .show-all-athletes-btn{ border-radius:var(--l
 
 /* Give trends their own line when zoom or full-precision readings need the space. */
 @container athlete-results (max-width:16em) or ((max-width:38em) and style(--result-long-readings: yes)){
-    #detailsModal .result-clock .biomarker-overview-current{ line-height:1.2; }
     #detailsModal .biomarkers-heading .biomarker-overview-range{ white-space:normal; text-align:left; }
     #detailsModal .biomarker-overview-table,
     #detailsModal .biomarker-overview-table > :is(thead,tbody){ display:block; }
