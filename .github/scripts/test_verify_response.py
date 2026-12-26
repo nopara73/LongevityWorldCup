@@ -123,8 +123,20 @@ class ScriptResponseTests(unittest.TestCase):
                 self.worker.write_bytes(f"HTTP/2 200\r\nContent-Type: text/javascript\r\n{invalid}\r\n\r\n".encode())
                 verify_scripts(self.published, self.responses)
 
-    @unittest.skipUnless(os.name == "posix" and shutil.which("sha256sum"), "Production uses sh and sha256sum")
-    def test_script_checksum_uses_the_same_cache_key_as_the_rendered_page(self):
+    def test_worker_update_needs_executable_headers_at_the_previous_url(self):
+        previous = self.responses / "previous-worker"
+        previous.write_bytes(b"HTTP/2 200\r\nContent-Type: text/javascript\r\n"
+                             b"Service-Worker-Allowed: /\r\nCache-Control: max-age=14400\r\n\r\n")
+        verify_scripts(self.published, self.responses)
+        for invalid, reason in [(b"Content-Type: text/html", "Content-Type"),
+                                (b"Content-Type: text/javascript", "Service-Worker-Allowed")]:
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, reason):
+                previous.write_bytes(b"HTTP/2 200\r\n" + invalid + b"\r\n\r\n")
+                verify_scripts(self.published, self.responses)
+
+    def run_script_probe(self, previous="", stale_url=""):
+        if os.name != "posix" or not shutil.which("sha256sum"):
+            self.skipTest("Production uses sh and sha256sum")
         script = Path(__file__).with_name("verify-production.sh")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -133,17 +145,19 @@ class ScriptResponseTests(unittest.TestCase):
                 (root / tool).symlink_to(shutil.which(tool))
             for tool in ("git", "sudo", "python3"):
                 (root / tool).symlink_to(shutil.which("true"))
-            asset = root / "wwwroot/js/icons.js"
-            asset.parent.mkdir(parents=True)
-            asset.write_bytes(b"current")
-            version = hashlib.sha256(asset.read_bytes()).hexdigest()[:16]
-            browser_url = f"https://longevityworldcup.com/js/icons.js?v={version}"
+            assets = root / "wwwroot/js"
+            assets.mkdir(parents=True)
+            for name in ("icons.js", "web-push-worker.js"):
+                (assets / name).write_bytes(b"current")
             curl = root / "curl"
             curl.write_text(r"""#!/bin/sh
 set -eu
 body=current
 while [ "$#" -gt 0 ]; do
-  if [ "$1" = "$BROWSER_URL" ]; then body=$CACHED; fi
+  case "$1" in
+    https://*/js/*|"Service-Worker: script"|"Cache-Control: max-age=0") printf '%s\n' "$1" >> "$REQUESTS" ;;
+  esac
+  if [ "$1" = "$STALE_URL" ]; then body=stale; fi
   if [ "$1" = "-o" ]; then output=$2; fi
   shift
 done
@@ -151,16 +165,35 @@ printf '%s' "$body" > "$output"
 printf '200'
 """)
             curl.chmod(0o700)
-            for cached in ("current", "stale"):
-                with self.subTest(cached=cached), tempfile.TemporaryDirectory(dir=root) as work:
-                    result = subprocess.run(["/bin/sh", script, SHA, work, root, root], timeout=10,
-                                            env=dict(PATH=directory, BROWSER_URL=browser_url, CACHED=cached),
-                                            capture_output=True, text=True)
-                    if cached == "current":
-                        self.assertEqual(0, result.returncode, result.stderr)
-                    else:
-                        self.assertNotEqual(0, result.returncode)
-                        self.assertIn("content differs from the verified artifact: icons.js", result.stderr)
+            requests = root / "requests"
+            result = subprocess.run(["/bin/sh", script, SHA, root, root, root, previous], timeout=10,
+                                    env=dict(PATH=directory, STALE_URL=stale_url, REQUESTS=str(requests)),
+                                    capture_output=True, text=True)
+            return result, requests.read_text().splitlines()
+
+    def test_script_checksum_uses_the_same_cache_key_as_the_rendered_page(self):
+        version = hashlib.sha256(b"current").hexdigest()[:16]
+        browser_url = f"https://longevityworldcup.com/js/icons.js?v={version}"
+        result, _ = self.run_script_probe(stale_url=browser_url)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("content differs from the verified artifact: icons.js", result.stderr)
+
+    def test_existing_registrations_must_receive_current_bytes_at_the_previous_worker_url(self):
+        current = hashlib.sha256(b"current").hexdigest()[:16]
+        previous = hashlib.sha256(b"stale").hexdigest()[:16]
+        worker = "https://longevityworldcup.com/js/web-push-worker.js?v="
+        for version in ("", current, previous):
+            with self.subTest(version=version):
+                result, requests = self.run_script_probe(version)
+                self.assertEqual(0, result.returncode, result.stderr)
+                expected = [f"https://longevityworldcup.com/js/icons.js?v={current}", worker + current]
+                if version == previous:
+                    expected.extend([worker + previous, "Service-Worker: script", "Cache-Control: max-age=0"])
+                self.assertCountEqual(expected, requests)
+
+        result, _ = self.run_script_probe(previous, stale_url=worker + previous)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn(f"web-push-worker.js?v={previous}", result.stderr)
 
 
 class PublicProbeTests(unittest.TestCase):

@@ -28,15 +28,19 @@ def header_values(headers, name):
 
 
 def verify_scripts(published, responses):
-    scripts = list(published.glob("*.js"))
+    scripts = [responses / script.name for script in published.glob("*.js")]
     if not scripts:
         raise ValueError("No published JavaScript to verify")
+    previous = responses / "previous-worker"
+    if previous.is_file():
+        scripts.append(previous)
     for script in scripts:
-        headers = read_headers(responses / script.name)
+        headers = read_headers(script)
         if len(header_values(headers, "Content-Type")) != 1 or headers.get_content_type() not in JAVASCRIPT_TYPES:
             raise ValueError(f"Expected a JavaScript Content-Type for {script.name}")
-        if script.name == "web-push-worker.js" and header_values(headers, "Service-Worker-Allowed") != ["/"]:
-            raise ValueError("Expected Service-Worker-Allowed: / for web-push-worker.js")
+        if (script.name in ("web-push-worker.js", "previous-worker")
+                and header_values(headers, "Service-Worker-Allowed") != ["/"]):
+            raise ValueError(f"Expected Service-Worker-Allowed: / for {script.name}")
 
 
 def tokens(headers, name):

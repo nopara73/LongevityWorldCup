@@ -5,6 +5,7 @@ verified_sha="$1"
 work="$2"
 publish_output="$3"
 deploy_source="$4"
+previous_worker_version="${5:-}"
 
 health_url="https://www.longevityworldcup.com/health"
 headers="$work/probe-headers.txt"
@@ -80,6 +81,26 @@ preflight /api/events GET
 downloaded_script="$work/deployed-script.js"
 script_headers="$work/script-headers"
 mkdir "$script_headers"
+verify_script() {
+  script_key="$1"
+  expected_hash="$2"
+  response_headers="$3"
+  shift 3
+  # Retry a temporary transfer failure before judging the deployed bytes.
+  if ! script_status="$(curl -fsS --max-time 10 --retry 1 --retry-delay 1 --retry-max-time 12 --write-out '%{http_code}' \
+    "https://longevityworldcup.com/js/$script_key" "$@" \
+    -D "$response_headers" -o "$downloaded_script")" || [ "$script_status" != 200 ]; then
+    echo "Could not download deployed script: $script_key (HTTP $script_status)" >&2
+    exit 1
+  fi
+  actual_hash="$(sha256sum "$downloaded_script")"
+  actual_hash="${actual_hash%% *}"
+  if [ "$expected_hash" != "$actual_hash" ]; then
+    echo "Deployed script content differs from the verified artifact: $script_key" >&2
+    exit 1
+  fi
+}
+
 for script_path in "$publish_output"/wwwroot/js/*.js; do
   script_name="$(basename "$script_path")"
   expected_hash="$(sha256sum "$script_path")"
@@ -87,18 +108,14 @@ for script_path in "$publish_output"/wwwroot/js/*.js; do
   # Match AssetVersionProvider and browser imports. A commit-only query or
   # another host can bypass a stale cached response on the public site.
   version="$(printf '%.16s' "$expected_hash")"
-  # Retry a temporary transfer failure before judging the deployed bytes.
-  if ! script_status="$(curl -fsS --max-time 10 --retry 1 --retry-delay 1 --retry-max-time 12 --write-out '%{http_code}' \
-    "https://longevityworldcup.com/js/$script_name?v=$version" \
-    -D "$script_headers/$script_name" -o "$downloaded_script")" || [ "$script_status" != 200 ]; then
-    echo "Could not download deployed script: $script_name (HTTP $script_status)" >&2
-    exit 1
-  fi
-  actual_hash="$(sha256sum "$downloaded_script")"
-  actual_hash="${actual_hash%% *}"
-  if [ "$expected_hash" != "$actual_hash" ]; then
-    echo "Deployed script content differs from the verified artifact: $script_name" >&2
-    exit 1
+  verify_script "$script_name?v=$version" "$expected_hash" "$script_headers/$script_name"
+
+  # updateViaCache: none revalidates the installed URL. A fresh versioned
+  # URL can succeed while the edge still serves old bytes to subscribers.
+  if [ "$script_name" = web-push-worker.js ] && [ -n "$previous_worker_version" ] &&
+     [ "$previous_worker_version" != "$version" ]; then
+    verify_script "$script_name?v=$previous_worker_version" "$expected_hash" "$script_headers/previous-worker" \
+      -H "Service-Worker: script" -H "Cache-Control: max-age=0"
   fi
 done
 rm -f "$downloaded_script"
