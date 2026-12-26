@@ -231,13 +231,17 @@ function mountGmaDial() {
     document.getElementById('modalProfilePic').after(gmaDial);
 }
 
+function gmaEntryAge() {
+    return /^\d{0,3}$/.test(gmaEntry.value) ? Number(gmaEntry.value) : NaN;
+}
+
 function syncRange(source) {
     if (!source) mountGmaDial();
     // Zero parks the thumb before the first year. Never let a range input
     // silently clamp a typed, out-of-range number to a submittable age.
     const typing = source === gmaEntry;
     if (typing) {
-        const age = Number(gmaEntry.value);
+        const age = gmaEntryAge();
         gmaRange.value = age >= 1 && age <= +gmaRange.max ? String(age) : '0';
     }
     const value = gmaRange.valueAsNumber;
@@ -254,7 +258,7 @@ function syncRange(source) {
     if (gmaDialHand) gmaDialHand.hidden = !value;
     gmaRange.dataset.visualAge = String(value);
     gmaBubble.dataset.age = String(value);
-    gmaNumber.value = gmaEntry.value || '?';
+    gmaNumber.value = /^\d{1,3}$/.test(gmaEntry.value) ? gmaEntry.value : '?';
 
     if (!source || !value) {
         // The reveal can leave explicit positions behind. A fresh round follows the native thumb again.
@@ -340,9 +344,11 @@ gmaRange.addEventListener('pointerup', event => {
 });
 
 function normalizeGmaDigits(text) {
+    // Accept spacing and direction marks around an age, never between digits.
+    const digits = text.match(/^[\s\p{Bidi_Control}]*(\p{Decimal_Number}{1,3})[\s\p{Bidi_Control}]*$/u)?.[1];
     // Decimal digits are encoded in ordered sets of ten. Adjacent sets (such
     // as mathematical digits) share a run. Don't convert other numbers like ½.
-    return text.replace(/\p{Decimal_Number}/gu, digit => {
+    return digits?.replace(/\p{Decimal_Number}/gu, digit => {
         if (/\d/.test(digit)) return digit;
         const code = digit.codePointAt(0);
         let first = code;
@@ -351,12 +357,14 @@ function normalizeGmaDigits(text) {
     });
 }
 
-function insertGmaDigits(text, replace) {
-    const start = replace ? 0 : gmaEntry.selectionStart;
-    const end = replace ? gmaEntry.value.length : gmaEntry.selectionEnd;
-    const room = gmaEntry.maxLength - (gmaEntry.value.length - (end - start));
-    // Collapse the selection even when the new first digit matches the old one.
-    gmaEntry.setRangeText(normalizeGmaDigits(text).slice(0, room), start, end, 'end');
+function insertGmaDigits(digits, replace) {
+    if (replace) gmaEntry.select();
+    // A native text insertion preserves undo and advances the caret even
+    // when the first digit matches the selected guess.
+    try {
+        if (document.activeElement === gmaEntry && document.execCommand('insertText', false, digits)) return;
+    } catch { /* Use the input's editing API when the command isn't supported. */ }
+    gmaEntry.setRangeText(digits, gmaEntry.selectionStart, gmaEntry.selectionEnd, 'end');
     syncRange(gmaEntry);
 }
 
@@ -369,13 +377,14 @@ gmaEntry.addEventListener('focus', () => {
     gmaEntry.select();
 });
 gmaEntry.addEventListener('beforeinput', event => {
-    // Normalize before maxlength can split a digit made of two UTF-16 units.
-    if (event.cancelable && !event.isComposing && /^\p{Decimal_Number}{1,3}$/u.test(event.data)
-        && (gmaReplaceEntry || /\D/.test(event.data))) {
-        event.preventDefault();
-        insertGmaDigits(event.data, gmaReplaceEntry);
-    }
+    const replace = gmaReplaceEntry;
     gmaReplaceEntry = false;
+    if (!event.cancelable || event.isComposing || !event.data) return;
+    const digits = normalizeGmaDigits(event.data);
+    if (digits && (replace || digits !== event.data)) {
+        event.preventDefault();
+        insertGmaDigits(digits, replace);
+    }
 });
 function readGmaEntry(event) {
     gmaReplaceEntry = false;
@@ -384,7 +393,12 @@ function readGmaEntry(event) {
         gmaSubmitBtn.disabled = true;
         return;
     }
-    gmaEntry.value = normalizeGmaDigits(gmaEntry.value).replace(/\D/g, '').slice(0, 3);
+    // Validate the entire edit, including completed IME input. Native maxlength
+    // can truncate a pasted age or split a digit before this point.
+    const digits = normalizeGmaDigits(gmaEntry.value);
+    // Keep a typed separator in place so typing "3 5" cannot produce 35.
+    const separator = event.data && /^[\s\p{Bidi_Control}]+$/u.test(event.data);
+    if (digits && digits !== gmaEntry.value && !separator) gmaEntry.value = digits;
     syncRange(gmaEntry);
 }
 gmaEntry.addEventListener('input', readGmaEntry);
@@ -405,12 +419,13 @@ modalContent.addEventListener('keydown', event => {
         event.preventDefault();
         focusGmaControl(gmaEntry);
         gmaReplaceEntry = false;
-        insertGmaDigits(event.key, true);
+        insertGmaDigits(normalizeGmaDigits(event.key), true);
     } else if (event.target === gmaEntry && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
         event.preventDefault();
         // Invalid input parks the slider at zero. Step from the typed number
         // and only correct an out-of-range guess in the requested direction.
-        const age = Number(gmaEntry.value);
+        const age = gmaEntryAge();
+        if (!Number.isFinite(age)) return;
         const up = event.key === 'ArrowUp';
         if (gmaEntry.value && (up ? age > +gmaRange.max : age < 1)) return;
         gmaRange.value = String(Math.max(1, age + (up ? 1 : -1)));

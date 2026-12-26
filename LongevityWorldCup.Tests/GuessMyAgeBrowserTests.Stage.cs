@@ -167,6 +167,52 @@ public sealed class GuessMyAgeStageBrowserTests(
     }
 
     [Fact]
+    public async Task GuessStage_InsertingTextCannotSilentlyChangeTheAge()
+    {
+        await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
+        {
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce,
+            ViewportSize = new() { Width = 390, Height = 844 }
+        });
+        var page = await OpenInputRoundAsync(context);
+        var entry = page.Locator("#gmaEntry");
+        var slider = page.Locator("#gmaRange");
+        var submit = page.Locator("#guessAgeContainer .gma-btn--primary");
+        await entry.TapAsync();
+        await page.Keyboard.InsertTextAsync("\u200f ١٢٧ \u200f");
+        await Assertions.Expect(entry).ToHaveValueAsync("127");
+        await Assertions.Expect(slider).ToHaveValueAsync("127");
+
+        // IME commits can skip cancelable beforeinput and be shortened by maxlength.
+        var cdp = await context.NewCDPSessionAsync(page);
+        await entry.SelectTextAsync();
+        await cdp.SendAsync("Input.imeSetComposition", new()
+        {
+            ["text"] = "１２３４", ["selectionStart"] = 4, ["selectionEnd"] = 4
+        });
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+        await cdp.SendAsync("Input.insertText", new() { ["text"] = "１２３４" });
+        await Assertions.Expect(slider).ToHaveValueAsync("0");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+        await page.Keyboard.PressAsync("Backspace");
+        await Assertions.Expect(entry).ToHaveValueAsync("123");
+        await Assertions.Expect(slider).ToHaveValueAsync("123");
+
+        foreach (var text in new[] { "1234", "3,5", "-12" })
+        {
+            await entry.SelectTextAsync();
+            await page.Keyboard.InsertTextAsync(text);
+            await Assertions.Expect(entry).ToHaveAttributeAsync("aria-invalid", "true");
+            await Assertions.Expect(slider).ToHaveValueAsync("0");
+            await Assertions.Expect(submit).ToBeDisabledAsync();
+        }
+        await entry.SelectTextAsync();
+        await page.Keyboard.InsertTextAsync(" 105 ");
+        await Assertions.Expect(slider).ToHaveValueAsync("105");
+        await Assertions.Expect(submit).ToBeEnabledAsync();
+    }
+
+    [Fact]
     public async Task GuessStage_MobileDecimalDigitsKeepTheirValueThroughCorrectionAndSubmit()
     {
         await using var context = await AestheticSystemBrowserTests.NewContextAsync(Browser, App, new()
