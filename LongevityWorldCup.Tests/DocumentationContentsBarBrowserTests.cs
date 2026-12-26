@@ -269,6 +269,80 @@ public sealed class DocumentationContentsBarBrowserTests(
     }
 
     [Fact]
+    public async Task ContentsBar_PinchZoomKeepsKeyboardFocusThroughDismissalAndNavigation()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 },
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        await NavigateAndSettleAsync(page, "/privacy#storage-and-retention");
+        var toggle = page.Locator(".documentation-nav-toggle");
+        await toggle.TapAsync();
+        var readingPosition = await page.EvaluateAsync<double>("scrollY");
+        await page.Keyboard.PressAsync("End");
+        var last = page.Locator(".documentation-nav a").Last;
+        await Assertions.Expect(last).ToBeFocusedAsync();
+
+        // A pinch changes the visible area without resizing the layout viewport.
+        var session = await context.NewCDPSessionAsync(page);
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 2 });
+        Task FocusInViewAsync() => page.WaitForFunctionAsync("""
+            () => {
+                const r = document.activeElement.getBoundingClientRect();
+                const v = visualViewport;
+                return v.scale >= 1.9 && r.height > 0 && r.top >= v.offsetTop - 1
+                    && r.bottom <= v.offsetTop + v.height + 1;
+            }
+            """);
+        await FocusInViewAsync();
+        await Assertions.Expect(last).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Home");
+        await Assertions.Expect(page.Locator(".documentation-nav a").First).ToBeFocusedAsync();
+        await FocusInViewAsync();
+        await page.Keyboard.PressAsync("End");
+        await Assertions.Expect(last).ToBeFocusedAsync();
+        await FocusInViewAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(toggle).ToBeFocusedAsync();
+        await FocusInViewAsync();
+        Assert.Equal(readingPosition, await page.EvaluateAsync<double>("scrollY"));
+
+        // Reopen at higher magnification. The start of the title, including
+        // a wrapped first line, should be visible when focus leaves the list.
+        await page.EvaluateAsync("document.documentElement.style.fontSize = '200%'");
+        await page.Keyboard.PressAsync("Enter");
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 4 });
+        await page.Keyboard.PressAsync("Home");
+        await page.Keyboard.PressAsync("ArrowDown");
+        await page.Keyboard.PressAsync("Enter");
+
+        Task FirstLineInViewAsync() => page.WaitForFunctionAsync("""
+            () => {
+                const text = document.createRange();
+                text.selectNodeContents(document.activeElement.querySelector('.documentation-chapter-title'));
+                const first = text.getClientRects()[0];
+                const v = visualViewport;
+                return v.scale >= 3.9 && first.left >= v.offsetLeft - 1 && first.left < v.offsetLeft + v.width
+                    && first.top >= v.offsetTop - 1 && first.bottom <= v.offsetTop + v.height + 1;
+            }
+            """);
+        var selected = page.Locator("#what-data-is-used");
+        await Assertions.Expect(selected).ToBeFocusedAsync();
+        await FirstLineInViewAsync();
+
+        await toggle.FocusAsync();
+        await page.Keyboard.PressAsync("Enter");
+        await page.Keyboard.PressAsync("Home");
+        await page.Keyboard.PressAsync("Enter");
+        await Assertions.Expect(page.Locator("#who-we-are")).ToBeFocusedAsync();
+        await page.GoBackAsync(new() { WaitUntil = WaitUntilState.Commit });
+        await Assertions.Expect(selected).ToBeFocusedAsync();
+        await FirstLineInViewAsync();
+    }
+
+    [Fact]
     public async Task ContentsBar_RotatingAnOpenListKeepsTheLinksAndDismissalInReach()
     {
         await using var context = await NewContextAsync(Browser, App, new()
