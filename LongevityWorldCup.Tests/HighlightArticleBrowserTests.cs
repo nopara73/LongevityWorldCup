@@ -17,6 +17,31 @@ public sealed class HighlightArticleBrowserTests(
     protected override bool UseIsolatedApplicationPerTest => true;
 
     [Fact]
+    public async Task ClippedHighlightAddress_LeavesTheDistinctEndOfEachTitleReadable()
+    {
+        var events = App.Services.GetRequiredService<EventDataService>();
+        const string prefix = "LWC announcements are now on ";
+        events.CreateCustomEvent(prefix + "Reddit", "");
+        events.CreateCustomEvent(prefix + "Telegram", "");
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 320, Height = 640 },
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        var response = await page.GotoAsync("/highlights/lwc-announcements-are-now-on");
+        Assert.Equal(404, response?.Status);
+        var names = page.Locator(".not-found-near__name");
+        await Assertions.Expect(names).ToHaveCountAsync(2);
+        await page.EvaluateAsync("() => document.fonts.ready");
+        Assert.True(await names.EvaluateAllAsync<bool>("""
+            labels => labels.every(label => label.scrollHeight <= label.clientHeight + 1
+                && label.scrollWidth <= label.clientWidth + 1)
+                && document.documentElement.scrollWidth <= document.documentElement.clientWidth
+            """));
+    }
+
+    [Fact]
     public async Task ComparisonInHeadline_KeepsTheFeedAndArticleReadable()
     {
         const string title = "Team results > 100 points & < 200 points";
