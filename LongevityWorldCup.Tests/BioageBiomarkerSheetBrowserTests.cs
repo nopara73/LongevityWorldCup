@@ -80,6 +80,7 @@ public sealed class BioageBiomarkerSheetBrowserTests(
                     if (nameRect.width < 20) issues.push(`${name}: name is squeezed away`);
                     if (nameRect.left < headerRect.left - 1 || nameRect.right > headerRect.right + 1) issues.push(`${name}: name is clipped`);
                     if (markerRect.left < headerRect.left - 1 || markerRect.right > headerRect.right + 1) issues.push(`${name}: completion marker is clipped`);
+                    if (input.value || !input.placeholder.startsWith("e.g. ")) issues.push(`${name}: expected an empty field with a labeled example`);
                     if (!fits(input, input.value || input.placeholder)) issues.push(`${name}: value text is clipped`);
                     const unit = card.querySelector('select');
                     if (unit.getBoundingClientRect().width) {

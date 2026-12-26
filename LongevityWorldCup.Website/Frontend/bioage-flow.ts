@@ -1190,7 +1190,7 @@ interface Window {
         if (example) {
             const saved = drawForInput(input)?.[keyByInput.get(input.id)!] !== undefined;
             const prefix = submittedExample ? (saved ? 'Saved' : 'Last') : 'e.g.';
-            input.placeholder = isUpdateMode() ? `${prefix} ${example}` : example;
+            input.placeholder = `${prefix} ${example}`;
         } else {
             input.removeAttribute('placeholder');
         }
