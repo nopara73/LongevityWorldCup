@@ -931,6 +931,7 @@ select:focus-visible,
     height: 28px;
     display: grid;
     place-items: center;
+    line-height: 1;
     border-radius: 50%;
     background: var(--cyan-soft);
     color: var(--cyan);
@@ -947,7 +948,7 @@ select:focus-visible,
     border-color: var(--cyan);
 }
 
-.decision-body { display: grid; gap: 7px; min-width: 0; }
+.decision-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; min-width: 0; }
 
 .decision-head {
     display: flex;
@@ -959,6 +960,7 @@ select:focus-visible,
 
 .decision-title { font-size: 15px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
 .decision-head .severity { flex: none; }
+.decision-head, .decision-evidence, .decision-reasoning { overflow-wrap: anywhere; }
 
 /* Evidence is the claim the card makes, so it reads first and in full ink. */
 .decision-evidence {
@@ -1032,7 +1034,7 @@ select:focus-visible,
 .investigation-row .decision-rank { width: 22px; height: 22px; font-size: 12px; }
 .investigation-row .decision-rank:empty { background: none; box-shadow: inset 0 0 0 1px var(--line-strong); }
 .investigation-row strong { font-size: 13.5px; line-height: 1.3; overflow-wrap: anywhere; }
-.investigation-row em { color: var(--cyan); font-size: 12px; font-style: normal; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.investigation-row em { overflow-wrap: anywhere; color: var(--cyan); font-size: 12px; font-style: normal; font-variant-numeric: tabular-nums; }
 .investigation-row > span:not([class]) { grid-column: 2 / -1; color: var(--muted); font-size: 12.5px; line-height: 1.4; overflow-wrap: anywhere; }
 
 .investigation-meter,
@@ -1090,13 +1092,19 @@ select:focus-visible,
 .segment-row > span:nth-child(2) { grid-area: sessions; }
 .segment-row > span:nth-child(3) { grid-area: friction; color: var(--text); }
 .segment-row > span:nth-child(4) { grid-area: delta; }
-.segment-row > .segment-meter { grid-area: meter; align-self: start; margin-top: 3px; }
+.segment-row > .segment-meter {
+    grid-area: meter;
+    align-self: start;
+    height: 12px;
+    padding-block: 4px;
+    background-clip: content-box;
+}
 .segment-row.high .segment-meter > i { background: var(--red); }
 .segment-row.med .segment-meter > i { background: var(--amber); }
 .segment-meter > b {
     position: absolute;
-    top: -4px;
-    bottom: -4px;
+    top: 0;
+    bottom: 0;
     width: 2px;
     margin-left: -1px;
     border-radius: 1px;
@@ -1120,7 +1128,7 @@ select:focus-visible,
 .trend-track::before {
     content: "";
     position: absolute;
-    inset: 4px 0 auto;
+    inset: 4px 6px auto;
     height: 2px;
     border-radius: 1px;
     background: rgba(255, 255, 255, 0.08);
@@ -1141,8 +1149,8 @@ select:focus-visible,
     margin-left: -5px;
     border-radius: 50%;
 }
-.trend-was { background: var(--panel); box-shadow: inset 0 0 0 2px var(--dim); }
-.trend-now { background: var(--cyan); box-shadow: 0 0 0 2px var(--panel); }
+.trend-was { background: var(--panel); box-shadow: 0 0 0 2px var(--dim); }
+.trend-now { background: var(--cyan); box-shadow: 0 0 0 1px var(--panel); }
 .trend-row.high .trend-now, .trend-row.high .trend-track > i { background: var(--red); }
 .trend-row.med .trend-now, .trend-row.med .trend-track > i { background: var(--amber); }
 .trend-row.good .trend-now, .trend-row.good .trend-track > i { background: var(--green); }
@@ -1155,6 +1163,7 @@ select:focus-visible,
 }
 
 .metric-tile {
+    grid-template-columns: minmax(0, 1fr);
     min-height: 104px;
     padding: 12px 14px;
     display: grid;
@@ -1176,12 +1185,14 @@ select:focus-visible,
 .metric-value {
     font-size: 28px;
     font-weight: 400;
-    line-height: 1;
+    line-height: 1.25;
     font-variant-numeric: tabular-nums;
 }
 
 .metric-footer {
     display: flex;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
     justify-content: space-between;
     align-items: end;
     gap: 8px;
@@ -1461,7 +1472,7 @@ select:focus-visible,
 @media (max-width: 900px) {
     .stats-header { grid-template-columns: 1fr; }
     .stats-controls { justify-content: stretch; }
-    .stats-controls label { flex: 1 1 140px; }
+    .stats-controls label { flex: 1 1 140px; min-width: min-content; }
     .stats-controls .stats-button { flex: 1 1 120px; }
     .ai-breakdowns { grid-template-columns: 1fr; }
 }
@@ -1494,7 +1505,7 @@ select:focus-visible,
     .data-quality-strip { grid-template-columns: 1fr; }
     .traffic-metrics:has([data-wide-value="true"]) { grid-template-columns: minmax(0, 1fr); }
     .traffic-metrics:has([data-wide-value="true"]) .traffic-metric + .traffic-metric { border-left: 0; border-top: 1px solid var(--line); }
-    .outcome-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .outcome-strip { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5em), 1fr)); }
     .detail-sections { grid-template-columns: minmax(0, 1fr); }
 
     .funnel-row {
@@ -1507,6 +1518,9 @@ select:focus-visible,
     .funnel-number { grid-area: number; }
     .funnel-rate { grid-area: rate; }
     .funnel-drop { grid-area: drop; }
+
+    .investigation-row { grid-template-columns: 22px minmax(0, 1fr); }
+    .investigation-row em { grid-column: 2; }
 
     .decision-card { grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding: 12px 12px 13px 14px; }
     .decision-card .decision-rank { width: 24px; height: 24px; font-size: 12px; }
@@ -1557,6 +1571,9 @@ select:focus-visible,
 
 @media (max-width: 360px) {
     .stats-controls { grid-template-columns: 1fr; }
+    .decision-body, .decision-head { display: contents; }
+    .decision-head .severity { grid-row: 1; grid-column: 2; justify-self: end; }
+    .decision-title, .decision-evidence, .decision-reasoning { grid-column: 1 / -1; }
     .traffic-metrics { grid-template-columns: 1fr; }
     .traffic-metric + .traffic-metric { border-left: 0; border-top: 1px solid var(--line); }
 }
@@ -1573,8 +1590,9 @@ select:focus-visible,
     .stats-diagnostic-tabs { margin-right: 0; padding-right: 0; }
     .stats-diagnostics-toggle { max-width: 100%; white-space: normal; }
     .outcome-strip, .summary-grid, .ai-stages { grid-template-columns: minmax(0, 1fr); }
-    .metric-footer { flex-wrap: wrap; }
-    .decision-card { padding: 10px 8px; }
+    .stats-controls select { padding-inline: 4px 20px; background-position: right 9px top 50%, right 4px top 50%; }
+    .decision-card, .investigation-row { padding: 10px 8px; }
+    .investigation-row > :not(.decision-rank) { grid-column: 1 / -1; }
     .traffic-ranked-row { grid-template-columns: minmax(0, 1fr) auto; }
     .traffic-ranked-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
     .traffic-ranked-row > span:last-child { grid-column: 2; grid-row: 1; }
