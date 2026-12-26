@@ -247,8 +247,10 @@ function gmaEntryAge() {
 }
 
 let gmaEntryHasHistory = false;
+let gmaCorrection = null;
 function resetGmaEntryHistory() {
     gmaEntryHasHistory = false;
+    gmaCorrection = null;
     gmaBubble.append(gmaEntry);
 }
 
@@ -537,6 +539,33 @@ function isGmaCompositionKey(event) {
     return event.isComposing || event.keyCode === 229;
 }
 
+function normalizeGmaCorrection(event) {
+    const { value, selectionStart, selectionEnd } = gmaEntry;
+    const back = event.inputType === 'deleteContentBackward';
+    const forward = event.inputType === 'deleteContentForward';
+    if ((!back && !forward && !event.data) || !/\P{ASCII}/u.test(value)) return false;
+    // A deletion or replacement can turn an invalid entry into localized
+    // digits. Convert them as part of this edit so Undo restores the original.
+    let left = value.slice(0, selectionStart);
+    let right = value.slice(selectionEnd);
+    if (selectionStart === selectionEnd) {
+        if (back) left = left.replace(/.$/u, '');
+        if (forward) right = right.replace(/^./u, '');
+    }
+    left += event.data || '';
+    const raw = left + right;
+    if (raw === value || !/^\p{Decimal_Number}{1,3}$/u.test(raw)) return false;
+    const digits = normalizeGmaDigits(raw);
+    if (digits === raw) return false;
+    event.preventDefault();
+    insertGmaDigits(digits, true);
+    // A whole-field replacement leaves Redo's caret at the end.
+    const caret = Array.from(left).length;
+    gmaEntry.setSelectionRange(caret, caret);
+    gmaCorrection = caret < digits.length ? { digits, caret } : null;
+    return true;
+}
+
 // Mobile WebKit may collapse the selection after a tap. The first digit
 // replaces the old guess unless the player explicitly moved the caret.
 let gmaReplaceEntry = false;
@@ -557,7 +586,9 @@ gmaEntry.addEventListener('focus', () => {
 gmaEntry.addEventListener('beforeinput', event => {
     const replace = gmaReplaceEntry;
     gmaReplaceEntry = false;
-    if (!event.cancelable || event.isComposing || !event.data) return;
+    if (!event.cancelable || event.isComposing) return;
+    if (!replace && normalizeGmaCorrection(event)) return;
+    if (!event.data) return;
     const digits = normalizeGmaDigits(event.data);
     if (digits && (replace || digits !== event.data)) {
         // Trimming a fragment can join separate numbers. Leave an invalid
@@ -585,6 +616,9 @@ function readGmaEntry(event) {
     const prior = gmaComposition;
     gmaComposition = null;
     const raw = gmaEntry.value;
+    if (event.inputType === 'historyRedo' && gmaCorrection?.digits === raw)
+        gmaEntry.setSelectionRange(gmaCorrection.caret, gmaCorrection.caret);
+    if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') gmaCorrection = null;
     const digits = normalizeGmaDigits(raw);
     // Keep a typed separator in place so typing "3 5" cannot produce 35.
     const separator = event.data && /^[\s\p{Bidi_Control}]+$/u.test(event.data);

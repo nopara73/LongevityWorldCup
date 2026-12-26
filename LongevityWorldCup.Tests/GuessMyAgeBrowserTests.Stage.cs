@@ -210,6 +210,20 @@ public sealed class GuessMyAgeStageBrowserTests(
         await Assertions.Expect(entry).ToHaveValueAsync("17");
         await page.Keyboard.PressAsync("2");
         await Assertions.Expect(page.Locator("#gmaRange")).ToHaveValueAsync("127");
+
+        // After Redo the caret belongs between the digits. Typing at the end
+        // would silently turn 120 into 102.
+        await entry.SelectTextAsync();
+        await page.Keyboard.InsertTextAsync("１ ０");
+        await page.Keyboard.PressAsync("ArrowLeft");
+        await page.Keyboard.PressAsync("Backspace");
+        await Assertions.Expect(entry).ToHaveValueAsync("10");
+        await page.Keyboard.PressAsync("Control+z");
+        await Assertions.Expect(entry).ToHaveValueAsync("１ ０");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+        await page.Keyboard.PressAsync("Control+y");
+        await page.Keyboard.PressAsync("2");
+        await Assertions.Expect(page.Locator("#gmaRange")).ToHaveValueAsync("120");
         await Assertions.Expect(page.Locator("#other-draft")).ToHaveValueAsync("draft");
     }
 
@@ -438,6 +452,13 @@ public sealed class GuessMyAgeStageBrowserTests(
         await Assertions.Expect(slider).ToHaveValueAsync("0");
         await Assertions.Expect(submit).ToBeDisabledAsync();
         await page.Keyboard.PressAsync("Backspace");
+        await Assertions.Expect(entry).ToHaveValueAsync("123");
+        await Assertions.Expect(slider).ToHaveValueAsync("123");
+        // Undo the correction, including the change from full-width digits.
+        await page.Keyboard.PressAsync("Control+z");
+        await Assertions.Expect(entry).ToHaveValueAsync("１２３４");
+        await Assertions.Expect(submit).ToBeDisabledAsync();
+        await page.Keyboard.PressAsync("Control+y");
         await Assertions.Expect(entry).ToHaveValueAsync("123");
         await Assertions.Expect(slider).ToHaveValueAsync("123");
 
