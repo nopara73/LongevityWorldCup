@@ -2620,7 +2620,28 @@ function resetAthleteEventsFrame(athleteSlug) {
     return freshFrame;
 }
 
+// Fetch the catalog only after a visitor opens a profile. A slow response
+// must never decorate a different athlete after paging or closing.
+let removeStoryRing;
+async function attachStoryRing(athletes, slug, requestId) {
+    try {
+        const media = await import(leaderboardPageAssets.media);
+        const stories = await media.loadStories(leaderboardPageAssets, athletes);
+        if (requestId !== currentAthleteModalRequestId) return;
+        removeStoryRing = media.mountProfile(modal, stories, slug);
+    } catch (error) {
+        console.warn('Athlete media unavailable', error);
+    }
+}
+
+function clearStoryRing() {
+    removeStoryRing?.();
+    removeStoryRing = null;
+}
+modal.addEventListener('athlete-dialog-closing', clearStoryRing);
+
 function resetModalForLoading(athleteSlug, allowPaging = false) {
+    clearStoryRing();
     const modalContent = runtimeRoot.querySelector('.modal-content');
     if (!modalContent) return null;
     // A direct profile is already readable while its directory loads. Keep
@@ -7029,6 +7050,7 @@ function fetchFullAthleteData(athleteNameText, athleteData, options) {
                 history.replaceState({ ...history.state, modal: 'details', athlete: athleteSlug }, '', window.location.href);
             }
 
+            if (!athleteData.archivedProfile) attachStoryRing(athletes, fullAthleteData.AthleteSlug, requestId);
             modal.dispatchEvent(new Event('athlete-dialog-ready'));
             if (!modalContent.classList.contains('guess-mode')) preloadAthleteDialogNeighbours();
 

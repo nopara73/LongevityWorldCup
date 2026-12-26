@@ -428,7 +428,7 @@ namespace LongevityWorldCup.Website.Middleware
 
             return IsLeagueRoute(path) || IsFlagRoute(path)
                 || path.ToLowerInvariant() is "/leaderboard/leaderboard.html"
-                    or "/event-board/event-board.html" or "/event-board-embed.html"
+                    or "/event-board/event-board.html" or "/event-board-embed.html" or "/misc-pages/stories.html"
                 ? "window.getSharedAthletes().catch(() => {});"
                 : string.Empty;
         }
@@ -1197,6 +1197,16 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                     "Highlights",
                     noCardDescription,
                     BuildPageOgImageUrl("events", defaultOgImage)
+                ),
+                "/stories" => new SeoMeta(
+                    canonicalPath,
+                    "Watch, listen to and read stories by, with and about Longevity World Cup athletes.",
+                    "index, follow",
+                    canonicalUrl,
+                    "Athlete media | Longevity World Cup",
+                    "Athlete media",
+                    noCardDescription,
+                    defaultOgImage
                 ),
                 "/media" => new SeoMeta(
                     canonicalPath,
@@ -2070,6 +2080,7 @@ $@"<div id=""{AthleteDialogRuntimeId}""
                 "/leaderboard" => "Leaderboard",
                 "/longevitymaxxing" => "Longevitymaxxing Challenge",
                 "/events" => "Events",
+                "/stories" => "Athlete media",
                 "/media" => "Media",
                 "/about" => "About",
                 "/history" => "History",
