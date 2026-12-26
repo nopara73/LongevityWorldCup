@@ -424,14 +424,20 @@ function insertGmaDigits(digits, replace) {
 // Listen during the round because beforeinput fires on the history target.
 function keepGmaHistoryInGame(event) {
     if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') return;
-    if (modalContent.contains(document.activeElement) && (event.target !== gmaEntry || gmaEntry.disabled))
-        event.preventDefault();
+    if (event.target === gmaEntry && !gmaEntry.disabled) return;
+    const focus = document.activeElement;
+    // Tab can move to the dialog itself while the controls are disabled.
+    if (focus === document.body || modalContent.closest('#detailsModal').contains(focus)) event.preventDefault();
 }
 
 // Mobile WebKit may collapse the selection after a tap. The first digit
 // replaces the old guess unless the player explicitly moved the caret.
 let gmaReplaceEntry = false;
 gmaEntry.addEventListener('pointerdown', () => { gmaReplaceEntry = false; });
+gmaEntry.addEventListener('keydown', event => {
+    // Word and line navigation also moves the caret with Ctrl, Option or Command.
+    if (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End') gmaReplaceEntry = false;
+});
 gmaEntry.addEventListener('focus', () => {
     gmaReplaceEntry = !!gmaEntry.value;
     gmaEntry.select();
@@ -471,7 +477,6 @@ modalContent.addEventListener('keydown', event => {
         return;
     }
     if (!gmaSliderWrap.contains(event.target)) return;
-    if (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End') gmaReplaceEntry = false;
     if (event.key === 'Enter') {
         event.preventDefault();
         gmaSubmitBtn.click();

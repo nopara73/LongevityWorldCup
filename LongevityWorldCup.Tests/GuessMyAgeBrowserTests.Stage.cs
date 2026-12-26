@@ -173,6 +173,11 @@ public sealed class GuessMyAgeStageBrowserTests(
         await Assertions.Expect(entry).ToHaveValueAsync("");
         await Assertions.Expect(submit).ToBeDisabledAsync();
 
+        // Tapping outside the inputs can leave the dialog itself focused.
+        await page.Locator("#gmaHeading").ClickAsync();
+        await page.Keyboard.PressAsync("Control+z");
+        await Assertions.Expect(page.Locator("#other-draft")).ToHaveValueAsync("draft");
+        await entry.FocusAsync();
         await page.Keyboard.InsertTextAsync("37");
         await page.Keyboard.PressAsync("Control+z");
         await Assertions.Expect(submit).ToBeDisabledAsync();
@@ -209,6 +214,18 @@ public sealed class GuessMyAgeStageBrowserTests(
         await page.Keyboard.PressAsync("ArrowUp");
         await Assertions.Expect(entry).ToHaveValueAsync("1");
         await Assertions.Expect(entry).ToBeFocusedAsync();
+
+        // Move the caret after Tab selects the age, then insert at each end.
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.PressAsync("Control+ArrowRight");
+        await page.Keyboard.TypeAsync("2");
+        await Assertions.Expect(entry).ToHaveValueAsync("12");
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.PressAsync("Control+ArrowLeft");
+        await page.Keyboard.TypeAsync("1");
+        await Assertions.Expect(page.Locator("#gmaRange")).ToHaveValueAsync("112");
     }
 
     [Fact]
