@@ -546,10 +546,18 @@ function readGmaEntry(event) {
     }
     // Validate the entire edit, including completed IME input. Native maxlength
     // can truncate a pasted age or split a digit before this point.
-    const digits = normalizeGmaDigits(gmaEntry.value);
+    const raw = gmaEntry.value;
+    const digits = normalizeGmaDigits(raw);
     // Keep a typed separator in place so typing "3 5" cannot produce 35.
     const separator = event.data && /^[\s\p{Bidi_Control}]+$/u.test(event.data);
-    if (digits && digits !== gmaEntry.value && !separator) gmaEntry.value = digits;
+    if (digits && digits !== raw && !separator) {
+        // Replacing the value sends the caret to the end. Restore its place
+        // by counting digits, since a single digit can occupy two code units.
+        const offset = index => raw.slice(0, index).match(/\p{Decimal_Number}/gu)?.length || 0;
+        const { selectionStart, selectionEnd, selectionDirection } = gmaEntry;
+        gmaEntry.value = digits;
+        gmaEntry.setSelectionRange(offset(selectionStart), offset(selectionEnd), selectionDirection);
+    }
     syncRange(gmaEntry);
 }
 gmaEntry.addEventListener('input', readGmaEntry);

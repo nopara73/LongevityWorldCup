@@ -382,6 +382,22 @@ public sealed class GuessMyAgeStageBrowserTests(
         await page.Keyboard.InsertTextAsync(" 105 ");
         await Assertions.Expect(slider).ToHaveValueAsync("105");
         await Assertions.Expect(submit).ToBeEnabledAsync();
+
+        // Replace only the first digit with a two-code-unit decimal one.
+        // Continuing at the end would silently change the guess to 102.
+        await entry.SelectTextAsync();
+        await page.Keyboard.InsertTextAsync("70");
+        await page.Keyboard.PressAsync("Home");
+        await page.Keyboard.PressAsync("Shift+ArrowRight");
+        const string one = "𝟙";
+        await cdp.SendAsync("Input.imeSetComposition", new()
+        {
+            ["text"] = one, ["selectionStart"] = one.Length, ["selectionEnd"] = one.Length
+        });
+        await cdp.SendAsync("Input.insertText", new() { ["text"] = one });
+        await page.Keyboard.PressAsync("2");
+        await Assertions.Expect(entry).ToHaveValueAsync("120");
+        await Assertions.Expect(slider).ToHaveValueAsync("120");
     }
 
     [Theory]
