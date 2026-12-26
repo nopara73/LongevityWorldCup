@@ -309,9 +309,24 @@ function showGmaControls() {
     gmaCard.classList.add('gma-controls-ready');
 }
 
+function isGmaMagnified() {
+    return window.visualViewport?.scale > 1;
+}
+
 function revealGmaControl(control) {
-    // Reveal only the focused control so the portrait stays in view whenever it fits.
-    control.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant', container: 'nearest' });
+    // Normally only the dialog scrolls. With pinch zoom the browser must also
+    // pan its visual viewport, and the slider may be much wider than that view.
+    const magnified = isGmaMagnified();
+    const options = {
+        block: 'nearest',
+        inline: 'nearest',
+        behavior: 'instant',
+        container: magnified ? 'all' : 'nearest'
+    };
+    if (magnified && control === gmaRange) {
+        control.scrollIntoView({ ...options, block: 'center' });
+        gmaBubble.scrollIntoView(options);
+    } else control.scrollIntoView(options);
 }
 
 function focusGmaControl(control) {
@@ -344,6 +359,17 @@ function keepGmaFocusInView() {
 const GMA_TAP_SLOP_PX = 10;
 let gmaThumbTap = null;
 let gmaTouchEdit = null;
+
+// Follow keyboard focus and the moving number after native editing, never a drag.
+function followGmaZoomedFocus(event) {
+    const control = event.target;
+    if (gmaTouchEdit || event.isComposing || !isGmaMagnified() || !control.matches(':focus-visible')) return;
+    requestAnimationFrame(() => {
+        if (!gmaTouchEdit && document.activeElement === control) keepGmaFocusInView();
+    });
+}
+gmaCard.addEventListener('focusin', followGmaZoomedFocus);
+gmaCard.addEventListener('input', followGmaZoomedFocus);
 
 // Native sliders can change on first contact, before the browser recognizes
 // a scroll or a second finger. Keep the original entry, even if invalid.
@@ -1631,7 +1657,7 @@ function focusGmaCloseControl() {
         && rect.left >= Math.max(0, viewport.left)
         && rect.right <= Math.min(window.innerWidth, viewport.right);
     if (!isVisible) modalContent.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-    close.focus({ preventScroll: true });
+    close.focus({ preventScroll: !isGmaMagnified() });
 }
 
 function scheduleGmaExit(athleteSlug, profileImageId, presentationGeneration, dwell) {
