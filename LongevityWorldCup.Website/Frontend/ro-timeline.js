@@ -406,13 +406,16 @@
 
         // A wide link may be visible after pinch zoom while its name is offscreen.
         const view = window.visualViewport;
-        if (view?.scale > 1 && event.target.closest('.ro-standings, .ro-actions')) {
+        if (view?.scale > 1 && event.target.matches('a')) {
             const name = event.target.querySelector('.ro-step-name, .ro-row-name');
             const label = name || event.target;
             const box = label.getBoundingClientRect();
             const { left, top, right, bottom } = guideViewport();
             if (box.left >= left && box.right <= right && box.top >= top && box.bottom <= bottom) return;
-            const inline = name && box.width > view.width ? 'start' : 'center';
+            // Centering a wrapped link can show only the gap between lines.
+            // Keep wide buttons centered on their labels.
+            const prose = !event.target.closest('.ro-standings, .ro-actions');
+            const inline = (name || prose) && box.width > view.width ? 'start' : 'center';
             label.scrollIntoView({ block: 'end', inline, behavior: 'instant' });
         }
     });

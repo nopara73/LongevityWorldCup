@@ -279,6 +279,37 @@ public sealed class RejuvenationOlympicsStandingsBrowserTests(
         {
             await Assertions.Expect(page.Locator(".ro-actions a[href='/leaderboard']")).ToBeFocusedAsync();
         }
+        await ExpectFocusedTextInViewAsync(page);
+    }
+
+    [Fact]
+    public async Task Guide_TabShowsRulesAndAnnouncementBeforeTheStandingsAtPinchZoom()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 },
+            IsMobile = true, HasTouch = true, ReducedMotion = ReducedMotion.Reduce
+        });
+        await HoldStandingsAsync(context, Task.CompletedTask);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync("/rejuvenation-olympics");
+        await page.Locator(".ro-lead a").FocusAsync();
+        var session = await context.NewCDPSessionAsync(page);
+        await session.SendAsync("Emulation.setPageScaleFactor", new() { ["pageScaleFactor"] = 2.5 });
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator(".ro-body a[href='/ruleset']")).ToBeFocusedAsync();
+        await ExpectFocusedTextInViewAsync(page);
+
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.PressAsync("Tab");
+        await Assertions.Expect(page.Locator(".ro-standings-title a")).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Shift+Tab");
+        await Assertions.Expect(page.Locator(".ro-timeline-heading a")).ToBeFocusedAsync();
+        await ExpectFocusedTextInViewAsync(page);
+    }
+
+    private static async Task ExpectFocusedTextInViewAsync(IPage page)
+    {
         await page.WaitForFunctionAsync("""
             () => {
                 const text = document.createRange();
