@@ -37,6 +37,7 @@ public static partial class HtmlAssetPlaceholders
         ["{{ASSET_PRIZE_POOL_CSS}}"] = "/css/prize-pool.css",
         ["{{ASSET_CUSTOM_EVENT_IMAGE}}"] = "/assets/custom_event.png",
         ["{{ASSET_CUSTOM_EVENT_MARKUP_JS}}"] = "/js/custom-event-markup.js",
+        ["{{ASSET_CUSTOM_EVENT_PREVIEWS_JS}}"] = "/js/custom-event-previews.js",
         ["{{ASSET_DONATION_QR}}"] = "/assets/Donation25QR.png",
         ["{{ASSET_DOCUMENTATION_JS}}"] = "/js/documentation.js",
         ["{{ASSET_DOCUMENTATION_READING_CSS}}"] = "/css/documentation-reading.css",
