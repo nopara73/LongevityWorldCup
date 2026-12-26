@@ -405,10 +405,9 @@ namespace LongevityWorldCup.Website.Middleware
             var earlyAthleteArrival = IsAthleteRoute(path)
                 ? "addEventListener('pagereveal',e=>e.viewTransition?.types?.add('lwc-athlete-arrival'),{once:true});"
                 : string.Empty;
+            if (path is "/bortz-age" or "/onboarding/bortz-age.html")
+                html += FormattableString.Invariant($"<meta name=\"lwc-season\" content=\"{SeasonFinalizerService.SeasonYear}\" data-closes-at=\"{SeasonFinalizerService.ClosesAtUtc:yyyy-MM-ddTHH:mm:ss.fffK}\" />");
             return html
-                // The open season and its close, as the finaliser keeps them, for pages that date results.
-                .Replace("{{SEASON_YEAR}}", SeasonFinalizerService.SeasonYear.ToString(CultureInfo.InvariantCulture))
-                .Replace("{{SEASON_CLOSES_AT}}", SeasonFinalizerService.ClosesAtUtc.ToString("O", CultureInfo.InvariantCulture))
                 .Replace("{{EARLY_ATHLETE_ARRIVAL}}", earlyAthleteArrival)
                 .Replace("{{KEYBOARD_VIEWPORT}}", config.ResizeForKeyboard ? ", interactive-widget=resizes-content" : string.Empty)
                 .Replace("{{OPTIONAL_HEAD_SCRIPTS}}", optionalHeadScripts)

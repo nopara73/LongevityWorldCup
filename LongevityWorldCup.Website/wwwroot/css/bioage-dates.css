@@ -318,10 +318,10 @@ html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 > .lw
         width: calc(100% + 2 * (var(--bioage-pad-x) - 6px));
         max-width: none;
     }
-    html body :is(#phenoAgeForm, #bortzAgeForm)[data-bioage-dates] #lwc-step-1 #blood-draw-date {
-        padding-inline: 4px;
+    html body :is(#phenoAgeForm, #bortzAgeForm) #blood-draw-date {
+        padding-inline: 2px;
     }
-    #lwc-step-1 #blood-draw-date::-webkit-calendar-picker-indicator { margin-inline-start: 4px; }
+    .bioageform #blood-draw-date::-webkit-calendar-picker-indicator { margin-inline-start: 2px; }
 }
 /* The shared sheet also animates this action; this layer owns its ready state. */
 body:has([data-bioage-dates]) #lwcToStep2Btn.green { animation: none; }
@@ -330,7 +330,7 @@ body:has([data-bioage-dates]) #lwcToStep2Btn.green.is-arming { animation: bioage
     body:has([data-bioage-dates]) #lwcToStep2Btn.green.is-arming { animation: none; }
 }
 
-/* ---------- Season stamp (bioage-dates.ts decides when it shows)
+/* ---------- Season stamp (bioage-flow.ts decides when it shows)
    The season's own finish badge and tag. Whole: this draw counts for the
    season. Struck: it no longer can. */
 .season-stamp {
@@ -345,7 +345,7 @@ body:has([data-bioage-dates]) #lwcToStep2Btn.green.is-arming { animation: bioage
     color: var(--lwc-ink, #243447);
     font-size: 0.86rem;
     font-weight: 700;
-    line-height: 1;
+    line-height: 1.25;
     letter-spacing: 0.02em;
     white-space: nowrap;
     pointer-events: none;
@@ -371,38 +371,30 @@ body:has([data-bioage-dates]) #lwcToStep2Btn.green.is-arming { animation: bioage
     background: var(--lwc-danger, #b4233b);
     transform: rotate(-9deg);
 }
-/* In the draw date field, beside the picker button. */
-.bioageform .blood-draw-date-control > .season-stamp {
-    grid-area: 1 / 1;
+/* Only the full-width update field has room beside the native date editor.
+   Use the date sheet's existing breakpoint when the text grows. */
+.season-stamp--field {
+    grid-area: 2 / 1;
+    justify-self: center;
     align-self: center;
+}
+.bioage-update .season-stamp--field {
+    grid-area: 1 / 1;
     justify-self: end;
     margin-inline-end: 2.6rem;
 }
-.bioageform .blood-draw-date-control > .season-stamp.is-below {
-    grid-area: 2 / 1;
-    justify-self: start;
-    margin: 0.45rem 0 0;
+@container bioage-form (max-width: 19em) {
+    .bioage-update .season-stamp--field {
+        grid-area: 2 / 1;
+        justify-self: center;
+        margin: 0;
+    }
 }
-.bioageform .blood-draw-date-control:has(> .season-stamp:not([hidden], .is-below)) .blood-draw-relative-label {
-    margin-inline-end: 9rem;
-}
-/* On the rank card, under the place it describes. */
-.season-stamp--rank { order: 5; margin-inline-start: 0.45rem; }
-.bioage-rank-summary.season-stamp-off .bioage-rank-number {
-    opacity: 0.45;
-    filter: grayscale(1);
-    transition: opacity var(--lwc-duration-base, 200ms) var(--lwc-ease, ease), filter var(--lwc-duration-base, 200ms) var(--lwc-ease, ease);
-}
-.bioage-rank-summary.season-stamp-off .bioage-rank-percentile { opacity: 0.55; }
-
-@media (prefers-reduced-motion: no-preference) {
-    .season-stamp.is-stamping { animation: season-stamp-in 240ms cubic-bezier(.2, .9, .3, 1.3) both; }
-    .season-stamp.is-stamping[data-state="misses"]::after { animation: season-strike 180ms 140ms cubic-bezier(.3, 0, .2, 1) both; }
-}
-@keyframes season-stamp-in {
-    from { opacity: 0; transform: scale(1.35) rotate(-6deg); }
-}
-@keyframes season-strike {
-    from { transform: rotate(-9deg) scaleX(0); transform-origin: left center; }
-    to { transform: rotate(-9deg) scaleX(1); transform-origin: left center; }
+.season-stamp--rank { order: 5; }
+.bioage-rank-summary:has(.season-stamp--rank:not([hidden])) .bioage-rank-number { line-height: 1.25; }
+@media (forced-colors: active) {
+    .season-stamp[data-state="misses"]::after {
+        background: CanvasText;
+        forced-color-adjust: none;
+    }
 }
