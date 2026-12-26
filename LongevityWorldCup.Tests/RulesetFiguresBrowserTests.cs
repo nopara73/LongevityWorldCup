@@ -97,6 +97,57 @@ public sealed class RulesetFiguresBrowserTests(
         await page.GotoAsync("/ruleset", new() { Referer = referrer is null ? null : new Uri(App.BaseAddress, referrer).AbsoluteUri });
         await Assertions.Expect(next).ToHaveAttributeAsync("href", "/leaderboard");
         await Assertions.Expect(emblem).ToHaveCountAsync(0);
+
+        var invalid = width == 390 ? "/flag/not-a-real-flag" : "/league/gen-x/not-a-board";
+        await page.GotoAsync("/ruleset?invalid", new() { Referer = new Uri(App.BaseAddress, invalid).AbsoluteUri });
+        await Assertions.Expect(emblem).ToHaveCountAsync(0);
+        await Assertions.Expect(next).ToHaveAttributeAsync("href", "/leaderboard");
+    }
+
+    [Fact]
+    public async Task ReturnBoard_KeepsTheRankFragmentAndPlaceAfterALeagueDetour()
+    {
+        await using var context = await NewContextAsync(Browser, App, new()
+        {
+            ViewportSize = new() { Width = 390, Height = 844 }, ReducedMotion = ReducedMotion.Reduce
+        });
+        var page = await context.NewPageAsync();
+        const string board = "/league/gen-x#rank-7";
+        await NavigateAndSettleAsync(page, board);
+        await page.WaitForFunctionAsync("() => document.querySelector('#leaderboardStatus')?.textContent === 'Leaderboard loaded.'");
+        var rules = page.Locator(".leaderboard-rules-link[href='/ruleset#point-system-ranking']");
+        await page.EvaluateAsync("() => scrollTo({ top: 1400, behavior: 'instant' })");
+        await rules.FocusAsync();
+        var position = await page.EvaluateAsync<double>("scrollY");
+        Assert.True(position > 500);
+        await rules.PressAsync("Enter");
+        var emblem = page.GetByRole(AriaRole.Link, new() { Name = "Gen X League", Exact = true }).And(page.Locator(".rs-return"));
+        await Assertions.Expect(emblem).ToHaveAttributeAsync("href", board);
+        await Assertions.Expect(page.Locator(".ruleset-next a").Last).ToHaveAttributeAsync("href", board);
+
+        await page.SetViewportSizeAsync(320, 640);
+        await page.EvaluateAsync("() => document.documentElement.style.fontSize = '200%'");
+        await Assertions.Expect(page.Locator(".documentation-nav-current-text")).ToHaveTextAsync("Point system (ranking)");
+        Assert.True(await emblem.EvaluateAsync<bool>("""
+            link => {
+                const label = document.querySelector('.documentation-nav-current-text');
+                const badge = link.querySelector('.rs-return-badge').getBoundingClientRect();
+                const icon = link.getBoundingClientRect();
+                const toggle = document.querySelector('.documentation-nav-toggle-icon').getBoundingClientRect();
+                return label.clientWidth > 0 && label.scrollWidth <= label.clientWidth + 1 &&
+                    label.getBoundingClientRect().right <= icon.left && badge.width < icon.width &&
+                    badge.right < toggle.left && document.elementFromPoint(icon.x + icon.width / 2, icon.y + icon.height / 2).closest('a') === link;
+            }
+            """));
+        await page.EvaluateAsync("() => document.documentElement.style.removeProperty('font-size')");
+        await page.SetViewportSizeAsync(390, 844);
+        await page.Locator(".rs-board[href='/league/millennials']").ClickAsync();
+        await page.WaitForURLAsync("**/league/millennials");
+        await page.GoBackAsync();
+        await emblem.ClickAsync();
+        await page.WaitForURLAsync("**" + board);
+        await page.WaitForFunctionAsync("() => document.querySelector('#leaderboardStatus')?.textContent === 'Leaderboard loaded.'");
+        await page.WaitForFunctionAsync("position => Math.abs(scrollY - position) <= 3", position);
     }
 
     [Fact]
@@ -108,10 +159,13 @@ public sealed class RulesetFiguresBrowserTests(
         });
         var page = await context.NewPageAsync();
         var remotePictures = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var standings = new System.Collections.Concurrent.ConcurrentQueue<string>();
         page.Request += (_, request) =>
         {
             if (request.Url.StartsWith("https://github.com/user-attachments/", StringComparison.Ordinal))
                 remotePictures.Enqueue(request.Url);
+            if (new Uri(request.Url).AbsolutePath == "/api/data/standings")
+                standings.Enqueue(request.Url);
         };
         await NavigateAndSettleAsync(page, "/ruleset");
 
@@ -140,6 +194,20 @@ public sealed class RulesetFiguresBrowserTests(
 
         await page.Locator(".documentation-next").ScrollIntoViewIfNeededAsync();
         Assert.Empty(remotePictures);
+        Assert.Empty(standings);
+
+        // The links come from matching individual mentions in the generated rules.
+        Assert.Equal(new[]
+        {
+            "/league/amateur", "/leaderboard?filters=professional",
+            "/league/silent-generation", "/league/baby-boomers", "/league/gen-x", "/league/millennials", "/league/gen-z", "/league/gen-alpha",
+            "/leaderboard", "/play", "/play", "/pheno-age", "/bortz-age", "/leaderboard", "/rejuvenation-olympics", "/select-athlete"
+        }, await page.Locator("""
+            .rs-track > strong > a:has(.rs-emblem), .rs-boards a[aria-label], #prizes-and-payouts-body a[href^='/'],
+            .ruleset-faq a[href^='/']
+            """).EvaluateAllAsync<string[]>("links => links.map(a => a.getAttribute('href'))"));
+        await Assertions.Expect(page.Locator(".rs-figure-link > .ruleset-figure--steps")).ToHaveCountAsync(1);
+        await Assertions.Expect(page.Locator("#prizes-and-payouts-body a[href='/leaderboard']")).ToHaveTextAsync("Ultimate League");
 
         // Sample the two closed pieces of the pie in its own SVG coordinates.
         var costShare = await page.Locator(".ruleset-figure--money .rf-green svg").EvaluateAsync<double>("""

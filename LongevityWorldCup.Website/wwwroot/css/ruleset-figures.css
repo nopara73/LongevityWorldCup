@@ -654,9 +654,8 @@
 /* ---------- Rules at work (RulesetDestinations.cs, ruleset-figures.ts) ----------
    Where a rule names a board or a calculator, that name leads there in the page's own link
    style. A track hangs its board's emblem (the teal tile of a league page) in the rail where its
-   stop stood, the generation leagues line up by their emblems, the Ultimate League wears its
-   current top three at text height, and a reader who came from a board finds that board's
-   emblem in the Contents. Nothing changes the line spacing of the rules. */
+   stop stood. The generation leagues line up by their emblems, and a reader who came from
+   a board finds that board's emblem in the Contents. */
 
 .rs-emblem {
     display: inline-grid;
@@ -677,32 +676,35 @@
     content: none;
 }
 
-.documentation-document a.rs-stop {
+.rs-track > strong > a > .rs-emblem {
     position: absolute;
-    z-index: 2;
-    top: calc(0.275rem + 0.52em + 6px - 0.8rem);
+    z-index: 1;
+    top: calc(0.025rem + 6px);
     left: calc(0.55rem - var(--rail-indent, 1.9rem) - 0.8rem);
-    display: block;
-    text-decoration: none;
-}
-
-.documentation-document a.rs-stop .rs-emblem {
     width: 1.6rem;
     height: 1.6rem;
     font-size: 0.78rem;
     box-shadow: 0 0 0 3px var(--lwc-surface);
 }
 
+.rs-track > strong > a:focus-visible .rs-emblem {
+    outline: 2px solid var(--lwc-accent);
+    outline-offset: 2px;
+}
+
 /* Point system: the generation leagues, oldest first, by their emblems alone. */
 .rs-boards {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.45rem;
-    margin-top: 0.75rem;
+    gap: 0.15rem;
+    margin-top: 0.6rem;
 }
 
 .documentation-document a.rs-board--emblem {
-    display: block;
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    min-height: 44px;
     border-radius: var(--lwc-radius-md, 10px);
     text-decoration: none;
 }
@@ -720,34 +722,6 @@
     margin-right: 0.3em;
     font-size: 0.85em;
 }
-
-/* Prizes: the Ultimate League's top three, at text height inside its link. */
-.rs-podium {
-    display: inline-flex;
-    margin: 0 0.4em 0 0.2em;
-    vertical-align: -0.22em;
-}
-
-.rs-podium:empty {
-    display: none;
-}
-
-.rs-face {
-    display: block;
-    width: 1.2em;
-    height: 1.2em;
-    border-radius: 50%;
-    background: var(--lwc-surface-muted) no-repeat 50% 30% / cover;
-    box-shadow: 0 0 0 1.5px var(--lwc-surface), 0 0 0 3px var(--rs-metal, var(--lwc-gold));
-}
-
-.rs-face + .rs-face {
-    margin-left: -0.25em;
-}
-
-.rs-face:nth-child(1) { position: relative; z-index: 3; }
-.rs-face:nth-child(2) { position: relative; z-index: 2; --rs-metal: var(--lwc-silver); }
-.rs-face:nth-child(3) { position: relative; z-index: 1; --rs-metal: var(--lwc-bronze); }
 
 /* Registration: the drawn steps start the game they describe. */
 .documentation-document a.rs-figure-link {
@@ -794,10 +768,14 @@
     border-radius: var(--lwc-radius-sm, 6px);
     background: var(--lwc-accent);
     color: var(--lwc-on-accent, #fff);
-    font-size: 1rem;
+    font-size: 16px;
     font-weight: 400;
     text-decoration: none;
     box-shadow: 0 8px 16px -12px color-mix(in srgb, var(--lwc-accent) 85%, transparent);
+}
+
+.documentation-nav > .rs-return:focus-visible {
+    outline-offset: 3px;
 }
 
 .documentation-nav > .rs-return:hover,
@@ -815,45 +793,63 @@
 
 .rs-return-badge {
     position: absolute;
-    right: -0.45rem;
-    bottom: -0.1rem;
+    right: -7px;
+    bottom: -2px;
     display: grid;
     place-items: center;
-    width: 1.15rem;
-    height: 1.15rem;
+    width: 18px;
+    height: 18px;
     border-radius: 50%;
     background: var(--lwc-surface);
     color: var(--lwc-accent);
-    font-size: 0.55rem;
+    font-size: 9px;
     box-shadow: 0 0 0 1.5px var(--lwc-surface), inset 0 0 0 1.5px var(--lwc-accent);
 }
 
 @media (max-width: 900px) {
     .documentation-nav > .rs-return {
         top: calc(50% - 16px);
-        right: 3.6rem;
+        right: 58px;
         width: 32px;
         height: 32px;
-        font-size: 0.95rem;
     }
 
     .documentation-nav > .rs-return::before {
         inset: -6px;
     }
 
+    /* Reserve a fixed tap area, including when only the reader's text grows. */
+    .documentation-nav.is-enhanced:has(> .rs-return) .documentation-nav-toggle {
+        gap: 58px;
+        padding-inline: 12px;
+    }
+
     .documentation-nav:has(> .rs-return) .documentation-nav-toggle-icon {
-        margin-left: 3rem;
+        flex-basis: 32px;
+        width: 32px;
+        height: 32px;
+        font-size: 18px;
+    }
+
+    /* Use the space beside the return tile for the full section name. */
+    .documentation-nav:has(> .rs-return) .documentation-nav-current[data-number]::before {
+        content: none;
+    }
+
+    .documentation-nav:has(> .rs-return) .documentation-nav-current-text {
+        white-space: normal;
+        overflow-wrap: anywhere;
     }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .documentation-document a.rs-stop,
+    .rs-track > strong > a > .rs-emblem,
     .documentation-document a.rs-board--emblem,
     .documentation-nav > .rs-return {
         transition: transform var(--lwc-motion-fast, 140ms) var(--lwc-ease-standard, ease);
     }
 
-    .documentation-document a.rs-stop:hover,
+    .rs-track > strong > a:hover > .rs-emblem,
     .documentation-document a.rs-board--emblem:hover,
     .documentation-document a.rs-board--emblem:focus-visible,
     .documentation-nav > .rs-return:hover,
@@ -861,20 +857,9 @@
         transform: translateY(-2px);
     }
 
-    .rs-face {
-        animation: rs-rise 220ms calc(var(--rs-i, 0) * 60ms) var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1)) backwards;
-    }
-
-    .rs-face:nth-child(2) { --rs-i: 1; }
-    .rs-face:nth-child(3) { --rs-i: 2; }
-
     .documentation-nav > .rs-return {
         animation: rs-arrive 240ms 120ms var(--lwc-ease-standard, cubic-bezier(0.2, 0, 0, 1)) backwards;
     }
-}
-
-@keyframes rs-rise {
-    from { opacity: 0; translate: 0 4px; }
 }
 
 @keyframes rs-arrive {

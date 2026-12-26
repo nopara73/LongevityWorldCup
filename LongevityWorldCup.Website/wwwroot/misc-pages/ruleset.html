@@ -1528,8 +1528,8 @@
 <div class="ruleset-rule-body" id="tracks-body">
 <p>The Longevity World Cup has multiple tracks: <strong>Amateur</strong> and <strong>Professional</strong>. These use different clocks and rules.</p>
 <ul>
-<li class="rs-track"><a class="rs-stop" href="/league/amateur" tabindex="-1" aria-hidden="true"><span class="rs-emblem" aria-hidden="true"><i class="fas fa-user-graduate"></i></span></a><strong><a href="/league/amateur">Amateur</a></strong>: designed for accessibility. In Season 2026 this track is centered around <strong><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5940111/pdf/aging-10-101414.pdf" target="_blank" rel="noopener noreferrer">pheno age</a> (all-time)</strong> submissions.</li>
-<li class="rs-track"><a class="rs-stop" href="/leaderboard?filters=professional" tabindex="-1" aria-hidden="true"><span class="rs-emblem" aria-hidden="true"><i class="fas fa-trophy"></i></span></a><strong><a href="/leaderboard?filters=professional">Pro</a></strong>: the flagship <strong>seasonal</strong> competition. In Season 2026 this track uses <strong><a href="https://www.nature.com/articles/s42003-023-05456-z" target="_blank" rel="noopener noreferrer">bortz age</a></strong> as its seasonal clock and includes prize money.</li>
+<li class="rs-track"><strong><a href="/league/amateur"><span class="rs-emblem" aria-hidden="true"><i class="fas fa-user-graduate"></i></span>Amateur</a></strong>: designed for accessibility. In Season 2026 this track is centered around <strong><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5940111/pdf/aging-10-101414.pdf" target="_blank" rel="noopener noreferrer">pheno age</a> (all-time)</strong> submissions.</li>
+<li class="rs-track"><strong><a href="/leaderboard?filters=professional"><span class="rs-emblem" aria-hidden="true"><i class="fas fa-trophy"></i></span>Pro</a></strong>: the flagship <strong>seasonal</strong> competition. In Season 2026 this track uses <strong><a href="https://www.nature.com/articles/s42003-023-05456-z" target="_blank" rel="noopener noreferrer">bortz age</a></strong> as its seasonal clock and includes prize money.</li>
 </ul>
 </div>
 </section>
@@ -1563,7 +1563,7 @@
 <h2 id="prizes-and-payouts"><a class="ruleset-rule-title" href="#prizes-and-payouts">Prizes and payouts<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19"/></svg></a></h2>
 <div class="ruleset-rule-body" id="prizes-and-payouts-body">
 <ul>
-<li>Prize money is awarded to the top three athletes in the <a class="rs-ultimate" href="/leaderboard"><span class="rs-podium" aria-hidden="true"></span>Ultimate League</a>.</li>
+<li>Prize money is awarded to the top three athletes in the <a href="/leaderboard">Ultimate League</a>.</li>
 <li>Bitcoin donations fund the prize money pool.</li>
 <li>10% of donations covers operating costs, and 90% funds the prize money pool.</li>
 <li>Payouts are made in Bitcoin in mid-January. If you need a Bitcoin wallet, we'll help you set one up. We recommend <a href="https://blockstream.com/green/" target="_blank" rel="noopener noreferrer">Green Wallet</a> for mobile or <a href="https://wasabiwallet.io/" target="_blank" rel="noopener noreferrer">Wasabi Wallet</a> for desktop. Fun fact: Wasabi Wallet and the Longevity World Cup share the same creator.</li>
@@ -1947,6 +1947,6 @@
             openFromHash();
         });
     </script>
-    <script src="{{ASSET_RULESET_FIGURES_JS}}" defer></script>
+    <script src="{{ASSET_RULESET_FIGURES_JS}}" data-boards="{{RULESET_BOARDS}}" defer></script>
 </body>
 </html>

@@ -10,7 +10,7 @@ internal static class RulesetDestinations
 
     // A track's clause hangs its board's emblem in the rail, where the clause's stop stood.
     private static string Track(string href, string icon, string term) =>
-        $"<li class=\"rs-track\"><a class=\"rs-stop\" href=\"{href}\" tabindex=\"-1\" aria-hidden=\"true\">{Emblem(icon)}</a><strong><a href=\"{href}\">{term}</a></strong>:";
+        $"<li class=\"rs-track\"><strong><a href=\"{href}\">{Emblem(icon)}{term}</a></strong>:";
 
     // In running text a link keeps the page's own link style and at most a text-height icon.
     private static string Inline(string href, string icon, string words) =>
@@ -40,16 +40,14 @@ internal static class RulesetDestinations
         // Point system: the reader's generation league is one of these boards.
         ("still compete within your generation league.</li>",
             $"still compete within your generation league.{GenerationBoards}</li>"),
-        // Prizes: the Ultimate League wears its current top three at text height (ruleset-figures.ts).
+        // The payout rule describes the board, independently of any current standings.
         ("athletes in the Ultimate League.</li>",
-            "athletes in the <a class=\"rs-ultimate\" href=\"/leaderboard\"><span class=\"rs-podium\" aria-hidden=\"true\"></span>Ultimate League</a>.</li>"),
+            "athletes in the <a href=\"/leaderboard\">Ultimate League</a>.</li>"),
         ("<p>In the Ultimate League, Pro athletes",
             "<p>In the <a href=\"/leaderboard\">Ultimate League</a>, Pro athletes"),
-        // Registration: the drawn steps start the game they describe.
+        // Registration: the steps themselves are linked in RulesetFigures.
         ("<a href=\"https://www.longevityworldcup.com/\">Longevity World Cup website</a>",
             "<a href=\"/play\">Longevity World Cup website</a>"),
-        ("<figure class=\"ruleset-figure ruleset-figure--steps\" role=\"img\" aria-label=\"Start registration by selecting Play the game, then I'm new here\">",
-            "<a class=\"rs-figure-link\" href=\"/play\"><figure class=\"ruleset-figure ruleset-figure--steps\" role=\"img\" aria-label=\"Start registration by selecting Play the game, then I'm new here\">"),
         // Clocks: the calculator and the Pro form are the site's own calculators.
         ("count, the calculator uses your white blood cell count",
             $"count, {Inline("/pheno-age", "fa-calculator", "the calculator")} uses your white blood cell count"),
@@ -67,15 +65,6 @@ internal static class RulesetDestinations
             var at = html.IndexOf(find, StringComparison.Ordinal);
             if (at < 0) continue;
             html = string.Concat(html.AsSpan(0, at), replace, html.AsSpan(at + find.Length));
-        }
-
-        // The registration figure closes inside its link.
-        const string steps = "<a class=\"rs-figure-link\" href=\"/play\"><figure class=\"ruleset-figure ruleset-figure--steps\"";
-        var start = html.IndexOf(steps, StringComparison.Ordinal);
-        if (start >= 0)
-        {
-            var end = html.IndexOf("</figure>", start, StringComparison.Ordinal);
-            if (end >= 0) html = html.Insert(end + "</figure>".Length, "</a>");
         }
 
         return html;
