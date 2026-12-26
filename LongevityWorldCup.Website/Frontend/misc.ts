@@ -910,9 +910,30 @@ window.resolveRememberedAthlete = function (athletes) {
     return match;
 };
 
+// A calculator offers one public draft in this tab. Bind the offer to the
+// explicit choice, even when the athlete already has an update in progress.
+// Only the receiving calculator knows which fields and units it can accept.
+function chooseCalculatorDraft(name: string, source?: 'apply' | 'play'): void {
+    try {
+        const offered = sessionStorage.getItem('bioageForPlay');
+        sessionStorage.removeItem('bioageForPlay');
+        sessionStorage.removeItem('bioageForUpdate');
+        if (!source) return;
+
+        const clock = source === 'apply' ? sessionStorage.getItem('bioageClock') : offered;
+        if (clock !== 'pheno' && clock !== 'bortz') return;
+        // A submitted panel must still have its calculator's matching offer.
+        // Older partial drafts only had a clock and the raw input fields.
+        if (offered !== clock && (offered || sessionStorage.getItem('biomarkerData'))) return;
+        const key = sessionStorage.getItem('biomarkerDraftKey');
+        if (key && key !== `bioageDraft:${clock}:v1`) return;
+        sessionStorage.setItem('bioageForUpdate', JSON.stringify([clock, name]));
+    } catch { /* Leave the original draft in place when storage is full. */ }
+}
+
 // A profile link can enter an existing tab with a different athlete's work.
 // Use the same handoff as Select, including its draft and proof boundaries.
-window.persistSelectedAthlete = function (athlete) {
+window.persistSelectedAthlete = function (athlete, source) {
     if (!athlete?.Name || athlete.Disqualification) return false;
     let previous: string | undefined;
     try { previous = JSON.parse(sessionStorage.getItem('selectedAthlete') || 'null')?.Name; }
@@ -924,10 +945,18 @@ window.persistSelectedAthlete = function (athlete) {
         sessionStorage.setItem('selectedAthlete', JSON.stringify(athlete));
     } catch { return false; }
 
-    if (previous !== athlete.Name) {
-        window.proofRecovery.discard();
+    chooseCalculatorDraft(athlete.Name, source);
+    const changed = previous !== athlete.Name;
+    if (changed) window.proofRecovery.discard();
+    // Retire the public result on selection, including when the same athlete
+    // was remembered. Back can revisit the form but cannot claim it again.
+    if (changed || (source === 'apply' && !sessionStorage.getItem('biomarkerDraftKey')?.includes(':update:'))
+        || sessionStorage.getItem('bioageForUpdate')) {
         for (const key of ['bioageClock', 'biomarkerDraftKey', 'biomarkerData', 'biomarkerSheet',
-            'chronoPhenoDifference', 'chronoBortzDifference', 'bioageResultPath', 'proofPagesReturn',
+            'chronoPhenoDifference', 'chronoBortzDifference']) sessionStorage.removeItem(key);
+    }
+    if (changed) {
+        for (const key of ['bioageResultPath', 'proofPagesReturn',
             'proofReturn', 'proofTrackerTicks', 'bioageResumeResult', 'contactEmail']) {
             sessionStorage.removeItem(key);
         }

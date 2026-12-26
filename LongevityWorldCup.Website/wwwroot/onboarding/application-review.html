@@ -91,6 +91,31 @@
             animation: reviewSeal 520ms 120ms var(--lwc-ease, ease) both;
         }
 
+        /* Until payment is confirmed the seal shows the payment stop, not a finished stamp.
+           It stamps when the stop is done. */
+        .application-review-seal[data-state] {
+            animation: none;
+            transition: background-color var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease), color var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease);
+        }
+
+        .application-review-seal[data-state="waiting"] {
+            background: var(--lwc-warning-soft);
+            color: var(--lwc-warning);
+            box-shadow: inset 0 0 0 2px var(--lwc-warning), 0 0 0 4px var(--lwc-surface), var(--lwc-shadow-sm);
+        }
+
+        .application-review-seal[data-state="current"] {
+            background: var(--lwc-accent-soft);
+            color: var(--lwc-accent);
+            box-shadow: inset 0 0 0 2px var(--lwc-accent), 0 0 0 4px var(--lwc-surface), var(--lwc-shadow-sm);
+        }
+
+        .application-review-seal[data-state="failed"] {
+            background: var(--lwc-danger-soft);
+            color: var(--lwc-danger);
+            box-shadow: inset 0 0 0 2px var(--lwc-danger), 0 0 0 4px var(--lwc-surface), var(--lwc-shadow-sm);
+        }
+
         /* Head: the title takes the seal's side, the trail spans the card below it. */
         .application-review-head {
             display: grid;
@@ -314,6 +339,62 @@
             margin: 0;
         }
 
+        .application-review-actions > .application-review-checkout[hidden] {
+            display: none;
+        }
+
+        /* Let the receipt and enlarged captions share the actual button width. */
+        @media (min-width: 960px) {
+            .application-review-actions.flow-action-stack--docked > .flow-action {
+                flex-basis: 16.25rem;
+                max-width: 16.25rem;
+                gap: 0.5em;
+            }
+
+            .application-review-actions.flow-action-stack--docked > .flow-action > i {
+                position: static;
+                width: auto;
+                transform: none;
+            }
+
+            .application-review-actions.flow-action-stack--docked .flow-action__label {
+                width: auto;
+            }
+        }
+
+        /* A failed checkout brings the contact line up beside the status that needs it. */
+        .application-review-body > .application-review-copy.contact {
+            display: grid;
+            grid-template-columns: 1.25rem minmax(0, 1fr);
+            gap: 0.6rem;
+            align-items: start;
+            margin: 0 0 0.75rem;
+            color: var(--lwc-ink);
+        }
+
+        .application-review-body > .application-review-copy.contact > i {
+            margin-top: 0.3rem;
+            color: var(--lwc-accent);
+            font-size: 0.95rem;
+            text-align: center;
+        }
+
+        .application-review-body > .application-review-copy.contact .smaller-text {
+            font-size: inherit;
+        }
+
+        .application-review-actions > .application-review-checkout:not([hidden]),
+        .application-review-body > .application-review-copy.contact {
+            animation: reviewArrive var(--lwc-duration-normal, 220ms) var(--lwc-ease, ease) both;
+        }
+
+        @keyframes reviewArrive {
+            from {
+                opacity: 0;
+                transform: translateY(6px);
+            }
+        }
+
         /* Home lifts off the muted footer band on the card surface. */
         .application-review-foot .application-review-actions .back-button {
             background: var(--lwc-surface);
@@ -347,6 +428,18 @@
                 flex: 0 1 auto;
                 width: auto;
             }
+
+            /* With a checkout to finish, Home starts the row and Continue ends it, as on the stage cards. */
+            .application-review-actions:not(.flow-action-stack--docked):has(> .application-review-checkout:not([hidden])) {
+                flex-direction: row;
+                flex-wrap: wrap;
+                reading-flow: flex-visual;
+                justify-content: space-between;
+            }
+
+            .application-review-actions:not(.flow-action-stack--docked) > .application-review-checkout {
+                order: 1;
+            }
         }
 
         @keyframes reviewSeal {
@@ -364,8 +457,14 @@
         }
 
         @media (prefers-reduced-motion: reduce) {
-            .application-review-seal {
+            .application-review-seal,
+            .application-review-actions > .application-review-checkout:not([hidden]),
+            .application-review-body > .application-review-copy.contact {
                 animation: none;
+            }
+
+            .application-review-seal[data-state] {
+                transition: none;
             }
         }
 
@@ -465,6 +564,9 @@
                 </span>
                 </p>
                 <div class="options-container application-review-actions flow-action-stack" data-flow-dock="overflow">
+                    <button type="button" class="option-button green flow-action application-review-checkout" id="reviewCheckout" aria-label="Continue to payment" hidden>
+                        <span class="flow-action__label">Continue</span><i class="fas fa-receipt" aria-hidden="true"></i>
+                    </button>
                     <button class="option-button back-button flow-action flow-action--secondary" onclick="window.location.href='/'">
                         <span class="flow-action__label">Home</span><i class="fas fa-home" aria-hidden="true"></i>
                     </button>
@@ -545,7 +647,8 @@
             // A different submission (including one in another tab) may still have a checkout.
             if (requestedReviewSource === 'proof-upload' && invoice.submissionType === 'application') return null;
             const submissionId = normalizeOptionalString(invoice.submissionId);
-            if (submissionId && receiptId && submissionId !== receiptId) return null;
+            if (receiptId && submissionId !== receiptId) return null;
+            if (receiptId && invoice.submissionType && reviewReceipt.kind && invoice.submissionType !== reviewReceipt.kind) return null;
             return invoice;
         }
 
@@ -616,8 +719,9 @@
             return normalizeReviewSource(getSessionItem("came-from"));
         }
 
+        const receiptRecord = getSessionItem('reviewSubmission');
         let reviewReceipt = null;
-        try { reviewReceipt = JSON.parse(getSessionItem('reviewSubmission') || 'null'); } catch (_) {}
+        try { reviewReceipt = JSON.parse(receiptRecord); } catch (_) {}
         const receiptId = normalizeOptionalString(reviewReceipt?.id);
         // A fresh navigation to the same URL can retain the previous history state.
         const savedReview = performance.getEntriesByType('navigation')[0]?.type === 'navigate'
@@ -625,7 +729,9 @@
         const superseded = savedReview && savedReview.receiptId !== receiptId;
         const reviewParams = new URLSearchParams(window.location.search);
         const requestedReviewSource = normalizeReviewSource(reviewParams.get("from")) || readReviewHandoffSource();
-        const storedInvoice = superseded || requestedReviewSource === "edit-profile" ? null : readPendingPaymentInvoice();
+        const checkoutUnavailable = requestedReviewSource !== 'edit-profile' && (reviewParams.get('checkout') === 'unavailable'
+            || (!superseded && reviewReceipt?.paymentUnavailable === true));
+        const storedInvoice = superseded || checkoutUnavailable || requestedReviewSource === "edit-profile" ? null : readPendingPaymentInvoice();
         const reviewSource = requestedReviewSource
             || normalizeReviewSource(storedInvoice?.reviewSource)
             || normalizeSubmissionTypeReviewSource(storedInvoice?.submissionType);
@@ -633,7 +739,6 @@
         const isEditRequest = reviewSource === "edit-profile";
         // Profile edits are free. A browser can still have a checkout for a separate submission.
         const pendingPaymentInvoice = isEditRequest ? null : storedInvoice;
-        const checkoutUnavailable = !isEditRequest && reviewParams.get('checkout') === 'unavailable';
         // Keep the source after the one-time handoff or invoice clears. Back must not
         // borrow a later submission's address or checkout. Never put an email in history.
         if (!savedReview) {
@@ -650,7 +755,7 @@
         function setTrailStep(step, state) {
             const item = document.querySelector(`.application-review-trail [data-step="${step}"]`);
             if (!item) return;
-            const crossed = state === 'is-done' && item.classList.contains('is-waiting');
+            const crossed = state === 'is-done' && (item.classList.contains('is-waiting') || item.classList.contains('is-current'));
             item.hidden = false;
             item.classList.remove('is-done', 'is-current', 'is-waiting', 'is-failed');
             if (state) item.classList.add(state);
@@ -670,6 +775,92 @@
             if (paymentStatus.textContent !== message) paymentStatus.textContent = message;
         }
 
+        const reviewSeal = document.querySelector('.application-review-seal');
+        const checkoutButton = document.getElementById('reviewCheckout');
+        const PAYMENT_SEALS = {
+            'is-waiting': ['waiting', 'fa-receipt'],
+            'is-current': ['current', 'fa-receipt'],
+            'is-failed': ['failed', 'fa-xmark']
+        };
+
+        const tabInvoice = getSessionItem(PENDING_PAYMENT_INVOICE_KEY);
+        const sharedInvoice = getLocalItem(PENDING_PAYMENT_INVOICE_STORAGE_KEY);
+        const submissionId = normalizeOptionalString(pendingPaymentInvoice?.submissionId);
+
+        function sameInvoice(record) {
+            const invoice = parsePendingPaymentInvoice(record, () => {});
+            return invoice?.invoiceId === pendingPaymentInvoice.invoiceId
+                && normalizeOptionalString(invoice.submissionId) === submissionId
+                && invoice.submissionType === pendingPaymentInvoice.submissionType;
+        }
+
+        function ownsReview() {
+            return getSessionItem('reviewSubmission') === receiptRecord
+                && getSessionItem(PENDING_PAYMENT_INVOICE_KEY) === tabInvoice;
+        }
+
+        const resumable = pendingPaymentInvoice?.canResumeCheckout === true && submissionId
+            && pendingPaymentInvoice.submissionType === (isNewResultsUploaded ? 'result' : 'application')
+            && (tabInvoice || sharedInvoice) && (!sharedInvoice || sameInvoice(sharedInvoice));
+
+        function canResumeCheckout() {
+            return resumable && ownsReview() && getLocalItem(PENDING_PAYMENT_INVOICE_STORAGE_KEY) === sharedInvoice;
+        }
+
+        // Browser storage identifies a handoff, never a destination. Only the accepted
+        // submission receipt can supply the link for this invoice, within its lifetime.
+        async function fetchCheckoutLink(signal) {
+            const response = await fetch('/api/application/submission-status', {
+                method: 'POST',
+                redirect: 'error',
+                cache: 'no-store',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ submissionId }),
+                signal
+            });
+            if (response.status === 404) return null;
+            if (response.status !== 200) throw new Error('Checkout unavailable');
+            const receipt = await response.json();
+            if (receipt?.success !== true || receipt.invoiceId !== pendingPaymentInvoice.invoiceId
+                || (receipt.paymentUnavailable != null && receipt.paymentUnavailable !== false)) return null;
+            return window.getApplicationCheckoutLink(receipt);
+        }
+
+        let paymentStep = null;
+        let checkoutLink;
+        let continueRequested = false;
+
+        // The payment stop leads: an open checkout is the step to finish, a failed one
+        // brings the contact route up, and the seal stamps only once payment is done.
+        function setPaymentStep(state) {
+            if (state === paymentStep) return;
+            paymentStep = state;
+            const item = setTrailStep('payment', state);
+            if (state === 'is-failed') item.querySelector('i').className = 'fas fa-circle-xmark';
+            const seal = PAYMENT_SEALS[state];
+            if (seal) reviewSeal.dataset.state = seal[0];
+            else delete reviewSeal.dataset.state;
+            reviewSeal.querySelector('i').className = `fas ${seal ? seal[1] : 'fa-check'}`;
+            checkoutButton.toggleAttribute('hidden', state !== 'is-current');
+            if (state === 'is-failed') {
+                const contact = document.querySelector('.application-review-foot .application-review-copy.contact');
+                if (contact) paymentStatus.after(contact);
+            }
+            return item;
+        }
+
+        checkoutButton.addEventListener('click', () => {
+            if (paymentStep !== 'is-current' || continueRequested || document.hidden || paymentCheckStopped) return;
+            if (!canResumeCheckout()) {
+                setPaymentStep('is-waiting');
+                return;
+            }
+            // Join an in-flight check or recheck now, including after the automatic poll limit.
+            continueRequested = true;
+            checkoutButton.disabled = true;
+            checkPendingPayment();
+        });
+
         function initializeReviewTrail() {
             const kind = isNewResultsUploaded ? 'result' : isEditRequest ? 'edit' : 'application';
             document.querySelector('.application-review-panel').dataset.reviewKind = kind;
@@ -677,11 +868,8 @@
             if (finishIcon) finishIcon.className = `fas ${REVIEW_FINISH_ICONS[kind]}`;
             // A pending invoice adds the payment stop; it waits until the status check confirms it.
             if (checkoutUnavailable || pendingPaymentInvoice) {
-                setTrailStep('payment', checkoutUnavailable ? 'is-failed' : 'is-waiting');
+                setPaymentStep(checkoutUnavailable ? 'is-failed' : 'is-waiting');
                 setTrailStep('review', null);
-                if (checkoutUnavailable) {
-                    document.querySelector('.application-review-trail [data-step="payment"] i').className = 'fas fa-circle-xmark';
-                }
                 showPaymentStatus(checkoutUnavailable
                     ? 'This checkout is no longer available. Check your confirmation email.'
                     : pendingPaymentMessage);
@@ -735,8 +923,11 @@
                 delay: 640
             });
         }
-        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', celebrateReviewArrival, { once: true });
-        else celebrateReviewArrival();
+        // A pending checkout holds the celebration until the payment is confirmed.
+        if (!checkoutUnavailable && !pendingPaymentInvoice) {
+            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', celebrateReviewArrival, { once: true });
+            else celebrateReviewArrival();
+        }
 
         let paymentCheckTimer = null;
         let paymentCheckAbort = null;
@@ -745,12 +936,36 @@
         let paymentCheckComplete = false;
         const MAX_PAYMENT_CHECKS = 12;
 
+        function withdrawCheckout() {
+            checkoutLink = undefined;
+            continueRequested = false;
+            if (checkoutButton.disabled) checkoutButton.disabled = false;
+            if (paymentStep === 'is-current') setPaymentStep('is-waiting');
+        }
+
         function pausePaymentChecks() {
             clearTimeout(paymentCheckTimer);
             paymentCheckTimer = null;
             paymentCheckAbort?.abort();
             paymentCheckAbort = null;
+            withdrawCheckout();
         }
+
+        window.addEventListener('storage', event => {
+            if (!resumable || paymentCheckComplete
+                || (event.key !== null && event.key !== PENDING_PAYMENT_INVOICE_STORAGE_KEY)) return;
+            const current = getLocalItem(PENDING_PAYMENT_INVOICE_STORAGE_KEY);
+            if (current === sharedInvoice) return;
+            if (current) {
+                // A replacement belongs to another handoff. Don't poll it or follow it.
+                pausePaymentChecks();
+            } else {
+                // A second tab may have confirmed payment. Join any check already in flight.
+                withdrawCheckout();
+                paymentCheckAttempts = 0;
+                checkPendingPayment();
+            }
+        });
 
         window.addEventListener('pagehide', () => {
             paymentCheckStopped = true;
@@ -778,7 +993,12 @@
             const pending = pendingPaymentInvoice;
             if (checkoutUnavailable
                 || !pending || !pending.invoiceId || paymentCheckStopped || paymentCheckComplete
-                || document.hidden || paymentCheckAbort || paymentCheckAttempts >= MAX_PAYMENT_CHECKS) return;
+                || document.hidden || paymentCheckAbort || (!continueRequested && paymentCheckAttempts >= MAX_PAYMENT_CHECKS)) return;
+
+            if (!ownsReview()) {
+                pausePaymentChecks();
+                return;
+            }
 
             clearTimeout(paymentCheckTimer);
             paymentCheckTimer = null;
@@ -797,7 +1017,8 @@
                 });
                 if (response.status !== 200) throw new Error('Payment status unavailable');
                 const result = await response.json();
-                if (paymentCheckStopped || paymentCheckAbort !== controller) return;
+                if (paymentCheckAbort !== controller) return;
+                if (controller.signal.aborted || !ownsReview()) throw new Error('Payment check expired');
                 if (!result || result.success === false || result.checkedInvoice !== true || typeof result.isPaid !== 'boolean') {
                     throw new Error('Payment status unconfirmed');
                 }
@@ -806,39 +1027,56 @@
                 // The server also recognizes recorded payments on expired invoices.
                 if (result.isPaid === true) {
                     paymentCheckComplete = true;
-                    const paidStep = setTrailStep('payment', 'is-done');
+                    const paidStep = setPaymentStep('is-done');
                     window.LwcCelebrate?.play(paidStep && paidStep.querySelector('.application-review-step'), {
                         level: 'rise',
                         tone: 'success',
                         once: `payment:${pending.invoiceId}`,
                         delay: 260
                     });
+                    celebrateReviewArrival();
                     setTrailStep('review', 'is-current');
                     showPaymentStatus('Payment confirmed. Awaiting review.');
                     // Clear only the invoice this page verified; another tab may have stored a newer one.
                     for (const [storage, key] of [['sessionStorage', PENDING_PAYMENT_INVOICE_KEY], ['localStorage', PENDING_PAYMENT_INVOICE_STORAGE_KEY]]) {
-                        const stored = parsePendingPaymentInvoice(getStorageItem(storage, key), () => {});
-                        if (stored?.invoiceId === pending.invoiceId) removeStorageItem(storage, key);
+                        if (sameInvoice(getStorageItem(storage, key))) removeStorageItem(storage, key);
                     }
-                    const completedSubmissionId = normalizeOptionalString(pending.submissionId);
-                    if (completedSubmissionId && typeof window.clearPendingApplicationSubmission === 'function') {
-                        window.clearPendingApplicationSubmission(completedSubmissionId);
+                    if (submissionId && typeof window.clearPendingApplicationSubmission === 'function') {
+                        window.clearPendingApplicationSubmission(submissionId);
                     }
                 } else if (['expired', 'invalid', 'failed', 'cancelled', 'canceled'].includes(status)) {
                     paymentCheckComplete = true;
-                    setTrailStep('payment', 'is-failed');
-                    document.querySelector('.application-review-trail [data-step="payment"] i').className = 'fas fa-circle-xmark';
+                    setPaymentStep('is-failed');
                     showPaymentStatus('Payment was not confirmed: ' + status + '.');
                 } else {
+                    const open = status === 'new' && canResumeCheckout();
+                    if (open && (checkoutLink === undefined || continueRequested)) {
+                        const link = await fetchCheckoutLink(controller.signal);
+                        if (paymentCheckAbort !== controller) return;
+                        if (controller.signal.aborted) throw new Error('Checkout check expired');
+                        if (!canResumeCheckout()) {
+                            withdrawCheckout();
+                            return;
+                        }
+                        checkoutLink = checkoutLink && checkoutLink !== link ? null : link;
+                    }
+                    if (!open) checkoutLink = undefined;
+                    setPaymentStep(open && checkoutLink ? 'is-current' : 'is-waiting');
                     showPaymentStatus(pendingPaymentMessage);
+                    if (continueRequested && open && checkoutLink) window.location.assign(checkoutLink);
                 }
             } catch (_) {
                 if (!paymentCheckStopped && paymentCheckAbort === controller) {
+                    checkoutLink = undefined;
+                    setPaymentStep('is-waiting');
                     showPaymentStatus('Payment confirmation unavailable. Awaiting confirmation.');
                 }
             } finally {
                 clearTimeout(timeout);
                 if (paymentCheckAbort === controller) {
+                    if (paymentCheckComplete || paymentCheckAttempts >= MAX_PAYMENT_CHECKS) checkoutLink = undefined;
+                    continueRequested = false;
+                    if (checkoutButton.disabled) checkoutButton.disabled = false;
                     paymentCheckAbort = null;
                     if (!paymentCheckStopped && !paymentCheckComplete && !document.hidden && paymentCheckAttempts < MAX_PAYMENT_CHECKS) {
                         paymentCheckTimer = setTimeout(checkPendingPayment, paymentCheckAttempts < 6 ? 5000 : 30000);

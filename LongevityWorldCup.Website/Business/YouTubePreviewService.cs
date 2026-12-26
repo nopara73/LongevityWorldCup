@@ -28,7 +28,8 @@ public sealed class YouTubePreviewService(IHttpClientFactory clients, ILogger<Yo
             id = path[1];
         else if (host.ToLowerInvariant() is "youtube.com" or "m.youtube.com" or "music.youtube.com")
         {
-            if (uri.AbsolutePath == "/watch") id = QueryHelpers.ParseQuery(uri.Query)["v"].FirstOrDefault();
+            if (uri.AbsolutePath == "/watch" && QueryHelpers.ParseQuery(uri.Query).TryGetValue("v", out var videos))
+                id = videos.FirstOrDefault();
             else if (path.Length == 3 && path[1] is "shorts" or "live" or "embed") id = path[2];
         }
         return IsVideoId(id) ? id : null;

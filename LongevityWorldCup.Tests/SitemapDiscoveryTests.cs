@@ -16,6 +16,8 @@ public sealed class SitemapDiscoveryTests(TestWebApplicationFactory sharedFactor
         "/",
         "/leaderboard",
         "/swagger/index.html",
+        "/llms.txt",
+        "/server.json",
         "/privacy",
         "/flag/hungary",
         "/athlete/michael-lustgarten",
@@ -87,6 +89,37 @@ public sealed class SitemapDiscoveryTests(TestWebApplicationFactory sharedFactor
             .Elements(ns + "loc").Select(location => location.Value).ToArray();
         foreach (var path in ExpectedPublicPaths)
             Assert.Single(locations, location => location == "https://longevityworldcup.com" + path);
+        Assert.DoesNotContain("https://longevityworldcup.com/ai/index.md", locations);
+        Assert.DoesNotContain("https://longevityworldcup.com/.well-known/mcp.json", locations);
+    }
+
+    [Theory]
+    [InlineData("/ai/index.md", "/llms.txt")]
+    [InlineData("/.well-known/mcp.json", "/server.json")]
+    [InlineData("/llms-full.txt", "/llms-full.txt")]
+    [InlineData("/ai/league/pheno.md", "/ai/league/pheno.md")]
+    [InlineData("/ai/athlete/ron-lugbill.md", "/ai/athlete/ron-lugbill.md")]
+    public async Task MachineDocuments_IdentifyOneCanonicalUrlWithoutRedirecting(string path, string canonical)
+    {
+        using var client = sharedFactory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var expectedLink = $"<https://longevityworldcup.com{canonical}>; rel=\"canonical\"";
+        using var target = await client.GetAsync(canonical);
+        Assert.Equal(HttpStatusCode.OK, target.StatusCode);
+        Assert.Equal(expectedLink, Assert.Single(target.Headers.GetValues("Link")));
+
+        var variant = path + "?ref=test";
+        using var get = await client.GetAsync(variant);
+        Assert.Equal(HttpStatusCode.OK, get.StatusCode);
+        Assert.Equal(await target.Content.ReadAsByteArrayAsync(), await get.Content.ReadAsByteArrayAsync());
+        Assert.Equal(expectedLink, Assert.Single(get.Headers.GetValues("Link")));
+        using var head = await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, variant));
+        Assert.Equal(HttpStatusCode.OK, head.StatusCode);
+        Assert.Equal(expectedLink, Assert.Single(head.Headers.GetValues("Link")));
+        using var request = new HttpRequestMessage(HttpMethod.Get, variant);
+        request.Headers.IfNoneMatch.Add(get.Headers.ETag!);
+        using var unchanged = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.NotModified, unchanged.StatusCode);
+        Assert.Equal(expectedLink, Assert.Single(unchanged.Headers.GetValues("Link")));
     }
 
     [Fact]

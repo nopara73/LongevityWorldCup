@@ -74,7 +74,7 @@ public sealed class FormValidationBrowserTests(
             if (!keepEditing) await page.Locator("#division").FocusAsync();
             await Assertions.Expect(page.Locator(".error-message:not(:empty)")).ToHaveCountAsync(0);
             releaseNames.TrySetResult();
-            await page.WaitForFunctionAsync("() => Array.isArray(existingAthleteNames) && existingAthleteNames.includes('dasd')");
+            await page.WaitForFunctionAsync("() => existingAthletesByName.get('dasd')?.Name === 'dasd'");
             if (keepEditing)
             {
                 await Assertions.Expect(name).ToBeFocusedAsync();

@@ -225,6 +225,12 @@
     }
 }
 
+/* Never leave keyboard focus or a new guess behind the entrance delay. */
+#detailsModal #guessAgeContainer.gma-controls-ready .gma-slider-wrap,
+#detailsModal #guessAgeContainer.gma-controls-ready .gma-actions:not(.gma-actions-hide) {
+    animation: none;
+}
+
 /* when guessing, hide all modal-content children except the athlete-profile */
 .modal-content.guess-mode > :not(.athlete-profile) {
     display: none;
@@ -237,6 +243,15 @@
 
 #detailsModal .modal-content.guess-mode.gma-result-ready > #closeAthleteDetailsModal {
     display: inline-flex !important;
+}
+
+/* Pin Close when the ages need scrolling. The float takes no space in the game grid. */
+#detailsModal .modal-content.guess-mode.gma-result-ready:has(.gma-needs-scroll) > #closeAthleteDetailsModal {
+    position: sticky;
+    top: env(safe-area-inset-top, 0px);
+    left: env(safe-area-inset-left, 0px);
+    float: left;
+    margin-bottom: calc(-1 * var(--athlete-frame-control, 44px));
 }
 
 /* Keep the profile's ranking tiles and links out of the game grid and tab order. */
@@ -1807,6 +1822,7 @@
 }
 #detailsModal .gma-slider-wrap {
     --gma-travel: calc(100% - var(--gma-thumb, 64px));
+    --gma-edge-room: calc(var(--gma-card-inset) + var(--gma-slider-inset, 0.25rem));
     /* Scale the number and padding with text, but keep the pin and thumb clearance fixed. */
     --gma-bubble-room: max(64px, calc(1.5 * var(--gma-bubble-font, 2.6rem) + 29px));
     grid-area: slider;
@@ -1886,6 +1902,8 @@
     display: block;
     height: var(--gma-track, 3rem);
     margin: 0;
+    /* Returning from the actions must reveal the number above the focused slider. */
+    scroll-margin-block-start: calc(var(--gma-bubble-room) + 4px);
     touch-action: pan-y;
     background: linear-gradient(90deg, rgba(246,244,237,.88) 0%, rgba(246,244,237,.88) var(--percent, 50%), rgba(255,255,255,.24) var(--percent, 50%), rgba(255,255,255,.24) 100%);
     box-shadow: inset 0 1px 3px rgba(0,0,0,.35);
@@ -1937,7 +1955,7 @@
     padding: var(--gma-bubble-pad, 0.7rem 1.4rem);
     /* At either end, limit padding so enlarged numbers stay centered inside the card. */
     box-sizing: border-box;
-    max-inline-size: calc(var(--gma-thumb, 64px) + 2 * (var(--gma-card-inset) + var(--gma-slider-inset, 0.25rem)));
+    max-inline-size: calc(var(--gma-thumb, 64px) + 2 * var(--gma-edge-room));
 }
 /* Draw the ring behind the oversized thumb. Keep an outline in forced colors. */
 #detailsModal .gma-slider-wrap:focus-within #gmaRange {
@@ -2033,7 +2051,8 @@
 }
 #detailsModal #gmaEntryError {
     position: absolute;
-    left: calc(var(--gma-thumb, 64px) + 1rem);
+    /* Invalid input parks the bubble at the left edge, even for three enlarged digits. */
+    left: calc(var(--gma-thumb, 64px) + var(--gma-edge-room) + 0.25rem);
     top: calc(var(--gma-bubble-room) / 2 - 12px);
     transform: translateY(-50%);
     color: #ffd18c;
@@ -2273,9 +2292,50 @@
         --gma-ruler-room: 0.85rem;
         --gma-slider-gap: 0.7rem;
     }
+    /* Keep a failed request's message next to the focused retry button. */
+    #detailsModal .gma-card:not(.is-submitting, .is-revealing):has(> #gmaStatus:not([hidden])) {
+        grid-template-areas: "prompt" "slider" "status" "dock";
+    }
+    #detailsModal .gma-card:not(.is-submitting, .is-revealing) #gmaStatus {
+        margin: 0 auto 4px;
+    }
     #detailsModal .modal-content.guess-mode .gma-heading,
     #detailsModal .modal-content.guess-mode .chrono-age-heading {
         font-size: 1.6rem;
+    }
+}
+
+/* Leave room for the failure message above the retry button, even when
+   enlarged text puts the skip actions on a separate row. */
+@media (max-width: 420px) and (max-height: 500px) {
+    #detailsModal .gma-card:not(.is-submitting, .is-revealing):has(> #gmaStatus:not([hidden])) {
+        & > #gmaStatus,
+        & > .gma-actions {
+            width: calc(100% + 2 * max(0px, var(--gma-card-inset) - 16px));
+            justify-self: center;
+            margin-inline: 0;
+        }
+        & .gma-actions {
+            row-gap: 8px;
+        }
+        & .gma-btn {
+            min-height: 44px;
+            padding: 6px min(0.6rem, 12px);
+        }
+    }
+}
+
+/* Use the card's spare width and trim padding to fit the heading above enlarged ages. */
+@media (max-height: 300px) {
+    #detailsModal .modal-content.guess-mode.gma-result-ready .chrono-age-heading {
+        width: max-content;
+        max-width: calc(100% + 2 * (var(--gma-card-inset) - 8px));
+    }
+    #detailsModal .gma-result-ready #gmaRealBubble {
+        padding-block: min(0.4rem, 6px);
+    }
+    #detailsModal .gma-result-ready #gmaBubble.gma-bubble-settled {
+        padding-block: min(0.27em, 6px);
     }
 }
 
@@ -2290,6 +2350,11 @@
         padding: 12px;
     }
 
+    /* Leave room for the two stacked ages at 200% text size. */
+    #detailsModal .modal-content.guess-mode.gma-result-ready {
+        padding-block: 10px;
+    }
+
     #detailsModal .modal-content.guess-mode #athlete-profile {
         --gma-overlap: 0px;
         --gma-bezel-gap: 7px;
@@ -2301,6 +2366,7 @@
         justify-content: center;
         align-items: center;
         column-gap: clamp(16px, 3vw, 24px);
+        height: auto;
         min-height: 100%;
         padding: 0 10px 0 52px;
     }
@@ -2309,6 +2375,9 @@
         grid-row: 1;
         grid-column: 1;
         align-self: start;
+        /* Keep the portrait beside the controls when enlarged text requires scrolling. */
+        position: sticky;
+        top: var(--gma-bezel-gap);
         height: clamp(86px, 25vh, 116px);
         margin: max(0px, calc((100dvh - clamp(86px, 25vh, 116px)) / 2 - 18px)) 0 0;
     }

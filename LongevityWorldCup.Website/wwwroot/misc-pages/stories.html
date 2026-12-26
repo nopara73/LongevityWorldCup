@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>Athlete media | Longevity World Cup</title>
+    <!--HEAD-->
+    <link rel="stylesheet" href="{{ASSET_ATHLETE_MEDIA_CSS}}">
+    <script type="module" src="{{ASSET_ATHLETE_MEDIA_JS}}"></script>
+</head>
+<body>
+    <!--HEADER-->
+    <main id="athlete-media" data-catalog="{{ASSET_ATHLETE_MEDIA_JSON}}">
+        <div class="am-heading">
+            <h1>Athlete media</h1>
+            <a id="am-directory" href="#athletes" hidden></a>
+            <label class="am-search"><i class="fa fa-search" aria-hidden="true"></i>
+                <input type="search" placeholder="Find an athlete or story" aria-label="Find an athlete or story" disabled>
+            </label>
+        </div>
+        <div id="am-feature"></div>
+        <div id="am-selection" hidden></div>
+        <nav aria-label="Browse stories" id="am-filters" hidden></nav>
+        <div id="am-refine" hidden></div>
+        <div class="am-result-summary">
+            <p id="am-status" role="status">Loading stories…</p>
+            <button type="button" data-clear hidden>Clear filters</button>
+        </div>
+        <div id="am-results"></div>
+        <button type="button" class="am-more" hidden>Show more</button>
+        <div class="am-links">
+            <a href="https://www.youtube.com/playlist?list=PL4nqc85w185sO4i7eR3oUO_lMmlJ2K1cL" target="_blank" rel="noopener noreferrer">Immortal Combat on YouTube <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+            <a href="/media">Media kit</a>
+        </div>
+    </main>
+    <!--FOOTER-->
+</body>
+</html>

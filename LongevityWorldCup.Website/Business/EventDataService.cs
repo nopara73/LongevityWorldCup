@@ -687,7 +687,7 @@ public sealed partial class EventDataService : IDisposable
         _threadsEvents.SetAthletesForThreads(items);
         _facebookEvents.SetAthletesForFacebook(items);
         _slackEvents.SetAthleteDirectory(items.Select(a => (a.Slug, a.Name, a.CurrentRank)).ToList());
-        _slackEvents.SetPodcastLinks(items.Where(a => !string.IsNullOrWhiteSpace(a.PodcastLink)).Select(a => (a.Slug, a.PodcastLink!)).ToList());
+        _slackEvents.SetEpisodeUrls(items.Where(a => !string.IsNullOrWhiteSpace(a.EpisodeUrl)).Select(a => (a.Slug, a.EpisodeUrl!)).ToList());
     }
 
     public void SetAthleteBio(IReadOnlyList<(string Slug, double? ChronologicalAge, double? LowestPhenoAge, double? LowestBortzAge)> items)
@@ -1164,93 +1164,58 @@ public sealed partial class EventDataService : IDisposable
         bool skipIfExists = true,
         double defaultRelevance = DefaultRelevanceJoined)
     {
-        if (athletes is null) throw new ArgumentNullException(nameof(athletes));
-
-        int created = 0;
-
-        _db.Run(sqlite =>
+        ArgumentNullException.ThrowIfNull(athletes);
+        var created = _db.Run(sqlite =>
         {
-            using var tx = sqlite.BeginTransaction();
-
-            using var existsCmd = sqlite.CreateCommand();
-            existsCmd.Transaction = tx;
-            existsCmd.CommandText =
-                "SELECT 1 FROM Events WHERE Type=@t AND Text=@txt AND OccurredAt=@occ LIMIT 1;";
-            var exType = existsCmd.Parameters.Add("@t", SqliteType.Integer);
-            var exText = existsCmd.Parameters.Add("@txt", SqliteType.Text);
-            var exOcc = existsCmd.Parameters.Add("@occ", SqliteType.Text);
-
-            using var insertCmd = sqlite.CreateCommand();
-            insertCmd.Transaction = tx;
-            insertCmd.CommandText =
-                "INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance) VALUES (@id, @type, @text, @occ, @rel);";
-            var pId = insertCmd.Parameters.Add("@id", SqliteType.Text);
-            var pType = insertCmd.Parameters.Add("@type", SqliteType.Integer);
-            var pText = insertCmd.Parameters.Add("@text", SqliteType.Text);
-            var pOcc = insertCmd.Parameters.Add("@occ", SqliteType.Text);
-            var pRel = insertCmd.Parameters.Add("@rel", SqliteType.Real);
-
-            foreach (var (slug, joinedAtUtc, currentRank, replacedSlug) in athletes)
-            {
-                if (string.IsNullOrWhiteSpace(slug)) continue;
-
-                var occurredAt = EnsureUtc(joinedAtUtc).ToString("o");
-
-                var joinedText = $"slug[{slug}]";
-                var insertJoined = true;
-                if (skipIfExists)
-                {
-                    exType.Value = (int)EventType.Joined;
-                    exText.Value = joinedText;
-                    exOcc.Value = occurredAt;
-                    insertJoined = existsCmd.ExecuteScalar() == null;
-                }
-
-                if (insertJoined)
-                {
-                    pId.Value = Guid.NewGuid().ToString("N");
-                    pType.Value = (int)EventType.Joined;
-                    pText.Value = joinedText;
-                    pOcc.Value = occurredAt;
-                    pRel.Value = defaultRelevance;
-                    insertCmd.ExecuteNonQuery();
-                    created++;
-                }
-
-                if (currentRank is int r && r >= 1)
-                {
-                    var rankText = !string.IsNullOrWhiteSpace(replacedSlug)
-                        ? $"slug[{slug}] rank[{r}] prev[{replacedSlug}]"
-                        : $"slug[{slug}] rank[{r}]";
-
-                    var insertRank = true;
-                    if (skipIfExists)
-                    {
-                        exType.Value = (int)EventType.NewRank;
-                        exText.Value = rankText;
-                        exOcc.Value = occurredAt;
-                        insertRank = existsCmd.ExecuteScalar() == null;
-                    }
-
-                    if (insertRank)
-                    {
-                        pId.Value = Guid.NewGuid().ToString("N");
-                        pType.Value = (int)EventType.NewRank;
-                        pText.Value = rankText;
-                        pOcc.Value = occurredAt;
-                        pRel.Value = DefaultRelevanceNewRank;
-                        insertCmd.ExecuteNonQuery();
-                        created++;
-                    }
-                }
-            }
-
-            tx.Commit();
+            using var transaction = sqlite.BeginTransaction();
+            var count = InsertJoinedEvents(sqlite, transaction, athletes, skipIfExists, defaultRelevance);
+            transaction.Commit();
+            return count;
         });
+        if (created > 0) ReloadIntoCache();
+    }
 
-        if (created > 0)
+    internal static int InsertJoinedEvents(SqliteConnection sqlite, SqliteTransaction transaction,
+        IEnumerable<(string AthleteSlug, DateTime JoinedAtUtc, int? CurrentRank, string? ReplacedSlug)> athletes,
+        bool skipIfExists = true, double defaultRelevance = DefaultRelevanceJoined)
+    {
+        using var insert = sqlite.CreateCommand();
+        insert.Transaction = transaction;
+        insert.CommandText = """
+            INSERT INTO Events (Id, Type, Text, OccurredAt, Relevance)
+            SELECT @id, @type, @text, @occurredAt, @relevance
+            WHERE @skipIfExists = 0 OR NOT EXISTS (
+                SELECT 1 FROM Events WHERE Type=@type AND Text=@text AND OccurredAt=@occurredAt
+            );
+            """;
+        insert.Parameters.AddWithValue("@skipIfExists", skipIfExists);
+        var id = insert.Parameters.Add("@id", SqliteType.Text);
+        var type = insert.Parameters.Add("@type", SqliteType.Integer);
+        var text = insert.Parameters.Add("@text", SqliteType.Text);
+        var occurredAt = insert.Parameters.Add("@occurredAt", SqliteType.Text);
+        var relevance = insert.Parameters.Add("@relevance", SqliteType.Real);
+
+        var created = 0;
+        foreach (var (slug, joinedAtUtc, currentRank, replacedSlug) in athletes)
         {
-            ReloadIntoCache();
+            if (string.IsNullOrWhiteSpace(slug)) continue;
+            occurredAt.Value = EnsureUtc(joinedAtUtc).ToString("o");
+            created += Insert(EventType.Joined, $"slug[{slug}]", defaultRelevance);
+            if (currentRank is not int rank || rank < 1) continue;
+
+            var rankText = $"slug[{slug}] rank[{rank}]";
+            if (!string.IsNullOrWhiteSpace(replacedSlug)) rankText += $" prev[{replacedSlug}]";
+            created += Insert(EventType.NewRank, rankText, DefaultRelevanceNewRank);
+        }
+        return created;
+
+        int Insert(EventType eventType, string eventText, double eventRelevance)
+        {
+            id.Value = Guid.NewGuid().ToString("N");
+            type.Value = (int)eventType;
+            text.Value = eventText;
+            relevance.Value = eventRelevance;
+            return insert.ExecuteNonQuery();
         }
     }
 

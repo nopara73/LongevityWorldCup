@@ -60,6 +60,12 @@ public static class CompetitionRanking
             result.DobUtc!.Value);
     }
 
+    internal static IEnumerable<CompetitionRankCandidate> UltimateCandidates(IEnumerable<Tools.PhenoStatsCalculator.Result> scores) =>
+        scores.Where(score => score.DobUtc.HasValue).Select(score => UltimateCandidate(score.Slug, score));
+
+    internal static CompetitionRankCandidate[] RankUltimate(IEnumerable<Tools.PhenoStatsCalculator.Result> scores) =>
+        SortByCompetitionRules(UltimateCandidates(scores)).ToArray();
+
     public const string HypotheticalSlug = "__hypothetical__";
     public const string HypotheticalName = "Your result";
 

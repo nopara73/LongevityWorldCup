@@ -69,7 +69,7 @@ public sealed class InstagramVisualTests
     [Fact]
     public void PodcastArtwork_IsFoundAlongsideOtherAnnouncementLinks()
     {
-        var visual = InstagramVisual.ForCustom("A new Immortal Combat episode\n\n[Watch](https://www.youtube.com/watch?v=kOWAsyQCtH4) [LWC](https://longevityworldcup.com)");
+        var visual = InstagramVisual.ForCustom("A new Immortal Combat episode\n\n[Playlist](https://youtube.com/watch?list=abc) [Watch](https://www.youtube.com/watch?v=kOWAsyQCtH4) [LWC](https://longevityworldcup.com)");
         Assert.Equal("kOWAsyQCtH4", visual.VideoId);
         var athlete = InstagramVisual.ForEvent(EventType.Joined, "slug[alice_smith]",
             "Alice Smith joins LWC.\n\nhttps://youtu.be/kOWAsyQCtH4", _ => "Alice Smith");
