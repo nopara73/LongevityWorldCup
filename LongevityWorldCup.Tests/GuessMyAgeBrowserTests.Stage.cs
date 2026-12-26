@@ -538,6 +538,13 @@ public sealed class GuessMyAgeStageBrowserTests(
             ReducedMotion = reducedMotion ? ReducedMotion.Reduce : ReducedMotion.NoPreference,
             ViewportSize = new() { Width = 568, Height = 240 }
         });
+        // Press the keys while the dialog is still entering, even on a busy runner.
+        if (!reducedMotion)
+            await context.AddInitScriptAsync("""
+                document.addEventListener('DOMContentLoaded', () => {
+                    document.querySelector('#detailsModal .modal-content').style.animationPlayState = 'paused';
+                });
+                """);
         var page = await OpenInputRoundAsync(context, 200);
         var range = page.Locator("#gmaRange");
         await Assertions.Expect(range).ToBeFocusedAsync();
@@ -546,6 +553,13 @@ public sealed class GuessMyAgeStageBrowserTests(
         await page.Keyboard.PressAsync("End");
         await page.Keyboard.PressAsync("ArrowLeft");
         await Assertions.Expect(range).ToHaveValueAsync("129");
+        if (!reducedMotion)
+        {
+            await page.WaitForFunctionAsync("() => visualViewport.offsetLeft > 0");
+            await page.Locator("#detailsModal .modal-content").EvaluateAsync("""
+                panel => panel.getAnimations().find(a => a.animationName === 'athlete-frame-in').finish()
+                """);
+        }
         await page.WaitForFunctionAsync("""
             () => {
                 const view = visualViewport;

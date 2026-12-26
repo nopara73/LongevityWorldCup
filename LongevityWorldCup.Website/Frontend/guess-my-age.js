@@ -411,6 +411,13 @@ gmaCard.addEventListener('input', followGmaZoomedFocus);
 // Some keyboards send their last input while composition is still active.
 gmaCard.addEventListener('compositionend', followGmaZoomedFocus);
 
+// A quick key press can reveal the number while the dialog is still moving.
+// Its entrance transform changes the visible bounds without firing a resize.
+modalContent.addEventListener('animationend', event => {
+    if (event.animationName !== 'athlete-frame-in' && event.animationName !== 'gma-game-enter') return;
+    if (!gmaTouchEdit && isGmaMagnified() && gmaCard.querySelector(':focus-visible')) keepGmaFocusInView();
+});
+
 // Native sliders can change on first contact, before the browser recognizes
 // a scroll or a second finger. Keep the original entry, even if invalid.
 function cancelGmaTouchEdit() {
