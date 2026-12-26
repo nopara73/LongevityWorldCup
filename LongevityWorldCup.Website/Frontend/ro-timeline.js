@@ -381,6 +381,20 @@
         const band = event.target.closest('.ro-reveal');
         if (band) { band.classList.remove('ro-reveal'); reveal(band); }
         settleEntrance();
+
+        // A wide link may be visible after pinch zoom while its name is offscreen.
+        const view = window.visualViewport;
+        if (view?.scale > 1 && event.target.closest('.ro-standings, .ro-actions')) {
+            const name = event.target.querySelector('.ro-step-name, .ro-row-name');
+            const label = name || event.target;
+            const box = label.getBoundingClientRect();
+            const header = document.getElementById('site-sticky-header');
+            const top = Math.max(view.offsetTop, header?.getBoundingClientRect().bottom || 0);
+            if (box.left >= view.offsetLeft && box.right <= view.offsetLeft + view.width &&
+                box.top >= top && box.bottom <= view.offsetTop + view.height) return;
+            const inline = name && box.width > view.width ? 'start' : 'center';
+            label.scrollIntoView({ block: 'end', inline, behavior: 'instant' });
+        }
     });
     motionQuery?.addEventListener('change', () => {
         if (!moving()) { bands.forEach(reveal); settleEntrance(); }
@@ -393,9 +407,12 @@
     });
 
     const fail = () => {
-        // Without data the timeline hands straight over to the closing actions.
+        // The standings title links to the same leaderboard as the closing
+        // action. Keep that destination focused if loading fails mid-navigation.
+        const hadFocus = standings.contains(document.activeElement);
         settleEntrance();
         standings.remove();
+        if (hadFocus) guide.querySelector('.ro-actions a[href="/leaderboard"]')?.focus();
     };
 
     const controller = new AbortController();
