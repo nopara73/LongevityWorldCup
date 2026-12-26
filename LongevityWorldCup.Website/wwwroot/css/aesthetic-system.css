@@ -1624,12 +1624,26 @@ label {
 }
 
 /* Ranking is comparison-heavy: keep the table quiet, aligned, and numeric. */
-main[data-leaderboard-page="full"] > h1 {
+main[data-leaderboard-page="full"] > .leaderboard-masthead {
     margin-block: 0 var(--lwc-space-5);
     /* The page scrolls this title to the sticky header; the padding keeps it clear of it. */
     padding-top: var(--lwc-space-5);
+}
+main[data-leaderboard-page="full"] .leaderboard-masthead-row > h1 {
+    margin: 0;
+    padding: 0;
     font-size: clamp(1.6rem, 3vw, 2rem);
     text-align: left;
+}
+/* A phone on its side keeps the title's compact line. */
+@media (max-width: 932px) and (max-height: 480px) and (orientation: landscape) {
+    main[data-leaderboard-page="full"] > .leaderboard-masthead {
+        margin-bottom: 0.65rem;
+        padding-top: 0;
+    }
+    main[data-leaderboard-page="full"] #leaderboardTitle {
+        margin: 0;
+    }
 }
 
 #athleteDialogRuntime > .content {
