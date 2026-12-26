@@ -33,7 +33,6 @@ public sealed class SitemapService(LeaderboardFactsService leaderboardFacts, Pub
         new(McpDiscovery.CardPath, null, "weekly", 0.2m),
         new(McpDiscovery.ManifestPath, null, "weekly", 0.2m),
         new("/plugin/support", null, "monthly", 0.3m),
-        new("/ai/index.md", null, "weekly", 0.2m),
         new("/ai/leaderboard.md", null, "daily", 0.5m),
         new("/ai/athlete-names.md", null, "daily", 0.4m),
         new("/swagger/index.html", null, "weekly", 0.3m),
