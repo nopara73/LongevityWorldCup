@@ -1,7 +1,7 @@
 /* History timeline as a living line. Frontend/history-timeline.ts measures
    (--timeline-rail-top, --timeline-progress, --timeline-now, --timeline-end)
    and sets the entry states; this file owns the look. Only --lwc-* colours.
-   Everything is scoped to [data-live], so the page reads as before without
+   Timeline and reader styles need the live page, so it reads as before without
    the script. Print uses the original document styles, independent of where
    the reader last scrolled. */
 
@@ -235,6 +235,85 @@
     .documentation-timeline .history-evidence > .history-evidence-card:has(> img:focus-visible) {
         transform: none;
         box-shadow: var(--lwc-shadow-md), 0 0 0 3px var(--lwc-accent);
+    }
+
+    /* Pinch zoom changes the visible window independently of media queries.
+       Keep the reader's usual controls, with the print in the space between. */
+    dialog.lwc-viewer[open][data-history-zoom] {
+        inset: var(--history-top) auto auto var(--history-left);
+        width: var(--history-width);
+        height: var(--history-height);
+        container: history-reader / size;
+        display: grid;
+        grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) auto;
+    }
+
+    /* The grid replaces layout-viewport offsets. Keep the stage as the
+       containing block for the reader's absolutely positioned picture. */
+    dialog[data-history-zoom] :is(.lwc-viewer-stage, .lwc-viewer-feedback) {
+        position: static;
+        contain: layout;
+        grid-area: 2 / 1 / 3 / -1;
+        margin: 6px;
+    }
+
+    dialog[data-history-zoom] .lwc-viewer-close {
+        position: static;
+        grid-area: 1 / 2;
+        margin: 8px;
+        z-index: 1;
+    }
+
+    dialog[data-history-zoom] .lwc-viewer-toolbar {
+        position: static;
+        grid-area: 3 / 1 / 4 / -1;
+        translate: none;
+        z-index: 1;
+        width: 100%;
+        max-width: none;
+        box-sizing: border-box;
+        padding: 6px;
+        display: flex;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scroll-padding-inline: 6px;
+        scrollbar-width: none;
+    }
+
+    @container history-reader (width < 270px) or (height < 188px) {
+        .lwc-viewer-dots { display: none; }
+    }
+
+    /* Use the reader's two rows when both fit. Otherwise the toolbar
+       scrolls sideways to keep the image and touch targets usable. */
+    @container history-reader (142px <= width < 270px) and (height >= 244px) {
+        dialog[data-history-zoom] .lwc-viewer-toolbar {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(44px, 48px));
+            gap: 6px 0;
+            padding-inline: 4px;
+        }
+
+        .lwc-viewer-zoom-controls { grid-area: 1 / 1 / 2 / -1; min-width: 0; }
+        .lwc-viewer-zoom-controls button { flex: 1 1 48px; min-width: 44px; }
+        .lwc-viewer-prev { grid-area: 2 / 1; }
+        .lwc-viewer-next { grid-area: 2 / 3; justify-self: end; }
+    }
+
+    /* Share the top row with Close on short screens. */
+    @container history-reader (height < 188px) {
+        dialog[data-history-zoom] .lwc-viewer-button { width: 44px; height: 44px; flex-basis: 44px; }
+        dialog[data-history-zoom] .lwc-viewer-close { margin: 6px 6px 6px 0; }
+        dialog[data-history-zoom] .lwc-viewer-toolbar { gap: 3px; }
+        dialog[data-history-zoom] :is(.lwc-viewer-stage, .lwc-viewer-feedback) {
+            grid-area: 1 / 1 / 3 / 2;
+            margin-inline: 4px;
+        }
+    }
+
+    @container history-reader (height < 116px) and (width >= 112px) {
+        dialog[data-history-zoom] .lwc-viewer-toolbar { grid-area: 1 / 1; }
+        dialog[data-history-zoom] :is(.lwc-viewer-stage, .lwc-viewer-feedback) { grid-area: 2 / 1 / 3 / -1; }
     }
 
     /* The deal is an animation rather than a transition, so once the prints

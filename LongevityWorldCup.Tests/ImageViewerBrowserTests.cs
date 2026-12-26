@@ -123,6 +123,34 @@ public sealed class ImageViewerBrowserTests(
         await page.Keyboard.PressAsync("Tab");
         await Assertions.Expect(prints.Last).ToBeFocusedAsync();
         await FocusInViewAsync();
+
+        await page.Keyboard.PressAsync("Enter");
+        var reader = page.Locator("dialog.lwc-viewer");
+        await Assertions.Expect(reader).ToHaveAttributeAsync("data-state", "open");
+        await Assertions.Expect(reader.Locator(".lwc-viewer-close")).ToBeFocusedAsync();
+        Assert.True(await reader.EvaluateAsync<bool>("""
+            e => {
+                const v = visualViewport;
+                return [...e.querySelectorAll('.lwc-viewer-picture, .lwc-viewer-button')].every(el => {
+                    const r = el.getBoundingClientRect();
+                    return r.width >= 44 && r.height >= 44 && r.left >= v.offsetLeft && r.top >= v.offsetTop
+                        && r.right <= v.offsetLeft + v.width && r.bottom <= v.offsetTop + v.height;
+                });
+            }
+            """));
+
+        // Tap in the visible window, without locator auto-scrolling the page.
+        var point = await reader.Locator(".lwc-viewer-prev").EvaluateAsync<float[]>("""
+            e => {
+                const r = e.getBoundingClientRect(), v = visualViewport;
+                return [r.left + r.width / 2 - v.offsetLeft, r.top + r.height / 2 - v.offsetTop];
+            }
+            """);
+        await page.Touchscreen.TapAsync(point[0], point[1]);
+        await Assertions.Expect(reader.Locator(".lwc-viewer-picture")).ToHaveAttributeAsync("alt", (await prints.First.GetAttributeAsync("alt"))!);
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(prints.First).ToBeFocusedAsync();
+        await FocusInViewAsync();
     }
 
     [Fact]
