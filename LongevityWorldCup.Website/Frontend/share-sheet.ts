@@ -20,9 +20,6 @@ interface LwcSharePayload {
     text: string;
     image: string | null;
     card: string;
-    // What Copy puts on the clipboard: the link, or with data-share-copy="text"
-    // the shared text above it, so a pasted list arrives readable.
-    copy: string;
 }
 
 interface LwcShareApi {
@@ -157,14 +154,12 @@ interface Window {
             || (leaderboard && routeImage === documentPreview);
         const selectedImage = metadataImage && (sameSelection || !routeImage) ? metadataImage : routeImage;
         const image = localImage(data["shareImage"] || "") || selectedImage;
-        const text = data["shareText"] || title;
         return {
             url: url.toString(),
             title,
-            text,
+            text: data["shareText"] || title,
             image,
-            card: cardKind(url, image, leaderboard),
-            copy: data["shareCopy"] === "text" ? `${text}\n\n${url}` : url.toString()
+            card: cardKind(url, image, leaderboard)
         };
     }
 
@@ -644,7 +639,7 @@ interface Window {
         copy?.setAttribute("aria-busy", "true");
         const status = root.querySelector<HTMLElement>('[role="status"]');
         try {
-            await copyText(open.payload.copy);
+            await copyText(open.payload.url);
             if (current?.version !== open.version) return;
             root.classList.remove("is-copied");
             void root.offsetWidth;
