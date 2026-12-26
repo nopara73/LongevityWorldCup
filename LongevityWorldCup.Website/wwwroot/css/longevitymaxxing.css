@@ -6752,6 +6752,16 @@ html body .lmx-page #lmxAccessTabs .lmx-tab[aria-selected="true"] {
 }
 
 @media (max-width: 280px) {
+    .lmx-page .lmx-dashboard-head {
+        flex-wrap: wrap;
+        row-gap: var(--lwc-space-1);
+    }
+
+    .lmx-page .lmx-dashboard-period {
+        order: 1;
+        flex-basis: 100%;
+    }
+
     .lmx-page :is(.lmx-habit-summary, .lmx-dashboard-row) .lmx-dashboard-category {
         grid-template-columns: minmax(0, 1fr) auto;
     }
