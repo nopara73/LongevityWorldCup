@@ -3510,7 +3510,7 @@ body.play-start-active .play-menu-actions:not(.flow-action-stack--docked) .flow-
 
 /* With large text, wrap whole words below the controls instead of squeezing
    every line into the space left beside them. */
-@container play-track (max-width: 14rem) {
+@container play-track (max-width: 18rem) {
     .play-join-biomarkers details[open] summary {
         display: block;
     }
