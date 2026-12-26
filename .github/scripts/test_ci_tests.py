@@ -213,14 +213,39 @@ class TestRerunArtifacts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No website lines"):
             aggregate(self.plan, self.root, self.root / "combined")
 
+    def attach_coverage(self, folder):
+        tree = ET.parse(folder / "tests.trx")
+        settings = ET.SubElement(tree.getroot(), "TestSettings")
+        ET.SubElement(settings, "Deployment", runDeploymentRoot="vstest-run")
+        collector = ET.SubElement(tree.find("ResultSummary"), "CollectorDataEntries")
+        attachment = ET.SubElement(collector, "UriAttachment")
+        ET.SubElement(attachment, "A", href="test-host/coverage.json")
+        tree.write(folder / "tests.trx")
+        destination = folder / "vstest-run/In/test-host/coverage.json"
+        destination.parent.mkdir(parents=True)
+        (folder / "coverage.json").rename(destination)
+        return destination
+
+    def test_a_single_coverage_file_must_belong_to_this_execution(self):
+        self.artifact(0, 1)
+        paths = ["other-run/In/test-host/coverage.json", "vstest-run/In/other-host/coverage.json", "coverage.json"]
+        for attempt, relative in enumerate(paths, 1):
+            with self.subTest(relative=relative):
+                latest = self.artifact(1, attempt)
+                path = self.attach_coverage(latest)
+                wrong = latest / relative
+                wrong.parent.mkdir(parents=True, exist_ok=True)
+                path.rename(wrong)
+                with self.assertRaisesRegex(ValueError, "coverage attachment"):
+                    aggregate(self.plan, self.root, self.root / "combined")
+                self.assertFalse((self.root / "combined/verification.json").exists())
+
     def test_partial_retry_uses_new_results_and_retains_other_successful_shards(self):
         # Original failure artifact has only TRX, just like run40428985002.
         old = self.artifact(0, outcome="Failed", coverage=False)
         self.artifact(0, 2, outcome="Failed", coverage=False)
         latest = self.artifact(0, 10)
-        attachments = latest / "vstest-run" / "In" / "test-host"
-        attachments.mkdir(parents=True)
-        (latest / "coverage.json").rename(attachments / "coverage.json")
+        self.attach_coverage(latest)
         self.artifact(1, 1)
         output = self.root / "combined"
         aggregate(self.plan, self.root, output)

@@ -62,7 +62,7 @@ def seconds(value):
     return int(hours) * 3600 + int(minutes) * 60 + float(rest)
 
 
-def read_results(path):
+def read_results(path, coverage_file=None):
     root = ET.parse(path).getroot()
     definitions = {}
     for test in root.findall(".//{*}UnitTest"):
@@ -100,6 +100,18 @@ def read_results(path):
     expected = dict.fromkeys(("total", "executed", "passed"), str(len(results)))
     if {key: value for key, value in counts.items() if value != "0"} != expected:
         raise ValueError(f"Test counters do not match {len(results)} passing executions in {path}: {counts}")
+
+    if coverage_file is not None:
+        # VSTest stores attachments under <run>/In/<host>. Compare the file
+        # already found in the artifact, never open a path supplied by the TRX.
+        links = [link.get("href", "").replace("\\", "/") for link in summary.findall(".//{*}UriAttachment/{*}A")]
+        coverage_links = [link for link in links if link.split("/")[-1] == "coverage.json"]
+        # Older MSBuild timing seeds wrote an unattached file at the shard root.
+        if coverage_links or coverage_file != "coverage.json":
+            deployment = root.find("{*}TestSettings/{*}Deployment")
+            run = deployment.get("runDeploymentRoot") if deployment is not None else None
+            if not run or len(coverage_links) != 1 or coverage_file != f"{run}/In/{coverage_links[0]}":
+                raise ValueError(f"Expected this run's coverage attachment in {path}")
     return results
 
 
@@ -215,11 +227,10 @@ def aggregate(plan, directory, output):
     website = "LongevityWorldCup.Website.dll"
     for shard in plan["shards"]:
         folder = latest_attempt(directory, f"test-results-{shard['index']}")
-        reports[shard["index"]] = read_results(folder / "tests.trx")
-        # VSTest attaches coverage to the TRX. Older timing seeds used the shard root.
         files = list(folder.rglob("coverage.json"))
         if len(files) != 1:
             raise ValueError(f"Expected one coverage.json in {folder}, found {len(files)}")
+        reports[shard["index"]] = read_results(folder / "tests.trx", files[0].relative_to(folder).as_posix())
         coverage[folder] = json.loads(files[0].read_text())
         if not coverage[folder].get(website):
             raise ValueError(f"Missing website coverage in {folder}")
