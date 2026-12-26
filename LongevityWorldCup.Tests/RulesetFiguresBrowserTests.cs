@@ -32,7 +32,7 @@ public sealed class RulesetFiguresBrowserTests(
                     Assert.Equal("ruleset-figure", condition.Name);
                     Assert.Equal("max", condition.Bound);
                     Assert.Equal("rem", condition.Unit);
-                    foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+                    foreach (var delta in condition.BoundaryOffsets)
                     {
                         var width = condition.Value * fontSize + delta;
                         var result = await page.EvaluateAsync<JsonElement>("""

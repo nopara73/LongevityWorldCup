@@ -342,7 +342,7 @@ public sealed class NewsletterUnsubscribeBrowserTests(
             Assert.Equal("rem", condition.Unit);
             Assert.Equal(condition.Value == 31 ? "min" : "max", condition.Bound);
             foreach (var font in new[] { 16, 32 })
-            foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+            foreach (var delta in condition.BoundaryOffsets)
             {
                 var width = font * condition.Value + delta;
                 var issues = await page.EvaluateAsync<string[]>("""

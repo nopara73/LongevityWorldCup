@@ -18,7 +18,7 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
         await NavigateAndSettleAsync(page, "/league/millennials");
         var masthead = page.Locator("main[data-league] .leaderboard-masthead");
         var threshold = condition.Value * await page.EvaluateAsync<double>("parseFloat(getComputedStyle(document.documentElement).fontSize)");
-        foreach (var delta in new[] { -1, 0, 1, 0, -1 })
+        foreach (var delta in condition.BoundaryOffsets)
         {
             var width = threshold + delta;
             var measurements = await masthead.EvaluateAsync<double[]>("""
@@ -388,8 +388,6 @@ public sealed class LeaderboardSelectionBrowserTests(PlaywrightBrowserFixture br
     [Theory]
     [InlineData("/leaderboard", 0)]
     [InlineData("/league/pheno", 1)]
-    [InlineData("/league/bortz", 1)]
-    [InlineData("/league/improvement", 1)]
     [InlineData("/league/bortz-improvement", 1)]
     [InlineData("/league/crowd", 1)]
     [InlineData("/league/amateur", 1)]

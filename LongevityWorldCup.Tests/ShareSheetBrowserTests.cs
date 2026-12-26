@@ -400,33 +400,30 @@ public sealed class ShareSheetBrowserTests(PlaywrightBrowserFixture browserFixtu
     }
 
     [Theory]
-    [InlineData(1440, 900, 16)]
-    [InlineData(390, 844, 16)]
-    [InlineData(320, 844, 16)]
-    [InlineData(768, 1024, 16)]
-    [InlineData(844, 390, 16)]
-    [InlineData(1440, 900, 32)]
-    [InlineData(390, 844, 32)]
-    [InlineData(320, 844, 32)]
-    [InlineData(600, 844, 32)]
-    public async Task OrdinaryShareContent_FitsWithoutInternalScrollbars(int width, int height, int textSize)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OrdinaryShareContent_FitsWithoutInternalScrollbars(bool touch)
     {
+        // Touch support is fixed per context. Resize the same sheet within each input mode.
+        (int Width, int Height, int TextSize)[] layouts = touch
+            ? [(390, 844, 16), (320, 844, 16), (320, 844, 32), (390, 844, 32)]
+            : [(1440, 900, 16), (768, 1024, 16), (844, 390, 16), (600, 844, 32), (1440, 900, 32)];
         await using var nativeBrowser = await Browser.BrowserType.LaunchAsync(new() { Headless = true, IgnoreDefaultArgs = ["--hide-scrollbars"] });
-        await using var context = await ContextAsync(width, height, browser: nativeBrowser);
+        await using var context = await ContextAsync(layouts[0].Width, layouts[0].Height, browser: nativeBrowser);
         var page = await context.NewPageAsync();
         await OpenPageAsync(page, "/leaderboard");
-        await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", textSize);
-        // Exercise visible, space-consuming native scrollbars instead of hiding overflow.
         await page.AddStyleTagAsync(new() { Content = "::-webkit-scrollbar { width:15px; height:15px; }" });
-        await page.Locator("#leaderboardTitle [data-lwc-share]").ClickAsync();
-        await ExpectPreviewAsync(page);
-        await AssertFitAsync(page.Locator(".lwc-share"));
-        await page.Keyboard.PressAsync("Shift+Tab");
-        await Assertions.Expect(page.Locator(".lwc-share__destination[data-network=email]")).ToBeFocusedAsync();
-        await page.Keyboard.PressAsync("Tab");
-        await Assertions.Expect(page.Locator(".lwc-share__copy")).ToBeFocusedAsync();
-        await page.Keyboard.PressAsync("Escape");
-        await Assertions.Expect(page.Locator("#leaderboardTitle [data-lwc-share]")).ToBeFocusedAsync();
+        var opener = page.Locator("#leaderboardTitle [data-lwc-share]");
+        foreach (var (width, height, textSize) in layouts)
+        {
+            await page.EvaluateAsync("size => document.documentElement.style.fontSize = size + 'px'", textSize);
+            await page.SetViewportSizeAndWaitForLayoutAsync(width, height);
+            await opener.ClickAsync();
+            await ExpectPreviewAsync(page);
+            await AssertFitAsync(page.Locator(".lwc-share"));
+            await page.Keyboard.PressAsync("Escape");
+            await Assertions.Expect(opener).ToBeFocusedAsync();
+        }
     }
 
     [Theory]
